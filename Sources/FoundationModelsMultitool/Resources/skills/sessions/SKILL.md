@@ -128,8 +128,8 @@ Run the API tests again.
 | Fork your session from here | `{"op": "fork session", "message": "try the other approach"}` |
 | Export a session as a Markdown file | `{"op": "export session", "id": "v2w4abc", "format": "markdown", "thoughts": false, "path": "notes/api-tests.md", "replace": true}` |
 | Search the transcripts of the sessions | `{"op": "search sessions", "query": "\"retry budget\" folder:.", "limit": 10}` |
-| Share a session as a read-only link | `{"op": "share session", "id": "v2w4abc", "thoughts": true, "toolOutput": true, "anyoneWithLink": true, "keepUpdated": false}` |
-| Update the share of a session | `{"op": "update share", "id": "v2w4abc", "keepUpdated": true}` |
+| Share a session as a read-only link | `{"op": "share session", "id": "v2w4abc", "thoughts": true, "toolOutput": true, "anyoneWithLink": true}` |
+| Update the share of a session | `{"op": "update share", "id": "v2w4abc"}` |
 | Stop the share of a session | `{"op": "stop sharing", "id": "v2w4abc"}` |
 | List the sessions of other agents in a folder | `{"op": "list external sessions", "source": "claude-code", "folder": ".", "automated": false, "limit": 20}` |
 | Count the sessions of other agents in a folder | `{"op": "count external sessions", "source": "claude-code", "folder": "."}` |
@@ -178,8 +178,8 @@ Run the API tests again.
 - After the sessions of this server, `search sessions` gives one line for each session of another agent that matches, as `list external sessions` gives it: its source, its id, its text and its folder. To read one, use `read external session` with its source and its id. A query with a `@<session>`, `#<tag>`, `folder:` or `agent:` token, or with the `folder` parameter, gives no session of another agent.
 - Share a session only when the user asks.
 - `share session` gives the transcript of the session to other people as a read-only link. With `anyoneWithLink`, anyone with the link can read it. Else only the people that the user invites can read it.
-- `thoughts` and `toolOutput` choose what the shared copy holds. `keepUpdated` keeps the shared copy current: it updates at the end of each turn. Else the shared copy does not change until `update share`.
-- When the session has a share already, `share session` changes nothing. `update share` updates the shared copy with the session now, and changes `keepUpdated`. The link does not change.
+- `thoughts` and `toolOutput` choose what the shared copy holds. The shared copy always stays current: it updates at the end of the turns of the session.
+- When the session has a share already, `share session` changes nothing. `update share` updates the shared copy with the session now. The link does not change.
 - `stop sharing` removes the link: it then opens nothing. Copies that people saved stay.
 - The answer of `share session` and `update share` gives the link and the state of the share, not the content.
 - `share session` takes these parameters, and each is optional:
@@ -187,10 +187,8 @@ Run the API tests again.
   - `thoughts`: `true` to put the thoughts of the agent in the share. The default is `true`.
   - `toolOutput`: `true` to put the output of the tool calls in the share. The default is `true`.
   - `anyoneWithLink`: `true` when anyone with the link can open the share. The default is `true`.
-  - `keepUpdated`: `true` to update the share at the end of each turn. The default is `false`.
 - `update share` takes these parameters, and each is optional:
   - `id`: the shared session. With no `id`, it updates the share of your session.
-  - `keepUpdated`: `true` or `false` to change the switch Keep Updated. With no `keepUpdated`, the switch does not change.
 - `stop sharing` takes these parameters, and each is optional:
   - `id`: the shared session. With no `id`, it stops the share of your session.
 - A session of Claude Code or Codex is an external session: another agent owns it. To find one, use `list external sessions`. To read it with no copy, use `read external session`. To continue it, use `continue external session`. Do not read the files of other agents.

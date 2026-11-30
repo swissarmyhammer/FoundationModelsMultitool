@@ -2,8 +2,7 @@
 // `sessions` tool (D208 (k), D100: the agent can do what the UI can do).
 //
 // `share session` shares a session as a read-only link, `update share`
-// replaces the snapshot of the share and can change its switch Keep Updated,
-// and `stop sharing` stops the share. Each answer gives the URL and the state
+// replaces the snapshot of the share, and `stop sharing` stops the share. Each answer gives the URL and the state
 // of the share, never the content. The host gives the share through a
 // ``SessionSharer``. With no sharer, each operation gives the corrective of
 // the code `SHARING_UNAVAILABLE`.
@@ -12,7 +11,8 @@
 // is the caller session: each operation acts for the caller session, as the
 // export does. The operations ask for no extra approval (Q80): they run under
 // the normal permission rules (D3). Each error is a corrective text, never a
-// thrown model error.
+// thrown model error. A share always stays updated (D224 of TestudoApp):
+// no operation has an option to stop the updates.
 //
 // The share steps are static functions of ``SessionsToolContext``, so the
 // mutations of the `sessions` endpoint use the same steps and the same
@@ -79,15 +79,6 @@ struct ShareSession {
             """)
     @OperationParam(aliases: ["anyone", "public"])
     var anyoneWithLink: Bool?
-
-    /// True to update the share at the end of each turn.
-    @Guide(
-        description: """
-            Optional. True to update the share at the end of each turn of the session. The default is false: the \
-            share does not change until update share.
-            """)
-    @OperationParam(aliases: ["live", "autoUpdate"])
-    var keepUpdated: Bool?
 }
 
 extension ShareSession {
@@ -102,7 +93,7 @@ extension ShareSession {
             let sharer = try SessionsToolContext.requiredSharer(context.sharer)
             let target = try await context.sessionID(referencedBy: id, defaultingTo: callerID)
             let options = SessionShareOptions(
-                thoughts: thoughts, toolOutput: toolOutput, anyoneWithLink: anyoneWithLink, keepUpdated: keepUpdated)
+                thoughts: thoughts, toolOutput: toolOutput, anyoneWithLink: anyoneWithLink)
             let outcome = try await SessionsToolContext.share(target, options: options, with: sharer)
             return SessionsToolText.shareAnswer(outcome.share, of: target, change: outcome.change)
         }
@@ -114,23 +105,14 @@ extension ShareSession {
 @Operation(
     verb: "update", noun: "share",
     description: """
-        Update the share of a session with the session now, and change its switch Keep Updated. The link does not \
-        change. Gives the link and the state of the share, not the content.
+        Update the share of a session with the session now. The link does not change. Gives the link and the \
+        state of the share, not the content.
         """)
 struct UpdateShare {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
     @OperationParam(aliases: ["sessionId", "session"])
     var id: String?
-
-    /// The new value of the switch Keep Updated.
-    @Guide(
-        description: """
-            Optional. True to update the share at the end of each turn, false to stop that. The default keeps the \
-            switch as it is.
-            """)
-    @OperationParam(aliases: ["live", "autoUpdate"])
-    var keepUpdated: Bool?
 }
 
 extension UpdateShare {
@@ -145,7 +127,7 @@ extension UpdateShare {
         await context.answer(asCallerOf: Self.opString) { callerID in
             let sharer = try SessionsToolContext.requiredSharer(context.sharer)
             let target = try await context.sessionID(referencedBy: id, defaultingTo: callerID)
-            let share = try await SessionsToolContext.updateShare(of: target, keepUpdated: keepUpdated, with: sharer)
+            let share = try await SessionsToolContext.updateShare(of: target, with: sharer)
             return SessionsToolText.shareAnswer(share, of: target, change: .updated)
         }
     }
@@ -192,15 +174,12 @@ extension SessionShareOptions {
     ///   - toolOutput: True to put the tool output in the share, or `nil`.
     ///   - anyoneWithLink: True when anyone with the link can open the share,
     ///     or `nil`.
-    ///   - keepUpdated: True to update the share at the end of each turn, or
-    ///     `nil`.
-    init(thoughts: Bool?, toolOutput: Bool?, anyoneWithLink: Bool?, keepUpdated: Bool?) {
+    init(thoughts: Bool?, toolOutput: Bool?, anyoneWithLink: Bool?) {
         let defaults = Self.defaults
         self.init(
             includeThoughts: thoughts ?? defaults.includeThoughts,
             includeToolOutput: toolOutput ?? defaults.includeToolOutput,
-            anyoneWithLink: anyoneWithLink ?? defaults.anyoneWithLink,
-            keepUpdated: keepUpdated ?? defaults.keepUpdated)
+            anyoneWithLink: anyoneWithLink ?? defaults.anyoneWithLink)
     }
 }
 
@@ -244,22 +223,21 @@ extension SessionsToolContext {
 
     /// Replaces the snapshot of the share of a session: the one update step
     /// of `update share` and of the `updateSessionShare` mutation. The
-    /// update keeps the options of the share, with the switch Keep Updated
-    /// that the call gives.
+    /// update keeps the options of the share, and sets
+    /// ``SessionShareOptions/keepUpdated`` to true: a share that was saved
+    /// with false before D224 of TestudoApp also stays updated after this.
     ///
     /// - Parameters:
     ///   - target: The session.
-    ///   - keepUpdated: The new value of the switch Keep Updated, or `nil` to
-    ///     keep it.
     ///   - sharer: The sharer of the host.
     /// - Returns: The updated share.
     /// - Throws: ``SessionsRefusal`` with the code `NOT_SHARED` when the
     ///   session has no share, or `SHARE_FAILED` when the sharer fails.
     static func updateShare(
-        of target: ULID, keepUpdated: Bool?, with sharer: any SessionSharer
+        of target: ULID, with sharer: any SessionSharer
     ) async throws(SessionsRefusal) -> SessionShare {
         var options = try await requiredShare(of: target, from: sharer).options
-        options.keepUpdated = keepUpdated ?? options.keepUpdated
+        options.keepUpdated = true
         return try await sharerResult(for: target) { [options] in try await sharer.update(target, options: options) }
     }
 

@@ -566,9 +566,6 @@ type SessionShareOptions {
 
   """True when the share was made for anyone with the link."""
   anyoneWithLink: Boolean!
-
-  """True when the server updates the share at the end of each turn."""
-  keepUpdated: Boolean!
 }
 
 """
@@ -591,7 +588,7 @@ type SessionShare {
 }
 
 """
-The options of a new share. Each option that you do not give has its default.
+The options of a new share. Each option that you do not give has its default. A share always stays updated.
 """
 input SessionShareOptionsInput {
   """True to put the thoughts of the agent in the share."""
@@ -604,11 +601,6 @@ input SessionShareOptionsInput {
   True when anyone with the link can open the share. False: only the invited people.
   """
   anyoneWithLink: Boolean = true
-
-  """
-  True to update the share at the end of each turn. False: the share does not change.
-  """
-  keepUpdated: Boolean = false
 }
 
 """The session to share, and the options of a new share."""
@@ -622,19 +614,12 @@ input ShareSessionInput {
   options: SessionShareOptionsInput
 }
 
-"""
-The shared session to update, and the new value of its switch Keep Updated.
-"""
+"""The shared session to update."""
 input UpdateSessionShareInput {
   """
   The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND.
   """
   id: ID!
-
-  """
-  True to update the share at the end of each turn, false to stop that. None: no change.
-  """
-  keepUpdated: Boolean
 }
 
 """The shared session whose share to stop."""
@@ -1145,7 +1130,7 @@ type Mutation {
   Updates the share of a session with the session now. The link does not change. A session with no share gives NOT_SHARED. Gives the session. SHARING_UNAVAILABLE when this server cannot share a session.
   """
   updateSessionShare(
-    """The shared session and its switch Keep Updated."""
+    """The shared session."""
     input: UpdateSessionShareInput!
   ): Session!
 

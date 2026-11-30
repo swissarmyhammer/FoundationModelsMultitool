@@ -141,14 +141,10 @@ struct SessionsGraphShareOptionsInput: Codable, Sendable {
     /// True when anyone with the link can open the share, or `nil`.
     let anyoneWithLink: Bool?
 
-    /// True to update the share at the end of each turn, or `nil`.
-    let keepUpdated: Bool?
-
     /// The options of the share.
     var options: SessionShareOptions {
         SessionShareOptions(
-            thoughts: includeThoughts, toolOutput: includeToolOutput, anyoneWithLink: anyoneWithLink,
-            keepUpdated: keepUpdated)
+            thoughts: includeThoughts, toolOutput: includeToolOutput, anyoneWithLink: anyoneWithLink)
     }
 }
 
@@ -165,9 +161,6 @@ struct SessionsGraphShareInput: Codable, Sendable {
 struct SessionsGraphUpdateShareInput: Codable, Sendable {
     /// The shared session: a reference, as the tool reads it.
     let id: ToolkitID
-
-    /// The new value of the switch Keep Updated, or `nil` to keep it.
-    let keepUpdated: Bool?
 }
 
 /// The input of `Mutation.stopSharingSession`.
@@ -215,8 +208,7 @@ extension SessionsGraphResolver {
     }
 
     /// Resolves `Mutation.updateSessionShare`: replaces the snapshot of the
-    /// share of a session that the viewer owns, and can change its switch
-    /// Keep Updated.
+    /// share of a session that the viewer owns.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -229,7 +221,7 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphSession {
         let input = arguments.input
         return try await Self.shareChange(of: .updateShare, on: input.id, in: context) { target, sharer in
-            _ = try await SessionsToolContext.updateShare(of: target, keepUpdated: input.keepUpdated, with: sharer)
+            _ = try await SessionsToolContext.updateShare(of: target, with: sharer)
         }
     }
 
@@ -298,8 +290,6 @@ extension SessionsGraphAPI {
                 .description("True when the share has the output of the tool calls.")
             Field("anyoneWithLink", at: \.anyoneWithLink)
                 .description("True when the share was made for anyone with the link.")
-            Field("keepUpdated", at: \.keepUpdated)
-                .description("True when the server updates the share at the end of each turn.")
         }
         .description("The content and the state of the share of a session.")
     }
@@ -334,11 +324,10 @@ extension SessionsGraphAPI {
             InputField("anyoneWithLink", at: \.anyoneWithLink)
                 .defaultValue(defaults.anyoneWithLink)
                 .description("True when anyone with the link can open the share. False: only the invited people.")
-            InputField("keepUpdated", at: \.keepUpdated)
-                .defaultValue(defaults.keepUpdated)
-                .description("True to update the share at the end of each turn. False: the share does not change.")
         }
-        .description("The options of a new share. Each option that you do not give has its default.")
+        .description(
+            "The options of a new share. Each option that you do not give has its default. A share always stays "
+                + "updated.")
     }
 
     /// The `ShareSessionInput` input object.
@@ -358,10 +347,8 @@ extension SessionsGraphAPI {
     static func updateShareInput() -> SchemaType {
         Input(SessionsGraphUpdateShareInput.self, as: SessionsGraphMutation.updateShare.inputName) {
             InputField("id", at: \.id).description(shareIDDescription)
-            InputField("keepUpdated", at: \.keepUpdated)
-                .description("True to update the share at the end of each turn, false to stop that. None: no change.")
         }
-        .description("The shared session to update, and the new value of its switch Keep Updated.")
+        .description("The shared session to update.")
     }
 
     /// The `StopSharingSessionInput` input object.
@@ -387,7 +374,7 @@ extension SessionsGraphAPI {
                     + noSharerRule),
             mutationField(
                 .updateShare, at: SessionsGraphResolver.updateSessionShare,
-                input: "The shared session and its switch Keep Updated.",
+                input: "The shared session.",
                 description: "Updates the share of a session with the session now. The link does not change. A "
                     + "session with no share gives NOT_SHARED. Gives the session. \(noSharerRule)"),
             mutationField(

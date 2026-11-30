@@ -40,8 +40,8 @@ public protocol SessionSharer: Sendable {
     /// share does not change.
     ///
     /// The tool calls this only for a session that has a share. It gives
-    /// the options of that share, with the switch Keep Updated that the call
-    /// asks for.
+    /// the options of that share, with ``SessionShareOptions/keepUpdated``
+    /// set to true.
     ///
     /// - Parameters:
     ///   - session: The id of the session.
@@ -96,10 +96,10 @@ extension SessionSharer {
 public struct SessionShareOptions: Sendable, Equatable, Codable {
     /// The options of `share session` when the call gives no option: the
     /// thoughts and the tool output are in the share (Q76), anyone with the
-    /// link can open it (Q75), and the share is frozen (Q74). This is the
-    /// one place of these defaults.
+    /// link can open it (Q75), and the share always stays updated (D224 of
+    /// TestudoApp). This is the one place of these defaults.
     public static let defaults = SessionShareOptions(
-        includeThoughts: true, includeToolOutput: true, anyoneWithLink: true, keepUpdated: false)
+        includeThoughts: true, includeToolOutput: true, anyoneWithLink: true)
 
     /// True when the snapshot has the thoughts of the agent.
     public var includeThoughts: Bool
@@ -111,8 +111,10 @@ public struct SessionShareOptions: Sendable, Equatable, Codable {
     /// the invited people can open it.
     public var anyoneWithLink: Bool
 
-    /// True when the host updates the snapshot at the end of each turn of
-    /// the session. False when the snapshot changes only on an update.
+    /// True: the host updates the snapshot at the end of the turns of the
+    /// session. A share always stays updated (D224 of TestudoApp), so the
+    /// tool and the `sessions` endpoint always give true, and no call can
+    /// change it. The property stays for the saved format of a share.
     public var keepUpdated: Bool
 
     /// Makes the options.
@@ -124,8 +126,9 @@ public struct SessionShareOptions: Sendable, Equatable, Codable {
     ///     the snapshot.
     ///   - anyoneWithLink: True when anyone with the link can open the
     ///     share.
-    ///   - keepUpdated: True to update the snapshot at the end of each turn.
-    public init(includeThoughts: Bool, includeToolOutput: Bool, anyoneWithLink: Bool, keepUpdated: Bool) {
+    ///   - keepUpdated: True to update the snapshot at the end of the
+    ///     turns. The default is true: a share always stays updated.
+    public init(includeThoughts: Bool, includeToolOutput: Bool, anyoneWithLink: Bool, keepUpdated: Bool = true) {
         self.includeThoughts = includeThoughts
         self.includeToolOutput = includeToolOutput
         self.anyoneWithLink = anyoneWithLink

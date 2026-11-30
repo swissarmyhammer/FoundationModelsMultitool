@@ -42,14 +42,14 @@ struct SessionsToolShareTests {
     /// The text of the failure of the failing sharer.
     private static let failureText = "the iCloud account is signed out"
 
-    /// The options of a share that has all four options different from the
-    /// defaults of `share session`.
+    /// The options of a share that has all three options that a call can
+    /// give different from the defaults of `share session`.
     private static let otherOptions = SessionShareOptions(
-        includeThoughts: false, includeToolOutput: false, anyoneWithLink: false, keepUpdated: true)
+        includeThoughts: false, includeToolOutput: false, anyoneWithLink: false)
 
     /// The fields of `share session` that ask for ``otherOptions``.
     private static var otherOptionFields: [(String, any ConvertibleToGeneratedContent)] {
-        [("thoughts", false), ("toolOutput", false), ("anyoneWithLink", false), ("keepUpdated", true)]
+        [("thoughts", false), ("toolOutput", false), ("anyoneWithLink", false)]
     }
 
     // MARK: - Helpers
@@ -115,12 +115,12 @@ struct SessionsToolShareTests {
         #expect(await sharer.calls == [.share(callerID, .defaults)])
     }
 
-    @Test("the defaults of share session: the thoughts, the tool output, anyone with the link, and not kept updated")
+    @Test("the defaults of share session: the thoughts, the tool output, anyone with the link, and kept updated")
     func theDefaultsOfShareSession() {
         #expect(
             SessionShareOptions.defaults
                 == SessionShareOptions(
-                    includeThoughts: true, includeToolOutput: true, anyoneWithLink: true, keepUpdated: false))
+                    includeThoughts: true, includeToolOutput: true, anyoneWithLink: true, keepUpdated: true))
     }
 
     @Test("share session with each option gives the options to the sharer")
@@ -152,7 +152,7 @@ struct SessionsToolShareTests {
         let sharer = RecordingSessionSharer()
 
         let (callerID, _) = try await Self.callAsSharedCaller(
-            Self.shareOp, [("keepUpdated", true)], options: Self.otherOptions, sharer: sharer)
+            Self.shareOp, [("thoughts", true)], options: Self.otherOptions, sharer: sharer)
 
         #expect(await sharer.calls == [.share(callerID, Self.otherOptions)])
     }
@@ -188,8 +188,6 @@ struct SessionsToolShareTests {
         case thoughts = "Thoughts: not in the share."
         /// The share has no tool output.
         case toolOutput = "Tool output: not in the share."
-        /// The share is kept updated.
-        case keepUpdated = "Keep Updated: on."
     }
 
     @Test("the answer of share session gives the state of the share", arguments: ShareStateFact.allCases)
@@ -211,20 +209,26 @@ struct SessionsToolShareTests {
 
     // MARK: - update share
 
-    @Test("update share with keepUpdated changes only the switch of the share")
-    func updateWithKeepUpdatedChangesTheSwitch() async throws {
+    @Test("update share turns on keepUpdated of a share that was saved with it off")
+    func updateTurnsOnKeepUpdated() async throws {
         let sharer = RecordingSessionSharer()
+        var saved = Self.otherOptions
+        saved.keepUpdated = false
 
-        let (callerID, _) = try await Self.callAsSharedCaller(
-            Self.updateOp, [("keepUpdated", false)], options: Self.otherOptions, sharer: sharer)
+        let (callerID, _) = try await Self.callAsSharedCaller(Self.updateOp, options: saved, sharer: sharer)
 
-        var expected = Self.otherOptions
-        expected.keepUpdated = false
-        #expect(await sharer.calls.last == .update(callerID, expected))
+        #expect(await sharer.calls.last == .update(callerID, Self.otherOptions))
     }
 
-    @Test("update share with no keepUpdated updates the share with its options")
-    func updateWithNoKeepUpdatedKeepsTheOptions() async throws {
+    @Test("the answer of a share does not tell Keep Updated: a share always stays updated")
+    func theAnswerDoesNotTellKeepUpdated() async throws {
+        let output = try await Self.callAsCaller(Self.shareOp, sharer: RecordingSessionSharer())
+
+        #expect(!output.contains("Keep Updated"), "output was: \(output)")
+    }
+
+    @Test("update share updates the share with its options")
+    func updateKeepsTheOptions() async throws {
         let sharer = RecordingSessionSharer()
 
         let (callerID, _) = try await Self.callAsSharedCaller(

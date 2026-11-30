@@ -93,7 +93,6 @@ extension SessionsToolText {
             Link: \(share.url.absoluteString). Who can open it: \(access). \
             Thoughts: \(inShare(share.options.includeThoughts)). \
             Tool output: \(inShare(share.options.includeToolOutput)). \
-            Keep Updated: \(share.options.keepUpdated ? "on" : "off"). \
             Updated: \(share.updatedAt.formatted(.iso8601)).
             """
     }

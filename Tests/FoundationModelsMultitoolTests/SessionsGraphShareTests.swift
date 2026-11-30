@@ -45,13 +45,13 @@ struct SessionsGraphShareTests {
     /// The `session` query of one id, with each field of its share.
     private static let shareQuery = """
         query($id: ID!) { session(id: $id) { share { url anyoneWithLink updatedAt \
-        options { includeThoughts includeToolOutput anyoneWithLink keepUpdated } } } }
+        options { includeThoughts includeToolOutput anyoneWithLink } } } }
         """
 
-    /// The options of a share that has all four options different from the
-    /// defaults of a share.
+    /// The options of a share that has all three options that a call can
+    /// give different from the defaults of a share.
     private static let otherOptions = SessionShareOptions(
-        includeThoughts: false, includeToolOutput: false, anyoneWithLink: false, keepUpdated: true)
+        includeThoughts: false, includeToolOutput: false, anyoneWithLink: false)
 
     /// The `shareSession` mutation of one id, with no options.
     private static let shareMutation = "mutation($id: ID!) { shareSession(input: {id: $id}) { id share { url } } }"
@@ -59,13 +59,11 @@ struct SessionsGraphShareTests {
     /// The `shareSession` mutation of one id, with ``otherOptions``.
     private static let shareWithOptionsMutation = """
         mutation($id: ID!) { shareSession(input: {id: $id, options: {includeThoughts: false, \
-        includeToolOutput: false, anyoneWithLink: false, keepUpdated: true}}) { id } }
+        includeToolOutput: false, anyoneWithLink: false}}) { id } }
         """
 
-    /// The `updateSessionShare` mutation of one id, which turns on the
-    /// switch Keep Updated.
-    private static let updateMutation =
-        "mutation($id: ID!) { updateSessionShare(input: {id: $id, keepUpdated: true}) { id } }"
+    /// The `updateSessionShare` mutation of one id.
+    private static let updateMutation = "mutation($id: ID!) { updateSessionShare(input: {id: $id}) { id } }"
 
     /// The `stopSharingSession` mutation of one id.
     private static let stopMutation =
@@ -159,7 +157,7 @@ struct SessionsGraphShareTests {
         #expect(share["updatedAt"] as? String == DateTime(RecordingSessionSharer.updatedAt).rfc3339)
         #expect(
             share["options"] as? [String: Bool]
-                == ["includeThoughts": false, "includeToolOutput": false, "anyoneWithLink": false, "keepUpdated": true])
+                == ["includeThoughts": false, "includeToolOutput": false, "anyoneWithLink": false])
     }
 
     @Test("the share field of a session with no share is null")
@@ -217,15 +215,35 @@ struct SessionsGraphShareTests {
         #expect(await setup.sharer.calls.isEmpty)
     }
 
-    @Test("updateSessionShare updates the share with the options of the share and the new Keep Updated switch")
+    @Test("updateSessionShare updates the share with the options of the share")
     func updateSessionShareUpdatesTheShare() async throws {
-        let setup = Setup(sharedWith: .defaults)
+        let setup = Setup(sharedWith: Self.otherOptions)
 
         _ = try await setup.run(Self.updateMutation)
 
-        var expected = SessionShareOptions.defaults
-        expected.keepUpdated = true
-        #expect(await setup.sharer.calls == [.update(setup.session.id, expected)])
+        #expect(await setup.sharer.calls == [.update(setup.session.id, Self.otherOptions)])
+    }
+
+    @Test("updateSessionShare turns on keepUpdated of a share that was saved with it off")
+    func updateSessionShareTurnsOnKeepUpdated() async throws {
+        var saved = Self.otherOptions
+        saved.keepUpdated = false
+        let setup = Setup(sharedWith: saved)
+
+        _ = try await setup.run(Self.updateMutation)
+
+        #expect(await setup.sharer.calls == [.update(setup.session.id, Self.otherOptions)])
+    }
+
+    @Test("a share input with keepUpdated is a validation error: no client can stop the updates of a share")
+    func aShareInputWithKeepUpdatedIsAnError() async throws {
+        let setup = Setup(sharedWith: .defaults)
+
+        let reply = try await setup.run(
+            "mutation($id: ID!) { updateSessionShare(input: {id: $id, keepUpdated: false}) { id } }")
+
+        #expect(!reply.messages.isEmpty)
+        #expect(await setup.sharer.calls.isEmpty)
     }
 
     @Test("stopSharingSession stops the share, and gives the session with no share")
