@@ -21,6 +21,14 @@ comments:
     - evidence: swift build --build-tests clean (no warnings); swift test --skip-build: 3375 tests in 288 suites passed, 0 failures. Files: MultiToolConfiguration.swift, MultiTool+Background.swift, MultiTool.swift, Shell/Execute.swift, Discovery/SearchToolsTool.swift, MCP/MCPServer.swift, MCP/MCPServer+Call.swift, MCP/MCPTool.swift, docs/SECURITY.md; tests HardeningTests, MultiToolExecutionTests, MCPServerCallTests, Support/MCPTestSupport, SuspendedContextTests, HostAndEmitterTests, BackgroundSettleGraceTests.
     - next: commit + push, downstream ACPAgent build check, then /review
   timestamp: 2026-12-05T19:35:42.738986+00:00
+- actor: wballard
+  id: 01m93vgbex781p2ffqt1cz13w3
+  text: |-
+    ### commit — changed
+    - evidence: cdebdcc9 feat: background tools have no timeout unless the host sets one (rebased onto ffef668a; rebased tree: 3408 tests in 291 suites passed, no warnings; pushed to main)
+    - downstream: FoundationModelsACPAgent swift package update foundationmodelsmultitool -> cdebdcc, swift build: Build complete, no errors. Its Package.resolved is gitignored, nothing committed there. FoundationModelsRouter does not depend on Multitool, and no Router or ACPAgent source uses executionTimeLimit, defaultExecutionTimeLimit, callTimeout or defaultCallTimeout.
+    - next: /review
+  timestamp: 2026-12-05T19:39:42.429646+00:00
 position_column: doing
 position_ordinal: '80'
 title: 'Background tools: no timeout unless requested (runCode executionTimeLimit, MCP callTimeout)'
@@ -44,4 +52,4 @@ User decision: background tools have no timeout unless one is requested. Shell `
 - [x] Red first: default config has no executionTimeLimit and top-level `timeout(from:)` answers nil; default MCPServer bare call outliving 120 s on the test clock does not time out.
 - [x] Update tests asserting 120 (HardeningTests, RunCodeToolTimeoutTests, MCPServerCallTests, MCPTestSupport); bounded tests pass explicit values.
 - [x] Full suite green, no new warnings; commit + push main.
-- [ ] Check downstream builds (ACPAgent after `swift package update foundationmodelsmultitool`; do not commit its Package.resolved).
+- [x] Check downstream builds (ACPAgent after `swift package update foundationmodelsmultitool`; do not commit its Package.resolved).
