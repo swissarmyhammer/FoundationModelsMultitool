@@ -15,15 +15,19 @@ import FoundationModelsExtras
 /// `maxAgentTurns` and `maxRepairTurns` went with it, and only the
 /// `runCode`-sandbox limits stay.
 public struct MultiToolConfiguration: Sendable, Equatable {
-    /// The tool-level timeout, in seconds, of a single `runCode` call. It is
-    /// the one clock of `runCode`: the call answers it to the engine as its
-    /// work bound (`MultiTool.timeout(from:)`). The default is
-    /// ``defaultExecutionTimeLimit``.
+    /// The tool-level timeout, in seconds, of a single `runCode` call, or
+    /// `nil` for no timeout. When set, it is the one clock of `runCode`: the
+    /// call answers it to the engine as its work bound
+    /// (`MultiTool.timeout(from:)`). The default is `nil`.
+    ///
+    /// A background tool has no clock unless the host asks for one, the same
+    /// as the shell `execute` tool with no `timeout`. The caller can always
+    /// cancel: a cancel of the session, or of the run, ends the snippet.
     ///
     /// A mounted `runCode` call that does not settle inside
     /// ``inlineSettleGrace`` answers its pending envelope, and the snippet
     /// goes on in the background, so the suspended JSC context lives
-    /// past the call. This clock bounds that background snippet too.
+    /// past the call. A host value bounds that background snippet too.
     ///
     /// Each progress event of the snippet resets the clock. Thus a snippet
     /// that reports progress inside each window keeps running, and a snippet
@@ -34,8 +38,8 @@ public struct MultiToolConfiguration: Sendable, Equatable {
     /// cancellation of that task cancels the run — a job that executes JS
     /// stops at its next watchdog poll, and a run that waits ends at once.
     /// The interpreter has no clock of its own, thus this cancellation is
-    /// the only way the clock reaches a running snippet.
-    public let executionTimeLimit: TimeInterval
+    /// the only way a clock reaches a running snippet.
+    public let executionTimeLimit: TimeInterval?
 
     /// How long a `runCode` call waits for its own snippet before it answers
     /// with a completion token.
@@ -70,15 +74,6 @@ public struct MultiToolConfiguration: Sendable, Equatable {
     /// output — see `ResultRendererLimits.consoleCharacterLimit`.
     public let consoleCharacterLimit: Int
 
-    /// The stock tool-level timeout of one `runCode` call, in seconds — see
-    /// ``executionTimeLimit``.
-    ///
-    /// 120 seconds. This package owns the value. The hosting engine of
-    /// FoundationModelsExtras has no stock tool timeout: a hosted tool has a
-    /// timeout only when the tool states one.
-    /// `runCode` states this one.
-    public static let defaultExecutionTimeLimit: TimeInterval = 120
-
     /// The stock wait before a `runCode` call answers — see
     /// ``inlineSettleGrace``.
     ///
@@ -95,9 +90,8 @@ public struct MultiToolConfiguration: Sendable, Equatable {
     /// model free sooner sets a smaller value.
     public static let defaultInlineSettleGrace: TimeInterval = ToolMount.defaultInlineSettleGrace
 
-    /// The stock limits. ``defaultExecutionTimeLimit`` and
-    /// ``defaultInlineSettleGrace`` give the sizing for the work clock and the
-    /// wait. The two character caps are sized on
+    /// The stock limits: no work clock (see ``executionTimeLimit``), and
+    /// ``defaultInlineSettleGrace`` for the wait. The two character caps are sized on
     /// `ResultRendererLimits.defaultReturnValueCharacterLimit` and
     /// `ResultRendererLimits.defaultConsoleCharacterLimit`, which state why
     /// each number is what it is.
@@ -108,17 +102,18 @@ public struct MultiToolConfiguration: Sendable, Equatable {
     /// cannot disable a bound or crash a `runCode` call.
     ///
     /// - Parameters:
-    ///   - executionTimeLimit: see ``executionTimeLimit``.
+    ///   - executionTimeLimit: see ``executionTimeLimit``. `nil`, the
+    ///     default, sets no work clock.
     ///   - inlineSettleGrace: see ``inlineSettleGrace``.
     ///   - returnValueCharacterLimit: see ``returnValueCharacterLimit``.
     ///   - consoleCharacterLimit: see ``consoleCharacterLimit``.
     public init(
-        executionTimeLimit: TimeInterval = MultiToolConfiguration.defaultExecutionTimeLimit,
+        executionTimeLimit: TimeInterval? = nil,
         inlineSettleGrace: TimeInterval = MultiToolConfiguration.defaultInlineSettleGrace,
         returnValueCharacterLimit: Int = ResultRendererLimits.default.returnValueCharacterLimit,
         consoleCharacterLimit: Int = ResultRendererLimits.default.consoleCharacterLimit
     ) {
-        self.executionTimeLimit = max(0, executionTimeLimit)
+        self.executionTimeLimit = executionTimeLimit.map { max(0, $0) }
         self.inlineSettleGrace = max(0, inlineSettleGrace)
         self.returnValueCharacterLimit = max(0, returnValueCharacterLimit)
         self.consoleCharacterLimit = max(0, consoleCharacterLimit)

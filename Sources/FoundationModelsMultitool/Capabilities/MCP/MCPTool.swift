@@ -141,8 +141,8 @@ struct MCPTool: FoundationModels.Tool {
     /// under this tool's own budget or the server's. An `isError` result is
     /// rendered, never thrown: the server's failure is content the model
     /// reads and can react to. So are the two in-band answers of the server,
-    /// a server that is not `.ready` and a bare call that exceeded
-    /// `MCPServer.callTimeout`.
+    /// a server that is not `.ready` and a bare call that exceeded the
+    /// `MCPServer.callTimeout` its host set.
     ///
     /// The text keeps only a placeholder for an image, audio or binary
     /// block. Thus, under an ambient `ToolContext`, the verb also posts the

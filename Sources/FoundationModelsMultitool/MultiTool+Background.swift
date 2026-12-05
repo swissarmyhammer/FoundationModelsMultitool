@@ -132,9 +132,10 @@ extension MultiTool: BackgroundTool {
     /// change the mount or the wait, because `RunCodeArguments` carries no
     /// clock at all.
     ///
-    /// The mount states no clock. The one clock of a `runCode` call is the
-    /// tool-level timeout of ``timeout(from:)``, and the engine reads it ahead
-    /// of the clock of the mount. Thus a clock here would never be consulted.
+    /// The mount states no clock. The one clock a `runCode` call can have is
+    /// the tool-level timeout of ``timeout(from:)``, set by the host, and the
+    /// engine reads it ahead of the clock of the mount. With no host value
+    /// the call has no clock at all, and the caller cancels.
     public var mount: ToolMount? {
         ToolMount(mode: .background, timeout: nil)
     }
@@ -144,15 +145,15 @@ extension MultiTool: BackgroundTool {
     /// nested `tools.runCode` run. Every call at one depth gets the same
     /// timeout, so `arguments` is unread.
     ///
-    /// A top-level run always answers, and never leaves the clock to the
-    /// mount. It is the one clock of a `runCode` call, and the interpreter
-    /// has no clock of its own (see
-    /// `MultiToolConfiguration.executionTimeLimit`). A background snippet is
-    /// exactly what needs a clock, since nothing is blocking on it to notice
-    /// that it ran away.
+    /// A top-level run answers the host's value, and `nil` when the host set
+    /// none: then the call has no clock, the same as the shell `execute` tool
+    /// with no `timeout`, and the caller cancels the run when it must end.
+    /// When the host sets a value, it is the one clock of a `runCode` call,
+    /// and the interpreter has no clock of its own (see
+    /// `MultiToolConfiguration.executionTimeLimit`).
     ///
     /// A nested run (`depth > 0`) answers `nil`. It runs inside the outer
-    /// `runCode` call, and the clock of that call bounds it. A clock here
+    /// `runCode` call, and whatever bounds that call bounds it. A clock here
     /// would be a second clock under the outer one.
     ///
     /// Each progress event of the snippet resets the clock. When the clock

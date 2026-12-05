@@ -89,12 +89,6 @@ public actor MCPServer {
     /// reports at `initialize` when the host names none.
     public static let defaultClientVersion = "1.0"
 
-    /// How many seconds ``defaultCallTimeout`` lasts.
-    private static let defaultCallTimeoutSeconds = 120
-
-    /// The default ``callTimeout`` — see that property.
-    public static let defaultCallTimeout = Duration.seconds(defaultCallTimeoutSeconds)
-
     /// The logger ``init(name:version:clock:callTimeout:renderBudget:elicitationHandler:userPresence:logger:)``
     /// takes when the host supplies none: the swift-log logger of the library.
     ///
@@ -175,14 +169,20 @@ public actor MCPServer {
 
     /// The bound of a call made with no ambient `ToolContext` — a bare host
     /// call, outside any hosted run — measured from the moment the
-    /// request went out, and reset by nothing. Once it elapses, the call
-    /// answers an in-band `isError` result and `notifications/cancelled` goes
-    /// out for the request. Defaults to ``defaultCallTimeout``.
+    /// request went out, and reset by nothing, or `nil` for no bound.
+    /// Defaults to `nil`.
+    ///
+    /// A tool call has no clock unless the host asks for one, the same as the
+    /// shell `execute` tool with no `timeout`: with `nil`, a bare call runs
+    /// until the server answers, the connection drops, or the caller cancels
+    /// its task. When the host sets a bound and it elapses, the call answers
+    /// an in-band `isError` result and `notifications/cancelled` goes out for
+    /// the request.
     ///
     /// A call made under a context is never bounded by this: the engine's
     /// `timeout` is its clock, and every `notifications/progress` resets it.
     /// See `MCPServer+Call.swift`.
-    public let callTimeout: Duration
+    public let callTimeout: Duration?
 
     /// The host's answerer for a server-initiated elicitation that arrives
     /// under no `ToolContext` — the bare-session path. `nil` answers such a
@@ -457,8 +457,7 @@ public actor MCPServer {
     ///     clock here — a virtual clock that never suspends would make the
     ///     timeout win at once against an attempt in flight.
     ///   - callTimeout: The bound of a call made with no ambient
-    ///     `ToolContext` — see ``callTimeout``. Defaults to
-    ///     ``defaultCallTimeout``.
+    ///     `ToolContext` — see ``callTimeout``. Defaults to `nil`, no bound.
     ///   - renderBudget: The render budget every rendered result of this
     ///     server obeys. Defaults to `RenderBudget.default`.
     ///   - elicitationHandler: The host's answerer for a server-initiated
@@ -476,7 +475,7 @@ public actor MCPServer {
         name: String,
         version: String = MCPServer.defaultClientVersion,
         clock: any Clock<Duration> = ContinuousClock(),
-        callTimeout: Duration = MCPServer.defaultCallTimeout,
+        callTimeout: Duration? = nil,
         renderBudget: RenderBudget = .default,
         elicitationHandler: ElicitationHandler? = nil,
         userPresence: UserPresence,
@@ -522,7 +521,7 @@ public actor MCPServer {
         clock: any Clock<Duration>,
         connectAttemptClock: any Clock<Duration>,
         callTimeoutClock: any Clock<Duration>,
-        callTimeout: Duration,
+        callTimeout: Duration?,
         renderBudget: RenderBudget,
         elicitationHandler: ElicitationHandler?,
         userPresence: UserPresence,

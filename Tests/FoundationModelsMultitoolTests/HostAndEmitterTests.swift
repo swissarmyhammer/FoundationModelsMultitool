@@ -6,11 +6,6 @@ import Testing
 
 @testable import FoundationModelsMultitool
 
-/// How many timers a mounted `runCode` call puts on the run clock while it
-/// waits for its settle period: the timeout of the run
-/// (`executionTimeLimit`) and the settle period.
-private let runCodeTimers = 2
-
 /// The progress detail `AmbientRecordingTool(name: "recorder")` posts.
 ///
 /// It goes out through whichever ambient context the tool ran under.
@@ -75,10 +70,10 @@ struct HostAndEmitterTests {
             )
 
             // The latch holds the snippet, thus the call answers only when the
-            // clock moves past the settle period. A mounted `runCode` call puts two
-            // timers on the clock: the timeout of the run and the settle period.
+            // clock moves past the settle period. The default configuration sets
+            // no run timeout, so the settle period is the one timer on the clock.
             let rendered = try await callPastSettlePeriod(
-                on: clock, grace: MultiToolConfiguration.default.inlineSettleGrace, timers: runCodeTimers
+                on: clock, grace: MultiToolConfiguration.default.inlineSettleGrace, timers: settlePeriodTimers
             ) {
                 try await mounted.call(
                     arguments: RunCodeArguments(code: "await tools.gated(); return await tools.recorder();")

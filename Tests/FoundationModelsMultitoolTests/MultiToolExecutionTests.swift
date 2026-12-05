@@ -50,6 +50,18 @@ struct MultiToolExecutionTests {
         #expect(bound == ceiling)
     }
 
+    /// A host that sets no `executionTimeLimit` gives `runCode` no clock: a
+    /// top-level call states no tool-level timeout, and the caller cancels.
+    @Test("a top-level runCode under the default configuration states no tool-level timeout")
+    func defaultTopLevelRunCodeStatesNoTimeout() throws {
+        let registry = try MultiTool.Builder(mode: .open).addTool(TempTool()).buildRegistry()
+        let multiTool = MultiTool(registry: registry)
+
+        let bound = multiTool.timeout(from: RunCodeArguments(code: "return 1;").generatedContent)
+
+        #expect(bound == nil)
+    }
+
     /// A nested `tools.runCode` runs inside the outer `runCode` call. The
     /// clock of the outer call bounds it, thus the nested run states no clock
     /// of its own.

@@ -72,11 +72,6 @@ struct BackgroundSettleGraceTests {
     /// The journal `op` of the shell verb that the notice names.
     private static let executeOp = "execute shell"
 
-    /// How many waits the run clock holds while a mounted `runCode` call
-    /// waits for its settle period: the timeout of the run
-    /// (`executionTimeLimit`) and the settle period.
-    private static let runCodeSleepers = 2
-
     /// How many waits the run clock holds while a top-level `execute` call
     /// waits for its settle period: only the settle period, because
     /// `execute` declares no timeout.
@@ -444,7 +439,7 @@ struct BackgroundSettleGraceTests {
             let log = await SessionOutputLog.reading(session)
 
             let answer = try await callPastSettlePeriod(
-                on: clock, grace: Self.shortGrace, timers: Self.runCodeSleepers
+                on: clock, grace: Self.shortGrace, timers: settlePeriodTimers
             ) {
                 try await log.ask("run the long command")
             }.reply
@@ -506,7 +501,7 @@ struct BackgroundSettleGraceTests {
             let log = await SessionOutputLog.reading(session)
 
             let answer = try await callPastSettlePeriod(
-                on: clock, grace: Self.shortGrace, timers: Self.runCodeSleepers
+                on: clock, grace: Self.shortGrace, timers: settlePeriodTimers
             ) {
                 try await log.ask("run the long command")
             }.reply

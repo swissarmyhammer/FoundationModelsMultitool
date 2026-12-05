@@ -311,9 +311,10 @@ extension MultiTool {
 /// This schema carries no clock, and must not grow one back. A `waitSeconds`
 /// would give the model the wait that the host sets, and a `timeout` would let
 /// a model bound work it does not block on. The host's own
-/// `MultiToolConfiguration.executionTimeLimit` is the ceiling, and
-/// `MultiTool`'s `BackgroundTool` conformance answers it to the engine as the
-/// work bound of every call (see `MultiTool+Background.swift`).
+/// `MultiToolConfiguration.executionTimeLimit` is the ceiling when the host
+/// sets one, and `MultiTool`'s `BackgroundTool` conformance answers it to the
+/// engine as the work bound of every call (see `MultiTool+Background.swift`).
+/// With no host value a call has no clock, and the caller cancels.
 @Generable
 public struct RunCodeArguments {
     /// The JavaScript snippet to run against `tools.*`.

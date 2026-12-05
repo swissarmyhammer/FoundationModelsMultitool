@@ -165,9 +165,10 @@ enum MCPTestSupport {
     /// `GatedClock`, opens it when the attempt is in flight, and reads the
     /// recorded duration.
     ///
-    /// The default of `callTimeoutClock` is also a `GatedClock` that no test
-    /// opens. Thus no bare call of the server times out. A test of the
-    /// bare-call timeout gives its own clock.
+    /// The default `callTimeout` is `nil`, as in `MCPServer`, thus no bare
+    /// call of the server times out. The default of `callTimeoutClock` is
+    /// also a `GatedClock` that no test opens. A test of the bare-call
+    /// timeout gives a bound and its own clock.
     ///
     /// - Parameters:
     ///   - name: The name of the server, and so its identity.
@@ -181,7 +182,7 @@ enum MCPTestSupport {
     ///   - callTimeoutClock: The clock the timer of a bare call sleeps on.
     ///     Defaults to a `GatedClock` that no test opens.
     ///   - callTimeout: The bound of a call made with no ambient
-    ///     `ToolContext`. Defaults to `MCPServer.defaultCallTimeout`.
+    ///     `ToolContext`. Defaults to `nil`, no bound, as `MCPServer` does.
     ///   - renderBudget: The render budget every rendered result of the
     ///     server obeys. Defaults to `RenderBudget.default`.
     ///   - elicitationHandler: The host's answerer for an elicitation that
@@ -197,7 +198,7 @@ enum MCPTestSupport {
         clock: any Clock<Duration> = ManualClock(),
         connectAttemptClock: any Clock<Duration> = GatedClock(),
         callTimeoutClock: any Clock<Duration> = GatedClock(),
-        callTimeout: Duration = MCPServer.defaultCallTimeout,
+        callTimeout: Duration? = nil,
         renderBudget: RenderBudget = .default,
         elicitationHandler: MCPServer.ElicitationHandler? = nil,
         userPresence: UserPresence = .interactive,
@@ -238,7 +239,7 @@ enum MCPTestSupport {
     ///   - callTimeoutClock: The clock the timer of a bare call sleeps on.
     ///     Defaults to a `GatedClock` that no test opens.
     ///   - callTimeout: The bound of a call made with no ambient
-    ///     `ToolContext`. Defaults to `MCPServer.defaultCallTimeout`.
+    ///     `ToolContext`. Defaults to `nil`, no bound, as `MCPServer` does.
     ///   - renderBudget: The render budget every rendered result of the
     ///     server obeys. Defaults to `RenderBudget.default`; a suite of the
     ///     verb passes a tight one.
@@ -262,7 +263,7 @@ enum MCPTestSupport {
         clock: any Clock<Duration> = ManualClock(),
         connectAttemptClock: any Clock<Duration> = GatedClock(),
         callTimeoutClock: any Clock<Duration> = GatedClock(),
-        callTimeout: Duration = MCPServer.defaultCallTimeout,
+        callTimeout: Duration? = nil,
         renderBudget: RenderBudget = .default,
         elicitationHandler: MCPServer.ElicitationHandler? = nil,
         userPresence: UserPresence = .interactive,
@@ -307,7 +308,7 @@ enum MCPTestSupport {
     ///   `MCPServer.connect(via:)` throws.
     static func connectedRecordingMCPServer(
         to scripted: ScriptedServer, name: String,
-        callTimeout: Duration = MCPServer.defaultCallTimeout,
+        callTimeout: Duration? = nil,
         logger: Logger = MCPServer.defaultLogger,
         connectAttemptClock: any Clock<Duration> = GatedClock(),
         callTimeoutClock: any Clock<Duration> = GatedClock()
@@ -338,7 +339,7 @@ enum MCPTestSupport {
     ///   - callTimeoutClock: The clock the timer of a bare call sleeps on.
     ///     Defaults to a `GatedClock` that no test opens.
     ///   - callTimeout: The bound of a bare call of the server. Defaults to
-    ///     `MCPServer.defaultCallTimeout`.
+    ///     `nil`, no bound, as `MCPServer` does.
     ///   - renderBudget: The render budget of the server. Defaults to
     ///     `RenderBudget.default`.
     /// - Returns: The scripted server, which the test keeps alive, and the
@@ -349,7 +350,7 @@ enum MCPTestSupport {
         name: String,
         connectAttemptClock: any Clock<Duration> = GatedClock(),
         callTimeoutClock: any Clock<Duration> = GatedClock(),
-        callTimeout: Duration = MCPServer.defaultCallTimeout,
+        callTimeout: Duration? = nil,
         renderBudget: RenderBudget = .default
     ) async throws -> (scripted: ScriptedServer, server: MCPServer) {
         let scripted = ScriptedServer()

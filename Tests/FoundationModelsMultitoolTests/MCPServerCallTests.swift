@@ -130,14 +130,15 @@ struct MCPServerCallTests {
     ///
     /// - Parameters:
     ///   - tools: The tools to register before the connect.
-    ///   - callTimeout: The bound of a bare call of the server.
+    ///   - callTimeout: The bound of a bare call of the server. Defaults to
+    ///     `nil`, no bound, as `MCPServer` does.
     ///   - callTimeoutClock: The clock the timer of a bare call sleeps on.
     ///     Defaults to a `GatedClock` that no test opens.
     /// - Returns: The scripted server, which the test keeps alive, and the
     ///   connected server.
     /// - Throws: What the connect throws.
     private static func connected(
-        serving tools: [ScriptedTool], callTimeout: Duration = MCPServer.defaultCallTimeout,
+        serving tools: [ScriptedTool], callTimeout: Duration? = nil,
         callTimeoutClock: any Clock<Duration> = GatedClock()
     ) async throws -> (scripted: ScriptedServer, server: MCPServer) {
         try await MCPTestSupport.connectedMCPServer(
@@ -468,6 +469,42 @@ struct MCPServerCallTests {
                 await Self.expectOneCancelledNotification(recordedBy: scripted, afterDisconnectOf: server)
             }
         }
+    }
+
+    /// A server built with the public initializer and no `callTimeout`
+    /// bounds no bare call: a background tool has no clock unless the host
+    /// asks for one, and the caller cancels.
+    @Test("a server built with no callTimeout has no bare-call bound")
+    func aDefaultServerHasNoCallTimeout() async {
+        let server = MCPServer(name: Self.serverName, userPresence: .headless)
+
+        #expect(await server.callTimeout == nil)
+    }
+
+    /// A bare call of a server with no `callTimeout` runs until it settles,
+    /// however long that takes. The timer clock is a `ManualClock`, which
+    /// ends any sleep at once, so a timer of any bound (the old 120 seconds
+    /// among them) would end the call before the release. The call instead
+    /// answers the tool's own result, and no timer asked the clock for a
+    /// sleep.
+    @Test("a bare call with no callTimeout outlives any bound and answers the tool's result")
+    func aBareCallWithNoCallTimeoutIsNeverTimedOut() async throws {
+        let held = HeldScriptedTool(named: Self.heldToolName)
+        let clock = ManualClock()
+        let (scripted, server) = try await Self.connected(serving: [held.scriptedTool], callTimeoutClock: clock)
+        try await MCPTestSupport.withConnection(of: server) {
+            try await ensuring({ await held.release() }) {
+                let call = try await Self.watchHeldCall(on: held) {
+                    try await server.call(name: Self.heldToolName, arguments: nil)
+                }
+                await held.release()
+                let result = try await call.task.value
+
+                #expect(result.isError != true)
+                #expect(clock.recordedSleeps.isEmpty)
+            }
+        }
+        withExtendedLifetime(scripted) {}
     }
 
     /// The timer of a bare call sleeps on the clock that the server got at

@@ -519,10 +519,11 @@ extension Execute {
 
     /// The time between two heartbeat events of a run: 30 seconds.
     ///
-    /// It is well inside the no-progress window of a `runCode` call (120
-    /// seconds by default, `MultiToolConfiguration.defaultExecutionTimeLimit`),
-    /// thus a live command keeps the call that awaits it alive. One event in
-    /// this time costs little in a transcript.
+    /// A `runCode` call has no clock unless the host sets
+    /// `MultiToolConfiguration.executionTimeLimit`. When the host sets one,
+    /// this interval sits well inside any sensible no-progress window, thus a
+    /// live command keeps the call that awaits it alive. One event in this
+    /// time costs little in a transcript.
     static let heartbeatInterval = Duration.seconds(30)
 
     /// The most characters of the command line a heartbeat event names.

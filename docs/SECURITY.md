@@ -199,10 +199,12 @@ has no guard. A host that mounts the shell must accept these rights, or use
 
 ## What the watchdog and caps bound
 
-- **Execution time** — a `runCode` call has one outer timeout: the
+- **Execution time** — a `runCode` call has at most one outer timeout: the
   tool-level timeout `MultiTool.timeout(from:)`. Its value is
-  `MultiToolConfiguration.executionTimeLimit`, which defaults to
-  `MultiToolConfiguration.defaultExecutionTimeLimit` (120 seconds). Each
+  `MultiToolConfiguration.executionTimeLimit`, which defaults to `nil`: no
+  timeout. A background tool has no clock unless the host asks for one, the
+  same as the shell `execute` tool with no `timeout`, and the caller cancels
+  the run when it must end. When the host sets a value, each
   progress event of the snippet resets this timeout. When the timeout ends,
   the engine cancels the run, and the call ends as timed out. The same
   timeout bounds a snippet that continues in the background after the call
@@ -220,7 +222,8 @@ has no guard. A host that mounts the shell must accept these rights, or use
   completion under `RunBinding.innerCallMount`, and that mount states no
   timeout. A nested `tools.runCode` call has no timeout of its own either:
   `MultiTool.timeout(from:)` gives `nil` for a run at a depth more than 0.
-  The tool-level timeout of the outer `runCode` call bounds each inner call.
+  The tool-level timeout of the outer `runCode` call, when the host sets
+  one, bounds each inner call.
   When that timeout cancels the outer run, the cancellation goes to each
   inner call in flight.
 - **Web time** — the web verbs have no clock of their own.

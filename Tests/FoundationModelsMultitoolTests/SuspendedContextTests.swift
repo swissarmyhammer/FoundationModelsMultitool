@@ -42,9 +42,8 @@ struct SuspendedContextTests {
         )
 
         // `RunCodeArguments` carries no clock, so there is nothing to clamp:
-        // the host's ceiling is the whole answer. A background snippet is
-        // exactly what needs one, because nothing is blocking on it to notice
-        // that it ran away.
+        // the host's ceiling is the whole answer. With no host ceiling the
+        // snippet has no clock, and the caller cancels.
         #expect(Self.workBound(of: multiTool) == ceiling)
         #expect(Self.workBound(of: MultiTool(registry: try Self.registry(exposing: GatedTool(latch: ToolReleaseLatch()))))
             == MultiToolConfiguration.default.executionTimeLimit)
@@ -85,13 +84,14 @@ struct SuspendedContextTests {
 
     @Test("a snippet whose call returned the envelope is still alive well after it, and still settles with its real result")
     func backgroundSnippetStaysAliveWellPastItsCall() async throws {
-        try await Self.withHarness { harness in
+        let bounded = MultiToolConfiguration(executionTimeLimit: Self.hostRunTimeoutSeconds, inlineSettleGrace: 0)
+        try await Self.withHarness(configuration: bounded) { harness in
             let rendered = try await harness.mounted.call(
                 arguments: RunCodeArguments(code: Self.gatedSnippet)
             )
             let token = try Self.completionToken(of: rendered)
             // The run plane waits on the manual clock of the harness: the timeout
-            // of the run is the one wait on it. The clock moves past the alive
+            // of the run, which the host sets here, is the one wait on it. The clock moves past the alive
             // window only after that timer waits, in a fixed order. A timer that
             // ends inside the window ends here, and no real time passes. The
             // wait also ends when the run ends, and the checks below then fail.
@@ -216,9 +216,16 @@ struct SuspendedContextTests {
     private static let aliveWindow: Duration = .milliseconds(600)
 
     /// How many waits the run clock holds while the gated run is in the
-    /// background: the timeout of the run (`executionTimeLimit`). The settle
-    /// period of the harness is `0`, thus it adds no wait.
+    /// background under ``hostRunTimeoutSeconds``: the timeout of the run
+    /// (`executionTimeLimit`). The settle period of the harness is `0`, thus
+    /// it adds no wait.
     private static let runTimeoutSleepers = 1
+
+    /// The `executionTimeLimit` a host sets for the alive-window test, in
+    /// seconds. The default configuration sets none, so the test sets one to
+    /// put a timer on the clock: longer than ``aliveWindow``, thus the run
+    /// must still be alive when the clock moved that far.
+    private static let hostRunTimeoutSeconds: TimeInterval = 1
 
     /// The snippet every suspended-context test runs.
     ///

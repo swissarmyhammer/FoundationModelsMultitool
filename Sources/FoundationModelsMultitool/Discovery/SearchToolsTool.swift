@@ -512,7 +512,8 @@ extension SearchToolsTool: BackgroundTool {
     /// slow calls, every discovery call was backgrounded, and the model never
     /// obtained the catalog: three real-model runs ended
     /// `invoked=[] returned=[]` answering "I don't have access to real-time
-    /// weather data". Under the stock 120-second work clock, that clock
+    /// weather data". Under the 120-second work clock that was then the
+    /// stock one, that clock
     /// cancelled it instead —
     /// `ToolMountError.timedOut(tool: "searchTools", timeoutSeconds: 120.0)`,
     /// and the answer stopped in its first call.

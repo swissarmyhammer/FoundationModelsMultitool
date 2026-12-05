@@ -16,14 +16,12 @@ import FoundationModelsRouter
 struct HardeningTests {
     // MARK: - MultiToolConfiguration itself
 
-    @Test("MultiToolConfiguration.default carries the background engine's own work clock and each renderer default")
+    @Test("MultiToolConfiguration.default carries no work clock and each renderer default")
     func defaultConfigurationMatchesTheEngineAndRendererDefaults() {
         let configuration = MultiToolConfiguration.default
-        // The work bound's default is the engine's own. It is the one clock a
-        // background `runCode` call has: the wait clock is gone with the race
-        // it served — see `MultiToolConfiguration.executionTimeLimit`.
-        #expect(configuration.executionTimeLimit == MultiToolConfiguration.defaultExecutionTimeLimit)
-        #expect(MultiToolConfiguration.defaultExecutionTimeLimit == 120)
+        // A background `runCode` call has no clock unless the host sets one:
+        // the caller cancels — see `MultiToolConfiguration.executionTimeLimit`.
+        #expect(configuration.executionTimeLimit == nil)
         #expect(configuration.returnValueCharacterLimit == ResultRendererLimits.default.returnValueCharacterLimit)
         #expect(configuration.consoleCharacterLimit == ResultRendererLimits.default.consoleCharacterLimit)
     }

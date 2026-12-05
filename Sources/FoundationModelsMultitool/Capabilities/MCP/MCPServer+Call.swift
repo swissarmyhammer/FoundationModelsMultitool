@@ -33,9 +33,10 @@
 // request, and a call with no ambient context has no engine to bound it.
 // Neither is a `LostRunError` — nothing was in flight — and neither is thrown:
 // each answers an `isError` result the model reads. The bare call is bounded
-// by `callTimeout`, a fixed bound; the engine's clock, which progress resets,
-// is what bounds every call made under a context, and this file keeps no
-// clock for those.
+// by `callTimeout` only when the host sets one, a fixed bound; with none (the
+// default) it has no clock, and the caller cancels. The engine's clock, which
+// progress resets, is what bounds every call made under a context, and this
+// file keeps no clock for those.
 //
 // **What a drop leaves behind.** `MCP.Client` never resumes a pending request
 // on its own when the transport drops — see `DropObservingTransport.swift` —
@@ -138,7 +139,8 @@ extension MCPServer {
     /// `ToolContext.progress(_:)` on that context, so the engine's clock
     /// resets, and the test sink of a run sees a `progress` event with the
     /// run's `correlationID`. A call with no ambient context routes no
-    /// progress and is bounded by ``callTimeout`` instead.
+    /// progress and is bounded by ``callTimeout`` instead, when the host set
+    /// one; with none, it runs until it settles or the caller cancels.
     ///
     /// A result with `isError: true` returns as a value. So does the answer of
     /// a server that is not `.ready`, and the answer of a bare call that
@@ -482,7 +484,8 @@ extension MCPServer {
     /// Starts the timer of a call made with no ambient context: once
     /// ``callTimeout`` elapses with the call still in flight, the call ends
     /// with an in-band `isError` result and `notifications/cancelled` goes
-    /// out for the request.
+    /// out for the request. A server with no ``callTimeout`` starts no timer:
+    /// the call runs until it settles, or until the caller cancels its task.
     ///
     /// The timer sleeps on ``callTimeoutClock``, the clock the server got at
     /// init — the real clock for a host.
@@ -498,13 +501,13 @@ extension MCPServer {
     ///
     /// - Parameter requestID: The id of the bare request.
     private func startBareTimeout(for requestID: ID) {
-        let timeout = callTimeout
+        guard let timeout = callTimeout else { return }
         let clock = callTimeoutClock
         let timer = Task {
             try? await clock.sleep(for: timeout)
             guard !Task.isCancelled else { return }
             cancellationNotices.track {
-                await self.endTimedOutBareCall(requestID: requestID)
+                await self.endTimedOutBareCall(requestID: requestID, after: timeout)
             }
         }
         inFlightCalls[requestID]?.bareTimeout = timer
@@ -514,11 +517,15 @@ extension MCPServer {
     /// sends `notifications/cancelled` for it — the notice the timer of
     /// ``startBareTimeout(for:)`` starts.
     ///
-    /// - Parameter requestID: The id of the bare request that timed out.
-    private func endTimedOutBareCall(requestID: ID) async {
+    /// - Parameters:
+    ///   - requestID: The id of the bare request that timed out.
+    ///   - timeout: The bound the call exceeded: the ``callTimeout`` the
+    ///     timer slept for.
+    private func endTimedOutBareCall(requestID: ID, after timeout: Duration) async {
         await endInFlightCall(requestID: requestID, reason: Self.bareCallTimedOutReason) { entry in
             recordTimeout(of: requestID, on: entry.span)
-            return .success(Self.toolErrorResult(toolName: entry.toolName, reason: timedOutReason))
+            let reason = Self.timedOutReason(after: timeout)
+            return .success(Self.toolErrorResult(toolName: entry.toolName, reason: reason))
         }
     }
 
@@ -598,7 +605,10 @@ extension MCPServer {
 
     /// The reason of the in-band result of a bare call that exceeded
     /// ``callTimeout``.
-    private var timedOutReason: String {
-        "did not answer within \(String(describing: callTimeout)); the request was cancelled."
+    ///
+    /// - Parameter timeout: The bound the call exceeded.
+    /// - Returns: The reason the model reads.
+    private static func timedOutReason(after timeout: Duration) -> String {
+        "did not answer within \(String(describing: timeout)); the request was cancelled."
     }
 }
