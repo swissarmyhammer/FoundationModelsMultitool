@@ -1,0 +1,148 @@
+// `FilesGraphDiffsTests` — the diffs of the `files` GraphQL endpoint
+// (MT-11): each file of the work tree that differs from HEAD, with its
+// unified diff, read with libgit2 in the process.
+//
+// Each case uses its own temporary repository. No case starts a `git`
+// process.
+
+import Foundation
+import FoundationModelsExtras
+import Testing
+
+@testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
+
+/// Tests for the `diffs` and `diff` queries of ``FilesGraph``.
+@Suite("FilesGraphDiffsTests", .ownsTemporaryDirectories, .timeLimit(.minutes(1)))
+struct FilesGraphDiffsTests {
+
+    /// The selection of each diff that a case reads.
+    private static let selection = "{ id path oldPath status diff }"
+
+    /// The endpoint over the work folder of a repository. The case keeps the
+    /// repository until its end: the release of the repository removes its
+    /// folder.
+    ///
+    /// - Parameter repository: The repository.
+    /// - Returns: The endpoint.
+    private static func graph(of repository: TemporaryGitRepository) -> FilesGraph {
+        FilesGraph(context: FileContext(root: repository.workDirectory), watch: FilesGraph.noWatch)
+    }
+
+    /// A repository whose first commit holds `a.txt` and `b.txt`.
+    ///
+    /// - Returns: The repository.
+    private static func committedRepository() throws -> TemporaryGitRepository {
+        let repository = try TemporaryGitRepository()
+        try repository.write("one\ntwo\n", to: "a.txt")
+        try repository.write("keep\n", to: "b.txt")
+        try repository.commit(message: "first")
+        return repository
+    }
+
+    /// Reads the `diffs` list of an endpoint.
+    ///
+    /// - Parameter graph: The endpoint.
+    /// - Returns: The diffs.
+    private static func diffs(of graph: FilesGraph) async throws -> [[String: Any]] {
+        try await GraphQLReply.run("{ diffs \(selection) }", on: graph).list("diffs")
+    }
+
+    @Test("a changed file gives MODIFIED and a unified diff from HEAD to the work tree")
+    func aChangedFileGivesItsDiff() async throws {
+        let repository = try Self.committedRepository()
+        try repository.write("one\nTWO\n", to: "a.txt")
+
+        let diffs = try await Self.diffs(of: Self.graph(of: repository))
+
+        #expect(
+            diffs.map { [$0["id"], $0["path"], $0["status"], $0["diff"]] as? [String] }
+                == [[
+                    "a.txt", "a.txt", "MODIFIED",
+                    "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n"
+                ]])
+    }
+
+    @Test("an untracked file gives ADDED")
+    func anUntrackedFileIsAdded() async throws {
+        let repository = try Self.committedRepository()
+        try repository.write("new\n", to: "c.txt")
+
+        let diffs = try await Self.diffs(of: Self.graph(of: repository))
+
+        #expect(diffs.map { [$0["path"], $0["status"]] as? [String] } == [["c.txt", "ADDED"]])
+    }
+
+    @Test("a removed file gives DELETED")
+    func aRemovedFileIsDeleted() async throws {
+        let repository = try Self.committedRepository()
+        try FileManager.default.removeItem(at: repository.workDirectory.appendingPathComponent("b.txt"))
+
+        let diffs = try await Self.diffs(of: Self.graph(of: repository))
+
+        #expect(diffs.map { [$0["path"], $0["status"]] as? [String] } == [["b.txt", "DELETED"]])
+    }
+
+    @Test("a staged rename gives RENAMED with the old path")
+    func aStagedRenameIsRenamed() async throws {
+        let repository = try Self.committedRepository()
+        try repository.stageRename(from: "b.txt", to: "c.txt")
+
+        let diffs = try await Self.diffs(of: Self.graph(of: repository))
+
+        #expect(
+            diffs.map { [$0["path"], $0["oldPath"], $0["status"]] as? [String] } == [["c.txt", "b.txt", "RENAMED"]])
+    }
+
+    @Test("a clean work tree gives no diff")
+    func aCleanTreeGivesNoDiff() async throws {
+        let repository = try Self.committedRepository()
+
+        let diffs = try await Self.diffs(of: Self.graph(of: repository))
+
+        #expect(diffs.isEmpty && FileManager.default.fileExists(atPath: repository.workDirectory.path))
+    }
+
+    @Test("a folder in no repository gives no diff and no error")
+    func aFolderInNoRepositoryGivesNoDiff() async throws {
+        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphDiffsTests"))
+        let graph = FilesGraph(context: FileContext(root: root), watch: FilesGraph.noWatch)
+
+        let reply = try await GraphQLReply.run("{ diffs { path } }", on: graph)
+
+        #expect(try reply.list("diffs").isEmpty && reply.codes.isEmpty)
+    }
+
+    @Test("diff gives the diff of one changed file")
+    func diffGivesOneFile() async throws {
+        let repository = try Self.committedRepository()
+        try repository.write("one\nTWO\n", to: "a.txt")
+        try repository.write("new\n", to: "c.txt")
+
+        let graph = Self.graph(of: repository)
+
+        let diff = try await GraphQLReply.run("{ diff(path: \"c.txt\") { path status } }", on: graph).object("diff")
+
+        #expect([diff["path"], diff["status"]] as? [String] == ["c.txt", "ADDED"])
+    }
+
+    @Test("diff gives null for a file with no change")
+    func diffGivesNullForAnUnchangedFile() async throws {
+        let repository = try Self.committedRepository()
+
+        let reply = try await GraphQLReply.run("{ diff(path: \"b.txt\") { path } }", on: Self.graph(of: repository))
+
+        #expect(reply.isNull("diff") && reply.codes.isEmpty, "errors: \(reply.messages)")
+    }
+
+    @Test("diff refuses a path outside the session folder with PATH_REFUSED")
+    func diffRefusesAPathOutsideTheRoot() async throws {
+        let repository = try Self.committedRepository()
+
+        let graph = Self.graph(of: repository)
+
+        let reply = try await GraphQLReply.run("{ diff(path: \"/etc/hosts\") { path } }", on: graph)
+
+        #expect(reply.codes == ["PATH_REFUSED"])
+    }
+}

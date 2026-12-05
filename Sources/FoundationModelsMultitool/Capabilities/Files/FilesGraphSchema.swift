@@ -1,0 +1,362 @@
+// The GraphQL schema of the `files` endpoint (MT-11): the object types, the
+// arguments, the context, the resolver and the Graphiti API over one
+// `FileContext`.
+//
+// Each path of a call goes through the `PathGuard` of the files capability,
+// the same guard that the `tools.files` verbs of the model use. The size and
+// the text of a file are field resolvers, so a query that does not select
+// them reads no file.
+
+import Foundation
+import FoundationModelsExtras
+import Graphiti
+import GraphQL
+
+// MARK: - Object type
+
+/// The `File` object: one file, folder or package.
+struct FilesGraphFile: Codable, Sendable {
+    /// The id of the item: its path.
+    let id: ToolkitID
+
+    /// The path of the item, relative to the session folder, or absolute for
+    /// an item of another root of the session.
+    let path: String
+
+    /// The last component of the path.
+    let name: String
+
+    /// The kind of the item.
+    let kind: FilesGraphKind
+
+    /// The location of the item on the disk. Not a field: the `size` and
+    /// `text` resolvers read it.
+    let url: URL
+
+    /// Makes the object of an item.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the item that a client sees.
+    ///   - kind: The kind of the item.
+    ///   - url: The location of the item on the disk.
+    init(path: String, kind: FilesGraphKind, url: URL) {
+        id = ToolkitID(path)
+        self.path = path
+        name = url.lastPathComponent
+        self.kind = kind
+        self.url = url
+    }
+
+    /// Resolves `File.size`: the size in bytes of a file, or the sum of the
+    /// sizes of the files of a package.
+    ///
+    /// The field is a GraphQL `Float`, because a GraphQL `Int` stops at
+    /// 2^31 - 1 and a file can be larger than 2 GiB. A `Float` holds each
+    /// byte count up to 2^53 exactly.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: No argument.
+    /// - Returns: The size, or `nil` for a folder.
+    /// - Throws: ``FilesGraphError/unreadableFile(path:reason:)`` when the
+    ///   size cannot be read.
+    func size(context _: FilesGraphContext, arguments _: NoArguments) throws -> Double? {
+        switch kind {
+        case .folder:
+            return nil
+        case .file:
+            return Double(try readSize(of: url))
+        case .package:
+            let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey])
+            return Double(
+                try (files?.allObjects ?? []).compactMap { $0 as? URL }.reduce(0) { sum, file in
+                    sum + (try readSize(of: file))
+                })
+        }
+    }
+
+    /// Resolves `File.text`: the text of a file that is UTF-8 text.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: No argument.
+    /// - Returns: The text, or `nil` for a folder, a package, and a file that
+    ///   is not UTF-8 text.
+    /// - Throws: ``FilesGraphError/unreadableFile(path:reason:)`` when the
+    ///   file cannot be read.
+    func text(context _: FilesGraphContext, arguments _: NoArguments) throws -> String? {
+        guard kind == .file else {
+            return nil
+        }
+        do {
+            return String(data: try Data(contentsOf: url), encoding: .utf8)
+        } catch {
+            throw FilesGraphError.unreadableFile(path: path, reason: error.localizedDescription)
+        }
+    }
+
+    /// The size in bytes of one item, when it is a regular file.
+    ///
+    /// - Parameter file: The location of the item.
+    /// - Returns: The size, or 0 for an item that is not a regular file.
+    /// - Throws: ``FilesGraphError/unreadableFile(path:reason:)`` when the
+    ///   attributes cannot be read.
+    private func readSize(of file: URL) throws -> Int {
+        do {
+            let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            return values.isRegularFile == true ? values.fileSize ?? 0 : 0
+        } catch {
+            throw FilesGraphError.unreadableFile(path: path, reason: error.localizedDescription)
+        }
+    }
+}
+
+// MARK: - Arguments
+
+/// The arguments of `Query.file` and `Query.diff`.
+struct FilesGraphPathArguments: Codable, Sendable {
+    /// The path, relative to the session folder or absolute.
+    let path: String
+}
+
+// MARK: - Resolver and context
+
+/// The context of one call of the `files` endpoint.
+struct FilesGraphContext: GraphQLRunContext {
+    /// The warnings of the call.
+    let warnings = ResponseWarnings()
+
+    /// The change feed of the session folder, for the `cursor` query and the
+    /// `changes` subscription. A subscription holds it through its context.
+    let changes: FilesGraphChangeFeed
+}
+
+/// The root resolver of the `files` endpoint over the file context.
+struct FilesGraphResolver: Sendable {
+    /// The file context that the verbs of the files capability share.
+    let context: FileContext
+
+    /// The canonical session folder: the base of each relative path that the
+    /// endpoint gives.
+    private var root: URL {
+        FileWalker.canonicalDirectory(context.root)
+    }
+
+    /// Resolves `Query.files`: the file tree of the session folder.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: No argument.
+    /// - Returns: Each file, folder and package of the tree, in path order.
+    func files(context _: FilesGraphContext, arguments _: NoArguments) async -> [FilesGraphFile] {
+        let root = root
+        return await FilesGraphTree.items(under: root, excluding: context.excludePatterns).map { item in
+            FilesGraphFile(path: item.path, kind: item.kind, url: root.appendingPathComponent(item.path))
+        }
+    }
+
+    /// Resolves `Query.file`: one file, folder or package.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The path.
+    /// - Returns: The item, or `nil` when nothing is at the path.
+    /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
+    ///   guard refuses.
+    func file(context _: FilesGraphContext, arguments: FilesGraphPathArguments) throws -> FilesGraphFile? {
+        let url = try guardedURL(of: arguments.path)
+        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]) else {
+            return nil
+        }
+        let kind: FilesGraphKind =
+            values.isDirectory == true ? (values.isPackage == true ? .package : .folder) : .file
+        return FilesGraphFile(path: clientPath(of: url), kind: kind, url: url)
+    }
+
+    /// Resolves `Query.diffs`: each file of the work tree that differs from
+    /// HEAD.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: No argument.
+    /// - Returns: The diffs, in path order, or none for a folder in no
+    ///   repository.
+    /// - Throws: ``FilesGraphError/gitFailed(reason:)`` when libgit2 cannot
+    ///   read the repository.
+    func diffs(context _: FilesGraphContext, arguments _: NoArguments) throws -> [FilesGraphDiff] {
+        try FilesGraphDiffReader(root: root).diffs()
+    }
+
+    /// Resolves `Query.diff`: the diff of one file.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The path.
+    /// - Returns: The diff, or `nil` when the file does not differ from HEAD.
+    /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
+    ///   guard refuses; ``FilesGraphError/gitFailed(reason:)`` when libgit2
+    ///   cannot read the repository.
+    func diff(context _: FilesGraphContext, arguments: FilesGraphPathArguments) throws -> FilesGraphDiff? {
+        let path = clientPath(of: try guardedURL(of: arguments.path))
+        return try FilesGraphDiffReader(root: root).diffs().first { $0.path == path }
+    }
+
+    /// Sends a path through the `PathGuard` of the files capability. The
+    /// folders of the path can be absent, so an absent path gives no file and
+    /// no error.
+    ///
+    /// - Parameter path: The path of the call.
+    /// - Returns: The absolute location.
+    /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
+    ///   guard refuses.
+    private func guardedURL(of path: String) throws -> URL {
+        switch context.pathGuard.validatePath(path, absentFolders: .accepted) {
+        case .success(let url):
+            return url
+        case .failure(let violation):
+            throw FilesGraphError.pathRefused(reason: violation.correctiveMessage)
+        }
+    }
+
+    /// The path of a location that a client sees: relative to the session
+    /// folder, or absolute for a location of another root of the session.
+    ///
+    /// - Parameter url: The location that the guard gave.
+    /// - Returns: The path.
+    private func clientPath(of url: URL) -> String {
+        [root.path, context.root.standardizedFileURL.path].lazy
+            .compactMap { base in FileWalker.relativePath(ofAbsolute: url.path, under: base) }
+            .first ?? url.path
+    }
+}
+
+// MARK: - The API
+
+/// The Graphiti engine of the `files` endpoint.
+struct FilesGraphAPI: API {
+    /// One type of the schema.
+    typealias SchemaType = TypeComponent<FilesGraphResolver, FilesGraphContext>
+
+    /// One root field of the schema: a query or a subscription.
+    typealias SchemaField = FieldComponent<FilesGraphResolver, FilesGraphContext>
+
+    /// The schema of the endpoint, built once. It does not depend on a
+    /// session folder: the resolver that a call gives holds the file context.
+    static let builtSchema = Result { try makeSchema() }
+
+    /// The text of the description of the `path` argument.
+    private static let pathDescription =
+        "The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED."
+
+    /// The root resolver.
+    let resolver: FilesGraphResolver
+
+    /// The schema.
+    let schema: Schema<FilesGraphResolver, FilesGraphContext>
+
+    /// Builds the schema of the endpoint. The `cursor` query, the `changes`
+    /// subscription and its type are in `FilesGraphChanges.swift`.
+    ///
+    /// - Returns: The schema.
+    /// - Throws: An error of the schema builder.
+    private static func makeSchema() throws -> Schema<FilesGraphResolver, FilesGraphContext> {
+        try SchemaBuilder(FilesGraphResolver.self, FilesGraphContext.self)
+            .addToolkitScalars()
+            .addToolkitIDScalar()
+            .add {
+                kindEnum()
+                fileType()
+                diffStatusEnum()
+                diffType()
+                changeType()
+            }
+            .addQuery {
+                Field("files", at: FilesGraphResolver.files)
+                    .description(
+                        "The file tree of the session folder, in path order: each file, folder and package that the "
+                            + "ignore rules of git and the exclude patterns of the host do not exclude. A package is "
+                            + "one leaf. Hidden files are not in the tree.")
+                Field("file", at: FilesGraphResolver.file) {
+                    Argument("path", at: \.path).description(pathDescription)
+                }
+                .description("One file, folder or package, or null when nothing is at the path.")
+                Field("diffs", at: FilesGraphResolver.diffs)
+                    .description(
+                        "Each file of the work tree that differs from HEAD, in path order, with its unified diff. "
+                            + "None when the session folder is in no git repository.")
+                Field("diff", at: FilesGraphResolver.diff) {
+                    Argument("path", at: \.path).description(pathDescription)
+                }
+                .description("The diff of one file, or null when the file does not differ from HEAD.")
+                cursorField()
+            }
+            .addSubscription {
+                changesField()
+            }
+            .build()
+    }
+
+    /// The `FileKind` enum.
+    ///
+    /// - Returns: The type.
+    private static func kindEnum() -> SchemaType {
+        Enum(FilesGraphKind.self, as: "FileKind") {
+            Value(.file).description("A regular file.")
+            Value(.folder).description("A folder.")
+            Value(.package).description("A folder that the Finder shows as one file, for example an .rtfd document.")
+        }
+        .description("The kind of an item of the file tree.")
+    }
+
+    /// The `File` type.
+    ///
+    /// - Returns: The type.
+    private static func fileType() -> SchemaType {
+        Type(FilesGraphFile.self, as: "File") {
+            Field("id", at: \.id).description("The id of the item: its path.")
+            Field("path", at: \.path)
+                .description("The path, relative to the session folder; absolute for another folder of the session.")
+            Field("name", at: \.name).description("The last component of the path.")
+            Field("kind", at: \.kind).description("The kind of the item.")
+            Field("size", at: FilesGraphFile.size)
+                .description(
+                    "The size in bytes: of the file, or of all the files of a package. Null for a folder. A Float, "
+                        + "because a file can be larger than the largest Int; each size up to 2^53 is exact.")
+            Field("text", at: FilesGraphFile.text)
+                .description(
+                    "The text of a file that is UTF-8 text. Null for a folder, a package and a file that is not "
+                        + "UTF-8 text. Select size first for a large file.")
+        }
+        .description("One file, folder or package of the session folder.")
+    }
+
+    /// The `FileDiffStatus` enum.
+    ///
+    /// - Returns: The type.
+    private static func diffStatusEnum() -> SchemaType {
+        Enum(FilesGraphDiffStatus.self, as: "FileDiffStatus") {
+            Value(.added).description("A file that HEAD does not hold.")
+            Value(.modified).description("A file with other content than in HEAD.")
+            Value(.deleted).description("A file that HEAD holds and the work tree does not.")
+            Value(.renamed).description("A file with a staged rename from oldPath.")
+        }
+        .description("The status of a file of the work tree against HEAD.")
+    }
+
+    /// The `FileDiff` type.
+    ///
+    /// - Returns: The type.
+    private static func diffType() -> SchemaType {
+        Type(FilesGraphDiff.self, as: "FileDiff") {
+            Field("id", at: \.id).description("The id of the diff: the path of the file.")
+            Field("path", at: \.path).description("The path of the file, relative to the session folder.")
+            Field("oldPath", at: \.oldPath).description("The path of the file in HEAD before a rename, or null.")
+            Field("status", at: \.status).description("The status of the file against HEAD.")
+            Field("diff", at: \.diff)
+                .description(
+                    "The unified diff from HEAD to the work tree, as git diff gives it. A side that is not UTF-8 "
+                        + "text gives a 'Binary files ... differ' line.")
+        }
+        .description("One file of the work tree that differs from HEAD.")
+    }
+}

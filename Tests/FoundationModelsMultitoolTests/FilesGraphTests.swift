@@ -1,0 +1,284 @@
+// `FilesGraphTests` — the behavioral suite of the `files` GraphQL endpoint
+// (MT-11): the facts of the endpoint, the toolkit conformance, the schema
+// golden file, the file tree, one file, and the endpoint that `runCode`
+// gives.
+//
+// Each case uses its own temporary session folder. The endpoint of a case
+// starts no watch of the disk, so no case waits for an event of the system.
+
+import Foundation
+import FoundationModels
+import FoundationModelsExtras
+import GraphQL
+import Testing
+
+@testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
+
+/// Behavioral tests for ``FilesGraph``.
+@Suite("FilesGraphTests", .ownsTemporaryDirectories, .timeLimit(.minutes(1)))
+struct FilesGraphTests {
+
+    // MARK: - Fixtures
+
+    /// The text of each file that a case writes, unless the case gives one.
+    private static let text = "hello\n"
+
+    /// The selection of each item of the tree that a case reads.
+    private static let itemSelection = "{ id path name kind }"
+
+    /// A session folder and its endpoint, for one case.
+    struct Setup {
+        /// The session folder.
+        let root: URL
+
+        /// The endpoint over the session folder.
+        let graph: FilesGraph
+
+        /// Makes an empty session folder and its endpoint.
+        ///
+        /// - Parameter excludePatterns: The host exclude patterns of the
+        ///   files capability.
+        init(excludePatterns: [String] = []) {
+            root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphTests"))
+            graph = FilesGraph(
+                context: FileContext(root: root, excludePatterns: excludePatterns), watch: FilesGraph.noWatch)
+        }
+
+        /// Writes a text file, and makes each parent folder that is missing.
+        ///
+        /// - Parameters:
+        ///   - path: The path of the file, relative to the session folder.
+        ///   - text: The text of the file.
+        func write(_ path: String, text: String = FilesGraphTests.text) throws {
+            try write(path, data: Data(text.utf8))
+        }
+
+        /// Writes a file, and makes each parent folder that is missing.
+        ///
+        /// - Parameters:
+        ///   - path: The path of the file, relative to the session folder.
+        ///   - data: The bytes of the file.
+        func write(_ path: String, data: Data) throws {
+            let url = root.appendingPathComponent(path, isDirectory: false)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url)
+        }
+
+        /// Runs one document on the endpoint.
+        ///
+        /// - Parameter document: The GraphQL document.
+        /// - Returns: The response.
+        func run(_ document: String) async throws -> GraphQLReply {
+            try await GraphQLReply.run(document, on: graph)
+        }
+    }
+
+    // MARK: - The endpoint contract
+
+    @Test("the endpoint is files, version 1, with the session folder scope")
+    func theEndpointFacts() {
+        let graph = Setup().graph
+
+        #expect(
+            [graph.name, graph.version, graph.scope.rawValue]
+                == ["files", "1", GraphQLEndpointScope.sessionFolder.rawValue])
+    }
+
+    @Test("the endpoint conforms with no exception, with the tree and fileChanges alias probes")
+    func theEndpointConforms() async throws {
+        let setup = Setup()
+        try setup.write("a.txt")
+        let cursor = try await GraphQLReply.cursor(of: setup.graph)
+        try setup.write("b.txt")
+        await setup.graph.changes.rescan()
+        let probes = [
+            GraphQLAliasProbe(query: "{ tree { path } }", from: "tree", to: "files"),
+            GraphQLAliasProbe(
+                query: "subscription($after: String) { fileChanges(after: $after) { added } }",
+                variables: ["after": .string(cursor)], from: "fileChanges", to: "changes", kind: .subscription),
+        ]
+
+        let problems = await GraphQLEndpointConformance.problems(
+            of: setup.graph, scope: .sessionFolder, probes: probes, codes: FilesGraphError.codes,
+            clock: ManualRunClock())
+
+        #expect(problems.isEmpty, "problems: \(problems)")
+    }
+
+    @Test("the schema matches the golden file")
+    func theSchemaMatchesTheGoldenFile() {
+        let goldenFile = RepositoryFile.root
+            .appendingPathComponent("Tests/FoundationModelsMultitoolTests/Goldens")
+            .appendingPathComponent("files.graphql")
+
+        let problems = GraphQLSchemaGolden.problems(of: Setup().graph.schema, against: goldenFile)
+
+        #expect(problems.isEmpty, "problems: \(problems)")
+    }
+
+    @Test("the schema has no Mutation type: the endpoint is read-only")
+    func theSchemaHasNoMutation() throws {
+        let schema = try buildSchema(source: Setup().graph.schema)
+
+        #expect(schema.mutationType == nil)
+    }
+
+    // MARK: - The tree
+
+    @Test("files gives each file and each folder, in path order, with the path as the id")
+    func filesGivesTheTree() async throws {
+        let setup = Setup()
+        try setup.write("Sources/App/main.swift")
+        try setup.write("README.md")
+
+        let items = try await setup.run("{ files \(Self.itemSelection) }").list("files")
+
+        #expect(
+            items.map { [$0["id"], $0["path"], $0["name"], $0["kind"]] as? [String] }
+                == [
+                    ["README.md", "README.md", "README.md", "FILE"],
+                    ["Sources", "Sources", "Sources", "FOLDER"],
+                    ["Sources/App", "Sources/App", "App", "FOLDER"],
+                    ["Sources/App/main.swift", "Sources/App/main.swift", "main.swift", "FILE"],
+                ])
+    }
+
+    @Test("a package is one leaf of the tree, with none of its files")
+    func aPackageIsOneLeaf() async throws {
+        let setup = Setup()
+        try setup.write("Docs/Guide.rtfd/TXT.rtf")
+        try setup.write("Docs/Guide.rtfd/image.png")
+
+        let items = try await setup.run("{ files { path kind } }").list("files")
+
+        #expect(
+            items.map { [$0["path"], $0["kind"]] as? [String] }
+                == [["Docs", "FOLDER"], ["Docs/Guide.rtfd", "PACKAGE"]])
+    }
+
+    @Test("files does not give a file that a host exclude pattern names")
+    func filesSkipsTheExcludedFiles() async throws {
+        let setup = Setup(excludePatterns: ["*.log"])
+        try setup.write("build.log")
+        try setup.write("main.swift")
+
+        let paths = try await setup.run("{ files { path } }").list("files").compactMap { $0["path"] as? String }
+
+        #expect(paths == ["main.swift"])
+    }
+
+    @Test("files does not give a file that the ignore rules of git exclude")
+    func filesSkipsTheIgnoredFiles() async throws {
+        let setup = Setup()
+        try setup.write("main.swift")
+        try setup.write(".gitignore", text: "build/\n")
+        try setup.write("build/output.o")
+        try GitFixture.initRepository(at: setup.root)
+
+        let paths = try await setup.run("{ files { path } }").list("files").compactMap { $0["path"] as? String }
+
+        #expect(paths == ["main.swift"])
+    }
+
+    // MARK: - One file
+
+    @Test("file gives the text and the size in bytes of a text file")
+    func fileGivesTheTextAndTheSize() async throws {
+        let setup = Setup()
+        try setup.write("Notes/plan.md", text: "# Plan\n")
+
+        let file = try await setup.run("{ file(path: \"Notes/plan.md\") { id kind size text } }").object("file")
+
+        #expect(
+            [file["id"] as? String, file["kind"] as? String, (file["size"] as? Int).map(String.init),
+             file["text"] as? String]
+                == ["Notes/plan.md", "FILE", "7", "# Plan\n"])
+    }
+
+    @Test("file gives no text for a file that is not UTF-8 text, and still its size")
+    func fileGivesNoTextForABinaryFile() async throws {
+        let setup = Setup()
+        try setup.write("image.bin", data: Data([0xFF, 0xFE, 0x00, 0x01]))
+
+        let file = try await setup.run("{ file(path: \"image.bin\") { size text } }").object("file")
+
+        #expect(file["text"] is NSNull && file["size"] as? Int == 4)
+    }
+
+    @Test("file gives the size of a file larger than 2 GiB")
+    func fileGivesTheSizeOfALargeFile() async throws {
+        let setup = Setup()
+        let size: UInt64 = 3 << 30
+        try setup.write("movie.mov", data: Data())
+        let handle = try FileHandle(forWritingTo: setup.root.appendingPathComponent("movie.mov"))
+        try handle.truncate(atOffset: size)
+        try handle.close()
+
+        let file = try await setup.run("{ file(path: \"movie.mov\") { size } }").object("file")
+
+        #expect((file["size"] as? NSNumber)?.uint64Value == size)
+    }
+
+    @Test("file gives a folder with no size and no text")
+    func fileGivesAFolder() async throws {
+        let setup = Setup()
+        try setup.write("Sources/main.swift")
+
+        let file = try await setup.run("{ file(path: \"Sources\") { kind size text } }").object("file")
+
+        #expect(file["kind"] as? String == "FOLDER" && file["size"] is NSNull && file["text"] is NSNull)
+    }
+
+    @Test("file gives a package with the size of all its files and no text")
+    func fileGivesAPackage() async throws {
+        let setup = Setup()
+        try setup.write("Guide.rtfd/TXT.rtf", text: "abc")
+        try setup.write("Guide.rtfd/Images/one.png", text: "defg")
+
+        let file = try await setup.run("{ file(path: \"Guide.rtfd\") { kind size text } }").object("file")
+
+        #expect(file["kind"] as? String == "PACKAGE" && file["size"] as? Int == 7 && file["text"] is NSNull)
+    }
+
+    @Test("file gives null for a path where there is no file")
+    func fileGivesNullForAnAbsentPath() async throws {
+        let reply = try await Setup().run("{ file(path: \"Missing/absent.txt\") { path } }")
+
+        #expect(reply.isNull("file") && reply.codes.isEmpty)
+    }
+
+    @Test("file refuses a path outside the session folder with PATH_REFUSED")
+    func fileRefusesAPathOutsideTheRoot() async throws {
+        let reply = try await Setup().run("{ file(path: \"/etc/hosts\") { text } }")
+
+        #expect(reply.codes == ["PATH_REFUSED"])
+    }
+
+    @Test("file refuses a path that climbs out of the session folder with PATH_REFUSED")
+    func fileRefusesAClimbingPath() async throws {
+        let reply = try await Setup().run("{ file(path: \"../secret.txt\") { text } }")
+
+        #expect(reply.codes == ["PATH_REFUSED"])
+    }
+
+    // MARK: - The endpoint of runCode
+
+    @Test("runCode gives the files endpoint of its files capability")
+    func runCodeGivesTheFilesEndpoint() throws {
+        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphTests"))
+        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root).buildRegistry()
+
+        let tool: any Tool = MultiTool(registry: registry)
+
+        #expect(
+            (tool as? any GraphQLEndpointTool)?.graphQLEndpoints.map(\.endpointDescription.name) == ["files"])
+    }
+}
+
+extension FilesGraph {
+    /// The watch of a case: none. A case reads the tree again with
+    /// `changes.rescan()`, so it knows when each change is in the log.
+    static let noWatch: FolderTreeWatch.Starter = { _, _ in nil }
+}

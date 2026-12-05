@@ -31,6 +31,7 @@
 
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
 
 /// The files capability: one noun, and the ten verbs of the file session.
 ///
@@ -76,11 +77,21 @@ public struct FilesCapability: Capability {
     /// array and the noun above are the whole of what the surface needs.
     public let tools: [any Tool]
 
+    /// The `files` GraphQL endpoint of the session (MT-11), over the same
+    /// file context as the verbs.
+    let graph: FilesGraph
+
+    /// The GraphQL endpoint of the capability: ``graph``. The top-level
+    /// `runCode` tool gives it in its own `graphQLEndpoints` (D82).
+    public var graphQLEndpoints: [any GraphQLEndpoint] {
+        [graph]
+    }
+
     /// Makes the files capability over one session context.
     ///
     /// The initializer builds one `FileContext` from its six arguments and
     /// hands that context to each verb, which is what makes the ten verbs one
-    /// session. It never throws: the context validates nothing at
+    /// session, and to the `files` GraphQL endpoint (``FilesGraph``). It never throws: the context validates nothing at
     /// construction, and every path question is answered per call, as a
     /// correction in the verb's own result.
     ///
@@ -142,5 +153,6 @@ public struct FilesCapability: Capability {
             Glob(context: context),
             Grep(context: context),
         ]
+        self.graph = FilesGraph(context: context)
     }
 }

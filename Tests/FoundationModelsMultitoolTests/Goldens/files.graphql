@@ -1,0 +1,150 @@
+"""
+A point in time: RFC 3339 text in UTC with milliseconds, like 2026-10-06T14:49:10.690Z.
+"""
+scalar DateTime
+
+"""Any JSON value. The keys of each object are in sorted order."""
+scalar JSON
+
+"""The kind of an item of the file tree."""
+enum FileKind {
+  """A regular file."""
+  FILE
+
+  """A folder."""
+  FOLDER
+
+  """
+  A folder that the Finder shows as one file, for example an .rtfd document.
+  """
+  PACKAGE
+}
+
+"""One file, folder or package of the session folder."""
+type File {
+  """The id of the item: its path."""
+  id: ID!
+
+  """
+  The path, relative to the session folder; absolute for another folder of the session.
+  """
+  path: String!
+
+  """The last component of the path."""
+  name: String!
+
+  """The kind of the item."""
+  kind: FileKind!
+
+  """
+  The size in bytes: of the file, or of all the files of a package. Null for a folder. A Float, because a file can be larger than the largest Int; each size up to 2^53 is exact.
+  """
+  size: Float
+
+  """
+  The text of a file that is UTF-8 text. Null for a folder, a package and a file that is not UTF-8 text. Select size first for a large file.
+  """
+  text: String
+}
+
+"""The status of a file of the work tree against HEAD."""
+enum FileDiffStatus {
+  """A file that HEAD does not hold."""
+  ADDED
+
+  """A file with other content than in HEAD."""
+  MODIFIED
+
+  """A file that HEAD holds and the work tree does not."""
+  DELETED
+
+  """A file with a staged rename from oldPath."""
+  RENAMED
+}
+
+"""One file of the work tree that differs from HEAD."""
+type FileDiff {
+  """The id of the diff: the path of the file."""
+  id: ID!
+
+  """The path of the file, relative to the session folder."""
+  path: String!
+
+  """The path of the file in HEAD before a rename, or null."""
+  oldPath: String
+
+  """The status of the file against HEAD."""
+  status: FileDiffStatus!
+
+  """
+  The unified diff from HEAD to the work tree, as git diff gives it. A side that is not UTF-8 text gives a 'Binary files ... differ' line.
+  """
+  diff: String!
+}
+
+"""
+One change of the file tree of the session folder. Each id is a path, relative to the session folder.
+"""
+type FileChange {
+  """The cursor that resumes the subscription after this change."""
+  cursor: String!
+
+  """The time of the change."""
+  at: DateTime!
+
+  """The paths of the new files, folders and packages."""
+  added: [ID!]!
+
+  """
+  The paths of the files and packages whose content changed: read them again.
+  """
+  changed: [ID!]!
+
+  """The paths of the files, folders and packages that went away."""
+  removed: [ID!]!
+}
+
+type Query {
+  """
+  The file tree of the session folder, in path order: each file, folder and package that the ignore rules of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files are not in the tree.
+  """
+  files: [File!]!
+
+  """One file, folder or package, or null when nothing is at the path."""
+  file(
+    """
+    The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    """
+    path: String!
+  ): File
+
+  """
+  Each file of the work tree that differs from HEAD, in path order, with its unified diff. None when the session folder is in no git repository.
+  """
+  diffs: [FileDiff!]!
+
+  """The diff of one file, or null when the file does not differ from HEAD."""
+  diff(
+    """
+    The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    """
+    path: String!
+  ): FileDiff
+
+  """
+  The cursor of the newest change. Read the files, then subscribe to changes after it.
+  """
+  cursor: String!
+}
+
+type Subscription {
+  """
+  The changes of the file tree after a cursor. RESYNC_REQUIRED ends it when a change after the cursor is lost: read the files and the cursor again, then subscribe with that cursor.
+  """
+  changes(
+    """
+    The cursor to resume after, from the cursor query or a change. None: from now.
+    """
+    after: String
+  ): FileChange!
+}
