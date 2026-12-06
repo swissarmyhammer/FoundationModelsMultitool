@@ -222,6 +222,38 @@ struct RunCodeBudgetTests {
         #expect(length == "\("tools.answer: ".count + 3000 + 1)")
     }
 
+    /// A nested snippet with a long value and a long console. It has console
+    /// output, thus `tools.runCode` throws its text.
+    private static let longNestedCall =
+        "await tools.runCode("
+        + ToolAPIRenderer.jsStringLiteral(#"console.log("c".repeat(9000)); return "x".repeat(9000);"#) + ");"
+
+    @Test("a snippet that catches the error of a nested run reads the full text, also with a small budget")
+    func theCaughtNestedErrorIsWhole() async throws {
+        let code = """
+            try { \(Self.longNestedCall) } catch (error) {
+              const text = String(error);
+              return text.includes("x".repeat(9000)) && text.includes("c".repeat(9000)) && !text.includes("fullText");
+            }
+            """
+
+        #expect(try await Self.run(code, on: try Self.makeRunCode(), in: 600) == "true")
+    }
+
+    @Test("the error of a nested run that no snippet catches fits in the budget, and fullText gives the rest")
+    func theUncaughtNestedErrorFits() async throws {
+        let runCode = try Self.makeRunCode()
+
+        let text = try await Self.run(Self.longNestedCall, on: runCode, in: 600)
+
+        #expect(shownPart(of: text)?.contains("xxx") == true, "the text was: \(text)")
+        #expect(text.utf16.count <= 600)
+        let rest = try Self.rest(in: text)
+        let isWhole = try await Self.run(
+            #"return fullText("\#(rest.id)").includes("c".repeat(9000));"#, on: runCode, in: nil)
+        #expect(isWhole == "true")
+    }
+
     // MARK: - The mail
 
     @Test("the mail of a background run fits in the budget, also when the run fails")

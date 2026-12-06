@@ -141,7 +141,8 @@ enum MultitoolTelemetry {
         /// The size of a prompt, in characters.
         case promptCharacters = "FoundationModelsMultitool.agent_session.prompt_characters"
 
-        /// The size of the output of a tool call, in characters.
+        /// The size of the full output of a tool call, in characters. The model
+        /// can read less: see `ToolContext.modelTextBudget`.
         case outputCharacters = "FoundationModelsMultitool.tool.output_characters"
 
         /// The id of an MCP request. For a `tools/call` it is also the
