@@ -229,9 +229,8 @@ struct FilesGraphResolver: Sendable {
         let treeRoot = FilesGraphTreeRoot(base, sessionFolder: sessionRoot, excluding: context.excludePatterns)
         let files = await FilesGraphTree.items(below: folder, under: treeRoot).map { item in
             let url = treeRoot.url.appendingPathComponent(item.path)
-            let sessionPath = treeRoot.sessionPath(of: item.path)
-            let path = sessionPath.map { $0.isEmpty ? clientPath(of: sessionRoot) : $0 } ?? url.path
-            return FilesGraphFile(path: path, kind: item.kind, url: url)
+            let path = treeRoot.shownPath(of: item.path)
+            return FilesGraphFile(path: path.isEmpty ? clientPath(of: sessionRoot) : path, kind: item.kind, url: url)
         }
         return files.sorted { $0.path < $1.path }
     }

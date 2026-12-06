@@ -17,8 +17,9 @@ import Foundation
 
 /// The successful matches of one glob: the matching paths, newest first.
 ///
-/// The ``files`` are paths relative to the session root, sorted by
-/// modification time with the most recently modified first; ``total`` is the
+/// The ``files`` are paths relative to the session root, or absolute for a
+/// file in another root of the session, sorted by modification time with the
+/// most recently modified first; ``total`` is the
 /// full count of matching files found (before any cap), and ``capped``
 /// reports whether that total exceeded the engine's result cap so ``files``
 /// is a strict prefix of the matches rather than the whole set. When
@@ -28,7 +29,8 @@ struct GlobMatches: Encodable, Sendable {
     /// The glob pattern that produced these matches.
     let pattern: String
 
-    /// The matching paths relative to the session root, most recently modified first.
+    /// The matching paths, most recently modified first: relative to the
+    /// session root, and absolute for a file in another root of the session.
     let files: [String]
 
     /// The total number of matching files found, before any cap is applied.
@@ -75,9 +77,9 @@ enum GlobOutput: CorrectiveEncodable, Sendable {
 /// root), enumerates candidate files (via the libgit2 listing of the
 /// repository when a repository is present and gitignore is respected, else
 /// a plain `FileManager` walk),
-/// matches each candidate against the pattern, and returns the matches
-/// relative to the session root sorted by modification time with the newest
-/// first.
+/// matches each candidate against the pattern, and returns the paths of the
+/// matches (see ``GlobMatches/files``) sorted by modification time with the
+/// newest first.
 ///
 /// The result cap is injected through ``init(maxResults:)`` so tests can
 /// drive the capping path with a small value; when the number of matches
@@ -114,7 +116,7 @@ struct GlobEngine: Sendable {
     /// through `context`'s ``PathGuard`` (refusing the filesystem root and a
     /// nonexistent directory); enumerates candidate files; matches each against
     /// the pattern (filename-only for a pattern with no `/` and no `**`, else the
-    /// relative path); and returns the matches relative to the session root
+    /// relative path); and returns the paths of the matches (see ``GlobMatches/files``)
     /// sorted by modification time, newest first, capped at ``init(maxResults:)``.
     ///
     /// - Parameters:
@@ -150,7 +152,7 @@ struct GlobEngine: Sendable {
 
                 let total = matches.count
                 let capped = total > maximumResults
-                let files = (capped ? Array(matches.prefix(maximumResults)) : matches).map(\.relativePath)
+                let files = (capped ? Array(matches.prefix(maximumResults)) : matches).map(\.resultPath)
                 return .content(GlobMatches(pattern: pattern, files: files, total: total, capped: capped))
             }
     }
@@ -240,10 +242,10 @@ struct GlobEngine: Sendable {
 
     // MARK: Matching
 
-    /// A matching file: its path relative to the session root and its modification date.
+    /// A matching file: its path in the result and its modification date.
     private struct Match {
-        /// The matching file's path relative to the session root.
-        let relativePath: String
+        /// The matching file's path in the result, in the form of ``GlobMatches/files``.
+        let resultPath: String
 
         /// The matching file's modification date, used to order results.
         let modificationDate: Date
@@ -253,7 +255,7 @@ struct GlobEngine: Sendable {
     ///
     /// Enumerates candidate files, matches each against the pattern relative to
     /// `walkRoot` (filename-only or full relative path per the pattern's shape),
-    /// keeps the matches as paths relative to `sessionRoot` paired with their
+    /// keeps the paths of the matches in the result paired with their
     /// modification dates, and sorts them by date descending with a path
     /// tie-break so the order is deterministic.
     ///
@@ -264,7 +266,7 @@ struct GlobEngine: Sendable {
     ///   - excludePatterns: the host exclude patterns, which apply whatever
     ///     `respectGitIgnore` says.
     ///   - walkRoot: the canonical search root.
-    ///   - sessionRoot: the canonical session root the returned paths are relative to.
+    ///   - sessionRoot: the canonical session root that the paths of the result are relative to.
     /// - Returns: the matches sorted newest first.
     private static func collectMatches(
         compiled: GlobPattern,
@@ -282,14 +284,14 @@ struct GlobEngine: Sendable {
             accept: { _, relativeToWalk in
                 compiled.matches(relativePath: relativeToWalk, caseSensitive: caseSensitive)
             },
-            build: { absolute, relativeToSession -> Match? in
+            build: { absolute, shownPath -> Match? in
                 guard let date = modificationDate(ofAbsolute: absolute) else { return nil }
-                return Match(relativePath: relativeToSession, modificationDate: date)
+                return Match(resultPath: shownPath, modificationDate: date)
             }
         )
         matches.sort { lhs, rhs in
             lhs.modificationDate == rhs.modificationDate
-                ? lhs.relativePath < rhs.relativePath
+                ? lhs.resultPath < rhs.resultPath
                 : lhs.modificationDate > rhs.modificationDate
         }
         return matches

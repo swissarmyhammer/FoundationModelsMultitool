@@ -32,7 +32,7 @@ import Foundation
 /// `tools.files.edit`.
 struct GrepMatch: Encodable, Sendable {
     /// The path of the matching file: relative to the session root, and
-    /// absolute for one explicit file in another root of the session.
+    /// absolute for a file in another root of the session.
     let file: String
 
     /// The 1-based physical line number of this line within its file.
@@ -655,8 +655,8 @@ struct GrepEngine: Sendable {
                 if let typeExtensions, !typeExtensions.contains(fileExtension(path: absolute)) { return false }
                 return true
             },
-            build: { absolute, relativeToSession -> Candidate? in
-                Candidate(absolutePath: absolute, resultPath: relativeToSession)
+            build: { absolute, shownPath -> Candidate? in
+                Candidate(absolutePath: absolute, resultPath: shownPath)
             }
         )
         return candidates.sorted { $0.resultPath < $1.resultPath }

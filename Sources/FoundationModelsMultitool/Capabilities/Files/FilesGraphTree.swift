@@ -7,7 +7,8 @@
 // gives no hidden path, no symbolic link and no `.git` file. The tree then
 // drops each file that a host exclude pattern names, so a client sees no file
 // that the search verbs of the model skip. The patterns are relative to the
-// session folder, also when the tree is that of another root of the session. A package (for example an `.rtfd`
+// session folder, also when the tree is that of another root of the session.
+// The search verbs use the same rule. A package (for example an `.rtfd`
 // document or an `.app` bundle) is one leaf, as the Finder shows it. The tree
 // has each folder that holds a leaf, and each folder that the same rules do not
 // exclude, whatever it holds. Thus a new folder and the remove of a folder are
@@ -53,8 +54,9 @@ struct FilesGraphItem: Equatable, Sendable {
     let modifiedAt: Date?
 }
 
-/// The root of a file tree: the session folder, or another root of the session,
-/// which can hold the session folder.
+/// The root of a file tree or of a search: the session folder, a folder in it,
+/// or a folder in another root of the session, which can hold the session
+/// folder.
 ///
 /// The paths of the tree are relative to the root. The host exclude patterns
 /// are relative to the session folder, so they name no item outside it, the
@@ -65,6 +67,11 @@ struct FilesGraphTreeRoot: Sendable {
 
     /// The host exclude patterns of the files capability.
     private let excludePatterns: ExcludePatterns
+
+    /// The path of the root relative to the session folder, or `nil` when the
+    /// session folder does not hold the root. It is empty for the session
+    /// folder itself.
+    private let pathInSession: String?
 
     /// The number of the folders from the root to the session folder, or `nil`
     /// when the root does not hold the session folder.
@@ -82,8 +89,9 @@ struct FilesGraphTreeRoot: Sendable {
     init(_ folder: URL, sessionFolder: URL, excluding excludePatterns: ExcludePatterns) {
         url = FileWalker.canonicalDirectory(folder)
         self.excludePatterns = excludePatterns
-        let path = FileWalker.relativePath(
-            ofAbsolute: FileWalker.canonicalDirectory(sessionFolder).path, under: url.path)
+        let session = FileWalker.canonicalDirectory(sessionFolder).path
+        pathInSession = FileWalker.relativePath(ofAbsolute: url.path, under: session)
+        let path = FileWalker.relativePath(ofAbsolute: session, under: url.path)
         sessionDepth = path.map { $0.split(separator: "/").count }
         self.sessionFolder = FilesGraphFolderNames(path.map { [$0] } ?? [])
     }
@@ -97,8 +105,11 @@ struct FilesGraphTreeRoot: Sendable {
     /// - Returns: The path, empty for the session folder, or `nil` for an item
     ///   that is not in the session folder.
     func sessionPath(of path: String) -> String? {
-        guard let sessionDepth, sessionDepth > 0 else {
-            return sessionDepth.map { _ in path }
+        if let pathInSession {
+            return pathInSession.isEmpty ? path : pathInSession + "/" + path
+        }
+        guard let sessionDepth else {
+            return nil
         }
         let components = path.split(separator: "/")
         let start = components.prefix(sessionDepth).joined(separator: "/")
@@ -106,6 +117,16 @@ struct FilesGraphTreeRoot: Sendable {
             FilesGraphTree.isSameFolder(first, second, under: url)
         }
         return name.map { _ in components.dropFirst(sessionDepth).joined(separator: "/") }
+    }
+
+    /// The path of an item that the caller of a search or of the tree sees.
+    ///
+    /// - Parameter path: The path of the item, relative to the root.
+    /// - Returns: The path relative to the session folder, empty for the
+    ///   session folder, or the absolute path of an item that is not in the
+    ///   session folder.
+    func shownPath(of path: String) -> String {
+        sessionPath(of: path) ?? url.path + "/" + path
     }
 
     /// Tells if the host exclude patterns exclude a file.

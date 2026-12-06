@@ -132,7 +132,9 @@ extension FilesGraphAPI {
         Type(GlobResult.self, as: "GlobResult") {
             Field("pattern", at: \.pattern).description("The glob pattern of the search.")
             Field("files", at: \.files)
-                .description("The paths of the matching files, relative to the session folder, newest first.")
+                .description(
+                    "The paths of the matching files, newest first: relative to the session folder, or absolute for a "
+                        + "file of another folder of the session.")
             Field("total", at: \.total).description("The number of matching files, before the cap.")
             Field("capped", at: \.capped).description("Whether total went past the cap, so files is the newest part.")
         }

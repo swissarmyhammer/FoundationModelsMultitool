@@ -271,7 +271,8 @@ struct FilesGraphFolderTests {
             "query($path: String) { \(field)(\(arguments), path: $path) { files } }",
             variables: ["path": .string(outer.path)])
 
-        #expect(try reply.object(field)["files"] as? [String] == ["a.txt"])
+        let files = try #require(try reply.object(field)["files"] as? [String])
+        #expect(files.sorted() == [outer.path + "/key.txt", outer.path + "/private/open.txt", "a.txt"])
     }
 
     @Test("grep of one file in another root gives the path that file(path:) gives")

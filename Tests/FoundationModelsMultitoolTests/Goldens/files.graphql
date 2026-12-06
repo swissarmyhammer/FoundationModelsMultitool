@@ -252,7 +252,7 @@ type GlobResult {
   pattern: String!
 
   """
-  The paths of the matching files, relative to the session folder, newest first.
+  The paths of the matching files, newest first: relative to the session folder, or absolute for a file of another folder of the session.
   """
   files: [String!]!
 

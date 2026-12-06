@@ -37,7 +37,7 @@ import Logging
 ///   never descended into; otherwise a plain `FileManager` walk is used.
 ///   Each enumeration gives only regular files (see ``isRegularFile(_:)``).
 /// - **Collect-filter-assemble** — ``walkAndFilter(walkRoot:sessionRoot:respectGitIgnore:excludePatterns:accept:build:)``
-///   is the single loop that enumerates, computes relative paths, skips the
+///   is the single loop that enumerates, computes the shown paths, skips the
 ///   files that the host ``ExcludePatterns`` exclude, applies a
 ///   caller-supplied acceptance predicate, and builds a caller-supplied
 ///   result type, thus neither engine hand-rolls that loop.
@@ -86,19 +86,22 @@ enum FileWalker {
     ///
     /// Enumerates the candidate files under `walkRoot` via
     /// ``collectFiles(walkRoot:respectGitIgnore:)``, computes each file's
-    /// path relative to the walk root and to `sessionRoot` (skipping any
-    /// that fall outside either), skips a file that `excludePatterns`
-    /// excludes, offers the walk-relative pair to `accept`, and — for the
-    /// accepted files — hands the session-relative pair to `build`,
-    /// collecting the non-`nil` results in enumeration order. `build` may
-    /// return `nil` to drop a file (for example when an attribute it needs
-    /// cannot be read).
+    /// path relative to the walk root, offers the walk-relative pair to
+    /// `accept`, skips a file that `excludePatterns` excludes, and — for the
+    /// files that stay — hands the absolute path and the shown path to
+    /// `build`, collecting the non-`nil` results in enumeration order.
+    /// `build` may return `nil` to drop a file (for example when an attribute
+    /// it needs cannot be read).
+    ///
+    /// The walk root can be in another root of the session, and it can hold
+    /// the session folder. ``FilesGraphTreeRoot`` has the one rule for the
+    /// shown path and for the host patterns, which the file tree of the
+    /// `files` endpoint also uses.
     ///
     /// This is the single collect-filter-assemble loop both engines share:
-    /// the enumeration, the two relative-path computations, the host
-    /// exclude patterns, and the skip-on-outside bookkeeping live here one
-    /// time, while each engine supplies its own acceptance predicate and its
-    /// own result type through the closures.
+    /// the enumeration, the two path computations, and the host exclude
+    /// patterns live here one time, while each engine supplies its own
+    /// acceptance predicate and its own result type through the closures.
     ///
     /// The host patterns go through ``ExcludePatterns`` here and not through
     /// the ignore rules of the repository, because an ignore rule applies to
@@ -107,17 +110,18 @@ enum FileWalker {
     ///
     /// - Parameters:
     ///   - walkRoot: the canonical directory to enumerate.
-    ///   - sessionRoot: the canonical session root the built results are relative to.
+    ///   - sessionRoot: the canonical session root that the shown paths are relative to.
     ///   - respectGitIgnore: whether a present repository's ignore rules are
     ///     honored. It does not turn off `excludePatterns`: the model sets
     ///     `respectGitIgnore` in a call, but the host patterns are the rule
     ///     of the host, and the model must not turn them off.
     ///   - excludePatterns: the host exclude patterns, matched against the
     ///     path relative to `sessionRoot`; they apply whatever
-    ///     `respectGitIgnore` says.
+    ///     `respectGitIgnore` says, and they name no file outside `sessionRoot`.
     ///   - accept: whether to keep a file, given its absolute path and its walk-relative path.
     ///   - build: builds a result from a kept file's absolute path and its
-    ///     session-relative path, or `nil` to drop it.
+    ///     shown path (see ``FilesGraphTreeRoot/shownPath(of:)``), or `nil` to
+    ///     drop it.
     /// - Returns: the built results, in enumeration order.
     static func walkAndFilter<Element>(
         walkRoot: URL,
@@ -125,15 +129,14 @@ enum FileWalker {
         respectGitIgnore: Bool,
         excludePatterns: ExcludePatterns,
         accept: (_ absolutePath: String, _ walkRelativePath: String) -> Bool,
-        build: (_ absolutePath: String, _ sessionRelativePath: String) -> Element?
+        build: (_ absolutePath: String, _ shownPath: String) -> Element?
     ) async -> [Element] {
+        let root = FilesGraphTreeRoot(walkRoot, sessionFolder: sessionRoot, excluding: excludePatterns)
         var results: [Element] = []
         for absolute in await collectFiles(walkRoot: walkRoot, respectGitIgnore: respectGitIgnore) {
             guard let relativeToWalk = relativePath(ofAbsolute: absolute, under: walkRoot.path) else { continue }
-            guard let relativeToSession = relativePath(ofAbsolute: absolute, under: sessionRoot.path) else { continue }
-            guard !excludePatterns.excludes(relativePath: relativeToSession) else { continue }
-            guard accept(absolute, relativeToWalk) else { continue }
-            guard let element = build(absolute, relativeToSession) else { continue }
+            guard accept(absolute, relativeToWalk), !root.excludes(file: relativeToWalk) else { continue }
+            guard let element = build(absolute, root.shownPath(of: relativeToWalk)) else { continue }
             results.append(element)
         }
         return results
@@ -156,7 +159,9 @@ enum FileWalker {
     /// Thus a tracked file that the work folder no longer holds, a gitlink
     /// (the folder of a submodule), and a tracked symbolic link are not in
     /// the result, and the result does not change with the presence of a
-    /// repository.
+    /// repository. For the same reason it has no file below a symbolic link:
+    /// the index can have the files of a folder that is now a link, and the
+    /// link can go out of the roots of the session.
     ///
     /// A folder outside a repository, a bare repository, a folder in the
     /// repository data (the `.git` folder), and a listing that libgit2 cannot
@@ -172,8 +177,21 @@ enum FileWalker {
         else {
             return nil
         }
-        return listed.compactMap { path in relativePath(ofAbsolute: path, under: prefix) }
-            .filter { path in !path.isEmpty && isRegularFile(directory.appendingPathComponent(path)) }
+        let paths = listed.compactMap { path in relativePath(ofAbsolute: path, under: prefix) }
+        let links = Set(paths.flatMap(FilesGraphTree.folders(holding:)))
+            .filter { folder in isSymbolicLink(directory.appendingPathComponent(folder, isDirectory: false)) }
+        return paths.filter { path in
+            !path.isEmpty && isRegularFile(directory.appendingPathComponent(path))
+                && links.isDisjoint(with: FilesGraphTree.folders(holding: path))
+        }
+    }
+
+    /// Whether a path names a symbolic link now.
+    ///
+    /// - Parameter url: the file URL to test.
+    /// - Returns: `true` when the last part of the path is a symbolic link.
+    private static func isSymbolicLink(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
     }
 
     /// Opens the repository that contains a directory, or gives `nil` when
