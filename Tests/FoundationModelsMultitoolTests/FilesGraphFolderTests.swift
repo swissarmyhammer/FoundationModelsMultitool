@@ -1,0 +1,254 @@
+// `FilesGraphFolderTests` — the argument `path` of `Query.files`: the tree
+// below one folder of the session, with the path rules of `tools.files.list`.
+
+import Foundation
+import GraphQL
+import Testing
+
+@testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
+
+/// Tests for the tree below one folder.
+@Suite("FilesGraphFolderTests", .ownsTemporaryDirectories, .timeLimit(.minutes(1)))
+struct FilesGraphFolderTests {
+
+    /// A session folder and its endpoint.
+    typealias Setup = FilesGraphTests.Setup
+
+    /// Makes a session folder with two folders whose names start with the same
+    /// text, and one file outside them.
+    ///
+    /// - Returns: The setup.
+    private static func sourceTree() throws -> Setup {
+        let setup = Setup()
+        for path in ["Sources/App/main.swift", "Sources/util.swift", "SourcesOld/old.swift", "README.md"] {
+            try setup.write(path)
+        }
+        return setup
+    }
+
+    /// Runs `Query.files` with a path.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the folder.
+    ///   - setup: The session folder and its endpoint.
+    /// - Returns: The response.
+    private static func run(_ path: String, in setup: Setup) async throws -> GraphQLReply {
+        try await setup.run(
+            "query($path: String) { files(path: $path) { id path } }", variables: ["path": .string(path)])
+    }
+
+    /// Reads the paths of the tree below a folder.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the folder.
+    ///   - setup: The session folder and its endpoint.
+    /// - Returns: The paths, in the order of the response.
+    private static func paths(below path: String, in setup: Setup) async throws -> [String] {
+        let reply = try await run(path, in: setup)
+        try #require(reply.codes.isEmpty, "errors: \(reply.messages)")
+        return try reply.list("files").compactMap { $0["path"] as? String }
+    }
+
+    /// Reads the id and the text of one file with `Query.file`.
+    ///
+    /// - Parameters:
+    ///   - id: The id that `Query.files` gave.
+    ///   - setup: The session folder and its endpoint.
+    /// - Returns: The id and the text.
+    private static func file(_ id: String, in setup: Setup) async throws -> [String]? {
+        let reply = try await setup.run(
+            "query($id: String!) { file(path: $id) { id text } }", variables: ["id": .string(id)])
+        let file = try reply.object("file")
+        return [file["id"], file["text"]] as? [String]
+    }
+
+    // MARK: - The tree
+
+    @Test("files with a path gives the tree below that folder, with paths relative to the session folder")
+    func filesGivesTheTreeBelowTheFolder() async throws {
+        let paths = try await Self.paths(below: "Sources", in: Self.sourceTree())
+
+        #expect(paths == ["Sources/App", "Sources/App/main.swift", "Sources/util.swift"])
+    }
+
+    @Test("files takes an inner folder, with and with no slash at its end", arguments: ["Sources/App", "Sources/App/"])
+    func filesTakesAnInnerFolder(_ path: String) async throws {
+        let paths = try await Self.paths(below: path, in: Self.sourceTree())
+
+        #expect(paths == ["Sources/App/main.swift"])
+    }
+
+    @Test("files takes the absolute path of a folder, and the paths of the result stay relative")
+    func filesTakesAnAbsolutePath() async throws {
+        let setup = try Self.sourceTree()
+
+        let paths = try await Self.paths(below: setup.root.appendingPathComponent("Sources/App").path, in: setup)
+
+        #expect(paths == ["Sources/App/main.swift"])
+    }
+
+    @Test("files with the session folder as the path gives the whole tree")
+    func filesOfTheSessionFolderIsTheWholeTree() async throws {
+        let setup = try Self.sourceTree()
+        let tree = try await setup.treePaths()
+
+        let relative = try await Self.paths(below: ".", in: setup)
+        let absolute = try await Self.paths(below: setup.root.path, in: setup)
+
+        #expect(relative == tree && absolute == tree)
+    }
+
+    @Test("files with a null path gives the whole tree")
+    func filesWithANullPathIsTheWholeTree() async throws {
+        let setup = try Self.sourceTree()
+        let tree = try await setup.treePaths()
+
+        let paths = try await setup.run("{ files(path: null) { path } }").list("files").map { $0["path"] as? String }
+
+        #expect(paths == tree)
+    }
+
+    @Test("the id of an item below a folder works in file(path:)")
+    func theIDWorksInFile() async throws {
+        let setup = try Self.sourceTree()
+        let id = try #require(try await Self.run("Sources/App", in: setup).list("files").first?["id"] as? String)
+
+        let file = try await Self.file(id, in: setup)
+
+        #expect(file == ["Sources/App/main.swift", "hello\n"])
+    }
+
+    @Test("files of an empty folder gives no item")
+    func filesOfAnEmptyFolderIsEmpty() async throws {
+        let setup = Setup()
+        try setup.makeFolder("Empty")
+
+        let paths = try await Self.paths(below: "Empty", in: setup)
+
+        #expect(paths.isEmpty)
+    }
+
+    @Test("files takes the name of the disk and gives the name of the index when the letter case differs")
+    func filesTakesTheNameOfTheDisk() async throws {
+        let setup = Setup()
+        try setup.write("docs/a.txt")
+        try GitFixture.initRepository(at: setup.root)
+        try GitFixture.stageAll(in: setup.root)
+        try setup.renameFolder("docs", to: "Docs")
+
+        let paths = try await Self.paths(below: "Docs", in: setup)
+
+        #expect(paths == (try setup.hasCaseSensitiveNames() ? ["Docs/a.txt"] : ["docs/a.txt"]))
+    }
+
+    @Test("files of a folder in another root of the session gives absolute paths, which work in file(path:)")
+    func filesOfAnotherRootGivesAbsolutePaths() async throws {
+        let other = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphFolderTests"))
+        let inner = other.appendingPathComponent("Inner", isDirectory: true)
+        let file = inner.appendingPathComponent("b.txt")
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: false)
+        try Data("other".utf8).write(to: file)
+        let setup = Setup(additionalRoots: [other])
+
+        let rootPaths = try await Self.paths(below: other.path, in: setup)
+        let innerPaths = try await Self.paths(below: inner.path, in: setup)
+        let item = try await Self.file(file.path, in: setup)
+
+        #expect(rootPaths == [inner.path, file.path])
+        #expect(innerPaths == [file.path])
+        #expect(item == [file.path, "other"])
+    }
+
+    // MARK: - The folders that the whole tree does not show
+
+    @Test(
+        "files of a folder that the whole tree does not show, and of a folder in it, gives no item",
+        arguments: [".hidden", ".hidden/Inner", "ignored", "ignored/Inner", "excluded", "excluded/Inner"])
+    func filesOfASkippedFolderIsEmpty(_ path: String) async throws {
+        let setup = Setup(excludePatterns: ["excluded/"])
+        try setup.write(".gitignore", text: "ignored/\n")
+        for folder in [".hidden", "ignored", "excluded"] {
+            try setup.write("\(folder)/Inner/a.txt")
+        }
+        try GitFixture.initRepository(at: setup.root)
+
+        let paths = try await Self.paths(below: path, in: setup)
+
+        #expect(paths.isEmpty)
+    }
+
+    @Test("files of a package, which is one leaf, gives no item", arguments: ["Guide.rtfd", "Guide.rtfd/Images"])
+    func filesOfAPackageIsEmpty(_ path: String) async throws {
+        let setup = Setup()
+        try setup.write("Guide.rtfd/Images/one.png")
+
+        let paths = try await Self.paths(below: path, in: setup)
+
+        #expect(paths.isEmpty)
+    }
+
+    @Test("files gives only the tracked file of an ignored folder, as the whole tree does")
+    func filesGivesATrackedFileOfAnIgnoredFolder() async throws {
+        let setup = Setup()
+        try setup.write("build/kept.txt")
+        try GitFixture.initRepository(at: setup.root)
+        try GitFixture.stageAll(in: setup.root)
+        try setup.write(".gitignore", text: "build/\n")
+        try setup.write("build/output.o")
+
+        let tree = try await setup.treePaths()
+        let paths = try await Self.paths(below: "build", in: setup)
+
+        #expect(tree == ["build", "build/kept.txt"])
+        #expect(paths == ["build/kept.txt"])
+    }
+
+    // MARK: - The refusals
+
+    /// Each path that `tools.files.list` refuses, with the code of the
+    /// endpoint.
+    static let refusals = [
+        ("/etc", "PATH_REFUSED"), ("../other", "PATH_REFUSED"), ("", "PATH_REFUSED"), ("link", "PATH_REFUSED"),
+        ("absent", "INVALID_FILE"), ("absent/inner", "INVALID_FILE"), ("README.md", "INVALID_FILE"),
+    ]
+
+    @Test("files refuses each path that the verb list refuses, with the code that glob gives", arguments: refusals)
+    func filesRefusesThePathsOfTheVerb(path: String, code: String) async throws {
+        let setup = try Self.sourceTree()
+        try FileManager.default.createSymbolicLink(
+            at: setup.root.appendingPathComponent("link"),
+            withDestinationURL: setup.root.appendingPathComponent("Sources", isDirectory: true))
+
+        let listed = try await List(context: setup.context).call(arguments: ListArguments(path: path))
+        let globbed = try await setup.run(
+            #"query($path: String) { glob(pattern: "*.swift", path: $path) { files } }"#,
+            variables: ["path": .string(path)])
+        let reply = try await Self.run(path, in: setup)
+
+        #expect(listed.correction != nil)
+        #expect(globbed.codes == [code])
+        #expect(reply.codes == [code])
+    }
+
+    @Test("the error of an absent folder has the correction of the verb list")
+    func theErrorHasTheCorrectionOfTheVerb() async throws {
+        let setup = Setup()
+        let listed = try await List(context: setup.context).call(arguments: ListArguments(path: "absent"))
+        let correction = try #require(listed.correction)
+
+        let reply = try await Self.run("absent", in: setup)
+
+        #expect(reply.messages == [correction])
+    }
+
+    // MARK: - The names
+
+    @Test("files takes each alias of path from the table", arguments: FileNames.file.parameters[FileNames.key] ?? [])
+    func filesTakesEachAliasOfThePath(_ alias: String) async throws {
+        let reply = try await Self.sourceTree().run("{ files(\(alias): \"Sources/App\") { path } }")
+
+        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
+        #expect(try reply.list("files").compactMap { $0["path"] as? String } == ["Sources/App/main.swift"])
+    }
+}

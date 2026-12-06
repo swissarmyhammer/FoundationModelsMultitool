@@ -1,0 +1,1 @@
+{"id":"01M96PDFCWWWG834K6X16DK36B","timestamp":"2026-12-06T22:08:28.572531Z","op":"create","item_id":"01M96PDFCWPWWFX4V9JYYVMK5N","forward_patch":"--- original\n+++ modified\n@@ -0,0 +1,2 @@\n+color: 1d76db\n+tag_name: no-made-up-limits\n","reverse_patch":"--- original\n+++ modified\n@@ -1,2 +0,0 @@\n-color: 1d76db\n-tag_name: no-made-up-limits\n","transaction_id":null}

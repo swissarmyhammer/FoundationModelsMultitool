@@ -55,7 +55,7 @@ import FoundationModelsExtras
 /// | `tools.files.makeDirectory` | Makes a directory, with its absent parent folders by default. |
 /// | `tools.files.removeDirectory` | Removes a directory: an empty one by default, or a whole tree with `recursive: true`. |
 /// | `tools.files.delete` | Deletes one file, or with `directory: true` an empty directory. |
-/// | `tools.files.edit` | Replaces anchored spans of one file. |
+/// | `tools.files.edit` | Replaces anchored spans of one file, or its whole content. |
 /// | `tools.files.patch` | Applies a multi-file patch envelope. |
 /// | `tools.files.list` | Lists the entries of one directory. |
 /// | `tools.files.glob` | Finds files by name pattern. |

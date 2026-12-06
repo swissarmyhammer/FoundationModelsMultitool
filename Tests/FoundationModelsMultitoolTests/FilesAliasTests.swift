@@ -1,0 +1,323 @@
+// `FilesAliasTests` — the verbs of `tools.files` and the `files` GraphQL
+// endpoint take the same names for the noun `file` (TestudoApp D250, D251).
+//
+// Each case uses its own temporary session folder. The aliases are text here,
+// because the verbs and the endpoint read one table.
+
+import Foundation
+import FoundationModels
+import FoundationModelsExtras
+import GraphQL
+import Testing
+
+@testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
+
+/// A host tool that has an optional `path` and is not a verb of the files.
+private struct PathEchoTool: Tool {
+    /// The arguments of the tool.
+    @Generable
+    struct Arguments {
+        /// The path, or `nil` for none.
+        @Guide(description: "A path.")
+        var path: String?
+    }
+
+    /// The name of the tool.
+    let name = "echoPath"
+
+    /// The description of the tool.
+    let description = "Gives the path back."
+
+    /// Gives the path back.
+    ///
+    /// - Parameter arguments: The path.
+    /// - Returns: The path, or `none`.
+    func call(arguments: Arguments) async throws -> String {
+        arguments.path ?? "none"
+    }
+}
+
+/// Behavioral tests for the shared aliases of the verbs of `tools.files` and
+/// of ``FilesGraph``.
+@Suite("FilesAliasTests", .ownsTemporaryDirectories, .timeLimit(.minutes(1)))
+struct FilesAliasTests {
+
+    /// A session folder and its endpoint.
+    typealias Setup = FilesGraphTests.Setup
+
+    /// The text of each file that a case writes.
+    private static let text = "hello\n"
+
+    /// The aliases of `path`, the key of a file.
+    static let pathAliases = [
+        "id", "fileId", "fileID", "filePath", "file", "fileName", "dir", "directory", "folder", "dirPath", "pathName",
+    ]
+
+    /// The aliases of `find`, each with an alias of `replace`.
+    static let editAliases = [
+        ("oldText", "newText"), ("oldString", "newString"), ("old", "new"), ("search", "replacement"),
+        ("from", "to"), ("before", "after"), ("original", "replace"),
+    ]
+
+    /// A session folder with the file `a.txt`.
+    ///
+    /// - Returns: The setup.
+    private static func setupWithFile() throws -> Setup {
+        let setup = Setup()
+        try setup.write("a.txt", text: text)
+        return setup
+    }
+
+    /// Runs a snippet with the files capability and one host tool.
+    ///
+    /// - Parameters:
+    ///   - code: The snippet.
+    ///   - setup: The session folder.
+    /// - Returns: The answer of `runCode`.
+    private static func run(_ code: String, in setup: Setup) async throws -> String {
+        let registry = try MultiTool.Builder(mode: .open)
+            .withFiles(root: setup.root)
+            .addTool(PathEchoTool())
+            .buildRegistry()
+        return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
+    }
+
+    // MARK: - The verbs
+
+    /// The names that a model can write in `tools.files` for each verb.
+    private static let verbNames = [
+        "read": [
+            "show", "get", "cat", "view", "open", "readFile", "getFile", "showFile", "readText",
+        ],
+        "write": ["add", "create", "new", "save", "writeFile", "createFile", "addFile", "saveFile"],
+        "edit": ["update", "change", "editFile", "updateFile"],
+        "delete": ["remove", "rm", "del", "unlink", "erase", "trash", "deleteFile", "removeFile"],
+        "list": ["all", "allFiles", "ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder"],
+        "glob": ["find", "findFiles", "listFiles", "globFiles", "matchFiles"],
+        "grep": ["search", "rg", "findText", "searchText", "searchFiles", "grepFiles"],
+        "patch": ["patchFiles"],
+        "makeDirectory": ["mkdir", "makeDir", "createDirectory", "createDir", "newDirectory", "addFolder"],
+        "removeDirectory": ["rmdir", "removeDir", "deleteDirectory", "deleteDir", "removeFolder"],
+    ]
+
+    @Test("each other name of a verb is the verb", arguments: verbNames.keys.sorted())
+    func eachNameIsItsVerb(_ verb: String) async throws {
+        let names = try #require(Self.verbNames[verb])
+        let wrong = names.map { #"tools.files.\#($0) === tools.files.\#(verb) ? "" : "\#($0)""# }
+
+        let output = try await Self.run("return [\(wrong.joined(separator: ", "))].join(\"\");", in: Setup())
+
+        #expect(output.contains(#""""#), "\(verb): \(output)")
+    }
+
+    @Test(
+        "a verb of the catalog that each noun has does no work of a file with no group",
+        arguments: ["all", "allFiles", "add", "create", "new", "update", "change"])
+    func aCatalogVerbNeedsItsGroup(_ verb: String) async throws {
+        let output = try await Self.run("return typeof tools.\(verb);", in: Setup())
+
+        #expect(output.contains("undefined"), "output: \(output)")
+    }
+
+    @Test(
+        "a made-up name that holds a name of the catalog is the verb that its other word means",
+        arguments: [("findAllFiles", "glob"), ("searchMatchFiles", "grep"), ("searchShowFile", "grep")])
+    func aCatalogNameIsNotPartOfAnotherName(name: String, verb: String) async throws {
+        let output = try await Self.run("return String(tools.files.\(name) === tools.files.\(verb));", in: Setup())
+
+        #expect(output.contains("true"), "output: \(output)")
+    }
+
+    // MARK: - Two names in one call
+
+    /// One call that gives an old name and a new alias of the table, with a
+    /// text of the answer. Before the table, the call used the old name and
+    /// ignored the new one.
+    static let twoNameCalls = [
+        (#"read({ file: "a.txt", id: "7" })"#, "hello"),
+        (#"read({ filename: "a.txt", fileId: "7", fileID: "8" })"#, "hello"),
+        (#"list({ dir: "sub", id: "7" })"#, "inner.txt"),
+        (#"glob({ pattern: "*", folder: "sub", fileId: "7" })"#, "inner.txt"),
+        (#"grep({ pattern: "hello", file: "a.txt", id: "sub" })"#, "a.txt"),
+        (#"exists({ file: "a.txt", id: "7" })"#, "true"),
+        (#"exists({ file: "a.txt", filePath: "7" })"#, "true"),
+        (#"isFile({ filename: "a.txt", fileId: "7" })"#, "true"),
+        (#"isDirectory({ dir: "sub", id: "7" })"#, "true"),
+        (#"stat({ folder: "sub", fileID: "7" })"#, #""path":"sub""#),
+    ]
+
+    @Test("a new alias does not win against an old name, and does not block it", arguments: twoNameCalls)
+    func anOldNameWins(call: String, answer: String) async throws {
+        let setup = try Self.setupWithFile()
+        try setup.write("sub/inner.txt", text: "inner\n")
+
+        let output = try await Self.run("return JSON.stringify(await tools.files.\(call));", in: setup)
+
+        #expect(output.replacingOccurrences(of: "\\", with: "").contains(answer), "output: \(output)")
+    }
+
+    /// One write that gives an old name and a new alias, with the text of
+    /// `a.txt` after it.
+    static let twoNameWrites = [
+        (#"write({ file: "a.txt", id: "7", content: "new\n" })"#, "new\n"),
+        (#"write({ path: "a.txt", content: "new\n", text: "other" })"#, "new\n"),
+        (#"edit({ path: "a.txt", find: ["hello"], replace: ["bye"], text: "other" })"#, "bye\n"),
+        (#"edit({ path: "a.txt", find: "hello", replace: "bye", text: "other" })"#, "bye\n"),
+        (#"edit({ path: "a.txt", oldText: "hello", newText: "bye", text: "other" })"#, "bye\n"),
+        (#"edit({ file: "a.txt", id: "7", find: ["hello"], replace: ["bye"] })"#, "bye\n"),
+    ]
+
+    @Test("a write with an old name and a new alias uses the old name", arguments: twoNameWrites)
+    func anOldNameWinsInAWrite(call: String, text: String) async throws {
+        let setup = try Self.setupWithFile()
+
+        let output = try await Self.run("return await tools.files.\(call);", in: setup)
+
+        #expect(setup.text(of: "a.txt") == text, "output: \(output)")
+    }
+
+    @Test(
+        "the endpoint refuses two names of one parameter, and changes nothing",
+        arguments: [
+            #"removeFile(input: { file: "a.txt", id: "7" })"#,
+            #"updateFile(input: { path: "a.txt", content: "new", text: "other" })"#,
+            #"updateFile(input: { path: "a.txt", find: ["hello"], oldText: ["x"], replace: ["bye"] })"#,
+            #"updateFile(input: { path: "a.txt", find: ["hello"], replace: ["bye"], newText: ["x"] })"#,
+        ])
+    func theEndpointRefusesTwoNames(_ mutation: String) async throws {
+        let setup = try Self.setupWithFile()
+
+        let reply = try await setup.run("mutation { \(mutation) { id } }")
+
+        #expect(!reply.messages.isEmpty)
+        #expect(setup.text(of: "a.txt") == Self.text)
+    }
+
+    // MARK: - The parameters
+
+    @Test("the verbs and the endpoint take each alias of the path", arguments: pathAliases)
+    func eachPathAliasWorks(_ alias: String) async throws {
+        let setup = try Self.setupWithFile()
+
+        let read = try await Self.run(#"return await tools.files.read({ \#(alias): "a.txt" });"#, in: setup)
+        let query = try await setup.run(#"{ file(\#(alias): "a.txt") { path } }"#)
+        let mutation = try await setup.run(#"mutation { removeFile(input: { \#(alias): "a.txt" }) { path } }"#)
+
+        #expect(read.contains("hello"), "read: \(read)")
+        #expect(try query.object("file")["path"] as? String == "a.txt")
+        // The input of removeFile has its own `directory`.
+        #expect((mutation.data?["removeFile"] as? [String: Any] != nil) == (alias != "directory"))
+    }
+
+    @Test("name is not an alias of the path")
+    func nameIsNotThePath() async throws {
+        let setup = try Self.setupWithFile()
+
+        let read = try await Self.run(#"return await tools.files.read({ name: "a.txt" });"#, in: setup)
+        let query = try await setup.run(#"{ file(name: "a.txt") { path } }"#)
+
+        #expect(read.contains(#"missing its required argument "path""#), "read: \(read)")
+        #expect(query.data?["file"] as? [String: Any] == nil)
+        #expect(!query.codes.isEmpty)
+    }
+
+    @Test(
+        "the questions about a path take its alias id, and take the file before the folder",
+        arguments: [#"{ id: "a.txt" }"#, #"{ dir: "absent", file: "a.txt" }"#])
+    func existsTakesTheAliases(_ arguments: String) async throws {
+        let output = try await Self.run(
+            "return String(await tools.files.exists(\(arguments)));", in: try Self.setupWithFile())
+
+        #expect(output.contains("true"), "output: \(output)")
+    }
+
+    @Test("id is an alias of the path only in the verbs of the files")
+    func anotherToolDoesNotTakeTheID() async throws {
+        let output = try await Self.run(#"return await tools.echoPath({ id: "a.txt" });"#, in: Setup())
+
+        #expect(output.contains("none"), "output: \(output)")
+    }
+
+    @Test("the verbs and the endpoint take text for the content")
+    func textIsTheContent() async throws {
+        let setup = Setup()
+
+        _ = try await Self.run(#"return await tools.files.write({ path: "tool.txt", text: "one" });"#, in: setup)
+        _ = try await setup.run(#"mutation { addFile(input: { path: "endpoint.txt", text: "two" }) { id } }"#)
+
+        #expect([setup.text(of: "tool.txt"), setup.text(of: "endpoint.txt")] == ["one", "two"])
+    }
+
+    @Test("the edit verb and updateFile take content and its alias text", arguments: ["content", "text"])
+    func theEditTakesTheContent(_ name: String) async throws {
+        let tool = try Self.setupWithFile()
+        let endpoint = try Self.setupWithFile()
+        let fields = #"path: "a.txt", \#(name): "new""#
+
+        _ = try await Self.run("return await tools.files.edit({ \(fields) });", in: tool)
+        _ = try await endpoint.run("mutation { updateFile(input: { \(fields) }) { id } }")
+
+        #expect([tool.text(of: "a.txt"), endpoint.text(of: "a.txt")] == ["new", "new"])
+    }
+
+    @Test("an edit with its values by position is the same edit as before the content")
+    func theEditTakesItsValuesByPosition() async throws {
+        let setup = try Self.setupWithFile()
+
+        _ = try await Self.run(#"return await tools.files.edit("a.txt", "hello", "bye");"#, in: setup)
+
+        #expect(setup.text(of: "a.txt") == "bye\n")
+    }
+
+    @Test("the verbs and the endpoint take each alias of find and replace", arguments: editAliases)
+    func eachEditAliasWorks(find: String, replace: String) async throws {
+        let tool = try Self.setupWithFile()
+        let endpoint = try Self.setupWithFile()
+        let fields = #"path: "a.txt", \#(find): ["hello"], \#(replace): ["bye"]"#
+
+        _ = try await Self.run("return await tools.files.edit({ \(fields) });", in: tool)
+        _ = try await endpoint.run("mutation { updateFile(input: { \(fields) }) { id } }")
+
+        #expect([tool.text(of: "a.txt"), endpoint.text(of: "a.txt")] == ["bye\n", "bye\n"])
+    }
+
+    // MARK: - The queries
+
+    /// Each other name of a query, with its document.
+    static let queryNames = [
+        ("listFiles", "files", "{ listFiles { path } }"),
+        ("allFiles", "files", "{ allFiles { path } }"),
+        ("findFiles", "files", "{ findFiles { path } }"),
+        ("tree", "files", "{ tree { path } }"),
+        ("fileTree", "files", "{ fileTree { path } }"),
+        ("getFile", "file", #"{ getFile(id: "a.txt") { path } }"#),
+        ("showFile", "file", #"{ showFile(id: "a.txt") { path } }"#),
+        ("readFile", "file", #"{ readFile(id: "a.txt") { path } }"#),
+        ("changedFiles", "diffs", "{ changedFiles { path } }"),
+    ]
+
+    @Test("the endpoint takes each other name of a query", arguments: queryNames)
+    func eachQueryNameWorks(name: String, field: String, document: String) async throws {
+        let reply = try await Self.setupWithFile().run(document)
+
+        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
+        #expect(reply.rewrote(name, to: field), "rewrites: \(reply.rewrites)")
+    }
+
+    @Test("the subscription takes its other names", arguments: ["fileChanges", "filesChanges"])
+    func eachSubscriptionNameWorks(_ name: String) async throws {
+        let setup = try Self.setupWithFile()
+        let cursor = try await GraphQLReply.cursor(of: setup.graph)
+        try setup.write("b.txt")
+        await setup.graph.changes.rescan()
+
+        let responses = try await setup.graph.subscribe(
+            query: "subscription($after: String) { \(name)(since: $after) { added } }",
+            variables: ["after": .string(cursor)], operationName: nil, viewer: nil)
+        let first = try #require(try await responses.first { _ in true })
+        let reply = try GraphQLReply(json: first)
+
+        #expect(try reply.object(name)["added"] as? [String] == ["b.txt"])
+    }
+}

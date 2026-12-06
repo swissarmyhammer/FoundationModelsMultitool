@@ -604,48 +604,15 @@ import Testing
         #expect(decoded.patch == set.patch)
     }
 
-    // MARK: Partially applied patches
+    // MARK: Patches that fail after a write
 
-    /// Apply a patch that adds one file and deletes an unlinkable one, returning what the session saw.
-    ///
-    /// The delete target is locked immutable, thus its unlink fails — and
-    /// removals run only *after* every write has committed, thus the add
-    /// landed on disk while the whole patch still returns a correction. That
-    /// is the post-commit failure path where the change set must still report
-    /// what changed.
-    ///
-    /// - Parameter recordsChanges: whether the session records a change set.
-    /// - Returns: the correction, the recorded changes, and the session root.
-    /// - Throws: rethrows an operation or seed failure.
-    private static func partiallyAppliedPatch(recordsChanges: Bool) async throws -> (
-        correction: String?, changes: [FileChange], root: URL
-    ) {
-        let (context, root) = try makeContext(
-            recordsChanges: recordsChanges, seeding: [("doomed.txt", "obsolete\n")])
-        let doomed = TestSupport.path("doomed.txt", in: root)
-        #expect(TestSupport.setImmutable(doomed, to: true))
-        defer { TestSupport.setImmutable(doomed, to: false) }
-
-        let output = try await patch(
-            body: """
-                *** Add File: \(TestSupport.path("added.txt", in: root))
-                +added
-                *** Delete File: \(doomed)
-                """,
-            in: context
-        )
-        return (output.correction, await context.changes.drain().changes, root)
-    }
-
-    @Test func aPatchWhoseCommitFailsPartwayRecordsTheFilesThatLanded() async throws {
-        let (context, root) = try Self.makeContext(seeding: [
-            ("first.txt", "first\n"),
-            ("locked.txt", "locked\n"),
-        ])
+    @Test(arguments: [false, true])
+    func aPatchWhoseCommitFailsRecordsNothing(recordsChanges: Bool) async throws {
+        let (context, root) = try Self.makeContext(
+            recordsChanges: recordsChanges, seeding: [("first.txt", "first\n"), ("locked.txt", "locked\n")])
         let locked = TestSupport.path("locked.txt", in: root)
-        // A rename onto an immutable file fails, thus the second section's
-        // commit fails after the first section's has already been renamed
-        // into place.
+        // An immutable file cannot be replaced, thus the second section's
+        // commit fails after the first section's is on the disk.
         #expect(TestSupport.setImmutable(locked, to: true))
         defer { TestSupport.setImmutable(locked, to: false) }
 
@@ -664,68 +631,153 @@ import Testing
                 """,
             in: context
         )
-        let changes = await context.changes.drain().changes
 
         #expect(
             output.correction
-                == "The patch resolved but a file could not be committed: \(locked)")
-        #expect(changes.count == 1)
-        let landed = try #require(changes.first)
-        #expect(landed.kind == .modify)
-        #expect(landed.path == TestSupport.path("first.txt", in: root))
-        #expect(landed.oldContent == "first\n")
-        #expect(landed.newContent == "FIRST\n")
+                == "No files were changed. The patch resolved but a file could not be committed: \(locked) "
+                + "(could not replace \(locked): Operation not permitted)")
+        #expect(await context.changes.drain().changes.isEmpty)
     }
 
-    @Test func aPatchWhosePostCommitUnlinkFailsRecordsEveryCommittedWrite() async throws {
-        let (correction, changes, root) = try await Self.partiallyAppliedPatch(recordsChanges: true)
-
-        #expect(
-            correction == "The patch's writes committed but a file could not be removed, "
-                + "so it remains on disk: \(TestSupport.path("doomed.txt", in: root))")
-        #expect(changes.count == 1)
-        let landed = try #require(changes.first)
-        #expect(landed.kind == .add)
-        #expect(landed.path == TestSupport.path("added.txt", in: root))
-        #expect(landed.oldContent == nil)
-        #expect(landed.newContent == "added\n")
-    }
-
-    @Test func aStrandedMoveIsRecordedAsAnAddAtItsDestination() async throws {
-        let (context, root) = try Self.makeContext(seeding: [("locked-source.txt", "payload\n")])
-        let source = TestSupport.path("locked-source.txt", in: root)
-        let destination = TestSupport.path("moved-dest.txt", in: root)
-        // The destination write commits but the source cannot be unlinked,
-        // thus the rename is half-done: the change set must describe the file
-        // that actually appeared, not claim a rename that did not happen.
-        #expect(TestSupport.setImmutable(source, to: true))
-        defer { TestSupport.setImmutable(source, to: false) }
+    @Test(arguments: [false, true])
+    func aPatchWhoseRemovalFailsRecordsNothing(recordsChanges: Bool) async throws {
+        let (context, root) = try Self.makeContext(
+            recordsChanges: recordsChanges, seeding: [("doomed.txt", "obsolete\n")])
+        let doomed = TestSupport.path("doomed.txt", in: root)
+        #expect(TestSupport.setImmutable(doomed, to: true))
+        defer { TestSupport.setImmutable(doomed, to: false) }
 
         let output = try await Self.patch(
             body: """
-                *** Update File: \(source)
-                *** Move to: \(destination)
+                *** Add File: \(TestSupport.path("added.txt", in: root))
+                +added
+                *** Delete File: \(doomed)
                 """,
             in: context
         )
+
+        #expect(
+            output.correction
+                == "No files were changed. The patch resolved but a file could not be removed: \(doomed) "
+                + "(could not remove \(doomed): Operation not permitted)")
+        #expect(await context.changes.drain().changes.isEmpty)
+    }
+
+    /// On a filesystem with no exchange, another writer takes the path of an
+    /// updated file directly after the patch moves the original away.
+    @Test func theCorrectionOfAPatchSaysWhereAnOriginalIs() async throws {
+        let (context, root) = try Self.makeContext(seeding: [("file.txt", "original\n")])
+        let file = root.appendingPathComponent("file.txt")
+        var steps = AtomicWriter.RenameSteps.withNoRenameFlags
+        steps.rename = { [rename = steps.rename] source, target, flags in
+            let code = rename(source, target, flags)
+            if flags == 0, source.path == file.path { return file.replaceByAnotherWriter() ? code : EIO }
+            return code
+        }
+
+        let result = try PatchEngine.stage(
+            [.updateFile(path: file.path, movePath: nil, pairs: [(find: "original", replace: "new")])],
+            using: context.pathGuard
+        ).get().commit(steps: steps)
+        let correction = try #require(await Patch(context: context).answer(to: result, through: nil).correction)
+
+        let kept = try #require(TestSupport.temporaryFileLeftovers(in: root).first)
+        #expect(TestSupport.text(at: TestSupport.path(kept, in: root)) == "original\n")
+        #expect(correction.contains(TestSupport.path(kept, in: root)))
+        #expect(correction.hasPrefix("The patch failed, and no other change of the patch stays on disk. "))
+    }
+
+    /// The second write fails and its new file stays, but the undo of the first
+    /// write succeeds.
+    @Test func theCorrectionOfAnUndonePatchNamesTheNewFileThatStays() async throws {
+        let (context, root) = try Self.makeContext(seeding: [("first.txt", "first\n")])
+        let first = TestSupport.path("first.txt", in: root)
+        let new = TestSupport.path("new.txt", in: root)
+        defer { TestSupport.setImmutable(new, to: false) }
+        var steps = AtomicWriter.RenameSteps.withNewFileThatStays
+        // Only the write of the new file has no exclusive rename.
+        steps.rename = { source, target, flags in
+            target.path == new ? ENOTSUP : AtomicWriter.RenameSteps.system.rename(source, target, flags)
+        }
+
+        let result = try PatchEngine.stage(
+            [
+                .updateFile(path: first, movePath: nil, pairs: [(find: "first", replace: "FIRST")]),
+                .addFile(path: new, contents: "new\n"),
+            ], using: context.pathGuard, capturingContent: true
+        ).get().commit(steps: steps)
+        let output = await Patch(context: context).answer(to: result, through: nil)
+
+        #expect(TestSupport.text(at: first) == "first\n")
+        #expect(
+            output.correction
+                == "The patch failed, and no other change of the patch stays on disk. "
+                + "A new file that can be incomplete stays at \(new). "
+                + "The patch resolved but a file could not be committed: \(new) "
+                + "(could not replace \(new): No space left on device)")
+        #expect(await context.changes.drain().changes.isEmpty)
+    }
+
+    @Test func theCorrectionOfAPatchNamesATemporaryFileThatStays() async throws {
+        let (context, root) = try Self.makeContext(seeding: [])
+        let new = TestSupport.path("new.txt", in: root)
+        defer { TestSupport.unlockTemporaryFileLeftovers(in: root) }
+
+        let result = try PatchEngine.stage(
+            [.addFile(path: new, contents: "new\n")], using: context.pathGuard
+        ).get().commit(steps: .withTemporaryFileThatStays(for: new))
+        let correction = await Patch(context: context).answer(to: result, through: nil).correction
+
+        let temporaryFile = try #require(TestSupport.temporaryFileLeftovers(in: root).first)
+        #expect(correction?.contains("stays at \(TestSupport.path(temporaryFile, in: root)).") == true)
+    }
+
+    /// The patch replaces one file and removes another one, and the system
+    /// refuses the delete of the two old files.
+    @Test func anAppliedPatchNamesTheOldFilesThatItCannotDelete() async throws {
+        let (context, root) = try Self.makeContext(seeding: [("a.txt", "a\n"), ("b.txt", "b\n")])
+        defer { TestSupport.unlockTemporaryFileLeftovers(in: root) }
+        let patch = """
+            *** Begin Patch
+            *** Update File: \(TestSupport.path("a.txt", in: root))
+            *** Find:
+            a
+            *** Replace:
+            A
+            *** Delete File: \(TestSupport.path("b.txt", in: root))
+            *** End Patch
+            """
+
+        let result = await Patch(context: context).apply(PatchArguments(patch: patch), steps: .withKeptFilesThatStay)
+
+        #expect(result.status == "applied" && result.correction == nil && result.files.count == 2)
+        let kept = TestSupport.temporaryFileLeftovers(in: root).map { TestSupport.path($0, in: root) }
+        #expect(kept.compactMap { TestSupport.text(at: $0) }.sorted() == ["a\n", "b\n"])
+        #expect(kept.allSatisfy { result.note?.contains(" is at \($0).") == true })
+        #expect(await context.changes.drain().changes.count == 2)
+    }
+
+    @Test func aPatchWhoseUndoFailsRecordsThePartThatStaysOnDisk() async throws {
+        let (context, root) = try Self.makeContext(seeding: [("locked-source.txt", "payload\n")])
+        let source = TestSupport.path("locked-source.txt", in: root)
+        let destination = TestSupport.path("moved-dest.txt", in: root)
+        #expect(TestSupport.setImmutable(source, to: true))
+        defer { for path in [source, destination] { TestSupport.setImmutable(path, to: false) } }
+
+        // The destination write is on the disk, but the source cannot be
+        // removed and the destination cannot be removed again, thus the rename
+        // is half-done: the change set must describe the file that appeared.
+        let result = try PatchEngine.stage(
+            [.updateFile(path: source, movePath: destination, pairs: [])],
+            using: context.pathGuard, capturingContent: true
+        ).get().commit(beforeUndo: { TestSupport.setImmutable(destination, to: true) })
+        let output = await Patch(context: context).answer(to: result, through: nil)
         let changes = await context.changes.drain().changes
 
         #expect(output.correction != nil)
-        #expect(changes.count == 1)
-        let landed = try #require(changes.first)
-        #expect(landed.kind == .add)
-        #expect(landed.path == destination)
-        #expect(landed.destinationPath == nil)
-        #expect(landed.newContent == "payload\n")
-    }
-
-    @Test func aPartiallyAppliedPatchReturnsTheSameCorrectionWithoutRecording() async throws {
-        let (correction, changes, root) = try await Self.partiallyAppliedPatch(recordsChanges: false)
-
-        #expect(
-            correction == "The patch's writes committed but a file could not be removed, "
-                + "so it remains on disk: \(TestSupport.path("doomed.txt", in: root))")
-        #expect(changes.isEmpty)
+        #expect(changes.map(\.kind) == [.add])
+        #expect(changes.map(\.path) == [destination])
+        #expect(changes.map(\.newContent) == ["payload\n"])
     }
 
     @Test func anUnresolvedPatchRecordsNothing() async throws {

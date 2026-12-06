@@ -127,8 +127,28 @@ comments:
     - evidence: The filter passed with 86 tests in 3 suites. The full `swift test` passed with 3493 tests in 295 suites.
     - next: review
   timestamp: 2026-12-06T18:28:02.478258+00:00
-position_column: doing
-position_ordinal: 8a80
+- actor: claude-code
+  id: 01m96a118r3wxz0tj121jdvc2z
+  text: |-
+    ### review — clean
+    - evidence: `review sha 61fe9c49~1..61fe9c49` — engine: 0 findings, 0 confirmed, 0 refuted, 7 attempted, 0 failed. Check by hand: 0 findings. Each earlier item is checked.
+    - The item of 2026-12-06 12:16 (FilesGraphTree.swift:71) is confirmed as corrected at its cause. `items` makes the two sets from expressions, and `namedAsListed` has no `var` accumulator.
+    - From a read of the code, the behavior did not change. A folder is in the tree only when `package(at:)` gives `nil`, so a folder in a package stays out of the tree. The test `filesGivesNoFolderOfAPackage` examines this with `Guide.rtfd/Images/Large`.
+    - No validator matches `docs/GUIDE.md`. It was compared with the code by hand, and the new text agrees with `namedAsListed`.
+    - No `swift build` and no `swift test` ran in this step.
+    - next: none, the task goes to done
+  timestamp: 2026-12-06T18:31:57.976300+00:00
+- actor: claude-code
+  id: 01m96a1g03zjh9nga2r0542dtn
+  text: |-
+    ### finish iteration 4 — clean
+    - implement: changed — 2 files
+    - test: green — swift test, 3493 tests in 295 suites passed
+    - commit: 61fe9c49
+    - review: clean
+  timestamp: 2026-12-06T18:32:13.059405+00:00
+position_column: done
+position_ordinal: ffffffffb680
 title: The write guard of the `files` endpoint
 ---
 The `files` endpoint is read-only today. Each mutation uses the one `FileContext` and the `PathGuard` of the verbs, so the endpoint and `tools.files` obey the same limits. A file has no `layer`, no `enabled` and no diagnostics.

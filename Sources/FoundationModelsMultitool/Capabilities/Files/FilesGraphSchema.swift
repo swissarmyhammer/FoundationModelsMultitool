@@ -129,6 +129,13 @@ struct FilesGraphFile: Codable, Sendable {
 
 // MARK: - Arguments
 
+/// The arguments of `Query.files`: the parameters of the `list` verb.
+struct FilesGraphFilesArguments: Codable, Sendable {
+    /// The folder, relative to the session folder or absolute, or `nil` for
+    /// the session folder.
+    let path: String?
+}
+
 /// The arguments of `Query.file` and `Query.diff`.
 struct FilesGraphPathArguments: Codable, Sendable {
     /// The path, relative to the session folder or absolute.
@@ -153,8 +160,17 @@ struct FilesGraphContext: GraphQLRunContext {
 
 /// The root resolver of the `files` endpoint over the file context.
 struct FilesGraphResolver: Sendable {
-    /// The file context that the verbs of the files capability share.
+    /// The file context that the verbs of the files capability share, where
+    /// each message has the paths that a client sees.
     let context: FileContext
+
+    /// Makes the resolver over the file context of a files capability.
+    ///
+    /// - Parameter context: The file context that the verbs of the capability
+    ///   share.
+    init(context: FileContext) {
+        self.context = FileContext(of: context, showingPathsAs: .relativeToRoot)
+    }
 
     /// The canonical session folder: the base of each relative path that the
     /// endpoint gives.
@@ -162,16 +178,47 @@ struct FilesGraphResolver: Sendable {
         FileWalker.canonicalDirectory(context.root)
     }
 
-    /// Resolves `Query.files`: the file tree of the session folder.
+    /// Resolves `Query.files`: the file tree of the session folder, or the part
+    /// of it below one folder.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
-    ///   - arguments: No argument.
-    /// - Returns: Each file, folder and package of the tree, in path order.
-    func files(context _: FilesGraphContext, arguments _: NoArguments) async -> [FilesGraphFile] {
-        let root = root
-        return await FilesGraphTree.items(under: root, excluding: context.excludePatterns).map { item in
-            FilesGraphFile(path: item.path, kind: item.kind, url: root.appendingPathComponent(item.path))
+    ///   - arguments: The folder, or none for the session folder.
+    /// - Returns: Each file, folder and package of the tree, in path order. A
+    ///   folder in another root of the session gives absolute paths.
+    /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
+    ///   guard refuses, and ``FilesGraphError/invalidFile(correction:)`` for
+    ///   another path that the `list` verb refuses.
+    func files(context _: FilesGraphContext, arguments: FilesGraphFilesArguments) async throws -> [FilesGraphFile] {
+        let sessionRoot = root
+        let (base, folder) = try arguments.path.map(listedFolder(at:)) ?? (sessionRoot, "")
+        let items = await FilesGraphTree.items(below: folder, under: base, excluding: context.excludePatterns)
+        return items.map { item in
+            let url = base.appendingPathComponent(item.path)
+            return FilesGraphFile(path: base == sessionRoot ? item.path : url.path, kind: item.kind, url: url)
+        }
+    }
+
+    /// Finds the folder of a call by the rules of the `list` verb.
+    ///
+    /// - Parameter path: The path of the call.
+    /// - Returns: The canonical root of the session that holds the folder, and
+    ///   the path of the folder relative to that root. The session folder comes
+    ///   before the other roots.
+    /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
+    ///   guard refuses, and ``FilesGraphError/invalidFile(correction:)`` for
+    ///   another path that the `list` verb refuses.
+    private func listedFolder(at path: String) throws -> (root: URL, folder: String) {
+        _ = try guardedURL(of: path)
+        switch List(context: context).readDirectory(at: path) {
+        case .success(let directory):
+            let roots = context.pathGuard.allWorkspaceRoots.lazy.map(FileWalker.canonicalDirectory)
+            let holder = roots.compactMap { root in
+                FileWalker.relativePath(ofAbsolute: directory.url.path, under: root.path).map { (root, $0) }
+            }
+            return holder.first ?? (directory.url, "")
+        case .failure(let violation):
+            throw FilesGraphError.invalidFile(correction: violation.correctiveMessage)
         }
     }
 
@@ -278,9 +325,7 @@ struct FilesGraphResolver: Sendable {
     /// - Parameter url: The location that the guard gave.
     /// - Returns: The path.
     func clientPath(of url: URL) -> String {
-        [root.path, context.root.standardizedFileURL.path].lazy
-            .compactMap { base in FileWalker.relativePath(ofAbsolute: url.path, under: base) }
-            .first ?? url.path
+        context.pathGuard.relativePath(ofAbsolute: url.path) ?? url.path
     }
 }
 
@@ -329,22 +374,18 @@ struct FilesGraphAPI: API {
                 updateFileInput()
                 removeFileInput()
                 patchFilesInput()
-                makeDirectoryInput()
-                removeDirectoryInput()
+                addFolderInput()
+                removeFolderInput()
                 removeFilePayloadType()
                 patchFilesPayloadType()
-                makeDirectoryPayloadType()
-                removeDirectoryPayloadType()
+                addFolderPayloadType()
+                removeFolderPayloadType()
                 globResultType()
                 grepLineType()
                 grepResultType()
             }
             .addQuery {
-                Field("files", at: FilesGraphResolver.files)
-                    .description(
-                        "The file tree of the session folder, in path order: each file, folder and package that the "
-                            + "ignore rules of git and the exclude patterns of the host do not exclude. A package is "
-                            + "one leaf. Hidden files are not in the tree.")
+                filesField()
                 Field("file", at: FilesGraphResolver.file) {
                     Argument("path", at: \.path).description(pathDescription)
                 }
@@ -370,6 +411,24 @@ struct FilesGraphAPI: API {
                 changesField()
             }
             .build()
+    }
+
+    /// The `Query.files` field.
+    ///
+    /// - Returns: The field.
+    private static func filesField() -> SchemaField {
+        Field("files", at: FilesGraphResolver.files) {
+            Argument("path", at: \.path)
+                .description(
+                    "The folder whose tree to give, relative to the session folder. None: the session folder. A path "
+                        + "outside the folders of the session gives PATH_REFUSED. The paths of the result stay "
+                        + "relative to the session folder; they are absolute for another folder of the session.")
+        }
+        .description(
+            "The file tree of the session folder, in path order: each file, folder and package that the ignore rules "
+                + "of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files "
+                + "are not in the tree. With a path, it gives the items of the tree below that folder, and none for "
+                + "a folder that the tree does not show. A path that is not a folder gives INVALID_FILE.")
     }
 
     /// The `FileKind` enum.

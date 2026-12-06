@@ -90,9 +90,11 @@ extension Delete {
         DeleteResult(path: "", deleted: false, correction: message)
     }
 
-    /// The `<description>: <path>` correction.
-    private static func corrective(_ description: String, path: String) -> DeleteResult {
-        corrective(PathCorrective.pathErrorMessage(description: description, path: path))
+    /// The `<description>: <path>` correction, with the path in the form that
+    /// the reader sees.
+    private func corrective(_ description: String, path: String) -> DeleteResult {
+        Self.corrective(
+            PathCorrective.pathErrorMessage(description: description, path: context.pathGuard.shownPath(path)))
     }
 
     // MARK: Checks
@@ -113,14 +115,14 @@ extension Delete {
         let root = FileWalker.canonicalDirectory(context.root).path
         let relative = FileWalker.relativePath(ofAbsolute: url.path, under: root)
         if (relative ?? url.path).split(separator: "/").contains(Substring(Self.gitFolderName)) {
-            return Self.corrective(Self.gitInternalDescription, path: path)
+            return corrective(Self.gitInternalDescription, path: path)
         }
         if let relative {
             let excluded =
                 isFolder
                 ? context.excludePatterns.excludes(folderPath: relative)
                 : context.excludePatterns.excludes(relativePath: relative)
-            if excluded { return Self.corrective(Self.excludedDescription, path: path) }
+            if excluded { return corrective(Self.excludedDescription, path: path) }
         }
         return nil
     }
@@ -143,7 +145,7 @@ extension Delete {
         do {
             try FileManager.default.removeItem(at: url)
         } catch {
-            return Self.corrective(Self.deleteFailureDescription, path: path)
+            return corrective(Self.deleteFailureDescription, path: path)
         }
         await context.changes.commit(changes, through: toolContext)
         return DeleteResult(path: url.path, deleted: true, correction: nil)
@@ -183,10 +185,10 @@ extension Delete {
         case .success(let resolved): url = resolved
         }
         guard FileManager.default.fileExists(atPath: url.path) else {
-            return Self.corrective(Self.missingDescription, path: path)
+            return corrective(Self.missingDescription, path: path)
         }
         if FileWalker.isDirectory(url.path) {
-            guard arguments.directory == true else { return Self.corrective(Self.directoryDescription, path: path) }
+            guard arguments.directory == true else { return corrective(Self.directoryDescription, path: path) }
             if let refusal = refusal(of: url, isFolder: true, path: path) { return refusal }
             let removed = try await RemoveDirectory(context: context)
                 .call(arguments: RemoveDirectoryArguments(path: path, recursive: false))

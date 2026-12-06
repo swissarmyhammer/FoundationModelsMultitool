@@ -102,4 +102,20 @@ final class FileContext: Sendable {
         )
         self.changes = FileChangeJournal(root: root, mode: recordsChanges ? .recording : .disabled)
     }
+
+    /// Creates a context of the same session, with another form of the paths
+    /// in the corrective messages. The two share the change journal.
+    ///
+    /// - Parameters:
+    ///   - session: the context of the session.
+    ///   - pathForm: the form of the paths.
+    init(of session: FileContext, showingPathsAs pathForm: PathGuard.PathForm) {
+        root = session.root
+        excludePatterns = session.excludePatterns
+        readOnly = session.readOnly
+        changes = session.changes
+        var pathGuard = session.pathGuard
+        pathGuard.pathForm = pathForm
+        self.pathGuard = pathGuard
+    }
 }
