@@ -259,6 +259,19 @@ struct SessionsToolReadTests {
         #expect(try await tool.call(arguments: Fixtures.payload(op, [("id", " ")])) == expected)
     }
 
+    @Test("an op that shows a session gives the facts when one name of the id has a value", arguments: showOps)
+    func showWithAnIDGivesTheFacts(_ op: String) async throws {
+        let directory = InMemorySessionDirectory()
+        let session = Fixtures.summary(title: Self.reviewTitle)
+        directory.register(session)
+        let tool = try SessionsTool(directory: directory)
+
+        let output = try await tool.call(
+            arguments: Fixtures.payload(op, [("id", ""), ("sessionId", session.id.ulidString)]))
+
+        #expect(output.contains("Title: \(Self.reviewTitle)"), "output was: \(output)")
+    }
+
     @Test("show sessions with no id reads each filter of list sessions", arguments: showOps)
     func showWithNoIDReadsTheFilters(_ op: String) async throws {
         let directory = InMemorySessionDirectory()
