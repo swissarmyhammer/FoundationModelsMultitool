@@ -418,6 +418,23 @@ import Testing
         #expect(changes.isEmpty)
     }
 
+    // MARK: A file that stays
+
+    /// `addFile` writes with this rule and gives the correction to its client.
+    @Test func theCorrectionOfAnExclusiveWriteNamesAFileThatStays() async throws {
+        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesWriteTests"))
+        let path = TestSupport.path("file.txt", in: root)
+        defer { TestSupport.setImmutable(path, to: false) }
+        var steps = AtomicWriter.RenameSteps.withNoRenameFlags
+        steps.copy = { _, destination in fchflags(destination, UInt32(UF_IMMUTABLE)) == 0 ? ENOSPC : EIO }
+        steps.changeFlags = { _, _ in EPERM }
+
+        let result = try await Write(context: FileContext(root: root))
+            .write(WriteArguments(path: "file.txt", content: "new\n"), existingFile: .refused, steps: steps)
+
+        #expect(result.correction?.contains("stays at \(path)") == true)
+    }
+
     // MARK: Description
 
     /// The `tools.*` paths that the description of the verb names, without

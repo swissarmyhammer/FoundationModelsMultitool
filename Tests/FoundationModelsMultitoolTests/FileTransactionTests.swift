@@ -111,6 +111,43 @@ import Testing
     }
 
     @Test(arguments: Volume.allCases)
+    func theUndoOfAReplaceKeepsTheFileOfAnotherWriter(volume: Volume) throws {
+        let fixture = try Fixture()
+        var transaction = volume.transaction
+        try transaction.commit(AtomicWriter.stage(Data("new".utf8), to: fixture.file), existingFile: .replaced)
+        #expect(fixture.file.replaceByAnotherWriter())
+
+        #expect(throws: AtomicWriter.DestinationExistsError.self) { try transaction.undoLast() }
+
+        #expect(try Data(contentsOf: fixture.file) == URL.otherWriterData)
+        let kept = try #require(transaction.keptFiles.first)
+        #expect(try String(contentsOf: kept.keptAt, encoding: .utf8) == "old")
+    }
+
+    @Test(arguments: Volume.allCases)
+    func theUndoOfANewFileKeepsTheFileOfAnotherWriter(volume: Volume) throws {
+        let fixture = try Fixture()
+        let new = fixture.root.appendingPathComponent("new.txt")
+        var transaction = volume.transaction
+        try transaction.commit(AtomicWriter.stage(Data("new".utf8), to: new), existingFile: .refused)
+        #expect(new.replaceByAnotherWriter())
+
+        try transaction.undoLast()
+
+        #expect(try Data(contentsOf: new) == URL.otherWriterData)
+    }
+
+    @Test(arguments: Volume.allCases)
+    func aRemoveRefusesAFolder(volume: Volume) throws {
+        let fixture = try Fixture()
+        var transaction = volume.transaction
+
+        #expect(throws: AtomicWriteError.self) { try transaction.remove(fixture.root) }
+
+        #expect(try fixture.texts == ["file.txt": "old"])
+    }
+
+    @Test(arguments: Volume.allCases)
     func theEndDeletesTheFilesThatTheStepsReplacedOrRemoved(volume: Volume) throws {
         let fixture = try Fixture()
         let other = fixture.root.appendingPathComponent("other.txt")

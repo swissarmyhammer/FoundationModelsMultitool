@@ -661,6 +661,30 @@ import Testing
         #expect(await context.changes.drain().changes.isEmpty)
     }
 
+    /// On a filesystem with no exchange, another writer takes the path of an
+    /// updated file directly after the patch moves the original away.
+    @Test func theCorrectionOfAPatchSaysWhereAnOriginalIs() async throws {
+        let (context, root) = try Self.makeContext(seeding: [("file.txt", "original\n")])
+        let file = root.appendingPathComponent("file.txt")
+        var steps = AtomicWriter.RenameSteps.withNoRenameFlags
+        steps.rename = { [rename = steps.rename] source, target, flags in
+            let code = rename(source, target, flags)
+            if flags == 0, source.path == file.path { return file.replaceByAnotherWriter() ? code : EIO }
+            return code
+        }
+
+        let result = try PatchEngine.stage(
+            [.updateFile(path: file.path, movePath: nil, pairs: [(find: "original", replace: "new")])],
+            using: context.pathGuard
+        ).get().commit(steps: steps)
+        let correction = try #require(await Patch(context: context).answer(to: result, through: nil).correction)
+
+        let kept = try #require(TestSupport.temporaryFileLeftovers(in: root).first)
+        #expect(TestSupport.text(at: TestSupport.path(kept, in: root)) == "original\n")
+        #expect(correction.contains(TestSupport.path(kept, in: root)))
+        #expect(!correction.contains("No files were changed"))
+    }
+
     @Test func aPatchWhoseUndoFailsRecordsThePartThatStaysOnDisk() async throws {
         let (context, root) = try Self.makeContext(seeding: [("locked-source.txt", "payload\n")])
         let source = TestSupport.path("locked-source.txt", in: root)

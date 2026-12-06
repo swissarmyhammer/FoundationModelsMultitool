@@ -100,10 +100,15 @@ enum AtomicWriter {
         ///   destination; ``ExistingFileRule/replaced`` (the default)
         ///   replaces it.
         /// - Parameter steps: the file system calls of the rename.
+        /// - Returns: the identity of the file that is now at the destination,
+        ///   or `nil` when it cannot be read.
         /// - Throws: a ``DestinationExistsError`` when something is at the
         ///   destination and the rule refuses it, or an ``AtomicWriteError``
         ///   when the rename fails for another cause.
-        func commit(existingFile: ExistingFileRule = .replaced, steps: RenameSteps = .system) throws {
+        @discardableResult
+        func commit(
+            existingFile: ExistingFileRule = .replaced, steps: RenameSteps = .system
+        ) throws -> FileIdentity? {
             try AtomicWriter.rename(temporaryURL, onto: destinationURL, existingFile: existingFile, steps: steps)
         }
 
@@ -115,7 +120,7 @@ enum AtomicWriter {
         /// to call on every staged write when rolling back an abandoned
         /// patch.
         func discard() {
-            try? FileManager.default.removeItem(at: temporaryURL)
+            AtomicWriter.removeTemporaryFile(at: temporaryURL)
         }
     }
 
@@ -145,7 +150,7 @@ enum AtomicWriter {
                 try applyPermissionBits(originalPermissions, to: temporaryURL)
             }
         } catch {
-            try? FileManager.default.removeItem(at: temporaryURL)
+            removeTemporaryFile(at: temporaryURL)
             throw error
         }
         return StagedWrite(temporaryURL: temporaryURL, destinationURL: url, permissionBits: originalPermissions)
@@ -202,6 +207,23 @@ enum AtomicWriter {
             .appendingPathComponent(temporaryFileInfix + UUID().uuidString, isDirectory: false)
     }
 
+    /// Remove a temporary file of this package.
+    ///
+    /// The name of a temporary file has a new UUID, thus no other writer has a
+    /// file at that path. The removal does not change the result of the write,
+    /// thus a failure goes to the log. The record does not hold the path, because
+    /// the path is content of the user.
+    ///
+    /// - Parameter url: the temporary file; a path with no file is not a failure.
+    static func removeTemporaryFile(at url: URL) {
+        guard unlink(url.path) != 0 else { return }
+        let code = errno
+        guard code != ENOENT else { return }
+        MultitoolTelemetry.logger.error(
+            "A temporary file of a write cannot be removed; it stays in the folder of the written file.",
+            metadata: MultitoolTelemetry.errorMetadata(of: POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)))
+    }
+
     /// Create the target's parent directory, including any missing intermediate directories.
     ///
     /// A no-op when the parent already exists. Extracted, thus the write path
@@ -229,6 +251,10 @@ enum AtomicWriter {
         /// second one. Gives the `errno` of a failure, or `nil`.
         var copy: @Sendable (_ source: Int32, _ destination: Int32) -> Int32?
 
+        /// Sets the flags of the file at a path. Gives the `errno` of a failure,
+        /// or `nil`.
+        var changeFlags: @Sendable (_ file: URL, _ flags: UInt32) -> Int32?
+
         /// The calls of the system.
         static let system = RenameSteps(
             rename: { source, destination, flags in
@@ -236,7 +262,95 @@ enum AtomicWriter {
             },
             copy: { source, destination in
                 fcopyfile(source, destination, nil, copyfile_flags_t(COPYFILE_ALL)) == 0 ? nil : errno
+            },
+            changeFlags: { file, flags in
+                chflags(file.path, flags) == 0 ? nil : errno
             })
+    }
+
+    /// The identity of one file on the disk, which tells the file that a call
+    /// made from a file that another writer put at the same path.
+    struct FileIdentity: Equatable, Sendable {
+        /// The device of the file.
+        private let device: dev_t
+
+        /// The number of the file on its device.
+        private let inode: ino_t
+
+        /// Reads the identity from the status of a file.
+        ///
+        /// - Parameter status: the status.
+        fileprivate init(_ status: stat) {
+            device = status.st_dev
+            inode = status.st_ino
+        }
+
+        /// Reads the identity of the file at a path, and does not follow a symlink.
+        ///
+        /// - Parameter url: the path.
+        fileprivate init?(at url: URL) {
+            var status = stat()
+            guard lstat(url.path, &status) == 0 else { return nil }
+            self.init(status)
+        }
+
+        /// Reads the identity of an open file.
+        ///
+        /// On exFAT, the inode number of an empty file changes with its first
+        /// bytes. Thus call this only after the last write to the file.
+        ///
+        /// - Parameter descriptor: the descriptor of the file.
+        fileprivate init?(of descriptor: Int32) {
+            var status = stat()
+            guard fstat(descriptor, &status) == 0 else { return nil }
+            self.init(status)
+        }
+    }
+
+    /// What is at a path where a call put its own file.
+    enum Occupant {
+        /// Nothing is there.
+        case nothing
+        /// The file of the call is there.
+        case ownFile
+        /// The file of another writer is there.
+        case otherFile
+        /// The file system does not tell.
+        case unknown
+    }
+
+    /// What is at a path where a call put its own file.
+    ///
+    /// - Parameters:
+    ///   - url: the path.
+    ///   - identity: the identity of the file of the call, or `nil` when it is
+    ///     not known.
+    /// - Returns: what is there.
+    static func occupant(of url: URL, expecting identity: FileIdentity?) -> Occupant {
+        var status = stat()
+        guard lstat(url.path, &status) == 0 else {
+            return errno == ENOENT ? .nothing : .unknown
+        }
+        guard let identity else { return .unknown }
+        return FileIdentity(status) == identity ? .ownFile : .otherFile
+    }
+
+    /// A file that a call that failed leaves at a path where the caller does
+    /// not expect it.
+    enum LeftFile: Equatable, Sendable {
+        /// The file that was at a path is at another path now.
+        case original(of: URL, at: URL)
+
+        /// A new file that the call made stays.
+        case newFile(at: URL)
+
+        /// The sentence that tells where the file is.
+        var message: String {
+            switch self {
+            case .original(let original, let url): "The original of \(original.path) is at \(url.path)."
+            case .newFile(let url): "A new file that can be incomplete stays at \(url.path)."
+            }
+        }
     }
 
     /// Rename `source` onto `destination`.
@@ -254,18 +368,22 @@ enum AtomicWriter {
     ///   - destination: the target.
     ///   - existingFile: what to do when something is at the target.
     ///   - steps: the file system calls.
+    /// - Returns: the identity of the file that is now at the target, or `nil`
+    ///   when it cannot be read.
     /// - Throws: a ``DestinationExistsError`` when something is at the target
     ///   and the rule refuses it, or an ``AtomicWriteError`` carrying the
     ///   `errno` description when the rename fails for another cause (for
     ///   example, when a replaced `destination` is an existing directory).
+    @discardableResult
     static func rename(
         _ source: URL, onto destination: URL, existingFile: ExistingFileRule, steps: RenameSteps = .system
-    ) throws {
-        guard let code = steps.rename(source, destination, existingFile.renameFlags) else { return }
+    ) throws -> FileIdentity? {
+        let identity = FileIdentity(at: source)
+        guard let code = steps.rename(source, destination, existingFile.renameFlags) else { return identity }
         guard existingFile == .refused, code == ENOTSUP else {
             throw renameError(code: code, existingFile: existingFile, destination: destination)
         }
-        try moveWithExclusiveCreate(source, to: destination, steps: steps)
+        return try moveWithExclusiveCreate(source, to: destination, steps: steps)
     }
 
     /// Move `source` to a free `destination` on a filesystem that has no
@@ -277,13 +395,18 @@ enum AtomicWriter {
     /// a part of the bytes at the destination.
     ///
     /// - Parameters:
-    ///   - source: the file to move.
+    ///   - source: the file to move, which is a temporary file of this package.
+    ///     No other writer uses its path.
     ///   - destination: the target, where nothing must be.
     ///   - steps: the file system calls.
+    /// - Returns: the identity of the new file, or `nil` when it cannot be read.
     /// - Throws: a ``DestinationExistsError`` when something is at the target,
     ///   or an ``AtomicWriteError`` for another failure. After a failure, the
-    ///   source is there, and the file that this call made is not.
-    private static func moveWithExclusiveCreate(_ source: URL, to destination: URL, steps: RenameSteps) throws {
+    ///   source is there, and the file that this call made is not. If that file
+    ///   cannot be removed, ``AtomicWriteError/leftFiles`` names it.
+    private static func moveWithExclusiveCreate(
+        _ source: URL, to destination: URL, steps: RenameSteps
+    ) throws -> FileIdentity? {
         let input = open(source.path, O_RDONLY | O_CLOEXEC)
         guard input >= 0 else {
             throw renameError(code: errno, existingFile: .refused, destination: destination)
@@ -294,19 +417,46 @@ enum AtomicWriter {
             throw renameError(code: errno, existingFile: .refused, destination: destination)
         }
         let copyCode = steps.copy(input, output)
+        let identity = FileIdentity(of: output)
         let closeCode = close(output) == 0 ? nil : errno
         do {
             if let code = copyCode ?? closeCode {
                 throw AtomicWriteError(code: code, replacing: destination)
             }
             try unlinkFile(at: source)
+            return identity
         } catch {
-            // The copy can give the file a flag that refuses its removal.
-            chflags(destination.path, 0)
-            try? unlinkFile(at: destination)
-            throw error
+            throw removeNewFile(at: destination, identity: identity, steps: steps)
+                .map { AtomicWriteError(error, leaving: [$0]) as any Error } ?? error
         }
     }
+
+    /// Remove the new file of a move that failed, and never the file of another
+    /// writer.
+    ///
+    /// - Parameters:
+    ///   - url: the path of the new file.
+    ///   - identity: the identity of the new file, or `nil` when it is not known.
+    ///   - steps: the file system calls.
+    /// - Returns: the new file when it stays, or `nil` when it is not there.
+    private static func removeNewFile(at url: URL, identity: FileIdentity?, steps: RenameSteps) -> LeftFile? {
+        switch occupant(of: url, expecting: identity) {
+        case .nothing, .otherFile:
+            return nil
+        case .unknown:
+            return .newFile(at: url)
+        case .ownFile:
+            // The copy can give the file a flag that refuses its removal.
+            var status = stat()
+            guard lstat(url.path, &status) == 0 else { return .newFile(at: url) }
+            let flags = status.st_flags & ~removalBlockingFlags
+            if flags != status.st_flags, steps.changeFlags(url, flags) != nil { return .newFile(at: url) }
+            return unlink(url.path) == 0 ? nil : .newFile(at: url)
+        }
+    }
+
+    /// The flags of the owner that refuse the removal of a file.
+    private static let removalBlockingFlags = UInt32(UF_IMMUTABLE | UF_APPEND)
 
     /// The permission bits of the new file of
     /// ``moveWithExclusiveCreate(_:to:steps:)`` until it has those of the
@@ -338,21 +488,38 @@ enum AtomicWriter {
     ///   - destination: the second file, which must be a regular file. A folder
     ///     is refused, thus a write never moves a folder out of its place.
     ///   - steps: the file system calls.
-    /// - Throws: an ``AtomicWriteError`` when the destination is not a regular
-    ///   file or when the exchange fails. The two files then stay in place.
-    static func exchange(_ source: URL, with destination: URL, steps: RenameSteps = .system) throws {
-        var status = stat()
-        guard lstat(destination.path, &status) == 0 else {
-            throw AtomicWriteError(code: errno, replacing: destination)
-        }
-        guard status.st_mode & S_IFMT == S_IFREG else {
-            throw AtomicWriteError("could not replace \(destination.path): it is not a regular file")
-        }
-        guard let code = steps.rename(source, destination, UInt32(RENAME_SWAP)) else { return }
+    /// - Returns: the identity of the file that is now at the destination, or
+    ///   `nil` when it cannot be read.
+    /// - Throws: a ``DestinationExistsError`` or an ``AtomicWriteError`` when the
+    ///   destination is not a regular file or when the exchange fails. The two
+    ///   files then stay in place. If one of them cannot be put back,
+    ///   ``AtomicWriteError/leftFiles`` tells where it is.
+    @discardableResult
+    static func exchange(
+        _ source: URL, with destination: URL, steps: RenameSteps = .system
+    ) throws -> FileIdentity? {
+        try requireRegularFile(at: destination)
+        let identity = FileIdentity(at: source)
+        guard let code = steps.rename(source, destination, UInt32(RENAME_SWAP)) else { return identity }
         guard code == ENOTSUP else {
             throw AtomicWriteError(code: code, replacing: destination)
         }
-        try exchangeWithRenames(source, with: destination, steps: steps)
+        return try exchangeWithRenames(source, with: destination, steps: steps)
+    }
+
+    /// Check that a regular file is at a path.
+    ///
+    /// - Parameter url: the path.
+    /// - Throws: an ``AtomicWriteError`` when nothing is there, or when a folder
+    ///   or another item is there.
+    static func requireRegularFile(at url: URL) throws {
+        var status = stat()
+        guard lstat(url.path, &status) == 0 else {
+            throw AtomicWriteError(code: errno, replacing: url)
+        }
+        guard status.st_mode & S_IFMT == S_IFREG else {
+            throw AtomicWriteError("could not replace \(url.path): it is not a regular file")
+        }
     }
 
     /// Exchange two files on a filesystem that has no atomic exchange, with
@@ -365,25 +532,62 @@ enum AtomicWriter {
     ///     other writer uses its path.
     ///   - destination: the second file.
     ///   - steps: the file system calls.
+    /// - Returns: the identity of the file that is now at the destination, or
+    ///   `nil` when it cannot be read.
     /// - Throws: the error of the rename that failed. The renames before it are
-    ///   then undone.
+    ///   then undone. If an undo fails, an ``AtomicWriteError`` tells where the
+    ///   original file is.
     private static func exchangeWithRenames(
         _ source: URL, with destination: URL, steps: RenameSteps
-    ) throws {
+    ) throws -> FileIdentity? {
         let aside = hiddenTemporaryURL(beside: destination)
         try rename(destination, onto: aside, existingFile: .replaced, steps: steps)
+        let identity: FileIdentity?
         do {
-            try rename(source, onto: destination, existingFile: .refused, steps: steps)
+            identity = try rename(source, onto: destination, existingFile: .refused, steps: steps)
         } catch {
-            try? rename(aside, onto: destination, existingFile: .refused, steps: steps)
-            throw error
+            throw restore(destination, from: aside, after: error, steps: steps)
         }
         do {
             try rename(aside, onto: source, existingFile: .replaced, steps: steps)
+            return identity
         } catch {
-            try? rename(destination, onto: source, existingFile: .replaced, steps: steps)
-            try? rename(aside, onto: destination, existingFile: .refused, steps: steps)
-            throw error
+            switch occupant(of: destination, expecting: identity) {
+            case .nothing:
+                break
+            case .ownFile:
+                do {
+                    try rename(destination, onto: source, existingFile: .replaced, steps: steps)
+                } catch let undoError {
+                    throw AtomicWriteError(
+                        error, leaving: undoError.leftFiles + [.newFile(at: destination), .original(of: destination, at: aside)])
+                }
+            case .otherFile, .unknown:
+                throw AtomicWriteError(error, leaving: [.original(of: destination, at: aside)])
+            }
+            throw restore(destination, from: aside, after: error, steps: steps)
+        }
+    }
+
+    /// Put the original file of an exchange that failed back. It does not
+    /// replace a file that another writer made at the path.
+    ///
+    /// - Parameters:
+    ///   - destination: the path of the original file.
+    ///   - aside: the path where the original file is.
+    ///   - error: the error of the exchange.
+    ///   - steps: the file system calls.
+    /// - Returns: the error of the exchange. If the original file stays at the
+    ///   other path, the error tells it.
+    private static func restore(
+        _ destination: URL, from aside: URL, after error: any Error, steps: RenameSteps
+    ) -> any Error {
+        do {
+            try rename(aside, onto: destination, existingFile: .refused, steps: steps)
+            return error
+        } catch let restoreError {
+            return AtomicWriteError(
+                error, leaving: restoreError.leftFiles + [.original(of: destination, at: aside)])
         }
     }
 
@@ -603,14 +807,37 @@ extension AtomicWriter.ExistingFileRule {
 /// operations layer catches it and returns a corrective message rather than
 /// propagating a throw out of an operation's `execute(in:)`.
 struct AtomicWriteError: Error, CustomStringConvertible {
+    /// The description of what failed, with the place of each file of ``leftFiles``.
+    var description: String {
+        ([cause] + leftFiles.map(\.message)).joined(separator: " ")
+    }
+
     /// The description of what failed.
-    let description: String
+    private let cause: String
+
+    /// The files that the call leaves at a path where the caller does not expect them.
+    let leftFiles: [AtomicWriter.LeftFile]
 
     /// Creates an atomic-write error.
     ///
     /// - Parameter description: the description of what failed.
     init(_ description: String) {
-        self.description = description
+        cause = description
+        leftFiles = []
+    }
+
+    /// Creates the error of a call that failed and that leaves files.
+    ///
+    /// - Parameters:
+    ///   - error: the error of the call. Its own files stay in the new error.
+    ///   - files: the files that the call leaves.
+    fileprivate init(_ error: any Error, leaving files: [AtomicWriter.LeftFile]) {
+        cause = switch error {
+        case let error as AtomicWriteError: error.cause
+        case is AtomicWriter.DestinationExistsError: "another writer made a file at the path during the write"
+        default: String(describing: error)
+        }
+        leftFiles = error.leftFiles + files
     }
 
     /// Creates the error of a rename that failed.
@@ -620,5 +847,13 @@ struct AtomicWriteError: Error, CustomStringConvertible {
     ///   - destination: the target of the rename.
     fileprivate init(code: Int32, replacing destination: URL) {
         self.init("could not replace \(destination.path): \(String(cString: strerror(code)))")
+    }
+}
+
+extension Error {
+    /// The files that a write that failed leaves at a path where the caller
+    /// does not expect them. An error of another type leaves none.
+    var leftFiles: [AtomicWriter.LeftFile] {
+        (self as? AtomicWriteError)?.leftFiles ?? []
     }
 }
