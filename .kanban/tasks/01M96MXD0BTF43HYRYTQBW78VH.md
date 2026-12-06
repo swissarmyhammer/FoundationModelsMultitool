@@ -9,6 +9,8 @@ A session is a catalog noun, and the unit of its transcript is the message (deci
 
 ## What
 
+- The unit (decision of the user, 2026-12-06): a message is one entry of `SessionMergeEngine` of FoundationModelsACP, in ACP format after the merge of the stream. Its stable id is the ACP id of the entry. The number of a message is its position in the ordered list of the entries.
+
 - `read session` in the tool: `id` (optional: the session of the caller), `offset` (the first message, from 1; the default is 1), `limit` (the most messages; choose the default and the maximum, and say them), and the option to include the thoughts, as `export session` has it. The names and the aliases of `offset` and `limit` are those of the read of a file.
 - The answer gives each message with its number, its kind, its author and its date, then the number of the next message, or that the transcript ends. A very long message is cut in the answer with a clear mark, and the caller can ask for that one message in full.
 - Endpoint: a field of `Session` with the same arguments and the same aliases, which gives a page of messages. Choose the name with the alias rules of the contract (for example `messages`), and say it in the task.
