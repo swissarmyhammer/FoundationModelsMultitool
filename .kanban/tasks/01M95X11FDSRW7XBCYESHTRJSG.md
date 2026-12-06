@@ -40,6 +40,16 @@ comments:
     - A hidden, ignored or excluded folder and a package give what the whole tree has below them. For a tracked file in an ignored folder, that is the file.
     - next: review
   timestamp: 2026-12-06T22:00:04.810908+00:00
+- actor: claude-code
+  id: 01m96pdh641x8rxc7s7kmw5vk7
+  text: |-
+    ### implement — changed
+    - evidence: eb25b070 (the merge of c363b6cd), f506498d (the corrections of the messages) and 9660ca84 (the merge of main 00e94576) on the branch worktree-agent-a5a5db474fc7042ec. Full `swift test` on 9660ca84: 3633 tests in 305 suites passed, exit 0.
+    - The test of the messages has 11 more calls, so it has 28. Four of the new calls failed first. When the call gave an absolute path, the correction of `Query.files(path:)` for an absent folder and the `NOT_FOUND` of `updateFile`, `removeFile` and `removeFolder` had the path of the session folder. They now give the relative path.
+    - `content` in `edit` and in `updateFile` had the correct form after the merge, because it uses the `write` verb.
+    - The conflicts: `edit` keeps the two forms, and the pairs use `shownPath`. `writeContent` is only for `addFile`, so it has `steps` and no `existingFile`.
+    - next: review of f506498d
+  timestamp: 2026-12-06T22:08:30.404339+00:00
 depends_on:
 - 01M95X0Z42H40G2Z9ZXDJMZV41
 - 01M95X10B89E0APB4TX7CWG7PE
