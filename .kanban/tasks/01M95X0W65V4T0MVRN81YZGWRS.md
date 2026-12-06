@@ -1,27 +1,23 @@
 ---
-comments:
-- actor: claude-code
-  id: 01m95wq2asmenkbxbyry80yfck
-  text: |-
-    ### finish — stuck (blocked external)
-    - Precondition not met: the task needs the one alias table and the conformance checks of FoundationModelsExtras (EXTRAS-13, D250). On Extras origin/main (f54d1d4, 2026-12-06), card 01M95SEXCXVJCYNJBMB0ZCC147 "One table of names and aliases for a tool and its GraphQL endpoint (EXTRAS-13)" and card 01M95SF28XCR8K225Z027BNZD5 "Conformance checks for the catalog shape of a tool and its endpoint" are both in todo.
-    - next: start this task when the two Extras cards are on Extras origin/main.
-  timestamp: 2026-12-06T14:39:19.897996+00:00
 depends_on:
-- 01M95SFNACS72TDZF9QXD0Q5T6
+- 01M95X0T4PJ19AH8HM3JGM4QRF
 position_column: todo
-position_ordinal: '8280'
-title: One table of names and aliases for the files, sessions and mcpServers tools and their endpoints
+position_ordinal: '8680'
+title: '`removeFile`, `addFolder` and `removeFolder` in the `files` endpoint'
 ---
-Do this task after FoundationModelsExtras has the one alias table and the conformance checks (EXTRAS-13, D250).
+The `files` endpoint is read-only today. Each mutation uses the one `FileContext` and the `PathGuard` of the verbs, so the endpoint and `tools.files` obey the same limits. A file has no `layer`, no `enabled` and no diagnostics.
 
-- [ ] `files`: the aliases `get…`, `since`, `remove` for `delete`, and `id` for `path`, on the two sides.
-- [ ] `sessions` and `mcpServers`: the tool and the endpoint read one table.
-- [ ] The conformance checks of Extras pass. Tests and docs.
+- [ ] `removeFile(input:)` does the work of `tools.files.delete`.
+- [ ] `addFolder(input:)` does the work of `makeDirectory`, and `removeFolder(input:)` the work of `removeDirectory`, with `recursive`.
+- [ ] The aliases `deleteFile`, `makeDirectory` and `removeDirectory`.
+- [ ] The payload of a remove has `id` and the path.
+- [ ] Tests, docs and the schema fixture.
 
 ## Context
 
-This task is one part of one piece of work on eight packages: the model tool and the GraphQL endpoint of each catalog noun get one shape. The full design is in the TestudoApp repository: `features/catalog-contract.md` and `features/decisions.md` (D249, D250, D251). The contract below is a copy. Build exactly these names, so each package agrees with the others. If the contract and this task do not agree, or the contract does not cover a case, stop and ask the TestudoApp coordinator; do not select a name of your own.
+This task is one part of one piece of work on eight packages: the model tool and the GraphQL endpoint of each catalog noun get one shape, and the marketplaces get their own package. The full design is in the TestudoApp repository: `features/catalog-contract.md` and `features/decisions.md` (D249, D250, D251). The contract below is a copy. Build exactly these names, so each package agrees with the others. If the contract and this task do not agree, or the contract does not cover a case, stop and ask the TestudoApp coordinator; do not select a name of your own.
+
+The verbs and the endpoint of the files are in `Sources/FoundationModelsMultitool/Capabilities/Files` (`FilesCapability`, `FilesGraph`, `FilesGraphSchema`, `FilesGraphChanges`, `FileContext`, `PathGuard`).
 
 ### The rules
 
@@ -79,9 +75,43 @@ These names are the same in an operation, in an argument and in an input field.
 - The values of `layer` are upper case in the endpoint and lower case in the tool, and the tool accepts the two: `USER`, `PROJECT`, and for a read also `DEFAULTS`, `MARKETPLACE` and `BUILT_IN`. A rule has also `FOLDER` and `AGENT`; `everywhere` is an alias of `USER`.
 - A write with no `layer` writes `USER`.
 
+### The state operations
+
+A noun whose items come from a remote source has state operations. Today only `marketplace` has them. They are not catalog operations, and they are in the tool and in the endpoint.
+
+| Operation of the tool | Aliases of the verb | Parameters | Mutation of the endpoint | Aliases |
+|---|---|---|---|---|
+| `check <nouns>` | `status` | `id` (optional: all the items when absent) | `check<Nouns>(input:)` | `<noun>Status` |
+| `sync <noun>` | `refresh`, `pull` | `id` (optional), `force` | `sync<Noun>(input:)` | `refresh<Noun>` |
+| `pin <noun>` | none | `id`, `sha` | `pin<Noun>(input:)` | none |
+| `unpin <noun>` | none | `id` | `unpin<Noun>(input:)` | none |
+
+- `update` is not an alias of `sync`: it is the alias of `edit`.
+- Each item has the state fields `currentSha`, `latestSha`, `pinnedSha`, `syncedAt` and `syncError`. Each one is null when it is not known.
+- `check` reads the remote and gives the items with a new `latestSha`. It installs nothing. `sync` installs the newest snapshot.
+- A sync that ends gives one change in `changes(after:)`, with the id in `changed`.
+- Each of the four mutations refuses an external client. A child agent run can `check`, but cannot `sync`, `pin` or `unpin` (D193).
+
+### The content of a marketplace
+
+A marketplace item has the fields `skills`, `agents` and `profiles`: the ids of the items that it gives. `show marketplace` gives the same three lists.
+
 ### The item
 
 Each item has these fields: `id`, `name`, `description`, `body`, `path`, `layer { name root }`, `enabled` and `diagnostics`. A noun adds its own fields.
+
+An item that comes from a marketplace has `marketplaceId`, the id of that marketplace; it is null for a local item. The older `marketplace` fields of `Agent` and `Skill` stay as they are.
+
+Not each field applies to each noun:
+
+| Noun | `layer` | `enabled` | `diagnostics` |
+|---|---|---|---|
+| `agent`, `skill`, `rule` | yes | yes | yes |
+| `marketplace` | no: the list is one setting | yes | yes |
+| `profile` | yes | no | yes |
+| `file` | no | no | no |
+
+A noun gives no operation and no field for a column that says no, and the conformance check knows this table.
 
 The payload of `remove<Noun>` has `id`, `layer`, and the item that applies after the remove, or null.
 
@@ -98,7 +128,7 @@ One type, from the GraphQL toolkit of Extras: `code` (UPPER_SNAKE), `severity`, 
 One package at a time, in the dependency order:
 
 1. FoundationModelsExtras: the one alias table, the shared diagnostic type and the conformance checks.
-2. FoundationModelsMarketplaces: the new package, the engine, the `marketplaces` endpoint and the `marketplaces` tool.
+2. FoundationModelsMarketplaces: the new package, the engine, the profile layer, the `marketplaces` endpoint and the `marketplaces` tool, with the state operations.
 3. FoundationModelsSkills.
 4. FoundationModelsAgents.
 5. FoundationModelsRules.
