@@ -452,7 +452,7 @@ struct SessionsGraphPageTests {
         let directory = InMemorySessionDirectory()
         let ids = Self.registerSessions(Self.sizeCount, in: directory)
 
-        for viewer in [nil, GraphQLViewer.external(owning: ids)] {
+        for viewer in [nil, GraphQLViewer.external(owning: Set(ids))] {
             let page = try await SessionsVisibility(directory: directory, viewer: viewer)
                 .page(matching: SessionQuery(), after: nil, size: sizeCase.size) { _ in true }
 
