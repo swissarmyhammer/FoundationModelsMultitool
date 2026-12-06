@@ -5,6 +5,7 @@
 // Each case uses its own temporary repository. No case starts a `git`
 // process.
 
+import CryptoKit
 import Foundation
 import FoundationModelsExtras
 import TelemetryTestSupport
@@ -19,6 +20,9 @@ struct FilesGraphDiffsTests {
 
     /// The selection of each diff that a case reads.
     private static let selection = "{ id path oldPath status diff }"
+
+    /// The text of `a.txt` in the first commit.
+    private static let text = "one\ntwo\n"
 
     /// The mode of a file that no process can read.
     private static let unreadableFileMode = 0o000
@@ -41,7 +45,7 @@ struct FilesGraphDiffsTests {
     /// - Returns: The repository.
     private static func committedRepository() throws -> TemporaryGitRepository {
         let repository = try TemporaryGitRepository()
-        try repository.write("one\ntwo\n", to: "a.txt")
+        try repository.write(text, to: "a.txt")
         try repository.write("keep\n", to: "b.txt")
         try repository.commit(message: "first")
         return repository
@@ -135,6 +139,55 @@ struct FilesGraphDiffsTests {
         }
 
         #expect(records.map(\.level) == [.error])
+    }
+
+    /// A part of the repository that libgit2 cannot read.
+    enum UnreadablePart: CaseIterable, Sendable {
+        /// The index, which the status needs.
+        case index
+
+        /// The object of the text of `a.txt` in HEAD.
+        case fileOfHead
+
+        /// The path of the part, relative to the work folder.
+        var path: String {
+            switch self {
+            case .index:
+                return ".git/index"
+            case .fileOfHead:
+                let object = Data("blob \(FilesGraphDiffsTests.text.utf8.count)\0\(FilesGraphDiffsTests.text)".utf8)
+                let id = Insecure.SHA1.hash(data: object).map { String(format: "%02x", $0) }.joined()
+                return ".git/objects/\(id.prefix(2))/\(id.dropFirst(2))"
+            }
+        }
+
+        /// The text that the message must have: what cannot be read.
+        var name: String {
+            switch self {
+            case .index: "the status of the repository"
+            case .fileOfHead: "the file a.txt of HEAD"
+            }
+        }
+    }
+
+    @Test(
+        "a repository that libgit2 cannot read gives GIT_FAILED, with no path of the disk",
+        arguments: UnreadablePart.allCases, ["{ diffs { path } }", #"{ diff(path: "a.txt") { path } }"#])
+    func anUnreadableRepositoryGivesNoPathOfTheDisk(part: UnreadablePart, document: String) async throws {
+        let repository = try Self.committedRepository()
+        try repository.write("one\nTWO and more\n", to: "a.txt")
+        let path = repository.workDirectory.appendingPathComponent(part.path).path
+        try FileManager.default.setAttributes([.posixPermissions: Self.unreadableFileMode], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: Self.openFileMode], ofItemAtPath: path) }
+
+        let reply = try await GraphQLReply.run(document, on: Self.graph(of: repository))
+
+        #expect(reply.codes == ["GIT_FAILED"])
+        let message = try #require(reply.messages.first)
+        // The name of the folder is in each form of its path, for example with
+        // /var and with /private/var.
+        #expect(!message.contains(repository.workDirectory.lastPathComponent), "message: \(message)")
+        #expect(message.contains(part.name), "message: \(message)")
     }
 
     @Test("diff gives the diff of one changed file")

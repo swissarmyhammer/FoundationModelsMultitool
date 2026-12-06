@@ -1,5 +1,5 @@
 // `SessionsToolReferenceTests` — the session reference of the `id` of
-// `check session` and of each change operation of the `sessions` tool
+// `show session` and of each change operation of the `sessions` tool
 // (D200 (e)).
 //
 // The `id` takes `<id>`, `@<id>`, `<short id>`, `@<short id>` and `@<slug>`,
@@ -133,13 +133,13 @@ struct SessionsToolReferenceTests {
         FullIDForm(name: "@<id>") { "@\($0.ulidString)" },
     ]
 
-    @Test("check session with a full id, with and without @, gives the facts of that session", arguments: fullIDForms)
-    func checkSessionWithAFullIDGivesTheFacts(_ form: FullIDForm) async throws {
+    @Test("show session with a full id, with and without @, gives the facts of that session", arguments: fullIDForms)
+    func showSessionWithAFullIDGivesTheFacts(_ form: FullIDForm) async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(title: Self.apiTitle, folder: Self.otherFolder)
         directory.register(target)
 
-        let output = try await Self.callAsCaller("check session", [("id", form.text(target.id))], in: directory)
+        let output = try await Self.callAsCaller("show session", [("id", form.text(target.id))], in: directory)
 
         #expect(output.contains(Self.apiTitle), "output was: \(output)")
     }

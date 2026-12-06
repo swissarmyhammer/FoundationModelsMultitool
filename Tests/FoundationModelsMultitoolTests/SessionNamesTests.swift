@@ -21,7 +21,7 @@ struct SessionNamesTests {
     /// The parameters of the noun `session`, which the field `Session.export`
     /// takes also.
     private static let sessionParameters = [
-        "id": ["sessionId", "session"],
+        "id": ["sessionId", "sessionID", "session"],
         "agent": ["agentId"],
         "agentId": ["agent"],
         "parent": ["parentId"],
@@ -45,19 +45,21 @@ struct SessionNamesTests {
     private static let session = NounAliasTable(
         singular: "session", plural: "sessions",
         verbs: [
-            "check": ["show", "get"], "export": ["save"], "fork": ["branch"], "search": ["grep"],
-            "share": ["publish"],
+            "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
+            "edit": ["update", "change"], "export": ["save"], "fork": ["branch"], "search": ["grep"], "share": ["publish"],
         ],
         parameters: sessionParameters,
         rootFields: [
             "Query": [
-                "sessions": ["listSessions"],
-                "session": ["checkSession", "showSession", "getSession"],
+                "sessions": ["listSessions", "allSessions"],
+                "session": ["showSession", "getSession", "checkSession"],
                 "searchSessions": ["grepSessions"],
                 "sessionPage": ["sessionsPage", "pagedSessions"],
             ],
             "Mutation": [
+                "addSession": ["add", "create", "new", "createSession", "newSession"],
                 "startSession": ["start"],
+                "updateSession": ["edit", "change", "editSession", "changeSession"],
                 "tagSession": ["tag"],
                 "untagSession": ["untag"],
                 "renameSession": ["rename"],
@@ -72,8 +74,9 @@ struct SessionNamesTests {
         ],
         arguments: [
             "Query.sessionPage": ["after": ["cursor"]],
-            "Query.searchSessions": ["after": ["cursor"], "session": ["sessionId"], "first": ["limit"]],
+            "Query.searchSessions": ["after": ["cursor"], "session": ["sessionId", "sessionID"], "first": ["limit"]],
             "Session.export": sessionParameters,
+            "Mutation.addSession": ["message": ["firstMessage", "prompt", "text"]],
             "Mutation.startSession": ["cwd": ["folder"], "message": ["firstMessage", "prompt", "text"]],
             "Mutation.forkSession": ["message": ["firstPrompt", "prompt", "text"]],
         ])
@@ -118,14 +121,14 @@ struct SessionNamesTests {
         session,
         message,
         NounAliasTable(
-            singular: "inbox", plural: "inboxes", parameters: ["sessionId": ["id"]],
+            singular: "inbox", plural: "inboxes", parameters: ["sessionId": ["id", "session"]],
             rootFields: ["Query": ["inbox": []]]),
         NounAliasTable(
             singular: "share", plural: "shares", verbs: ["update": ["refresh"]],
-            parameters: ["id": ["sessionId", "session"]],
+            parameters: ["id": ["sessionId", "sessionID", "session"]],
             rootFields: ["Mutation": ["updateSessionShare": ["update", "refresh", "updateShare", "refreshShare"]]]),
         NounAliasTable(
-            singular: "sharing", plural: "sharing", parameters: ["id": ["sessionId", "session"]],
+            singular: "sharing", plural: "sharing", parameters: ["id": ["sessionId", "sessionID", "session"]],
             rootFields: ["Mutation": ["stopSharingSession": ["stop", "stopSharing"]]]),
         externalSession,
         NounAliasTable(
@@ -162,6 +165,28 @@ struct SessionNamesTests {
                     "\(root).\(field)")
             }
         }
+    }
+
+    /// The verbs of code mode that a verb alias gives, by the path of the verb
+    /// that they call.
+    private static let verbSynonyms: [String: Set<String>] = [
+        "sessions.listSessions": ["allsessions"],
+        "sessions.showSession": ["getsession", "checksession"],
+        "sessions.addSession": ["createsession", "newsession", "startsession"],
+        "sessions.editSession": ["updatesession", "changesession"],
+        "sessions.exportSession": ["savesession"],
+        "sessions.forkSession": ["branchsession"],
+        "sessions.searchSessions": ["grepsessions"],
+        "sessions.shareSession": ["publishsession"],
+        "sessions.updateShare": ["refreshshare"],
+    ]
+
+    @Test("code mode takes each verb alias with the noun")
+    func codeModeTakesEachVerbAlias() {
+        let rows = VerbSynonyms.rows.filter { $0.path.hasPrefix("sessions.") }
+
+        #expect(Dictionary(rows.map { ($0.path, $0.verbs) }, uniquingKeysWith: { $0.union($1) }) == Self.verbSynonyms)
+        #expect(rows.filter { !$0.binds }.isEmpty)
     }
 
     @Test("only the tool has the verb alias find")

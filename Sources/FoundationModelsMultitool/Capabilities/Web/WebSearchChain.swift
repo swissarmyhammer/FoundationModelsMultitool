@@ -40,7 +40,8 @@ struct WebSearchChain: Sendable {
     static let correctionLead = "No search provider gave results."
 
     /// The last sentence of the correction when one or more providers gave
-    /// no results: the next step for the model.
+    /// no results, or refused the length of the query: the next step for the
+    /// model.
     ///
     /// A provider that gave no results read the query and found nothing. A
     /// wider query can find results, thus the step tells the model to make
@@ -49,8 +50,8 @@ struct WebSearchChain: Sendable {
     /// it keeps each word, so fewer words can still help.
     static let correctionNextStep = "Search again with fewer words, with no quote marks and no names of persons."
 
-    /// The last sentence of the correction when no provider gave no results:
-    /// the next step for the model.
+    /// The last sentence of the correction when the query is not the cause of
+    /// a failure: the next step for the model.
     ///
     /// Decision: the step is about the providers, not about the query. Each
     /// failure is then a block (HTTP 429, a skip in the cooldown after HTTP
@@ -157,9 +158,10 @@ struct WebSearchChain: Sendable {
     /// - Parameter skipped: The providers that the run of the exact query
     ///   skipped, in order.
     /// - Returns: ``correctionNextStep`` when one or more providers gave no
-    ///   results, else ``correctionWaitStep``.
+    ///   results or refused the length of the query, else
+    ///   ``correctionWaitStep``.
     private static func nextStep(after skipped: [SkippedProvider]) -> String {
-        skipped.contains(where: \.gaveNoResults) ? correctionNextStep : correctionWaitStep
+        skipped.contains { $0.gaveNoResults || $0.refusedQueryLength } ? correctionNextStep : correctionWaitStep
     }
 
     /// Makes the relaxed text of a query text: the text with no quote marks
@@ -305,7 +307,9 @@ struct WebSearchChain: Sendable {
     ///   - adapter: The adapter that makes the request.
     /// - Returns: The request.
     /// - Throws: ``ProviderSkip/keyNotSet(variable:)`` when the provider has
-    ///   a key and the key has no value now, and
+    ///   a key and the key has no value now,
+    ///   ``ProviderSkip/queryTooLong(_:)`` when the query is over the
+    ///   documented maximum of the service, and
     ///   ``ProviderSkip/requestFailed(_:)`` when the adapter cannot make the
     ///   request.
     private func makeRequest(
@@ -320,6 +324,8 @@ struct WebSearchChain: Sendable {
         }
         do {
             return try adapter.request(for: query, key: key)
+        } catch let error as SearchQueryTooLong {
+            throw .queryTooLong(error)
         } catch {
             throw .requestFailed(String(describing: error))
         }
@@ -423,6 +429,12 @@ private struct SkippedProvider {
         return true
     }
 
+    /// `true` when the query is over the documented maximum of the service.
+    var refusedQueryLength: Bool {
+        guard case .queryTooLong = skip else { return false }
+        return true
+    }
+
     /// The note of the skip, for example
     /// `braveAPI: skipped, BRAVE_SEARCH_API_KEY is not set.`
     var note: String { "\(name): skipped, \(skip.reason.endingSentence)" }
@@ -438,6 +450,10 @@ private enum ProviderSkip: Error {
     /// the name of the environment variable, or `nil` for an empty literal
     /// key.
     case keyNotSet(variable: String?)
+
+    /// The query is over the documented maximum of the service. The chain sent
+    /// no request.
+    case queryTooLong(SearchQueryTooLong)
 
     /// The adapter could not make the request, with the text of its error.
     case requestFailed(String)
@@ -458,6 +474,7 @@ private enum ProviderSkip: Error {
     var reason: String {
         switch self {
         case .keyNotSet(let variable): variable.map { "\($0) is not set" } ?? "the API key is empty"
+        case .queryTooLong(let error): error.description
         case .requestFailed(let text): "the request could not be made: \(text)"
         case .fetch(let failure): failure.correctiveMessage.startingLowercase
         case .provider(let failure): failure.reason

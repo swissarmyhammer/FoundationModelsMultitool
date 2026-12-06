@@ -27,6 +27,44 @@ struct InvalidProviderEndpoint: Error, CustomStringConvertible {
     var description: String { "the endpoint is not a URL: \(endpoint)" }
 }
 
+/// The error of `request` when a query is longer than the documented maximum of
+/// the service. The provider never cuts a query. The chain adds a note and goes
+/// to the next provider.
+struct SearchQueryTooLong: Error, CustomStringConvertible {
+    /// The size of a query text.
+    struct Size: Sendable {
+        /// The number of characters, as Unicode scalars.
+        let characters: Int
+
+        /// The number of words, with white space between them.
+        let words: Int
+    }
+
+    /// The size of the text that the provider would send.
+    let size: Size
+
+    /// The largest size that the service accepts.
+    let maximum: Size
+
+    /// Checks the text of a query.
+    ///
+    /// - Parameters:
+    ///   - text: The text that the provider sends, with its `site:` term.
+    ///   - maximum: The largest size that the service accepts.
+    /// - Returns: The error, or `nil` when the service accepts the text.
+    init?(_ text: String, maximum: Size) {
+        size = Size(characters: text.unicodeScalars.count, words: text.split(whereSeparator: \.isWhitespace).count)
+        self.maximum = maximum
+        guard size.characters > maximum.characters || size.words > maximum.words else { return nil }
+    }
+
+    /// The text of the error.
+    var description: String {
+        "the query has \(size.characters) characters and \(size.words) words, and the service accepts at most "
+            + "\(maximum.characters) characters and \(maximum.words) words"
+    }
+}
+
 /// The error of `request` when a keyed provider gets no key.
 struct MissingProviderKey: Error, CustomStringConvertible {
     /// The name of the provider.

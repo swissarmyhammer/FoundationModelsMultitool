@@ -664,6 +664,21 @@ struct SnapshotsGraphTests {
         #expect(reply.codes == [Self.internalCode])
     }
 
+    /// The text of libgit2 can have a path of the disk, so a client does not
+    /// get it.
+    @Test("a libgit2 failure does not give its text to a client")
+    func aLibGit2FailureGivesNoText() async throws {
+        let fixture = try await Self.makeFixture()
+        try await Self.makeTwoCheckpoints(in: fixture)
+        let path = fixture.repository.workDirectory.path
+        let graph = Self.graph(over: fixture) { _, _, _ in throw LibGit2Error(code: -1, message: path) }
+
+        let reply = try await Self.changes(of: Self.firstIndex, on: graph)
+
+        #expect(reply.codes == [Self.internalCode])
+        #expect(!reply.messages.contains { $0.contains(path) }, "messages: \(reply.messages)")
+    }
+
     // MARK: - Mutation
 
     /// `rollbackTimeline` restores the work tree and gives the new rollback

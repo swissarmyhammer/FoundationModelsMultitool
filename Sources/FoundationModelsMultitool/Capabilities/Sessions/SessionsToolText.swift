@@ -16,7 +16,8 @@ enum SessionsToolText {
     static let toolDescription = """
         Find the other sessions on this server, check their state, and read the messages that other sessions \
         sent to your session. Send a message to a session, an agent, a folder or a tag, and reply to a message. \
-        Start a new session of an agent, tag, untag and rename a session, and archive and unarchive a session. \
+        Start a new session of an agent, edit a session (its title, tags, pin and archive state), tag, untag and \
+        rename a session, and archive and unarchive a session. \
         `\(ForkSession.opString)` forks a session from here: the fork has the history up to this call and then works \
         alone. Export a session as a Markdown file in its folder, and search the transcripts of the sessions by \
         their words or by their meaning. Share a session as a read-only link, update the share and stop it. List \
@@ -33,6 +34,13 @@ enum SessionsToolText {
     /// The `id` guide of an operation that acts on the caller session when
     /// the `id` is absent.
     static let optionalSessionReference = "Optional. " + sessionReference + " The default is your session."
+
+    /// The `id` guide of `edit session`: a change of the archive state needs
+    /// the `id`, as `archive session` and `unarchive session` do.
+    static let editedSessionReference = optionalSessionReference + " A change of archived needs the id."
+
+    /// The `id` guide of `show session`.
+    static let shownSessionReference = "Optional. \(sessionReference) With no id, you get the list of the sessions."
 
     /// The `id` guide of `fork session` (D205).
     static let forkSourceReference = """
@@ -140,7 +148,7 @@ enum SessionsToolText {
         ].compactMap { $0 }
     }
 
-    // MARK: - check session
+    // MARK: - show session
 
     /// The facts of one session: its state, agent, folder, title, tags,
     /// recap (D206 (h)) and last summary, and the count of the unread
@@ -274,6 +282,8 @@ enum SessionsToolText {
     ///   or a sentence that names any other error.
     static func corrective(for error: any Error) -> String {
         switch error {
+        case let refusal as SessionsRefusal where refusal.kind == .invalidSession:
+            return coded(refusal.code, refusal.message)
         case let refusal as SessionsRefusal:
             return refusal.message
         case let unknown as SessionsUnknownMessage:
@@ -292,7 +302,7 @@ enum SessionsToolText {
     static func corrective(for error: SessionDirectoryError) -> String {
         switch error {
         case .unknownSession(let id):
-            return "No session has the id \(id.ulidString). \(findSessionSentence)"
+            return notFound("No session has the id \(id.ulidString). \(findSessionSentence)")
         case .unknownAgent(let id, let nearNames):
             let near = nearNames.isEmpty ? "" : " Near names: \(nearNames.joined(separator: ", "))."
             return "No agent has the id \"\(id)\".\(near) Use findAgents of the agents tool to get an agent id."
@@ -319,6 +329,28 @@ enum SessionsToolText {
         case .importUnsupported:
             return "This server cannot import a session. Start a new session instead."
         }
+    }
+
+    /// The code `NOT_FOUND`, as the GraphQL toolkit writes it.
+    private static let notFoundCode = GraphQLToolkitError.notFound(kind: ShowSession.noun, id: "").code
+
+    /// A corrective of an id that names no session, with the code `NOT_FOUND`
+    /// of the catalog contract at its start.
+    ///
+    /// - Parameter corrective: The corrective.
+    /// - Returns: The code, then the corrective.
+    static func notFound(_ corrective: String) -> String {
+        coded(notFoundCode, corrective)
+    }
+
+    /// A corrective with a code of the catalog contract at its start.
+    ///
+    /// - Parameters:
+    ///   - code: The code.
+    ///   - corrective: The corrective.
+    /// - Returns: The code, then the corrective.
+    private static func coded(_ code: String, _ corrective: String) -> String {
+        "\(code): \(corrective)"
     }
 
     /// The corrective of a call with no caller session, of an operation that
@@ -370,12 +402,12 @@ enum SessionsToolText {
         "\"\(text)\" is not a session id. A session id is a ULID of 26 characters. \(findSessionSentence)"
     }
 
-    /// The corrective of a `cwd` that is not an absolute path.
+    /// The corrective of a folder that is not an absolute path.
     ///
     /// - Parameter path: The path.
     /// - Returns: The corrective.
     static func relativeFolder(_ path: String) -> String {
-        "The cwd \"\(path)\" is not an absolute path. Give a path that starts with / or ~."
+        "The folder \"\(path)\" is not an absolute path. Give a path that starts with / or ~."
     }
 
     /// The corrective of an argument whose text names no allowed value.
