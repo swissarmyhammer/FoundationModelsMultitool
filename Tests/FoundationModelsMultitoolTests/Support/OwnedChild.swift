@@ -1,14 +1,20 @@
 // `OwnedChild` — a child process that a test spawns itself, for a test that
 // checks who a kill reached.
 //
-// The child is `/bin/cat` on a pipe. It leads its own process group, and it
-// lives until its standard input closes or a kill ends it. A test closes the
-// pipe at the end and reads HOW the child ended: a signal means that a kill
-// reached it, and an exit with code 0 means that no kill did. The test needs
-// no timer for this, because `waitpid` returns on the end of the child.
+// The child is `/bin/cat` on a pipe by default, or the program that the test
+// names, with the pipe as its standard input. It leads its own process group.
+// The default child lives until its standard input closes or a kill ends it.
+// A test closes the pipe at the end and reads HOW the child ended: a signal
+// means that a kill reached it, and an exit with code 0 means that no kill
+// did. The test needs no timer for this, because `waitpid` returns on the end
+// of the child.
 //
 // A test only signals a child that it spawned itself. This type has no way to
-// signal any other pid.
+// signal any other pid. This process is the only reaper of the child: only
+// `finish()` calls `waitpid`, and `send(_:)` sends no signal after that reap.
+// Until the reap the kernel keeps the pid for the child, also when the child
+// already exited. Thus a signal of this type cannot reach a process that got
+// the same pid later.
 //
 // A test of a kill that reaches a process without a group of its own asks for
 // a child that stays in the group of the test process. That child is not a
@@ -16,7 +22,8 @@
 
 import Darwin
 
-/// One `/bin/cat` child of a test, in its own process group by default.
+/// One child of a test, `/bin/cat` by default, in its own process group by
+/// default. This process reaps it, in ``finish()`` only.
 final class OwnedChild {
     /// How the child ended.
     enum Ending: Equatable {
@@ -26,8 +33,9 @@ final class OwnedChild {
         case exited(Int32)
     }
 
-    /// The path of the child program. It exits when its standard input ends.
-    private static let program = "/bin/cat"
+    /// The path of the default child program. It exits when its standard
+    /// input ends.
+    private static let defaultProgram = "/bin/cat"
 
     /// The number of descriptors that `pipe` fills.
     private static let pipeEndCount = 2
@@ -61,10 +69,14 @@ final class OwnedChild {
 
     /// Spawns the child.
     ///
-    /// - Parameter leadsGroup: `true`, the default, puts the child in its own
-    ///   process group. `false` leaves it in the group of the test process.
+    /// - Parameters:
+    ///   - program: The path of the program to run. The default is
+    ///     `/bin/cat`, which exits when its standard input ends.
+    ///   - arguments: The arguments of the program, after the program path.
+    ///   - leadsGroup: `true`, the default, puts the child in its own process
+    ///     group. `false` leaves it in the group of the test process.
     /// - Throws: ``SpawnError`` when the pipe or the spawn fails.
-    init(leadsGroup: Bool = true) throws {
+    init(program: String = defaultProgram, arguments: [String] = [], leadsGroup: Bool = true) throws {
         var descriptors = [Int32](repeating: 0, count: Self.pipeEndCount)
         guard pipe(&descriptors) == 0 else { throw SpawnError.pipe(errno) }
         let (readEnd, writeEnd) = (descriptors[0], descriptors[1])
@@ -87,13 +99,13 @@ final class OwnedChild {
         }
 
         var childPid: pid_t = 0
-        let arguments = [strdup(Self.program), nil]
+        let argumentVector = ([program] + arguments).map { strdup($0) } + [nil]
         defer {
-            for argument in arguments {
+            for argument in argumentVector {
                 free(argument)
             }
         }
-        let result = posix_spawn(&childPid, Self.program, &actions, &attributes, arguments, environ)
+        let result = posix_spawn(&childPid, program, &actions, &attributes, argumentVector, environ)
         guard result == 0 else {
             close(writeEnd)
             throw SpawnError.spawn(result)
@@ -110,6 +122,30 @@ final class OwnedChild {
         case spawn(Int32)
     }
 
+    /// Sends `signal` to the child, but only before ``finish()`` reaped it.
+    ///
+    /// A child that exited and is not reaped yet is a zombie: the kernel keeps
+    /// its pid, and the signal does nothing. After the reap the pid is free,
+    /// thus this method sends no signal then.
+    ///
+    /// - Parameter signal: The signal to send.
+    /// - Returns: `true` when the signal went to the child, `false` when the
+    ///   child was reaped already or `kill` failed.
+    @discardableResult
+    func send(_ signal: Int32) -> Bool {
+        guard ending == nil else { return false }
+        return kill(pid, signal) == 0
+    }
+
+    /// Closes the standard input of the child and does not wait. A child that
+    /// reads its standard input to the end then exits by itself. A second
+    /// call does nothing.
+    func closeInput() {
+        guard let stdinWriteDescriptor else { return }
+        close(stdinWriteDescriptor)
+        self.stdinWriteDescriptor = nil
+    }
+
     /// Closes the standard input of the child and waits for its end.
     ///
     /// The wait returns when the child ended, by a kill that came before, or
@@ -118,10 +154,7 @@ final class OwnedChild {
     /// - Returns: How the child ended.
     func finish() -> Ending {
         if let ending { return ending }
-        if let stdinWriteDescriptor {
-            close(stdinWriteDescriptor)
-            self.stdinWriteDescriptor = nil
-        }
+        closeInput()
         var status: Int32 = 0
         waitpid(pid, &status, 0)
         let read = Self.read(status: status)
@@ -140,10 +173,11 @@ final class OwnedChild {
     }
 
     deinit {
-        // This process spawned the child, thus the pid is not reused before
-        // the wait below. The kill reaches our own child only.
+        // This process spawned the child and is its only reaper, thus the pid
+        // is not reused before the wait below. The kill reaches our own child
+        // only, and `send(_:)` sends nothing after a reap.
         guard ending == nil else { return }
-        kill(pid, SIGKILL)
+        send(SIGKILL)
         _ = finish()
     }
 }
