@@ -48,6 +48,84 @@ struct SnippetWholeOutputTests {
         #expect(output.hasPrefix(#"[100,"10: FAIL: test_x",100,100]"#), "output was: \(output)")
     }
 
+    /// The old code kept only the last 20000 lines, with no mark.
+    @Test("a snippet gets each line of a long output, from the first line")
+    func aLongOutputKeepsItsFirstLine() async throws {
+        let output = try await Self.run(
+            #"const r = await tools.shell.execute({ command: "seq 1 20001" }); "#
+                + #"return [r.lineCount, r.output.length, r.output[0], r.lines[0]];"#)
+
+        #expect(output.hasPrefix(#"[20001,20001,"1","1: 1"]"#), "output was: \(output)")
+    }
+
+    /// A command that prints one line of 5000 characters. Its report is longer
+    /// than the text that a model reads.
+    private static let longLine = "head -c 5000 /dev/zero | tr '\\0' x"
+
+    /// The old code cut the report at 4000 characters and read its fields again
+    /// from the store. A field that is not in the store, such as `note`, was
+    /// lost with no mark.
+    @Test("a snippet gets each field of a report that is too long for a model")
+    func aLongReportKeepsItsNote() async throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "SnippetWholeOutputTests")
+        let registry = try MultiTool.Builder(mode: .open)
+            .withShell(storeDirectory: root.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
+            .buildRegistry()
+        let code =
+            "const r = await tools.shell.execute({ command: \(Self.jsString(Self.longLine)), "
+            + "workingDirectory: \(Self.jsString(root.lastPathComponent)) }); "
+            + "return [r.exitCode, r.output[0].length, typeof r.note];"
+
+        let output = try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
+
+        #expect(output.hasPrefix(#"[0,5000,"string"]"#), "output was: \(output)")
+    }
+
+    /// A host can mount the verb directly on a session. The model then reads
+    /// the report, thus the cut and its mark stay.
+    @Test("a direct call of execute still cuts a long report, with a mark")
+    func aDirectCallCutsALongReport() async throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "SnippetWholeOutputTests")
+        let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
+
+        let report = try await Execute(runner: ShellRunner(state: state))
+            .call(arguments: ExecuteArguments(command: Self.longLine))
+
+        #expect(report.contains(ResultRenderer.truncationMarker), "report was: \(report)")
+        #expect(!report.contains(String(repeating: "x", count: 5000)))
+    }
+
+    /// A store that does not read must not look like a command that printed
+    /// nothing.
+    @Test("a report tells when the stored output cannot be read")
+    func anUnreadableStoreIsTold() async throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "SnippetWholeOutputTests")
+        let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
+        let verb = Execute(runner: ShellRunner(state: state))
+        let report = try await verb.call(arguments: ExecuteArguments(command: "echo hi"))
+        let records = await state.listCommands()
+        let commandID = try #require(records.first).id
+        try FileManager.default.removeItem(at: state.logURL)
+
+        let fields = await Execute.reportFields(of: commandID, in: state)
+        #expect(Self.note(of: fields)?.contains("could not be read") == true, "fields were: \(fields)")
+        #expect(fields["lineCount"] == nil)
+
+        guard case .object(let value) = await verb.snippetValue(ofOutput: report) else {
+            Issue.record("the snippet got no object")
+            return
+        }
+        #expect(Self.note(of: value)?.contains("could not be read") == true, "fields were: \(value)")
+        #expect(value[Execute.wholeOutputField] == nil)
+        #expect(value["output"] == .array([.string("1: hi")]))
+    }
+
+    /// The text of the `outputNote` field, or `nil`.
+    private static func note(of fields: [String: InterpreterValue]) -> String? {
+        guard case .string(let note)? = fields["outputNote"] else { return nil }
+        return note
+    }
+
     @Test("a snippet that returns r still gets the 32-line tail")
     func returningTheReportKeepsTheTail() async throws {
         let output = try await Self.run(
