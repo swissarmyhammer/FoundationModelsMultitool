@@ -32,8 +32,8 @@
 //   `Value+ScalarString.swift` — a JSON Schema from `tools/list` becomes a
 //   `GenerationSchema`, and the model's `GeneratedContent` becomes the
 //   `[String: MCP.Value]` of `tools/call`.
-// - `ToolContentRenderer.swift` and `RenderBudget.swift` — a `CallTool.Result`
-//   becomes one string, with a budget only when a model reads it directly.
+// - `ToolContentRenderer.swift` — a `CallTool.Result`
+//   becomes one string.
 // - `MCPToolCatalog.swift` and `MCPServerIdentity.swift` — the catalog of a
 //   server's tools, and the identity and state the catalog carries.
 // - `StdioServerProcess.swift` — the stdio transport over a server

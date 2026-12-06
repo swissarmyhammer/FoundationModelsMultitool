@@ -199,13 +199,13 @@ public enum NativeTranscript {
     /// `returnedPaths`.
     ///
     /// Reads only `runCode` outputs, and only those that parse as JSON. A
-    /// clean `ResultRenderer.render(_:limits:)` success is the serialized
+    /// clean `ResultRenderer.render(_:notice:)` success is the serialized
     /// return value and nothing else — no frame text — so a `runCode` output
     /// that parses is exactly the data a snippet returned, and its leaf
     /// scalars are that data with no heuristic in between. An output that
     /// does not parse contributes nothing rather than contributing noise:
     /// that covers a repairable error, an appended `Console output:` section,
-    /// a truncation note, and `ToolReturnLedger`'s uncarried-return notice,
+    /// the mark of a cut, and `ToolReturnLedger`'s uncarried-return notice,
     /// none of which is data the tools produced.
     /// A `searchTools` output is skipped outright — it is the catalog the model
     /// was shown, not an answer it was given.

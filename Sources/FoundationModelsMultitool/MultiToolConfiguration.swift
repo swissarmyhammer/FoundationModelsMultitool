@@ -9,6 +9,9 @@ import FoundationModelsExtras
 /// in memory (see `JSCInterpreter`), so the machine bounds that number, and
 /// no constant in code does.
 ///
+/// No knob limits the size of a result. The host owns that limit, because it
+/// knows the context of the model (`ToolContext.modelTextBudget`).
+///
 /// This type carries no budget for the submissions of an answer. A host mounts
 /// the vended tools on a session of its own (for example a Router session).
 /// The tool-calling loop of that session owns that budget. The retired `MultiToolAgent` knobs
@@ -66,14 +69,6 @@ public struct MultiToolConfiguration: Sendable, Equatable {
     /// never shortens ``executionTimeLimit``.
     public let inlineSettleGrace: TimeInterval
 
-    /// Maximum length, in characters, of a snippet's serialized return value
-    /// — see `ResultRendererLimits.returnValueCharacterLimit`.
-    public let returnValueCharacterLimit: Int
-
-    /// Maximum length, in characters, of a snippet's joined `console.log`
-    /// output — see `ResultRendererLimits.consoleCharacterLimit`.
-    public let consoleCharacterLimit: Int
-
     /// The stock wait before a `runCode` call answers — see
     /// ``inlineSettleGrace``.
     ///
@@ -91,10 +86,7 @@ public struct MultiToolConfiguration: Sendable, Equatable {
     public static let defaultInlineSettleGrace: TimeInterval = ToolMount.defaultInlineSettleGrace
 
     /// The stock limits: no work clock (see ``executionTimeLimit``), and
-    /// ``defaultInlineSettleGrace`` for the wait. The two character caps are sized on
-    /// `ResultRendererLimits.defaultReturnValueCharacterLimit` and
-    /// `ResultRendererLimits.defaultConsoleCharacterLimit`, which state why
-    /// each number is what it is.
+    /// ``defaultInlineSettleGrace`` for the wait.
     public static let `default` = MultiToolConfiguration()
 
     /// Creates a hardening configuration. Each limit is clamped up to at
@@ -105,31 +97,11 @@ public struct MultiToolConfiguration: Sendable, Equatable {
     ///   - executionTimeLimit: see ``executionTimeLimit``. `nil`, the
     ///     default, sets no work clock.
     ///   - inlineSettleGrace: see ``inlineSettleGrace``.
-    ///   - returnValueCharacterLimit: see ``returnValueCharacterLimit``.
-    ///   - consoleCharacterLimit: see ``consoleCharacterLimit``.
     public init(
         executionTimeLimit: TimeInterval? = nil,
-        inlineSettleGrace: TimeInterval = MultiToolConfiguration.defaultInlineSettleGrace,
-        returnValueCharacterLimit: Int = ResultRendererLimits.default.returnValueCharacterLimit,
-        consoleCharacterLimit: Int = ResultRendererLimits.default.consoleCharacterLimit
+        inlineSettleGrace: TimeInterval = MultiToolConfiguration.defaultInlineSettleGrace
     ) {
         self.executionTimeLimit = executionTimeLimit.map { max(0, $0) }
         self.inlineSettleGrace = max(0, inlineSettleGrace)
-        self.returnValueCharacterLimit = max(0, returnValueCharacterLimit)
-        self.consoleCharacterLimit = max(0, consoleCharacterLimit)
-    }
-
-    /// The `ResultRenderer` caps this configuration implies. It wraps the two
-    /// character limits, so `ResultRenderer` does not have to know about this
-    /// type at all.
-    ///
-    /// The ownership rule this wrapper keeps: plan.md's caps are
-    /// `ResultRenderer`'s to ENFORCE, and this configuration only carries the
-    /// numbers `MultiTool` hands it. Do not put cap logic in this type.
-    public var resultLimits: ResultRendererLimits {
-        ResultRendererLimits(
-            returnValueCharacterLimit: returnValueCharacterLimit,
-            consoleCharacterLimit: consoleCharacterLimit
-        )
     }
 }

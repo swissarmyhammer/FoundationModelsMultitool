@@ -98,7 +98,7 @@ struct SandboxGlobalsTests {
 
     // MARK: - Discovery: docs() carries the contract the description points at
 
-    @Test("docs(\"globals\") reaches the snippet whole — runCode's return cap never truncates the contract")
+    @Test("docs(\"globals\") reaches the snippet whole — no limit of runCode cuts the contract")
     func theGlobalsPageReachesTheSnippetWhole() async throws {
         let output = try await runSnippet("return docs(\"\(MultiTool.sandboxGlobalsDocsTopic)\");")
 
@@ -119,12 +119,13 @@ struct SandboxGlobalsTests {
     func theGlobalsPageStatesWhichCallsAreAwaited() {
         let page = MultiTool.sandboxGlobalsPage(asksUser: true)
 
-        for name in documentedGlobalNames() where !MultiTool.voidGlobalNames.contains(name) {
+        for name in documentedGlobalNames() where !MultiTool.synchronousGlobalNames.contains(name) {
             #expect(declaredReturnType(of: name, in: page)?.hasPrefix("Promise<") == true)
         }
         for name in MultiTool.voidGlobalNames {
             #expect(declaredReturnType(of: name, in: page) == "void")
         }
+        #expect(declaredReturnType(of: MultiTool.fullTextGlobalName, in: page) == "string")
     }
 
     @Test("the globals page declares the exact fields a running background run really reports")
@@ -206,7 +207,7 @@ struct SandboxGlobalsTests {
         #expect(observed.pageIsServed)
         #expect(installed == Set(declaredFunctionNames(in: page)))
         #expect(observed.misnamedBlocks.isEmpty, "these docs(name) blocks do not start with their name")
-        #expect(Set(awaitedNames(in: page)) == installed.subtracting(MultiTool.voidGlobalNames))
+        #expect(Set(awaitedNames(in: page)) == installed.subtracting(MultiTool.synchronousGlobalNames))
         #expect((declaredFields(of: "ElicitationAnswer", in: page) != nil) == installed.contains(MultiTool.elicitGlobalName))
     }
 
@@ -1006,21 +1007,6 @@ struct SandboxGlobalsTests {
             #expect(call.contains(noUserPresentHintText), "the output was: \(call)")
             #expect(try RunOutput.decoded(String.self, from: entry).hasPrefix("Unknown tool \"\(name)\""))
         }
-    }
-
-    /// The page reaches the snippet as a JSON string. The JSON escapes make
-    /// the text longer than the page, thus the test measures the page as the
-    /// renderer of `runCode` serializes it, not the page. The renderer cuts a
-    /// longer value at the cap, thus the test does not measure the output
-    /// of a run: that output never shows how far the page is over the cap.
-    @Test("the serialized docs(\"globals\") page stays under the return cap of runCode", arguments: [true, false])
-    func theGlobalsPageStaysUnderTheReturnCap(asksUser: Bool) {
-        let serialized = ResultRenderer.serialize(.string(MultiTool.sandboxGlobalsPage(asksUser: asksUser)))
-
-        #expect(
-            serialized.count < ResultRendererLimits.defaultReturnValueCharacterLimit,
-            "the serialized page has \(serialized.count) characters"
-        )
     }
 
     // MARK: - notify() / progress()

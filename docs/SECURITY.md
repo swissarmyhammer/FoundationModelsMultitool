@@ -23,6 +23,7 @@ a fresh `runCode` sandbox can reach:
 - `elicit`
 - `notify`
 - `progress`
+- `fullText`
 
 `console` is a minimal `console.log` shim that appends its arguments to the
 captured console output (`ResultRenderer`); it is not the browser/Node
@@ -76,6 +77,10 @@ Outside a session — a `MultiTool` constructed and called directly, with no
 ambient context — there is no session to reach: `status()`,
 `cancel()`, and `elicit()` reject with a named, repairable error, and
 `notify()`/`progress()` are silent no-ops. None of the five traps.
+
+`fullText(id)` gives the full text of a `runCode` result of the same session that
+did not fit in the context of the model. It reaches only the texts that this
+session keeps in memory. An id that the session does not have throws an error.
 
 `wait` reaches nothing. The sandbox `wait()` is removed: a snippet that waits
 for a background run holds the model for every session on it, and a settled
@@ -236,23 +241,29 @@ has no guard. A host that mounts the shell must accept these rights, or use
   same watchdog poll, cancels each pending `tools.*` call, and
   propagates `CancellationError` — no leaked interpreter thread, no
   semaphore deadlock.
-- **Return-value size** (`MultiToolConfiguration.returnValueCharacterLimit`,
-  default `ResultRendererLimits.defaultReturnValueCharacterLimit`, 4,000
-  characters) and **console output size**
-  (`MultiToolConfiguration.consoleCharacterLimit`, default
-  `ResultRendererLimits.defaultConsoleCharacterLimit`, 2,000 characters)
-  — `ResultRenderer` truncates and appends a visible note rather than
-  flooding the model's context with a fat result. These two limits apply only
-  to the result of the outermost `runCode` call, which the model reads.
+- **Text that the model reads** — this package has no size limit of its own.
+  The host gives the limit with each call (`ToolContext.modelTextBudget`),
+  because it knows the context of the model. A text that does not fit is cut
+  with `ModelText.fitted` of FoundationModelsExtras, and a mark at its end gives
+  the shown part, the total length, and how to read the rest. When the host
+  gives no budget, or does not know the free tokens, there is no cut. This is
+  also true when the token counter of the host fails; the log then gets a
+  record. This limit applies to these results:
+  - The result of the outermost `runCode` call. The return value has priority
+    over the console output. Notices, notes and the repair directive are never
+    cut. For a failed snippet, the message has priority over the errors that the
+    `tools.*` calls returned. `fullText(id)` gives the full text to a snippet.
+  - An MCP server tool, `git.diff`, `web.fetch` or `shell.execute` that a host
+    mounts directly on a session.
 - **Values in a snippet** — a value that a `tools.*` call gives to a snippet
   has no character limit, because it uses no tokens of the model. This is true
   for the result of an MCP server tool, the texts of `tools.git.diff`, the page
   of `tools.web.fetch` with no `maxCharacters`, and the value of a nested
   `tools.runCode`. `WebFetchPolicy.maxBytes` bounds the download of a page.
-  When a host mounts one of these tools directly on a session, the model reads
-  the result, and these limits apply: `MCPServer.renderBudget` (default 8,192
-  characters for each text), 1,000 characters for each text of `git.diff`, and
-  20,000 characters for a fetch with no `maxCharacters`.
+- **Memory of `fullText`** — the session keeps the full form of each cut
+  `runCode` result until it releases its tools. There is no limit on the count
+  or on the size. A text is in memory only, thus it is gone when the process
+  starts again.
 - **Live snippets** — no number limits how many `runCode` snippets run or
   wait at the same time. A snippet executes JS only in short jobs, and a
   snippet that waits for a `tools.*` call holds no thread, only its
@@ -264,27 +275,20 @@ has no guard. A host that mounts the shell must accept these rights, or use
 
 A finished background run comes back to the model as mail, and the mail
 carries the `detail` of the terminal event of the run. Router does not cut
-that detail (Router commit `f3b72f5` removed its tail cut). Thus the caps of
-this package are the only bound on it:
+that detail (Router commit `f3b72f5` removed its tail cut). Thus the detail fits
+in the budget of the host, as each result that a model reads:
 
-- **`runCode`.** The detail is the rendered result of the snippet.
-  `ResultRenderer` cuts the serialized return value to
-  `MultiToolConfiguration.returnValueCharacterLimit` (default
-  `ResultRendererLimits.defaultReturnValueCharacterLimit`, 4,000 characters),
-  and it cuts the console output to
-  `MultiToolConfiguration.consoleCharacterLimit` (default
-  `ResultRendererLimits.defaultConsoleCharacterLimit`, 2,000 characters). Each
-  cut adds one note line that gives the length before the cut.
-- **`tools.shell.execute`.** The detail is the report of the command. The
-  report holds only the last `Execute.tailLineCount` (32) lines of the output,
-  but one line has no length limit. `ResultRenderer` cuts the rendered report
-  to `ResultRendererLimits.default.returnValueCharacterLimit` (4,000
-  characters), and adds the same note line. The report keys are sorted, so
-  `commandID` comes first and stays in the kept part. The model can read the
-  full output with `tools.shell.getLines`.
+- **`runCode`.** The detail is the result of the snippet that the call gives.
+  The call reads the context at its start and the free tokens at its end, thus
+  the text fits in the room that the context has when the run ends.
+- **`shell.execute` that a host mounts directly.** The detail is the report of
+  the command. The report holds only the last `Execute.tailLineCount` (32) lines
+  of the output, but one line has no length limit. The report keys are sorted,
+  so `commandID` comes first, and the mark of the cut names it too. The model
+  can read the full output with `getLines`.
 
-`MultiToolExecutionTests` and `ShellExecuteTests` prove each bound with a run
-that writes ten times too much output.
+`RunCodeBudgetTests` and `ShellExecuteTests` prove each limit with a run that
+writes too much output.
 
 This package does not set a limit on the steps of an answer. The retired
 hand-rolled ReAct loop had the settings `maxAgentTurns` and `maxRepairTurns`.

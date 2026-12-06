@@ -455,6 +455,16 @@ a fresh `runCode` sandbox can reach:
 - `elicit`
 - `notify`
 - `progress`
+- `fullText`
+
+`fullText(id)` gives the full text of a `runCode` result that did not fit in the
+context of the model. The host gives the limit (`ToolContext.modelTextBudget`),
+and with no limit there is no cut. The mark at the end of a cut result gives the
+call that reads the rest, for example `return fullText("01K…").slice(5120);`. The
+offset counts UTF-16 units, the same as a JavaScript string. A returned string is
+kept as it is, and each other value is kept as its JSON text. The texts belong to
+the session. They are gone when the process starts again, and `fullText(id)` then
+throws an error.
 
 `wait` is not a usable global. The sandbox `wait()` is removed, because a
 snippet that waits for a background run holds the model for every session on

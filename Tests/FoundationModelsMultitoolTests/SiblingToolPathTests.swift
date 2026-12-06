@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -61,35 +62,39 @@ struct SiblingToolPathTests {
         #expect(output == #"["undefined","undefined","outer"]"#)
     }
 
-    /// The limits of the two tests of a long nested value: a short text is
-    /// then too long for the result that the model reads.
-    private static let smallLimits = ResultRendererLimits(returnValueCharacterLimit: 10, consoleCharacterLimit: 10)
+    /// The budget of the two tests of a long nested value, less than the
+    /// length of the value.
+    private static let smallBudget = ModelTextBudget.units(20)
 
-    /// A snippet that returns a JSON value longer than ``smallLimits``.
+    /// A snippet that returns a JSON value longer than ``smallBudget``.
     private static let longValueSnippet = #"return { items: ["first item", "last"] };"#
 
-    /// No model reads the value of a nested run, thus the limit of the result
-    /// that a model reads does not cut it (task `^f06gyk4`).
-    @Test("a nested runCode gives its full value, also when it is longer than the limit of a result")
+    /// No model reads the value of a nested run, thus the budget of the
+    /// model does not cut it (task `^f06gyk4`).
+    @Test("a nested runCode gives its full value, also when it is longer than the budget of the model")
     func nestedRunCodeGivesItsFullValue() async throws {
-        let multiTool = MultiTool(registry: try Self.registry(), limits: Self.smallLimits)
+        let multiTool = MultiTool(registry: try Self.registry())
 
-        let output = try await multiTool.call(
-            arguments: RunCodeArguments(
-                code: "const r = await tools.runCode(\(Self.jsString(Self.longValueSnippet))); return r.items[1];"))
+        let output = try await withModelTextBudget(Self.smallBudget) {
+            try await multiTool.call(
+                arguments: RunCodeArguments(
+                    code: "const r = await tools.runCode(\(Self.jsString(Self.longValueSnippet))); return r.items[1];"))
+        }
 
         #expect(output == "\"last\"")
     }
 
-    @Test("the outer result that holds the value of a nested runCode keeps the limit of a result")
-    func outerResultOfANestedValueKeepsItsLimit() async throws {
-        let multiTool = MultiTool(registry: try Self.registry(), limits: Self.smallLimits)
+    @Test("the outer result that holds the value of a nested runCode fits in the budget of the model")
+    func outerResultOfANestedValueFitsInTheBudget() async throws {
+        let multiTool = MultiTool(registry: try Self.registry())
 
-        let output = try await multiTool.call(
-            arguments: RunCodeArguments(
-                code: "return await tools.runCode(\(Self.jsString(Self.longValueSnippet)));"))
+        let output = try await withModelTextBudget(Self.smallBudget) {
+            try await multiTool.call(
+                arguments: RunCodeArguments(
+                    code: "return await tools.runCode(\(Self.jsString(Self.longValueSnippet)));"))
+        }
 
-        #expect(output.hasPrefix("{\"items\":[\n[\(ResultRenderer.truncationMarker): "), "output was: \(output)")
+        #expect(shownPart(of: output) == "", "output was: \(output)")
     }
 
     @Test("recursion past the depth cap ends in a repairable error naming the cap, rather than running away")
