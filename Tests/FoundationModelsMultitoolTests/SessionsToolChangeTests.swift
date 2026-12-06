@@ -182,6 +182,63 @@ struct SessionsToolChangeTests {
         #expect(started.map(\.workingDirectory.path) == [Self.namedFolder.path, Self.namedFolder.path], "\(output)")
     }
 
+    /// The values of a `folder` that does not win against `cwd`, as JSON: no
+    /// value, a blank text and a different path.
+    static let otherFolders = ["null", #""""#, #"" ""#, #""/work/other""#]
+
+    @Test("cwd wins against folder for each name of add session", arguments: addOps, otherFolders)
+    func theOldNameOfTheFolderWins(_ op: String, _ folder: String) async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let tool = try SessionsTool(directory: directory)
+        let json = """
+            {"op": "\(op)", "message": "\(Self.firstMessage)", "cwd": "\(Self.namedFolder.path)", "folder": \(folder)}
+            """
+
+        let started = try await Fixtures.asCaller(in: directory) { callerID in
+            _ = try await tool.call(arguments: GeneratedContent(json: json))
+            return try await Self.sessions(startedBy: callerID, in: directory)
+        }
+
+        #expect(started.map(\.workingDirectory.path) == [Self.namedFolder.path])
+    }
+
+    @Test("a cwd with no value does not hide folder", arguments: addOps, ["null", #""""#])
+    func aBlankOldNameDoesNotHideTheFolder(_ op: String, _ cwd: String) async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let tool = try SessionsTool(directory: directory)
+        let json = """
+            {"op": "\(op)", "message": "\(Self.firstMessage)", "cwd": \(cwd), "folder": "\(Self.namedFolder.path)"}
+            """
+
+        let started = try await Fixtures.asCaller(in: directory) { callerID in
+            _ = try await tool.call(arguments: GeneratedContent(json: json))
+            return try await Self.sessions(startedBy: callerID, in: directory)
+        }
+
+        #expect(started.map(\.workingDirectory.path) == [Self.namedFolder.path])
+    }
+
+    @Test(
+        "cwd wins against folder in code mode", arguments: ["startSession", "addSession"], otherFolders)
+    func theOldNameOfTheFolderWinsInASnippet(_ verb: String, _ folder: String) async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let tool = try SessionsTool(directory: directory)
+        let multiTool = MultiTool(registry: try MultiTool.Builder(mode: .open).withSessions(tool).buildRegistry())
+
+        let (output, started) = try await Fixtures.asCaller(in: directory) { callerID in
+            let output = try await multiTool.call(
+                arguments: RunCodeArguments(
+                    code: """
+                        return await tools.sessions.\(verb)({
+                          cwd: "\(Self.namedFolder.path)", folder: \(folder), message: "\(Self.firstMessage)"
+                        });
+                        """))
+            return (output, try await Self.sessions(startedBy: callerID, in: directory))
+        }
+
+        #expect(started.map(\.workingDirectory.path) == [Self.namedFolder.path], "\(output)")
+    }
+
     @Test("add session reads an agent id written as @agent with space around it")
     func addSessionReadsAnAgentAddress() async throws {
         let directory = Fixtures.directoryWithLauncher()

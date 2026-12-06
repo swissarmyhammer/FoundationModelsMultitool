@@ -105,6 +105,9 @@ public struct SessionsTool: Tool, OperationDescribing {
     /// The tool that resolves and dispatches each call.
     let operationTool: OperationTool<SessionsToolContext>
 
+    /// The reader of the payload of each call.
+    private let payloadReader: SessionsPayloadReader
+
     /// The `sessions` endpoint of the directory of the tool.
     private let endpoint: SessionsGraph
 
@@ -153,6 +156,7 @@ public struct SessionsTool: Tool, OperationDescribing {
             resolver: OperationResolver(
                 nouns: SessionNames.tables, verbAliases: SessionNames.toolVerbAliases,
                 defaultOp: SessionNames.defaultOp))
+        payloadReader = SessionsPayloadReader(operations: operationTool.operationDescriptors)
     }
 
     /// The model-facing name of the tool: `sessions`.
@@ -189,7 +193,7 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///   text.
     /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
-        Self.plainText(of: try await operationTool.call(arguments: Self.resolvingShow(in: arguments)))
+        Self.plainText(of: try await operationTool.call(arguments: payloadReader.payload(of: arguments)))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -201,7 +205,7 @@ public struct SessionsTool: Tool, OperationDescribing {
     /// - Throws: The refusal of `OperationTool.perform(_:)` for a payload
     ///   that names no operation or lacks a required field.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        Self.plainText(of: try await operationTool.perform(Self.resolvingShow(in: arguments)))
+        Self.plainText(of: try await operationTool.perform(payloadReader.payload(of: arguments)))
     }
 
     /// The plain text of an answer of the operation tool.

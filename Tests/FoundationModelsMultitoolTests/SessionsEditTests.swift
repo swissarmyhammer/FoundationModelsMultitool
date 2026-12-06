@@ -247,6 +247,25 @@ struct SessionsEditTests {
         #expect(answer.session == expected.session)
     }
 
+    /// The blank values of a key, as JSON.
+    static let blankValues = ["null", #""""#, #"" ""#]
+
+    @Test(
+        "a key with no value does not hide an alias with a value, for a rename and for an edit",
+        arguments: ["rename session", "edit session"], blankValues)
+    func aBlankKeyDoesNotHideAnAlias(_ op: String, _ blank: String) async throws {
+        let json = """
+            {"op": "\(op)", "id": \(blank), "sessionId": "\(Self.targetID.ulidString)", "title": \(blank), \
+            "name": "\(Self.newTitle)"}
+            """
+
+        let changed = try await Self.session { directory in
+            try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
+        }
+
+        #expect(changed.session.title == Self.newTitle, "answer: \(changed.answer)")
+    }
+
     // MARK: - Refusals
 
     @Test("an edit with no field to change gives INVALID_SESSION")

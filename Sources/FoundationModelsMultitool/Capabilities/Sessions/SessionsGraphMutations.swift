@@ -883,6 +883,9 @@ extension SessionsGraphAPI {
     /// The text of the description of the title of a start.
     private static let startTitleDescription = "The title of the new session."
 
+    /// The text of the description of the `input` argument of a start.
+    private static let startArgumentDescription = "The agent, the folder and the first message."
+
     /// The text of the description of the input of a start.
     private static let startInputDescription = "A new root session of an agent, with its first message."
 
@@ -1061,13 +1064,11 @@ extension SessionsGraphAPI {
     static func mutationFields() -> [SchemaField] {
         [
             mutationField(
-                .add, at: SessionsGraphResolver.addSession,
-                input: "The agent, the folder and the first message.",
+                .add, at: SessionsGraphResolver.addSession, input: startArgumentDescription,
                 description: "Starts a new root session of an agent. It works in the background, and only your client "
                     + "opens it in a tab. An external client cannot start a session. Gives the session."),
             mutationField(
-                .start, at: SessionsGraphResolver.startSession,
-                input: "The agent, the folder and the first message.",
+                .start, at: SessionsGraphResolver.startSession, input: startArgumentDescription,
                 description: "The old name of addSession, with agentId and cwd in its input. It does the same work. "
                     + "Use addSession."),
             mutationField(
