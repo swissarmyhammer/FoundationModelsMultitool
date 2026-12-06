@@ -1,0 +1,1 @@
+{"id":"01M95SFNGNVBK4NZWTXH3CMSFM","timestamp":"2026-12-06T13:42:51.669061Z","op":"create","item_id":"01M95SFNGMGFQ2QKTDM88451S4","forward_patch":"--- original\n+++ modified\n@@ -0,0 +1,2 @@\n+color: 7057ff\n+tag_name: tool-consistency\n","reverse_patch":"--- original\n+++ modified\n@@ -1,2 +0,0 @@\n-color: 7057ff\n-tag_name: tool-consistency\n","transaction_id":null}
