@@ -68,6 +68,23 @@ struct FilesGraphMutationTests {
         #expect(reply.codes == ["FILE_EXISTS"])
     }
 
+    /// The write of `addFile` runs here with no check before it, so the file
+    /// that is there is one that another writer made after the check.
+    @Test("the write of addFile gives FILE_EXISTS for a file that another writer made after the check")
+    func theWriteOfAddFileKeepsTheFileOfAnotherWriter() async throws {
+        let setup = Setup(recordsChanges: true)
+        try setup.write("a.md", text: Self.text)
+        let resolver = FilesGraphResolver(context: setup.context)
+        let url = try resolver.guardedURL(of: "a.md")
+
+        await #expect(throws: FilesGraphError.fileExists(path: "a.md")) {
+            try await resolver.writeContent("new", to: "a.md", at: url, existingFile: .refused)
+        }
+
+        #expect(setup.text(of: "a.md") == Self.text)
+        #expect(await setup.context.changes.drain().changes.isEmpty)
+    }
+
     @Test("addFile calls of one path that run at the same time make the file one time")
     func concurrentAddsOfOnePathMakeOneFile() async throws {
         let setup = Setup()

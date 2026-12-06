@@ -50,6 +50,21 @@ enum AtomicWriter {
 
     // MARK: Write path
 
+    /// What a write does when something is at its destination.
+    enum ExistingFileRule: Sendable {
+        /// The write replaces the file that is there.
+        case replaced
+        /// The write leaves the file that is there, and throws
+        /// ``DestinationExistsError``. The file system decides in the same
+        /// step that makes the file, so no other writer can make a file
+        /// between the check and the write.
+        case refused
+    }
+
+    /// Something is at the destination of a write whose rule is
+    /// ``ExistingFileRule/refused``.
+    struct DestinationExistsError: Error {}
+
     /// A write prepared on disk but not yet committed onto its destination.
     ///
     /// ``AtomicWriter/stage(_:to:)`` returns one of these after writing the
@@ -76,14 +91,19 @@ enum AtomicWriter {
 
         /// Rename the staged temporary file onto its destination, atomically.
         ///
-        /// The commit phase of a staged write: a single POSIX `rename` that
-        /// atomically replaces any existing destination on one filesystem.
-        /// The caller removes the temporary file via ``discard()`` if a
-        /// commit in a multi-file sequence fails.
+        /// The commit phase of a staged write: a single rename that, by
+        /// default, atomically replaces any existing destination on one
+        /// filesystem. The caller removes the temporary file via
+        /// ``discard()`` if a commit in a multi-file sequence fails.
         ///
-        /// - Throws: an ``AtomicWriteError`` when the rename fails.
-        func commit() throws {
-            try AtomicWriter.rename(temporaryURL, onto: destinationURL)
+        /// - Parameter existingFile: what to do when something is at the
+        ///   destination; ``ExistingFileRule/replaced`` (the default)
+        ///   replaces it.
+        /// - Throws: a ``DestinationExistsError`` when something is at the
+        ///   destination and the rule refuses it, or an ``AtomicWriteError``
+        ///   when the rename fails for another cause.
+        func commit(existingFile: ExistingFileRule = .replaced) throws {
+            try AtomicWriter.rename(temporaryURL, onto: destinationURL, existingFile: existingFile)
         }
 
         /// Remove the staged temporary file, leaving the destination untouched.
@@ -144,12 +164,16 @@ enum AtomicWriter {
     /// - Parameters:
     ///   - data: the bytes to write.
     ///   - url: the destination file URL.
-    /// - Throws: an ``AtomicWriteError`` when the rename fails, or the
-    ///   underlying error when creating a directory or writing the bytes fails.
-    static func write(_ data: Data, to url: URL) throws {
+    ///   - existingFile: what to do when something is at the destination;
+    ///     ``ExistingFileRule/replaced`` (the default) replaces it.
+    /// - Throws: a ``DestinationExistsError`` when something is at the
+    ///   destination and the rule refuses it, an ``AtomicWriteError`` when the
+    ///   rename fails for another cause, or the underlying error when creating
+    ///   a directory or writing the bytes fails.
+    static func write(_ data: Data, to url: URL, existingFile: ExistingFileRule = .replaced) throws {
         let staged = try stage(data, to: url)
         do {
-            try staged.commit()
+            try staged.commit(existingFile: existingFile)
         } catch {
             staged.discard()
             throw error
@@ -178,25 +202,34 @@ enum AtomicWriter {
         )
     }
 
-    /// Rename `source` onto `destination`, atomically replacing any existing file.
+    /// Rename `source` onto `destination` in one atomic step.
     ///
-    /// Uses the POSIX `rename`, thus the replacement is atomic on a single
-    /// filesystem; a failure (for example, when `destination` is an existing
-    /// directory) is surfaced as an ``AtomicWriteError`` carrying the `errno`
-    /// description.
+    /// Uses `renamex_np`, thus the step is atomic on a single filesystem. With
+    /// ``ExistingFileRule/replaced`` it is the POSIX `rename`, which replaces
+    /// any existing file. With ``ExistingFileRule/refused`` the file system
+    /// refuses a destination that exists. A filesystem that does not support
+    /// that refusal fails the rename, and replaces nothing.
     ///
     /// - Parameters:
     ///   - source: the temporary file to rename.
-    ///   - destination: the target to replace.
-    /// - Throws: an ``AtomicWriteError`` when the rename fails.
-    private static func rename(_ source: URL, onto destination: URL) throws {
+    ///   - destination: the target.
+    ///   - existingFile: what to do when something is at the target.
+    /// - Throws: a ``DestinationExistsError`` when something is at the target
+    ///   and the rule refuses it, or an ``AtomicWriteError`` carrying the
+    ///   `errno` description when the rename fails for another cause (for
+    ///   example, when a replaced `destination` is an existing directory).
+    private static func rename(_ source: URL, onto destination: URL, existingFile: ExistingFileRule) throws {
         let result = source.path.withCString { sourcePath in
             destination.path.withCString { destinationPath in
-                Darwin.rename(sourcePath, destinationPath)
+                renamex_np(sourcePath, destinationPath, existingFile.renameFlags)
             }
         }
         guard result == 0 else {
-            throw AtomicWriteError("could not replace \(destination.path): \(String(cString: strerror(errno)))")
+            let code = errno
+            if existingFile == .refused, code == EEXIST {
+                throw DestinationExistsError()
+            }
+            throw AtomicWriteError("could not replace \(destination.path): \(String(cString: strerror(code)))")
         }
     }
 
@@ -387,6 +420,16 @@ enum AtomicWriter {
         }
         guard let onlyTerminator = terminators.first else { return nil }
         return terminators.count == 1 ? lineEndingByTerminator[onlyTerminator] : .mixed
+    }
+}
+
+extension AtomicWriter.ExistingFileRule {
+    /// The flags of `renamex_np` for the rule.
+    fileprivate var renameFlags: UInt32 {
+        switch self {
+        case .replaced: 0
+        case .refused: UInt32(RENAME_EXCL)
+        }
     }
 }
 

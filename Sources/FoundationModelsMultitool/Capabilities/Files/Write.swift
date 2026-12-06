@@ -184,32 +184,54 @@ extension Write {
     /// - Parameter arguments: What to write and where.
     /// - Returns: The written envelope, or the correction.
     func call(arguments: WriteArguments) async throws -> WriteResult {
+        try await write(arguments, existingFile: .replaced)
+    }
+
+    /// Does the work of ``call(arguments:)``, with a rule for a file that is
+    /// at the path. The verb replaces that file; the `addFile` mutation of the
+    /// `files` endpoint refuses it.
+    ///
+    /// - Parameters:
+    ///   - arguments: What to write and where.
+    ///   - existingFile: What to do when something is at the path.
+    /// - Returns: The written envelope, or the correction.
+    /// - Throws: ``AtomicWriter/DestinationExistsError`` when something is at
+    ///   the path and the rule refuses it. Nothing is written then, and the
+    ///   journal gets no change.
+    func write(
+        _ arguments: WriteArguments, existingFile: AtomicWriter.ExistingFileRule
+    ) async throws -> WriteResult {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
         if let message = Self.contentSizeViolation(content: arguments.content) {
             return Self.corrective(message)
         }
 
-        return await context.pathGuard.validate(arguments.path, for: .write)
-            .resolveAsync(corrective: Self.corrective) { url in
+        let outcome: Result<WriteResult, AtomicWriter.DestinationExistsError> = await context.pathGuard
+            .validate(arguments.path, for: .write)
+            .resolveAsync(corrective: { .success(Self.corrective($0)) }) { url in
                 // Captured before the write: afterward the overwritten text is gone.
                 let change = context.changes.capturesChanges(through: toolContext) ? Self.change(writing: arguments.content, to: url) : nil
                 let data = Data(arguments.content.utf8)
                 do {
-                    try AtomicWriter.write(data, to: url)
+                    try AtomicWriter.write(data, to: url, existingFile: existingFile)
+                } catch let error as AtomicWriter.DestinationExistsError {
+                    return .failure(error)
                 } catch {
-                    return Self.corrective(Self.writeFailureMessage(path: arguments.path))
+                    return .success(Self.corrective(Self.writeFailureMessage(path: arguments.path)))
                 }
                 if let change { await context.changes.commit([change], through: toolContext) }
 
-                return WriteResult(
-                    path: url.path,
-                    bytesWritten: data.count,
-                    hash: Hashline.wholeFileHash(bytes: data),
-                    taggedContent: Hashline.taggedLines(of: arguments.content),
-                    correction: nil
-                )
+                return .success(
+                    WriteResult(
+                        path: url.path,
+                        bytesWritten: data.count,
+                        hash: Hashline.wholeFileHash(bytes: data),
+                        taggedContent: Hashline.taggedLines(of: arguments.content),
+                        correction: nil
+                    ))
             }
+        return try outcome.get()
     }
 }
 

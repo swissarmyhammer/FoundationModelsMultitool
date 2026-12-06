@@ -127,6 +127,42 @@ import Testing
         #expect(try Data(contentsOf: target) == Data("staged\n".utf8))
     }
 
+    /// The fixed order of the race: the destination is absent at the stage,
+    /// another writer makes it, and then the commit comes.
+    @Test func exclusiveCommitKeepsAFileMadeAfterTheStage() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        let target = root.appendingPathComponent("file.txt")
+        let staged = try AtomicWriter.stage(Data("staged\n".utf8), to: target)
+        try Data("other writer\n".utf8).write(to: target)
+
+        #expect(throws: AtomicWriter.DestinationExistsError.self) {
+            try staged.commit(existingFile: .refused)
+        }
+
+        #expect(try Data(contentsOf: target) == Data("other writer\n".utf8))
+    }
+
+    @Test func refusedExclusiveWriteLeavesNoTempFile() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        let target = root.appendingPathComponent("file.txt")
+        try Data("original\n".utf8).write(to: target)
+
+        #expect(throws: AtomicWriter.DestinationExistsError.self) {
+            try AtomicWriter.write(Data("new\n".utf8), to: target, existingFile: .refused)
+        }
+
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["file.txt"])
+    }
+
+    @Test func exclusiveWriteMakesAFileAtAFreePath() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        let target = root.appendingPathComponent("file.txt")
+
+        try AtomicWriter.write(Data("new\n".utf8), to: target, existingFile: .refused)
+
+        #expect(try Data(contentsOf: target) == Data("new\n".utf8))
+    }
+
     @Test func stagePreservesPermissionBitsThroughCommit() throws {
         let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
         let target = root.appendingPathComponent("script.sh")

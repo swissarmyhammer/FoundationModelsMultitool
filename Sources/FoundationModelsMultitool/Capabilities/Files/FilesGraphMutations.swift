@@ -12,7 +12,10 @@
 // mutations one after the other and reads the tree again after each one, so
 // each mutation gives one change, which is in the feed when the response
 // comes. The checks of a mutation run in that same line, so no other mutation
-// can make or remove the file between the check and the write.
+// can make or remove the file between the check and the write. Another writer,
+// for example a verb of the model or an editor, does not use that line: the
+// write of `addFile` is exclusive, so the file system refuses to replace a file
+// that such a writer makes after the check.
 //
 // The names come from the catalog contract (TestudoApp D250, D251): a verb
 // that does the work of a catalog operation of the `file` noun gives the
@@ -181,7 +184,7 @@ extension FilesGraphResolver {
             if let existing = try item(at: url) {
                 throw FilesGraphError.fileExists(path: existing.path)
             }
-            try await writeContent(input.content, to: input.path)
+            try await writeContent(input.content, to: input.path, at: url, existingFile: .refused)
             return try writtenItem(at: url, path: input.path)
         }
     }
@@ -207,7 +210,7 @@ extension FilesGraphResolver {
             let url = try existingURL(of: input.path)
             switch (input.content, input.hasEdits) {
             case (let content?, false):
-                try await writeContent(content, to: input.path)
+                try await writeContent(content, to: input.path, at: url, existingFile: .replaced)
             case (nil, true):
                 try await applyEdits(of: input)
             case (_?, true), (nil, false):
@@ -223,15 +226,27 @@ extension FilesGraphResolver {
         "Give `content` to replace the whole file, or `find` and `replace` to edit it. Give one of the two, and not "
         + "the two together."
 
-    /// Writes the full content of a file with the `write` verb.
+    /// Writes the full content of a file with the work of the `write` verb.
     ///
     /// - Parameters:
     ///   - content: The full content.
     ///   - path: The path of the call.
-    /// - Throws: ``FilesGraphError/invalidFile(correction:)`` for a correction
-    ///   of the verb.
-    private func writeContent(_ content: String, to path: String) async throws {
-        let result = try await Write(context: context).call(arguments: WriteArguments(path: path, content: content))
+    ///   - url: The location that the guard gave for the path, for the error.
+    ///   - existingFile: What to do when something is at the path.
+    /// - Throws: ``FilesGraphError/fileExists(path:)`` when something is at
+    ///   the path and the rule refuses it, and
+    ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
+    ///   verb.
+    func writeContent(
+        _ content: String, to path: String, at url: URL, existingFile: AtomicWriter.ExistingFileRule
+    ) async throws {
+        let result: WriteResult
+        do {
+            result = try await Write(context: context)
+                .write(WriteArguments(path: path, content: content), existingFile: existingFile)
+        } catch is AtomicWriter.DestinationExistsError {
+            throw FilesGraphError.fileExists(path: clientPath(of: url))
+        }
         try Self.require(no: result.correction)
     }
 

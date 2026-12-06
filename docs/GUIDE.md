@@ -115,8 +115,9 @@ same path guard and the same change journal:
   session gives `PATH_REFUSED`. A call that the verb refuses gives
   `INVALID_FILE` with the correction of the verb.
 - `addFile` makes a new file. A path that has a file or a folder gives
-  `FILE_EXISTS`, and the call changes nothing. The `write` verb of the model
-  still replaces a file that is there.
+  `FILE_EXISTS`, and the call changes nothing, also when another program makes
+  the file at the same moment. The `write` verb of the model still replaces a
+  file that is there.
 - `updateFile` changes a file that is there. With `content`, it replaces the
   whole file, as the `write` verb does. With `find` and `replace`, it edits the
   file, as the `edit` verb does. A call with the two, or with none of them,
