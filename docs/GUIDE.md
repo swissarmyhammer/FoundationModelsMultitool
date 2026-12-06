@@ -124,8 +124,11 @@ same path guard and the same change journal:
   `.rtfd` document, is one item, and the folders in it are part of it. The
   folder of another repository in the repository of the session is one item too.
 - When the git index and the disk give one folder two names that differ only in
-  the letter case, the folder has the name that its tracked files have in the
-  index. Two different folders on a volume with case-sensitive names both stay.
+  the letter case, the folder has the name from the list of the files while the
+  list has a file in the folder, and else the name from the disk. Thus, when git
+  has `docs/a.txt` and the disk has `Docs`, the remove of the last listed file
+  in the folder changes the id of the folder from `docs` to `Docs`. Two
+  different folders on a volume with case-sensitive names both stay.
 - A folder goes out of `Query.files` only when it goes away or when a rule
   excludes it. A write of an ignored file into a folder changes no folder there.
 - A write to a path that `Query.files` gives is one change in the `changes`

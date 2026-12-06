@@ -67,20 +67,17 @@ enum FilesGraphTree {
             !excludePatterns.excludes(relativePath: path)
         }
         var packages = PackageFinder(root: canonicalRoot)
-        var readLeaves = Set(files.map { path in packages.leaf(of: path) })
-        var readFolders: Set<String> = []
+        let fileLeaves = files.map { path in packages.leaf(of: path) }
         let walkedFolders = FileWalker.folders(under: canonicalRoot, excluding: excludePatterns)
         let namedFolders = namedAsListed(walkedFolders, files: files) { first, second in
             isSameFolder(first, second, under: canonicalRoot)
         }
-        for folder in namedFolders {
-            if let package = packages.package(at: folder) {
-                readLeaves.insert(package)
-            } else {
-                readFolders.insert(folder)
-            }
-        }
-        let (leaves, folders) = joined(leaves: readLeaves, folders: readFolders)
+        // A folder in a package gives the outer package, so it is not a folder
+        // of the tree.
+        let examinedFolders = namedFolders.map { path in (path: path, package: packages.package(at: path)) }
+        let (leaves, folders) = joined(
+            leaves: Set(fileLeaves + examinedFolders.compactMap(\.package)),
+            folders: Set(examinedFolders.filter { $0.package == nil }.map(\.path)))
         let leafItems = leaves.map { path in
             item(at: path, kind: packages.isPackage(path) ? .package : .file, under: canonicalRoot)
         }
@@ -117,18 +114,17 @@ enum FilesGraphTree {
     ) -> [String] {
         let listed = Set(files.flatMap(folders(holding:)))
         let listedByFoldedName = Dictionary(grouping: listed.sorted(), by: foldedName(of:))
-        var names: [String: String] = [:]
-        return walked.map { folder in
+        let names = walked.reduce(into: [String: String]()) { names, folder in
             let parent = folders(holding: folder).last
             let diskName = parent.map { folder.dropFirst($0.count) } ?? folder[...]
             let candidate = (parent.map { names[$0] ?? $0 } ?? "") + diskName
             let sameName = listed.firstIndex(of: candidate).map { listed[$0] }
-            let name = sameName
+            names[folder] =
+                sameName
                 ?? listedByFoldedName[foldedName(of: folder)]?.first { isSameFolder($0, folder) }
                 ?? candidate
-            names[folder] = name
-            return name
         }
+        return walked.compactMap { folder in names[folder] }
     }
 
     /// The name of a folder without its letter case.

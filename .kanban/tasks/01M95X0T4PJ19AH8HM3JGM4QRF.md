@@ -97,8 +97,38 @@ comments:
     - open: The list of the files can itself hold two names of one folder: a tracked `docs/a.txt` and a new, untracked `Docs/b.txt`. Then the tree has `docs` and `Docs`, the same as before this task. One folder there needs a change of the id of a file, and the order for this work does not permit that.
     - next: review
   timestamp: 2026-12-06T18:13:09.673900+00:00
+- actor: claude-code
+  id: 01m969bbhdjmd42k1ggp3yn06e
+  text: |-
+    ### review — findings
+    - evidence: `review sha e9ddc866..07bc4a6a` — engine: 1 finding, 1 confirmed, 0 refuted, 7 attempted, 0 failed — Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:71 (`swift/immutability`). Check by hand: 0 findings.
+    - The item of 2026-12-06 11:48 (FilesGraphTree.swift:76) is confirmed as corrected at its cause. `joined(leaves:folders:)` gives each path one time, and `FilesGraphTreeState.read()` does not stop the process on a duplicate path.
+    - The folder names agree with the order for this work: one folder on the disk has the name from the list of the files, and two different folders both stay.
+    - Seen, and not recorded as a finding, because the order says that the name comes from the list of the files: when the index has `docs/a.txt` and the disk has `Docs`, the remove of the last listed file in the folder changes the id of the folder from `docs` to `Docs`. The feed gives this as one change. This is from a read of the code, and not from a test.
+    - No `swift build` and no `swift test` ran in this step.
+    - next: implement the open item of the Review Findings of 2026-12-06 12:16 and obey the note below it, then review again
+  timestamp: 2026-12-06T18:20:07.597481+00:00
+- actor: claude-code
+  id: 01m969c1m9mbk8pa38xfr5y261
+  text: |-
+    ### finish iteration 3 — findings
+    - implement: changed — 4 files
+    - test: green — swift test, 3489 tests in 295 suites passed
+    - commit: 865371a5, 07bc4a6a
+    - review: findings — Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:71 (the findings of iterations 1 and 2 are corrected)
+  timestamp: 2026-12-06T18:20:30.217937+00:00
+- actor: claude-code
+  id: 01m969sv9e6vym86v3zk4s80gy
+  text: |-
+    ### implement — changed
+    - evidence: The finding of 2026-12-06 12:16 is corrected. `FilesGraphTree.items` makes the leaves and the folders with expressions and no loop. The folders are each folder for which `package(at:)` gives `nil`. `FilesGraphTree.namedAsListed` had the same pattern (`var names`), and it is now a `reduce(into:)`. No behavior changed.
+    - evidence: The existing test "files gives a package and not a folder in it" shows that a folder in a package stays out of the tree, so no new test was necessary.
+    - evidence: `docs/GUIDE.md` now tells that the name of a folder comes from the list of the files while the list has a file in the folder, and else from the disk.
+    - evidence: The filter passed with 86 tests in 3 suites. The full `swift test` passed with 3493 tests in 295 suites.
+    - next: review
+  timestamp: 2026-12-06T18:28:02.478258+00:00
 position_column: doing
-position_ordinal: '8680'
+position_ordinal: 8a80
 title: The write guard of the `files` endpoint
 ---
 The `files` endpoint is read-only today. Each mutation uses the one `FileContext` and the `PathGuard` of the verbs, so the endpoint and `tools.files` obey the same limits. A file has no `layer`, no `enabled` and no diagnostics.
@@ -257,3 +287,19 @@ One package at a time, in the dependency order:
 > The item of 2026-12-06 11:26 is confirmed as corrected: the tree gives each folder that no rule excludes, whatever the folder holds.
 
 - [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:76` `card/each write gives one change` — A path that changes from a file to a folder during one read of the tree stops the process. `items(under:excluding:)` reads the files first (`FolderFiles.list`), and walks the folders after that (`FileWalker.folders`). Example: the list gives the file `config`. Then a checkout of a branch replaces it with the folder `config/`, which holds files. The walk then gives the folder `config`. The path is now in `leaves` and in `folders`, so `items` gives two items with the path `config`. `FilesGraphTreeState.read()` gives them to `Dictionary(uniqueKeysWithValues:)`, which stops the process with "Duplicate values for key". `Query.files` gives the same id two times. The watch starts a read while the disk changes, so the two can occur at the same time. Before this change, only a folder that was empty, or that held an empty folder, could cause this. Now each folder can. Make sure that `items` gives each path one time, whatever changes on the disk between the two reads: for example, when a path is in the two sets, keep the folder, because the walk of the folders is the later read. Add a test with a fixed order that gives the two reads a path that is a file in the first and a folder in the second. The test must not depend on the speed of the machine. #tool-consistency
+
+## Review Findings (2026-12-06 12:16)
+
+> Scope: `review sha e9ddc866..07bc4a6a` — reviewed the diffs only — lines this change added or modified. 3 file(s) reviewed, 3 not reviewed.
+
+> 2 file(s) not reviewed — excluded by an ignore rule:
+> - `.kanban/ (from .reviewignore)` — 2 file(s)
+
+> 1 file(s) not reviewed — no validator matched:
+> - `docs/GUIDE.md` — no validator matches this file. It was compared with the code by hand.
+
+> The item of 2026-12-06 11:48 is confirmed as corrected at its cause: `joined(leaves:folders:)` gives each path one time.
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:71` `swift/immutability` — `readFolders` is a `var` accumulator that a `for` loop fills (lines 76-82) through a nested if/else. A reader must read the whole loop to learn the final set, and the rule asks for a `map`/`compactMap` build instead. Build the two sets from separate expressions, for example `let packageFolders = Set(namedFolders.compactMap { packages.package(at: $0) })` and `let plainFolders = Set(namedFolders).subtracting(packageFolders)`, then combine them with `readLeaves`. Remove the `var` accumulators. If `packages.package(at:)` mutates `packages`, first check that the two expressions can run in turn without a conflicting access.
+
+> Note of the reviewer for the item above: do not copy the `subtracting` expression of the example. `package(at:)` gives the outer package for a folder in a package. For `demo.app` and `demo.app/Contents` it gives `demo.app` two times, so `subtracting` keeps `demo.app/Contents`, and the tree then shows a folder in the package. Make the set of the folders from each folder for which `package(at:)` gives `nil`.
