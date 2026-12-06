@@ -64,6 +64,10 @@ struct TranscriptPage: Sendable, Equatable {
     /// transcript has no message.
     let lastNumber: Int
 
+    /// True when the message at the offset is a thought that the read does not
+    /// give, so that the page starts after the message that the call names.
+    let hidesMessageAtOffset: Bool
+
     /// Selects a page of a transcript.
     ///
     /// The thoughts option does not change the numbers.
@@ -80,6 +84,9 @@ struct TranscriptPage: Sendable, Equatable {
         messages = Array(shown.prefix(request.limit))
         nextOffset = shown.dropFirst(request.limit).first?.number
         lastNumber = transcript.last?.number ?? 0
+        hidesMessageAtOffset =
+            !request.includesThoughts
+            && transcript.contains { $0.number == request.offset && $0.kind == .thought }
     }
 }
 

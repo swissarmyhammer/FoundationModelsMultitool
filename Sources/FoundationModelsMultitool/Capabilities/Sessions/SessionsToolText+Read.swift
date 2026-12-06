@@ -3,8 +3,8 @@
 // correctives of a read.
 //
 // The text of each message stands in a fence that is longer than each run of
-// backticks in the text. Thus the text of a message cannot look like the next
-// message.
+// backticks in the text, and the facts of a message are on one line. Thus no
+// part of a message can look like the next message.
 
 import Foundation
 import FoundationModelsExtras
@@ -92,7 +92,9 @@ extension SessionsToolText {
     }
 
     /// The text of one page of a transcript: the first line, the facts, each
-    /// message, and the offset of the next message or the end.
+    /// message, and the offset of the next message or the end. The first line
+    /// also tells when the message at the offset is a thought that the read
+    /// does not give.
     ///
     /// - Parameters:
     ///   - page: The page.
@@ -110,7 +112,11 @@ extension SessionsToolText {
             let reason = emptyPageReason(page, thoughtsAdvice: thoughtsAdvice)
             return (["\(name) \(reason)"] + factTexts).joined(separator: "\n\n")
         }
-        let header = "\(name): messages \(first.number) to \(last.number) of \(page.lastNumber)."
+        let hidden =
+            page.hidesMessageAtOffset
+            ? " Message \(page.request.offset) is a thought of the agent, and this read gives no thoughts.\(thoughtsAdvice)"
+            : ""
+        let header = "\(name): messages \(first.number) to \(last.number) of \(page.lastNumber).\(hidden)"
         let tail =
             page.nextOffset.map { "More messages follow. To read more, use \(nextCall), offset \($0)." }
             ?? "This is the end of the transcript."
@@ -135,16 +141,16 @@ extension SessionsToolText {
     }
 
     /// The block of one message: `Message <number>: <kind>`, the author, the
-    /// date and the title when the message has them, then its full text in a
-    /// fence. The text of a message from another session has the label of
-    /// untrusted input.
+    /// date and the title when the message has them, all on one line, then its
+    /// full text in a fence. The text of a message from another session has the
+    /// label of untrusted input.
     ///
     /// - Parameter message: The message.
     /// - Returns: The block.
     private static func block(for message: SessionTranscriptMessage) -> String {
         let facts = [
-            message.kind.rawValue, message.author, message.date?.formatted(.iso8601),
-            message.title.map { "\"\($0)\"" },
+            message.kind.rawValue, message.author.flatMap(oneLine), message.date?.formatted(.iso8601),
+            message.title.flatMap(oneLine).map { "\"\($0)\"" },
         ].compactMap { $0 }
         let marker = fence(around: message.text)
         let label = message.kind == .message ? untrustedLabel : ""

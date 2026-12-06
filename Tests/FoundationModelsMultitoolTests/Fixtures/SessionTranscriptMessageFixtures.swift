@@ -93,13 +93,33 @@ actor FakeTranscriptMessageSource: SessionTranscriptMessageSource {
             date: SessionsToolFixtures.fixedDate, title: title, text: text)
     }
 
+    /// The number of the prompt in ``transcript``.
+    static let promptNumber = 1
+
+    /// The number of the thought in ``transcript``.
+    static let thoughtNumber = 2
+
+    /// The number of the response before the tool call in ``transcript``.
+    static let firstResponseNumber = 3
+
+    /// The number of the tool call in ``transcript``.
+    static let toolNumber = 4
+
+    /// The number of the response after the tool call in ``transcript``.
+    static let lastResponseNumber = 5
+
+    /// The texts that a reader can take for the end of a line.
+    static let lineBreaks = [
+        "\n", "\r", "\r\n", "\u{0B}", "\u{0C}", "\u{1C}", "\u{1D}", "\u{1E}", "\u{85}", "\u{2028}", "\u{2029}",
+    ]
+
     /// A transcript with a thought, and with two responses that a tool call
     /// makes two messages.
     static let transcript = [
-        message(1, .user, "Fix the parser.", author: "user"),
-        message(2, .thought, "The parser fails at a comma.", author: "Coder"),
-        message(3, .agent, "I run the tests.", author: "Coder"),
-        message(4, .tool, "2 tests failed", title: "swift test"),
-        message(5, .agent, "The parser is correct now.", author: "Coder"),
+        message(promptNumber, .user, "Fix the parser.", author: "user"),
+        message(thoughtNumber, .thought, "The parser fails at a comma.", author: "Coder"),
+        message(firstResponseNumber, .agent, "I run the tests.", author: "Coder"),
+        message(toolNumber, .tool, "2 tests failed", title: "swift test"),
+        message(lastResponseNumber, .agent, "The parser is correct now.", author: "Coder"),
     ]
 }

@@ -170,7 +170,7 @@ Run the API tests again.
 - `fork session` takes these parameters, and each is optional:
   - `id`: the session to fork. With no `id`, it forks your session from here. With an `id`, it forks that session at its last completed turn.
   - `message`: the first prompt of the fork. With no `message`, the fork waits for a message.
-- To find an earlier session by its content or by its meaning, use `search sessions`. Then read it with `read session`. When a hit has a message number, give that number as the `offset`. Do not read the transcript files.
+- To find an earlier session by its content or by its meaning, use `search sessions`. Then read it with `read session`. When a hit has a message number, give that number as the `offset`. For a hit in a thought, also give `thoughts` true. Do not read the transcript files.
 - The search covers the transcripts of the sessions of this server. For the sessions of other agents, it covers only the title, the first and last prompts, the folder and the branch.
 - `search sessions` takes these parameters:
   - `query`: the search text. It is necessary.

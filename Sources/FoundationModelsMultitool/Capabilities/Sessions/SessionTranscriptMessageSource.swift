@@ -23,8 +23,17 @@ import ULID
 ///
 /// A message is one entry of the merge engine of FoundationModelsACP: the
 /// parts that a stream gives for one agent response, or for one thought, are
-/// one message. The number of a message comes from
-/// ``SessionTranscriptMessage/numbers(of:isUnknown:)``.
+/// one message.
+///
+/// The host gives the number of each message, and this package does not
+/// calculate it. The number is the position of the entry, from 1, among all
+/// the entries of the transcript that are not unknown. It is not a position in
+/// a page, and a thought also takes a number. An unknown entry is a private
+/// record of the server: it has no number and is not a message. The one owner
+/// of this rule is `SessionEntry.messageNumbers(of:)` of FoundationModelsACP.
+/// The host calls it for the messages of this source and for
+/// ``SessionSearchHit/messageNumber``, so that a read and a search hit name a
+/// message with the same number.
 public protocol SessionTranscriptMessageSource: Sendable {
     /// The messages of a session of this server.
     ///
@@ -84,8 +93,9 @@ public struct SessionTranscriptMessage: Sendable, Equatable, Codable {
         case compaction
     }
 
-    /// The number of the message in its session, from 1. It does not change
-    /// when the transcript grows.
+    /// The number of the message in its session, from 1, as
+    /// ``SessionTranscriptMessageSource`` tells. It does not change when the
+    /// transcript grows.
     public var number: Int
 
     /// The ACP id of the entry of the message.
@@ -127,29 +137,5 @@ public struct SessionTranscriptMessage: Sendable, Equatable, Codable {
         self.date = date
         self.title = title
         self.text = text
-    }
-
-    /// The number of each entry of a transcript: its position, from 1, among
-    /// the entries of the merge engine that are not unknown.
-    ///
-    /// A server keeps private records in the same list as unknown entries,
-    /// and a client does not have them. Thus an unknown entry has no number
-    /// and takes none. This is the one place of the rule: a read and a search
-    /// hit name a message with the same number.
-    ///
-    /// - Parameters:
-    ///   - entries: The entries of the merge engine, in order.
-    ///   - isUnknown: Tells if an entry has the kind `unknown`.
-    /// - Returns: The number of each entry, or `nil` for an unknown entry, in
-    ///   the order of `entries`.
-    public static func numbers<Entry>(of entries: [Entry], isUnknown: (Entry) -> Bool) -> [Int?] {
-        var lastNumber = 0
-        return entries.map { entry in
-            guard !isUnknown(entry) else {
-                return nil
-            }
-            lastNumber += 1
-            return lastNumber
-        }
     }
 }

@@ -283,6 +283,21 @@ struct SessionsToolSearchTests {
         #expect(answer.contains("\n  tool, message 12: swift test\n"), "answer: \(answer)")
     }
 
+    @Test("the author and the snippet of a hit are on one line", arguments: FakeTranscriptMessageSource.lineBreaks)
+    func aHitIsOnOneLine(_ lineBreak: String) async throws {
+        let directory = InMemorySessionDirectory()
+        let found = Fixtures.summary(title: Self.foundTitle)
+        directory.register(found)
+        let hit = SessionSearchHit(
+            entryID: "agent-1", kind: .agent, author: "Code\(lineBreak)Agent", date: Fixtures.fixedDate,
+            snippet: "swift\(lineBreak)test", ranges: [], terms: [])
+        let searcher = RecordingTranscriptSearcher(page: Self.page(of: found.id, hits: [hit]))
+
+        let output = try await Self.callAsCaller([("query", Self.queryText)], searcher: searcher, in: directory)
+
+        #expect(output.contains("\n  Code Agent: swift test\n"), "output was: \(output)")
+    }
+
     @Test("search sessions with no hit gives the query and the limit line")
     func theAnswerWithNoHitGivesTheQuery() async throws {
         let output = try await Self.callAsCaller(

@@ -346,7 +346,11 @@ extension SessionsGraphAPI {
             Field("terms", at: \.terms)
                 .description("The matched words, for the marks of the transcript. Empty for a match by meaning only.")
             Field("messageNumber", at: \.messageNumber)
-                .description("The number of the message that holds it, for the offset of messages, or null.")
+                .description(
+                    """
+                    The number of the message that holds it, for the offset of messages, or null. For a hit in a \
+                    thought, also give thoughts true to messages.
+                    """)
         }
         .description("One hit in the transcript of a session.")
     }

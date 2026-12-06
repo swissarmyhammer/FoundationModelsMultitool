@@ -51,8 +51,12 @@ extension SessionsToolText {
         "agent_message_chunk": "agent",
         "tool_call": "tool",
         "tool_call_update": "tool result",
-        "plan": "plan",
+        "plan": planLabel,
+        "plan_update": planLabel,
     ]
+
+    /// The label of an entry that gives a plan.
+    private static let planLabel = "plan"
 
     /// The `limit` guide of `read external session`.
     static let externalReadLimit = """
@@ -319,8 +323,8 @@ extension SessionsToolText {
     /// or `nil` for an entry that the text does not show: a thought.
     ///
     /// The line is `<label>: <text>`, or `<label> (<status>): <text>` when
-    /// the entry has a status. The text is each `text` value of the payload,
-    /// else its `title`.
+    /// the entry has a status. The text is the `title` of the payload, then
+    /// each `text` value. For a plan, the text is its items (``planItems(in:)``).
     ///
     /// - Parameter entry: The entry.
     /// - Returns: The line, or `nil`.
@@ -331,7 +335,10 @@ extension SessionsToolText {
         let label = entryLabels[entry.kind] ?? entry.kind
         let status = topLevelText("status", in: entry.payload).map { " (\($0))" } ?? ""
         let title = topLevelText("title", in: entry.payload)
-        let texts = textValues(in: entry.payload).joined(separator: " ")
+        let texts =
+            label == planLabel
+            ? planItems(in: entry.payload).joined(separator: "; ")
+            : textValues(in: entry.payload).joined(separator: " ")
         let body = [title, texts.isEmpty ? nil : texts].compactMap { $0 }.joined(separator: ": ")
         return "\(label)\(status): \(body)"
     }
@@ -365,6 +372,23 @@ extension SessionsToolText {
             case nil: []
             }
         }
+    }
+
+    /// Each item of a plan, `<content> (<status>)`, in the order of the keys.
+    ///
+    /// The host gives the list of the items as an object with the index of each
+    /// item as its key. An item is an object with a text at the key `content`.
+    ///
+    /// - Parameter value: The payload of a plan, or a part of it.
+    /// - Returns: The items.
+    private static func planItems(in value: OperationValue) -> [String] {
+        guard case .object(let fields) = value else {
+            return []
+        }
+        if let content = topLevelText("content", in: value) {
+            return [content + (topLevelText("status", in: value).map { " (\($0))" } ?? "")]
+        }
+        return fields.sorted { $0.key < $1.key }.flatMap { planItems(in: $0.value) }
     }
 
     /// The answer of `continue external session`.

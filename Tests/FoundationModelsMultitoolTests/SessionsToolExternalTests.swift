@@ -422,6 +422,39 @@ struct SessionsToolExternalTests {
                 ].joined(separator: "\n\n"))
     }
 
+    /// One item of a plan, in the payload form of the host.
+    ///
+    /// - Parameters:
+    ///   - content: The text of the item.
+    ///   - status: The status of the item.
+    /// - Returns: The item.
+    private static func planItem(_ content: String, _ status: String) -> OperationValue {
+        .object(["content": .string(content), "priority": .string("high"), "status": .string(status)])
+    }
+
+    @Test("read external session gives the text and the status of each item of a plan")
+    func theReadGivesTheItemsOfAPlan() async throws {
+        // The payload form of the host: an array is an object with the index of each element as its key.
+        let items = OperationValue.object([
+            "1": Self.planItem("Run the tests", "pending"), "0": Self.planItem("Fix the build", "in_progress"),
+        ])
+        let plan = OperationValue.object(["entries": items, "planId": .string("plan-1"), "type": .string("items")])
+        let batches = [
+            ExternalSessionUpdateBatch(entries: [
+                Host.entry("user_message_chunk", text: "prompt 1"),
+                SessionTranscriptEntry(
+                    kind: "plan_update", timestamp: Fixtures.fixedDate, payload: .object(["plan": plan])),
+                SessionTranscriptEntry(
+                    kind: "plan", timestamp: Fixtures.fixedDate, payload: .object(["entries": items])),
+            ])
+        ]
+        let line = "plan: Fix the build (in_progress); Run the tests (pending)"
+
+        let output = try await Self.callAsCaller(Self.readOp, Self.readFields(), host: Host(batches: batches))
+
+        #expect(output.contains("\n\nTurn 1\nuser: prompt 1\n\(line)\n\(line)\n\n"), "output: \(output)")
+    }
+
     @Test("read external session with a limit and no offset counts turns", arguments: ["limit", "first", "turns", "count"])
     func theReadWithALimitCountsTurns(_ name: String) async throws {
         let output = try await Self.callAsCaller(
@@ -440,7 +473,8 @@ struct SessionsToolExternalTests {
 
         #expect(
             output == """
-                The session a1b2c3 of claude-code: messages 3 to 3 of 5.
+                The session a1b2c3 of claude-code: messages 3 to 3 of 5. Message 2 is a thought of the agent, and this \
+                read gives no thoughts.
 
                 The file of the session is /Users/user/.claude/projects/-work-project/a1b2c3.jsonl.
 

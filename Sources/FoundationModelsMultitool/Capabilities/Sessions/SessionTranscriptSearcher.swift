@@ -303,10 +303,10 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
     /// with only the cosine signal.
     public var terms: [String]
 
-    /// The number of the message that holds the snippet, as
-    /// ``SessionTranscriptMessage/numbers(of:isUnknown:)`` gives it, so a read
-    /// can start at the hit. `nil` when the searcher does not know it, and for
-    /// the session item.
+    /// The number of the message that holds the snippet, with the rule of
+    /// ``SessionTranscriptMessageSource``, so a read can start at the hit. A
+    /// read gives a hit in a thought only when it includes the thoughts. `nil`
+    /// when the searcher does not know the number, and for the session item.
     public var messageNumber: Int?
 
     /// Makes a hit.

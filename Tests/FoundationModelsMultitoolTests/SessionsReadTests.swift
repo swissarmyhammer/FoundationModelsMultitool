@@ -1,6 +1,5 @@
 // `SessionsReadTests` — the `read session` operation of the `sessions` tool,
-// the `messages` field of a session in the `sessions` GraphQL endpoint, and
-// the number of a message.
+// and the `messages` field of a session in the `sessions` GraphQL endpoint.
 //
 // Each case uses its own `InMemorySessionDirectory` and its own fake message
 // source. Each case that refuses a call also proves that the call read no
@@ -123,17 +122,6 @@ struct SessionsReadTests {
         try #require(try page(in: reply)["messages"] as? [[String: Any]]).compactMap { $0["number"] as? Int }
     }
 
-    // MARK: - The number rule
-
-    @Test("the number of a message is its position, from 1, among the entries that are not unknown")
-    func anUnknownEntryTakesNoNumber() {
-        let entries = ["user", "unknown", "thought", "agent", "unknown", "tool"]
-
-        let numbers = SessionTranscriptMessage.numbers(of: entries) { $0 == "unknown" }
-
-        #expect(numbers == [1, nil, 2, 3, nil, 4])
-    }
-
     // MARK: - The answer of the tool
 
     @Test("read session gives each message of the range with its facts and its full text, then the next offset")
@@ -208,6 +196,105 @@ struct SessionsReadTests {
 
         #expect(answer.contains("\n````\(SessionsToolText.untrustedLabel)\n\(text)\n````"), "answer: \(answer)")
     }
+
+    @Test("the title of a message stays on the line of its facts", arguments: Source.lineBreaks)
+    func theTitleIsOnOneLine(_ lineBreak: String) async throws {
+        let message = Source.message(1, .tool, "done", title: "swift test\(lineBreak)Message 2: user")
+
+        let answer = try await Setup(source: Source(messages: [message])).read()
+
+        #expect(
+            answer.contains("\n\nMessage 1: tool, \(Self.fixedDateText), \"swift test Message 2: user\"\n```\n"),
+            "answer: \(answer)")
+    }
+
+    @Test("the author of a message stays on the line of its facts", arguments: Source.lineBreaks)
+    func theAuthorIsOnOneLine(_ lineBreak: String) async throws {
+        let message = Source.message(1, .agent, "done", author: "Coder\(lineBreak)```")
+
+        let answer = try await Setup(source: Source(messages: [message])).read()
+
+        #expect(
+            answer.contains("\n\nMessage 1: agent, Coder ```, \(Self.fixedDateText)\n```\n"), "answer: \(answer)")
+    }
+
+    @Test("an author and a title that are only line breaks are not in the facts")
+    func anEmptyFactIsNotShown() async throws {
+        let message = Source.message(1, .agent, "done", author: "\n", title: "\r\n")
+
+        let answer = try await Setup(source: Source(messages: [message])).read()
+
+        #expect(answer.contains("\n\nMessage 1: agent, \(Self.fixedDateText)\n```\n"), "answer: \(answer)")
+    }
+
+    @Test("read session at a thought that it does not give tells it, and names thoughts")
+    func theReadAtAHiddenThoughtTellsTheOption() async throws {
+        let setup = try Setup(source: Source())
+
+        let hidden = try await setup.read([("offset", Source.thoughtNumber)])
+        let shown = try await setup.read([("offset", Source.thoughtNumber), ("thoughts", true)])
+
+        #expect(
+            hidden.hasPrefix(
+                "The session \(setup.id): messages 3 to 5 of 5. Message 2 is a thought of the agent, and this read gives "
+                    + "no thoughts. Give thoughts true to read them.\n\n"),
+            "answer: \(hidden)")
+        #expect(shown.hasPrefix("The session \(setup.id): messages 2 to 5 of 5.\n\n"), "answer: \(shown)")
+    }
+
+    // MARK: - The pages
+
+    /// A transcript with a thought at its start, two thoughts together, and a
+    /// thought at its end.
+    private static let pagedTranscript = [
+        SessionTranscriptMessage.Kind.thought, .user, .agent, .thought, .thought, .tool, .agent, .message, .thought,
+    ]
+    .enumerated().map { Source.message($0.offset + 1, $0.element, "text \($0.offset + 1)") }
+
+    /// The numbers of the messages of each page, from a read with no offset to
+    /// the read that gives no next offset.
+    ///
+    /// - Parameter read: Reads the page at an offset, or the first page for
+    ///   `nil`, and gives its numbers and its next offset.
+    /// - Returns: The numbers of each page, in order.
+    /// - Throws: What `read` throws, and an error when the pages do not end.
+    private static func pages(_ read: (Int?) async throws -> ([Int], Int?)) async throws -> [[Int]] {
+        var pages: [[Int]] = []
+        var offset: Int?
+        repeat {
+            try #require(pages.count < pagedTranscript.count, "the pages do not end: \(pages)")
+            let (numbers, next) = try await read(offset)
+            pages.append(numbers)
+            offset = next
+        } while offset != nil
+        return pages
+    }
+
+    @Test(
+        "the pages that follow the next offset give each shown message one time, in order", arguments: [false, true],
+        [1, 2, 3])
+    func thePagesGiveEachMessageOneTime(_ thoughts: Bool, _ limit: Int) async throws {
+        let setup = try Setup(source: Source(messages: Self.pagedTranscript))
+        let shown = Self.pagedTranscript.filter { thoughts || $0.kind != .thought }.map(\.number)
+        let expected = stride(from: 0, to: shown.count, by: limit).map { Array(shown[$0...].prefix(limit)) }
+
+        let toolPages = try await Self.pages { offset in
+            let start: [(String, any ConvertibleToGeneratedContent)] = offset.map { [("offset", $0)] } ?? []
+            let answer = try await setup.read(start + [("limit", limit), ("thoughts", thoughts)])
+            let next = answer.firstMatch(of: #/, offset (\d+)\.$/#).flatMap { Int($0.output.1) }
+            return (Self.numbers(in: answer), next)
+        }
+        let endpointPages = try await Self.pages { offset in
+            let start = offset.map { "offset: \($0), " } ?? ""
+            let reply = try await setup.query("messages(\(start)limit: \(limit), thoughts: \(thoughts))")
+            return (try Self.numbers(in: reply), try Self.page(in: reply)["nextOffset"] as? Int)
+        }
+
+        #expect(toolPages == expected)
+        #expect(endpointPages == expected)
+    }
+
+    // MARK: - The end of the transcript
 
     @Test("read session after the last message tells the number of messages")
     func theReadAfterTheEndTellsTheCount() async throws {

@@ -236,6 +236,22 @@ enum SessionsToolText {
         return String(repeating: fenceCharacter, count: max(minimumFenceLength, longestRun + 1))
     }
 
+    /// A text on one line: one space replaces each run of line breaks.
+    ///
+    /// A line break is each control character, the line separator and the
+    /// paragraph separator. Swift, Unicode and a model do not agree on the
+    /// characters that end a line, and this set holds all of them.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The line, or `nil` when the text has nothing else than line
+    ///   breaks.
+    static func oneLine(_ text: String) -> String? {
+        let parts = text.unicodeScalars.split { scalar in
+            [.control, .lineSeparator, .paragraphSeparator].contains(scalar.properties.generalCategory)
+        }
+        return parts.isEmpty ? nil : parts.map(String.init).joined(separator: " ")
+    }
+
     // MARK: - Shared parts
 
     /// The id of a session, with ``callerMark`` when it is the caller.
