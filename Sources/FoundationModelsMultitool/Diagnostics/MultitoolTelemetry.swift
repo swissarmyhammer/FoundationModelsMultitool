@@ -359,6 +359,10 @@ enum MultitoolTelemetry {
         /// that its model expects.
         case imaginedTool = "imaginedTool"
 
+        /// The token counter of the host failed for the result of a call. The
+        /// model then reads the full result. Level: `error`.
+        case modelTokenCountFailed = "model token count failed"
+
         /// The interpreter started one snippet. Level: `debug`.
         case snippetStarted = "runCode snippet started"
 
