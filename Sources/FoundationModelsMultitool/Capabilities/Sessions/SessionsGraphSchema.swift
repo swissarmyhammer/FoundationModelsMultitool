@@ -45,6 +45,10 @@ struct SessionsGraphContext: GraphQLRunContext {
     /// `Mutation.continueExternalSession` and
     /// `Mutation.rebuildExternalSessionIndex` read it (D212).
     let externalSessionHost: (any ExternalSessionHost)?
+
+    /// The message source that the host gave the endpoint, or `nil` when no
+    /// host gave one. `Session.messages` reads it.
+    let messageSource: (any SessionTranscriptMessageSource)?
 }
 
 /// The root resolver of the `sessions` endpoint. It holds no state: each
@@ -312,7 +316,8 @@ struct SessionsGraphAPI: API {
     /// in `SessionsGraphMutations.swift`, the `share` field of a session, the
     /// share mutations and their types are in `SessionsGraphShare.swift`,
     /// the `sessionPage` query and its
-    /// type are in `SessionsGraphPages.swift`, the `searchSessions` query and
+    /// type are in `SessionsGraphPages.swift`, the `messages` field of a session and
+    /// its types are in `SessionsGraphTranscript.swift`, the `searchSessions` query and
     /// its types are in `SessionsGraphSearch.swift`, the
     /// `SessionImportProvenance` type of the `importedFrom` field of a session
     /// is in `SessionsGraphProvenance.swift`, the `externalSessions` and
@@ -335,6 +340,9 @@ struct SessionsGraphAPI: API {
                 originEnum()
                 outcomeEnum()
                 exportFormatEnum()
+                transcriptMessageKindEnum()
+                transcriptMessageType()
+                transcriptMessagePageType()
                 sessionType()
                 senderType()
                 messageType()
@@ -554,6 +562,7 @@ struct SessionsGraphAPI: API {
             .description(
                 "The transcript of the session as text. It writes no file: save the text on your own disk. "
                     + "MISSING_EXPORTER when this server cannot export a session.")
+            messagesField()
             Field("unreadCount", at: SessionsGraphSession.unreadCount)
                 .description("The count of the unread messages to this session.")
             Field("ownedByViewer", at: SessionsGraphSession.ownedByViewer)

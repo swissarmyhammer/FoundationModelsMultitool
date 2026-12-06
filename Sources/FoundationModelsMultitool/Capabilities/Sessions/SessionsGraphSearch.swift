@@ -134,6 +134,9 @@ struct SessionsGraphSearchHit: Sendable {
     /// The matched words.
     let terms: [String]
 
+    /// The number of the message that holds the snippet, or `nil`.
+    let messageNumber: Int?
+
     /// Makes the object of a hit of the searcher.
     ///
     /// - Parameter hit: The hit.
@@ -145,6 +148,7 @@ struct SessionsGraphSearchHit: Sendable {
         snippet = hit.snippet
         ranges = hit.ranges.map(SessionsGraphTextRange.init)
         terms = hit.terms
+        messageNumber = hit.messageNumber
     }
 }
 
@@ -341,6 +345,8 @@ extension SessionsGraphAPI {
                 .description("The matched words in the snippet. Empty for a match by meaning only.")
             Field("terms", at: \.terms)
                 .description("The matched words, for the marks of the transcript. Empty for a match by meaning only.")
+            Field("messageNumber", at: \.messageNumber)
+                .description("The number of the message that holds it, for the offset of messages, or null.")
         }
         .description("One hit in the transcript of a session.")
     }

@@ -21,8 +21,8 @@ import ULID
 
 /// Searches the transcripts of the sessions that this server records.
 ///
-/// A host gives one to ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:)``
-/// and to ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:)``. With no searcher, the
+/// A host gives one to ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)``
+/// and to ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)``. With no searcher, the
 /// `search sessions` operation gives a corrective that names the UI command
 /// Search (⌘F).
 ///
@@ -303,6 +303,12 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
     /// with only the cosine signal.
     public var terms: [String]
 
+    /// The number of the message that holds the snippet, as
+    /// ``SessionTranscriptMessage/numbers(of:isUnknown:)`` gives it, so a read
+    /// can start at the hit. `nil` when the searcher does not know it, and for
+    /// the session item.
+    public var messageNumber: Int?
+
     /// Makes a hit.
     ///
     /// - Parameters:
@@ -313,6 +319,8 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
     ///   - snippet: The text around the matched words.
     ///   - ranges: The ranges of the matched words in `snippet`.
     ///   - terms: The matched words.
+    ///   - messageNumber: The number of the message that holds the snippet, or
+    ///     `nil`. The default is `nil`.
     public init(
         entryID: String,
         kind: Kind,
@@ -320,7 +328,8 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
         date: Date?,
         snippet: String,
         ranges: [Range<Int>],
-        terms: [String]
+        terms: [String],
+        messageNumber: Int? = nil
     ) {
         self.entryID = entryID
         self.kind = kind
@@ -329,5 +338,6 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
         self.snippet = snippet
         self.ranges = ranges
         self.terms = terms
+        self.messageNumber = messageNumber
     }
 }

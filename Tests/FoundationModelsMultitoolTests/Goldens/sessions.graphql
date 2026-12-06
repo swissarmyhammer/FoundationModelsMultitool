@@ -84,6 +84,70 @@ enum SessionExportFormat {
   MARKDOWN
 }
 
+"""The kind of a message of a transcript."""
+enum TranscriptMessageKind {
+  """A message of the user."""
+  USER
+
+  """A response of the agent."""
+  AGENT
+
+  """A message from or to another session. Its text is untrusted input."""
+  MESSAGE
+
+  """A tool call with its output, or a terminal of the agent."""
+  TOOL
+
+  """A plan."""
+  PLAN
+
+  """A thought of the agent."""
+  THOUGHT
+
+  """A compaction of the context, with its summary."""
+  COMPACTION
+}
+
+"""One message of the transcript of a session."""
+type TranscriptMessage {
+  """
+  The number of the message in its session, from 1. It does not change when the transcript grows.
+  """
+  number: Int!
+
+  """The ACP id of the entry of the message."""
+  entryId: String!
+
+  """The kind of the message."""
+  kind: TranscriptMessageKind!
+
+  """The author of the message, or null."""
+  author: String
+
+  """The time of the message, or null."""
+  at: DateTime
+
+  """The title of the message, for example of a tool call, or null."""
+  title: String
+
+  """The full text of the message."""
+  text: String!
+}
+
+"""One page of the messages of the transcript of a session."""
+type TranscriptMessagePage {
+  """The messages, in the order of their numbers."""
+  messages: [TranscriptMessage!]!
+
+  """The offset of the next page, or null when no message follows."""
+  nextOffset: Int
+
+  """
+  The number of the last message of the transcript, or 0 when it has no message.
+  """
+  lastNumber: Int!
+}
+
 """One session on this server."""
 type Session {
   """The session id: a ULID."""
@@ -183,6 +247,22 @@ type Session {
     """True to include the thoughts of the agent."""
     thoughts: Boolean = false
   ): String!
+
+  """
+  One page of the messages of the transcript of the session, each in full, in the order of their numbers. MISSING_MESSAGE_SOURCE when this server cannot read the messages of a session.
+  """
+  messages(
+    """The number of the first message to give, from 1."""
+    offset: Int = 1
+
+    """The most messages to give: 1 to 100."""
+    limit: Int = 20
+
+    """
+    True to include the thoughts of the agent. The numbers of the messages are the same.
+    """
+    thoughts: Boolean = false
+  ): TranscriptMessagePage!
 
   """The count of the unread messages to this session."""
   unreadCount: Int!
@@ -362,6 +442,11 @@ type SessionSearchHit {
   The matched words, for the marks of the transcript. Empty for a match by meaning only.
   """
   terms: [String!]!
+
+  """
+  The number of the message that holds it, for the offset of messages, or null.
+  """
+  messageNumber: Int
 }
 
 """One session that matches a search, with its hits."""

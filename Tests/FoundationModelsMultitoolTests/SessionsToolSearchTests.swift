@@ -266,6 +266,23 @@ struct SessionsToolSearchTests {
         #expect(output.contains("\n  tool: swift test\n"), "output was: \(output)")
     }
 
+    @Test("a hit with a message number gives the number, so a read can start there")
+    func aHitGivesItsMessageNumber() async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let found = Fixtures.summary()
+        directory.register(found)
+        let hit = SessionSearchHit(
+            entryID: "tool-1", kind: .tool, author: nil, date: Fixtures.fixedDate, snippet: "swift test", ranges: [],
+            terms: [], messageNumber: 12)
+        let searcher = RecordingTranscriptSearcher(page: Self.page(of: found.id, hits: [hit]))
+        let tool = try SessionsTool(directory: directory, searcher: searcher)
+
+        let answer = try await tool.call(
+            arguments: Fixtures.payload("search sessions", [("query", "swift test")]))
+
+        #expect(answer.contains("\n  tool, message 12: swift test\n"), "answer: \(answer)")
+    }
+
     @Test("search sessions with no hit gives the query and the limit line")
     func theAnswerWithNoHitGivesTheQuery() async throws {
         let output = try await Self.callAsCaller(

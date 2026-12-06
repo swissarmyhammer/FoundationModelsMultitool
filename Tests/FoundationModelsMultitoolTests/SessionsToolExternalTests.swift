@@ -73,14 +73,15 @@ struct SessionsToolExternalTests {
     ///   - op: The op string.
     ///   - fields: The fields of the operation.
     ///   - host: The external session host of the tool, or `nil` for none.
+    ///   - messageSource: The message source of the tool. The default is none.
     /// - Returns: The answer of the tool.
     /// - Throws: What the tool throws.
     private static func callAsCaller(
         _ op: String, _ fields: [(String, any ConvertibleToGeneratedContent)] = [],
-        host: (any ExternalSessionHost)?
+        host: (any ExternalSessionHost)?, messageSource: (any SessionTranscriptMessageSource)? = nil
     ) async throws -> String {
         let directory = Fixtures.directoryWithLauncher()
-        let tool = try SessionsTool(directory: directory, externalSessionHost: host)
+        let tool = try SessionsTool(directory: directory, externalSessionHost: host, messageSource: messageSource)
         return try await Fixtures.asCaller(in: directory) { _ in
             try await tool.call(arguments: Fixtures.payload(op, fields))
         }
@@ -398,39 +399,96 @@ struct SessionsToolExternalTests {
                 ].joined(separator: "\n\n"))
     }
 
-    @Test("read external session cuts the text at the size limit, and tells the next turn")
-    func theReadCutsTheTextAtTheSizeLimit() async throws {
-        let longAnswer = String(repeating: "a", count: SessionsToolContext.maximumExternalReadLength * 2)
+    @Test("read external session gives a long turn and a long tool result in full")
+    func theReadGivesALongTurnInFull() async throws {
+        let longAnswer = String(repeating: "a", count: 40_000)
+        let longResult = String(repeating: "r", count: 1_000)
         let batches = [
             ExternalSessionUpdateBatch(entries: [
                 Host.entry("user_message_chunk", text: "prompt 1"),
                 Host.entry("agent_message_chunk", text: longAnswer),
-            ])
-        ] + Host.turns(2)
-
-        let output = try await Self.callAsCaller(Self.readOp, Self.readFields(), host: Host(batches: batches))
-
-        #expect(output.count < SessionsToolContext.maximumExternalReadLength + 400)
-        #expect(output.hasPrefix("The session a1b2c3 of claude-code: turns 1 to 1.\n\nTurn 1\nuser: prompt 1\nagent: aaa"))
-        #expect(
-            output.hasSuffix(
-                "The text was cut at the size limit. To read more, use read external session with fromTurn 2."))
-    }
-
-    @Test("read external session cuts the text of a long tool result")
-    func theReadCutsALongToolResult() async throws {
-        let longResult = String(repeating: "r", count: SessionsToolContext.maximumExternalToolTextLength * 3)
-        let batches = [
-            ExternalSessionUpdateBatch(entries: [
-                Host.entry("user_message_chunk", text: "prompt 1"),
                 Host.entry("tool_call_update", text: longResult, status: "completed"),
             ])
         ]
 
         let output = try await Self.callAsCaller(Self.readOp, Self.readFields(), host: Host(batches: batches))
 
-        let cutResult = String(repeating: "r", count: SessionsToolContext.maximumExternalToolTextLength) + "…"
-        #expect(output.contains("tool result (completed): \(cutResult)\n"))
+        #expect(
+            output
+                == [
+                    "The session a1b2c3 of claude-code: turns 1 to 1.",
+                    "Turn 1\nuser: prompt 1\nagent: \(longAnswer)\ntool result (completed): \(longResult)",
+                    "This is the last turn of the session.",
+                ].joined(separator: "\n\n"))
+    }
+
+    @Test("read external session with a limit and no offset counts turns", arguments: ["limit", "first", "turns", "count"])
+    func theReadWithALimitCountsTurns(_ name: String) async throws {
+        let output = try await Self.callAsCaller(
+            Self.readOp, Self.readFields([(name, 2)]), host: Host(batches: Host.turns(3)))
+
+        #expect(output.hasPrefix("The session a1b2c3 of claude-code: turns 1 to 2."), "\(output)")
+    }
+
+    @Test("read external session with an offset gives messages, with the facts of the index")
+    func theReadWithAnOffsetGivesMessages() async throws {
+        let source = FakeTranscriptMessageSource(externalMessages: FakeTranscriptMessageSource.transcript)
+
+        let output = try await Self.callAsCaller(
+            Self.readOp, Self.readFields([("offset", 2), ("limit", 1)]), host: Host(sessions: [Host.filedSession]),
+            messageSource: source)
+
+        #expect(
+            output == """
+                The session a1b2c3 of claude-code: messages 3 to 3 of 5.
+
+                The file of the session is /Users/user/.claude/projects/-work-project/a1b2c3.jsonl.
+
+                Message 3: agent, Coder, \(Self.fixedDateText)
+                ```
+                I run the tests.
+                ```
+
+                More messages follow. To read more, use \(Self.readOp) with source claude-code and id a1b2c3, offset 4.
+                """)
+        #expect(await source.externalSessions == [Host.filedSession.id])
+    }
+
+    @Test("read external session with an offset and turns gives the corrective", arguments: ["fromTurn", "turns"])
+    func theReadWithAnOffsetAndTurnsGivesTheCorrective(_ name: String) async throws {
+        let source = FakeTranscriptMessageSource(externalMessages: FakeTranscriptMessageSource.transcript)
+
+        let output = try await Self.callAsCaller(
+            Self.readOp, Self.readFields([("offset", 2), (name, 1)]), host: Host(), messageSource: source)
+
+        #expect(output == "INVALID_SESSION: \(SessionsToolText.mixedMessagesAndTurns)")
+        #expect(await source.externalSessions.isEmpty)
+    }
+
+    /// The message sources that cannot count the messages of an external
+    /// session.
+    static let sourcesWithNoExternalMessages: [FakeTranscriptMessageSource?] = [nil, FakeTranscriptMessageSource()]
+
+    @Test(
+        "read external session with an offset names fromTurn and turns when the host cannot count the messages",
+        arguments: sourcesWithNoExternalMessages)
+    func theReadWithNoExternalMessagesNamesTheTurns(_ source: FakeTranscriptMessageSource?) async throws {
+        let output = try await Self.callAsCaller(
+            Self.readOp, Self.readFields([("offset", 2)]), host: Host(), messageSource: source)
+
+        #expect(output == SessionsToolText.noExternalMessages(Host.typedSession.id))
+        #expect(output.hasSuffix("Give fromTurn and turns."))
+    }
+
+    @Test("read external session with an offset gives the corrective of an error of the host")
+    func theReadWithAnOffsetGivesTheHostCorrective() async throws {
+        let failure = ExternalSessionError.unknownSession(Host.typedSession.id)
+
+        let output = try await Self.callAsCaller(
+            Self.readOp, Self.readFields([("offset", 2)]), host: Host(),
+            messageSource: FakeTranscriptMessageSource(failure: failure))
+
+        #expect(output == SessionsToolText.unknownExternalSession(Host.typedSession.id))
     }
 
     @Test("read external session of a source with no access gives the Allow Access corrective")

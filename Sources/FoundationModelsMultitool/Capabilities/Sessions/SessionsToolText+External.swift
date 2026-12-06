@@ -40,9 +40,6 @@ extension SessionsToolText {
     /// The text of an external session with no working folder.
     private static let noExternalFolderText = "(no folder)"
 
-    /// The text that ends a tool text that the length limit cut.
-    private static let cutMark = "…"
-
     /// The display name of each source that the corrective of Allow Access
     /// names, by the source id.
     private static let sourceNames = ["claude-code": "Claude Code", "codex": "Codex"]
@@ -57,10 +54,11 @@ extension SessionsToolText {
         "plan": "plan",
     ]
 
-    /// The kinds of entry whose text the read shows in full, up to the size
-    /// limit of the read. The text of each other kind is cut at
-    /// ``SessionsToolContext/maximumExternalToolTextLength``.
-    private static let fullTextKinds: Set<String> = [SessionsToolContext.userMessageKind, "agent_message_chunk"]
+    /// The `limit` guide of `read external session`.
+    static let externalReadLimit = """
+        Optional. With offset, the most messages to give: 1 to \(SessionsToolInput.maximumListLimit), and the default \
+        is \(SessionQuery.defaultLimit). With no offset, another name of turns.
+        """
 
     /// The corrective of an external session operation on a server whose
     /// host gives no external session host.
@@ -310,8 +308,7 @@ extension SessionsToolText {
         }
         let tail: [String]
         if let next = reading.nextTurn {
-            let reason = reading.isCut ? "The text was cut at the size limit." : "More turns follow."
-            tail = ["\(reason) To read more, use \(ReadExternalSession.opString) with fromTurn \(next)."]
+            tail = ["More turns follow. To read more, use \(ReadExternalSession.opString) with fromTurn \(next)."]
         } else {
             tail = ["This is the last turn of the session."]
         }
@@ -335,10 +332,7 @@ extension SessionsToolText {
         let status = topLevelText("status", in: entry.payload).map { " (\($0))" } ?? ""
         let title = topLevelText("title", in: entry.payload)
         let texts = textValues(in: entry.payload).joined(separator: " ")
-        var body = [title, texts.isEmpty ? nil : texts].compactMap { $0 }.joined(separator: ": ")
-        if !fullTextKinds.contains(entry.kind), body.count > SessionsToolContext.maximumExternalToolTextLength {
-            body = String(body.prefix(SessionsToolContext.maximumExternalToolTextLength)) + cutMark
-        }
+        let body = [title, texts.isEmpty ? nil : texts].compactMap { $0 }.joined(separator: ": ")
         return "\(label)\(status): \(body)"
     }
 

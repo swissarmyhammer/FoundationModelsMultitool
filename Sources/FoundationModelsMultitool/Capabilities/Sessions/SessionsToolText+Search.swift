@@ -164,12 +164,14 @@ extension SessionsToolText {
     }
 
     /// The line of one hit: `  <author>: <snippet>`, with the snippet on one
-    /// line. A hit with no author gives the kind of its entry.
+    /// line. A hit with no author gives the kind of its entry. A hit with a
+    /// message number has `, message <number>` before the colon.
     ///
     /// - Parameter hit: The hit.
     /// - Returns: The line.
     private static func hitLine(_ hit: SessionSearchHit) -> String {
         let snippet = hit.snippet.split(whereSeparator: \.isNewline).joined(separator: " ")
-        return "  \(hit.author ?? hit.kind.rawValue): \(snippet)"
+        let number = hit.messageNumber.map { ", message \($0)" } ?? ""
+        return "  \(hit.author ?? hit.kind.rawValue)\(number): \(snippet)"
     }
 }

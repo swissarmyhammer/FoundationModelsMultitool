@@ -1,7 +1,8 @@
 // `SessionsSkillTests` — the unit suite that checks the text of the built-in
 // `sessions` skill against the `sessions` tool (D200): each `{"op": ...}`
 // example names an operation of the tool and only its parameters, each
-// operation of the tool has an example, the parameter list of `export
+// operation of the tool has an example, the parameter list of `read
+// session`, of `export
 // session`, of `fork session`, of `search sessions`, of `share session`, of
 // `update share`, of `stop sharing`, of `list external sessions`, of
 // `count external sessions`, of
@@ -244,7 +245,7 @@ import Testing
 
     /// The operations whose parameter list the skill must give in full.
     static let listedOperations = [
-        ExportSession.opString, ForkSession.opString, SearchSessions.opString, ShareSession.opString,
+        ReadSession.opString, ExportSession.opString, ForkSession.opString, SearchSessions.opString, ShareSession.opString,
         UpdateShare.opString, StopSharing.opString,
         ListExternalSessions.opString, CountExternalSessions.opString, ReadExternalSession.opString, ContinueExternalSession.opString,
         RebuildExternalSessionIndex.opString,

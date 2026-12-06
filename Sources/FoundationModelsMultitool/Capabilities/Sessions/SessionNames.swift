@@ -94,6 +94,7 @@ enum SessionNames {
                         NounAliasTable.argumentAliases(of: SearchSessions.self, renaming: ["limit": "first"]),
                         uniquingKeysWith: +),
                 "Session.export": parameters,
+                "Session.messages": parameters,
                 "Mutation.\(SessionsGraphMutation.add.name)": NounAliasTable.argumentAliases(of: AddSession.self),
                 "Mutation.\(SessionsGraphMutation.start.name)": NounAliasTable.argumentAliases(of: AddSession.self)
                     .merging(["cwd": ["folder"]], uniquingKeysWith: +),
@@ -154,7 +155,7 @@ enum SessionNames {
                 .merging(
                     [
                         "id": ["sourceId", "sourceID"], "folder": ["cwd"], "automated": ["includeAutomated"],
-                        "name": ["title"], "fromTurn": ["from_turn", "start"], "turns": ["limit", "count"],
+                        "name": ["title"], "fromTurn": ["from_turn", "start"], "turns": ["count"],
                     ], uniquingKeysWith: +),
             arguments: ["Query.externalSessions": pageArguments])
         table.rootFields = [

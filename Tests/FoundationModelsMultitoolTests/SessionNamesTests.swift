@@ -18,8 +18,8 @@ struct SessionNamesTests {
 
     // MARK: - The expected tables
 
-    /// The parameters of the noun `session`, which the field `Session.export`
-    /// takes also.
+    /// The parameters of the noun `session`, which the fields `Session.export`
+    /// and `Session.messages` take also.
     private static let sessionParameters = [
         "id": ["sessionId", "sessionID", "session"],
         "agent": ["agentId"],
@@ -78,6 +78,7 @@ struct SessionNamesTests {
             "Query.sessionPage": ["after": ["cursor"]],
             "Query.searchSessions": ["after": ["cursor"], "session": ["sessionId", "sessionID"], "first": ["limit"]],
             "Session.export": sessionParameters,
+            "Session.messages": sessionParameters,
             "Mutation.addSession": ["message": ["firstMessage", "prompt", "text"]],
             "Mutation.startSession": ["cwd": ["folder"], "message": ["firstMessage", "prompt", "text"]],
             "Mutation.forkSession": ["message": ["firstPrompt", "prompt", "text"]],
@@ -106,7 +107,7 @@ struct SessionNamesTests {
             "automated": ["includeAutomated"],
             "name": ["title"],
             "fromTurn": ["from_turn", "start"],
-            "turns": ["limit", "count"],
+            "turns": ["count"],
         ],
         rootFields: [
             "Query": [
