@@ -86,6 +86,17 @@ comments:
     - files: FilesGraphTree.swift, FilesGraphChanges.swift, FilesGraphTests.swift
     - next: review
   timestamp: 2026-12-06T18:04:20.735291+00:00
+- actor: claude-code
+  id: 01m968ykd90dvc6jebeg2j9015
+  text: |-
+    ### implement — changed
+    - evidence: A folder whose name differs only in the letter case between the git index and the disk is in the file tree one time, with the name of the index. `FilesGraphTree.namedAsListed` gives each walked folder the name of the list, at each level of the path, also for an empty folder and a package. `FilesGraphTree.isSameFolder` compares the device and the file number, only for names that are equal without the letter case. The ids of the files did not change.
+    - evidence: The composed and decomposed text forms had the same problem: the bytes of the folder id were not the start of the bytes of the file id. The same function corrects it.
+    - evidence: Without the fix: 4 of the new tests failed (86 tests in the filter), and the test of the text form failed after a correction of its setup. With the fix: the filter passed with 86 tests in 3 suites, and the full `swift test` passed with 3489 tests in 295 suites.
+    - evidence: Files: Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift, Tests/FoundationModelsMultitoolTests/FilesGraphTests.swift, docs/GUIDE.md.
+    - open: The list of the files can itself hold two names of one folder: a tracked `docs/a.txt` and a new, untracked `Docs/b.txt`. Then the tree has `docs` and `Docs`, the same as before this task. One folder there needs a change of the id of a file, and the order for this work does not permit that.
+    - next: review
+  timestamp: 2026-12-06T18:13:09.673900+00:00
 position_column: doing
 position_ordinal: '8680'
 title: The write guard of the `files` endpoint

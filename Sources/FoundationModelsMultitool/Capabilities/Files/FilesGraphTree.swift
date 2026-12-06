@@ -69,7 +69,11 @@ enum FilesGraphTree {
         var packages = PackageFinder(root: canonicalRoot)
         var readLeaves = Set(files.map { path in packages.leaf(of: path) })
         var readFolders: Set<String> = []
-        for folder in FileWalker.folders(under: canonicalRoot, excluding: excludePatterns) {
+        let walkedFolders = FileWalker.folders(under: canonicalRoot, excluding: excludePatterns)
+        let namedFolders = namedAsListed(walkedFolders, files: files) { first, second in
+            isSameFolder(first, second, under: canonicalRoot)
+        }
+        for folder in namedFolders {
             if let package = packages.package(at: folder) {
                 readLeaves.insert(package)
             } else {
@@ -84,6 +88,77 @@ enum FilesGraphTree {
             FilesGraphItem(path: path, kind: .folder, size: nil, modifiedAt: nil)
         }
         return (leafItems + folderItems).sorted { $0.path < $1.path }
+    }
+
+    /// Gives each folder of the walk the name that the list of the files gives
+    /// to the same folder.
+    ///
+    /// The list has the names of the git index for the tracked files, and the
+    /// walk has the names of the disk. On a volume that ignores the letter
+    /// case, the index can have `docs/a.txt` while the disk has `Docs`. The
+    /// two names are one folder, and the name of the list stays, so the id of
+    /// a file starts with the id of its folder. A folder that the list does
+    /// not have gets the name of its parent folder in the same way.
+    ///
+    /// The text form of a name is also the form of the list: Swift compares a
+    /// composed and a decomposed character as equal, while their bytes are
+    /// different.
+    ///
+    /// - Parameters:
+    ///   - walked: The paths of the folders that the walk gave, each folder
+    ///     after the folder that holds it.
+    ///   - files: The paths of the files that the list gave.
+    ///   - isSameFolder: Tells if two paths are one folder on the disk. The
+    ///     function asks only for two names that differ only in the letter
+    ///     case, because on some volumes they are two folders.
+    /// - Returns: The paths of the folders, in the order of the walk.
+    static func namedAsListed(
+        _ walked: [String], files: [String], isSameFolder: (String, String) -> Bool
+    ) -> [String] {
+        let listed = Set(files.flatMap(folders(holding:)))
+        let listedByFoldedName = Dictionary(grouping: listed.sorted(), by: foldedName(of:))
+        var names: [String: String] = [:]
+        return walked.map { folder in
+            let parent = folders(holding: folder).last
+            let diskName = parent.map { folder.dropFirst($0.count) } ?? folder[...]
+            let candidate = (parent.map { names[$0] ?? $0 } ?? "") + diskName
+            let sameName = listed.firstIndex(of: candidate).map { listed[$0] }
+            let name = sameName
+                ?? listedByFoldedName[foldedName(of: folder)]?.first { isSameFolder($0, folder) }
+                ?? candidate
+            names[folder] = name
+            return name
+        }
+    }
+
+    /// The name of a folder without its letter case.
+    ///
+    /// - Parameter path: The path of the folder.
+    /// - Returns: The path that is equal for two names that differ only in the
+    ///   letter case.
+    private static func foldedName(of path: String) -> String {
+        path.folding(options: .caseInsensitive, locale: nil)
+    }
+
+    /// Tells if two paths are one folder on the disk: the same file number on
+    /// the same volume.
+    ///
+    /// - Parameters:
+    ///   - first: The path of a folder, relative to the session folder.
+    ///   - second: The path of the other folder, relative to the session
+    ///     folder.
+    ///   - root: The canonical session folder.
+    /// - Returns: `true` for one folder. A path where there is nothing is not
+    ///   the same folder as another path.
+    static func isSameFolder(_ first: String, _ second: String, under root: URL) -> Bool {
+        var firstStatus = stat()
+        var secondStatus = stat()
+        guard lstat(root.appendingPathComponent(first).path, &firstStatus) == 0,
+            lstat(root.appendingPathComponent(second).path, &secondStatus) == 0
+        else {
+            return false
+        }
+        return firstStatus.st_dev == secondStatus.st_dev && firstStatus.st_ino == secondStatus.st_ino
     }
 
     /// Joins the two reads of the disk that make the tree: the list of the

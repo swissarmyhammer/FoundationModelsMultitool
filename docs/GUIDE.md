@@ -123,6 +123,9 @@ same path guard and the same change journal:
   path that an exclude pattern of the host names. A package, for example an
   `.rtfd` document, is one item, and the folders in it are part of it. The
   folder of another repository in the repository of the session is one item too.
+- When the git index and the disk give one folder two names that differ only in
+  the letter case, the folder has the name that its tracked files have in the
+  index. Two different folders on a volume with case-sensitive names both stay.
 - A folder goes out of `Query.files` only when it goes away or when a rule
   excludes it. A write of an ignored file into a folder changes no folder there.
 - A write to a path that `Query.files` gives is one change in the `changes`
