@@ -126,7 +126,7 @@ extension MCPServer {
     ///   - transport: The transport to connect over, retried on every attempt.
     ///   - backoffPolicy: The per-attempt timeout, the delay schedule, and the
     ///     maximum number of attempts.
-    /// - Throws: ``MCPServerError/backoffExhausted(serverName:attempts:lastError:)``
+    /// - Throws: ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:)``
     ///   once every attempt failed — never the raw error of the last attempt.
     public func connect(via transport: any Transport, backoffPolicy: BackoffPolicy) async throws {
         try await connect(via: { transport }, backoffPolicy: backoffPolicy)
@@ -143,7 +143,7 @@ extension MCPServer {
     /// throws — unless the error conforms to `NonRetryableConnectError`, in
     /// which case this fails at once after that one attempt, with no backoff
     /// delay, and throws
-    /// ``MCPServerError/connectConfigurationFailed(serverName:underlying:)``.
+    /// ``MCPServerError/connectConfigurationFailed(serverName:underlying:stdioError:)``.
     ///
     /// Records `factory` and `backoffPolicy` up front, so a later
     /// ``reconnect()`` calls `factory` again under this same policy.
@@ -153,9 +153,9 @@ extension MCPServer {
     ///     attempt.
     ///   - backoffPolicy: The per-attempt timeout, the delay schedule, and the
     ///     maximum number of attempts.
-    /// - Throws: ``MCPServerError/backoffExhausted(serverName:attempts:lastError:)``
+    /// - Throws: ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:)``
     ///   once every attempt failed, or
-    ///   ``MCPServerError/connectConfigurationFailed(serverName:underlying:)``
+    ///   ``MCPServerError/connectConfigurationFailed(serverName:underlying:stdioError:)``
     ///   after one non-retryable failure — never the raw error of an attempt.
     public func connect(
         via factory: @escaping TransportFactory, backoffPolicy: BackoffPolicy
@@ -179,7 +179,8 @@ extension MCPServer {
                 // the factory of THIS attempt already ran to completion, and
                 // `performConnectAttempt` bumped the generation at its start.
                 throw MCPServerError.connectConfigurationFailed(
-                    serverName: identityNameForDiagnostics, underlying: String(describing: error))
+                    serverName: identityNameForDiagnostics, underlying: String(describing: error),
+                    stdioError: error as? StdioServerProcess.StdioServerProcessError)
             }
         }
 
@@ -195,7 +196,8 @@ extension MCPServer {
         throw MCPServerError.backoffExhausted(
             serverName: identityNameForDiagnostics,
             attempts: backoffPolicy.maxAttempts,
-            lastError: String(describing: lastError))
+            lastError: String(describing: lastError),
+            stdioError: lastError as? StdioServerProcess.StdioServerProcessError)
     }
 
     /// Reconnects through the factory and under the policy of the most recent

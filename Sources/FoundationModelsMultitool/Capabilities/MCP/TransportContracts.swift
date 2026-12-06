@@ -41,10 +41,10 @@ import MCP
 /// ``isNonRetryable`` exists — this is not a plain marker protocol — because
 /// not every conforming TYPE is permanent in every INSTANCE.
 /// ``StdioServerProcess/StdioServerProcessError`` conforms as a whole and
-/// answers per case: a pipe that cannot be created (fd exhaustion in the
-/// parent) is plausibly transient, unlike a bad `command` path. The default
-/// (`true`) fits the usual case: a type that conforms at all usually does so
-/// because every case it has is permanent.
+/// answers per case and per `errno`: a pipe or a spawn that fails because the
+/// parent has too many open files is plausibly transient, unlike a bad
+/// `command` path. The default (`true`) fits the usual case: a type that
+/// conforms at all usually does so because every case it has is permanent.
 protocol NonRetryableConnectError: Error, Sendable {
     /// Whether this specific error instance is a permanent configuration
     /// failure that a retry cannot fix, as opposed to a transient one.
