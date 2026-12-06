@@ -62,8 +62,8 @@ extension LibGit2Repository {
     /// Tells if the ignore rules exclude a folder of the work folder, or a
     /// folder that holds it.
     ///
-    /// The status list has no entry for an empty folder, thus the walk of the
-    /// empty folders asks for each folder here.
+    /// The status list has no entry for a folder that holds no listed file,
+    /// thus the walk of the folders asks for each folder here.
     ///
     /// - Parameter path: The path of the folder, relative to the work folder.
     /// - Returns: `true` when the rules exclude the folder.

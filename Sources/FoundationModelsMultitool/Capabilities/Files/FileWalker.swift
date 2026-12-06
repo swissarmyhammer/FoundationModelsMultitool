@@ -266,7 +266,7 @@ enum FileWalker {
         return paths
     }
 
-    // MARK: Empty folders
+    // MARK: Folders
 
     /// The entry that makes a folder the work folder of a repository.
     private static let repositoryEntry = ".git"
@@ -274,40 +274,42 @@ enum FileWalker {
     /// The character that starts the name of a hidden entry.
     private static let hiddenPrefix = "."
 
-    /// The empty folders under a directory, as paths relative to it.
+    /// The folders under a directory, as paths relative to it.
     ///
-    /// A folder is empty when it holds no entry, or hidden entries only. A
-    /// file walk gives no such folder, thus a caller that shows the folders
-    /// adds them from here. The walk goes into no hidden folder, no symbolic
-    /// link, no folder that `excludePatterns` excludes, and no folder that
-    /// the ignore rules of git exclude. In the work folder of a repository it
-    /// also goes into no other repository, the same as the git-aware listing.
+    /// The result holds each folder that no rule excludes, whatever the folder
+    /// holds. Thus a folder goes out of the result only when it goes away or
+    /// when a rule excludes it, and not when an entry that a file walk does
+    /// not give is written into it. The rules exclude a hidden folder, a
+    /// folder that `excludePatterns` excludes, a folder that the ignore rules
+    /// of git exclude, and each folder in one of these. A symbolic link is not
+    /// a folder.
     ///
-    /// A folder that cannot be read gives no empty folder, the same as in the
-    /// plain file walk.
+    /// In the work folder of a repository, the result holds the folder of
+    /// another repository, and no folder in it, the same as the git-aware
+    /// listing gives no file in it. The result holds a folder that cannot be
+    /// read, and no folder in it.
     ///
     /// - Parameters:
     ///   - root: the canonical directory to walk. It is not in the result.
     ///   - excludePatterns: the host exclude patterns.
     /// - Returns: the paths relative to `root`, in no fixed order.
-    static func emptyFolders(under root: URL, excluding excludePatterns: ExcludePatterns) -> [String] {
+    static func folders(under root: URL, excluding excludePatterns: ExcludePatterns) -> [String] {
         let repository = openRepository(containing: root)
         let prefix = repository.flatMap { workFolderPrefix(of: root, in: $0) }
-        var pending = visibleFolders(in: root, at: "").folders
-        var empty: [String] = []
+        var pending = visibleFolders(in: root, at: "")
+        var folders: [String] = []
         while let folder = pending.popLast() {
             guard !excludePatterns.excludes(folderPath: folder),
                 !isIgnored(folder, under: prefix, in: repository)
             else { continue }
+            folders.append(folder)
             let url = root.appendingPathComponent(folder, isDirectory: true)
             if prefix != nil, FileManager.default.fileExists(atPath: url.appendingPathComponent(repositoryEntry).path) {
                 continue
             }
-            let content = visibleFolders(in: url, at: folder + "/")
-            if content.isEmpty { empty.append(folder) }
-            pending += content.folders
+            pending += visibleFolders(in: url, at: folder + "/")
         }
-        return empty
+        return folders
     }
 
     /// Reads the folders that a folder holds, with no hidden folder and no
@@ -316,18 +318,17 @@ enum FileWalker {
     /// - Parameters:
     ///   - folder: the folder to read.
     ///   - pathPrefix: the text before the name of an entry in its path.
-    /// - Returns: the path of each folder, and whether `folder` holds no
-    ///   entry that is not hidden. A folder that cannot be read is not empty.
-    private static func visibleFolders(in folder: URL, at pathPrefix: String) -> (folders: [String], isEmpty: Bool) {
-        guard
-            let entries = try? FileManager.default.contentsOfDirectory(
-                at: folder, includingPropertiesForKeys: [.isDirectoryKey])
-        else {
-            return ([], false)
-        }
-        let visible = entries.filter { !$0.lastPathComponent.hasPrefix(hiddenPrefix) }
-        let folders = visible.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
-        return (folders.map { pathPrefix + $0.lastPathComponent }, visible.isEmpty)
+    /// - Returns: the path of each folder. A folder that cannot be read gives
+    ///   none, the same as in the plain file walk.
+    private static func visibleFolders(in folder: URL, at pathPrefix: String) -> [String] {
+        let entries = try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.isDirectoryKey])
+        return (entries ?? [])
+            .filter { entry in
+                !entry.lastPathComponent.hasPrefix(hiddenPrefix)
+                    && (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+            }
+            .map { entry in pathPrefix + entry.lastPathComponent }
     }
 
     /// Whether the ignore rules of a repository exclude a folder.

@@ -299,7 +299,7 @@ struct FilesGraphTests {
         #expect(try await setup.treePaths() == ["Shown"])
     }
 
-    @Test("files gives no empty folder that the ignore rules of git exclude")
+    @Test("files gives no empty folder that the ignore rules of git exclude, and gives the folder that holds it")
     func filesSkipsTheIgnoredEmptyFolders() async throws {
         let setup = Setup()
         try setup.write(".gitignore", text: "build/\n")
@@ -308,7 +308,26 @@ struct FilesGraphTests {
         }
         try GitFixture.initRepository(at: setup.root)
 
-        #expect(try await setup.treePaths() == ["Shown"])
+        #expect(try await setup.treePaths() == ["Shown", "Sources"])
+    }
+
+    @Test("files gives a package and not a folder in it")
+    func filesGivesNoFolderOfAPackage() async throws {
+        let setup = Setup()
+        try setup.write("Guide.rtfd/TXT.rtf")
+        try setup.makeFolder("Guide.rtfd/Images/Large")
+
+        #expect(try await setup.treePaths() == ["Guide.rtfd"])
+    }
+
+    @Test("files gives the folder of another repository in the repository, and not a folder in it")
+    func filesGivesTheFolderOfAnotherRepository() async throws {
+        let setup = Setup()
+        try setup.makeFolder("Clone/Inner")
+        try GitFixture.initRepository(at: setup.root)
+        try GitFixture.initRepository(at: setup.root.appendingPathComponent("Clone", isDirectory: true))
+
+        #expect(try await setup.treePaths() == ["Clone"])
     }
 
     @Test("a tree item whose attributes cannot be read logs the read failure at the error level")

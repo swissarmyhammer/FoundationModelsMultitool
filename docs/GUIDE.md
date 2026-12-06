@@ -118,12 +118,18 @@ same path guard and the same change journal:
   gives `FILE_EXISTS`.
 - A file has no layer, so `RemoveFilePayload` has no `layer`. Its `file` is
   always null after a remove, because no lower layer exists.
-- `Query.files` gives each file and each folder, also an empty folder. It does
-  not give a hidden path, a path that git ignores, or a path that an exclude
-  pattern of the host names.
+- `Query.files` gives each file and each folder, whatever the folder holds. It
+  does not give a hidden path, a symbolic link, a path that git ignores, or a
+  path that an exclude pattern of the host names. A package, for example an
+  `.rtfd` document, is one item, and the folders in it are part of it. The
+  folder of another repository in the repository of the session is one item too.
+- A folder goes out of `Query.files` only when it goes away or when a rule
+  excludes it. A write of an ignored file into a folder changes no folder there.
 - A write to a path that `Query.files` gives is one change in the `changes`
   subscription. The change is there when the response of the mutation comes. A
-  write to a path that `Query.files` does not give is no change there.
+  write to a path that `Query.files` does not give is no change there. But when
+  that write also makes a parent folder that `Query.files` gives, the new parent
+  folder is one change.
 - The model can call the verbs by the catalog names too: `tools.files.addFile`
   runs `write`, `tools.files.editFile` runs `edit`, and
   `tools.files.removeFile` runs `delete`.

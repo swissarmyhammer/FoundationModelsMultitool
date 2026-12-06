@@ -26,6 +26,36 @@ comments:
     - files: FilesGraph.swift, FilesGraphMutations.swift, FilesGraphChanges.swift, FilesGraphTree.swift, FileWalker.swift, LibGit2ListedFiles.swift, FilesGraphMutationTests.swift, FilesGraphTests.swift, FilesGraphChangesTests.swift, docs/GUIDE.md
     - next: review
   timestamp: 2026-12-06T17:25:52.288075+00:00
+- actor: claude-code
+  id: 01m966x71kx0f6h3tchmstt928
+  text: |-
+    ### review — findings
+    - evidence: `review sha 972681ed~1..972681ed` — engine: 0 findings, 1 refuted, 7 attempted, 0 failed. Comparison with the card: 1 finding — Sources/FoundationModelsMultitool/Capabilities/Files/FileWalker.swift:307
+    - The finding comes from a read of the code. No build and no test ran in this step.
+    - The guard, the shared error, `FILE_READ_ONLY`, the change journal and the one line of the writes agree with the card and the contract.
+    - next: implement the open item of the Review Findings of 2026-12-06 11:26, then review again
+  timestamp: 2026-12-06T17:37:27.091552+00:00
+- actor: claude-code
+  id: 01m966xm9a7922xqaq3661651x
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — 10 files
+    - test: green — swift test, 3474 tests in 295 suites passed
+    - commit: 972681ed
+    - review: findings — Sources/FoundationModelsMultitool/Capabilities/Files/FileWalker.swift:307
+  timestamp: 2026-12-06T17:37:40.650054+00:00
+- actor: claude-code
+  id: 01m9678eykq2s6w9gq7nhgcx0h
+  text: |-
+    ### implement — changed
+    - evidence: `swift test` one full run, exit 0: 3479 tests in 295 suites passed. The new tests failed first (RED), then passed: 69 tests in FilesGraphMutationTests and FilesGraphTests.
+    - The finding is corrected at its cause. `FileWalker.emptyFolders(under:excluding:)` is now `FileWalker.folders(under:excluding:)`. It gives each folder that no rule excludes, whatever the folder holds. Thus a folder goes out of the tree only when it goes away or when a rule excludes it.
+    - A folder in a package stays part of the package. The folder of another repository in the repository is in the tree, and the folders in it are not.
+    - Tests: an ignored file, a file and a folder that a host pattern excludes, an ignored folder, and a symbolic link in an empty folder each give no change. `makeDirectory` of `Sources/build` with `parents`, where git ignores `build/`, gives `added: ["Sources"]`. `filesSkipsTheIgnoredEmptyFolders` now expects `Sources`.
+    - Found: the `delete` verb refuses a file that a host pattern excludes, but `write` accepts it. Thus the test removes the items on the disk.
+    - files: FileWalker.swift, FilesGraphTree.swift, LibGit2ListedFiles.swift, FilesGraphMutationTests.swift, FilesGraphTests.swift, docs/GUIDE.md
+    - next: review
+  timestamp: 2026-12-06T17:43:35.635310+00:00
 position_column: doing
 position_ordinal: '8380'
 title: The write guard of the `files` endpoint
@@ -161,4 +191,14 @@ One package at a time, in the dependency order:
 8. TestudoApp.
 9. FoundationModelsExtras again: remove the `Marketplace` targets and libgit2.
 
-#tool-consistency
+## Review Findings (2026-12-06 11:26)
+
+> Scope: `review sha 972681ed~1..972681ed` — reviewed the diffs only — lines this change added or modified. 9 file(s) reviewed, 3 not reviewed. The engine gave 0 findings (7 attempted, 1 refuted, 0 failed). The finding below comes from the comparison of the change with the card.
+
+> 2 file(s) not reviewed — excluded by an ignore rule:
+> - `.kanban/ (from .reviewignore)` — 2 file(s)
+
+> 1 file(s) not reviewed by the engine — no validator matched:
+> - `docs/GUIDE.md` — no validator matches this file. It was compared with the code by hand.
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FileWalker.swift:307` `card/each write gives one change` — An existing folder goes out of the tree when its first entry is an entry that the tree does not show. `emptyFolders(under:excluding:)` tests the raw entries of the folder (`visible.isEmpty`), and not the entries that the tree shows. Example: git ignores `*.log`, and the tree shows the empty folder `Logs`. `addFile` writes `Logs/a.log`. The file listing does not give `Logs/a.log`, and `Logs` is no longer empty for the walk, so `changes(after:)` gives `removed: ["Logs"]`, but the folder is on the disk. The remove of `Logs/a.log` then gives `added: ["Logs"]`. The same occurs for a file or a folder that a host pattern excludes, for an ignored folder in the folder, and for a symbolic link. From the same cause, `makeDirectory` of `Sources/build` with `parents`, where git ignores `build/`, makes the new folder `Sources` that no rule excludes, and gives no change. This is also against the new text of `docs/GUIDE.md`: "`Query.files` gives each file and each folder, also an empty folder" and "A write to a path that `Query.files` does not give is no change there". Give each folder that the walk enters and that the rules do not exclude, whatever it holds, so that a folder goes out of the tree only when it goes away or when a rule excludes it. Keep the rule that a folder in a package is part of the package. Correct the test `filesSkipsTheIgnoredEmptyFolders`, which expects no `Sources`. Add tests: a write of an ignored file, and of a file that a host pattern excludes, into an empty folder gives no change. #tool-consistency

@@ -7,10 +7,11 @@
 // gives no hidden path, no symbolic link and no `.git` file. The tree then
 // drops each file that a host exclude pattern names, so a client sees no file
 // that the search verbs of the model skip. A package (for example an `.rtfd`
-// document or an `.app` bundle) is one leaf, as the Finder shows it, and the
-// tree has each folder that holds a leaf. The tree also has each empty folder
-// that the same rules do not exclude, so a new folder and the remove of an
-// empty folder are each a change of the tree.
+// document or an `.app` bundle) is one leaf, as the Finder shows it. The tree
+// has each folder that holds a leaf, and each folder that the same rules do not
+// exclude, whatever it holds. Thus a new folder and the remove of a folder are
+// each a change of the tree, and a write that the tree does not show changes no
+// folder of the tree.
 
 import Foundation
 
@@ -19,7 +20,7 @@ enum FilesGraphKind: String, Codable, CaseIterable, Sendable {
     /// A regular file.
     case file = "FILE"
 
-    /// A folder that holds at least one item of the tree, or an empty folder.
+    /// A folder that is not a package. It can hold no item of the tree.
     case folder = "FOLDER"
 
     /// A folder that the system shows as one file, for example an `.rtfd`
@@ -68,11 +69,11 @@ enum FilesGraphTree {
         var packages = PackageFinder(root: canonicalRoot)
         var leaves = Set(files.map { path in packages.leaf(of: path) })
         var folders: Set<String> = []
-        for folder in FileWalker.emptyFolders(under: canonicalRoot, excluding: excludePatterns) {
+        for folder in FileWalker.folders(under: canonicalRoot, excluding: excludePatterns) {
             if let package = packages.package(at: folder) {
                 leaves.insert(package)
             } else {
-                folders.formUnion(Self.folders(holding: folder) + [folder])
+                folders.insert(folder)
             }
         }
         folders.formUnion(leaves.flatMap(Self.folders(holding:)))

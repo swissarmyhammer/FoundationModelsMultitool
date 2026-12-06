@@ -473,6 +473,65 @@ struct FilesGraphMutationTests {
         #expect(try await Self.changes(of: setup, after: cursor) == [[[], [], ["Empty"]]])
     }
 
+    /// Makes a session folder with the empty folder `Logs`, in a repository
+    /// that ignores `*.log` and `build/`. The host excludes `*.tmp` and
+    /// `cache/`.
+    ///
+    /// - Returns: The session folder and its endpoint.
+    private static func makeSetupWithRules() throws -> Setup {
+        let setup = Setup(excludePatterns: ["*.tmp", "cache/"])
+        try setup.write(".gitignore", text: "*.log\nbuild/\n")
+        try setup.makeFolder("Logs")
+        try GitFixture.initRepository(at: setup.root)
+        return setup
+    }
+
+    @Test(
+        "a write of an item that a rule excludes into an empty folder gives no change, and its remove gives none",
+        arguments: zip(
+            [
+                #"mutation { addFile(input: { path: "Logs/a.log", content: "x" }) { id } }"#,
+                #"mutation { addFile(input: { path: "Logs/a.tmp", content: "x" }) { id } }"#,
+                #"mutation { makeDirectory(input: { path: "Logs/build" }) { path } }"#,
+                #"mutation { makeDirectory(input: { path: "Logs/cache" }) { path } }"#,
+            ],
+            ["Logs/a.log", "Logs/a.tmp", "Logs/build", "Logs/cache"]))
+    func anExcludedWriteGivesNoChange(write: String, path: String) async throws {
+        let setup = try Self.makeSetupWithRules()
+        let cursor = try await GraphQLReply.cursor(of: setup.graph)
+
+        let codes = try await setup.run(write).codes
+        try FileManager.default.removeItem(at: setup.root.appendingPathComponent(path))
+        await setup.graph.changes.rescan()
+
+        #expect(codes.isEmpty)
+        #expect(try await Self.changes(of: setup, after: cursor).isEmpty)
+    }
+
+    @Test("a symbolic link that comes into an empty folder gives no change")
+    func aSymbolicLinkGivesNoChange() async throws {
+        let setup = try Self.makeSetupWithRules()
+        let cursor = try await GraphQLReply.cursor(of: setup.graph)
+
+        try FileManager.default.createSymbolicLink(
+            at: setup.root.appendingPathComponent("Logs/link"),
+            withDestinationURL: setup.root.appendingPathComponent(".gitignore"))
+        await setup.graph.changes.rescan()
+
+        #expect(try await Self.changes(of: setup, after: cursor).isEmpty)
+    }
+
+    @Test("makeDirectory with parents gives the new parent when git ignores the last folder of the path")
+    func makeDirectoryGivesTheParentOfAnIgnoredFolder() async throws {
+        let setup = try Self.makeSetupWithRules()
+        let cursor = try await GraphQLReply.cursor(of: setup.graph)
+
+        _ = try await setup.run(
+            #"mutation { makeDirectory(input: { path: "Sources/build", parents: true }) { path } }"#)
+
+        #expect(try await Self.changes(of: setup, after: cursor) == [[["Sources"], [], []]])
+    }
+
     @Test("a write of a mutation is in the change feed when the response comes")
     func aWriteIsInTheChangeFeed() async throws {
         let setup = Setup()
