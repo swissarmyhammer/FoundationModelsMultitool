@@ -19,8 +19,24 @@ comments:
     - open: a transport that a host releases with no teardown keeps its fds. MCPServer always calls one teardown. Follow-up card ^es15fy5.
     - next: /review
   timestamp: 2026-12-06T13:42:47.349617+00:00
-position_column: doing
-position_ordinal: '8180'
+- actor: claude-code
+  id: 01m95t0p4j1dcsb9f31741emhw
+  text: |-
+    ### review — clean
+    - evidence: `review sha HEAD~1..HEAD` (e2869995). 2 files reviewed (StdioServerProcess.swift, StdioServerProcessTests.swift). counts: findings 0, confirmed 0, refuted 1, attempted 7, failed 0. No prior Review Findings sections. The test suite was not run in this step.
+    - next: done. Follow-up card ^es15fy5 stays open.
+  timestamp: 2026-12-06T13:52:09.362799+00:00
+- actor: claude-code
+  id: 01m95t1dzesrgahyvsvcr1ts43
+  text: |-
+    ### finish iteration 1 — clean
+    - implement: changed — StdioServerProcess.swift, StdioServerProcessTests.swift
+    - test: green — swift test in the implement step, 3423 tests in 292 suites passed (no second run on the same tree)
+    - commit: e2869995
+    - review: clean — 0 findings; task in done
+  timestamp: 2026-12-06T13:52:33.774610+00:00
+position_column: done
+position_ordinal: ffffffffb180
 title: StdioServerProcess leaks the two host pipe fds of each spawn
 ---
 Found during ^40hf1bp. `StdioServerProcess.spawn` makes the host ends of two pipes: the write end of the stdin pipe of the child (`requestDescriptor`) and the read end of its stdout pipe (`responseDescriptor`). Nothing closes them. `StdioTransport.disconnect()` of the swift-sdk does not close its descriptors, and `StdioServerTransport.disconnect()`, `dispose()` and the teardown in `ProcessState` do not close them. Each spawn thus leaks 2 fds for the life of the host.

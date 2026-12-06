@@ -64,7 +64,10 @@
 // `disconnect()` or `dispose()` closes them. A close while the sdk transport
 // can still read or write them could let it use a later descriptor that took
 // the same number, thus the close waits until no call into the sdk transport
-// can use them.
+// can use them. A transport that a host releases with no teardown closes
+// them in its `deinit`: at once when the sdk transport never connected, else
+// in a task that first disconnects the sdk transport. The process state keeps
+// that task, and its next `shutdown()` or `respawn()` awaits it.
 //
 // **The transport logs through the logger of the library.** The sdk's
 // `Transport` protocol requires `var logger: Logging.Logger`. `spawn` gives
@@ -656,6 +659,11 @@ private final class ProcessState: Sendable {
     /// after a crash, or `nil` when the host asked for none.
     private let ledger: ProcessLedger?
 
+    /// The descriptor closes that the `deinit` of a `StdioServerTransport`
+    /// started and that no teardown awaited yet. See
+    /// ``keepDeferredClose(_:)``.
+    private let deferredCloses = Mutex<[Task<Void, Never>]>([])
+
     /// Creates process-state bookkeeping backed by `registry`.
     ///
     /// - Parameters:
@@ -724,9 +732,42 @@ private final class ProcessState: Sendable {
     /// any number of times, with no double kill and no double reap: `killpg`
     /// on a dead group is a harmless `ESRCH`, and `waitpid` runs exactly one
     /// time per pid, when this method took it out of `currentPid`.
+    ///
+    /// First it awaits each deferred descriptor close (see
+    /// ``keepDeferredClose(_:)``). Thus, when `shutdown()` or `respawn()`
+    /// returns, each transport that a host released before it has closed its
+    /// two host descriptors.
     func terminateCurrent() async {
+        await awaitDeferredCloses()
         guard let taken = take(where: { _ in true }) else { return }
         await killReapAndDeregister(taken)
+    }
+
+    /// Keeps `close`, the descriptor close that the `deinit` of a connected
+    /// `StdioServerTransport` started, until a teardown awaits it.
+    ///
+    /// `deinit` cannot `await`. Thus it starts the close in a task, and this
+    /// state keeps the handle of that task: the task does not leak, and the
+    /// next ``terminateCurrent()`` awaits it. The task ends by itself, thus a
+    /// host that never calls a teardown again loses nothing but the handle.
+    ///
+    /// - Parameter close: The task that disconnects the inner transport and
+    ///   then closes the two host descriptors.
+    func keepDeferredClose(_ close: Task<Void, Never>) {
+        deferredCloses.withLock { $0.append(close) }
+    }
+
+    /// Takes each kept descriptor close out of ``deferredCloses`` and awaits
+    /// it.
+    private func awaitDeferredCloses() async {
+        let closes = deferredCloses.withLock { kept -> [Task<Void, Never>] in
+            let taken = kept
+            kept = []
+            return taken
+        }
+        for close in closes {
+            await close.value
+        }
     }
 
     /// Group-kills and reaps `pid`, but only when `pid` is still the recorded
@@ -838,8 +879,8 @@ private final class ProcessState: Sendable {
 /// This actor owns the two host pipe ends of its spawn. The sdk's
 /// `StdioTransport.disconnect()` does not close its descriptors, thus the
 /// first teardown of this actor (`disconnect()` or `dispose()`) closes them,
-/// one time. Else each spawn would leak two descriptors for the life of the
-/// host.
+/// one time. When no teardown ran, the `deinit` of this actor closes them.
+/// Else each spawn would leak two descriptors for the life of the host.
 ///
 /// Internal and not private, thus a test can read ``requestDescriptor`` and
 /// ``responseDescriptor``.
@@ -897,6 +938,12 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// Where the two host descriptors are in their lifecycle.
     private var descriptorLifecycle = DescriptorLifecycle.open
 
+    /// Whether a `connect()` of `inner` succeeded. After that, the read loop
+    /// of `inner` can read ``responseDescriptor`` until `inner` disconnects,
+    /// also after this actor is gone: the loop holds `inner`, and not this
+    /// actor.
+    private var innerConnected = false
+
     /// The count of calls into `inner` in flight that can read or write the
     /// two host descriptors: each `connect()` and each `send(_:)`.
     ///
@@ -942,6 +989,7 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     func connect() async throws {
         try await usingDescriptors {
             try await inner.connect()
+            innerConnected = true
             // A teardown that ran during `inner.connect()` can reach `inner`
             // first. Then `inner` started its read loop after that teardown.
             // Stop the loop again before the descriptors close.
@@ -1023,15 +1071,52 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     ///
     /// The state goes to `.closed` before the close, thus no path closes a
     /// descriptor two times. A second close could close a later descriptor
-    /// that took the same number. For the same reason an error of `close` is
-    /// not retried: Darwin releases the number also when `close` reports an
-    /// error.
+    /// that took the same number.
     private func closeDescriptorsWhenIdle() {
         guard descriptorLifecycle == .retired, descriptorUsers == 0 else { return }
         descriptorLifecycle = .closed
-        for descriptor in [requestDescriptor, responseDescriptor] {
+        Self.close([requestDescriptor, responseDescriptor])
+    }
+
+    /// Closes each of `descriptors` one time.
+    ///
+    /// An error of `close` is not retried: Darwin releases the number also
+    /// when `close` reports an error, and a second close could close a later
+    /// descriptor that took the same number.
+    ///
+    /// - Parameter descriptors: The descriptors to close.
+    private static func close(_ descriptors: [FileDescriptor]) {
+        for descriptor in descriptors {
             try? descriptor.close()
         }
+    }
+
+    /// Closes the two host descriptors when no teardown closed them.
+    ///
+    /// No `connect()` and no `send(_:)` can be in flight here: each one holds
+    /// this actor. Thus the lifecycle is `.open` (no teardown ran) or
+    /// `.closed`. It is never `.retired`.
+    ///
+    /// When `inner` never connected, no read loop can read the descriptors,
+    /// and this closes them at once. Else the read loop of `inner` can still
+    /// read, and the close must come after `inner.disconnect()` returned.
+    /// `deinit` cannot `await`. Thus it starts a task that does the two
+    /// steps, and gives the handle to `state` (see
+    /// `ProcessState.keepDeferredClose(_:)`). The task does not capture this
+    /// actor.
+    deinit {
+        guard descriptorLifecycle == .open else { return }
+        let descriptors = [requestDescriptor, responseDescriptor]
+        guard innerConnected else {
+            Self.close(descriptors)
+            return
+        }
+        let inner = inner
+        state.keepDeferredClose(
+            Task {
+                await inner.disconnect()
+                Self.close(descriptors)
+            })
     }
 
     /// The `DisposableTransport` conformance: group-kills and reaps the

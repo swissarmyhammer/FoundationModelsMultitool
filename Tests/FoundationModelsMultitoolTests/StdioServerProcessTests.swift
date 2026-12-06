@@ -830,6 +830,62 @@ struct StdioServerProcessTests {
         }
     }
 
+    // MARK: - The last release of a transport with no teardown closes the two host descriptors
+
+    /// A host can release a vended transport that never connected, with no
+    /// `disconnect()` and no `dispose()`. The last release must close the two
+    /// host descriptors at once. Else each such spawn leaks two descriptors
+    /// for the life of the host.
+    @Test func releasingANeverConnectedTransportClosesBothHostDescriptors() async throws {
+        let stdio = try makeHeldChild(named: "release-never-connected-test")
+        try await ensuring({ await stdio.shutdown() }) {
+            let held = try await Self.hostDescriptorsOfAReleasedSpawn(of: stdio, connecting: false)
+
+            #expect(held.allSatisfy(Self.isReleased), "the host descriptors of the spawn must close")
+            await stdio.shutdown()
+            Self.confirmNoLeaks()
+        }
+    }
+
+    /// A host can release a connected transport with no `disconnect()`. The
+    /// read loop of the inner transport can still read at that time, thus
+    /// the close comes after the inner transport disconnected, in a task
+    /// that the process state keeps. `shutdown()` awaits that task, thus the
+    /// test reads the descriptors after `shutdown()` with no time wait.
+    @Test func releasingAConnectedTransportClosesBothHostDescriptorsByShutdown() async throws {
+        let stdio = try makeHeldChild(named: "release-connected-test")
+        try await ensuring({ await stdio.shutdown() }) {
+            let held = try await Self.hostDescriptorsOfAReleasedSpawn(of: stdio, connecting: true)
+
+            await stdio.shutdown()
+
+            #expect(held.allSatisfy(Self.isReleased), "the host descriptors of the spawn must close")
+            Self.confirmNoLeaks()
+        }
+    }
+
+    /// Spawns `stdio`, connects the vended transport when `connecting` is
+    /// `true`, reads its two host descriptors, and releases the transport
+    /// with no teardown: no reference to it escapes into the scope of the
+    /// caller.
+    ///
+    /// - Parameters:
+    ///   - stdio: The process to spawn.
+    ///   - connecting: Whether to connect the transport before the release.
+    /// - Returns: The two host descriptors of the released transport, each
+    ///   with the identity of its file before the release.
+    /// - Throws: What `respawn()` or `connect()` throws, or when the vended
+    ///   transport is not a `StdioServerTransport`.
+    private static func hostDescriptorsOfAReleasedSpawn(
+        of stdio: StdioServerProcess, connecting: Bool
+    ) async throws -> [HeldDescriptor] {
+        let vended = try #require(try await stdio.respawn() as? StdioServerTransport)
+        if connecting {
+            try await vended.connect()
+        }
+        return try hostDescriptors(of: vended)
+    }
+
     // MARK: - DisposableTransport conformance: dispose() reaps a never-connected spawn
 
     /// A `respawn()` that lost the race against a newer connect attempt has
