@@ -47,9 +47,9 @@
 // `ToolMounting.makeWrapped` gives `BackgroundToolRunner` to a `String`-output tool
 // that declares the background, and `ContextBindingTool` — which never reaches
 // the run plane — to every tool with another output. A verb that must reach the
-// run plane therefore has one available output type. The answer is rendered
-// through `ResultRenderer`, exactly as `runCode` renders its own, thus the model
-// reads one format for both. A snippet does not read that text: the verb is a
+// run plane therefore has one available output type. The answer is the JSON of
+// `ResultRenderer`, exactly as `runCode` gives its own, thus the model reads
+// one format for both. A snippet does not read that text: the verb is a
 // `SnippetOutputShaping` tool, so an inner `tools.shell.execute` call gives the
 // snippet an object (`commandID`, `exitCode`, `durationMs`, `lineCount`, and the
 // output tail as both `output` and `lines`).
@@ -197,22 +197,15 @@ extension Execute: BackgroundTool {
 
 // MARK: - The value a snippet gets
 
-extension Execute: SnippetOutputShaping, SnippetFormTool {
-
-    /// This verb with no cut of the report.
-    var snippetForm: Execute {
-        var form = self
-        form.isSnippetForm = true
-        return form
-    }
+extension Execute: SnippetOutputShaping {
 
     /// The value an inner `tools.shell.execute` call gives a snippet: the
     /// report as an object, or a correction as an object. An inner call runs
     /// to completion, so the report is the report of a command that ended
     /// (see `RunToCompletionInnerTool`).
     ///
-    /// A snippet calls ``snippetForm``, thus the text is the whole JSON of the
-    /// report, however long its lines are.
+    /// An inner call has no budget of the model, thus the text is the whole
+    /// JSON of the report, however long its lines are.
     ///
     /// - Parameter output: The text the call gave.
     /// - Returns: The value for the snippet.
@@ -423,9 +416,10 @@ extension Execute {
         // The report goes before the terminal event and before the return, thus
         // the run ends as failed while the call still returns the report.
         if let failure { context?.reportFailure(value: failure) }
+        let report = try await Self.rendered(value, of: request.completionToken, in: context?.modelTextBudget)
         await Self.postTerminal(
-            Self.rendered(value), of: request.completionToken, in: runner.state, to: context, value: failure)
-        return answer(value)
+            report, of: request.completionToken, in: runner.state, to: context, value: failure)
+        return report
     }
 
     /// The value of the failure of a run: the exit code of a command that
@@ -552,8 +546,9 @@ extension Execute {
     /// eventplan.md § "Consolidation of the siblings": "The `detail` of each
     /// terminal event carries the output tail plus the run's identifier. As a
     /// result, the model always knows how to get more." The detail is therefore
-    /// the report that a direct call answers with. A model can read it as mail,
-    /// thus it has the cut of ``rendered(_:)`` also when a snippet made the call.
+    /// the report that the call answers with. When a host mounts the verb
+    /// directly on a session, a model can read the detail as mail, and it fits
+    /// in the budget of the call (``rendered(_:of:in:)``).
     ///
     /// Exactly one terminal event reaches a session however this run ended. A
     /// mounted call posts through `RunEventFunnel`, which settles the run on
@@ -720,35 +715,30 @@ extension Execute {
     /// - Parameter message: Why nothing ran.
     /// - Returns: The rendered corrective answer.
     private func corrected(_ message: String) -> String {
-        answer(.object(["correction": .string(message)]))
+        ResultRenderer.serialize(.object(["correction": .string(message)]))
     }
 
-    /// The text of one answer: the whole JSON for a snippet, else the text that
-    /// a model reads.
+    /// Renders the report of one run.
     ///
-    /// - Parameter value: The answer.
+    /// The tail of the output has ``tailLineCount`` lines, but one line has no
+    /// length limit, and Router carries the terminal detail to the model as
+    /// mail with no cut of its own. Thus the report fits in the budget of the
+    /// call. The sorted keys put `commandID` first, and the mark of the cut
+    /// names it too. An inner call of a snippet has no budget, and gets the
+    /// whole JSON.
+    ///
+    /// - Parameters:
+    ///   - value: The report.
+    ///   - completionToken: The completion token of the run.
+    ///   - budget: The budget of the call, or `nil` for no limit.
     /// - Returns: The output text of the verb.
-    private func answer(_ value: InterpreterValue) -> String {
-        isSnippetForm ? ResultRenderer.serialize(value) : Self.rendered(value)
-    }
-
-    /// Renders one answer for a model, the way every other output of this
-    /// package is rendered.
-    ///
-    /// Through `ResultRenderer` rather than an encode of its own, so an
-    /// `execute` answer is capped and shaped exactly as a `runCode` return
-    /// value is, and the model reads one format for both.
-    ///
-    /// This cap, `ResultRendererLimits.default.returnValueCharacterLimit`, is
-    /// the one bound on the terminal detail of a background run. The tail
-    /// holds only ``tailLineCount`` lines, but one line has no length limit,
-    /// and Router carries the detail to the model as mail with no cut of its
-    /// own. The sorted keys put `commandID` first, thus a cut keeps it.
-    ///
-    /// - Parameter value: The answer to render.
-    /// - Returns: The verb's output text.
-    private static func rendered(_ value: InterpreterValue) -> String {
-        ResultRenderer.render(InterpreterResult(returnValue: value, consoleLines: []))
+    /// - Throws: `CancellationError` when the task of the call is cancelled.
+    private static func rendered(
+        _ value: InterpreterValue, of completionToken: String, in budget: ModelTextBudget?
+    ) async throws -> String {
+        try await ModelTextRoom.fit(ResultRenderer.serialize(value), in: budget) { _ in
+            "Call getLines with the commandID \(completionToken) to read the output."
+        }
     }
 }
 
@@ -975,10 +965,6 @@ struct Execute: Tool {
     /// The runner this verb spawns each command through, which holds the store
     /// and the process-group registry of the capability.
     let runner: ShellRunner
-
-    /// `true` when a snippet calls the verb. The answer is then the whole
-    /// report, because a value in a snippet uses no tokens of the model.
-    private(set) var isSnippetForm = false
 
     /// Makes the verb over one runner.
     ///

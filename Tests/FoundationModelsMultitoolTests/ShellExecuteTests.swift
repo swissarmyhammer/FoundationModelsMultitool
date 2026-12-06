@@ -965,44 +965,36 @@ struct ShellExecuteTests {
         }
     }
 
-    /// How many times the cap on the report the overlong command writes.
-    private static let overflowFactor = 10
+    /// The free tokens of the overlong run.
+    private static let budgetTokens = 2_000
 
     /// How many lines the overlong command writes. It is the number of lines
     /// the tail of a report holds, thus every line of the output goes into
-    /// the report before the cap cuts it.
+    /// the report before the budget cuts it.
     private static let overlongLineCount = 32
 
     /// The length of one line of the overlong command. The lines together are
-    /// ``overflowFactor`` times the cap on the report.
-    private static let overlongLineLength =
-        ResultRendererLimits.default.returnValueCharacterLimit * overflowFactor / overlongLineCount
+    /// longer than ``budgetTokens``.
+    private static let overlongLineLength = 100
 
     /// Router commit f3b72f5 removed its tail cut of a run's `detail`, and the
     /// detail comes back to the model as mail. The tail of the report holds a
-    /// fixed count of lines, but a line has no length limit. Thus the cap of
-    /// `ResultRenderer` on the rendered report is the bound on the detail, and
-    /// the `commandID` stays in the kept part, so the model can still read the
-    /// rest with `tools.shell.getLines`.
-    @Test("the detail of a background run with ten times too much output stays within the report cap and keeps the commandID")
-    func anOverlongBackgroundRunGivesADetailWithinTheCap() async throws {
-        let state = try makeState()
-        try await withOuterRunContext { context in
-            // A settle period of 0 sends the call to the background at once, so that
-            // the report comes back as the detail of the terminal event.
-            let engine = ShellRunPlane.mounted(makeVerb(over: state), inheriting: context.settling(within: 0))
-            let command =
-                "for i in $(seq \(Self.overlongLineCount)); do printf '%0\(Self.overlongLineLength)d\\n' 0; done"
+    /// fixed count of lines, but a line has no length limit. Thus the report
+    /// fits in the budget of the host, and the `commandID` stays, so the model
+    /// can still read the rest with `getLines`.
+    @Test("the mail of a background run with too much output fits in the budget and keeps the commandID")
+    func anOverlongBackgroundRunGivesAMailWithinTheBudget() async throws {
+        let command =
+            "for i in $(seq \(Self.overlongLineCount)); do printf '%0\(Self.overlongLineLength)d\\n' 0; done"
 
-            let output = try await engine.call(arguments: ExecuteArguments(command: command))
-            let envelope = try JSONDecoder().decode(PendingRunEnvelope.self, from: Data(output.utf8))
-            let terminal = try await TerminalDetail.settledEvent(
-                of: envelope.completionToken, in: context)
+        let terminal = try await settledMail(
+            of: makeVerb(over: try makeState()), calledWith: ExecuteArguments(command: command),
+            budget: .units(Self.budgetTokens))
 
-            let kept = try #require(TerminalDetail.keptText(of: terminal.detail))
-            #expect(kept.count <= ResultRendererLimits.default.returnValueCharacterLimit)
-            #expect(kept.contains(envelope.completionToken), "kept part was: \(kept.prefix(Self.overlongLineLength))")
-        }
+        let shown = try #require(shownPart(of: terminal.detail), "the mail was: \(terminal.detail)")
+        #expect(shown.contains(terminal.correlationID))
+        #expect(terminal.detail.contains("Call getLines with the commandID \(terminal.correlationID)"))
+        #expect(terminal.detail.utf16.count <= Self.budgetTokens)
     }
 
     // MARK: - The corrective answers

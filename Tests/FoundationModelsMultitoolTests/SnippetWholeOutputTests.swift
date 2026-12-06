@@ -82,17 +82,22 @@ struct SnippetWholeOutputTests {
     }
 
     /// A host can mount the verb directly on a session. The model then reads
-    /// the report, thus the cut and its mark stay.
-    @Test("a direct call of execute still cuts a long report, with a mark")
-    func aDirectCallCutsALongReport() async throws {
+    /// the report, thus the report fits in the budget of the host.
+    @Test("the report of a direct call fits in the budget of the host, and is whole with no budget")
+    func aDirectCallFitsInTheBudget() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "SnippetWholeOutputTests")
         let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
 
-        let report = try await Execute(runner: ShellRunner(state: state))
-            .call(arguments: ExecuteArguments(command: Self.longLine))
+        let verb = Execute(runner: ShellRunner(state: state))
 
-        #expect(report.contains(ResultRenderer.truncationMarker), "report was: \(report)")
-        #expect(!report.contains(String(repeating: "x", count: 5000)))
+        let cut = try await withModelTextBudget(.units(1_000)) {
+            try await verb.call(arguments: ExecuteArguments(command: Self.longLine))
+        }
+        let whole = try await verb.call(arguments: ExecuteArguments(command: Self.longLine))
+
+        #expect(shownPart(of: cut)?.isEmpty == false, "the report was: \(cut)")
+        #expect(cut.utf16.count <= 1_000)
+        #expect(whole.contains(String(repeating: "x", count: 5000)))
     }
 
     /// A store that does not read must not look like a command that printed
