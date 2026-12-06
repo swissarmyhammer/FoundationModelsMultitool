@@ -46,7 +46,8 @@ struct SessionNamesTests {
         singular: "session", plural: "sessions",
         verbs: [
             "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
-            "edit": ["update", "change"], "export": ["save"], "fork": ["branch"], "search": ["grep"], "share": ["publish"],
+            "edit": ["update", "change"], "export": ["save"], "fork": ["branch"], "remove": ["delete", "rm", "del"],
+            "search": ["grep"], "share": ["publish"],
         ],
         parameters: sessionParameters,
         rootFields: [
@@ -65,6 +66,7 @@ struct SessionNamesTests {
                 "renameSession": ["rename"],
                 "pinSession": ["pin"],
                 "unpinSession": ["unpin"],
+                "removeSession": ["remove", "delete", "rm", "del", "deleteSession", "rmSession", "delSession"],
                 "archiveSession": ["archive"],
                 "unarchiveSession": ["unarchive"],
                 "forkSession": ["fork", "branch", "branchSession"],
@@ -176,6 +178,7 @@ struct SessionNamesTests {
         "sessions.editSession": ["updatesession", "changesession"],
         "sessions.exportSession": ["savesession"],
         "sessions.forkSession": ["branchsession"],
+        "sessions.removeSession": ["deletesession", "rmsession", "delsession"],
         "sessions.searchSessions": ["grepsessions"],
         "sessions.shareSession": ["publishsession"],
         "sessions.updateShare": ["refreshshare"],

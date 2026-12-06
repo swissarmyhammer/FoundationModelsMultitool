@@ -5,7 +5,7 @@ license: MIT OR Apache-2.0
 compatibility: Requires the `sessions` tool of FoundationModelsMultitool (a top-level tool, and `tools.sessions` in `runCode`).
 metadata:
   author: swissarmyhammer
-  version: "1.19.0"
+  version: "1.20.0"
 ---
 
 # Sessions
@@ -124,7 +124,7 @@ Run the API tests again.
 | Rename a session | `{"op": "rename session", "id": "@claude-code-2", "title": "api-tests"}` |
 | Pin or unpin a session | `{"op": "pin session", "id": "v2w4abc"}`, `{"op": "unpin session", "id": "v2w4abc"}` |
 | Tag or untag a session | `{"op": "tag session", "id": "v2w4abc", "tags": ["release"]}`, `{"op": "untag session", "id": "v2w4abc", "tags": ["release"]}` |
-| Archive a session | `{"op": "archive session", "id": "v2w4abc"}` |
+| Archive a session | `{"op": "archive session", "id": "v2w4abc"}`, `{"op": "remove session", "id": "v2w4abc"}` |
 | Unarchive a session | `{"op": "unarchive session", "id": "@build-fix"}` |
 | Fork your session from here | `{"op": "fork session", "message": "try the other approach"}` |
 | Export a session as a Markdown file | `{"op": "export session", "id": "v2w4abc", "format": "markdown", "thoughts": false, "path": "notes/api-tests.md", "replace": true}` |
@@ -147,6 +147,7 @@ Run the API tests again.
 - `add session` starts a session: `start session` is its old name. It opens no tab. The reply of the new session comes to you as a message.
 - With no `id`, `show session` gives the list, as `list sessions` does. `check session` is an old name of `show session`.
 - `show session` never waits. Do not call it in a loop: the reply comes to you as a message.
+- `remove session` and `archive session` do the same work. No operation deletes a session.
 - Archive a session only when the user asks, or when you started it and its work is done. An archive is not final: `unarchive session` brings the session back.
 - To give the user a session as a file, use `export session`. It writes `<slug>.md` in the session folder.
 - `export session` takes these parameters, and each is optional:

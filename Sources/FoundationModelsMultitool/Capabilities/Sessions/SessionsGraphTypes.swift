@@ -529,6 +529,23 @@ struct SessionsGraphUnpinInput: Codable, Sendable {
     let id: ToolkitID
 }
 
+/// The `RemoveSessionInput` input object of `Mutation.removeSession`.
+struct SessionsGraphRemoveInput: Codable, Sendable {
+    /// The session to archive, in any letter case.
+    let id: ToolkitID
+}
+
+/// The `RemoveSessionPayload` object of `Mutation.removeSession`.
+struct SessionsGraphRemovePayload: Sendable {
+    /// The session after the archive.
+    let session: SessionsGraphSession
+
+    /// The id of the session.
+    var id: ToolkitID {
+        session.id
+    }
+}
+
 /// The `ArchiveSessionInput` input object of `Mutation.archiveSession`.
 struct SessionsGraphArchiveInput: Codable, Sendable {
     /// The session to archive, in any letter case.

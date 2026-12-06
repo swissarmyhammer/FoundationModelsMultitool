@@ -82,7 +82,8 @@ enum SessionNames {
                 ListSessions.verb: ["all"], ShowSession.verb: ["get", "check"],
                 AddSession.verb: ["create", "new", startVerb], EditSession.verb: ["update", "change"],
                 ExportSession.verb: ["save"],
-                ForkSession.verb: ["branch"], SearchSessions.verb: ["grep"], ShareSession.verb: ["publish"],
+                ForkSession.verb: ["branch"], RemoveSession.verb: ["delete", "rm", "del"],
+                SearchSessions.verb: ["grep"], ShareSession.verb: ["publish"],
             ],
             parameters: parameters,
             arguments: [

@@ -1,6 +1,6 @@
 // The mutations of the `sessions` GraphQL endpoint (MT-10, EXTRAS-9 rule 7):
 // `addSession`, `startSession`, `updateSession`, `tagSession`, `untagSession`, `renameSession`,
-// `pinSession`, `unpinSession`, `archiveSession`, `unarchiveSession`,
+// `pinSession`, `unpinSession`, `removeSession`, `archiveSession`, `unarchiveSession`,
 // `forkSession`, `sendMessage` and `replyMessage`. The share mutations
 // `shareSession`, `updateSessionShare` and `stopSharingSession` are in
 // `SessionsGraphShare.swift`, and the `continueExternalSession` and
@@ -72,7 +72,12 @@ struct SessionsGraphMutation: Sendable {
     /// `unpinSession` (D118).
     static let unpin = Self(UnpinSession.self)
 
-    /// `archiveSession`.
+    /// `removeSession`: the work of ``archive``, with a payload that has the id
+    /// and the session.
+    static let remove = Self(RemoveSession.self)
+
+    /// `archiveSession`. Its result is the session, and not the payload of
+    /// ``remove``, so it is not an alias (D86).
     static let archive = Self(ArchiveSession.self)
 
     /// `unarchiveSession` (D204).
@@ -106,8 +111,8 @@ struct SessionsGraphMutation: Sendable {
 
     /// Each mutation of the endpoint.
     static let all = [
-        add, start, edit, tag, untag, rename, pin, unpin, archive, unarchive, fork, send, reply, share,
-        updateShare, stopSharing, continueExternalSession, rebuildExternalIndex,
+        add, start, edit, tag, untag, rename, pin, unpin, remove, archive, unarchive, fork, send, reply,
+        share, updateShare, stopSharing, continueExternalSession, rebuildExternalIndex,
     ]
 
     /// The name of the input object of the options of `shareSession`.
@@ -562,6 +567,22 @@ extension SessionsGraphResolver {
         }
     }
 
+    /// Resolves `Mutation.removeSession` (TestudoApp D250): the archive of
+    /// `archiveSession`.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The input object.
+    /// - Returns: The id and the archived session.
+    /// - Throws: The coded error of a refusal, and each other error of the
+    ///   directory.
+    func removeSession(
+        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphRemoveInput>
+    ) async throws -> SessionsGraphRemovePayload {
+        SessionsGraphRemovePayload(
+            session: try await Self.archivedSession(arguments.input.id, by: .remove, in: context))
+    }
+
     /// Resolves `Mutation.archiveSession` (Session > Archive, D68): any
     /// session that the viewer can see (D72).
     ///
@@ -574,9 +595,24 @@ extension SessionsGraphResolver {
     func archiveSession(
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphArchiveInput>
     ) async throws -> SessionsGraphSession {
-        try await Self.changedSession(arguments.input.id, in: context) {
+        try await Self.archivedSession(arguments.input.id, by: .archive, in: context)
+    }
+
+    /// Archives a session, for `removeSession` and `archiveSession`.
+    ///
+    /// - Parameters:
+    ///   - id: The id argument.
+    ///   - mutation: The mutation, for the corrective of a call with no caller
+    ///     session.
+    ///   - context: The context of the call.
+    /// - Returns: The archived session.
+    /// - Throws: What ``changedSession(_:in:_:)`` throws.
+    private static func archivedSession(
+        _ id: ToolkitID, by mutation: SessionsGraphMutation, in context: SessionsGraphContext
+    ) async throws -> SessionsGraphSession {
+        try await changedSession(id, in: context) {
             SessionChanges(
-                archive: SessionChanges.Archive(archived: true, actor: try context.actor(of: .archive)))
+                archive: SessionChanges.Archive(archived: true, actor: try context.actor(of: mutation)))
         }
     }
 
@@ -990,6 +1026,27 @@ extension SessionsGraphAPI {
         .description("The session to unpin.")
     }
 
+    /// The `RemoveSessionPayload` type.
+    ///
+    /// - Returns: The type.
+    static func removePayloadType() -> SchemaType {
+        Type(SessionsGraphRemovePayload.self, as: "RemoveSessionPayload") {
+            Field("id", at: \.id).description("The id of the archived session.")
+            Field("session", at: \.session).description("The session after the archive.")
+        }
+        .description("The result of removeSession.")
+    }
+
+    /// The `RemoveSessionInput` input object.
+    ///
+    /// - Returns: The input object.
+    static func removeInput() -> SchemaType {
+        Input(SessionsGraphRemoveInput.self, as: SessionsGraphMutation.remove.inputName) {
+            InputField("id", at: \.id).description(idDescription)
+        }
+        .description("The session to archive.")
+    }
+
     /// The `ArchiveSessionInput` input object.
     ///
     /// - Returns: The input object.
@@ -1057,6 +1114,11 @@ extension SessionsGraphAPI {
         .description("A reply to a message that a session got. It goes to the session that sent the message.")
     }
 
+    /// The text of the description of the two mutations that archive a session.
+    private static let archiveDescription =
+        "Archives a session: stops its turn and hides it from the lists. It is not deleted: its transcript and its "
+        + "inbox stay, a message to it waits in its inbox, and unarchiveSession brings it back."
+
     /// The fields of the `Mutation` type: one for each mutation, in the order
     /// of ``SessionsGraphMutation/all``.
     ///
@@ -1093,10 +1155,13 @@ extension SessionsGraphAPI {
                 .unpin, at: SessionsGraphResolver.unpinSession, input: "The session.",
                 description: "Unpins a session: it goes out of the Pinned list of this server. Gives the session."),
             mutationField(
+                .remove, at: SessionsGraphResolver.removeSession, input: "The session.",
+                description: "\(archiveDescription) A session that is archived already gives ARCHIVED_SESSION. Gives "
+                    + "the id and the session."),
+            mutationField(
                 .archive, at: SessionsGraphResolver.archiveSession, input: "The session.",
-                description: "Archives a session: stops its turn and hides it from the lists. It is not deleted: its "
-                    + "transcript and its inbox stay, a message to it waits in its inbox, and unarchiveSession "
-                    + "brings it back."),
+                description: "\(archiveDescription) removeSession does the same work and gives the id and the "
+                    + "session."),
             mutationField(
                 .unarchive, at: SessionsGraphResolver.unarchiveSession, input: "The archived session.",
                 description: "Unarchives a session: it shows in the lists again. It stays a recorded session until a "

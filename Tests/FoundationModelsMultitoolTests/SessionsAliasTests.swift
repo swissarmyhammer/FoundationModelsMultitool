@@ -166,6 +166,7 @@ struct SessionsAliasTests {
         "rename session": ["id": ["sessionId", "sessionID", "session"], "title": ["name"]],
         "pin session": ["id": ["sessionId", "sessionID", "session"]],
         "unpin session": ["id": ["sessionId", "sessionID", "session"]],
+        "remove session": ["id": ["sessionId", "sessionID", "session"]],
         "archive session": ["id": ["sessionId", "sessionID", "session"]],
         "unarchive session": ["id": ["sessionId", "sessionID", "session"]],
         "fork session": ["id": ["sessionId", "sessionID", "session"], "message": ["firstPrompt", "prompt", "text"]],
