@@ -200,7 +200,7 @@ struct FilesGraphTests {
 
         #expect(
             try Set(mutation.fields().keys)
-                == ["addFile", "updateFile", "removeFile", "patchFiles", "makeDirectory", "removeDirectory"])
+                == ["addFile", "updateFile", "removeFile", "patchFiles", "addFolder", "removeFolder"])
     }
 
     // MARK: - The tree

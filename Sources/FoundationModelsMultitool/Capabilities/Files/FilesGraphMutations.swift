@@ -19,11 +19,12 @@
 //
 // The names come from the catalog contract (TestudoApp D250, D251): a verb
 // that does the work of a catalog operation of the `file` noun gives the
-// field the name of the contract, and each other verb gives the field its own
-// name. `addFile` does the work of `write` for a path that has no file,
-// `updateFile` does the work of `write` and of `edit` for a path that has a
-// file, and `removeFile` does the work of `delete`. The fields of each input
-// are the parameters of the verb.
+// field the name of the contract. `addFile` does the work of `write` for a path
+// that has no file, `updateFile` does the work of `write` and of `edit` for a
+// path that has a file, and `removeFile` does the work of `delete`. `addFolder`
+// does the work of `makeDirectory`, `removeFolder` the work of
+// `removeDirectory`, and `patchFiles` the work of `patch`. The fields of each
+// input are the parameters of the verb.
 
 import Foundation
 import FoundationModelsExtras
@@ -91,9 +92,9 @@ struct FilesGraphPatchFilesInput: Codable, Sendable {
     let patch: String
 }
 
-/// The `MakeDirectoryInput` input object: the parameters of the
+/// The `AddFolderInput` input object: the parameters of the
 /// `makeDirectory` verb.
-struct FilesGraphMakeDirectoryInput: Codable, Sendable {
+struct FilesGraphAddFolderInput: Codable, Sendable {
     /// The path of the folder to make.
     let path: String
 
@@ -101,9 +102,9 @@ struct FilesGraphMakeDirectoryInput: Codable, Sendable {
     let parents: Bool?
 }
 
-/// The `RemoveDirectoryInput` input object: the parameters of the
+/// The `RemoveFolderInput` input object: the parameters of the
 /// `removeDirectory` verb.
-struct FilesGraphRemoveDirectoryInput: Codable, Sendable {
+struct FilesGraphRemoveFolderInput: Codable, Sendable {
     /// The path of the folder to remove.
     let path: String
 
@@ -114,19 +115,13 @@ struct FilesGraphRemoveDirectoryInput: Codable, Sendable {
 
 // MARK: - The payloads
 
-/// The `RemoveFilePayload` object: the id of the removed file, and the item
-/// at its path after the remove.
-///
-/// A file has no layer, so the payload has no `layer`, and `file` is always
-/// `nil` after a remove: no lower layer exists that can show a file at the
-/// path.
+/// The `RemoveFilePayload` object: the id and the path of the removed file.
 struct FilesGraphRemoveFilePayload: Codable, Sendable {
     /// The id of the removed file: its path.
     let id: ToolkitID
 
-    /// The item at the path after the remove. Always `nil`, because a file
-    /// has no lower layer.
-    let file: FilesGraphFile?
+    /// The path of the removed file, relative to the session folder.
+    let path: String
 }
 
 /// The `PatchFilesPayload` object: the result of the `patch` verb.
@@ -139,8 +134,8 @@ struct FilesGraphPatchFilesPayload: Codable, Sendable {
     let files: [Map]
 }
 
-/// The `MakeDirectoryPayload` object: the result of the `makeDirectory` verb.
-struct FilesGraphMakeDirectoryPayload: Codable, Sendable {
+/// The `AddFolderPayload` object: the result of the `makeDirectory` verb.
+struct FilesGraphAddFolderPayload: Codable, Sendable {
     /// The path of the folder, relative to the session folder.
     let path: String
 
@@ -148,9 +143,12 @@ struct FilesGraphMakeDirectoryPayload: Codable, Sendable {
     let created: Bool
 }
 
-/// The `RemoveDirectoryPayload` object: the result of the `removeDirectory`
-/// verb.
-struct FilesGraphRemoveDirectoryPayload: Codable, Sendable {
+/// The `RemoveFolderPayload` object: the id of the removed folder, and the
+/// result of the `removeDirectory` verb.
+struct FilesGraphRemoveFolderPayload: Codable, Sendable {
+    /// The id of the removed folder: its path.
+    let id: ToolkitID
+
     /// The path of the folder, relative to the session folder.
     let path: String
 
@@ -270,8 +268,7 @@ extension FilesGraphResolver {
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The input.
-    /// - Returns: The id of the file, and the item at its path after the
-    ///   remove, which is always `nil` because a file has no lower layer.
+    /// - Returns: The id and the path of the file.
     /// - Throws: The refusals of ``write(in:_:)``, the `NOT_FOUND` of the
     ///   toolkit for a path where there is nothing, and
     ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
@@ -285,7 +282,8 @@ extension FilesGraphResolver {
             let result = try await Delete(context: self.context)
                 .call(arguments: DeleteArguments(path: input.path, directory: input.directory))
             try Self.require(no: result.correction)
-            return FilesGraphRemoveFilePayload(id: ToolkitID(clientPath(of: url)), file: try item(at: url))
+            let path = clientPath(of: url)
+            return FilesGraphRemoveFilePayload(id: ToolkitID(path), path: path)
         }
     }
 
@@ -311,8 +309,7 @@ extension FilesGraphResolver {
         }
     }
 
-    /// Resolves `Mutation.makeDirectory`: the work of the `makeDirectory`
-    /// verb.
+    /// Resolves `Mutation.addFolder`: the work of the `makeDirectory` verb.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -321,41 +318,43 @@ extension FilesGraphResolver {
     /// - Throws: The refusals of ``write(in:_:)``, and
     ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
     ///   verb.
-    func makeDirectory(
-        context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphMakeDirectoryInput>
-    ) async throws -> FilesGraphMakeDirectoryPayload {
+    func addFolder(
+        context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphAddFolderInput>
+    ) async throws -> FilesGraphAddFolderPayload {
         let input = arguments.input
         return try await write(in: context) {
             let url = try guardedURL(of: input.path)
             let result = try await MakeDirectory(context: self.context)
                 .call(arguments: MakeDirectoryArguments(path: input.path, parents: input.parents))
             try Self.require(no: result.correction)
-            return FilesGraphMakeDirectoryPayload(path: clientPath(of: url), created: result.created)
+            return FilesGraphAddFolderPayload(path: clientPath(of: url), created: result.created)
         }
     }
 
-    /// Resolves `Mutation.removeDirectory`: the work of the `removeDirectory`
+    /// Resolves `Mutation.removeFolder`: the work of the `removeDirectory`
     /// verb.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The input.
-    /// - Returns: The path of the folder, whether this call removed it, and
-    ///   the number of files that the remove deleted.
-    /// - Throws: The refusals of ``write(in:_:)``, and
+    /// - Returns: The id and the path of the folder, whether this call removed
+    ///   it, and the number of files that the remove deleted.
+    /// - Throws: The refusals of ``write(in:_:)``, the `NOT_FOUND` of the
+    ///   toolkit for a path where there is nothing, and
     ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
     ///   verb.
-    func removeDirectory(
-        context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphRemoveDirectoryInput>
-    ) async throws -> FilesGraphRemoveDirectoryPayload {
+    func removeFolder(
+        context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphRemoveFolderInput>
+    ) async throws -> FilesGraphRemoveFolderPayload {
         let input = arguments.input
         return try await write(in: context) {
-            let url = try guardedURL(of: input.path)
+            let url = try removableURL(of: input.path)
             let result = try await RemoveDirectory(context: self.context)
                 .call(arguments: RemoveDirectoryArguments(path: input.path, recursive: input.recursive))
             try Self.require(no: result.correction)
-            return FilesGraphRemoveDirectoryPayload(
-                path: clientPath(of: url), removed: result.removed, filesRemoved: result.filesRemoved)
+            let path = clientPath(of: url)
+            return FilesGraphRemoveFolderPayload(
+                id: ToolkitID(path), path: path, removed: result.removed, filesRemoved: result.filesRemoved)
         }
     }
 
@@ -400,8 +399,8 @@ extension FilesGraphResolver {
     }
 
     /// The location that a remove works on: the link itself for a symlink,
-    /// as the `delete` verb removes it, else the location that the guard
-    /// gives, where something must be.
+    /// as the `delete` and `removeDirectory` verbs remove it, else the
+    /// location that the guard gives, where something must be.
     ///
     /// - Parameter path: The path of the call.
     /// - Returns: The absolute location.
@@ -529,11 +528,11 @@ extension FilesGraphAPI {
         .description("The patch to apply: the parameter of tools.files.patch.")
     }
 
-    /// The `MakeDirectoryInput` input object.
+    /// The `AddFolderInput` input object.
     ///
     /// - Returns: The input object.
-    static func makeDirectoryInput() -> SchemaType {
-        Input(FilesGraphMakeDirectoryInput.self, as: "MakeDirectoryInput") {
+    static func addFolderInput() -> SchemaType {
+        Input(FilesGraphAddFolderInput.self, as: "AddFolderInput") {
             InputField("path", at: \.path).description(pathDescription)
             InputField("parents", at: \.parents)
                 .description("Whether each absent parent folder is made too. None: they are made.")
@@ -541,11 +540,11 @@ extension FilesGraphAPI {
         .description("The folder to make: the parameters of tools.files.makeDirectory.")
     }
 
-    /// The `RemoveDirectoryInput` input object.
+    /// The `RemoveFolderInput` input object.
     ///
     /// - Returns: The input object.
-    static func removeDirectoryInput() -> SchemaType {
-        Input(FilesGraphRemoveDirectoryInput.self, as: "RemoveDirectoryInput") {
+    static func removeFolderInput() -> SchemaType {
+        Input(FilesGraphRemoveFolderInput.self, as: "RemoveFolderInput") {
             InputField("path", at: \.path).description(pathDescription)
             InputField("recursive", at: \.recursive)
                 .description("Whether a folder that is not empty is removed with all it holds. None: empty only.")
@@ -559,12 +558,9 @@ extension FilesGraphAPI {
     static func removeFilePayloadType() -> SchemaType {
         Type(FilesGraphRemoveFilePayload.self, as: "RemoveFilePayload") {
             Field("id", at: \.id).description("The id of the removed file: its path.")
-            Field("file", at: \.file)
-                .description(
-                    "The item at the path after the remove. Always null: a file has no layer, so no lower layer "
-                        + "can show a file at the path.")
+            Field("path", at: \.path).description("The path of the removed file, relative to the session folder.")
         }
-        .description("The result of removeFile. A file has no layer, so the payload has no layer.")
+        .description("The result of removeFile.")
     }
 
     /// The `PatchFilesPayload` type.
@@ -581,28 +577,29 @@ extension FilesGraphAPI {
         .description("The result of patchFiles: the result of tools.files.patch.")
     }
 
-    /// The `MakeDirectoryPayload` type.
+    /// The `AddFolderPayload` type.
     ///
     /// - Returns: The type.
-    static func makeDirectoryPayloadType() -> SchemaType {
-        Type(FilesGraphMakeDirectoryPayload.self, as: "MakeDirectoryPayload") {
+    static func addFolderPayloadType() -> SchemaType {
+        Type(FilesGraphAddFolderPayload.self, as: "AddFolderPayload") {
             Field("path", at: \.path).description("The path of the folder, relative to the session folder.")
             Field("created", at: \.created).description("Whether this call made the folder; false when it was there.")
         }
-        .description("The result of makeDirectory: the result of tools.files.makeDirectory.")
+        .description("The result of addFolder: the result of tools.files.makeDirectory.")
     }
 
-    /// The `RemoveDirectoryPayload` type.
+    /// The `RemoveFolderPayload` type.
     ///
     /// - Returns: The type.
-    static func removeDirectoryPayloadType() -> SchemaType {
-        Type(FilesGraphRemoveDirectoryPayload.self, as: "RemoveDirectoryPayload") {
+    static func removeFolderPayloadType() -> SchemaType {
+        Type(FilesGraphRemoveFolderPayload.self, as: "RemoveFolderPayload") {
+            Field("id", at: \.id).description("The id of the removed folder: its path.")
             Field("path", at: \.path).description("The path of the folder, relative to the session folder.")
             Field("removed", at: \.removed).description("Whether this call removed the folder.")
             Field("filesRemoved", at: \.filesRemoved)
                 .description("The number of regular files that the remove deleted.")
         }
-        .description("The result of removeDirectory: the result of tools.files.removeDirectory.")
+        .description("The result of removeFolder: the id, and the result of tools.files.removeDirectory.")
     }
 
     /// The text that ends the description of each mutation: the refusals
@@ -634,23 +631,24 @@ extension FilesGraphAPI {
                 Argument("input", at: \.input).description("The file.")
             }
             .description(
-                "Deletes a file, as tools.files.delete does. Gives its id, or NOT_FOUND when nothing is at the "
-                    + "path. A file has no layer, so the payload has no layer, and its file is always null "
-                    + "after a remove, because no lower layer exists." + refusals),
+                "Deletes a file, as tools.files.delete does. Gives its id and its path, or NOT_FOUND when nothing "
+                    + "is at the path." + refusals),
             Field("patchFiles", at: FilesGraphResolver.patchFiles) {
                 Argument("input", at: \.input).description("The patch envelope.")
             }
             .description(
                 "Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives "
                     + "the result of each file, or INVALID_FILE when the patch did not apply." + refusals),
-            Field("makeDirectory", at: FilesGraphResolver.makeDirectory) {
+            Field("addFolder", at: FilesGraphResolver.addFolder) {
                 Argument("input", at: \.input).description("The folder.")
             }
             .description("Makes a folder, as tools.files.makeDirectory does." + refusals),
-            Field("removeDirectory", at: FilesGraphResolver.removeDirectory) {
+            Field("removeFolder", at: FilesGraphResolver.removeFolder) {
                 Argument("input", at: \.input).description("The folder.")
             }
-            .description("Removes a folder, as tools.files.removeDirectory does." + refusals),
+            .description(
+                "Removes a folder, as tools.files.removeDirectory does. Gives its id and its path, or NOT_FOUND when "
+                    + "nothing is at the path." + refusals),
         ]
     }
 }

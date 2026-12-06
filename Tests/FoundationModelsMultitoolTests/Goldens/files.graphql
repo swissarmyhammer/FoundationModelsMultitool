@@ -172,7 +172,7 @@ input PatchFilesInput {
 }
 
 """The folder to make: the parameters of tools.files.makeDirectory."""
-input MakeDirectoryInput {
+input AddFolderInput {
   """
   The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
   """
@@ -183,7 +183,7 @@ input MakeDirectoryInput {
 }
 
 """The folder to remove: the parameters of tools.files.removeDirectory."""
-input RemoveDirectoryInput {
+input RemoveFolderInput {
   """
   The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
   """
@@ -195,17 +195,13 @@ input RemoveDirectoryInput {
   recursive: Boolean
 }
 
-"""
-The result of removeFile. A file has no layer, so the payload has no layer.
-"""
+"""The result of removeFile."""
 type RemoveFilePayload {
   """The id of the removed file: its path."""
   id: ID!
 
-  """
-  The item at the path after the remove. Always null: a file has no layer, so no lower layer can show a file at the path.
-  """
-  file: File
+  """The path of the removed file, relative to the session folder."""
+  path: String!
 }
 
 """The result of patchFiles: the result of tools.files.patch."""
@@ -219,8 +215,8 @@ type PatchFilesPayload {
   files: [JSON!]!
 }
 
-"""The result of makeDirectory: the result of tools.files.makeDirectory."""
-type MakeDirectoryPayload {
+"""The result of addFolder: the result of tools.files.makeDirectory."""
+type AddFolderPayload {
   """The path of the folder, relative to the session folder."""
   path: String!
 
@@ -229,9 +225,12 @@ type MakeDirectoryPayload {
 }
 
 """
-The result of removeDirectory: the result of tools.files.removeDirectory.
+The result of removeFolder: the id, and the result of tools.files.removeDirectory.
 """
-type RemoveDirectoryPayload {
+type RemoveFolderPayload {
+  """The id of the removed folder: its path."""
+  id: ID!
+
   """The path of the folder, relative to the session folder."""
   path: String!
 
@@ -396,7 +395,7 @@ type Mutation {
   ): File!
 
   """
-  Deletes a file, as tools.files.delete does. Gives its id, or NOT_FOUND when nothing is at the path. A file has no layer, so the payload has no layer, and its file is always null after a remove, because no lower layer exists. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Deletes a file, as tools.files.delete does. Gives its id and its path, or NOT_FOUND when nothing is at the path. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   removeFile(
     """The file."""
@@ -414,18 +413,18 @@ type Mutation {
   """
   Makes a folder, as tools.files.makeDirectory does. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
-  makeDirectory(
+  addFolder(
     """The folder."""
-    input: MakeDirectoryInput!
-  ): MakeDirectoryPayload!
+    input: AddFolderInput!
+  ): AddFolderPayload!
 
   """
-  Removes a folder, as tools.files.removeDirectory does. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Removes a folder, as tools.files.removeDirectory does. Gives its id and its path, or NOT_FOUND when nothing is at the path. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
-  removeDirectory(
+  removeFolder(
     """The folder."""
-    input: RemoveDirectoryInput!
-  ): RemoveDirectoryPayload!
+    input: RemoveFolderInput!
+  ): RemoveFolderPayload!
 }
 
 type Subscription {

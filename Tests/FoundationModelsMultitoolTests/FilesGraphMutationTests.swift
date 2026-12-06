@@ -253,7 +253,7 @@ struct FilesGraphMutationTests {
     // MARK: - removeFile
 
     /// The document that removes `a.txt` with `removeFile`.
-    private static let removeFile = #"mutation { removeFile(input: { path: "a.txt" }) { id file { id } } }"#
+    private static let removeFile = #"mutation { removeFile(input: { path: "a.txt" }) { id path } }"#
 
     @Test("removeFile deletes the file, as the delete verb does")
     func removeFileDeletesTheFile() async throws {
@@ -265,14 +265,14 @@ struct FilesGraphMutationTests {
         #expect(!FileManager.default.fileExists(atPath: setup.root.appendingPathComponent("a.txt").path))
     }
 
-    @Test("removeFile gives the id of the file, and no file after the remove")
-    func removeFileGivesTheIdAndNoFile() async throws {
+    @Test("removeFile gives the id and the path of the file")
+    func removeFileGivesTheIdAndThePath() async throws {
         let setup = Setup()
         try setup.write("a.txt", text: Self.text)
 
         let payload = try await setup.run(Self.removeFile).object("removeFile")
 
-        #expect(payload["id"] as? String == "a.txt" && payload["file"] is NSNull)
+        #expect(payload as? [String: String] == ["id": "a.txt", "path": "a.txt"])
     }
 
     @Test(
@@ -304,7 +304,7 @@ struct FilesGraphMutationTests {
         #expect(!FileManager.default.fileExists(atPath: setup.root.appendingPathComponent("Empty").path))
     }
 
-    @Test("removeFile of a symlink gives the id of the link and no item after the remove, as delete removes the link")
+    @Test("removeFile of a symlink gives the id and the path of the link, as the delete verb removes the link")
     func removeFileOfASymlinkGivesTheLink() async throws {
         let setup = Setup(allowSymlinks: true)
         try setup.write("target.txt", text: Self.text)
@@ -313,10 +313,10 @@ struct FilesGraphMutationTests {
             withDestinationURL: setup.root.appendingPathComponent("target.txt"))
 
         let payload = try await setup.run(
-            #"mutation { removeFile(input: { path: "link.txt" }) { id file { id } } }"#
+            #"mutation { removeFile(input: { path: "link.txt" }) { id path } }"#
         ).object("removeFile")
 
-        #expect(payload["id"] as? String == "link.txt" && payload["file"] is NSNull)
+        #expect(payload as? [String: String] == ["id": "link.txt", "path": "link.txt"])
     }
 
     // MARK: - patchFiles
@@ -373,28 +373,91 @@ struct FilesGraphMutationTests {
         #expect(reply.codes == ["INVALID_FILE"])
     }
 
-    // MARK: - makeDirectory and removeDirectory
+    // MARK: - addFolder and removeFolder
 
-    @Test("makeDirectory makes the folder and its absent parents, as the makeDirectory verb does")
-    func makeDirectoryMakesTheFolder() async throws {
+    @Test("addFolder makes the folder and its absent parents, as the makeDirectory verb does")
+    func addFolderMakesTheFolder() async throws {
         let setup = Setup()
 
         let payload = try await setup.run(
-            #"mutation { makeDirectory(input: { path: "One/Two" }) { path created } }"#
-        ).object("makeDirectory")
+            #"mutation { addFolder(input: { path: "One/Two" }) { path created } }"#
+        ).object("addFolder")
 
         #expect(payload["path"] as? String == "One/Two" && payload["created"] as? Bool == true)
     }
 
-    @Test("removeDirectory with recursive true removes the folder and the files in it")
-    func removeDirectoryRemovesTheTree() async throws {
+    @Test("addFolder of a folder that is there gives created false, as the makeDirectory verb does")
+    func addFolderOfAFolderThatIsThereMakesNothing() async throws {
+        let setup = Setup()
+        try setup.makeFolder("One")
+
+        let payload = try await setup.run(
+            #"mutation { addFolder(input: { path: "One" }) { created } }"#
+        ).object("addFolder")
+
+        #expect(payload["created"] as? Bool == false)
+    }
+
+    @Test("addFolder takes makeDirectory, the name of its verb, as an alias")
+    func addFolderTakesItsAlias() async throws {
+        let reply = try await Setup().run(#"mutation { makeDirectory(input: { path: "One" }) { path } }"#)
+
+        #expect(reply.rewrote("makeDirectory", to: "addFolder"), "rewrites: \(reply.rewrites)")
+    }
+
+    @Test("removeFolder takes removeDirectory, the name of its verb, as an alias")
+    func removeFolderTakesItsAlias() async throws {
+        let setup = Setup()
+        try setup.makeFolder("Empty")
+
+        let reply = try await setup.run(#"mutation { removeDirectory(input: { path: "Empty" }) { id } }"#)
+
+        #expect(reply.rewrote("removeDirectory", to: "removeFolder"), "rewrites: \(reply.rewrites)")
+    }
+
+    @Test("removeFolder gives the id and the path of the folder")
+    func removeFolderGivesTheIdAndThePath() async throws {
+        let setup = Setup()
+        try setup.makeFolder("Empty")
+
+        let payload = try await setup.run(
+            #"mutation { removeFolder(input: { path: "Empty" }) { id path } }"#
+        ).object("removeFolder")
+
+        #expect(payload as? [String: String] == ["id": "Empty", "path": "Empty"])
+    }
+
+    @Test("removeFolder of a path where there is nothing gives NOT_FOUND")
+    func removeFolderOfAnAbsentFolderIsNotFound() async throws {
+        let reply = try await Setup().run(#"mutation { removeFolder(input: { path: "Absent" }) { id } }"#)
+
+        #expect(reply.codes == ["NOT_FOUND"])
+    }
+
+    @Test("removeFolder of a symlink gives the link, as the removeDirectory verb removes the link only")
+    func removeFolderOfASymlinkGivesTheLink() async throws {
+        let setup = Setup(allowSymlinks: true)
+        try setup.write("Target/a.txt", text: Self.text)
+        try FileManager.default.createSymbolicLink(
+            at: setup.root.appendingPathComponent("Link"),
+            withDestinationURL: setup.root.appendingPathComponent("Target"))
+
+        let payload = try await setup.run(
+            #"mutation { removeFolder(input: { path: "Link" }) { id } }"#
+        ).object("removeFolder")
+
+        #expect(payload["id"] as? String == "Link" && setup.text(of: "Target/a.txt") == Self.text)
+    }
+
+    @Test("removeFolder with recursive true removes the folder and the files in it")
+    func removeFolderRemovesTheTree() async throws {
         let setup = Setup()
         try setup.write("Tree/a.txt")
         try setup.write("Tree/Sub/b.txt")
 
         let payload = try await setup.run(
-            #"mutation { removeDirectory(input: { path: "Tree", recursive: true }) { path removed filesRemoved } }"#
-        ).object("removeDirectory")
+            #"mutation { removeFolder(input: { path: "Tree", recursive: true }) { path removed filesRemoved } }"#
+        ).object("removeFolder")
 
         #expect(
             [payload["path"] as? String, (payload["removed"] as? Bool).map(String.init),
@@ -402,12 +465,12 @@ struct FilesGraphMutationTests {
                 == ["Tree", "true", "2"])
     }
 
-    @Test("removeDirectory of a folder that is not empty, with no recursive, gives INVALID_FILE")
-    func removeDirectoryOfAFullFolderIsInvalid() async throws {
+    @Test("removeFolder of a folder that is not empty, with no recursive, gives INVALID_FILE")
+    func removeFolderOfAFullFolderIsInvalid() async throws {
         let setup = Setup()
         try setup.write("Tree/a.txt")
 
-        let reply = try await setup.run(#"mutation { removeDirectory(input: { path: "Tree" }) { removed } }"#)
+        let reply = try await setup.run(#"mutation { removeFolder(input: { path: "Tree" }) { removed } }"#)
 
         #expect(reply.codes == ["INVALID_FILE"])
     }
@@ -417,7 +480,7 @@ struct FilesGraphMutationTests {
     /// One call of each mutation of the endpoint, over the files that
     /// ``MutationCall/makeSetup(readOnly:recordsChanges:)`` writes.
     enum MutationCall: String, CaseIterable, Sendable {
-        case addFile, updateFile, removeFile, patchFiles, makeDirectory, removeDirectory
+        case addFile, updateFile, removeFile, patchFiles, addFolder, removeFolder
 
         /// Makes a session folder with `a.txt` and `Old/b.txt`, the files
         /// that the calls change.
@@ -445,10 +508,10 @@ struct FilesGraphMutationTests {
                 #"mutation { removeFile(input: { path: "a.txt" }) { id } }"#
             case .patchFiles:
                 FilesGraphMutationTests.patchFiles
-            case .makeDirectory:
-                #"mutation { makeDirectory(input: { path: "New" }) { path } }"#
-            case .removeDirectory:
-                #"mutation { removeDirectory(input: { path: "Old", recursive: true }) { path } }"#
+            case .addFolder:
+                #"mutation { addFolder(input: { path: "New" }) { path } }"#
+            case .removeFolder:
+                #"mutation { removeFolder(input: { path: "Old", recursive: true }) { path } }"#
             }
         }
 
@@ -460,8 +523,8 @@ struct FilesGraphMutationTests {
             case .addFile: ["new.txt"]
             case .updateFile, .removeFile: ["a.txt"]
             case .patchFiles: ["p.txt"]
-            case .makeDirectory: []
-            case .removeDirectory: ["Old/b.txt"]
+            case .addFolder: []
+            case .removeFolder: ["Old/b.txt"]
             }
         }
 
@@ -582,7 +645,7 @@ struct FilesGraphMutationTests {
     @Test(
         "the remove of an empty folder gives one change",
         arguments: [
-            #"mutation { removeDirectory(input: { path: "Empty" }) { path } }"#,
+            #"mutation { removeFolder(input: { path: "Empty" }) { path } }"#,
             #"mutation { removeFile(input: { path: "Empty", directory: true }) { id } }"#,
         ])
     func theRemoveOfAnEmptyFolderGivesOneChange(document: String) async throws {
@@ -614,8 +677,8 @@ struct FilesGraphMutationTests {
             [
                 #"mutation { addFile(input: { path: "Logs/a.log", content: "x" }) { id } }"#,
                 #"mutation { addFile(input: { path: "Logs/a.tmp", content: "x" }) { id } }"#,
-                #"mutation { makeDirectory(input: { path: "Logs/build" }) { path } }"#,
-                #"mutation { makeDirectory(input: { path: "Logs/cache" }) { path } }"#,
+                #"mutation { addFolder(input: { path: "Logs/build" }) { path } }"#,
+                #"mutation { addFolder(input: { path: "Logs/cache" }) { path } }"#,
             ],
             ["Logs/a.log", "Logs/a.tmp", "Logs/build", "Logs/cache"]))
     func anExcludedWriteGivesNoChange(write: String, path: String) async throws {
@@ -643,13 +706,13 @@ struct FilesGraphMutationTests {
         #expect(try await Self.changes(of: setup, after: cursor).isEmpty)
     }
 
-    @Test("makeDirectory with parents gives the new parent when git ignores the last folder of the path")
-    func makeDirectoryGivesTheParentOfAnIgnoredFolder() async throws {
+    @Test("addFolder with parents gives the new parent when git ignores the last folder of the path")
+    func addFolderGivesTheParentOfAnIgnoredFolder() async throws {
         let setup = try Self.makeSetupWithRules()
         let cursor = try await GraphQLReply.cursor(of: setup.graph)
 
         _ = try await setup.run(
-            #"mutation { makeDirectory(input: { path: "Sources/build", parents: true }) { path } }"#)
+            #"mutation { addFolder(input: { path: "Sources/build", parents: true }) { path } }"#)
 
         #expect(try await Self.changes(of: setup, after: cursor) == [[["Sources"], [], []]])
     }

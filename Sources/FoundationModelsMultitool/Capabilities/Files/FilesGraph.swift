@@ -39,8 +39,8 @@ import GraphQL
 ///   for a new file, and gives `FILE_EXISTS` for a path that has a file.
 ///   `updateFile` does the work of the `write` or the `edit` verb for a file
 ///   that is there, and `removeFile` does the work of the `delete` verb.
-///   `Mutation.patchFiles`, `makeDirectory` and `removeDirectory` do the work
-///   of the `patch`, `makeDirectory` and `removeDirectory` verbs.
+///   `Mutation.patchFiles`, `addFolder` and `removeFolder` do the work of the
+///   `patch`, `makeDirectory` and `removeDirectory` verbs.
 ///
 /// A mutation of an external client gives `EXTERNAL_CLIENT_READ_ONLY`, and a
 /// mutation on a read-only session gives `FILE_READ_ONLY`. A write goes to the
@@ -88,6 +88,7 @@ public struct FilesGraph: GraphQLEndpoint {
                 "Mutation": [
                     "addFile": ["createFile", "writeFile", "write"], "updateFile": ["editFile", "edit"],
                     "removeFile": ["deleteFile", "delete"], "patchFiles": ["patch"],
+                    "addFolder": ["makeDirectory"], "removeFolder": ["removeDirectory"],
                 ],
                 "Subscription": ["changes": ["fileChanges"]],
             ],

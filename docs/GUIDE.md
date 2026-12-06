@@ -103,8 +103,8 @@ same path guard and the same change journal:
 | `Mutation.updateFile` | `write` or `edit` | `editFile`, `edit` |
 | `Mutation.removeFile` | `delete` | `deleteFile`, `delete` |
 | `Mutation.patchFiles` | `patch` | `patch` |
-| `Mutation.makeDirectory` | `makeDirectory` | none |
-| `Mutation.removeDirectory` | `removeDirectory` | none |
+| `Mutation.addFolder` | `makeDirectory` | `makeDirectory` |
+| `Mutation.removeFolder` | `removeDirectory` | `removeDirectory` |
 | `Query.glob` | `glob` | none |
 | `Query.grep` | `grep` | none |
 
@@ -122,8 +122,9 @@ same path guard and the same change journal:
   whole file, as the `write` verb does. With `find` and `replace`, it edits the
   file, as the `edit` verb does. A call with the two, or with none of them,
   gives `INVALID_FILE`. A path that has no file gives `NOT_FOUND`.
-- A file has no layer, so `RemoveFilePayload` has no `layer`. Its `file` is
-  always null after a remove, because no lower layer exists.
+- `removeFile` and `removeFolder` give the `id` and the `path` of the item that
+  they removed. A path where there is nothing gives `NOT_FOUND`. A folder that
+  is not empty needs `recursive: true`.
 - `Query.files` gives each file and each folder, whatever the folder holds. It
   does not give a hidden path, a symbolic link, a path that git ignores, or a
   path that an exclude pattern of the host names. A package, for example an
