@@ -58,19 +58,17 @@
 // `^6nnykct`).
 //
 // A request the verb cannot make stays IN BAND, as a `correction`. It is never
-// thrown: a blank command, a command over the length cap, an environment that
-// is not a JSON object of strings, and an environment value the verb refuses
-// are each a mistake the model corrects inside the same answer. A thrown error
-// would end the answer instead.
+// thrown: a blank command, a command that the system refuses for its length, an
+// environment that is not a JSON object of strings, and an environment value the
+// verb refuses are each a mistake the model corrects inside the same answer. A
+// thrown error would end the answer instead.
 //
-// **The cap on the length of a command and the cap on the length of an
-// environment value stand HERE.** `ShellRunner.run(_:)` states that they belong
-// to this verb and that the runner takes input this verb already examined. Each
-// is measured in UTF-8 BYTES rather than in characters, because what the caps
-// stand in front of is `E2BIG` from `posix_spawn`, and the kernel counts the
-// bytes of the argv and envp block. UTF-8 text runs up to four times longer in
-// bytes than in grapheme clusters, so a count of characters would let a command
-// through that the spawn then refuses.
+// **The system owns the limit on the length of a command.** It counts the bytes
+// of the arguments and of the environment together (`ARG_MAX`), and
+// `posix_spawn` fails with `E2BIG` when they do not fit. This verb has no limit
+// of its own in front of it: it starts the command, and it changes that one
+// failure into a correction. The checks of the environment values stand here,
+// and `ShellRunner.run(_:)` takes values this verb already examined.
 
 import Foundation
 import FoundationModels
@@ -319,11 +317,6 @@ extension Execute {
             return Self.corrected(Self.blankCommandCorrection)
         }
 
-        let commandByteCount = arguments.command.utf8.count
-        if commandByteCount > Self.maximumCommandLengthBytes {
-            return Self.corrected(Self.commandTooLongCorrection(measuring: commandByteCount))
-        }
-
         let environment: [String: String]
         switch Self.parsedEnvironment(arguments.environment) {
         case .parsed(let parsed):
@@ -395,8 +388,9 @@ extension Execute {
     ///   - context: The session context captured at the start of the call, or
     ///     `nil` on a bare session, where every post is a no-op.
     ///   - note: A note on how the call was read, or `nil` for none.
-    /// - Returns: The rendered report of the run.
-    /// - Throws: What `ShellRunner.run(_:)` throws.
+    /// - Returns: The rendered report of the run, or the correction for a
+    ///   command that the system refused for its length.
+    /// - Throws: What `ShellRunner.run(_:)` throws, other than that refusal.
     private func report(
         of request: ShellRunner.Request, in context: ToolContext?, note: String? = nil
     ) async throws -> String {
@@ -418,6 +412,9 @@ extension Execute {
             heartbeat.cancel()
             stream.finish()
             await pump.value
+            if ShellRunner.isArgumentListTooLong(error) {
+                return Self.corrected(Self.commandTooLongCorrection(measuring: request.command.utf8.count))
+            }
             throw error
         }
         heartbeat.cancel()
@@ -734,21 +731,10 @@ extension Execute {
     static let blankCommandCorrection =
         "The command is empty, thus there is nothing to run. Give the command line to run."
 
-    /// The longest command line this verb passes on, in UTF-8 BYTES: 256 KiB.
-    ///
-    /// The number is the one the sibling shell tool's settings defaults state
-    /// for the length of a command. The MEASURE is not: the sibling counted
-    /// grapheme clusters, and this verb counts bytes, because the cap stands
-    /// in front of `E2BIG` from `posix_spawn` and the kernel counts the bytes
-    /// of the argv block. One emoji is one cluster and four bytes, so a count
-    /// of characters passes a command four times over the real limit.
-    static let maximumCommandLengthBytes = 262_144
-
     /// The longest environment value this verb passes on, in UTF-8 BYTES.
     ///
-    /// The number the sibling states, measured the same way and for the same
-    /// reason as ``maximumCommandLengthBytes``: `envp` shares the block the
-    /// kernel caps.
+    /// The number is the one the settings defaults of the sibling shell tool
+    /// state. The sibling counted characters, and this verb counts bytes.
     static let maximumEnvironmentValueLengthBytes = 1024
 
     /// The byte a null is. No environment value may hold one.
@@ -760,17 +746,17 @@ extension Execute {
     /// The byte a carriage return is. No environment value may hold one.
     private static let carriageReturnByte = UInt8(ascii: "\r")
 
-    /// What a command over ``maximumCommandLengthBytes`` says to the model.
+    /// What a command that the system refuses for its length says to the model.
     ///
-    /// The message names the check, the cap and the measured length, because
-    /// a model that reads "too long" alone cannot tell how much to cut.
+    /// The message gives the limit of the system and the measured length,
+    /// because a model that reads "too long" alone cannot tell how much to cut.
     ///
     /// - Parameter byteCount: How many UTF-8 bytes the command measures.
     /// - Returns: The correction.
     static func commandTooLongCorrection(measuring byteCount: Int) -> String {
-        "The command is \(byteCount) UTF-8 bytes, over the limit of \(maximumCommandLengthBytes) "
-            + "bytes on the length of one command. Nothing was run. Write the long part to a file "
-            + "and run that file instead."
+        "The command is \(byteCount) UTF-8 bytes, and the system refused to start it: a command and its "
+            + "environment together must fit in \(ShellRunner.systemArgumentLimit) bytes. Nothing was run. "
+            + "Write the long part to a file and run that file instead."
     }
 
     /// The correction that names the one environment value this verb refuses,
@@ -951,7 +937,7 @@ struct Execute: Tool {
         pass it to tools.shell.getLines to read everything the command printed so far, and to \
         tools.shell.grepHistory to search it. Give timeout to bound the command, \
         workingDirectory to run it somewhere else, and environment as a JSON object of string \
-        values to add variables. A command that is empty or longer than 262144 UTF-8 bytes, an \
+        values to add variables. A command that is empty or too long for the system, an \
         environment that is not a JSON object of strings, an environment value longer than 1024 \
         UTF-8 bytes or holding a null byte, a carriage return or a line feed each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.

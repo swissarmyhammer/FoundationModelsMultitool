@@ -92,29 +92,16 @@ struct ShellExecuteTests {
     /// the byte limit and at least one more closes when the command ends.
     private static let byteLimitMinimumEventCount = 2
 
-    /// The cap on the length of one command, in UTF-8 bytes, as the sibling
-    /// shell tool's settings defaults state it: 256 KiB.
-    ///
-    /// Written out here rather than read off ``Execute``, thus a port that
-    /// carried the wrong number fails in this file rather than at a command
-    /// the kernel refuses.
-    private static let portedCommandLengthCap = 262_144
+    /// The bytes that the system accepts for the arguments and the environment
+    /// of one child together.
+    private static let systemArgumentLimit = sysconf(_SC_ARG_MAX)
 
-    /// The cap on the length of one environment value, in UTF-8 bytes, from
-    /// the same defaults.
+    /// The cap on the length of one environment value, in UTF-8 bytes, as the
+    /// settings defaults of the sibling shell tool state it.
     private static let portedEnvironmentValueLengthCap = 1024
 
     /// The name of the environment variable the environment cases set.
     private static let environmentVariableName = "SAH_PROBE"
-
-    /// One character that is four UTF-8 bytes, thus a command written out of
-    /// it measures four times as many bytes as it holds characters.
-    private static let fourByteCharacter = "😀"
-
-    /// How many of ``fourByteCharacter`` the multi-byte command holds: half
-    /// the byte cap, thus that command stands far under the cap in characters
-    /// and at twice the cap in bytes.
-    private static let multiByteCommandCharacterCount = Execute.maximumCommandLengthBytes / 2
 
     /// The command that prints the directory it runs in.
     ///
@@ -1134,24 +1121,18 @@ struct ShellExecuteTests {
             lines.contains { $0.hasSuffix(expected) }, "pwd printed \(lines); expected \(expected)")
     }
 
-    // MARK: - The caps that stand in front of E2BIG
+    // MARK: - The limit of the system on the arguments and the environment
 
-    /// The caps are the sibling's own numbers, thus a port that carried the
-    /// wrong one fails here rather than at a command the kernel refuses.
-    @Test("the command cap and the environment-value cap are the ported numbers")
-    func theCapsAreThePortedNumbers() {
-        #expect(Execute.maximumCommandLengthBytes == Self.portedCommandLengthCap)
-        #expect(Execute.maximumEnvironmentValueLengthBytes == Self.portedEnvironmentValueLengthCap)
-    }
-
-    @Test("a command of exactly the cap runs")
-    func aCommandOfExactlyTheCapRuns() async throws {
+    /// The verb has no limit of its own on the length of a command: the system
+    /// owns that limit.
+    @Test("a command of half the limit of the system runs")
+    func aCommandOfHalfTheLimitOfTheSystemRuns() async throws {
         let state = try makeState()
         let verb = makeVerb(over: state)
         try await withOuterRunContext { context in
             let output = try await Self.call(
                 verb,
-                ExecuteArguments(command: Self.command(ofByteCount: Execute.maximumCommandLengthBytes)),
+                ExecuteArguments(command: Self.command(ofByteCount: Self.systemArgumentLimit / 2)),
                 under: context)
             let report = try Self.report(output)
 
@@ -1161,42 +1142,51 @@ struct ShellExecuteTests {
         }
     }
 
-    @Test("a command one byte over the cap answers with a correction and runs nothing")
-    func aCommandOneByteOverTheCapAnswersWithACorrection() async throws {
+    @Test("a command that the system refuses for its length answers with a correction")
+    func aCommandThatTheSystemRefusesForItsLengthAnswersWithACorrection() async throws {
         let state = try makeState()
         let verb = makeVerb(over: state)
-        let byteCount = Execute.maximumCommandLengthBytes + 1
+        let byteCount = Self.systemArgumentLimit
         try await withOuterRunContext { context in
             let output = try await Self.call(
                 verb, ExecuteArguments(command: Self.command(ofByteCount: byteCount)), under: context)
 
             let message = try #require(try Self.report(output)["correction"] as? String)
-            #expect(
-                message.contains("\(Execute.maximumCommandLengthBytes)"), "message was: \(message)")
-            #expect(message.contains("\(byteCount)"), "message was: \(message)")
-            #expect(await state.listCommands().isEmpty)
+            #expect(message.contains("The command is \(byteCount) UTF-8 bytes"), "message was: \(message)")
+            #expect(message.contains("fit in \(Self.systemArgumentLimit) bytes"), "message was: \(message)")
+            #expect(try await Self.storedLines(of: context.completionToken, in: state).isEmpty)
         }
     }
 
-    /// The cap counts UTF-8 BYTES and never characters, because `E2BIG` from
-    /// `posix_spawn` counts the bytes of the argv block. This is the command a
-    /// count of grapheme clusters lets through.
-    @Test("a command under the cap in characters and over it in bytes answers with a correction")
-    func aMultiByteCommandOverTheByteCapAnswersWithACorrection() async throws {
+    /// The limit is for the arguments AND the environment together. Each of the
+    /// two fits alone here, and the two together do not fit.
+    @Test("a command that fits only with no extra environment answers with a correction")
+    func aCommandThatDoesNotFitWithItsEnvironmentAnswersWithACorrection() async throws {
         let state = try makeState()
         let verb = makeVerb(over: state)
-        let command = String(
-            repeating: Self.fourByteCharacter, count: Self.multiByteCommandCharacterCount)
-
-        #expect(command.count < Execute.maximumCommandLengthBytes)
-        #expect(command.utf8.count > Execute.maximumCommandLengthBytes)
-
+        let byteCount = Self.systemArgumentLimit / 2
+        let value = String(repeating: "v", count: Execute.maximumEnvironmentValueLengthBytes)
+        let names = (0..<byteCount / value.utf8.count).map { "\(Self.environmentVariableName)_\($0)" }
+        let environment = try JSONEncoder().encode(
+            Dictionary(uniqueKeysWithValues: names.map { ($0, value) }))
         try await withOuterRunContext { context in
-            let output = try await Self.call(verb, ExecuteArguments(command: command), under: context)
+            let output = try await Self.call(
+                verb,
+                ExecuteArguments(
+                    command: Self.command(ofByteCount: byteCount),
+                    environment: String(decoding: environment, as: UTF8.self)),
+                under: context)
 
-            #expect(try Self.report(output)["correction"] as? String != nil, "answer was: \(output)")
-            #expect(await state.listCommands().isEmpty)
+            let message = try #require(try Self.report(output)["correction"] as? String)
+            #expect(message.contains("fit in \(Self.systemArgumentLimit) bytes"), "message was: \(message)")
         }
+    }
+
+    // MARK: - The environment values that the verb refuses
+
+    @Test("the environment-value cap is the ported number")
+    func theEnvironmentValueCapIsThePortedNumber() {
+        #expect(Execute.maximumEnvironmentValueLengthBytes == Self.portedEnvironmentValueLengthCap)
     }
 
     @Test("an environment value over the cap answers with a correction")
