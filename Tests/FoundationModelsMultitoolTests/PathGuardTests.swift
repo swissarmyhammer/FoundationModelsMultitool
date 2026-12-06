@@ -62,13 +62,46 @@ import Testing
 
     // MARK: Length / null / control rejects
 
-    @Test func rejectsPathLongerThanMaximum() {
-        let guardUnderTest = PathGuard(root: URL(fileURLWithPath: "/tmp"))
-        let overlyLong = String(repeating: "a", count: 5000)
-        let result = guardUnderTest.validatePath(overlyLong)
-        #expect(throws: PathViolation.self) { try result.get() }
-        if case .failure(let violation) = result {
-            #expect(violation.message.lowercased().contains("too long"))
+    /// The path of a real folder, with more slashes at its end until the text
+    /// has `byteCount` UTF-8 bytes. The system reads each such text as the same
+    /// folder, when it accepts the length.
+    ///
+    /// The text starts with the real path. A link in the text (`/var` on macOS)
+    /// makes the path longer while the system resolves it.
+    private static func pathText(of directory: URL, byteCount: Int) -> String {
+        let path = resolvedPath(directory.path)
+        return path + String(repeating: "/", count: byteCount - path.utf8.count)
+    }
+
+    /// `PATH_MAX` counts the null byte at the end, thus the longest path that
+    /// the system accepts has one byte less.
+    @Test func acceptsTheLongestPathThatTheSystemAccepts() throws {
+        let directory = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
+        let path = Self.pathText(of: directory, byteCount: Int(PATH_MAX) - 1)
+
+        let url = try PathGuard(root: directory).validatePath(path).get()
+
+        #expect(url.lastPathComponent == directory.lastPathComponent)
+    }
+
+    /// The system refuses this path, and the correction gives the length that
+    /// the system accepts.
+    @Test func rejectsPathThatTheSystemRefusesForItsLength() {
+        let directory = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
+        let path = Self.pathText(of: directory, byteCount: Int(PATH_MAX))
+        var status = stat()
+        let result = lstat(path, &status)
+        let errorNumber = errno
+        #expect(result == -1)
+        #expect(errorNumber == ENAMETOOLONG)
+
+        let validation = PathGuard(root: directory).validatePath(path)
+
+        #expect(throws: PathViolation.self) { try validation.get() }
+        if case .failure(let violation) = validation {
+            #expect(
+                violation.message.hasPrefix("Path too long (\(PATH_MAX) bytes, maximum \(PATH_MAX - 1)): "),
+                "message was: \(violation.message)")
         }
     }
 
