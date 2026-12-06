@@ -1,8 +1,20 @@
 ---
+comments:
+- actor: claude-code
+  id: 01m96rh94rvf8pc8hnmh7ky2jd
+  text: |-
+    ### The code table — accepted by the coordinator (2026-12-06)
+    - NOT_FOUND replaces INVALID_SESSION_ID for a reference with no match.
+    - INVALID_SESSION replaces INVALID_SESSION_ID for a text in no id form, and INVALID_VALUE, INVALID_TAG, MISSING_TAGS, INVALID_FOLDER and BLANK_TEXT.
+    - INVALID_QUERY replaces BLANK_TEXT of a search query.
+    - EXTERNAL_CLIENT_READ_ONLY replaces UNTRUSTED_CLIENT.
+    - Condition: for each old code that becomes INVALID_SESSION, the message names the parameter and the rule that it broke, and a test proves it.
+    - The list of old and new codes is in the documentation of the endpoint version in the code, and on this card. The version goes from "1" to "2". The feed gets the aliases `sessionsChanges` and `since`.
+  timestamp: 2026-12-06T22:45:30.392004+00:00
 depends_on:
 - 01M96KVKJSZGD0TSFJP00QD8CW
-position_column: todo
-position_ordinal: '8480'
+position_column: doing
+position_ordinal: '9880'
 title: 'Session catalog 5: the change feed names and the shared error codes'
 ---
 ## Context

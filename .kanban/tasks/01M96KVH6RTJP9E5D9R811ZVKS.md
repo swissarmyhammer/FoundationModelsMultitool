@@ -10,8 +10,8 @@ comments:
   timestamp: 2026-12-06T22:25:09.760390+00:00
 depends_on:
 - 01M96KVEJJ5RKTXWBHZHGTHDMR
-position_column: doing
-position_ordinal: '9180'
+position_column: review
+position_ordinal: '80'
 title: 'Session catalog 3: edit session and updateSession'
 ---
 ## Context
