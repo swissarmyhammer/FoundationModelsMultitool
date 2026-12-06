@@ -213,6 +213,11 @@ actor ShellState {
     /// answer.
     private var pidWaiters: [String: [CheckedContinuation<ProcessGroupKill?, Never>]] = [:]
 
+    /// The completion tokens of the commands that the system refused to start
+    /// for their length. They have no record. A cancel of such a run reads the
+    /// token here, thus it does not wait for a process that never comes.
+    private var refusedCommandIDs: Set<String> = []
+
     /// What one wait of ``waitForStoredLines(commandID:atLeast:)`` waits for:
     /// the command, and the count of its stored lines that ends the wait.
     private struct StoredLinesTarget: Sendable {
@@ -471,12 +476,15 @@ actor ShellState {
     /// later event can resume a wait. A final record also has no process to
     /// kill: the run already reaped its child, or a different cancel already
     /// holds the group. A token with no record yet still waits, because the
-    /// run can start its record after this cancel arrived.
+    /// run can start its record after this cancel arrived. A command that
+    /// `removeRefusedCommand(commandID:)` removed has no record and never gets
+    /// one, thus it also gets `nil` at once.
     ///
     /// - Parameter commandID: The completion token of the run to cancel.
     /// - Returns: The process group to kill, or `nil` when the record of the
     ///   command is final, or becomes final with no process to kill.
     func groupToCancel(commandID: String) async -> ProcessGroupKill? {
+        if refusedCommandIDs.contains(commandID) { return nil }
         if let found = record(commandID: commandID), found.status != .running { return nil }
         if let group = processes[commandID] { return group }
         return await withCheckedContinuation { continuation in
@@ -676,6 +684,21 @@ actor ShellState {
             commands[index].status == .running
         else { return }
         completeCommand(commandID: commandID, status: status, exitCode: exitCode)
+    }
+
+    /// Removes the record of a command that the system refused to start for
+    /// its length. The command did not run, thus no reader of the history must
+    /// count it as a run.
+    ///
+    /// The call ends each wait for the command first, as the end of a command
+    /// does. It also removes a record that a cancel made `.killed` before the
+    /// refusal came.
+    ///
+    /// - Parameter commandID: The completion token of the run.
+    func removeRefusedCommand(commandID: String) {
+        refusedCommandIDs.insert(commandID)
+        completeCommand(commandID: commandID)
+        commands.removeAll { $0.id == commandID }
     }
 
     /// Each command record, in the order the commands started.

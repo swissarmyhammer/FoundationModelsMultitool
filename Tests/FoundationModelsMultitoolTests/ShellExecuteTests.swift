@@ -1142,7 +1142,83 @@ struct ShellExecuteTests {
             let message = try #require(try Self.report(output)["correction"] as? String)
             #expect(message.contains("The command is \(byteCount) UTF-8 bytes"), "message was: \(message)")
             #expect(message.contains("fit in \(Self.systemArgumentLimit) bytes"), "message was: \(message)")
-            #expect(try await Self.storedLines(of: context.completionToken, in: state).isEmpty)
+            #expect(await state.listCommands().isEmpty)
+        }
+    }
+
+    /// The call had no event before the refusal, thus no reader waits for an
+    /// end.
+    @Test("a refused command under a bound context posts no event")
+    func aRefusedCommandPostsNoEvent() async throws {
+        let verb = makeVerb(over: try makeState())
+        try await withStubRun { run in
+            _ = try await Self.call(
+                verb, ExecuteArguments(command: Self.command(ofByteCount: Self.systemArgumentLimit)),
+                under: run.context)
+
+            #expect(await recordedOperationEvents(of: run).isEmpty)
+        }
+    }
+
+    /// The pending envelope told the session that the run started, thus the
+    /// session must see its end.
+    @Test("a refused command of a background run ends the run one time, with the correction")
+    func aRefusedBackgroundCommandEndsItsRunOneTime() async throws {
+        let state = try makeState()
+        try await withStubRun { run in
+            let engine = ShellRunPlane.mounted(makeVerb(over: state), inheriting: run.context.settling(within: 0))
+
+            let output = try await engine.call(
+                arguments: ExecuteArguments(command: Self.command(ofByteCount: Self.systemArgumentLimit)))
+
+            let token = try JSONDecoder().decode(PendingRunEnvelope.self, from: Data(output.utf8)).completionToken
+            let terminal = try await TerminalDetail.settledEvent(of: token, in: run.context)
+            #expect(try Self.report(terminal.detail)["correction"] as? String != nil)
+            let ends = await recordedOperationEvents(
+                of: run, ofKind: .completed, correlatedTo: [token], awaiting: Self.terminalEventCount)
+            #expect(ends.count == Self.terminalEventCount)
+            #expect(await state.listCommands().isEmpty)
+        }
+    }
+
+    /// A host that learned the token of the run from the session waits for the
+    /// marker.
+    @Test("a host stream gets the one marker of a refused command")
+    func aHostStreamGetsTheMarkerOfARefusedCommand() async throws {
+        let stream = ShellOutputChunkStream()
+        let verb = try makeVerb(teeing: stream)
+        try await withOuterRunContext { context in
+            _ = try await Self.call(
+                verb, ExecuteArguments(command: Self.command(ofByteCount: Self.systemArgumentLimit)), under: context)
+
+            let events = await Self.events(of: stream)
+            #expect(events.map(\.commandID) == [context.completionToken])
+            #expect(events.map(\.kind) == [.completed])
+        }
+    }
+
+    /// The environment alone is too long here, thus a shorter command corrects
+    /// nothing.
+    @Test("a short command with an environment that is too long names the environment in the correction")
+    func aShortCommandWithALargeEnvironmentNamesTheEnvironment() async throws {
+        let state = try makeState()
+        let verb = makeVerb(over: state)
+        let command = "echo hi"
+        let value = String(repeating: "v", count: Self.systemArgumentLimit)
+        try await withOuterRunContext { context in
+            let output = try await Self.call(
+                verb,
+                ExecuteArguments(command: command, environment: Self.environmentJSON(valueLiteral: value)),
+                under: context)
+
+            let message = try #require(try Self.report(output)["correction"] as? String)
+            let environmentByteCount = Self.environmentVariableName.utf8.count + value.utf8.count
+            #expect(
+                message.contains(
+                    "The command is \(command.utf8.count) UTF-8 bytes and its extra environment is "
+                        + "\(environmentByteCount) bytes"))
+            #expect(message.contains("give a smaller environment"))
+            #expect(await state.listCommands().isEmpty)
         }
     }
 

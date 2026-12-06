@@ -396,12 +396,18 @@ struct ShellRunner {
     /// `.running` for ever, and the run plane would report a command that never
     /// existed.
     ///
+    /// A command that the system refused for its length is the one exception:
+    /// the `catch` removes its record. The model gets a correction that says
+    /// that nothing was run, thus the store must not say that a command ran.
+    ///
     /// The `defer` below delivers the one terminal marker of the run to a
     /// subscribed host. This function runs exactly one time for each completion
     /// token, and the `defer` fires on each path out of it, thus "exactly one
     /// time" needs no bookkeeping. It also fires strictly after `Subprocess.run`
     /// returns, thus after the task group of the output ended, thus the marker
-    /// can never pass a chunk.
+    /// can never pass a chunk. A refused command gets the marker too: the host
+    /// can know the token of the run from the session, and it then waits for
+    /// the marker.
     ///
     /// The environment values are **not** examined again here. That check
     /// belongs to the `tools.shell.execute` verb, which examines each request
@@ -464,8 +470,12 @@ struct ShellRunner {
                 commandID: commandID, status: outcome.status, exitCode: outcome.exitCode)
             return outcome
         } catch {
-            await state.completeIfRunning(
-                commandID: commandID, status: .completed, exitCode: Self.absentExitCode)
+            if Self.isArgumentListTooLong(error) {
+                await state.removeRefusedCommand(commandID: commandID)
+            } else {
+                await state.completeIfRunning(
+                    commandID: commandID, status: .completed, exitCode: Self.absentExitCode)
+            }
             throw error
         }
     }

@@ -125,6 +125,33 @@ struct SnippetWholeOutputTests {
         #expect(value["output"] == .array([.string("1: hi")]))
     }
 
+    /// The report has the note of a store that did not read. The snippet reads
+    /// the store again, and then it has the whole output.
+    @Test("a snippet that reads the store after the report could not gets the output with no note")
+    func aSecondReadThatSucceedsRemovesTheNote() async throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "SnippetWholeOutputTests")
+        let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
+        let verb = Execute(runner: ShellRunner(state: state))
+        _ = try await verb.call(arguments: ExecuteArguments(command: "echo hi"))
+        let records = await state.listCommands()
+        let commandID = try #require(records.first).id
+        let aside = root.appendingPathComponent("aside")
+        try FileManager.default.moveItem(at: state.logURL, to: aside)
+        let unread = await Execute.reportFields(of: commandID, in: state)
+        try #require(Self.note(of: unread) != nil)
+        try FileManager.default.moveItem(at: aside, to: state.logURL)
+
+        guard case .object(let fields) = await verb.snippetValue(ofOutput: ResultRenderer.serialize(.object(unread)))
+        else {
+            Issue.record("the snippet got no object")
+            return
+        }
+        #expect(Self.note(of: fields) == nil)
+        #expect(fields["lineCount"] == .number(1))
+        #expect(fields["output"] == .array([.string("1: hi")]))
+        #expect(fields[Execute.wholeOutputField] == .array([.string("hi")]))
+    }
+
     /// The text of the `outputNote` field, or `nil`.
     private static func note(of fields: [String: InterpreterValue]) -> String? {
         guard case .string(let note)? = fields["outputNote"] else { return nil }

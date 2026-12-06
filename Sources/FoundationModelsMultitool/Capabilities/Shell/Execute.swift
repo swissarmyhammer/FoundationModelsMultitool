@@ -237,8 +237,11 @@ extension Execute: SnippetOutputShaping {
     /// 2026-12-06 gave 25 ms in JavaScriptCore for 10 MiB in lines of 80 bytes,
     /// and 0.8 s for the worst case, 5.2 million lines of one character.
     ///
-    /// When the store does not read, the field is absent, `r.output` is the tail
-    /// of the report, and ``outputNoteField`` tells it.
+    /// This is the second read of the store: the report has the first one. The
+    /// result of this read replaces the output fields of the report, thus the
+    /// report does not say that the output is not whole when only the first
+    /// read failed. When the store does not read here, the field is absent,
+    /// `r.output` is the tail of the report, and ``outputNoteField`` tells it.
     ///
     /// - Parameters:
     ///   - completionToken: The completion token of the run.
@@ -249,6 +252,7 @@ extension Execute: SnippetOutputShaping {
     ) async {
         do {
             let stored = try await state.getLines(commandID: completionToken)
+            setOutput(stored, in: &fields)
             fields[wholeOutputField] = .array(stored.map { .string($0.text) })
         } catch {
             fields[outputNoteField] = .string(unreadableOutputNote(error))
@@ -550,12 +554,21 @@ extension Execute {
     /// directly on a session, a model can read the detail as mail, and it fits
     /// in the budget of the call (``rendered(_:of:in:)``).
     ///
-    /// Exactly one terminal event reaches a session however this run ended. A
+    /// Each reader that saw the start of a run sees its end one time. Exactly
+    /// one terminal event reaches a session however a command that started
+    /// ended. A
     /// mounted call posts through `RunEventFunnel`, which settles the run on
     /// the first `.completed` it carries and drops every later one, so the
     /// event the engine would otherwise synthesize is dropped rather than
     /// added. An unmounted call under a bound context has this event and no
     /// other. A call on a bare session has no context and posts nothing.
+    ///
+    /// A request that this verb refuses, and a command that the system refuses
+    /// for its length, do not come here: the call answers with a correction,
+    /// and the verb posts nothing. An unmounted call posted no event before the
+    /// refusal, thus no reader saw a start. For a mounted call, the engine told
+    /// the start, and it posts the one terminal event with the correction as
+    /// its detail.
     ///
     /// - Parameters:
     ///   - detail: The rendered report of the run.
@@ -652,23 +665,10 @@ extension Execute {
         of completionToken: String, in state: ShellState
     ) async -> [String: InterpreterValue] {
         let record = await state.record(commandID: completionToken)
-        var stored: [LogLine] = []
-        var readFailure: (any Error)?
-        do {
-            stored = try await state.getLines(commandID: completionToken)
-        } catch {
-            readFailure = error
-        }
-        let tail = InterpreterValue.array(
-            stored.suffix(tailLineCount).map { .string("\($0.lineNumber): \($0.text)") })
-
         var fields: [String: InterpreterValue] = [
             commandIDField: .string(completionToken),
             "status": .string((record?.status ?? .running).rawValue),
-            "lineCount": .number(Double(stored.count)),
             "durationMs": .number(Double(record?.durationMs ?? 0)),
-            "output": tail,
-            "lines": tail,
         ]
         if let exitCode = record?.exitCode {
             fields["exitCode"] = .number(Double(exitCode))
@@ -676,14 +676,31 @@ extension Execute {
         if let owner = record?.owner {
             fields["sessionID"] = .string(owner)
         }
-        if stored.count > tailLineCount {
-            fields[outputNoteField] = .string(tailNote(shown: tailLineCount, of: stored.count))
-        }
-        if let readFailure {
-            fields["lineCount"] = nil
-            fields[outputNoteField] = .string(unreadableOutputNote(readFailure))
+        do {
+            setOutput(try await state.getLines(commandID: completionToken), in: &fields)
+        } catch {
+            fields["output"] = .array([])
+            fields["lines"] = .array([])
+            fields[outputNoteField] = .string(unreadableOutputNote(error))
         }
         return fields
+    }
+
+    /// Writes the output fields of a report from the stored lines of its run:
+    /// the tail, the count of the lines, and the note when the tail is not the
+    /// whole output.
+    ///
+    /// - Parameters:
+    ///   - stored: Each stored line of the run.
+    ///   - fields: The fields of the report. The old output fields go away.
+    private static func setOutput(_ stored: [LogLine], in fields: inout [String: InterpreterValue]) {
+        let tail = InterpreterValue.array(
+            stored.suffix(tailLineCount).map { .string("\($0.lineNumber): \($0.text)") })
+        fields["output"] = tail
+        fields["lines"] = tail
+        fields["lineCount"] = .number(Double(stored.count))
+        fields[outputNoteField] =
+            stored.count > tailLineCount ? .string(tailNote(shown: tailLineCount, of: stored.count)) : nil
     }
 
     /// The name of the report field that tells how the output of the answer is
@@ -772,7 +789,7 @@ extension Execute {
         return "The command is \(request.command.utf8.count) UTF-8 bytes and its extra environment is "
             + "\(environmentByteCount) bytes, and the system refused to start it: a command and its whole "
             + "environment together must fit in \(ShellRunner.systemArgumentLimit) bytes. Nothing was run. "
-            + "Write the long part to a file and use that file instead."
+            + "Write a long command to a file and run that file, or give a smaller environment."
     }
 
     /// The correction that names the one environment value this verb refuses,

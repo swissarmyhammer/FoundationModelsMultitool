@@ -163,7 +163,17 @@ struct PathGuard: Sendable {
     /// but the symlink check of this guard uses `lstat`, and it cannot see a
     /// symlink at such a path. Each file verb gives the absolute path to the
     /// system, and none of them uses a folder descriptor (`openat`), thus no
-    /// verb can use a longer path.
+    /// file verb can use a longer path.
+    ///
+    /// The git readers are different. `GitContext.repositoryPath(of:in:)` sends
+    /// a path through this guard, and libgit2 then reads the object store by the
+    /// path in the repository, with no `lstat` or `open` of the file. The limit
+    /// also applies to them, because the guard must examine the path on the
+    /// disk before the read: it looks for a symlink and for the deepest folder
+    /// that exists, and it bounds the path from there. The system refuses these
+    /// checks for a longer path, thus the guard cannot prove that the path stays
+    /// in the root. A git file at such a path is refused for this reason, also
+    /// when the object store has it.
     private static let maximumPathLength = Int(PATH_MAX) - 1
 
     /// Literal substrings that reject a path when present anywhere in it.
