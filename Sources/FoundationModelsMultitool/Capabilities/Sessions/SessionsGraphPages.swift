@@ -54,19 +54,14 @@ extension SessionsGraphResolver {
     func sessionPage(
         context: SessionsGraphContext, arguments: SessionsGraphPageArguments
     ) async throws -> SessionsGraphPage {
-        var query = try (arguments.filter ?? SessionsGraphFilter()).query()
+        let query = try (arguments.filter ?? SessionsGraphFilter()).query()
         let cursor = try SessionsGraphInput.cursor(arguments.after)
-        let pageSize = query.limit
-        // One session more than the page tells if a next page exists.
-        query.limit = pageSize + 1
         let includesArchived = query.state == .archived
-        let found = try await context.sessions.sessionsInIDOrder(matching: query, after: cursor) { summary in
+        let page = try await context.sessions.page(matching: query, after: cursor, size: query.limit) { summary in
             includesArchived || summary.state != .archived
         }
-        let page = found.prefix(pageSize)
         return SessionsGraphPage(
-            sessions: page.map(SessionsGraphSession.init),
-            nextCursor: found.count > pageSize ? page.last?.id.ulidString : nil)
+            sessions: page.summaries.map(SessionsGraphSession.init), nextCursor: page.nextCursor?.ulidString)
     }
 }
 

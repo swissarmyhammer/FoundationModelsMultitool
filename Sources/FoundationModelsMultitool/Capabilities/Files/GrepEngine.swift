@@ -587,7 +587,8 @@ struct GrepEngine: Sendable {
         /// The candidate's absolute path on disk.
         let absolutePath: String
 
-        /// The candidate's path relative to the session root, used in the result.
+        /// The candidate's path relative to the session root, used in the result. It is absolute
+        /// for one explicit file in another root of the session.
         let relativePath: String
     }
 
@@ -617,8 +618,7 @@ struct GrepEngine: Sendable {
         switch target {
         case .singleFile(let file):
             let relativePath =
-                FileWalker.relativePath(ofAbsolute: file.path, under: sessionRoot.path)
-                ?? URL(fileURLWithPath: file.path).lastPathComponent
+                FileWalker.relativePath(ofAbsolute: file.path, under: sessionRoot.path) ?? file.path
             return [Candidate(absolutePath: file.path, relativePath: relativePath)]
         case .directory(let walkRoot):
             return await directoryCandidates(

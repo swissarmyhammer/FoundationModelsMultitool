@@ -204,8 +204,9 @@ extension Read {
     /// - Parameter arguments: What to read, the window, and the format.
     /// - Returns: The windowed content, or the correction.
     func call(arguments: ReadArguments) async throws -> ReadResult {
-        if let message = Self.offsetBound.violation(arguments.offset) { return Self.corrective(message) }
-        if let message = Self.limitBound.violation(arguments.limit) { return Self.corrective(message) }
+        if let message = Self.windowViolation(offset: arguments.offset, limit: arguments.limit) {
+            return Self.corrective(message)
+        }
         guard let resolvedFormat = Self.resolveFormat(arguments.format) else {
             return Self.corrective(Self.unknownFormatMessage)
         }
@@ -244,6 +245,56 @@ extension Read {
 
     // MARK: Windowing
 
+    /// The correction of a window that the verb refuses, or `nil` for a window
+    /// that it accepts.
+    ///
+    /// `Query.file` of the `files` endpoint uses this function too, thus the
+    /// verb and the field refuse the same values.
+    ///
+    /// - Parameters:
+    ///   - offset: the requested 1-based start line, or `nil` for the first line.
+    ///   - limit: the requested maximum line count, or `nil` for the whole tail.
+    /// - Returns: the corrective message, or `nil`.
+    static func windowViolation(offset: Int?, limit: Int?) -> String? {
+        offsetBound.violation(offset) ?? limitBound.violation(limit)
+    }
+
+    /// The text of the lines that a window selects, each with its terminator.
+    ///
+    /// `Query.file` of the `files` endpoint gives this text.
+    ///
+    /// - Parameters:
+    ///   - content: the full content.
+    ///   - offset: the requested 1-based start line, or `nil` for the first line.
+    ///   - limit: the requested maximum line count, or `nil` for the whole tail.
+    /// - Returns: the text, empty for a window past the end of the file.
+    static func windowText(of content: String, offset: Int?, limit: Int?) -> String {
+        let lines = Hashline.splitLines(content)
+        return text(of: lines[windowRange(total: lines.count, offset: offset, limit: limit)])
+    }
+
+    /// The indexes of the lines that a window selects, clamped to the file's
+    /// bounds.
+    ///
+    /// - Parameters:
+    ///   - total: the number of lines of the file.
+    ///   - offset: the requested 1-based start line, or `nil` for the first line.
+    ///   - limit: the requested maximum line count, or `nil` for the whole tail.
+    /// - Returns: the 0-based indexes.
+    private static func windowRange(total: Int, offset: Int?, limit: Int?) -> Range<Int> {
+        let startIndex = min(max((offset ?? 1) - 1, 0), total)
+        let requestedCount = limit ?? (total - startIndex)
+        return startIndex..<min(startIndex + max(requestedCount, 0), total)
+    }
+
+    /// The text of some lines, each with its terminator.
+    ///
+    /// - Parameter lines: the lines.
+    /// - Returns: the text.
+    private static func text(of lines: ArraySlice<Hashline.Line>) -> String {
+        lines.map { $0.text + $0.terminator }.joined()
+    }
+
     /// Windows the decoded content by line and tags it in the requested format.
     ///
     /// Splits the content into physical lines, selects the `offset` /
@@ -269,22 +320,19 @@ extension Read {
     ) -> ReadResult {
         let physicalLines = Hashline.splitLines(content)
         let total = physicalLines.count
-        let startIndex = min(max((offset ?? 1) - 1, 0), total)
-        let requestedCount = limit ?? (total - startIndex)
-        let endIndex = min(startIndex + max(requestedCount, 0), total)
-        let windowSlice = physicalLines[startIndex..<endIndex]
+        let range = windowRange(total: total, offset: offset, limit: limit)
+        let windowSlice = physicalLines[range]
 
         let lines: [String]
         switch format {
         case .plain:
             lines = windowSlice.map(\.text)
         case .hashline:
-            let windowContent = windowSlice.map { $0.text + $0.terminator }.joined()
-            let tagged = Hashline.tag(lines: windowContent, startingAtLine: startIndex + 1)
+            let tagged = Hashline.tag(lines: text(of: windowSlice), startingAtLine: range.lowerBound + 1)
             lines = Hashline.splitLines(tagged).map(\.text)
         }
 
-        let note = windowNote(startIndex: startIndex, endIndex: endIndex, total: total)
+        let note = windowNote(startIndex: range.lowerBound, endIndex: range.upperBound, total: total)
         return ReadResult(hash: hash, lines: lines, note: note, correction: nil)
     }
 
@@ -329,7 +377,7 @@ extension Read {
 
     /// The description of a non-UTF-8 (binary) file, which is never decoded, before the `: path` suffix.
     ///
-    /// Composed with ``PathCorrective/pathErrorMessage(description:path:)``
+    /// Composed with ``PathCorrective/pathErrorMessage(description:path:reason:)``
     /// at the call site; the unreadable-path description lives there too
     /// (``PathCorrective/unreadableDescription``), since it is
     /// byte-identical to the edit verb's, while this wording is

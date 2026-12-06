@@ -99,12 +99,17 @@ enum FileNames {
     /// The table of the noun `file`: the standard table of a catalog noun
     /// whose key is `path`, and the names that are special to a file.
     ///
-    /// A file has no layer and no diagnostics, so the table has no name for
-    /// them.
+    /// A file has no layer, no diagnostics and no search of the contract, so the
+    /// table has no name for them.
     static let file: NounAliasTable = {
         var catalog = NounAliasTable.makeCatalog(singular: "file", plural: "files", key: key)
         catalog.parameters["layer"] = nil
         catalog.rootFields["Query"]?["diagnostics"] = nil
+        // The standard table has the search of a catalog noun from Extras
+        // d89c69a. The files do not have it: `searchFiles` is an alias of `grep`.
+        catalog.operationParameters["search"] = nil
+        catalog.rootFields["Query"]?["searchFiles"] = nil
+        catalog.arguments["Query.searchFiles"] = nil
         let verbs = operations.map { operation in
             (operation.verb, (operation.words + operation.groupWords).filter { $0 != operation.verb })
         }

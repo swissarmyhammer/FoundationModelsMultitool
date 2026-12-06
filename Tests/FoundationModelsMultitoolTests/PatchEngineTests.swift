@@ -224,7 +224,7 @@ import Testing
             return
         }
         // Pinned byte-identical: patch-specific wording composed through the
-        // shared `PathCorrective.pathErrorMessage(description:path:)` builder.
+        // shared `PathCorrective.pathErrorMessage(description:path:reason:)` builder.
         #expect(
             message
                 == "The file is not valid UTF-8 text and appears to be binary, so it cannot be patched as text: \(path)"

@@ -276,6 +276,26 @@ enum SnapshotsGraphError: CodedError, Equatable {
     /// snapshot.
     private static let noMoreSnapshots = "The session gets no snapshot until it opens its session key again."
 
+    /// Gives the coded error of a store call that failed.
+    ///
+    /// An error that is not a ``SnapshotError`` is a failure of libgit2 or of
+    /// the file system. Its text can have an absolute path, and a client must
+    /// not see where a folder is on the disk. Thus the message has only the
+    /// type of that error.
+    ///
+    /// - Parameters:
+    ///   - error: The error of the call.
+    ///   - sessionId: The session of the call.
+    /// - Returns: The error of ``coded(_:sessionId:)`` for a
+    ///   ``SnapshotError``, else the `INTERNAL` of the toolkit.
+    static func codedFailure(_ error: any Error, sessionId: String) -> any CodedError {
+        if let error = error as? SnapshotError {
+            return coded(error, sessionId: sessionId)
+        }
+        return GraphQLToolkitError.internalFailure(
+            detail: "The snapshots of the session cannot be read or changed (\(type(of: error))).")
+    }
+
     /// Gives the coded error of an error of the store.
     ///
     /// - Parameters:

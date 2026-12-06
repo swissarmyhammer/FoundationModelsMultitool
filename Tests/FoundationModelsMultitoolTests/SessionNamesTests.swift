@@ -35,7 +35,6 @@ struct SessionNamesTests {
         "title": ["name"],
         "query": ["text", "q"],
         "folder": ["cwd"],
-        "archived": ["includeArchived"],
         "anyoneWithLink": ["anyone", "public"],
         "path": ["file", "fileName"],
         "replace": ["overwrite"],
@@ -76,7 +75,10 @@ struct SessionNamesTests {
         ],
         arguments: [
             "Query.sessionPage": ["after": ["cursor"]],
-            "Query.searchSessions": ["after": ["cursor"], "session": ["sessionId", "sessionID"], "first": ["limit"]],
+            "Query.searchSessions": [
+                "after": ["cursor"], "session": ["sessionId", "sessionID"], "archived": ["includeArchived"],
+                "first": ["limit"],
+            ],
             "Session.export": sessionParameters,
             "Session.messages": sessionParameters,
             "Mutation.addSession": ["message": ["firstMessage", "prompt", "text"]],

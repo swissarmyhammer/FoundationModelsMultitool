@@ -21,8 +21,8 @@ comments:
     - No cut of a message. The package has no shared output budget for each tool (`ToolContentRenderer.defaultRenderBudget` is only for MCP results, and `ResultRendererLimits` is only for `runCode`). The tool and the endpoint give each message in full. Thus `isCut` and `textLength` are not necessary.
     - next: implement after the merge of the branch session-catalog
   timestamp: 2026-12-06T22:03:15.294686+00:00
-position_column: todo
-position_ordinal: '8780'
+position_column: doing
+position_ordinal: '9980'
 title: 'Session catalog 7: read session, where a line is a message'
 ---
 ## Context

@@ -289,9 +289,7 @@ extension SessionsGraphAPI {
                 .description("True to also search the archived sessions.")
             Argument("first", at: \.first)
                 .defaultValue(SessionsVisibility.defaultSearchLimit)
-                .description(
-                    "The most sessions to give, or with session the most hits: 1 to "
-                        + "\(SessionsVisibility.maximumSearchLimit).")
+                .description("The most sessions to give, or with session the most hits: 1 or more.")
             Argument("after", at: \.after)
                 .description("The nextCursor of the page before, or no cursor for the first page.")
         }

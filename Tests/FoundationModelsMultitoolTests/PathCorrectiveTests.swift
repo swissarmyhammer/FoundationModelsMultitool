@@ -7,7 +7,7 @@ import Testing
 ///
 /// The read and edit verbs of the files capability compose
 /// ``PathCorrective/unreadableDescription`` and
-/// ``PathCorrective/pathErrorMessage(description:path:)`` behind `private`
+/// ``PathCorrective/pathErrorMessage(description:path:reason:)`` behind `private`
 /// members. Thus these tests pin the shared vocabulary itself directly. They
 /// guard the exact wording and the `<description>: <path>` shape, which both
 /// operations depend on staying byte identical.

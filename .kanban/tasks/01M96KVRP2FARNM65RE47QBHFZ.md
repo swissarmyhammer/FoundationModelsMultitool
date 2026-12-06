@@ -11,6 +11,12 @@ comments:
     - The check SENDS each stated mutation with placeholder values, so `addSession` can start a session. Use an endpoint that is only for the test. Our own tests prove the access rule itself.
     - Build this task against that worktree. Do not push a dependency on it before the coordinator says that Extras is on origin.
   timestamp: 2026-12-06T21:59:59.287913+00:00
+- actor: claude-code
+  id: 01m96qy8ngm0cct5e9nzkc2mza
+  text: |-
+    ### The Extras branch catalog-held has new ids (2026-12-06)
+    The coordinator rebased the branch `catalog-held` of FoundationModelsExtras. The old ids 2c390f8 and ef49bb2 are not valid now. The new ids: 948e4a2 (search and session), 63a8504 (`layer`), a1c1c6a (own access). Use the worktree of that branch, not the ids. The rule stays: do not push a dependency on it before the coordinator says that it is on origin.
+  timestamp: 2026-12-06T22:35:07.312284+00:00
 depends_on:
 - 01M96KVP579J2NJJHF8KADH1G6
 position_column: todo

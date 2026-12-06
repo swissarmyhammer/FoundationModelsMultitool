@@ -57,11 +57,15 @@ struct FilesGraphTests {
         ///     change journal.
         ///   - allowSymlinks: Whether the path guard resolves a symlink.
         ///   - additionalRoots: The other roots of the session.
+        ///   - folder: The canonical session folder, or `nil` for a new
+        ///     temporary folder.
         init(
             excludePatterns: [String] = [], readOnly: Bool = false, recordsChanges: Bool = false,
-            allowSymlinks: Bool = false, additionalRoots: Set<URL> = []
+            allowSymlinks: Bool = false, additionalRoots: Set<URL> = [], folder: URL? = nil
         ) {
-            root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphTests"))
+            root =
+                folder
+                ?? TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphTests"))
             context = FileContext(
                 root: root, additionalRoots: additionalRoots, readOnly: readOnly, allowSymlinks: allowSymlinks,
                 recordsChanges: recordsChanges, excludePatterns: excludePatterns)
@@ -506,6 +510,66 @@ struct FilesGraphTests {
             [file["id"] as? String, file["kind"] as? String, (file["size"] as? Int).map(String.init),
              file["text"] as? String]
                 == ["Notes/plan.md", "FILE", "7", "# Plan\n"])
+    }
+
+    // MARK: - The part of the text
+
+    /// A text with two kinds of line terminator, and none after its last line.
+    private static let windowText = "one\ntwo\r\nthree\nfour"
+
+    /// The arguments of a part of ``windowText``, with the text of the part.
+    static let windows = [
+        ("offset: 2", "two\r\nthree\nfour"), ("limit: 2", "one\ntwo\r\n"), ("offset: 2, limit: 1", "two\r\n"),
+        ("offset: 4, limit: 100000", "four"), ("offset: 5", ""), ("offset: null, limit: null", windowText),
+    ]
+
+    @Test("file gives the lines that offset and limit select, and the size of the whole file", arguments: windows)
+    func fileGivesAPartOfTheText(arguments: String, text: String) async throws {
+        let setup = Setup()
+        try setup.write("a.txt", text: Self.windowText)
+
+        let reply = try await setup.run("{ file(path: \"a.txt\", \(arguments)) { size text } }")
+
+        let file = try reply.object("file")
+        #expect(file["text"] as? String == text)
+        #expect(file["size"] as? Int == Self.windowText.utf8.count)
+    }
+
+    @Test("file selects the same lines as the verb read", arguments: [(1, 2), (2, 2), (4, 1), (9, 1)])
+    func fileSelectsTheLinesOfTheVerb(offset: Int, limit: Int) async throws {
+        let setup = Setup()
+        try setup.write("a.txt", text: "one\ntwo\nthree\nfour\n")
+
+        let read = try await Read(context: setup.context)
+            .call(arguments: ReadArguments(path: "a.txt", offset: offset, limit: limit, format: "plain"))
+        let file = try await setup.run("{ file(path: \"a.txt\", offset: \(offset), limit: \(limit)) { text } }")
+            .object("file")
+
+        #expect(file["text"] as? String == read.lines.map { $0 + "\n" }.joined())
+    }
+
+    /// The values of `offset` and `limit` next to the ranges of the verb.
+    static let refusedWindows: [(Int?, Int?)] = [
+        (ReadArguments.offsetRange.lowerBound - 1, nil), (ReadArguments.offsetRange.upperBound + 1, nil),
+        (nil, ReadArguments.limitRange.lowerBound - 1), (nil, ReadArguments.limitRange.upperBound + 1),
+    ]
+
+    @Test(
+        "file refuses the values of offset and limit that the verb read refuses, with its correction",
+        arguments: refusedWindows)
+    func fileRefusesTheValuesOfTheVerb(offset: Int?, limit: Int?) async throws {
+        let setup = Setup()
+        try setup.write("a.txt")
+        let read = try await Read(context: setup.context)
+            .call(arguments: ReadArguments(path: "a.txt", offset: offset, limit: limit, format: nil))
+        let correction = try #require(read.correction)
+
+        let reply = try await setup.run(
+            "query($offset: Int, $limit: Int) { file(path: \"a.txt\", offset: $offset, limit: $limit) { id } }",
+            variables: ["offset": offset.map { .int($0) } ?? .null, "limit": limit.map { .int($0) } ?? .null])
+
+        #expect(reply.codes == ["INVALID_FILE"])
+        #expect(reply.messages == [correction])
     }
 
     @Test("file gives no text for a file that is not UTF-8 text, and still its size")

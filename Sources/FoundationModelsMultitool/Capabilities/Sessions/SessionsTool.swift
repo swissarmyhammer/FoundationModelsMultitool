@@ -164,7 +164,7 @@ public struct SessionsTool: Tool, OperationDescribing {
             resolver: OperationResolver(
                 nouns: SessionNames.tables, verbAliases: SessionNames.toolVerbAliases,
                 defaultOp: SessionNames.defaultOp))
-        payloadReader = SessionsPayloadReader(operations: operationTool.operationDescriptors)
+        payloadReader = SessionsPayloadReader(tool: operationTool)
     }
 
     /// The model-facing name of the tool: `sessions`.
