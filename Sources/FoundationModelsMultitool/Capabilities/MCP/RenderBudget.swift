@@ -4,8 +4,13 @@
 // A behavioral port of `../FoundationModelsMCP/Sources/FoundationModelsMCP/
 // RenderBudget.swift`. eventplan.md § "Consolidation of the siblings" moves
 // "`ToolContentRenderer` with its `RenderBudget`" into this folder. The
-// renderer is the reader: a host sets a budget on the server, or on one tool,
-// and each `tools/call` result of that tool renders under it.
+// renderer is the reader: a host sets a budget on the server, and each
+// `tools/call` result that a model reads renders under it.
+//
+// **A snippet has no budget.** A value in a `runCode` snippet uses no tokens of
+// the model, thus a cut there only loses data (task `^f06gyk4`). The budget
+// applies only to a verb that a host takes from `MCPCapability.tools` or
+// `MultiTool.Registry.tools` and mounts directly on a session.
 //
 // **Why the budget is a type, and not a number.** `ToolContentRenderer` keeps
 // a size budget of its own, because a rendered tool result is context-window
@@ -29,6 +34,10 @@
 /// item's text, or `structuredContent`'s JSON — may grow before
 /// ``ToolContentRenderer`` trims it.
 ///
+/// The budget applies only when a host mounts a server tool directly on a
+/// session, where a model reads the result. A `runCode` snippet always gets
+/// the full result.
+///
 /// - ``limited(characters:)`` — the middle-elision behavior
 ///   `ToolContentRenderer` has always had: text over the limit is trimmed,
 ///   with an elision marker naming exactly how much was removed.
@@ -41,7 +50,7 @@
 ///
 /// - Important: **If your host caps tool output downstream — Router's
 ///   `ToolOutputCapping` or an equivalent of your own — set this to**
-///   ``unlimited`` **on the server (or the individual tool) it applies to.**
+///   ``unlimited`` **on the server it applies to.**
 ///   The two passes are not designed to compose: pick exactly one place to
 ///   trim, and let this package's trimming be the one that yields when a host
 ///   already owns that job downstream.

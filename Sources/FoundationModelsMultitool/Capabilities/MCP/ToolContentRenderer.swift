@@ -1,5 +1,4 @@
-// `ToolContentRenderer` — a `tools/call` result becomes the one string the
-// model reads.
+// `ToolContentRenderer` — a `tools/call` result becomes one string.
 //
 // A behavioral port of `../FoundationModelsMCP/Sources/FoundationModelsMCP/
 // ToolContentRenderer.swift`. eventplan.md § "Consolidation of the siblings"
@@ -13,10 +12,10 @@
 // different layers. `ResultRenderer` (`Rendering/ResultRenderer.swift`) bounds
 // the result of one `runCode` snippet: the serialized `return` value and the
 // captured console output, each under its own `ResultRendererLimits` cap. This
-// renderer bounds the output of one MCP verb, which a snippet may call many
-// times inside one run. A verb's output reaches the snippet, and the snippet's
-// return reaches the model, so each layer trims its own text and neither one
-// knows the other's cap.
+// renderer makes the output of one MCP verb. A verb that a snippet calls gives
+// its full output to the snippet, with no limit, because no model reads that
+// output (`MCPTool.snippetForm`). The render budget applies only to a verb
+// that a host mounts directly on a session, where a model reads the output.
 //
 // **An error result is in-band.** `isError == true` prepends an `"Error:"`
 // paragraph and renders the content in full. Nothing is thrown. This agrees
@@ -251,6 +250,9 @@ enum ToolContentRenderer {
     ///   otherwise a `head + marker + tail` excerpt whose marker states
     ///   exactly how many characters of `text` are not shown.
     private static func trimmed(text: String, budget: Int) -> String {
+        // A character has one UTF-8 byte or more. Thus a text with few bytes
+        // is in the budget, with no pass over the text to count characters.
+        guard text.utf8.count > budget else { return text }
         let totalCount = text.count
         guard totalCount > budget else { return text }
 

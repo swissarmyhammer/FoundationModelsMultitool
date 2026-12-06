@@ -26,8 +26,23 @@ protocol SnippetOutputShaping {
     func snippetValue(ofOutput output: String) async -> InterpreterValue
 }
 
+/// A tool that cuts its output for a model, and that has a form with no cut for
+/// a snippet.
+protocol SnippetFormTool: Tool {
+    /// The form of this tool that a snippet calls. It gives the full output.
+    var snippetForm: Self { get }
+}
+
 /// The value that an inner `tools.*` call gives a snippet.
 enum SnippetOutput {
+    /// The tool that an inner `tools.*` call of a snippet calls for `tool`.
+    ///
+    /// - Parameter tool: The registered tool.
+    /// - Returns: The snippet form of a ``SnippetFormTool``, else `tool`.
+    static func snippetForm(of tool: any Tool) -> any Tool {
+        (tool as? any SnippetFormTool)?.snippetForm ?? tool
+    }
+
     /// The value that a snippet gets for the output of `tool`.
     ///
     /// A ``SnippetOutputShaping`` tool decides for itself. Every other output

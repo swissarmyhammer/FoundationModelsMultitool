@@ -27,8 +27,9 @@
 // Operations-shaped route (`operationRoute`, `routingOperationEvents(through:)`),
 // the `renamed(to:)` and `bound(to:)` copies, and the `MCPToolCalling` seam
 // are gone. The server is the one seam, and the catalog entry is the one
-// source of the metadata. `rendering(withBudget:)` stays: it is the per-tool
-// half of the render budget.
+// source of the metadata. So is `rendering(withBudget:)`, the render budget of
+// one tool: its one use was to turn the budget off, and the snippet form of the
+// verb does that (`snippetForm`).
 //
 // **Verb legality.** The rule is `ToolAPIRenderer.isLegalTSIdentifier` in
 // `Surface/ToolAPIRenderer.swift` (`[A-Za-z_$][A-Za-z0-9_$]*`), and the
@@ -70,12 +71,9 @@ struct MCPTool: FoundationModels.Tool {
     /// seam of this verb.
     let server: MCPServer
 
-    /// The render budget this tool's calls use, or `nil` (the default) to
-    /// use the server's own ``MCPServer/renderBudget``. Only
-    /// ``rendering(withBudget:)`` sets it — the per-tool override, for
-    /// marking one known-verbose tool `RenderBudget.unlimited` without
-    /// moving the whole server's default.
-    private let renderBudget: RenderBudget?
+    /// `true` when a snippet calls the verb. The answer is then the full text,
+    /// because a value in a snippet uses no tokens of the model.
+    private(set) var isSnippetForm = false
 
     /// The tool's name, verbatim from the server — the verb the model calls.
     var name: String { entry.name }
@@ -99,37 +97,8 @@ struct MCPTool: FoundationModels.Tool {
     ///   - entry: The catalog entry of the server tool.
     ///   - server: The connected server every call goes to.
     init(entry: MCPCatalogEntry, server: MCPServer) {
-        self.init(entry: entry, server: server, renderBudget: nil)
-    }
-
-    /// The one designated initializer, which ``rendering(withBudget:)`` also
-    /// builds its copy through.
-    ///
-    /// - Parameters:
-    ///   - entry: The catalog entry of the server tool.
-    ///   - server: The connected server every call goes to.
-    ///   - renderBudget: The per-tool render budget, or `nil` for the
-    ///     server's own.
-    private init(entry: MCPCatalogEntry, server: MCPServer, renderBudget: RenderBudget?) {
         self.entry = entry
         self.server = server
-        self.renderBudget = renderBudget
-    }
-
-    /// Returns a copy of this tool whose calls render with `budget`, leaving
-    /// every other property — name, description, parameters, and the server
-    /// it calls — unchanged.
-    ///
-    /// The per-tool half of the render budget's host overrides (see
-    /// `RenderBudget`): a host that also caps *this* tool's output downstream
-    /// can mark it `RenderBudget.unlimited` so this package's own trimming
-    /// never composes with that downstream cap, while every other tool on the
-    /// same server keeps trimming at the server's own default.
-    ///
-    /// - Parameter budget: The render budget this tool's calls use.
-    /// - Returns: A copy of this tool that renders with `budget`.
-    func rendering(withBudget budget: RenderBudget) -> MCPTool {
-        MCPTool(entry: entry, server: server, renderBudget: budget)
     }
 
     /// Calls the server tool and renders its result for the model.
@@ -138,7 +107,8 @@ struct MCPTool: FoundationModels.Tool {
     /// verbatim to ``MCPServer/call(name:arguments:)``, and renders whatever
     /// comes back — success, `isError`, or `structuredContent` — through
     /// `ToolContentRenderer` against this tool's own declared `outputSchema`,
-    /// under this tool's own budget or the server's. An `isError` result is
+    /// in full for a snippet, and under ``MCPServer/renderBudget`` for a model
+    /// that calls the verb directly. An `isError` result is
     /// rendered, never thrown: the server's failure is content the model
     /// reads and can react to. So are the two in-band answers of the server,
     /// a server that is not `.ready` and a bare call that exceeded the
@@ -167,6 +137,16 @@ struct MCPTool: FoundationModels.Tool {
             await toolContext.emit(chunk: content.display)
         }
         return ToolContentRenderer.render(
-            result: result, outputSchema: entry.outputSchema, budget: renderBudget ?? server.renderBudget)
+            result: result, outputSchema: entry.outputSchema,
+            budget: isSnippetForm ? .unlimited : server.renderBudget)
+    }
+}
+
+extension MCPTool: SnippetFormTool {
+    /// This verb with no cut of the result.
+    var snippetForm: MCPTool {
+        var form = self
+        form.isSnippetForm = true
+        return form
     }
 }

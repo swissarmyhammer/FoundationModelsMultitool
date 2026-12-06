@@ -333,7 +333,7 @@ struct MCPToolTests {
 
     // MARK: - The render budget
 
-    @Test("the rendered output is bounded by the server's render budget")
+    @Test("the rendered output of a direct call is bounded by the server's render budget")
     func rendersUnderTheServersBudget() async throws {
         let (scripted, server) = try await Self.connected(
             serving: [ScriptedServer.echoTool()],
@@ -348,14 +348,14 @@ struct MCPToolTests {
         withExtendedLifetime(scripted) {}
     }
 
-    @Test("rendering(withBudget:) overrides the server's render budget for this tool alone")
-    func renderingWithBudgetOverridesTheServersBudget() async throws {
+    @Test("the snippet form of the verb renders in full, and the server's render budget does not apply")
+    func snippetFormRendersInFull() async throws {
         let (scripted, server) = try await Self.connected(
             serving: [ScriptedServer.echoTool()],
             renderBudget: .limited(characters: Self.tightBudgetCharacters))
         try await MCPTestSupport.withConnection(of: server) {
             let tool = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: server)
-                .rendering(withBudget: .unlimited)
+                .snippetForm
 
             let output = try await tool.call(arguments: Self.oversizedEchoArguments)
 

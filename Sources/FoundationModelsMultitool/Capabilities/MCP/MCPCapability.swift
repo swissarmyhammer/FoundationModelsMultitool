@@ -33,7 +33,7 @@
 //   `GenerationSchema`, and the model's `GeneratedContent` becomes the
 //   `[String: MCP.Value]` of `tools/call`.
 // - `ToolContentRenderer.swift` and `RenderBudget.swift` — a `CallTool.Result`
-//   becomes the one string the model reads.
+//   becomes one string, with a budget only when a model reads it directly.
 // - `MCPToolCatalog.swift` and `MCPServerIdentity.swift` — the catalog of a
 //   server's tools, and the identity and state the catalog carries.
 // - `StdioServerProcess.swift` — the stdio transport over a server

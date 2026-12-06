@@ -162,9 +162,10 @@ public actor MCPServer {
     /// the ``identity`` once the first connect succeeds.
     public let name: String
 
-    /// The render budget every rendered result of this server obeys — see
-    /// `RenderBudget`. Stored at construction for `MCPTool`, the verb that
-    /// renders a `CallTool.Result` for the model.
+    /// The render budget of each result of this server that a model reads —
+    /// see `RenderBudget`. Stored at construction for `MCPTool`, the verb that
+    /// renders a `CallTool.Result`. It does not apply to a result that a
+    /// `runCode` snippet reads.
     public let renderBudget: RenderBudget
 
     /// The bound of a call made with no ambient `ToolContext` — a bare host
@@ -458,8 +459,9 @@ public actor MCPServer {
     ///     timeout win at once against an attempt in flight.
     ///   - callTimeout: The bound of a call made with no ambient
     ///     `ToolContext` — see ``callTimeout``. Defaults to `nil`, no bound.
-    ///   - renderBudget: The render budget every rendered result of this
-    ///     server obeys. Defaults to `RenderBudget.default`.
+    ///   - renderBudget: The render budget of each result of this server
+    ///     that a model reads — see ``renderBudget``. Defaults to
+    ///     `RenderBudget.default`.
     ///   - elicitationHandler: The host's answerer for a server-initiated
     ///     elicitation that arrives under no `ToolContext` — see
     ///     ``elicitationHandler``. Defaults to `nil`, which answers `cancel`.
