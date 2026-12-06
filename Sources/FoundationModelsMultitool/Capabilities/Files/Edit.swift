@@ -33,8 +33,8 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.files.edit`: the file to edit and the
-/// find/replace batch to apply.
+/// The arguments of `tools.files.edit`: the file to edit, and the
+/// find/replace batch to apply or the full content to put in place.
 @Generable
 struct EditArguments {
 
@@ -83,6 +83,23 @@ struct EditArguments {
             "The 1-based occurrence to select when a find matches several sites. Omit it when "
             + "the find is unique.")
     var occurrence: Int?
+
+    /// The full content that replaces the whole file, or `nil` for a
+    /// find/replace batch. It is the last argument, thus the values of a call
+    /// by position keep their meaning.
+    @Guide(
+        description:
+            "The full new content of the file, in place of find and replace. It replaces the whole "
+            + "file, which must exist. Give content or the find/replace pairs, and not the two.")
+    var content: String?
+}
+
+extension EditArguments {
+
+    /// Whether the call gives an argument of the find/replace batch.
+    fileprivate var hasPairs: Bool {
+        find != nil || replace != nil || replacesAll != nil || occurrence != nil
+    }
 }
 
 /// The result of `tools.files.edit`: the batch status with its per-pair
@@ -109,7 +126,8 @@ struct EditResult {
     /// `alreadyApplied`, or `consumedTarget`. Empty on a correction.
     var status: String
 
-    /// The number of pairs applied; `0` unless `status` is `applied`.
+    /// The number of pairs applied; `0` unless `status` is `applied`. A full
+    /// content that replaced the file counts as `1`.
     var applied: Int
 
     /// The per-pair outcomes as JSON text with sorted keys, one entry per
@@ -118,7 +136,7 @@ struct EditResult {
     /// `nearMisses` diffs of a near-miss, or the `note` of a
     /// reclassification. One entry per applied pair for an `applied`
     /// result, or the single unresolved pair otherwise. Empty on a
-    /// correction.
+    /// correction, and for a full content.
     var outcomes: [String]
 
     /// The 1-based numbers of the pairs skipped because their find and
@@ -133,12 +151,12 @@ struct EditResult {
     /// The number of bytes committed, or `nil` when nothing was committed.
     var bytesWritten: Int?
 
-    /// The detected, preserved encoding (`utf-8`, `utf-8 bom`), or `nil` when nothing was committed.
+    /// The encoding of the committed bytes (`utf-8`, `utf-8 bom`), which a batch preserves, or `nil` when nothing was committed.
     var encoding: String?
 
-    /// The detected, preserved line-ending convention (`lf`, `crlf`, `cr`,
-    /// `mixed`), or `nil` when nothing was committed or the file has no
-    /// line break.
+    /// The line-ending convention of the file (`lf`, `crlf`, `cr`, `mixed`),
+    /// which a batch preserves, or `nil` when nothing was committed or the
+    /// file has no line break.
     var lineEndings: String?
 
     /// The whole-file freshness token over the committed bytes, exactly as
@@ -176,6 +194,12 @@ extension Edit {
     /// edit-specific.
     private static let binaryDescription =
         "The file is not valid UTF-8 text and appears to be binary, so it cannot be edited as text"
+
+    /// The corrective message for a call that gives the full content and the
+    /// find/replace batch, or none of them.
+    private static let contentOrPairsMessage =
+        "Give `content` to replace the whole file, or `find` and `replace` to edit it. Give one of the two, and not "
+        + "the two together."
 
     /// The description of a resolved batch whose atomic commit failed, before the `: path` suffix.
     private static let commitFailureDescription = "The edit resolved but could not be committed"
@@ -223,7 +247,10 @@ extension Edit {
     ///
     /// Rejects a read-only session, then validates the path via the
     /// context's ``PathGuard`` for an edit (the file must exist and must
-    /// not be read-only), reads and decodes the on-disk bytes (rejecting a
+    /// not be read-only). A call gives the full content or a find/replace
+    /// batch; a call with the two or with none of them is rejected. The full
+    /// content replaces the file with the work of the `write` verb. For a
+    /// batch, the verb reads and decodes the on-disk bytes (rejecting a
     /// binary file), records the detected line ending, normalizes the
     /// arguments through ``EditEngine/normalize(_:)``, and resolves the
     /// whole batch in memory through ``EditEngine/apply(_:to:)``. A fully
@@ -239,45 +266,95 @@ extension Edit {
     /// after an `await` would find `nil`. The value captured here is what
     /// the commit posts through.
     ///
-    /// - Parameter arguments: What to edit and the find/replace batch.
+    /// - Parameter arguments: What to edit, and the find/replace batch or the
+    ///   full content.
     /// - Returns: The batch status with its envelope, or the correction.
+    /// - Throws: What ``Write/call(arguments:)`` throws for a full content.
     func call(arguments: EditArguments) async throws -> EditResult {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
 
-        return await context.pathGuard.validate(arguments.path, for: .edit)
-            .resolveAsync(corrective: Self.corrective) { url in
-                await PathCorrective.readData(at: url, path: arguments.path)
-                    .resolveAsync(corrective: Self.corrective) { data in
-                        guard let decoded = AtomicWriter.decode(data) else {
-                            return Self.corrective(
-                                PathCorrective.pathErrorMessage(
-                                    description: Self.binaryDescription, path: arguments.path))
-                        }
-                        let lineEnding = AtomicWriter.detectLineEnding(in: decoded.text)
+        let url: URL
+        switch context.pathGuard.validate(arguments.path, for: .edit) {
+        case .success(let location): url = location
+        case .failure(let violation): return Self.corrective(violation.correctiveMessage)
+        }
+        switch (arguments.content, arguments.hasPairs) {
+        case (let content?, false):
+            return try await replaceContent(with: content, at: arguments.path)
+        case (nil, true):
+            return await applyPairs(of: arguments, to: url, through: toolContext)
+        case (_?, true), (nil, false):
+            return Self.corrective(Self.contentOrPairsMessage)
+        }
+    }
 
-                        let pairs: [EditEngine.Pair]
-                        let skipped: [Int]
-                        switch EditEngine.normalize(Self.engineArguments(for: arguments)) {
-                        case .pairs(let shaped, let skippedPairs):
-                            pairs = shaped
-                            skipped = skippedPairs
-                        case .corrective(let message):
-                            return Self.corrective(message)
-                        }
+    /// Replaces the whole file with the work of the `write` verb: the same
+    /// size cap, the same atomic write, and the same change record.
+    ///
+    /// - Parameters:
+    ///   - content: the full content.
+    ///   - path: the requested path, where there is a file.
+    /// - Returns: the applied ``EditResult``, or the correction of the write.
+    /// - Throws: What ``Write/call(arguments:)`` throws.
+    private func replaceContent(with content: String, at path: String) async throws -> EditResult {
+        let written = try await Write(context: context).call(arguments: WriteArguments(path: path, content: content))
+        if let correction = written.correction { return Self.corrective(correction) }
+        return EditResult(
+            path: written.path,
+            status: EditOutcomeProjection.appliedStatus,
+            applied: 1,
+            outcomes: [],
+            bytesWritten: written.bytesWritten,
+            encoding: AtomicWriter.decode(Data(content.utf8))?.encoding.rawValue,
+            lineEndings: AtomicWriter.detectLineEnding(in: content)?.rawValue,
+            hash: written.hash,
+            taggedContent: written.taggedContent,
+            correction: nil
+        )
+    }
 
-                        let result: EditResult
-                        switch EditEngine.apply(pairs, to: decoded.text) {
-                        case .applied(let content, let edits):
-                            result = await Self.commit(
-                                content: content, edits: edits, to: url, decoded: decoded,
-                                lineEnding: lineEnding, path: arguments.path, context: context,
-                                through: toolContext)
-                        case .failed(_, let pair, let resolution):
-                            result = Self.unresolvedResult(path: url.path, pair: pair, resolution: resolution)
-                        }
-                        return Self.reporting(skipped: skipped, in: result)
-                    }
+    /// Resolves the find/replace batch in memory, and commits a batch that
+    /// resolved.
+    ///
+    /// - Parameters:
+    ///   - arguments: the arguments of the call, with the batch.
+    ///   - url: the location that the guard gave for the path.
+    ///   - toolContext: the ambient context the verb read at the start of
+    ///     its call, or `nil` on a bare session.
+    /// - Returns: the batch status with its envelope, or the correction.
+    private func applyPairs(
+        of arguments: EditArguments, to url: URL, through toolContext: ToolContext?
+    ) async -> EditResult {
+        await PathCorrective.readData(at: url, path: arguments.path)
+            .resolveAsync(corrective: Self.corrective) { data in
+                guard let decoded = AtomicWriter.decode(data) else {
+                    return Self.corrective(
+                        PathCorrective.pathErrorMessage(description: Self.binaryDescription, path: arguments.path))
+                }
+                let lineEnding = AtomicWriter.detectLineEnding(in: decoded.text)
+
+                let pairs: [EditEngine.Pair]
+                let skipped: [Int]
+                switch EditEngine.normalize(Self.engineArguments(for: arguments)) {
+                case .pairs(let shaped, let skippedPairs):
+                    pairs = shaped
+                    skipped = skippedPairs
+                case .corrective(let message):
+                    return Self.corrective(message)
+                }
+
+                let result: EditResult
+                switch EditEngine.apply(pairs, to: decoded.text) {
+                case .applied(let content, let edits):
+                    result = await Self.commit(
+                        content: content, edits: edits, to: url, decoded: decoded,
+                        lineEnding: lineEnding, path: arguments.path, context: context,
+                        through: toolContext)
+                case .failed(_, let pair, let resolution):
+                    result = Self.unresolvedResult(path: url.path, pair: pair, resolution: resolution)
+                }
+                return Self.reporting(skipped: skipped, in: result)
             }
     }
 
@@ -419,7 +496,8 @@ extension Edit {
 }
 
 /// Edits a file's contents by a batch of find/replace pairs, committed
-/// atomically with encoding and line-ending preservation.
+/// atomically with encoding and line-ending preservation, or replaces the
+/// whole content of a file that exists.
 ///
 /// ```swift
 /// // In a snippet the model writes:
@@ -445,7 +523,11 @@ extension Edit {
 /// identical once `N:HH|` prefixes are removed makes no change: it is
 /// skipped, the other pairs still apply, and the result's `skipped` and
 /// `note` name it. A `replace` whose every line carries a pasted `N:HH|`
-/// prefix is written without the prefixes. A payload that cannot normalize
+/// prefix is written without the prefixes. A call with `content` in place of
+/// the pairs replaces the whole file as ``Write`` does, but the file must
+/// exist; `content` together with an argument of the pairs is a correction.
+/// The `updateFile` mutation of the `files` endpoint has these rules from this
+/// verb. A payload that cannot normalize
 /// (a batch whose every pair is such a no-op among them), a path outside the
 /// root, a missing or binary file, a read-only target, a read-only session,
 /// and a failed commit each come back as a `correction` rather than as an
@@ -466,17 +548,19 @@ struct Edit: Tool {
         of find/replace pairs, committed in one atomic write that preserves the file's encoding, \
         line endings, and permission bits. Each find is a literal text, one N:HH|text hashline \
         anchor from a prior read or write, or a run of tagged lines pasted back as one find, \
-        which names that whole span; thus a chained edit needs no intervening read. The find \
-        and replace arrays are separate pairs, matched by position; to rewrite a block, send it \
-        as one find and one replace. A replace is written without N:HH| prefixes. A pair whose \
-        find and replace are identical makes no change: it is skipped, the other pairs apply, \
-        and skipped and note name it. replacesAll rewrites every occurrence and occurrence \
-        selects one site among several matches. An unresolved find commits nothing: the status \
-        (ambiguous, nearMiss, alreadyApplied, consumedTarget) and the JSON outcomes say how to \
-        retry, and the file stays byte-identical. A payload that cannot resolve, a path outside \
-        the session root, a missing or binary file, a read-only target, a read-only session, \
-        and a failed commit each come back as a correction rather than as an error — read it, \
-        correct the call, and ask again.
+        which names that whole span; thus a chained edit needs no intervening read. The find and \
+        replace arrays are separate pairs, matched by position; to rewrite a block, send it as \
+        one find and one replace. A replace is written without N:HH| prefixes. A pair whose find \
+        and replace are identical makes no change: it is skipped, the other pairs apply, and \
+        skipped and note name it. replacesAll rewrites every occurrence and occurrence selects \
+        one site among several matches. Give content in place of find and replace to replace all \
+        the text of an existing file; content together with find or replace is a correction. An \
+        unresolved find commits nothing: the status (ambiguous, nearMiss, alreadyApplied, \
+        consumedTarget) and the JSON outcomes say how to retry, and the file stays \
+        byte-identical. A payload that cannot resolve, a path outside the session root, a \
+        missing or binary file, a read-only target, a read-only session, and a failed commit \
+        each come back as a correction rather than as an error — read it, correct the call, and \
+        ask again.
         """
 
     /// The session context this verb edits against, which the files capability owns.

@@ -39,14 +39,18 @@ enum FileNames {
         /// The words of a model for the work, which call the verb with and
         /// with no group. The other names of the operation need the group.
         let words: [String]
+
+        /// The words for the work that need the group.
+        var groupWords: [String] = []
     }
 
     /// Each verb of `tools.files`.
     ///
     /// `list` has no field: it gives the entries of one folder, and
-    /// `Query.files` gives the whole tree. In the tool, `listFiles` and
-    /// `findFiles` are `glob`; in the endpoint, they are `files`. Each name
-    /// keeps its meaning, so no caller breaks (D86).
+    /// `Query.files` gives the whole tree. In the tool, `allFiles` is `list`,
+    /// as `all` is, and `listFiles` and `findFiles` are `glob`. In the
+    /// endpoint, the three are `files`. Each name keeps its meaning, so no
+    /// caller breaks (D86).
     static let operations = [
         Operation(
             verb: "show", toolVerb: "read", field: ("Query", "file"),
@@ -56,7 +60,8 @@ enum FileNames {
         Operation(verb: "edit", toolVerb: "edit", field: ("Mutation", "updateFile"), words: []),
         Operation(
             verb: "list", toolVerb: "list", field: nil,
-            words: ["ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder"]),
+            words: ["ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder"],
+            groupWords: ["allFiles"]),
         Operation(
             verb: "glob", toolVerb: "glob", field: ("Query", "glob"), words: ["find", "findFiles", "listFiles"]),
         Operation(
@@ -97,7 +102,9 @@ enum FileNames {
         var catalog = NounAliasTable.makeCatalog(singular: "file", plural: "files", key: key)
         catalog.parameters["layer"] = nil
         catalog.rootFields["Query"]?["diagnostics"] = nil
-        let verbs = operations.map { operation in (operation.verb, operation.words.filter { $0 != operation.verb }) }
+        let verbs = operations.map { operation in
+            (operation.verb, (operation.words + operation.groupWords).filter { $0 != operation.verb })
+        }
         return catalog.adding(
             verbs: Dictionary(uniqueKeysWithValues: verbs.filter { _, words in !words.isEmpty }),
             parameters: [

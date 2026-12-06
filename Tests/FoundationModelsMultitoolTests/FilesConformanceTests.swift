@@ -1,0 +1,235 @@
+// `FilesConformanceTests` — the verbs of `tools.files` and the `files` GraphQL
+// endpoint conform to the catalog contract of the noun `file` (TestudoApp
+// D250, D251), and each write verb and its mutation do the same work on the
+// disk.
+//
+// Each case uses its own temporary session folders.
+
+import Foundation
+import FoundationModels
+import FoundationModelsExtras
+import GraphQL
+import Testing
+
+@testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
+
+/// The verbs of `tools.files` as one tool with operations, for the catalog
+/// check of the toolkit.
+///
+/// Each verb is a tool of its own, and the check reads the descriptors of one
+/// tool. This type has the descriptors only: the names come from the schemas
+/// of the verbs, and the aliases are the aliases that ``ToolInvoker`` accepts
+/// for each verb.
+private struct FileVerbsTool: OperationDescribing {
+    /// The refusal of a call: the check reads the descriptors and calls
+    /// nothing.
+    struct NotCallable: Error {}
+
+    /// The schema of a verb, as far as the check reads it.
+    private struct Schema: Decodable {
+        /// One property of the schema.
+        struct Property: Decodable {}
+
+        /// The properties, by name.
+        let properties: [String: Property]
+
+        /// The names of the required properties.
+        let required: [String]?
+    }
+
+    let name = "files"
+    let description = "The verbs of tools.files."
+    let operationDescriptors: [OperationDescriptor]
+
+    /// Makes the tool from the verbs of the files capability.
+    ///
+    /// - Parameter verbs: The verbs.
+    /// - Throws: What the encoder and the decoder of a schema throw.
+    init(verbs: [any Tool]) throws {
+        operationDescriptors = try FileNames.operations.map { operation in
+            let verb = try #require(verbs.first { $0.name == operation.toolVerb })
+            let noun = operation.verb == "list" ? FileNames.file.plural : FileNames.file.singular
+            return OperationDescriptor(
+                verb: operation.verb, noun: noun, opString: "\(operation.verb) \(noun)",
+                description: verb.description, parameters: try Self.parameters(of: verb))
+        }
+    }
+
+    /// Reads the parameters of a verb.
+    ///
+    /// - Parameter verb: The verb.
+    /// - Returns: The parameters, in alphabetical order.
+    /// - Throws: What the encoder and the decoder of a schema throw.
+    static func parameters(of verb: any Tool) throws -> [OperationParameterDescriptor] {
+        let schema = try JSONDecoder().decode(Schema.self, from: JSONEncoder().encode(verb.parameters))
+        let ownAliases = (verb as? any ArgumentAliasing)?.argumentAliases ?? [:]
+        return schema.properties.keys.sorted().map { name in
+            let aliases = (ToolInvoker.argumentSynonyms[name] ?? []).union(ownAliases[name] ?? [])
+            return OperationParameterDescriptor(
+                name: name, type: .string, required: schema.required?.contains(name) ?? false, description: "",
+                aliases: aliases.sorted(), allowedValues: nil)
+        }
+    }
+
+    func call(arguments: GeneratedContent) async throws -> String {
+        throw NotCallable()
+    }
+
+    func perform(_ arguments: GeneratedContent) async throws -> String {
+        throw NotCallable()
+    }
+}
+
+/// The conformance tests of the noun `file`.
+@Suite("FilesConformanceTests", .ownsTemporaryDirectories, .timeLimit(.minutes(1)))
+struct FilesConformanceTests {
+
+    /// A session folder and its endpoint.
+    typealias Setup = FilesGraphTests.Setup
+
+    // MARK: - The catalog contract
+
+    /// The names that only the verb `read` has.
+    private static let readWindow: Set<GraphQLCatalogOneSidedName> = [
+        GraphQLCatalogOneSidedName(
+            "offset", onlyIn: .tool, reason: "the first line of the part of a file that a model reads"),
+        GraphQLCatalogOneSidedName(
+            "limit", onlyIn: .tool, reason: "the number of lines of the part of a file that a model reads"),
+        GraphQLCatalogOneSidedName(
+            "format", onlyIn: .tool, reason: "the line anchors for a model; a client selects the field text"),
+    ]
+
+    /// The one problem that the check gives. `list` gives the entries of the
+    /// folder `path`, and `Query.files` gives the whole tree and takes no
+    /// argument. The toolkit cannot state the difference: `path` is the key of
+    /// a file, so the two sides have the name in the other operations.
+    private static let listProblem =
+        "The parameter path of list files has no argument of the same name in Query.files."
+
+    @Test("the verbs and the endpoint conform to the catalog contract, and each mutation refuses an external client")
+    func theNounConforms() async throws {
+        let setup = Setup()
+        let tool = try FileVerbsTool(verbs: FilesCapability(root: setup.root).tools)
+
+        let problems = await GraphQLCatalogConformance.problems(
+            tool: tool, endpoint: setup.graph, rules: FilesGraph.rules, noun: FileNames.file, columns: [.content],
+            oneSided: Self.readWindow)
+
+        #expect(problems == [Self.listProblem])
+    }
+
+    /// The verbs whose work a mutation does.
+    static let writeVerbs = FileNames.operations.filter { $0.field?.root == "Mutation" }.map(\.toolVerb)
+
+    @Test("each mutation takes the parameters of its verb, and no more", arguments: writeVerbs)
+    func eachMutationTakesTheParametersOfItsVerb(_ toolVerb: String) throws {
+        let setup = Setup()
+        let field = try #require(FileNames.operations.first { $0.toolVerb == toolVerb }?.field)
+        let verb = try #require(FilesCapability(root: setup.root).tools.first { $0.name == toolVerb })
+        let mutations = try #require(try buildSchema(source: setup.graph.schema).mutationType).fields()
+        let input = try #require(mutations[field.name]?.args["input"])
+        let inputType = try #require(getNamedType(type: input.type) as? GraphQLInputObjectType)
+
+        #expect(try Set(inputType.fields().keys) == Set(FileVerbsTool.parameters(of: verb).map(\.name)))
+    }
+
+    // MARK: - The same result on the disk
+
+    /// One call of a write verb and of its mutation.
+    struct WriteCase: Sendable, CustomTestStringConvertible {
+        /// The verb of `tools.files`.
+        let verb: String
+
+        /// The mutation.
+        let mutation: String
+
+        /// The parameters. An object of a snippet and an input of a document
+        /// have the same text.
+        let parameters: String
+
+        /// A field of the payload of the mutation.
+        var selection = "id"
+
+        /// The paths of the session folder after the call.
+        let paths: [String]
+
+        /// The text of `a.txt` after the call, or `nil` for no file.
+        var text: String? = "hello\n"
+
+        /// The name of the case in the test report.
+        var testDescription: String { "\(verb) and \(mutation): \(parameters)" }
+    }
+
+    /// A call of each write verb, over the files of ``makeSetup()``. The edit
+    /// has its two forms.
+    static let writeCases = [
+        WriteCase(
+            verb: "write", mutation: "addFile", parameters: #"{ path: "new.txt", content: "new\n" }"#,
+            paths: ["a.txt", "full", "full/b.txt", "new.txt"]),
+        WriteCase(
+            verb: "edit", mutation: "updateFile", parameters: #"{ path: "a.txt", find: ["hello"], replace: ["bye"] }"#,
+            paths: ["a.txt", "full", "full/b.txt"], text: "bye\n"),
+        WriteCase(
+            verb: "edit", mutation: "updateFile", parameters: #"{ path: "a.txt", content: "new\n" }"#,
+            paths: ["a.txt", "full", "full/b.txt"], text: "new\n"),
+        WriteCase(
+            verb: "delete", mutation: "removeFile", parameters: #"{ path: "a.txt" }"#, paths: ["full", "full/b.txt"],
+            text: nil),
+        WriteCase(
+            verb: "patch", mutation: "patchFiles",
+            parameters:
+                #"{ patch: "*** Begin Patch\n*** Add File: p.txt\n+new\n*** Delete File: a.txt\n*** End Patch\n" }"#,
+            selection: "status", paths: ["full", "full/b.txt", "p.txt"], text: nil),
+        WriteCase(
+            verb: "makeDirectory", mutation: "addFolder", parameters: #"{ path: "one/two", parents: true }"#,
+            selection: "path", paths: ["a.txt", "full", "full/b.txt", "one", "one/two"]),
+        WriteCase(
+            verb: "removeDirectory", mutation: "removeFolder", parameters: #"{ path: "full", recursive: true }"#,
+            paths: ["a.txt"]),
+    ]
+
+    /// Makes a session folder with the files `a.txt` and `full/b.txt`.
+    ///
+    /// - Returns: The setup.
+    private static func makeSetup() throws -> Setup {
+        let setup = Setup()
+        try setup.write("a.txt", text: "hello\n")
+        try setup.write("full/b.txt", text: "hello\n")
+        return setup
+    }
+
+    /// Reads each path of a session folder, with the bytes of each file.
+    ///
+    /// - Parameter setup: The session folder.
+    /// - Returns: The bytes by path, or `nil` for a folder.
+    private static func disk(of setup: Setup) throws -> [String: Data?] {
+        let paths = try FileManager.default.subpathsOfDirectory(atPath: setup.root.path)
+        return Dictionary(
+            uniqueKeysWithValues: paths.map { path in
+                (path, try? Data(contentsOf: setup.root.appendingPathComponent(path)))
+            })
+    }
+
+    @Test("a write verb and its mutation give the same result on the disk", arguments: writeCases)
+    func theVerbAndTheMutationGiveTheSameDisk(_ writeCase: WriteCase) async throws {
+        let tool = try Self.makeSetup()
+        let endpoint = try Self.makeSetup()
+        let registry = try MultiTool.Builder(mode: .open).withFiles(root: tool.root).buildRegistry()
+
+        let answer = try await MultiTool(registry: registry).call(
+            arguments: RunCodeArguments(code: "return await tools.files.\(writeCase.verb)(\(writeCase.parameters));"))
+        let reply = try await endpoint.run(
+            "mutation { \(writeCase.mutation)(input: \(writeCase.parameters)) { \(writeCase.selection) } }")
+
+        let disk = try Self.disk(of: tool)
+        #expect(disk.keys.sorted() == writeCase.paths, "answer: \(answer)")
+        #expect(tool.text(of: "a.txt") == writeCase.text, "answer: \(answer)")
+        #expect(try Self.disk(of: endpoint) == disk, "errors: \(reply.messages)")
+    }
+
+    @Test("each write verb has a case")
+    func eachWriteVerbHasACase() {
+        #expect(Set(Self.writeCases.map(\.verb)) == Set(Self.writeVerbs))
+    }
+}

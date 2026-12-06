@@ -93,7 +93,7 @@ struct FilesAliasTests {
         "write": ["add", "create", "new", "save", "writeFile", "createFile", "addFile", "saveFile"],
         "edit": ["update", "change", "editFile", "updateFile"],
         "delete": ["remove", "rm", "del", "unlink", "erase", "trash", "deleteFile", "removeFile"],
-        "list": ["all", "ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder"],
+        "list": ["all", "allFiles", "ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder"],
         "glob": ["find", "findFiles", "listFiles", "globFiles", "matchFiles"],
         "grep": ["search", "rg", "findText", "searchText", "searchFiles", "grepFiles"],
         "patch": ["patchFiles"],
@@ -113,11 +113,18 @@ struct FilesAliasTests {
 
     @Test(
         "a verb of the catalog that each noun has does no work of a file with no group",
-        arguments: ["all", "add", "create", "new", "update", "change"])
+        arguments: ["all", "allFiles", "add", "create", "new", "update", "change"])
     func aCatalogVerbNeedsItsGroup(_ verb: String) async throws {
         let output = try await Self.run("return typeof tools.\(verb);", in: Setup())
 
         #expect(output.contains("undefined"), "output: \(output)")
+    }
+
+    @Test("a made-up name that holds allFiles is the verb that its other word means")
+    func allFilesIsNotPartOfAnotherName() async throws {
+        let output = try await Self.run("return String(tools.files.findAllFiles === tools.files.glob);", in: Setup())
+
+        #expect(output.contains("true"), "output: \(output)")
     }
 
     // MARK: - The parameters
@@ -173,6 +180,27 @@ struct FilesAliasTests {
         _ = try await setup.run(#"mutation { addFile(input: { path: "endpoint.txt", text: "two" }) { id } }"#)
 
         #expect([setup.text(of: "tool.txt"), setup.text(of: "endpoint.txt")] == ["one", "two"])
+    }
+
+    @Test("the edit verb and updateFile take content and its alias text", arguments: ["content", "text"])
+    func theEditTakesTheContent(_ name: String) async throws {
+        let tool = try Self.setupWithFile()
+        let endpoint = try Self.setupWithFile()
+        let fields = #"path: "a.txt", \#(name): "new""#
+
+        _ = try await Self.run("return await tools.files.edit({ \(fields) });", in: tool)
+        _ = try await endpoint.run("mutation { updateFile(input: { \(fields) }) { id } }")
+
+        #expect([tool.text(of: "a.txt"), endpoint.text(of: "a.txt")] == ["new", "new"])
+    }
+
+    @Test("an edit with its values by position is the same edit as before the content")
+    func theEditTakesItsValuesByPosition() async throws {
+        let setup = try Self.setupWithFile()
+
+        _ = try await Self.run(#"return await tools.files.edit("a.txt", "hello", "bye");"#, in: setup)
+
+        #expect(setup.text(of: "a.txt") == "bye\n")
     }
 
     @Test("the verbs and the endpoint take each alias of find and replace", arguments: editAliases)

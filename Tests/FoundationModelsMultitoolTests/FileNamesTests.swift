@@ -19,7 +19,7 @@ struct FileNamesTests {
     private static let expectedTable = NounAliasTable(
         singular: "file", plural: "files",
         verbs: [
-            "list": ["all", "ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder"],
+            "list": ["all", "ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder", "allFiles"],
             "show": ["get", "read", "cat", "view", "open", "readFile", "readText"],
             "add": ["create", "new", "write", "save", "saveFile"],
             "edit": ["update", "change"],
@@ -89,7 +89,7 @@ struct FileNamesTests {
 
     /// The names that call a verb only in the group `files`.
     private static let expectedGroupVerbs: [String: Set<String>] = [
-        "files.write": ["add", "create", "new"], "files.edit": ["update", "change"], "files.list": ["all"],
+        "files.write": ["add", "create", "new"], "files.edit": ["update", "change"], "files.list": ["all", "allfiles"],
     ]
 
     @Test("each verb of the files has its other names, and no more")

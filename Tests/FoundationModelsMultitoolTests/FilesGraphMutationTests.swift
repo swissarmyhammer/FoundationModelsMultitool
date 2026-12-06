@@ -78,7 +78,7 @@ struct FilesGraphMutationTests {
         let url = try resolver.guardedURL(of: "a.md")
 
         await #expect(throws: FilesGraphError.fileExists(path: "a.md")) {
-            try await resolver.writeContent("new", to: "a.md", at: url, existingFile: .refused)
+            try await resolver.writeContent("new", to: "a.md", at: url)
         }
 
         #expect(setup.text(of: "a.md") == Self.text)
@@ -157,7 +157,7 @@ struct FilesGraphMutationTests {
     private static let updateContent =
         #"mutation { updateFile(input: { path: "a.txt", content: "new\n" }) { id kind text } }"#
 
-    @Test("updateFile with content replaces the whole file, as the write verb does")
+    @Test("updateFile with content replaces the whole file, as the edit verb does")
     func updateFileWritesTheFullContent() async throws {
         let setup = Setup()
         try setup.write("a.txt", text: Self.text)
@@ -186,7 +186,7 @@ struct FilesGraphMutationTests {
         #expect(reply.codes == ["NOT_FOUND"] && setup.text(of: "a.txt") == nil)
     }
 
-    @Test("updateFile with content of a folder gives INVALID_FILE with the correction of the write verb")
+    @Test("updateFile with content of a folder gives INVALID_FILE with the correction of the edit verb")
     func updateFileWithContentOfAFolderIsInvalid() async throws {
         let setup = Setup()
         try setup.makeFolder("a.txt")

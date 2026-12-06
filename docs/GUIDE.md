@@ -102,14 +102,16 @@ same path guard and the same change journal:
 | `Query.files` | none: the whole file tree | `listFiles`, `allFiles`, `tree`, `fileTree` |
 | `Query.file` | `read` | `getFile`, `showFile` |
 | `Query.diffs` | none | `changedFiles` |
+| `Query.diff` | none | none |
 | `Mutation.addFile` | `write` | `createFile`, `writeFile`, `write` |
-| `Mutation.updateFile` | `write` or `edit` | `editFile`, `edit` |
+| `Mutation.updateFile` | `edit` | `editFile`, `edit` |
 | `Mutation.removeFile` | `delete` | `deleteFile`, `delete` |
 | `Mutation.patchFiles` | `patch` | `patch` |
 | `Mutation.addFolder` | `makeDirectory` | `makeDirectory` |
 | `Mutation.removeFolder` | `removeDirectory` | `removeDirectory` |
 | `Query.glob` | `glob` | `globFiles`, `matchFiles` |
 | `Query.grep` | `grep` | `grepFiles`, `searchFiles` |
+| `Query.cursor` | none: the place of the newest change | none |
 | `Subscription.changes` | none | `fileChanges`, `filesChanges`; `since` for `after` |
 
 - The verbs and the endpoint read one table of names (`FileNames`). Each field
@@ -126,18 +128,28 @@ same path guard and the same change journal:
   `name` is not an alias of `path`.
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
   `excludePatterns` of the host, as their verbs do.
-- A mutation of an external client gives `EXTERNAL_CLIENT_READ_ONLY`, and a
-  mutation on a read-only session gives `FILE_READ_ONLY`. A path outside the
-  session gives `PATH_REFUSED`. A call that the verb refuses gives
-  `INVALID_FILE` with the correction of the verb.
+- An error of the endpoint has one of these codes:
+
+  | Code | The cause |
+  |---|---|
+  | `NOT_FOUND` | Nothing is at the path of a change or a remove. |
+  | `FILE_EXISTS` | `addFile` has a path where there is a file or a folder. |
+  | `FILE_READ_ONLY` | A mutation on a read-only session. |
+  | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
+  | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
+  | `FILE_UNREADABLE` | The file is there, but it cannot be read. |
+  | `GIT_FAILED` | The git repository of the session folder cannot be read. |
+  | `EXTERNAL_CLIENT_READ_ONLY` | A mutation of an external client. |
+  | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Read the files and the cursor again. |
 - `addFile` makes a new file. A path that has a file or a folder gives
   `FILE_EXISTS`, and the call changes nothing, also when another program makes
   the file at the same moment. The `write` verb of the model still replaces a
   file that is there.
-- `updateFile` changes a file that is there. With `content`, it replaces the
-  whole file, as the `write` verb does. With `find` and `replace`, it edits the
-  file, as the `edit` verb does. A call with the two, or with none of them,
-  gives `INVALID_FILE`. A path that has no file gives `NOT_FOUND`.
+- `updateFile` and the `edit` verb of the model change a file that is there,
+  with the same rules. With `content`, they replace the whole file. With `find`
+  and `replace`, they edit the file. A call with the two, or with none of them,
+  and a path that has no file change nothing. The endpoint gives `INVALID_FILE`
+  or `NOT_FOUND`, and the verb gives a `correction`.
 - `patchFiles` gives one result for each file of the patch. `action` is `added`,
   `modified`, `deleted` or `moved`, `path` is the path of the file, and `movedTo`
   is the new path of a moved file. One patch is one change in the `changes`
@@ -173,26 +185,28 @@ same path guard and the same change journal:
   write to a path that `Query.files` does not give is no change there. But when
   that write also makes a parent folder that `Query.files` gives, the new parent
   folder is one change.
-- The model can call the verbs by the catalog names too, and by the name and the
-  aliases of the field that does the same work:
+- The model can call the verbs by the catalog names too, by the name and the
+  aliases of the field that does the same work, and by the usual words for the
+  work:
 
-  | Verb | The catalog names |
+  | Verb | The other names |
   |---|---|
-  | `read` | `show`, `get`, `getFile`, `showFile` |
-  | `write` | `add`, `create`, `new`, `addFile`, `createFile`, `writeFile` |
+  | `read` | `show`, `get`, `getFile`, `showFile`, `readFile`, `readText`, `cat`, `view`, `open` |
+  | `write` | `add`, `create`, `new`, `addFile`, `createFile`, `writeFile`, `save`, `saveFile` |
   | `edit` | `update`, `change`, `updateFile`, `editFile` |
-  | `delete` | `remove`, `rm`, `del`, `removeFile`, `deleteFile` |
-  | `list` | `all` |
+  | `delete` | `remove`, `rm`, `del`, `removeFile`, `deleteFile`, `unlink`, `erase`, `trash` |
+  | `list` | `all`, `allFiles`, `ls`, `dir`, `listDir`, `listDirectory`, `readDir`, `lsDir`, `listFolder` |
   | `patch` | `patchFiles` |
-  | `makeDirectory` | `addFolder` |
-  | `removeDirectory` | `removeFolder` |
-  | `glob` | `globFiles`, `matchFiles` |
-  | `grep` | `grepFiles`, `searchFiles` |
+  | `makeDirectory` | `addFolder`, `mkdir`, `makeDir`, `createDirectory`, `createDir`, `newDirectory` |
+  | `removeDirectory` | `removeFolder`, `rmdir`, `removeDir`, `deleteDirectory`, `deleteDir` |
+  | `glob` | `globFiles`, `matchFiles`, `find`, `findFiles`, `listFiles` |
+  | `grep` | `grepFiles`, `searchFiles`, `search`, `rg`, `findText`, `searchText` |
 
-  `add`, `create`, `new`, `update`, `change` and `all` work only as
-  `tools.files.<name>`, because each catalog noun has these verbs.
-- `listFiles` and `findFiles` have two meanings. In `tools.files` they are `glob`.
-  In the endpoint they are `Query.files`.
+  `add`, `create`, `new`, `update`, `change`, `all` and `allFiles` work only as
+  `tools.files.<name>`.
+- `allFiles`, `listFiles` and `findFiles` have two meanings. In the endpoint they
+  are `Query.files`. In `tools.files`, `allFiles` is `list`, and `listFiles` and
+  `findFiles` are `glob`.
 
 ### Web
 
@@ -334,6 +348,43 @@ These are the rules of the capability:
   `environment`, and `buildRegistry()` fails.
 
 `EnvironmentCapability()` gives the same capability.
+
+### The MCP server registry
+
+`MCPServersTool(registry:)` gives a model the `mcpServers` tool over the
+`MCPServerRegistry` of the host. The tool also gives the `mcpServers` GraphQL
+endpoint to the clients of the host. The two read one table of names
+(`MCPServerNames`):
+
+| Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
+|---|---|---|---|
+| `list mcp servers` | `all` | `Query.mcpServers` | `servers`, `listMcpServers`, `listServers`, `allMcpServers`, `allServers` |
+| `show mcp server` | `get` | `Query.mcpServer` | `server`, `showMcpServer`, `showServer`, `getMcpServer`, `getServer` |
+| `add mcp server` | `create`, `new` | `Mutation.addMCPServer` | `addServer`, `createMcpServer`, `createServer`, `newMcpServer`, `newServer` |
+| `edit mcp server` | `update`, `change` | `Mutation.updateMCPServer` | `editMcpServer`, `editServer`, `updateServer`, `changeMcpServer`, `changeServer` |
+| `remove mcp server` | `delete`, `rm`, `del` | `Mutation.removeMCPServer` | `removeServer`, `deleteMcpServer`, `deleteServer`, `rmMcpServer`, `rmServer`, `delMcpServer`, `delServer` |
+| `enable mcp server`, `disable mcp server` | none | `Mutation.setMCPServerEnabled` | none |
+| none | none | `Query.cursor` | none |
+| none | none | `Subscription.changes` | `mcpServerChanges` |
+
+- `server` is another name of the noun: `add server` is `add mcp server`.
+- The key of a server is `name`. No parameter has an alias.
+- A model never gives a secret value. The tool takes the names of the secrets in
+  `secretHeaders` and `secretEnv`, and the host asks the user for the values. The
+  endpoint takes the values in `headerSecrets` and `envSecrets`.
+
+An error of the endpoint has one of these codes:
+
+| Code | The cause |
+|---|---|
+| `NOT_FOUND` | No server has the name. |
+| `DUPLICATE_NAME` | A server has the name already. |
+| `INVALID_NAME` | The name is not valid, or it is reserved. |
+| `INVALID_INPUT` | A field of the input breaks a rule. |
+| `SECRET_DECLINED` | The user gave no secret. |
+| `NO_SECRET_STORE` | The host cannot store a secret. |
+| `UNTRUSTED_CLIENT` | An external client reads or changes the servers. |
+| `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Read the servers and the cursor again. |
 
 ### Questions from an MCP server
 

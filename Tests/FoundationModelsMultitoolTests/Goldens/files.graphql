@@ -118,7 +118,7 @@ input AddFileInput {
 }
 
 """
-The file to change, and its full content or the edits: the parameters of tools.files.write or of tools.files.edit.
+The file to change, and its full content or the edits: the parameters of tools.files.edit.
 """
 input UpdateFileInput {
   """
@@ -392,7 +392,7 @@ type Mutation {
   ): File!
 
   """
-  Changes a file. With content, it replaces the whole file, as tools.files.write does. With find and replace, it edits the file, as tools.files.edit does. Gives the file, NOT_FOUND when nothing is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an edit that did not apply. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Changes a file, as tools.files.edit does. With content, it replaces the whole file. With find and replace, it edits the file. Gives the file, NOT_FOUND when nothing is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an edit that did not apply. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   updateFile(
     """The file, and its full content or the edits."""

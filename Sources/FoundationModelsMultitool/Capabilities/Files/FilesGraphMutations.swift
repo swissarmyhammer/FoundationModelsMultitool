@@ -21,8 +21,8 @@
 // The names come from the catalog contract (TestudoApp D250, D251): a verb
 // that does the work of a catalog operation of the `file` noun gives the
 // field the name of the contract. `addFile` does the work of `write` for a path
-// that has no file, `updateFile` does the work of `write` and of `edit` for a
-// path that has a file, and `removeFile` does the work of `delete`. `addFolder`
+// that has no file, `updateFile` does the work of `edit` for a path that has a
+// file, and `removeFile` does the work of `delete`. `addFolder`
 // does the work of `makeDirectory`, `removeFolder` the work of
 // `removeDirectory`, and `patchFiles` the work of `patch`. The fields of each
 // input are the parameters of the verb.
@@ -49,8 +49,8 @@ struct FilesGraphAddFileInput: Codable, Sendable {
     let content: String
 }
 
-/// The `UpdateFileInput` input object: the parameters of the `write` verb and
-/// of the `edit` verb. A call gives the content or the edits, and not the two.
+/// The `UpdateFileInput` input object: the parameters of the `edit` verb. A call
+/// gives the content or the edits, and not the two.
 struct FilesGraphUpdateFileInput: Codable, Sendable {
     /// The path of the file to change.
     let path: String
@@ -70,12 +70,6 @@ struct FilesGraphUpdateFileInput: Codable, Sendable {
     /// The 1-based occurrence to select when a find value matches more than
     /// one site, or `nil` for none.
     let occurrence: Int?
-
-    /// Whether the call gives a parameter of the `edit` verb other than the
-    /// path.
-    var hasEdits: Bool {
-        find != nil || replace != nil || replacesAll != nil || occurrence != nil
-    }
 }
 
 /// The `RemoveFileInput` input object: the parameters of the `delete` verb.
@@ -189,14 +183,14 @@ extension FilesGraphResolver {
             if let existing = try item(at: url) {
                 throw FilesGraphError.fileExists(path: existing.path)
             }
-            try await writeContent(input.content, to: input.path, at: url, existingFile: .refused)
+            try await writeContent(input.content, to: input.path, at: url)
             return try writtenItem(at: url, path: input.path)
         }
     }
 
-    /// Resolves `Mutation.updateFile`: the work of the `write` verb for the
-    /// full content of a file that is there, or the work of the `edit` verb
-    /// for the edits.
+    /// Resolves `Mutation.updateFile`: the work of the `edit` verb, for the
+    /// full content of a file that is there or for the edits. The verb has the
+    /// rule that a call gives one of the two.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -213,61 +207,35 @@ extension FilesGraphResolver {
         let input = arguments.input
         return try await write(in: context) {
             let url = try existingURL(of: input.path)
-            switch (input.content, input.hasEdits) {
-            case (let content?, false):
-                try await writeContent(content, to: input.path, at: url, existingFile: .replaced)
-            case (nil, true):
-                try await applyEdits(of: input)
-            case (_?, true), (nil, false):
-                throw FilesGraphError.invalidFile(correction: Self.contentOrEditsCorrection)
-            }
+            let result = try await Edit(context: self.context)
+                .call(
+                    arguments: EditArguments(
+                        path: input.path, find: input.find, replace: input.replace, replacesAll: input.replacesAll,
+                        occurrence: input.occurrence, content: input.content))
+            try Self.require(no: result.correction)
+            try Self.requireApplied(status: result.status, outcomes: result.outcomes)
             return try writtenItem(at: url, path: input.path)
         }
     }
 
-    /// The correction of an `updateFile` call that gives the content and the
-    /// edits, or none of them.
-    private static let contentOrEditsCorrection =
-        "Give `content` to replace the whole file, or `find` and `replace` to edit it. Give one of the two, and not "
-        + "the two together."
-
-    /// Writes the full content of a file with the work of the `write` verb.
+    /// Writes the full content of a new file with the work of the `write` verb.
     ///
     /// - Parameters:
     ///   - content: The full content.
     ///   - path: The path of the call.
     ///   - url: The location that the guard gave for the path, for the error.
-    ///   - existingFile: What to do when something is at the path.
     /// - Throws: ``FilesGraphError/fileExists(path:)`` when something is at
-    ///   the path and the rule refuses it, and
-    ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
-    ///   verb.
-    func writeContent(
-        _ content: String, to path: String, at url: URL, existingFile: AtomicWriter.ExistingFileRule
-    ) async throws {
+    ///   the path, and ``FilesGraphError/invalidFile(correction:)`` for a
+    ///   correction of the verb.
+    func writeContent(_ content: String, to path: String, at url: URL) async throws {
         let result: WriteResult
         do {
             result = try await Write(context: context)
-                .write(WriteArguments(path: path, content: content), existingFile: existingFile)
+                .write(WriteArguments(path: path, content: content), existingFile: .refused)
         } catch is AtomicWriter.DestinationExistsError {
             throw FilesGraphError.fileExists(path: clientPath(of: url))
         }
         try Self.require(no: result.correction)
-    }
-
-    /// Edits a file with the `edit` verb.
-    ///
-    /// - Parameter input: The input of the call, with the edits.
-    /// - Throws: ``FilesGraphError/invalidFile(correction:)`` for a correction
-    ///   of the verb or an edit that did not apply.
-    private func applyEdits(of input: FilesGraphUpdateFileInput) async throws {
-        let result = try await Edit(context: context)
-            .call(
-                arguments: EditArguments(
-                    path: input.path, find: input.find, replace: input.replace, replacesAll: input.replacesAll,
-                    occurrence: input.occurrence))
-        try Self.require(no: result.correction)
-        try Self.requireApplied(status: result.status, outcomes: result.outcomes)
     }
 
     /// Resolves `Mutation.removeFile`: the work of the `delete` verb.
@@ -541,8 +509,7 @@ extension FilesGraphAPI {
                 .description("The 1-based occurrence to select when a find value matches more than one site.")
         }
         .description(
-            "The file to change, and its full content or the edits: the parameters of tools.files.write or of "
-                + "tools.files.edit.")
+            "The file to change, and its full content or the edits: the parameters of tools.files.edit.")
     }
 
     /// The `RemoveFileInput` input object.
@@ -671,8 +638,8 @@ extension FilesGraphAPI {
                 Argument("input", at: \.input).description("The file, and its full content or the edits.")
             }
             .description(
-                "Changes a file. With content, it replaces the whole file, as tools.files.write does. With find and "
-                    + "replace, it edits the file, as tools.files.edit does. Gives the file, NOT_FOUND when nothing "
+                "Changes a file, as tools.files.edit does. With content, it replaces the whole file. With find and "
+                    + "replace, it edits the file. Gives the file, NOT_FOUND when nothing "
                     + "is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an "
                     + "edit that did not apply." + refusals),
             Field("removeFile", at: FilesGraphResolver.removeFile) {
