@@ -46,7 +46,7 @@ struct PatchArguments {
 
 /// The result of `tools.files.patch`: the whole-patch status with its
 /// per-file results, the unresolved fields of a retryable outcome, or the
-/// correction that says why nothing was applied.
+/// correction that says why the patch was not applied.
 ///
 /// `correction` and the patch fields are exclusive. An applied patch
 /// carries no correction, one `files` entry per touched file, and no
@@ -57,7 +57,7 @@ struct PatchArguments {
 /// `status`, empty `files`, and no unresolved field.
 @Generable(
     description:
-        "the patch's status with its per-file results, the unresolved fields of a retryable outcome, or the correction that says why nothing was applied."
+        "the patch's status with its per-file results, the unresolved fields of a retryable outcome, or the correction that says why the patch was not applied."
 )
 struct PatchResult {
 
@@ -82,7 +82,12 @@ struct PatchResult {
     /// on a correction.
     var outcome: String?
 
-    /// Why nothing was applied, or `nil` when the patch fields stand.
+    /// The sentences that name each file that an applied patch replaced or
+    /// removed and could not delete, with the hidden path where it stays;
+    /// `nil` when no such file stays, and when the patch was not applied.
+    var note: String?
+
+    /// Why the patch was not applied, or `nil` when the patch fields stand.
     var correction: String?
 }
 
@@ -131,19 +136,19 @@ extension Patch {
     /// - Parameter message: the correction the model reads and acts on.
     /// - Returns: the corrective ``PatchResult``.
     private static func corrective(_ message: String) -> PatchResult {
-        PatchResult(status: "", files: [], path: nil, outcome: nil, correction: message)
+        PatchResult(status: "", files: [], path: nil, outcome: nil, note: nil, correction: message)
     }
 
     // MARK: Execution
 
     /// Applies the patch envelope and answers the whole-patch status with
     /// its per-file results, a structured retryable outcome, or the
-    /// correction that says why nothing was applied.
+    /// correction that says why the patch was not applied.
     ///
     /// Rejects a read-only session, then parses the `patch` scalar via
     /// ``PatchParser`` (a parse failure becomes a correction naming the
     /// offending line) and applies the parsed hunks via
-    /// ``PatchEngine/apply(_:using:capturingContent:)`` against the
+    /// ``PatchEngine/apply(_:using:capturingContent:steps:)`` against the
     /// context's ``PathGuard``. A fully resolved patch commits every hunk
     /// atomically and reports one per-file result per touched file; an
     /// unresolved Update pair answers a structured, byte-identical outcome;
@@ -155,8 +160,10 @@ extension Patch {
     /// when the call has an ambient context, because the journal then posts
     /// one display diff for each changed file. A bare call with no
     /// recording does exactly the IO it always did. A
-    /// patch that fails changes no file: the engine undoes the writes before
-    /// the failure. When that undo fails too, the failure carries the files
+    /// patch that fails is undone: the engine undoes the writes before the
+    /// failure. The write that failed can leave a file that it cannot remove or
+    /// put back, and the correction then names that file. When the undo fails
+    /// too, the failure carries the files
     /// that stay changed on ``PatchEngine/Failure/committedOutcomes``, and
     /// they are committed before the correction is returned, so the change set never
     /// under-reports a mutation that landed. Every change of every outcome
@@ -172,6 +179,19 @@ extension Patch {
     /// - Parameter arguments: The patch envelope to apply.
     /// - Returns: The patch status with its per-file results, or the correction.
     func call(arguments: PatchArguments) async throws -> PatchResult {
+        await apply(arguments)
+    }
+
+    /// Does the work of ``call(arguments:)``. The `files` GraphQL endpoint
+    /// calls it too.
+    ///
+    /// - Parameters:
+    ///   - arguments: The patch envelope to apply.
+    ///   - steps: The file system calls of the renames.
+    /// - Returns: The patch status with its per-file results, or the correction.
+    func apply(
+        _ arguments: PatchArguments, steps: AtomicWriter.RenameSteps = .system
+    ) async -> PatchResult {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
 
@@ -179,7 +199,8 @@ extension Patch {
             .resolveAsync(corrective: Self.corrective) { hunks in
                 let capturingContent = context.changes.capturesChanges(through: toolContext)
                 return await answer(
-                    to: PatchEngine.apply(hunks, using: context.pathGuard, capturingContent: capturingContent),
+                    to: PatchEngine.apply(
+                        hunks, using: context.pathGuard, capturingContent: capturingContent, steps: steps),
                     through: toolContext)
             }
     }
@@ -193,13 +214,14 @@ extension Patch {
     ///     its call, or `nil` on a bare session.
     /// - Returns: the result of the verb.
     func answer(
-        to result: Result<[PatchEngine.FileOutcome], PatchEngine.Failure>,
+        to result: Result<PatchEngine.AppliedPatch, PatchEngine.Failure>,
         through toolContext: ToolContext?
     ) async -> PatchResult {
         switch result {
-        case .success(let outcomes):
-            await Self.commit(outcomes, in: context, through: toolContext)
-            return Self.appliedResult(from: outcomes)
+        case .success(let applied):
+            await Self.commit(applied.outcomes, in: context, through: toolContext)
+            return Self.appliedResult(
+                from: applied.outcomes, note: applied.note(shownPath: context.pathGuard.shownPath(of:)))
         case .failure(let failure):
             await Self.commit(failure.committedOutcomes, in: context, through: toolContext)
             return Self.result(for: failure)
@@ -310,14 +332,17 @@ extension Patch {
 
     /// Build the applied ``PatchResult`` projecting every committed file outcome.
     ///
-    /// - Parameter outcomes: the engine's per-file outcomes for the committed patch.
+    /// - Parameters:
+    ///   - outcomes: the engine's per-file outcomes for the committed patch.
+    ///   - note: the ``PatchResult/note`` of the result.
     /// - Returns: the applied result, with the unresolved fields left `nil`.
-    private static func appliedResult(from outcomes: [PatchEngine.FileOutcome]) -> PatchResult {
+    private static func appliedResult(from outcomes: [PatchEngine.FileOutcome], note: String?) -> PatchResult {
         PatchResult(
             status: EditOutcomeProjection.appliedStatus,
             files: outcomes.map { EditOutcomeProjection.encodedText(fileResult($0)) },
             path: nil,
             outcome: nil,
+            note: note,
             correction: nil
         )
     }
@@ -388,6 +413,7 @@ extension Patch {
             path: path,
             outcome: EditOutcomeProjection.encodedText(
                 EditOutcomeProjection.outcome(for: resolution, find: pair.find)),
+            note: nil,
             correction: nil
         )
     }
@@ -416,7 +442,9 @@ extension Patch {
 /// before any mutation: every file stays byte-identical and the `status`
 /// (`ambiguous`, `nearMiss`, `alreadyApplied`, `consumedTarget`) with the
 /// failing file's `path` and its JSON `outcome` — the same candidates and
-/// near-miss diffs the `edit` verb reports — says how to retry. The
+/// near-miss diffs the `edit` verb reports — says how to retry. When an
+/// applied patch cannot delete a file that it replaced or removed, the
+/// `note` says where that file stays. The
 /// session's ``FileChangeJournal`` delivers every committed mutation to the
 /// session as one event when it is recording, the part of a patch whose
 /// undo failed included. Under an ambient context, the journal
@@ -491,9 +519,9 @@ struct Patch: Tool {
         let version = 2
         *** End Patch
 
-        Use absolute paths. All sections apply together atomically: if any section fails (bad \
-        path, a Find that does not match, an Add onto an existing file), NOTHING is written and \
-        a correction explains what to fix.
+        Use absolute paths. All sections apply together atomically: if any section does not \
+        resolve (bad path, a Find that does not match, an Add onto an existing file), NOTHING is \
+        written and a correction explains what to fix.
         """
 
     /// The session context this verb applies against, which the files capability owns.

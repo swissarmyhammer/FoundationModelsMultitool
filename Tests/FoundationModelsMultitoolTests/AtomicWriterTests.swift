@@ -308,6 +308,20 @@ import Testing
         #expect(error?.description.contains(target.path) == true)
     }
 
+    @Test func aTemporaryFileThatCannotBeRemovedIsInTheError() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        let target = root.appendingPathComponent("file.txt")
+        defer { TestSupport.unlockTemporaryFileLeftovers(in: root) }
+
+        let error = #expect(throws: AtomicWriteError.self) {
+            try AtomicWriter.write(
+                Data("new\n".utf8), to: target, steps: .withTemporaryFileThatStays(for: target.path))
+        }
+
+        let temporaryFile = try #require(TestSupport.temporaryFileLeftovers(in: root).first)
+        #expect(error?.leftFiles.map(\.url.lastPathComponent) == [temporaryFile])
+    }
+
     /// The order: the exclusive step makes the file, another writer replaces
     /// it, and then the disk is full.
     @Test func aWriteThatFailsKeepsAFileThatReplacedTheNewFile() throws {
@@ -348,10 +362,11 @@ import Testing
         /// error gives as the original.
         ///
         /// - Parameter steps: the calls of the file system.
-        /// - Returns: the files of the error, and the bytes of the original.
+        /// - Returns: the reason and the files of the error, and the bytes of
+        ///   the original.
         func failure(
             steps: AtomicWriter.RenameSteps
-        ) throws -> (leftFiles: [AtomicWriter.LeftFile], original: Data?) {
+        ) throws -> (reason: String, leftFiles: [AtomicWriter.LeftFile], original: Data?) {
             let error = #expect(throws: AtomicWriteError.self) {
                 try AtomicWriter.exchange(source, with: destination, steps: steps)
             }
@@ -360,7 +375,7 @@ import Testing
                 guard case .original(of: destination, let url) = file else { return nil }
                 return url
             }.first
-            return (leftFiles, try original.map { try Data(contentsOf: $0) })
+            return (error?.writeFailureReason() ?? "", leftFiles, try original.map { try Data(contentsOf: $0) })
         }
     }
 
@@ -394,6 +409,7 @@ import Testing
 
         #expect(failure.original == Data("original\n".utf8))
         #expect(failure.leftFiles.contains(.newFile(at: exchange.destination)))
+        #expect(failure.reason.contains("the undo failed: could not replace \(source.path)"))
     }
 
     @Test func theUndoOfAnExchangeKeepsTheFileOfAnotherWriter() throws {
@@ -553,6 +569,39 @@ extension AtomicWriter.RenameSteps {
         rename: withNoRenameFlags.rename,
         copy: { _, destination in fchflags(destination, UInt32(UF_IMMUTABLE)) == 0 ? ENOSPC : EIO },
         changeFlags: { _, _ in EPERM })
+
+    /// The calls of the system, where a file that a step replaces or removes
+    /// gets a flag that refuses its removal, after the rename of the step.
+    static let withKeptFilesThatStay = AtomicWriter.RenameSteps(
+        rename: { source, target, flags in
+            if let code = system.rename(source, target, flags) { return code }
+            if flags == UInt32(RENAME_EXCL) { return nil }
+            let kept = flags == UInt32(RENAME_SWAP) ? source : target
+            return TestSupport.setImmutable(kept.path, to: true) ? nil : EIO
+        },
+        copy: system.copy,
+        changeFlags: system.changeFlags)
+
+    /// The calls of the system, where something is at the destination of each
+    /// rename, and the temporary file gets a flag that refuses its removal.
+    static let withTakenPathAndTemporaryFileThatStays = AtomicWriter.RenameSteps(
+        rename: { source, _, _ in TestSupport.setImmutable(source.path, to: true) ? EEXIST : EIO },
+        copy: system.copy,
+        changeFlags: system.changeFlags)
+
+    /// The calls of the system, where the rename onto one path fails, and the
+    /// temporary file gets a flag that refuses its removal.
+    ///
+    /// - Parameter path: the path.
+    /// - Returns: the calls.
+    static func withTemporaryFileThatStays(for path: String) -> AtomicWriter.RenameSteps {
+        var steps = system
+        steps.rename = { source, target, flags in
+            guard target.path == path else { return system.rename(source, target, flags) }
+            return TestSupport.setImmutable(source.path, to: true) ? ENOSPC : EIO
+        }
+        return steps
+    }
 }
 
 extension URL {

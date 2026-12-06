@@ -171,7 +171,7 @@ extension FilesGraphResolver {
     ///   - arguments: The input.
     /// - Returns: The file that the call made.
     /// - Throws: The refusals of ``write(in:_:)``,
-    ///   ``FilesGraphError/fileExists(path:)`` for a path that has a file, a
+    ///   ``FilesGraphError/fileExists(reason:)`` for a path that has a file, a
     ///   folder or a package, and ``FilesGraphError/invalidFile(correction:)``
     ///   for a correction of the verb.
     func addFile(
@@ -181,7 +181,7 @@ extension FilesGraphResolver {
         return try await write(in: context) {
             let url = try guardedURL(of: input.path)
             if let existing = try item(at: url) {
-                throw FilesGraphError.fileExists(path: existing.path)
+                throw FilesGraphError.fileExists(reason: FilesGraphError.fileExistsReason(path: existing.path))
             }
             try await writeContent(input.content, to: input.path, at: url)
             return try writtenItem(at: url, path: input.path)
@@ -224,16 +224,22 @@ extension FilesGraphResolver {
     ///   - content: The full content.
     ///   - path: The path of the call.
     ///   - url: The location that the guard gave for the path, for the error.
-    /// - Throws: ``FilesGraphError/fileExists(path:)`` when something is at
+    ///   - steps: The file system calls of the write.
+    /// - Throws: ``FilesGraphError/fileExists(reason:)`` when something is at
     ///   the path, and ``FilesGraphError/invalidFile(correction:)`` for a
     ///   correction of the verb.
-    func writeContent(_ content: String, to path: String, at url: URL) async throws {
+    func writeContent(
+        _ content: String, to path: String, at url: URL, steps: AtomicWriter.RenameSteps = .system
+    ) async throws {
         let result: WriteResult
         do {
             result = try await Write(context: context)
-                .write(WriteArguments(path: path, content: content), existingFile: .refused)
-        } catch is AtomicWriter.DestinationExistsError {
-            throw FilesGraphError.fileExists(path: clientPath(of: url))
+                .write(WriteArguments(path: path, content: content), existingFile: .refused, steps: steps)
+        } catch let error as AtomicWriter.DestinationExistsError {
+            throw FilesGraphError.fileExists(
+                reason: PathCorrective.message(
+                    FilesGraphError.fileExistsReason(path: clientPath(of: url)), leftFiles: error.leftFiles,
+                    shownPath: context.pathGuard.shownPath(of:)))
         }
         try Self.require(no: result.correction)
     }
@@ -270,15 +276,31 @@ extension FilesGraphResolver {
     func patchFiles(
         context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphPatchFilesInput>
     ) async throws -> FilesGraphPatchFilesPayload {
-        let patch = arguments.input.patch
-        return try await write(in: context) {
+        try await applyPatch(arguments.input.patch, in: context)
+    }
+
+    /// Applies a patch envelope with the work of the `patch` verb. A note of
+    /// the verb is a warning of the response, because the patch is applied.
+    ///
+    /// - Parameters:
+    ///   - patch: The patch envelope.
+    ///   - context: The context of the call.
+    ///   - steps: The file system calls of the renames.
+    /// - Returns: The status and the result of each file of the patch.
+    /// - Throws: The errors of ``patchFiles(context:arguments:)``.
+    func applyPatch(
+        _ patch: String, in context: FilesGraphContext, steps: AtomicWriter.RenameSteps = .system
+    ) async throws -> FilesGraphPatchFilesPayload {
+        try await write(in: context) {
             // The verb gives the correction of an envelope that does not parse.
             for path in (try? PatchParser.parse(patch).get())?.flatMap(\.paths) ?? [] {
                 _ = try guardedURL(of: path)
             }
-            let result = try await Patch(context: self.context).call(arguments: PatchArguments(patch: patch))
+            let result = await Patch(context: self.context)
+                .apply(PatchArguments(patch: patch), steps: steps)
             try Self.require(no: result.correction)
             try Self.requireApplied(status: result.status, outcomes: result.outcome.map { [$0] } ?? [])
+            if let note = result.note { await context.warnings.add(note) }
             return FilesGraphPatchFilesPayload(status: result.status, files: try result.files.map(clientFileResult))
         }
     }
@@ -653,8 +675,9 @@ extension FilesGraphAPI {
             }
             .description(
                 "Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives "
-                    + "the result of each file, or INVALID_FILE when the patch did not apply. A patch that does not "
-                    + "apply changes no file. If the undo of a failed write also fails, the correction says so."
+                    + "the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the "
+                    + "patch undoes its other writes. The correction gives the location of each file that the failed "
+                    + "write could not remove or put back. If the undo also fails, the correction says so."
                     + refusals),
             Field("addFolder", at: FilesGraphResolver.addFolder) {
                 Argument("input", at: \.input).description("The folder.")

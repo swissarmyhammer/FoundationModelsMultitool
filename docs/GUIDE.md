@@ -158,14 +158,22 @@ same path guard and the same change journal:
   is the new path of a moved file. One patch is one change in the `changes`
   subscription.
 - A patch that fails changes no file, in `patchFiles` and in the `patch` verb of
-  the model. When a write fails after other writes of the patch, the patch undoes
-  those writes. An add, or a move to a new path, does not replace a file that
-  another program makes at the same moment: the patch fails. Three limits stay. A
-  crash of the process during the writes can leave a part of the patch. The write
-  that fails can leave a new file that it cannot remove, or an original file that
-  it cannot put back: the correction gives the location of that file. If the
-  undo also fails, the correction says so, and it gives the location of each
-  original file that the patch did not put back.
+  the model, with the limits below. When a write fails after other writes of the
+  patch, the patch undoes those writes. An add, or a move to a new path, does not
+  replace a file that another program makes at the same moment: the patch fails.
+  Three limits stay. A crash of the process during the writes can leave a part of
+  the patch. The write that fails can leave a new file that it cannot remove, or
+  an original file that it cannot put back: the correction gives the location of
+  that file. If the undo also fails, the correction gives the cause, and the
+  location of each original file that the patch did not put back.
+- The message of an error gives each path in the session folder relative to that
+  folder: the path of the file, the paths in the cause, and the location of a
+  file that stays. The corrections of the verbs of the model give absolute paths.
+- A patch that succeeds can leave a hidden copy of a file that it replaced or
+  removed, when the system refuses the delete of that copy. The patch is still
+  applied. The `note` of the `patch` verb, or `extensions.warnings` of the
+  `patchFiles` response, gives the location of the copy, so that you can delete
+  it.
 - `removeFile` and `removeFolder` give the `id` and the `path` of the item that
   they removed. `removeFile` also gives `file`, the file that applies after the
   remove. It is always null, because a file has no layer. A path where there is

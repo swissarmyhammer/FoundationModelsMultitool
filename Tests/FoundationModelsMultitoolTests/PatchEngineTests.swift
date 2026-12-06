@@ -1,4 +1,5 @@
 import Foundation
+import TelemetryTestSupport
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -324,6 +325,42 @@ import Testing
         #expect(failure.committedOutcomes.isEmpty)
     }
 
+    /// The first folder permits the temporary file, and refuses its removal.
+    /// The second folder refuses the next temporary file.
+    @Test func aStageFailureNamesTheTemporaryFileThatStays() throws {
+        let (root, pathGuard) = Self.makeFixture()
+        let appendOnly = root.appendingPathComponent("append-only", isDirectory: true)
+        let locked = root.appendingPathComponent("locked", isDirectory: true)
+        for folder in [appendOnly, locked] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        defer {
+            TestSupport.setAppendOnly(appendOnly, to: false)
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: Self.writableDirectoryMode], ofItemAtPath: locked.path)
+        }
+        #expect(TestSupport.setAppendOnly(appendOnly, to: true))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: Self.readOnlyDirectoryMode], ofItemAtPath: locked.path)
+
+        let failure = Self.failure(
+            PatchEngine.apply(
+                [
+                    .addFile(path: TestSupport.path("a.txt", in: appendOnly), contents: "a\n"),
+                    .addFile(path: TestSupport.path("b.txt", in: locked), contents: "b\n"),
+                ], using: pathGuard))
+
+        guard case .corrective(let message, let committed) = failure else {
+            Issue.record("expected .corrective for a folder that refuses a new file")
+            return
+        }
+        let temporaryFile = try #require(TestSupport.temporaryFileLeftovers(in: appendOnly).first)
+        #expect(message.hasPrefix("A file in the patch could not be staged for writing, so no files were changed: "))
+        #expect(message.contains(" A new file that can be incomplete stays at "))
+        #expect(message.hasSuffix("/append-only/\(temporaryFile)."))
+        #expect(committed.isEmpty)
+    }
+
     // MARK: Phase-2 removal failure
 
     @Test func deleteWhoseUnlinkFailsAbortsRatherThanReportingAFalseDeletion() throws {
@@ -521,6 +558,29 @@ import Testing
         }
         #expect(message.contains(kept))
         #expect(Self.bytes(TestSupport.path(kept, in: root)) == Data("first\n".utf8))
+    }
+
+    @Test func anUndoThatFailsGivesItsCauseToTheCallerAndToTheLog() async throws {
+        let (root, pathGuard) = Self.makeFixture()
+        let source = try Self.seed(Data("payload\n".utf8), named: "source.txt", in: root)
+        let destination = TestSupport.path("new.txt", in: root)
+        #expect(TestSupport.setImmutable(source, to: true))
+        defer { for path in [source, destination] { TestSupport.setImmutable(path, to: false) } }
+
+        let (failure, records) = try await TelemetryCapture.run(forbidding: [root.lastPathComponent]) { context in
+            let failure = try Self.failure(
+                [.updateFile(path: source, movePath: destination, pairs: [])], using: pathGuard,
+                beforeUndo: { TestSupport.setImmutable(destination, to: true) })
+            return (failure, LogReadback.records(.patchUndoFailed, in: context))
+        }
+
+        guard case .corrective(let message, _) = failure else {
+            Issue.record("expected .corrective for an undo that fails")
+            return
+        }
+        #expect(message.contains("the undo of the patch failed: could not remove "))
+        #expect(message.contains("new.txt: Operation not permitted."))
+        #expect(records.map(\.level) == [.error])
     }
 
     @Test func anUndoThatFailsCarriesTheOutcomesThatStayOnDisk() throws {
@@ -885,8 +945,8 @@ import Testing
         capturingContent: Bool = false
     ) throws -> [PatchEngine.FileOutcome] {
         switch PatchEngine.apply(hunks, using: pathGuard, capturingContent: capturingContent) {
-        case .success(let outcomes):
-            return outcomes
+        case .success(let applied):
+            return applied.outcomes
         case .failure(let failure):
             Issue.record("expected success, got failure: \(failure)")
             throw failure
@@ -898,7 +958,7 @@ import Testing
     /// - Parameter result: the apply result to unwrap.
     /// - Returns: the failure, or a sentinel after a recorded issue.
     private static func failure(
-        _ result: Result<[PatchEngine.FileOutcome], PatchEngine.Failure>
+        _ result: Result<PatchEngine.AppliedPatch, PatchEngine.Failure>
     ) -> PatchEngine.Failure {
         switch result {
         case .success:

@@ -77,12 +77,30 @@ struct FilesGraphMutationTests {
         let resolver = FilesGraphResolver(context: setup.context)
         let url = try resolver.guardedURL(of: "a.md")
 
-        await #expect(throws: FilesGraphError.fileExists(path: "a.md")) {
+        await #expect(throws: FilesGraphError.fileExists(reason: "A file or a folder is at a.md already.")) {
             try await resolver.writeContent("new", to: "a.md", at: url)
         }
 
         #expect(setup.text(of: "a.md") == Self.text)
         #expect(await setup.context.changes.drain().changes.isEmpty)
+    }
+
+    @Test("the FILE_EXISTS of addFile names a temporary file that stays, with its relative path")
+    func theFileExistsErrorNamesATemporaryFileThatStays() async throws {
+        let setup = Setup()
+        try setup.write("a.md", text: Self.text)
+        defer { TestSupport.unlockTemporaryFileLeftovers(in: setup.root) }
+        let resolver = FilesGraphResolver(context: setup.context)
+        let url = try resolver.guardedURL(of: "a.md")
+
+        let error = await #expect(throws: FilesGraphError.self) {
+            try await resolver.writeContent(
+                "new", to: "a.md", at: url, steps: .withTakenPathAndTemporaryFileThatStays)
+        }
+
+        let temporaryFile = try #require(TestSupport.temporaryFileLeftovers(in: setup.root).first)
+        #expect(error?.code == "FILE_EXISTS")
+        #expect(error?.message.contains(" A new file that can be incomplete stays at \(temporaryFile). ") == true)
     }
 
     @Test("addFile calls of one path that run at the same time make the file one time")
@@ -322,6 +340,22 @@ struct FilesGraphMutationTests {
 
     // MARK: - patchFiles
 
+    @Test("an applied patchFiles gives a warning with the relative path of an old file that it cannot delete")
+    func patchFilesWarnsAboutAnOldFileThatStays() async throws {
+        let setup = Setup()
+        try setup.write("a.txt", text: Self.text)
+        defer { TestSupport.unlockTemporaryFileLeftovers(in: setup.root) }
+        let context = FilesGraphContext(changes: setup.graph.changes, viewer: nil)
+
+        let payload = try await FilesGraphResolver(context: setup.context).applyPatch(
+            "*** Begin Patch\n*** Delete File: a.txt\n*** End Patch\n", in: context, steps: .withKeptFilesThatStay)
+
+        #expect(payload.status == "applied")
+        let kept = try #require(TestSupport.temporaryFileLeftovers(in: setup.root).first)
+        let warnings = await context.warnings.list.map(\.message)
+        #expect(warnings.count == 1 && warnings.first?.hasSuffix(" The original of a.txt is at \(kept).") == true)
+    }
+
     /// The document that applies the patch of the `patch` variable.
     private static let patchFiles =
         "mutation($patch: String!) { patchFiles(input: { patch: $patch }) { status files } }"
@@ -496,6 +530,7 @@ struct FilesGraphMutationTests {
         let reply = try await setup.run(Self.patchFiles, variables: ["patch": .string(sections)])
 
         #expect(reply.codes == [section.code], "messages: \(reply.messages)")
+        #expect(!reply.messages.contains { $0.contains(setup.root.path) }, "messages: \(reply.messages)")
         let paths = try FileManager.default.subpathsOfDirectory(atPath: setup.root.path)
         let texts = paths.compactMap { path in setup.text(of: path).map { (path, $0) } }
         #expect(Dictionary(uniqueKeysWithValues: texts) == Self.patchedTexts)
@@ -608,6 +643,101 @@ struct FilesGraphMutationTests {
         let reply = try await setup.run(#"mutation { removeFolder(input: { path: "Tree" }) { removed } }"#)
 
         #expect(reply.codes == ["INVALID_FILE"])
+    }
+
+    // MARK: - The paths of a message
+
+    /// A call that fails, because `Locked` is a folder that refuses each
+    /// change, or because the call is not correct. Each call gives an absolute
+    /// path in the session folder.
+    enum RefusedCall: String, CaseIterable, Sendable {
+        case addFile, addFileInAnAbsentFolder, updateFileWithContent, updateFileWithEdits, updateOfAReadOnlyFile
+        case updateOfABinaryFile, removeFile, removeFileOfAFolder, patchFiles, addFolder, addFolderOnAFile
+        case removeFolder, removeFolderOfAFile, removeFolderOfTheRoot, pathThroughTheParent, glob, grep
+
+        /// The document of the call.
+        ///
+        /// - Parameter root: The session folder.
+        /// - Returns: The document.
+        func document(in root: URL) -> String {
+            let folder = "\(root.path)/Locked"
+            let edit = #"find: ["hello"], replace: ["goodbye"]"#
+            return switch self {
+            case .addFile: #"mutation { addFile(input: { path: "\#(folder)/b.txt", content: "x" }) { id } }"#
+            case .addFileInAnAbsentFolder:
+                #"mutation { addFile(input: { path: "\#(folder)/No/b.txt", content: "x" }) { id } }"#
+            case .updateFileWithContent:
+                #"mutation { updateFile(input: { path: "\#(folder)/a.txt", content: "x" }) { id } }"#
+            case .updateFileWithEdits, .updateOfAReadOnlyFile, .updateOfABinaryFile:
+                #"mutation { updateFile(input: { path: "\#(folder)/a.txt", \#(edit) }) { id } }"#
+            case .removeFile: #"mutation { removeFile(input: { path: "\#(folder)/a.txt" }) { id } }"#
+            case .removeFileOfAFolder: #"mutation { removeFile(input: { path: "\#(folder)" }) { id } }"#
+            case .patchFiles: FilesGraphMutationTests.patchFiles
+            case .addFolder: #"mutation { addFolder(input: { path: "\#(folder)/New" }) { path } }"#
+            case .addFolderOnAFile: #"mutation { addFolder(input: { path: "\#(folder)/a.txt" }) { path } }"#
+            case .removeFolder: #"mutation { removeFolder(input: { path: "\#(folder)", recursive: true }) { id } }"#
+            case .removeFolderOfAFile: #"mutation { removeFolder(input: { path: "\#(folder)/a.txt" }) { id } }"#
+            case .removeFolderOfTheRoot: #"mutation { removeFolder(input: { path: "\#(root.path)" }) { id } }"#
+            case .pathThroughTheParent: #"mutation { removeFile(input: { path: "\#(folder)/../a.txt" }) { id } }"#
+            case .glob: #"{ glob(pattern: "*", path: "\#(folder)/No") { __typename } }"#
+            case .grep: #"{ grep(pattern: "x", path: "\#(folder)/No.txt") { __typename } }"#
+            }
+        }
+
+        /// The bytes of `Locked/a.txt`.
+        var data: Data {
+            self == .updateOfABinaryFile ? Data([0xFF]) : Data(FilesGraphMutationTests.text.utf8)
+        }
+
+        /// The permission bits of `Locked/a.txt`.
+        var fileMode: Int { self == .updateOfAReadOnlyFile ? 0o444 : 0o644 }
+
+        /// The permission bits of a folder that refuses each change.
+        static let lockedFolderMode = 0o555
+
+        /// The permission bits of a folder that permits each change.
+        static let openFolderMode = 0o755
+    }
+
+    @Test(
+        "the message of a call that fails does not have the path of the session folder",
+        arguments: RefusedCall.allCases)
+    func aMessageDoesNotHaveThePathOfTheSessionFolder(call: RefusedCall) async throws {
+        let setup = Setup()
+        try setup.write("Locked/a.txt", data: call.data)
+        let folder = setup.root.appendingPathComponent("Locked").path
+        let files = FileManager.default
+        try files.setAttributes([.posixPermissions: call.fileMode], ofItemAtPath: folder + "/a.txt")
+        try files.setAttributes([.posixPermissions: RefusedCall.lockedFolderMode], ofItemAtPath: folder)
+        defer { try? files.setAttributes([.posixPermissions: RefusedCall.openFolderMode], ofItemAtPath: folder) }
+        let variables: [String: Map] =
+            call == .patchFiles ? ["patch": .string(Self.addPatch("Locked/p.txt", in: setup.root))] : [:]
+
+        let reply = try await setup.run(call.document(in: setup.root), variables: variables)
+
+        let code = call == .pathThroughTheParent ? "PATH_REFUSED" : "INVALID_FILE"
+        #expect(reply.codes == [code], "messages: \(reply.messages)")
+        #expect(!reply.messages.contains { $0.contains(setup.root.path) }, "messages: \(reply.messages)")
+    }
+
+    @Test("the correction of updateFile has the relative paths of the file, the cause and the file that stays")
+    func theCorrectionOfUpdateFileHasRelativePaths() async throws {
+        let setup = Setup()
+        try setup.write("Sub/a.txt", text: Self.text)
+        let folder = setup.root.appendingPathComponent("Sub", isDirectory: true)
+        #expect(TestSupport.setAppendOnly(folder, to: true))
+        defer { TestSupport.setAppendOnly(folder, to: false) }
+
+        let reply = try await setup.run(
+            #"mutation { updateFile(input: { path: "Sub/a.txt", find: ["hello"], replace: ["goodbye"] }) { id } }"#)
+
+        let temporaryFile = try #require(TestSupport.temporaryFileLeftovers(in: folder).first)
+        #expect(
+            reply.messages == [
+                "The edit resolved but could not be committed: Sub/a.txt "
+                    + "(could not replace Sub/a.txt: Operation not permitted) "
+                    + "A new file that can be incomplete stays at Sub/\(temporaryFile)."
+            ])
     }
 
     // MARK: - Who can write
