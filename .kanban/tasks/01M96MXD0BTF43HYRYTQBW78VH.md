@@ -23,6 +23,6 @@ Send the coordinator the port shape, the field name of the endpoint, the limits,
 ## Tests
 
 - A read of a range gives exactly those messages with their numbers.
-- Three agent messages that follow one another are three messages.
+- The stream parts of one agent response are one message (the user: 'what you combine into a thought or agent response, the final is one message'). Two responses with a tool call between them are two messages.
 - The tool and the endpoint give the same messages for the same arguments.
 - A viewer that cannot see the session gets the same refusal as for `show session`. #tool-consistency
