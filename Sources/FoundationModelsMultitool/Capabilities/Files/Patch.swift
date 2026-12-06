@@ -183,17 +183,14 @@ extension Patch {
     }
 
     /// Does the work of ``call(arguments:)``. The `files` GraphQL endpoint
-    /// calls it with the form of its paths.
+    /// calls it too.
     ///
     /// - Parameters:
     ///   - arguments: The patch envelope to apply.
     ///   - steps: The file system calls of the renames.
-    ///   - shownPath: Gives the path of a location in ``PatchResult/note``. The
-    ///     default is the absolute path.
     /// - Returns: The patch status with its per-file results, or the correction.
     func apply(
-        _ arguments: PatchArguments, steps: AtomicWriter.RenameSteps = .system,
-        shownPath: @Sendable (URL) -> String = { $0.path }
+        _ arguments: PatchArguments, steps: AtomicWriter.RenameSteps = .system
     ) async -> PatchResult {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
@@ -204,7 +201,7 @@ extension Patch {
                 return await answer(
                     to: PatchEngine.apply(
                         hunks, using: context.pathGuard, capturingContent: capturingContent, steps: steps),
-                    through: toolContext, shownPath: shownPath)
+                    through: toolContext)
             }
     }
 
@@ -215,17 +212,16 @@ extension Patch {
     ///   - result: the engine result.
     ///   - toolContext: the ambient context the verb read at the start of
     ///     its call, or `nil` on a bare session.
-    ///   - shownPath: gives the path of a location in ``PatchResult/note``.
     /// - Returns: the result of the verb.
     func answer(
         to result: Result<PatchEngine.AppliedPatch, PatchEngine.Failure>,
-        through toolContext: ToolContext?,
-        shownPath: @Sendable (URL) -> String = { $0.path }
+        through toolContext: ToolContext?
     ) async -> PatchResult {
         switch result {
         case .success(let applied):
             await Self.commit(applied.outcomes, in: context, through: toolContext)
-            return Self.appliedResult(from: applied.outcomes, note: applied.note(shownPath: shownPath))
+            return Self.appliedResult(
+                from: applied.outcomes, note: applied.note(shownPath: context.pathGuard.shownPath(of:)))
         case .failure(let failure):
             await Self.commit(failure.committedOutcomes, in: context, through: toolContext)
             return Self.result(for: failure)

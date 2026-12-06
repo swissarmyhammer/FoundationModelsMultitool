@@ -137,6 +137,9 @@ same path guard and the same change journal:
   an original file that it cannot put back: the correction gives the location of
   that file. If the undo also fails, the correction gives the cause, and the
   location of each original file that the patch did not put back.
+- The message of an error gives each path in the session folder relative to that
+  folder: the path of the file, the paths in the cause, and the location of a
+  file that stays. The corrections of the verbs of the model give absolute paths.
 - A patch that succeeds can leave a hidden copy of a file that it replaced or
   removed, when the system refuses the delete of that copy. The patch is still
   applied. The `note` of the `patch` verb, or `extensions.warnings` of the

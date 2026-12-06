@@ -375,7 +375,7 @@ import Testing
                 guard case .original(of: destination, let url) = file else { return nil }
                 return url
             }.first
-            return (error?.writeFailureReason ?? "", leftFiles, try original.map { try Data(contentsOf: $0) })
+            return (error?.writeFailureReason() ?? "", leftFiles, try original.map { try Data(contentsOf: $0) })
         }
     }
 
@@ -579,6 +579,13 @@ extension AtomicWriter.RenameSteps {
             let kept = flags == UInt32(RENAME_SWAP) ? source : target
             return TestSupport.setImmutable(kept.path, to: true) ? nil : EIO
         },
+        copy: system.copy,
+        changeFlags: system.changeFlags)
+
+    /// The calls of the system, where something is at the destination of each
+    /// rename, and the temporary file gets a flag that refuses its removal.
+    static let withTakenPathAndTemporaryFileThatStays = AtomicWriter.RenameSteps(
+        rename: { source, _, _ in TestSupport.setImmutable(source.path, to: true) ? EEXIST : EIO },
         copy: system.copy,
         changeFlags: system.changeFlags)
 

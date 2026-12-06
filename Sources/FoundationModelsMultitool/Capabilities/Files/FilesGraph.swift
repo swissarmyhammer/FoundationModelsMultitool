@@ -219,7 +219,7 @@ enum FilesGraphError: CodedError, Equatable {
         /// The code of ``FilesGraphError/readOnly``.
         case readOnly = "FILE_READ_ONLY"
 
-        /// The code of ``FilesGraphError/fileExists(path:)``.
+        /// The code of ``FilesGraphError/fileExists(reason:)``.
         case fileExists = "FILE_EXISTS"
 
         /// The code of ``FilesGraphError/invalidFile(correction:)``.
@@ -246,8 +246,9 @@ enum FilesGraphError: CodedError, Equatable {
     case readOnly
 
     /// `FILE_EXISTS`: the path of `addFile` has a file, a folder or a
-    /// package, and `addFile` does not replace it.
-    case fileExists(path: String)
+    /// package, and `addFile` does not replace it. The reason is
+    /// ``fileExistsReason(path:)``, with each file that the call leaves.
+    case fileExists(reason: String)
 
     /// `INVALID_FILE`: the input of the call is not correct, or the verb that
     /// does the work of the call refused it, for example an edit whose find
@@ -266,6 +267,14 @@ enum FilesGraphError: CodedError, Equatable {
         }
     }
 
+    /// The sentence of ``fileExists(reason:)`` that names the path.
+    ///
+    /// - Parameter path: The path that a client sees.
+    /// - Returns: The sentence.
+    static func fileExistsReason(path: String) -> String {
+        "A file or a folder is at \(path) already."
+    }
+
     /// The message of the error: what is wrong, and how to correct the call.
     var message: String {
         switch self {
@@ -277,8 +286,8 @@ enum FilesGraphError: CodedError, Equatable {
             "The diffs cannot be read from the git repository of the session folder: \(reason)"
         case .readOnly:
             "The session is read-only, so no file of the session can change."
-        case .fileExists(let path):
-            "A file or a folder is at \(path) already. To change a file that is there, call updateFile."
+        case .fileExists(let reason):
+            "\(reason) To change a file that is there, call updateFile."
         case .invalidFile(let correction):
             correction
         }

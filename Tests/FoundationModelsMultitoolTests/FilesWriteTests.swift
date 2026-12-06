@@ -431,7 +431,27 @@ import Testing
                 WriteArguments(path: "file.txt", content: "new\n"), existingFile: .refused,
                 steps: .withNewFileThatStays)
 
-        #expect(result.correction?.contains("stays at \(path)") == true)
+        #expect(
+            result.correction
+                == "The file could not be written: file.txt (could not replace \(path): No space left on device) "
+                + "A new file that can be incomplete stays at \(path).")
+    }
+
+    /// The endpoint gives `FILE_EXISTS` for the type of this error.
+    @Test func anExclusiveWriteKeepsItsErrorTypeWhenTheTemporaryFileStays() async throws {
+        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesWriteTests"))
+        try Data("old\n".utf8).write(to: root.appendingPathComponent("file.txt"))
+        defer { TestSupport.unlockTemporaryFileLeftovers(in: root) }
+
+        let error = await #expect(throws: AtomicWriter.DestinationExistsError.self) {
+            try await Write(context: FileContext(root: root))
+                .write(
+                    WriteArguments(path: "file.txt", content: "new\n"), existingFile: .refused,
+                    steps: .withTakenPathAndTemporaryFileThatStays)
+        }
+
+        let temporaryFile = try #require(TestSupport.temporaryFileLeftovers(in: root).first)
+        #expect(error?.leftFiles.map(\.url.path) == [TestSupport.path(temporaryFile, in: root)])
     }
 
     // MARK: Description

@@ -269,13 +269,31 @@ import Testing
         let result = try await Self.edit(path: fileURL.path, find: ["beta"], replace: ["BETA"], in: context)
         let message = try #require(result.correction)
 
-        #expect(message == "The edit resolved but could not be committed: \(fileURL.path)")
+        #expect(message.hasPrefix("The edit resolved but could not be committed: \(fileURL.path) ("))
         #expect(
             TestSupport.temporaryFileLeftovers(in: lockedDirectory).isEmpty,
             "a failed commit must remove the temp file")
         #expect(
             try TestSupport.readBytes(at: fileURL.path) == original,
             "a failed commit must leave the file byte-identical")
+    }
+
+    @Test func theCorrectionOfAFailedCommitGivesTheCauseAndTheTemporaryFileThatStays() async throws {
+        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesEditTests"))
+        let path = TestSupport.path("target.txt", in: root)
+        try Data("alpha\n".utf8).write(to: URL(fileURLWithPath: path))
+        #expect(TestSupport.setAppendOnly(root, to: true))
+        defer { TestSupport.setAppendOnly(root, to: false) }
+
+        let result = try await Self.edit(path: path, find: ["alpha"], replace: ["ALPHA"], in: FileContext(root: root))
+
+        let temporaryFile = try #require(TestSupport.temporaryFileLeftovers(in: root).first)
+        #expect(
+            result.correction
+                == "The edit resolved but could not be committed: \(path) "
+                + "(could not replace \(path): Operation not permitted) "
+                + "A new file that can be incomplete stays at \(TestSupport.path(temporaryFile, in: root)).")
+        #expect(TestSupport.text(at: path) == "alpha\n")
     }
 
     // MARK: Structured retryable outcomes

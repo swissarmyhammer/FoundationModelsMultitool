@@ -233,7 +233,8 @@ struct GlobEngine: Sendable {
             .flatMap { canonical in
                 FileWalker.isDirectory(canonical.path)
                     ? .success(canonical)
-                    : .failure(PathViolation(directoryMissingMessage(path ?? canonical.path)))
+                    : .failure(PathViolation(
+                            directoryMissingMessage(context.pathGuard.shownPath(path ?? canonical.path))))
             }
     }
 

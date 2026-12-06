@@ -114,16 +114,8 @@ extension Write {
     private static let readOnlySessionMessage =
         "The session is read-only, so the `write` verb cannot change files."
 
-    /// A corrective message for a path that validated but could not be written.
-    ///
-    /// - Parameters:
-    ///   - path: the requested path.
-    ///   - error: the error of the write.
-    /// - Returns: the corrective message, with the place of each file that the
-    ///   write left.
-    private static func writeFailureMessage(path: String, error: any Error) -> String {
-        (["The file could not be written: \(path)"] + error.leftFiles.map(\.message)).joined(separator: " ")
-    }
+    /// The description of a path that validated but could not be written, before the `: path` suffix.
+    private static let writeFailureDescription = "The file could not be written"
 
     /// A result carrying only a correction: empty path, zero bytes, empty
     /// hash, no tagged line.
@@ -200,8 +192,9 @@ extension Write {
     ///   - steps: The file system calls of the write.
     /// - Returns: The written envelope, or the correction.
     /// - Throws: ``AtomicWriter/DestinationExistsError`` when something is at
-    ///   the path and the rule refuses it. Nothing is written then, and the
-    ///   journal gets no change.
+    ///   the path and the rule refuses it. The file at the path does not change
+    ///   then, and the journal gets no change. The `leftFiles` of the error name
+    ///   a temporary file that cannot be removed.
     func write(
         _ arguments: WriteArguments, existingFile: AtomicWriter.ExistingFileRule,
         steps: AtomicWriter.RenameSteps = .system
@@ -223,7 +216,12 @@ extension Write {
                 } catch let error as AtomicWriter.DestinationExistsError {
                     return .failure(error)
                 } catch {
-                    return .success(Self.corrective(Self.writeFailureMessage(path: arguments.path, error: error)))
+                    return .success(
+                        Self.corrective(
+                            PathCorrective.writeFailureMessage(
+                                description: Self.writeFailureDescription,
+                                path: context.pathGuard.shownPath(arguments.path), error: error,
+                                shownPath: context.pathGuard.shownPath(of:))))
                 }
                 if let change { await context.changes.commit([change], through: toolContext) }
 

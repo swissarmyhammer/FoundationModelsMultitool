@@ -63,7 +63,10 @@ enum AtomicWriter {
 
     /// Something is at the destination of a write whose rule is
     /// ``ExistingFileRule/refused``.
-    struct DestinationExistsError: Error {}
+    struct DestinationExistsError: Error {
+        /// The temporary file of the write when it cannot be removed, else nothing.
+        var leftFiles: [LeftFile] = []
+    }
 
     /// A write prepared on disk but not yet committed onto its destination.
     ///
@@ -169,7 +172,7 @@ enum AtomicWriter {
     /// bits when overwriting, and renames the temporary file onto the target.
     /// On any failure the temporary file is removed and the error is
     /// rethrown, leaving the target untouched. If the temporary file cannot be
-    /// removed, ``AtomicWriteError/leftFiles`` names it.
+    /// removed, the `leftFiles` of the error name it.
     ///
     /// - Parameters:
     ///   - data: the bytes to write.
@@ -197,10 +200,14 @@ enum AtomicWriter {
     /// - Parameters:
     ///   - error: the error of the call.
     ///   - files: the files that the call leaves.
-    /// - Returns: `error` when the call leaves no file, else an
-    ///   ``AtomicWriteError`` that also names the files.
+    /// - Returns: `error` when the call leaves no file. Else a
+    ///   ``DestinationExistsError`` for an error of that type, because the
+    ///   caller reads the type, or an ``AtomicWriteError``. The two also name
+    ///   the files.
     private static func failure(_ error: any Error, leaving files: [LeftFile]) -> any Error {
-        files.isEmpty ? error : AtomicWriteError(error, leaving: files)
+        if files.isEmpty { return error }
+        if error is DestinationExistsError { return DestinationExistsError(leftFiles: error.leftFiles + files) }
+        return AtomicWriteError(error, leaving: files)
     }
 
     /// The sibling temporary-file URL for a target, in the target's own directory.
@@ -231,9 +238,7 @@ enum AtomicWriter {
     /// - Returns: the file when it cannot be removed, else nothing.
     static func removeTemporaryFile(_ file: LeftFile) -> [LeftFile] {
         do {
-            guard unlink(file.url.path) == 0 || errno == ENOENT else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
+            try unlinkFile(at: file.url, allowsMissingFile: true)
             return []
         } catch {
             // A disk operation that fails is an expected condition, thus it is
@@ -370,9 +375,6 @@ enum AtomicWriter {
             }
         }
 
-        /// The sentence that tells where the file is, with absolute paths.
-        var message: String { message(shownPath: \.path) }
-
         /// The sentence that tells where the file is.
         ///
         /// - Parameter shownPath: gives the path of a location that the reader sees.
@@ -453,7 +455,7 @@ enum AtomicWriter {
         let closeCode = close(output) == 0 ? nil : errno
         do {
             if let code = copyCode ?? closeCode {
-                throw AtomicWriteError(code: code, replacing: destination)
+                throw AtomicWriteError(couldNot: .replace, destination, code: code)
             }
             try unlinkFile(at: source)
             return identity
@@ -506,7 +508,7 @@ enum AtomicWriter {
         code: Int32, existingFile: ExistingFileRule, destination: URL
     ) -> any Error {
         existingFile == .refused && code == EEXIST
-            ? DestinationExistsError() as any Error : AtomicWriteError(code: code, replacing: destination)
+            ? DestinationExistsError() as any Error : AtomicWriteError(couldNot: .replace, destination, code: code)
     }
 
     /// Exchange two files, thus each one is at the path of the other one.
@@ -529,27 +531,29 @@ enum AtomicWriter {
     static func exchange(
         _ source: URL, with destination: URL, steps: RenameSteps = .system
     ) throws -> FileIdentity? {
-        try requireRegularFile(at: destination)
+        try requireRegularFile(at: destination, to: .replace)
         let identity = FileIdentity(at: source)
         guard let code = steps.rename(source, destination, UInt32(RENAME_SWAP)) else { return identity }
         guard code == ENOTSUP else {
-            throw AtomicWriteError(code: code, replacing: destination)
+            throw AtomicWriteError(couldNot: .replace, destination, code: code)
         }
         return try exchangeWithRenames(source, with: destination, steps: steps)
     }
 
     /// Check that a regular file is at a path.
     ///
-    /// - Parameter url: the path.
+    /// - Parameters:
+    ///   - url: the path.
+    ///   - operation: what the caller does with the file, for the error.
     /// - Throws: an ``AtomicWriteError`` when nothing is there, or when a folder
     ///   or another item is there.
-    static func requireRegularFile(at url: URL) throws {
+    static func requireRegularFile(at url: URL, to operation: AtomicWriteError.Operation) throws {
         var status = stat()
         guard lstat(url.path, &status) == 0 else {
-            throw AtomicWriteError(code: errno, replacing: url)
+            throw AtomicWriteError(couldNot: operation, url, code: errno)
         }
         guard status.st_mode & S_IFMT == S_IFREG else {
-            throw AtomicWriteError("could not replace \(url.path): it is not a regular file")
+            throw AtomicWriteError(couldNot: operation, url, reason: "it is not a regular file")
         }
     }
 
@@ -625,11 +629,15 @@ enum AtomicWriter {
 
     /// Remove one file. It never removes a folder.
     ///
-    /// - Parameter url: the file.
+    /// - Parameters:
+    ///   - url: the file.
+    ///   - allowsMissingFile: whether a path with no file is not a failure.
     /// - Throws: an ``AtomicWriteError`` when the file cannot be removed.
-    static func unlinkFile(at url: URL) throws {
-        guard unlink(url.path) == 0 else {
-            throw AtomicWriteError(code: errno, removing: url)
+    static func unlinkFile(at url: URL, allowsMissingFile: Bool = false) throws {
+        guard unlink(url.path) != 0 else { return }
+        let code = errno
+        guard allowsMissingFile && code == ENOENT else {
+            throw AtomicWriteError(couldNot: .remove, url, code: code)
         }
     }
 
@@ -655,7 +663,7 @@ enum AtomicWriter {
     private static func applyPermissionBits(_ bits: mode_t, to url: URL) throws {
         let result = url.path.withCString { chmod($0, bits) }
         guard result == 0 else {
-            throw AtomicWriteError("could not re-apply permissions to \(url.path): \(String(cString: strerror(errno)))")
+            throw AtomicWriteError(couldNot: .applyPermissions, url, code: errno)
         }
     }
 
@@ -833,29 +841,95 @@ extension AtomicWriter.ExistingFileRule {
     }
 }
 
-/// A failed atomic write, carrying a description of the underlying failure.
+/// A failed step of a write: the operation, the path, the cause, and the files
+/// that the step leaves.
 ///
-/// Thrown by ``AtomicWriter`` when a `rename` or `chmod` fails; the
-/// operations layer catches it and returns a corrective message rather than
-/// propagating a throw out of an operation's `execute(in:)`.
-struct AtomicWriteError: Error, CustomStringConvertible {
-    /// The description of what failed, with the place of each file of ``leftFiles``.
-    var description: String {
-        ([cause] + leftFiles.map(\.message)).joined(separator: " ")
+/// Thrown by ``AtomicWriter`` and ``FileTransaction``; the operations layer
+/// catches it and returns a corrective message rather than propagating a throw
+/// out of a verb. The error keeps each path as a location. Thus the code that
+/// makes the message selects the form of the paths, and ``PathCorrective`` makes
+/// the text.
+struct AtomicWriteError: CustomNSError, CustomStringConvertible {
+    /// What a step does with a file. The raw value is the text of the step in a
+    /// message, after `could not`.
+    enum Operation: String, Sendable {
+        /// Puts a file at the path.
+        case replace = "replace"
+        /// Removes the file.
+        case remove = "remove"
+        /// Reads what is at the path.
+        case read = "read"
+        /// Gives the file the permission bits of the file that it replaces.
+        case applyPermissions = "re-apply permissions to"
     }
 
-    /// The description of what failed, with no place of a file.
-    fileprivate let cause: String
+    /// Why a step failed.
+    fileprivate indirect enum Cause: Sendable {
+        /// The operation on the file at a location failed for a reason.
+        case operation(Operation, URL, reason: String)
+
+        /// A cause that has only a text, with no path.
+        case text(String)
+
+        /// A step failed, and the undo of the step failed too.
+        case failedUndo(of: Cause, undo: Cause)
+
+        /// The text of the cause.
+        ///
+        /// - Parameter shownPath: gives the path of a location that the reader sees.
+        /// - Returns: the text.
+        func text(shownPath: (URL) -> String) -> String {
+            switch self {
+            case .operation(let operation, let url, let reason):
+                "could not \(operation.rawValue) \(shownPath(url)): \(reason)"
+            case .text(let text):
+                text
+            case .failedUndo(let cause, let undo):
+                "\(cause.text(shownPath: shownPath)); the undo failed: \(undo.text(shownPath: shownPath))"
+            }
+        }
+    }
+
+    /// Why the step failed.
+    fileprivate let cause: Cause
 
     /// The files that the call leaves at a path where the caller does not expect them.
     let leftFiles: [AtomicWriter.LeftFile]
 
-    /// Creates an atomic-write error.
+    /// The `errno` of the failure for the log, or ``unknownCode``.
+    let errorCode: Int
+
+    /// The code of a failure that has no `errno`.
+    private static let unknownCode = 0
+
+    /// What failed, with the place of each file of ``leftFiles`` and with
+    /// absolute paths.
+    var description: String {
+        PathCorrective.message(writeFailureReason(), leftFiles: leftFiles)
+    }
+
+    /// Creates the error of an operation that the system refused.
     ///
-    /// - Parameter description: the description of what failed.
-    init(_ description: String) {
-        cause = description
+    /// - Parameters:
+    ///   - operation: the operation.
+    ///   - url: the location of the file.
+    ///   - code: the `errno` of the failure.
+    init(couldNot operation: Operation, _ url: URL, code: Int32) {
+        cause = .operation(operation, url, reason: String(cString: strerror(code)))
         leftFiles = []
+        errorCode = Int(code)
+    }
+
+    /// Creates the error of an operation that a check refused.
+    ///
+    /// - Parameters:
+    ///   - operation: the operation.
+    ///   - url: the location of the file.
+    ///   - reason: why the check refused it, with no path.
+    init(couldNot operation: Operation, _ url: URL, reason: String) {
+        cause = .operation(operation, url, reason: reason)
+        leftFiles = []
+        errorCode = Self.unknownCode
     }
 
     /// Creates the error of a call that failed and that leaves files.
@@ -866,44 +940,40 @@ struct AtomicWriteError: Error, CustomStringConvertible {
     ///     failed. Its own files stay in the new error too.
     ///   - files: the files that the call leaves.
     fileprivate init(_ error: any Error, undoError: (any Error)? = nil, leaving files: [AtomicWriter.LeftFile]) {
-        let undoReason = undoError.map { "; the undo failed: \($0.writeFailureReason)" } ?? ""
-        cause = error.writeFailureReason + undoReason
+        cause = undoError.map { .failedUndo(of: error.writeFailureCause, undo: $0.writeFailureCause) }
+            ?? error.writeFailureCause
         leftFiles = error.leftFiles + (undoError?.leftFiles ?? []) + files
-    }
-
-    /// Creates the error of a rename that failed.
-    ///
-    /// - Parameters:
-    ///   - code: the `errno` of the failure.
-    ///   - destination: the target of the rename.
-    fileprivate init(code: Int32, replacing destination: URL) {
-        self.init("could not replace \(destination.path): \(String(cString: strerror(code)))")
-    }
-
-    /// Creates the error of a removal that failed.
-    ///
-    /// - Parameters:
-    ///   - code: the `errno` of the failure.
-    ///   - file: the file that the call could not remove.
-    init(code: Int32, removing file: URL) {
-        self.init("could not remove \(file.path): \(String(cString: strerror(code)))")
+        errorCode = (error as NSError).code
     }
 }
 
 extension Error {
-    /// Why a write failed, as text for the caller, with no place of a file of
-    /// ``leftFiles``.
-    var writeFailureReason: String {
+    /// Why a write failed.
+    fileprivate var writeFailureCause: AtomicWriteError.Cause {
         switch self {
         case let error as AtomicWriteError: error.cause
-        case is AtomicWriter.DestinationExistsError: "another writer made a file at the path during the write"
-        default: localizedDescription
+        case is AtomicWriter.DestinationExistsError: .text("another writer made a file at the path during the write")
+        default: .text(localizedDescription)
         }
+    }
+
+    /// Why a write failed, as text for the caller, with no place of a file of
+    /// ``leftFiles``.
+    ///
+    /// - Parameter shownPath: gives the path of a location that the reader
+    ///   sees. The default is the absolute path.
+    /// - Returns: the text.
+    func writeFailureReason(shownPath: (URL) -> String = \.path) -> String {
+        writeFailureCause.text(shownPath: shownPath)
     }
 
     /// The files that a write that failed leaves at a path where the caller
     /// does not expect them. An error of another type leaves none.
     var leftFiles: [AtomicWriter.LeftFile] {
-        (self as? AtomicWriteError)?.leftFiles ?? []
+        switch self {
+        case let error as AtomicWriteError: error.leftFiles
+        case let error as AtomicWriter.DestinationExistsError: error.leftFiles
+        default: []
+        }
     }
 }

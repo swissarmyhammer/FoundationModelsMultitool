@@ -137,6 +137,22 @@ struct PathGuard: Sendable {
     /// against the workspace boundary.
     let allowSymlinks: Bool
 
+    /// The form of a path in a corrective message.
+    enum PathForm: Sendable {
+        /// The path as the caller gave it, or the absolute path.
+        case absolute
+        /// The path relative to ``PathGuard/root`` for a location in it, else
+        /// the absolute path.
+        case relativeToRoot
+    }
+
+    /// The form of a path in each corrective message of the session.
+    ///
+    /// The verbs of the model use ``PathForm/absolute``. The `files` GraphQL
+    /// endpoint uses ``PathForm/relativeToRoot``, because a client must not see
+    /// where the session folder is on the disk.
+    var pathForm = PathForm.absolute
+
     /// The maximum accepted path length in UTF-8 bytes.
     ///
     /// Matches the Rust `MAX_PATH_LENGTH` (the Unix `PATH_MAX` standard).
@@ -234,6 +250,42 @@ struct PathGuard: Sendable {
         self.allowSymlinks = allowSymlinks
     }
 
+    // MARK: The paths of a message
+
+    /// The path of a location that the reader of a message sees.
+    ///
+    /// - Parameter url: the location.
+    /// - Returns: the path, in the form of ``pathForm``.
+    func shownPath(of url: URL) -> String {
+        shownPath(url.path)
+    }
+
+    /// The form of a path that the reader of a message sees.
+    ///
+    /// - Parameter path: the absolute path of a location, or the path that a
+    ///   caller gave.
+    /// - Returns: the path, in the form of ``pathForm``.
+    func shownPath(_ path: String) -> String {
+        guard pathForm == .relativeToRoot, path.hasPrefix("/"), let relative = relativePath(ofAbsolute: path) else {
+            return path
+        }
+        return relative.isEmpty ? Self.rootRelativePath : relative
+    }
+
+    /// The path of ``root`` relative to itself, in a message.
+    private static let rootRelativePath = "."
+
+    /// The path of a location relative to ``root``.
+    ///
+    /// - Parameter path: the absolute path of the location.
+    /// - Returns: the relative path, empty for the root, or `nil` for a
+    ///   location that is not in the root.
+    func relativePath(ofAbsolute path: String) -> String? {
+        [FileWalker.canonicalDirectory(root).path, root.standardizedFileURL.path, root.path].lazy
+            .compactMap { base in FileWalker.relativePath(ofAbsolute: path, under: base) }
+            .first
+    }
+
     // MARK: Path validation
 
     /// Validate a path and, on success, check permissions for an operation.
@@ -280,15 +332,15 @@ struct PathGuard: Sendable {
     ///   with a corrective ``PathViolation``.
     func validatePath(_ path: String, absentFolders: AbsentFolderRule = .refused) -> Result<URL, PathViolation> {
         if let violation = Self.emptyViolation(path) { return .failure(violation) }
-        if let violation = Self.lengthViolation(path) { return .failure(violation) }
-        if let violation = Self.blockedPatternViolation(path) { return .failure(violation) }
+        if let violation = lengthViolation(path) { return .failure(violation) }
+        if let violation = blockedPatternViolation(path) { return .failure(violation) }
 
         let resolvedPath = absolutePath(of: path)
 
         // Re-check the length of the resolved path: a short relative input
         // can exceed the limit once joined to the session root. Mirrors the
         // Rust nested length check in `validate_file_path`.
-        if let violation = Self.lengthViolation(resolvedPath) { return .failure(violation) }
+        if let violation = lengthViolation(resolvedPath) { return .failure(violation) }
         if let violation = symlinkBeforeCanonicalizationViolation(resolvedPath) { return .failure(violation) }
 
         return handleCanonicalizeResult(resolvedPath, absentFolders: absentFolders).flatMap { validatedPath in
@@ -402,12 +454,13 @@ struct PathGuard: Sendable {
         case ENOENT:
             return missingTargetViolation(resolvedPath, absentFolders: absentFolders).map { resolvedPath }
         case EACCES:
-            return .failure(PathViolation("Permission denied accessing path: \(resolvedPath)"))
+            return .failure(PathViolation("Permission denied accessing path: \(shownPath(resolvedPath))"))
         case EINVAL:
-            return .failure(PathViolation("Invalid path format: \(resolvedPath)"))
+            return .failure(PathViolation("Invalid path format: \(shownPath(resolvedPath))"))
         default:
             return .failure(
-                PathViolation("Failed to resolve path '\(resolvedPath)': \(String(cString: strerror(errorNumber)))")
+                PathViolation(
+                    "Failed to resolve path '\(shownPath(resolvedPath))': \(String(cString: strerror(errorNumber)))")
             )
         }
     }
@@ -447,7 +500,7 @@ struct PathGuard: Sendable {
     /// - Returns: a corrective ``PathViolation``, or `nil` when acceptable.
     private func symlinkBeforeCanonicalizationViolation(_ path: String) -> PathViolation? {
         guard isSymlink(path) && !allowSymlinks else { return nil }
-        return PathViolation("Symlinks are not allowed: \(path)")
+        return PathViolation("Symlinks are not allowed: \(shownPath(path))")
     }
 
     /// Each configured workspace boundary: ``workspaceRoot`` (if set)
@@ -505,10 +558,12 @@ struct PathGuard: Sendable {
         guard allowSymlinks && isSymlink(originalPath) else {
             return .success(validatedPath)
         }
-        return Self.canonicalizeOrFail(validatedPath, failureMessage: "Failed to resolve symlink: \(originalPath)")
-            .flatMap { resolvedTarget in
-                enforceWorkspaceBoundary(resolvedTarget).map { resolvedTarget }
-            }
+        return Self.canonicalizeOrFail(
+            validatedPath, failureMessage: "Failed to resolve symlink: \(shownPath(originalPath))"
+        )
+        .flatMap { resolvedTarget in
+            enforceWorkspaceBoundary(resolvedTarget).map { resolvedTarget }
+        }
     }
 
     /// A `.failure` when `path`'s parent directory does not exist, else `.success`.
@@ -523,7 +578,7 @@ struct PathGuard: Sendable {
     ///   or `.failure` with a corrective ``PathViolation``.
     private func parentDirectoryMissing(_ path: String) -> Result<Void, PathViolation> {
         if let parent = Self.parentPath(path), !fileExists(parent) {
-            return .failure(PathViolation("\(Self.parentDirectoryMissingMessage) \(parent)"))
+            return .failure(PathViolation("\(Self.parentDirectoryMissingMessage) \(shownPath(parent))"))
         }
         return .success(())
     }
@@ -569,7 +624,7 @@ struct PathGuard: Sendable {
         var current = path
         while let parent = Self.parentPath(current), !fileExists(parent) {
             if isSymlink(parent) {
-                return .failure(PathViolation("Path goes through a dangling symlink: \(parent)"))
+                return .failure(PathViolation("Path goes through a dangling symlink: \(shownPath(parent))"))
             }
             current = parent
         }
@@ -660,13 +715,13 @@ struct PathGuard: Sendable {
     private func checkReadPermission(_ path: String) -> Result<Void, PathViolation> {
         guard fileExists(path) else { return .success(()) }
         guard let mode = Self.fileMode(path) else {
-            return .failure(PathViolation("Failed to get file metadata: \(path)"))
+            return .failure(PathViolation("Failed to get file metadata: \(shownPath(path))"))
         }
         if (mode & S_IFMT) != S_IFREG {
-            return .failure(PathViolation("Path is not a regular file: \(path)"))
+            return .failure(PathViolation("Path is not a regular file: \(shownPath(path))"))
         }
         if (mode & Self.readPermissionBits) == 0 {
-            return .failure(PathViolation("File is not readable (no read permissions): \(path)"))
+            return .failure(PathViolation("File is not readable (no read permissions): \(shownPath(path))"))
         }
         return .success(())
     }
@@ -682,7 +737,7 @@ struct PathGuard: Sendable {
     private func checkWritePermission(_ path: String) -> Result<Void, PathViolation> {
         guard fileExists(path) else { return parentDirectoryMissing(path) }
         if Self.isReadOnly(path) {
-            return .failure(PathViolation("File is read-only: \(path)"))
+            return .failure(PathViolation("File is read-only: \(shownPath(path))"))
         }
         return .success(())
     }
@@ -696,10 +751,10 @@ struct PathGuard: Sendable {
     ///   ``PathViolation``.
     private func checkEditPermission(_ path: String) -> Result<Void, PathViolation> {
         if !fileExists(path) {
-            return .failure(Self.nonexistentFileViolation(operation: "edit", path: path))
+            return .failure(nonexistentFileViolation(operation: "edit", path: path))
         }
         if Self.isReadOnly(path) {
-            return .failure(PathViolation("File is read-only and cannot be edited: \(path)"))
+            return .failure(PathViolation("File is read-only and cannot be edited: \(shownPath(path))"))
         }
         return .success(())
     }
@@ -714,7 +769,7 @@ struct PathGuard: Sendable {
     ///   `.failure` with a corrective ``PathViolation``.
     private func checkDirectoryPermission(_ path: String) -> Result<Void, PathViolation> {
         if fileExists(path), (Self.fileMode(path).map { ($0 & S_IFMT) != S_IFDIR }) ?? true {
-            return .failure(PathViolation("Path exists but is not a directory: \(path)"))
+            return .failure(PathViolation("Path exists but is not a directory: \(shownPath(path))"))
         }
         return .success(())
     }
@@ -733,15 +788,16 @@ struct PathGuard: Sendable {
     ///   ``PathViolation``.
     private func checkDeletePermission(_ path: String) -> Result<Void, PathViolation> {
         guard fileExists(path) else {
-            return .failure(Self.nonexistentFileViolation(operation: "delete", path: path))
+            return .failure(nonexistentFileViolation(operation: "delete", path: path))
         }
         guard let mode = Self.fileMode(path), (mode & S_IFMT) == S_IFREG else {
-            return .failure(PathViolation("Cannot delete non-regular file: \(path)"))
+            return .failure(PathViolation("Cannot delete non-regular file: \(shownPath(path))"))
         }
         guard let parent = Self.parentPath(path),
             let parentMode = Self.fileMode(parent), (parentMode & Self.writePermissionBits) != 0
         else {
-            return .failure(PathViolation("Parent directory is not writable: \(Self.parentPath(path) ?? path)"))
+            return .failure(
+                PathViolation("Parent directory is not writable: \(shownPath(Self.parentPath(path) ?? path))"))
         }
         return .success(())
     }
@@ -778,8 +834,8 @@ struct PathGuard: Sendable {
                     ? .success(())
                     : .failure(
                         PathViolation(
-                            "Path is outside workspace boundaries: \(pathToCheck) "
-                                + "(workspace roots: \(canonicalRoots.joined(separator: ", ")))"
+                            "Path is outside workspace boundaries: \(shownPath(pathToCheck)) "
+                                + "(workspace roots: \(canonicalRoots.map(shownPath).joined(separator: ", ")))"
                         )
                     )
             }
@@ -814,7 +870,8 @@ struct PathGuard: Sendable {
             }
         }
         guard canonicalRoots.isEmpty else { return .success(canonicalRoots) }
-        return .failure(PathViolation("Invalid workspace root(s): \(invalidRoots.joined(separator: ", "))"))
+        return .failure(
+            PathViolation("Invalid workspace root(s): \(invalidRoots.map(shownPath).joined(separator: ", "))"))
     }
 
     /// The real absolute path to bound-check for a path that may not yet exist.
@@ -828,7 +885,7 @@ struct PathGuard: Sendable {
     ///   with a corrective ``PathViolation``.
     private func resolvedPathToCheck(_ path: String) -> Result<String, PathViolation> {
         fileExists(path)
-            ? Self.canonicalizeOrFail(path, failureMessage: "Failed to canonicalize path: \(path)")
+            ? Self.canonicalizeOrFail(path, failureMessage: "Failed to canonicalize path: \(shownPath(path))")
             : reconstructViaExistingParent(path)
     }
 
@@ -843,13 +900,13 @@ struct PathGuard: Sendable {
         while let parent = Self.parentPath(current) {
             if fileExists(parent) {
                 return Self.canonicalizeOrFail(
-                    parent, failureMessage: "Failed to canonicalize parent directory: \(parent)"
+                    parent, failureMessage: "Failed to canonicalize parent directory: \(shownPath(parent))"
                 )
                 .map { Self.rejoinRemainder(of: path, below: parent, onto: $0) }
             }
             current = parent
         }
-        return .failure(PathViolation("Path has no existing parent directory: \(path)"))
+        return .failure(PathViolation("Path has no existing parent directory: \(shownPath(path))"))
     }
 
     /// Rejoin the path components below `originalParent` onto its canonical form.
@@ -962,8 +1019,8 @@ struct PathGuard: Sendable {
     ///   - operation: the verb that names the attempted operation ("edit", "delete").
     ///   - path: the offending path.
     /// - Returns: the corrective ``PathViolation``.
-    private static func nonexistentFileViolation(operation: String, path: String) -> PathViolation {
-        PathViolation("Cannot \(operation) non-existent file: \(path)")
+    private func nonexistentFileViolation(operation: String, path: String) -> PathViolation {
+        PathViolation("Cannot \(operation) non-existent file: \(shownPath(path))")
     }
 
     /// An "empty path" violation when a path is blank after trimming, else `nil`.
@@ -988,9 +1045,9 @@ struct PathGuard: Sendable {
     /// - Parameter path: the raw path string to scan.
     /// - Returns: a corrective ``PathViolation`` that names the matched
     ///   pattern, or `nil` when no blocked pattern is present.
-    private static func blockedPatternViolation(_ path: String) -> PathViolation? {
-        for pattern in blockedPatterns where path.contains(pattern) {
-            return PathViolation("Path contains blocked pattern '\(pattern)': \(path)")
+    private func blockedPatternViolation(_ path: String) -> PathViolation? {
+        for pattern in Self.blockedPatterns where path.contains(pattern) {
+            return PathViolation("Path contains blocked pattern '\(pattern)': \(shownPath(path))")
         }
         return nil
     }
@@ -998,10 +1055,10 @@ struct PathGuard: Sendable {
     /// A "path too long" violation when a path exceeds ``maximumPathLength``, else `nil`.
     ///
     /// The length is in UTF-8 bytes, matching the Rust `str::len`.
-    private static func lengthViolation(_ path: String) -> PathViolation? {
-        guard path.utf8.count > maximumPathLength else { return nil }
+    private func lengthViolation(_ path: String) -> PathViolation? {
+        guard path.utf8.count > Self.maximumPathLength else { return nil }
         return PathViolation(
-            "Path too long (\(path.utf8.count) characters, maximum \(maximumPathLength)): \(path)"
+            "Path too long (\(path.utf8.count) characters, maximum \(Self.maximumPathLength)): \(shownPath(path))"
         )
     }
 

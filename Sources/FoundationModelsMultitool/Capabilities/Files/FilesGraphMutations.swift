@@ -177,7 +177,7 @@ extension FilesGraphResolver {
     ///   - arguments: The input.
     /// - Returns: The file that the call made.
     /// - Throws: The refusals of ``write(in:_:)``,
-    ///   ``FilesGraphError/fileExists(path:)`` for a path that has a file, a
+    ///   ``FilesGraphError/fileExists(reason:)`` for a path that has a file, a
     ///   folder or a package, and ``FilesGraphError/invalidFile(correction:)``
     ///   for a correction of the verb.
     func addFile(
@@ -187,7 +187,7 @@ extension FilesGraphResolver {
         return try await write(in: context) {
             let url = try guardedURL(of: input.path)
             if let existing = try item(at: url) {
-                throw FilesGraphError.fileExists(path: existing.path)
+                throw FilesGraphError.fileExists(reason: FilesGraphError.fileExistsReason(path: existing.path))
             }
             try await writeContent(input.content, to: input.path, at: url, existingFile: .refused)
             return try writtenItem(at: url, path: input.path)
@@ -238,19 +238,24 @@ extension FilesGraphResolver {
     ///   - path: The path of the call.
     ///   - url: The location that the guard gave for the path, for the error.
     ///   - existingFile: What to do when something is at the path.
-    /// - Throws: ``FilesGraphError/fileExists(path:)`` when something is at
+    ///   - steps: The file system calls of the write.
+    /// - Throws: ``FilesGraphError/fileExists(reason:)`` when something is at
     ///   the path and the rule refuses it, and
     ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
     ///   verb.
     func writeContent(
-        _ content: String, to path: String, at url: URL, existingFile: AtomicWriter.ExistingFileRule
+        _ content: String, to path: String, at url: URL, existingFile: AtomicWriter.ExistingFileRule,
+        steps: AtomicWriter.RenameSteps = .system
     ) async throws {
         let result: WriteResult
         do {
             result = try await Write(context: context)
-                .write(WriteArguments(path: path, content: content), existingFile: existingFile)
-        } catch is AtomicWriter.DestinationExistsError {
-            throw FilesGraphError.fileExists(path: clientPath(of: url))
+                .write(WriteArguments(path: path, content: content), existingFile: existingFile, steps: steps)
+        } catch let error as AtomicWriter.DestinationExistsError {
+            throw FilesGraphError.fileExists(
+                reason: PathCorrective.message(
+                    FilesGraphError.fileExistsReason(path: clientPath(of: url)), leftFiles: error.leftFiles,
+                    shownPath: context.pathGuard.shownPath(of:)))
         }
         try Self.require(no: result.correction)
     }
@@ -323,7 +328,7 @@ extension FilesGraphResolver {
                 _ = try guardedURL(of: path)
             }
             let result = await Patch(context: self.context)
-                .apply(PatchArguments(patch: patch), steps: steps) { clientPath(of: $0) }
+                .apply(PatchArguments(patch: patch), steps: steps)
             try Self.require(no: result.correction)
             try Self.requireApplied(status: result.status, outcomes: result.outcome.map { [$0] } ?? [])
             if let note = result.note { await context.warnings.add(note) }

@@ -325,6 +325,42 @@ import Testing
         #expect(failure.committedOutcomes.isEmpty)
     }
 
+    /// The first folder permits the temporary file, and refuses its removal.
+    /// The second folder refuses the next temporary file.
+    @Test func aStageFailureNamesTheTemporaryFileThatStays() throws {
+        let (root, pathGuard) = Self.makeFixture()
+        let appendOnly = root.appendingPathComponent("append-only", isDirectory: true)
+        let locked = root.appendingPathComponent("locked", isDirectory: true)
+        for folder in [appendOnly, locked] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        defer {
+            TestSupport.setAppendOnly(appendOnly, to: false)
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: Self.writableDirectoryMode], ofItemAtPath: locked.path)
+        }
+        #expect(TestSupport.setAppendOnly(appendOnly, to: true))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: Self.readOnlyDirectoryMode], ofItemAtPath: locked.path)
+
+        let failure = Self.failure(
+            PatchEngine.apply(
+                [
+                    .addFile(path: TestSupport.path("a.txt", in: appendOnly), contents: "a\n"),
+                    .addFile(path: TestSupport.path("b.txt", in: locked), contents: "b\n"),
+                ], using: pathGuard))
+
+        guard case .corrective(let message, let committed) = failure else {
+            Issue.record("expected .corrective for a folder that refuses a new file")
+            return
+        }
+        let temporaryFile = try #require(TestSupport.temporaryFileLeftovers(in: appendOnly).first)
+        #expect(message.hasPrefix("A file in the patch could not be staged for writing, so no files were changed: "))
+        #expect(message.contains(" A new file that can be incomplete stays at "))
+        #expect(message.hasSuffix("/append-only/\(temporaryFile)."))
+        #expect(committed.isEmpty)
+    }
+
     // MARK: Phase-2 removal failure
 
     @Test func deleteWhoseUnlinkFailsAbortsRatherThanReportingAFalseDeletion() throws {

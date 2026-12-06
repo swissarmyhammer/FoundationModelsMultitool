@@ -153,8 +153,17 @@ struct FilesGraphContext: GraphQLRunContext {
 
 /// The root resolver of the `files` endpoint over the file context.
 struct FilesGraphResolver: Sendable {
-    /// The file context that the verbs of the files capability share.
+    /// The file context that the verbs of the files capability share, where
+    /// each message has the paths that a client sees.
     let context: FileContext
+
+    /// Makes the resolver over the file context of a files capability.
+    ///
+    /// - Parameter context: The file context that the verbs of the capability
+    ///   share.
+    init(context: FileContext) {
+        self.context = FileContext(of: context, showingPathsAs: .relativeToRoot)
+    }
 
     /// The canonical session folder: the base of each relative path that the
     /// endpoint gives.
@@ -278,9 +287,7 @@ struct FilesGraphResolver: Sendable {
     /// - Parameter url: The location that the guard gave.
     /// - Returns: The path.
     func clientPath(of url: URL) -> String {
-        [root.path, context.root.standardizedFileURL.path].lazy
-            .compactMap { base in FileWalker.relativePath(ofAbsolute: url.path, under: base) }
-            .first ?? url.path
+        context.pathGuard.relativePath(ofAbsolute: url.path) ?? url.path
     }
 }
 

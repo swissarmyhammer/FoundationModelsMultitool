@@ -244,15 +244,16 @@ extension Edit {
     func call(arguments: EditArguments) async throws -> EditResult {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
+        let shownPath = context.pathGuard.shownPath(arguments.path)
 
         return await context.pathGuard.validate(arguments.path, for: .edit)
             .resolveAsync(corrective: Self.corrective) { url in
-                await PathCorrective.readData(at: url, path: arguments.path)
+                await PathCorrective.readData(at: url, path: shownPath)
                     .resolveAsync(corrective: Self.corrective) { data in
                         guard let decoded = AtomicWriter.decode(data) else {
                             return Self.corrective(
                                 PathCorrective.pathErrorMessage(
-                                    description: Self.binaryDescription, path: arguments.path))
+                                    description: Self.binaryDescription, path: shownPath))
                         }
                         let lineEnding = AtomicWriter.detectLineEnding(in: decoded.text)
 
@@ -271,7 +272,7 @@ extension Edit {
                         case .applied(let content, let edits):
                             result = await Self.commit(
                                 content: content, edits: edits, to: url, decoded: decoded,
-                                lineEnding: lineEnding, path: arguments.path, context: context,
+                                lineEnding: lineEnding, path: shownPath, context: context,
                                 through: toolContext)
                         case .failed(_, let pair, let resolution):
                             result = Self.unresolvedResult(path: url.path, pair: pair, resolution: resolution)
@@ -327,9 +328,9 @@ extension Edit {
     /// (``AtomicWriter/encode(_:as:)``, the inverse of the decode that
     /// read it) and writes it through ``AtomicWriter/write(_:to:)``, which
     /// preserves the existing permission bits and removes its temporary
-    /// file on any failure. The correction names a temporary file that cannot
-    /// be removed. A landed commit is committed on the context's
-    /// ``FileContext/changes`` journal as a ``FileChangeKind/modify``
+    /// file on any failure. The correction gives the cause, and it names a
+    /// temporary file that cannot be removed. A landed commit is committed on
+    /// the context's ``FileContext/changes`` journal as a ``FileChangeKind/modify``
     /// carrying the text on both sides — only here, after the write, thus
     /// an unresolved batch (which commits nothing) delivers nothing. The
     /// journal delivers the change to the session through `toolContext`, or
@@ -344,7 +345,8 @@ extension Edit {
     ///   - url: the resolved target URL.
     ///   - decoded: the decoded original, supplying the encoding to re-apply.
     ///   - lineEnding: the detected line-ending convention to report, or `nil`.
-    ///   - path: the requested path, for a corrective message.
+    ///   - path: the requested path in the form that the reader sees, for a
+    ///     corrective message.
     ///   - context: the session context whose journal commits the change.
     ///   - toolContext: the ambient context the verb read at the start of
     ///     its call, or `nil` on a bare session.
@@ -364,8 +366,10 @@ extension Edit {
         do {
             try AtomicWriter.write(data, to: url)
         } catch {
-            let message = PathCorrective.pathErrorMessage(description: commitFailureDescription, path: path)
-            return corrective(([message] + error.leftFiles.map(\.message)).joined(separator: " "))
+            return corrective(
+                PathCorrective.writeFailureMessage(
+                    description: commitFailureDescription, path: path, error: error,
+                    shownPath: context.pathGuard.shownPath(of:)))
         }
         await context.changes.commit(
             [FileChange(kind: .modify, path: url.path, oldContent: decoded.text, newContent: content)],

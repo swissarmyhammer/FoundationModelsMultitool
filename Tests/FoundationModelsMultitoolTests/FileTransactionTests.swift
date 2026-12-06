@@ -128,9 +128,21 @@ import Testing
         let fixture = try Fixture()
         var transaction = volume.transaction
 
-        #expect(throws: AtomicWriteError.self) { try transaction.remove(fixture.root) }
+        let error = #expect(throws: AtomicWriteError.self) { try transaction.remove(fixture.root) }
 
+        #expect(error?.description == "could not remove \(fixture.root.path): it is not a regular file")
         #expect(try fixture.texts == ["file.txt": "old"])
+    }
+
+    /// Another writer removed the file before the step.
+    @Test(arguments: Volume.allCases)
+    func aRemoveOfAnAbsentFileSaysThatItCouldNotRemoveIt(volume: Volume) throws {
+        let absent = try Fixture().root.appendingPathComponent("absent.txt")
+        var transaction = volume.transaction
+
+        let error = #expect(throws: AtomicWriteError.self) { try transaction.remove(absent) }
+
+        #expect(error?.description == "could not remove \(absent.path): No such file or directory")
     }
 
     @Test(arguments: Volume.allCases)
@@ -170,6 +182,7 @@ import Testing
         #expect(leftFiles == [.original(of: fixture.file, at: kept.keptAt)])
         #expect(TestSupport.temporaryFileLeftovers(in: fixture.root) == [kept.keptAt.lastPathComponent])
         #expect(records.map(\.level) == [.error])
+        #expect(records.first?.metadataText(MultitoolTelemetry.LogMetadataKey.errorCode) == "\(EPERM)")
     }
 
     /// A file whose name has the maximum length has no space for a longer

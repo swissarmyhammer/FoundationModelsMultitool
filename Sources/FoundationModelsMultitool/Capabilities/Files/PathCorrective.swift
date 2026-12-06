@@ -27,12 +27,15 @@ import Foundation
 ///
 /// One template renders each failed-path corrective, thus the wording and
 /// the `<description>: <path>` shape live in one place and cannot drift
-/// between the operations that compose them.
+/// between the operations that compose them. One more template,
+/// ``message(_:leftFiles:ending:shownPath:)``, adds the files that a failed
+/// write leaves.
 enum PathCorrective {
     /// The description of a path that validated but whose bytes could not be read, before the `: path` suffix.
     static let unreadableDescription = "The file could not be read"
 
-    /// A corrective message for a failed path, formatted as `<description>: <path>`.
+    /// A corrective message for a failed path, formatted as
+    /// `<description>: <path>`, or as `<description>: <path> (<reason>)`.
     ///
     /// The single template behind every failed-path corrective — an
     /// unreadable file, a binary file, or a failed commit — which differ
@@ -42,10 +45,49 @@ enum PathCorrective {
     ///
     /// - Parameters:
     ///   - description: the leading description of what went wrong.
-    ///   - path: the requested path.
+    ///   - path: the path, in the form that the reader sees.
+    ///   - reason: why the operation failed, or `nil` when the description tells it.
     /// - Returns: the corrective message.
-    static func pathErrorMessage(description: String, path: String) -> String {
-        "\(description): \(path)"
+    static func pathErrorMessage(description: String, path: String, reason: String? = nil) -> String {
+        "\(description): \(path)" + (reason.map { " (\($0))" } ?? "")
+    }
+
+    /// The corrective message for a write that failed: the path with the
+    /// cause, then the files that the write leaves.
+    ///
+    /// - Parameters:
+    ///   - description: the leading description of what went wrong.
+    ///   - path: the path, in the form that the reader sees.
+    ///   - error: the error of the write.
+    ///   - otherFiles: the files that the caller leaves, after those of the error.
+    ///   - shownPath: gives the path of a location that the reader sees.
+    /// - Returns: the corrective message.
+    static func writeFailureMessage(
+        description: String, path: String, error: any Error, otherFiles: [AtomicWriter.LeftFile] = [],
+        shownPath: (URL) -> String
+    ) -> String {
+        message(
+            pathErrorMessage(
+                description: description, path: path, reason: error.writeFailureReason(shownPath: shownPath)),
+            leftFiles: error.leftFiles + otherFiles, shownPath: shownPath)
+    }
+
+    /// Joins the parts of a message that names the files that a call leaves.
+    ///
+    /// - Parameters:
+    ///   - lead: the first part, which tells what happened.
+    ///   - leftFiles: the files that are not in their place.
+    ///   - ending: the last part, for example the cause when the first part does
+    ///     not tell it, or `nil`.
+    ///   - shownPath: gives the path of a location that the reader sees. The
+    ///     default is the absolute path.
+    /// - Returns: the message.
+    static func message(
+        _ lead: String, leftFiles: [AtomicWriter.LeftFile], ending: String? = nil,
+        shownPath: (URL) -> String = \.path
+    ) -> String {
+        ([lead] + leftFiles.map { $0.message(shownPath: shownPath) } + [ending].compactMap(\.self))
+            .joined(separator: " ")
     }
 
     /// A failure reading an already-validated path's on-disk bytes.

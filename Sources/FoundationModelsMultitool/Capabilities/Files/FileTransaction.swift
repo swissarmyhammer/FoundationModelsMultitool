@@ -99,12 +99,12 @@ struct FileTransaction {
     /// - Throws: The error of the check or of the rename. The file then stays
     ///   at its path.
     mutating func remove(_ url: URL) throws {
-        try AtomicWriter.requireRegularFile(at: url)
+        try AtomicWriter.requireRegularFile(at: url, to: .remove)
         let keptAt = AtomicWriter.hiddenTemporaryURL(beside: url)
         // The name is new, so nothing is there to replace, and the rename needs
         // no flags.
         if let code = renameSteps.rename(url, keptAt, 0) {
-            throw AtomicWriteError(code: code, removing: url)
+            throw AtomicWriteError(couldNot: .remove, url, code: code)
         }
         steps.append(.removed(KeptFile(original: url, keptAt: keptAt)))
     }
@@ -127,7 +127,9 @@ struct FileTransaction {
             switch AtomicWriter.occupant(of: url, expecting: identity) {
             case .nothing, .otherFile: break
             case .ownFile: try AtomicWriter.unlinkFile(at: url)
-            case .unknown: throw AtomicWriteError("could not read the file at \(url.path)")
+            case .unknown:
+                throw AtomicWriteError(
+                    couldNot: .read, url, reason: "the file system does not tell if another writer replaced it")
             }
         case .replaced(let kept, let identity):
             // With the rule `refused`, a file that is there makes the undo fail.
