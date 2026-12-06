@@ -492,8 +492,10 @@ public enum ToolInvoker {
     /// SWE-bench run bench24-1023 is the evidence: the model called
     /// `tools.files.read({ file: "…" })` and got "missing its required
     /// argument \"path\"". Each name here is lowercase with no `_` or `-`,
-    /// the form ``normalizedArgumentName(_:)`` compares in.
-    private static let argumentSynonyms: [String: Set<String>] = [
+    /// the form ``normalizedArgumentName(_:)`` compares in. The `files`
+    /// GraphQL endpoint reads the same table for the aliases of the
+    /// parameters of its fields, so a field and its verb take the same names.
+    static let argumentSynonyms: [String: Set<String>] = [
         "path": ["file", "filepath", "filename", "dir", "directory", "folder", "dirpath", "pathname"],
         "pattern": ["query", "regex", "regexp", "search", "expression"],
         "command": ["cmd", "script", "commandline"],

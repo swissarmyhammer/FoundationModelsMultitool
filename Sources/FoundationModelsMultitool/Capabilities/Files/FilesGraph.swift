@@ -3,13 +3,15 @@
 // the same root set and the same `PathGuard` as the files capability.
 //
 // The schema is in `FilesGraphSchema.swift`, the file tree in
-// `FilesGraphTree.swift`, the diffs in `FilesGraphDiffs.swift`, and the change
-// feed and the `changes` subscription in `FilesGraphChanges.swift`. This file
-// holds the endpoint and its coded errors.
+// `FilesGraphTree.swift`, the diffs in `FilesGraphDiffs.swift`, the change
+// feed and the `changes` subscription in `FilesGraphChanges.swift`, the
+// mutations in `FilesGraphMutations.swift`, and the `glob` and `grep` queries
+// in `FilesGraphSearch.swift`. This file holds the endpoint and its coded
+// errors.
 //
-// The endpoint is read-only for each client (D83): it has queries and a
-// subscription, and no mutation. A change to a file is the work of the agent
-// and its tools.
+// The endpoint does the same work as the verbs of `tools.files` (D251 (i)):
+// each mutation and each search query calls the verb that does its work, over
+// the same `FileContext`. An external client reads, and changes nothing.
 
 import Foundation
 import FoundationModelsExtras
@@ -31,6 +33,17 @@ import GraphQL
 ///   its text, or `null` when nothing is at the path.
 /// - `Query.diffs` gives each file of the work tree that differs from HEAD,
 ///   with its unified diff, and `Query.diff(path:)` gives one of them.
+/// - `Query.glob` and `Query.grep` do the work of the `glob` and `grep` verbs.
+/// - `Mutation.addFile`, `updateFile` and `removeFile` do the work of the
+///   `write`, `edit` and `delete` verbs, the catalog operations of the `file`
+///   noun. `Mutation.patchFiles`, `makeDirectory` and `removeDirectory` do the
+///   work of the `patch`, `makeDirectory` and `removeDirectory` verbs.
+///
+/// A mutation of an external client gives `EXTERNAL_CLIENT_READ_ONLY`, and a
+/// mutation on a read-only session gives `FILE_READ_ONLY`. A write goes to the
+/// change journal of the session, as a write of the verb does, and the
+/// endpoint reads the tree again before the response, so the change is in the
+/// change feed when the response comes.
 ///
 /// Its changes follow EXTRAS-9 rule 9: `Query.cursor` gives the cursor of the
 /// newest change, and `Subscription.changes(after:)` gives each change of the
@@ -43,8 +56,12 @@ import GraphQL
 /// of the sessions that it owns or started.
 ///
 /// The name rewrite takes `tree` and `fileTree` for `files`, `changedFiles`
-/// for `diffs`, `fileChanges` for `changes`, and the general query verbs, for
-/// example `listFiles` for `files`.
+/// for `diffs`, `fileChanges` for `changes`, `id` for the `path` of `file`,
+/// and the general query verbs, for example `listFiles` for `files`. A
+/// mutation takes the names of its verb and of the catalog as aliases, for
+/// example `writeFile` and `write` for `addFile`. The parameters of a mutation
+/// and of a search query take the aliases that the verb takes, for example
+/// `file` for `path` (``ToolInvoker/argumentSynonyms``).
 public struct FilesGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "files"
@@ -53,12 +70,26 @@ public struct FilesGraph: GraphQLEndpoint {
     /// subscription resumes after a cursor at most this many changes old.
     static let changeLogCapacity = 1024
 
+    /// The aliases of the parameters of the verbs of `tools.files`, by the
+    /// canonical name: the table that the tool reads, so a field and its verb
+    /// take the same names.
+    static let verbParameterAliases = ToolInvoker.argumentSynonyms.mapValues { $0.sorted() }
+
     /// The other names that a call can write for the names of the schema.
     static let rules = GraphQLNameRules(
         aliases: GraphQLAliasTable(
+            inEachInput: verbParameterAliases,
             byType: [
                 "Query": ["files": ["tree", "fileTree"], "diffs": ["changedFiles"]],
+                "Mutation": [
+                    "addFile": ["createFile", "writeFile", "write"], "updateFile": ["editFile", "edit"],
+                    "removeFile": ["deleteFile", "delete"], "patchFiles": ["patch"],
+                ],
                 "Subscription": ["changes": ["fileChanges"]],
+            ],
+            byField: [
+                "Query.file": ["path": ["id"]], "Query.glob": verbParameterAliases,
+                "Query.grep": verbParameterAliases,
             ])
     )
 
@@ -108,16 +139,17 @@ public struct FilesGraph: GraphQLEndpoint {
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     host already checked its folder.
+    ///     host already checked its folder. A mutation of an external client
+    ///     gives `EXTERNAL_CLIENT_READ_ONLY`.
     /// - Returns: The GraphQL response as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func execute(
-        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         try await api().respond(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context())
+            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
     /// Starts one GraphQL subscription: `changes(after:)`, or its alias
@@ -135,18 +167,20 @@ public struct FilesGraph: GraphQLEndpoint {
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func subscribe(
-        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context())
+            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
-    /// The context of one call: the change feed of this endpoint.
+    /// The context of one call: the change feed of this endpoint, and the
+    /// client of the call.
     ///
+    /// - Parameter viewer: The client of the call, or `nil` for the agent.
     /// - Returns: The context.
-    private func context() -> FilesGraphContext {
-        FilesGraphContext(changes: changes)
+    private func context(of viewer: GraphQLViewer?) -> FilesGraphContext {
+        FilesGraphContext(changes: changes, viewer: viewer)
     }
 
     /// The Graphiti engine of a call: the schema of the process and the
@@ -172,6 +206,15 @@ enum FilesGraphError: CodedError, Equatable {
 
         /// The code of ``FilesGraphError/gitFailed(reason:)``.
         case gitFailed = "GIT_FAILED"
+
+        /// The code of ``FilesGraphError/externalClientReadOnly``.
+        case externalClientReadOnly = "EXTERNAL_CLIENT_READ_ONLY"
+
+        /// The code of ``FilesGraphError/readOnly``.
+        case readOnly = "FILE_READ_ONLY"
+
+        /// The code of ``FilesGraphError/invalidFile(correction:)``.
+        case invalidFile = "INVALID_FILE"
     }
 
     /// Each code that the endpoint gives, for the conformance check.
@@ -188,12 +231,28 @@ enum FilesGraphError: CodedError, Equatable {
     /// repository of the session folder.
     case gitFailed(reason: String)
 
+    /// `EXTERNAL_CLIENT_READ_ONLY`: an external client sent a mutation. Only
+    /// the devices of the user and the agent of the session change the files.
+    case externalClientReadOnly
+
+    /// `FILE_READ_ONLY`: the session is read-only, so no mutation can change
+    /// a file.
+    case readOnly
+
+    /// `INVALID_FILE`: the verb that does the work of the call refused it,
+    /// for example an edit whose find text is not in the file. The correction
+    /// of the verb says how to correct the call.
+    case invalidFile(correction: String)
+
     /// The code of the error, for example `PATH_REFUSED`.
     var code: String {
         switch self {
         case .pathRefused: Code.pathRefused.rawValue
         case .unreadableFile: Code.unreadableFile.rawValue
         case .gitFailed: Code.gitFailed.rawValue
+        case .externalClientReadOnly: Code.externalClientReadOnly.rawValue
+        case .readOnly: Code.readOnly.rawValue
+        case .invalidFile: Code.invalidFile.rawValue
         }
     }
 
@@ -206,6 +265,13 @@ enum FilesGraphError: CodedError, Equatable {
             "The file \(path) is in the session folder, but it cannot be read: \(reason)"
         case .gitFailed(let reason):
             "The diffs cannot be read from the git repository of the session folder: \(reason)"
+        case .externalClientReadOnly:
+            "An external client cannot change the files of the session. Ask the agent of the session to make "
+                + "the change."
+        case .readOnly:
+            "The session is read-only, so no file of the session can change."
+        case .invalidFile(let correction):
+            correction
         }
     }
 }

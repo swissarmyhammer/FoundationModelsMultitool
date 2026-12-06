@@ -18,18 +18,61 @@ comments:
     - review: not run
     - next: the question was sent to the TestudoApp coordinator session (2026-12-06). Continue when it answers.
   timestamp: 2026-12-06T14:11:11.398004+00:00
-position_column: todo
+- actor: claude-code
+  id: 01m95v4h0be5q828emz56v9kkp
+  text: |-
+    Answer of the TestudoApp coordinator (2026-12-06). The rule: where a verb of `tools.files` does the work of a catalog operation of the `file` noun, the field has the contract name and the tool verb is an alias (D251 (a), D86). Where a verb is not a catalog operation, the field has the name of the tool verb (D250 (a)). One table gives the same aliases on the two sides (D250 (b)).
+
+    Mutations:
+    - `addFile` = tool `write` (create or replace with the full content). Aliases: `createFile`, `writeFile`, `write`.
+    - `updateFile` = tool `edit`. Aliases: `editFile`, `edit`.
+    - `removeFile` = tool `delete`. Aliases: `deleteFile`, `delete`.
+    - `patchFiles` = tool `patch`. It can change more than one file, so it is not a catalog operation. Alias: `patch`.
+    - `makeDirectory` = tool `makeDirectory`. A directory is not the `file` noun, so it has no catalog name.
+    - `removeDirectory` = tool `removeDirectory`. The reason is the same.
+
+    Queries:
+    - `file(id:)`: the key is `path`, with the alias `id`.
+    - `glob` and `grep`: the names of the tool verbs.
+
+    Parameters: each field takes the parameter names of its tool verb, with the same aliases.
+
+    The tool also accepts the catalog verbs as aliases of its verbs: `add file` = `write`, `edit file` = `edit`, `remove file` = `delete`. These come from the same table.
+  timestamp: 2026-12-06T14:11:43.755087+00:00
+- actor: claude-code
+  id: 01m95ve9ec60n5m806q6gfh582
+  text: |-
+    Research (implement, pass 2):
+    - FilesGraph ignores the viewer now. FilesGraphContext holds only the change feed. The test `theSchemaHasNoMutation` and the doc comments say "read-only"; they change in this task.
+    - The verbs return in-band corrections and do not throw. The mutations call the verb (`Write`, `Edit`, `Delete`, `Patch`, `MakeDirectory`, `RemoveDirectory`, `Glob`, `Grep`) over the same FileContext, so the PathGuard, the size cap and the change journal are the code of the verb. With no ToolContext, the journal keeps the change for a drain when `recordsChanges` is true.
+    - The change feed: after a write, the resolver awaits `changes.rescan()`, so the change is in the log before the response. No wait on FSEvents.
+    - External refusal pattern: RulesGraphError.externalClientReadOnly in FoundationModelsRules (code EXTERNAL_CLIENT_READ_ONLY). The MCPServers and Sessions endpoints check `viewer?.trust == .external`.
+    - Tool verb aliases: VerbSynonyms (Discovery/VerbSynonyms.swift) is the existing table of the tool. `removefile` is already in the files.delete row, `createfile` in files.write. Add `addfile` to files.write and a files.edit row with `editfile`. This needs no new table.
+    - Parameter aliases of the tool: ToolInvoker.argumentSynonyms (`path`: file, filepath, ...; `pattern`: query, regex, ...). The endpoint reads this table for the alias rules of each input, so the aliases are the same by construction.
+    - Shapes from conventions: inputs are `<Mutation>Input` (EXTRAS-9 rule 7). addFile and updateFile give `File!` (the item, as add/update of the contract). removeFile gives `RemoveFilePayload { id, file }` (the item after the remove, or null; the shape of RemoveRulePayload, with no layer). patchFiles, makeDirectory, removeDirectory, glob and grep give the fields of the result of their verb, without `correction`.
+    - Error codes, only contract codes and the existing codes: EXTERNAL_CLIENT_READ_ONLY; FILE_READ_ONLY for a read-only session; PATH_REFUSED for a path that the guard refuses; INVALID_FILE for each other correction of a verb, and for an edit or a patch that did not apply (ambiguous, nearMiss, consumedTarget).
+  timestamp: 2026-12-06T14:17:03.692430+00:00
+- actor: claude-code
+  id: 01m95wbvn37eaxgy8n3pt7hagq
+  text: |-
+    ### implement — changed
+    - evidence: Sources/.../Files/FilesGraph.swift, FilesGraphSchema.swift, FilesGraphMutations.swift (new), FilesGraphSearch.swift (new), Discovery/VerbSynonyms.swift, Invocation/ToolInvoker.swift; Tests/.../FilesGraphTests.swift, FilesGraphMutationTests.swift (new), FilesGraphSearchTests.swift (new), FilesCatalogVerbSynonymTests.swift (new), Goldens/files.graphql; docs/GUIDE.md. Filtered `swift test --filter "FilesGraph|FilesCatalogVerbSynonymTests|VerbAliasHint|ForgivingCalls|CodeContextSynonym|ShellVerbSynonym|ToolInvoker"`: 136 tests in 11 suites passed. Full `swift test`: 3463 tests in 295 suites passed, 0 issues, 0 warnings.
+    - notes: Mutations addFile/updateFile/removeFile/patchFiles/makeDirectory/removeDirectory and queries glob/grep call the tools.files verbs over the same FileContext. Field aliases and Query.file `id` are in FilesGraph.rules. The parameter aliases come from ToolInvoker.argumentSynonyms (now internal) through `inEachInput` and byField, so they are the tool aliases. Tool verb aliases: `addfile` added to the files.write row of VerbSynonyms, a new files.edit row with `editfile`; `removefile` was already in files.delete. A bug found and corrected: URL keeps its resource values, so `FilesGraphResolver.kind(at:)` now clears them before each read (a read after a remove gave the old kind). removeFile on a symlink uses the location of the link, as the delete verb does.
+    - choices for the coordinator to confirm (not given in the answer): the result shapes (addFile/updateFile give File!; removeFile gives RemoveFilePayload { id, file }; the other fields give the fields of the result of their verb) and the error codes (FILE_READ_ONLY for a read-only session, INVALID_FILE for a correction of a verb or an edit/patch that did not apply, NOT_FOUND for update/remove of an absent path, PATH_REFUSED as in the queries). These use only contract codes and existing codes.
+    - next: review.
+  timestamp: 2026-12-06T14:33:12.611491+00:00
+position_column: doing
 position_ordinal: '8180'
 title: Write mutations and search queries in the `files` endpoint
 ---
 The `files` endpoint is read-only: `files`, `file(path:)`, `diffs`, `diff(path:)`. The verbs of `tools.files` write. The endpoint gets the same work (D251 (i)). Each mutation uses the `FileContext` and the `PathGuard` of the verbs.
 
-- [ ] Mutations with one `input` for the work of `write`, `edit`, `patch`, `delete`, `makeDirectory` and `removeDirectory`.
-- [ ] Queries for the work of `glob` and `grep`.
-- [ ] Each mutation refuses an external client with `EXTERNAL_CLIENT_READ_ONLY`, and obeys `readOnly` of the session.
-- [ ] Each write goes to the change journal and to the change feed.
-- [ ] The parameter names are the names of the verbs (D250).
-- [ ] Tests, docs and the schema fixture.
+- [x] Mutations with one `input` for the work of `write`, `edit`, `patch`, `delete`, `makeDirectory` and `removeDirectory`.
+- [x] Queries for the work of `glob` and `grep`.
+- [x] Each mutation refuses an external client with `EXTERNAL_CLIENT_READ_ONLY`, and obeys `readOnly` of the session.
+- [x] Each write goes to the change journal and to the change feed.
+- [x] The parameter names are the names of the verbs (D250).
+- [x] Tests, docs and the schema fixture.
 
 ## Context
 

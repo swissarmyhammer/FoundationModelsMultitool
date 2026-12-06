@@ -37,13 +37,18 @@ struct VerbSynonym: Sendable {
 /// `files.search` for `files.grep` and a bare `ls` for `files.list`. The
 /// other names of each row are the same intent in the words of a shell. The
 /// user named `reset` and `rewind` as the other names of a rollback (task
-/// `^f4d43vr`).
+/// `^f4d43vr`). The catalog contract of the `file` noun (TestudoApp D250 (b),
+/// D251) names `addFile` for `files.write`, `editFile` for `files.edit` and
+/// `removeFile` for `files.delete`: the `files` GraphQL endpoint takes the
+/// same names as the aliases of its mutations.
 enum VerbSynonyms {
 
     /// The rows, one for each path.
     static let rows: [VerbSynonym] = [
         VerbSynonym(path: "files.read", verbs: ["cat", "view", "show", "open", "readfile", "getfile", "readtext", "get"], binds: true),
-        VerbSynonym(path: "files.write", verbs: ["writefile", "save", "savefile", "createfile"], binds: true),
+        VerbSynonym(
+            path: "files.write", verbs: ["writefile", "save", "savefile", "createfile", "addfile"], binds: true),
+        VerbSynonym(path: "files.edit", verbs: ["editfile"], binds: true),
         VerbSynonym(path: "files.list", verbs: ["ls", "dir", "listdir", "listdirectory", "readdir", "lsdir", "listfolder"], binds: true),
         VerbSynonym(path: "files.glob", verbs: ["find", "findfiles", "listfiles"], binds: true),
         VerbSynonym(path: "files.grep", verbs: ["search", "searchfiles", "rg", "findtext", "searchtext"], binds: true),

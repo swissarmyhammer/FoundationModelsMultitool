@@ -40,17 +40,31 @@ struct FilesGraphTests {
         /// The session folder.
         let root: URL
 
+        /// The file context of the session, which the endpoint and the verbs
+        /// share.
+        let context: FileContext
+
         /// The endpoint over the session folder.
         let graph: FilesGraph
 
         /// Makes an empty session folder and its endpoint.
         ///
-        /// - Parameter excludePatterns: The host exclude patterns of the
-        ///   files capability.
-        init(excludePatterns: [String] = []) {
+        /// - Parameters:
+        ///   - excludePatterns: The host exclude patterns of the files
+        ///     capability.
+        ///   - readOnly: Whether the session forbids the writes.
+        ///   - recordsChanges: Whether the writes record their changes in the
+        ///     change journal.
+        ///   - allowSymlinks: Whether the path guard resolves a symlink.
+        init(
+            excludePatterns: [String] = [], readOnly: Bool = false, recordsChanges: Bool = false,
+            allowSymlinks: Bool = false
+        ) {
             root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphTests"))
-            graph = FilesGraph(
-                context: FileContext(root: root, excludePatterns: excludePatterns), watch: FilesGraph.noWatch)
+            context = FileContext(
+                root: root, readOnly: readOnly, allowSymlinks: allowSymlinks, recordsChanges: recordsChanges,
+                excludePatterns: excludePatterns)
+            graph = FilesGraph(context: context, watch: FilesGraph.noWatch)
         }
 
         /// Writes a text file, and makes each parent folder that is missing.
@@ -100,10 +114,24 @@ struct FilesGraphTests {
 
         /// Runs one document on the endpoint.
         ///
-        /// - Parameter document: The GraphQL document.
+        /// - Parameters:
+        ///   - document: The GraphQL document.
+        ///   - variables: The values of the variables of the document.
+        ///   - viewer: The client of the call, or `nil` for the agent.
         /// - Returns: The response.
-        func run(_ document: String) async throws -> GraphQLReply {
-            try await GraphQLReply.run(document, on: graph)
+        func run(
+            _ document: String, variables: [String: Map] = [:], viewer: GraphQLViewer? = nil
+        ) async throws -> GraphQLReply {
+            try await GraphQLReply.run(document, variables: variables, viewer: viewer, on: graph)
+        }
+
+        /// Reads the text of a file of the session folder.
+        ///
+        /// - Parameter path: The path of the file, relative to the session
+        ///   folder.
+        /// - Returns: The text, or `nil` when nothing can be read at the path.
+        func text(of path: String) -> String? {
+            try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
         }
     }
 
@@ -150,11 +178,13 @@ struct FilesGraphTests {
         #expect(problems.isEmpty, "problems: \(problems)")
     }
 
-    @Test("the schema has no Mutation type: the endpoint is read-only")
-    func theSchemaHasNoMutation() throws {
-        let schema = try buildSchema(source: Setup().graph.schema)
+    @Test("the schema has one mutation for the work of each write verb of tools.files")
+    func theSchemaHasTheWriteMutations() throws {
+        let mutation = try #require(try buildSchema(source: Setup().graph.schema).mutationType)
 
-        #expect(schema.mutationType == nil)
+        #expect(
+            try Set(mutation.fields().keys)
+                == ["addFile", "updateFile", "removeFile", "patchFiles", "makeDirectory", "removeDirectory"])
     }
 
     // MARK: - The tree

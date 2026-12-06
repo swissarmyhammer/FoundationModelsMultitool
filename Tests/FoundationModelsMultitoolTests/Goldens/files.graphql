@@ -104,6 +104,187 @@ type FileChange {
   removed: [ID!]!
 }
 
+"""
+The file to write, and its content: the parameters of tools.files.write.
+"""
+input AddFileInput {
+  """
+  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  """
+  path: String!
+
+  """
+  The full content to write. The write replaces the whole file that is there.
+  """
+  content: String!
+}
+
+"""The file to edit, and the edits: the parameters of tools.files.edit."""
+input UpdateFileInput {
+  """
+  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  """
+  path: String!
+
+  """
+  The find values: each one a literal text or an N:HH|text hashline anchor from a read.
+  """
+  find: [String!]
+
+  """The replace values: one for each find value, or one for all of them."""
+  replace: [String!]
+
+  """
+  Whether each occurrence of each find value changes. None: one occurrence.
+  """
+  replacesAll: Boolean
+
+  """
+  The 1-based occurrence to select when a find value matches more than one site.
+  """
+  occurrence: Int
+}
+
+"""The file to delete: the parameters of tools.files.delete."""
+input RemoveFileInput {
+  """
+  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  """
+  path: String!
+
+  """
+  Whether the path can be an empty folder, which is then deleted. None: a file only.
+  """
+  directory: Boolean
+}
+
+"""The patch to apply: the parameter of tools.files.patch."""
+input PatchFilesInput {
+  """
+  The whole patch envelope, from *** Begin Patch to *** End Patch, with one or more Add/Update/Delete/Move file sections.
+  """
+  patch: String!
+}
+
+"""The folder to make: the parameters of tools.files.makeDirectory."""
+input MakeDirectoryInput {
+  """
+  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  """
+  path: String!
+
+  """Whether each absent parent folder is made too. None: they are made."""
+  parents: Boolean
+}
+
+"""The folder to remove: the parameters of tools.files.removeDirectory."""
+input RemoveDirectoryInput {
+  """
+  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  """
+  path: String!
+
+  """
+  Whether a folder that is not empty is removed with all it holds. None: empty only.
+  """
+  recursive: Boolean
+}
+
+"""The result of removeFile."""
+type RemoveFilePayload {
+  """The id of the removed file: its path."""
+  id: ID!
+
+  """The item at the path after the remove, or null."""
+  file: File
+}
+
+"""The result of patchFiles: the result of tools.files.patch."""
+type PatchFilesPayload {
+  """The status of the whole patch: applied."""
+  status: String!
+
+  """
+  One result for each file of the patch: path, action and applied, with movedTo for a moved file and bytesWritten and hash for a written file.
+  """
+  files: [JSON!]!
+}
+
+"""The result of makeDirectory: the result of tools.files.makeDirectory."""
+type MakeDirectoryPayload {
+  """The path of the folder, relative to the session folder."""
+  path: String!
+
+  """Whether this call made the folder; false when it was there."""
+  created: Boolean!
+}
+
+"""
+The result of removeDirectory: the result of tools.files.removeDirectory.
+"""
+type RemoveDirectoryPayload {
+  """The path of the folder, relative to the session folder."""
+  path: String!
+
+  """Whether this call removed the folder."""
+  removed: Boolean!
+
+  """The number of regular files that the remove deleted."""
+  filesRemoved: Int!
+}
+
+"""The result of glob: the result of tools.files.glob."""
+type GlobResult {
+  """The glob pattern of the search."""
+  pattern: String!
+
+  """
+  The paths of the matching files, relative to the session folder, newest first.
+  """
+  files: [String!]!
+
+  """The number of matching files, before the cap."""
+  total: Int!
+
+  """Whether total went past the cap, so files is the newest part."""
+  capped: Boolean!
+}
+
+"""One matched line or context line of grep."""
+type GrepLine {
+  """The path of the file, relative to the session folder."""
+  file: String!
+
+  """The 1-based line number of the line in its file."""
+  line: Int!
+
+  """The text of the line, with no line terminator."""
+  text: String!
+
+  """Whether the line matched, and is not a context line."""
+  isMatch: Boolean!
+}
+
+"""The result of grep: the result of tools.files.grep."""
+type GrepResult {
+  """The matched lines and the context lines: content mode only."""
+  matches: [GrepLine!]
+
+  """
+  The paths of the files with a match, relative to the session folder: filesWithMatches mode only.
+  """
+  files: [String!]
+
+  """The number of matched lines; context lines do not count."""
+  matchCount: Int!
+
+  """The number of files with a matched line."""
+  fileCount: Int!
+
+  """The time of the search, in milliseconds."""
+  elapsedMs: Float!
+}
+
 type Query {
   """
   The file tree of the session folder, in path order: each file, folder and package that the ignore rules of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files are not in the tree.
@@ -134,9 +315,108 @@ type Query {
   ): FileDiff
 
   """
+  Finds files by a glob pattern, as tools.files.glob does. A broad pattern needs a path. A refused call gives INVALID_FILE with the correction of the verb.
+  """
+  glob(
+    """
+    The glob pattern: *, ?, [...] and ** work. A pattern with no / and no ** matches file names. None, with a path: each file under the path.
+    """
+    pattern: String
+
+    """
+    The file or the folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    """
+    path: String
+
+    """Whether the match is sensitive to case."""
+    caseSensitive: Boolean
+
+    """Whether the ignore rules of git apply. None: they apply."""
+    respectGitIgnore: Boolean
+  ): GlobResult!
+
+  """
+  Searches the content of files by a regular expression, as tools.files.grep does. A refused call gives INVALID_FILE with the correction of the verb.
+  """
+  grep(
+    """The regular expression, in Swift Regex syntax."""
+    pattern: String!
+
+    """
+    The file or the folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    """
+    path: String
+
+    """A filter of the file names of a folder walk, such as *.swift."""
+    glob: String
+
+    """A filter of a known file type, such as swift, py or md."""
+    type: String
+
+    """Whether the match ignores case."""
+    caseInsensitive: Boolean
+
+    """The number of context lines on each side of a match. None: two."""
+    contextLines: Int
+
+    """content (the default), filesWithMatches, or count."""
+    outputMode: String
+  ): GrepResult!
+
+  """
   The cursor of the newest change. Read the files, then subscribe to changes after it.
   """
   cursor: String!
+}
+
+type Mutation {
+  """
+  Writes the full content of a file, as tools.files.write does: it makes the file, or replaces the whole file that is there. Gives the file. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  """
+  addFile(
+    """The file and its content."""
+    input: AddFileInput!
+  ): File!
+
+  """
+  Edits a file, as tools.files.edit does. Gives the file, NOT_FOUND when there is no file, or INVALID_FILE when the edit did not apply. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  """
+  updateFile(
+    """The file and the edits."""
+    input: UpdateFileInput!
+  ): File!
+
+  """
+  Deletes a file, as tools.files.delete does. Gives its id, or NOT_FOUND when nothing is at the path. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  """
+  removeFile(
+    """The file."""
+    input: RemoveFileInput!
+  ): RemoveFilePayload!
+
+  """
+  Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives the result of each file, or INVALID_FILE when the patch did not apply. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  """
+  patchFiles(
+    """The patch envelope."""
+    input: PatchFilesInput!
+  ): PatchFilesPayload!
+
+  """
+  Makes a folder, as tools.files.makeDirectory does. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  """
+  makeDirectory(
+    """The folder."""
+    input: MakeDirectoryInput!
+  ): MakeDirectoryPayload!
+
+  """
+  Removes a folder, as tools.files.removeDirectory does. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  """
+  removeDirectory(
+    """The folder."""
+    input: RemoveDirectoryInput!
+  ): RemoveDirectoryPayload!
 }
 
 type Subscription {

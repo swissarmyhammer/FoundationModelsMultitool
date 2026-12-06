@@ -1,0 +1,206 @@
+// The search queries of the `files` GraphQL endpoint (D251 (i)): `glob` and
+// `grep` do the work of the verbs of `tools.files` with the same names, over
+// the same `FileContext`.
+//
+// A query calls its verb, and the fields of its result are the fields of the
+// result of the verb. The verb gives a refusal in band, as a `correction`;
+// the query gives it as `INVALID_FILE`. A `path` goes through the guard
+// before the verb runs, so a path outside the session gives `PATH_REFUSED`,
+// the same code as the other queries.
+
+import Foundation
+import FoundationModelsExtras
+import Graphiti
+import GraphQL
+
+// MARK: - The arguments
+
+/// The arguments of `Query.glob`: the parameters of the `glob` verb.
+struct FilesGraphGlobArguments: Codable, Sendable {
+    /// The glob pattern, or `nil` for each file under the path.
+    let pattern: String?
+
+    /// The folder to search, or `nil` for the session folder.
+    let path: String?
+
+    /// Whether the match is sensitive to case, or `nil` for no.
+    let caseSensitive: Bool?
+
+    /// Whether the ignore rules of git apply, or `nil` for yes.
+    let respectGitIgnore: Bool?
+}
+
+/// The arguments of `Query.grep`: the parameters of the `grep` verb.
+struct FilesGraphGrepArguments: Codable, Sendable {
+    /// The regular expression to match against each line.
+    let pattern: String
+
+    /// The file or the folder to search, or `nil` for the session folder.
+    let path: String?
+
+    /// A filter of the file names of a folder walk, or `nil` for none.
+    let glob: String?
+
+    /// A filter of a known file type, or `nil` for none.
+    let type: String?
+
+    /// Whether the match ignores case, or `nil` for no.
+    let caseInsensitive: Bool?
+
+    /// The number of context lines on each side of a match, or `nil` for two.
+    let contextLines: Int?
+
+    /// The output mode: `content`, `filesWithMatches` or `count`, or `nil`
+    /// for `content`.
+    let outputMode: String?
+}
+
+// MARK: - The resolvers
+
+extension FilesGraphResolver {
+    /// Resolves `Query.glob`: the work of the `glob` verb.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The parameters of the verb.
+    /// - Returns: The result of the verb.
+    /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
+    ///   guard refuses, and ``FilesGraphError/invalidFile(correction:)`` for a
+    ///   correction of the verb.
+    func glob(context _: FilesGraphContext, arguments: FilesGraphGlobArguments) async throws -> GlobResult {
+        try guardSearchPath(arguments.path)
+        let result = try await Glob(context: context)
+            .call(
+                arguments: GlobArguments(
+                    pattern: arguments.pattern, path: arguments.path, caseSensitive: arguments.caseSensitive,
+                    respectGitIgnore: arguments.respectGitIgnore))
+        try Self.require(no: result.correction)
+        return result
+    }
+
+    /// Resolves `Query.grep`: the work of the `grep` verb.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The parameters of the verb.
+    /// - Returns: The result of the verb.
+    /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
+    ///   guard refuses, and ``FilesGraphError/invalidFile(correction:)`` for a
+    ///   correction of the verb.
+    func grep(context _: FilesGraphContext, arguments: FilesGraphGrepArguments) async throws -> GrepResult {
+        try guardSearchPath(arguments.path)
+        let result = try await Grep(context: context)
+            .call(
+                arguments: GrepArguments(
+                    pattern: arguments.pattern, path: arguments.path, glob: arguments.glob, type: arguments.type,
+                    caseInsensitive: arguments.caseInsensitive, contextLines: arguments.contextLines,
+                    outputMode: arguments.outputMode))
+        try Self.require(no: result.correction)
+        return result
+    }
+
+    /// Sends the path of a search through the guard, when the call gives
+    /// one.
+    ///
+    /// - Parameter path: The path of the call, or `nil` for the session
+    ///   folder.
+    /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
+    ///   guard refuses.
+    private func guardSearchPath(_ path: String?) throws {
+        if let path {
+            _ = try guardedURL(of: path)
+        }
+    }
+}
+
+// MARK: - The schema
+
+extension FilesGraphAPI {
+    /// The text of the description of the `path` argument of a search.
+    private static let searchPathDescription =
+        "The file or the folder to search, relative to the session folder. None: the session folder. A path outside "
+        + "the folders of the session gives PATH_REFUSED."
+
+    /// The `GlobResult` type: the result of the `glob` verb.
+    ///
+    /// - Returns: The type.
+    static func globResultType() -> SchemaType {
+        Type(GlobResult.self, as: "GlobResult") {
+            Field("pattern", at: \.pattern).description("The glob pattern of the search.")
+            Field("files", at: \.files)
+                .description("The paths of the matching files, relative to the session folder, newest first.")
+            Field("total", at: \.total).description("The number of matching files, before the cap.")
+            Field("capped", at: \.capped).description("Whether total went past the cap, so files is the newest part.")
+        }
+        .description("The result of glob: the result of tools.files.glob.")
+    }
+
+    /// The `GrepLine` type: one line of the result of the `grep` verb.
+    ///
+    /// - Returns: The type.
+    static func grepLineType() -> SchemaType {
+        Type(GrepLine.self, as: "GrepLine") {
+            Field("file", at: \.file).description("The path of the file, relative to the session folder.")
+            Field("line", at: \.line).description("The 1-based line number of the line in its file.")
+            Field("text", at: \.text).description("The text of the line, with no line terminator.")
+            Field("isMatch", at: \.isMatch).description("Whether the line matched, and is not a context line.")
+        }
+        .description("One matched line or context line of grep.")
+    }
+
+    /// The `GrepResult` type: the result of the `grep` verb.
+    ///
+    /// - Returns: The type.
+    static func grepResultType() -> SchemaType {
+        Type(GrepResult.self, as: "GrepResult") {
+            Field("matches", at: \.matches).description("The matched lines and the context lines: content mode only.")
+            Field("files", at: \.files)
+                .description("The paths of the files with a match, relative to the session folder: filesWithMatches "
+                    + "mode only.")
+            Field("matchCount", at: \.matchCount)
+                .description("The number of matched lines; context lines do not count.")
+            Field("fileCount", at: \.fileCount).description("The number of files with a matched line.")
+            Field("elapsedMs", at: \.elapsedMs).description("The time of the search, in milliseconds.")
+        }
+        .description("The result of grep: the result of tools.files.grep.")
+    }
+
+    /// The `Query.glob` field.
+    ///
+    /// - Returns: The field.
+    static func globField() -> SchemaField {
+        Field("glob", at: FilesGraphResolver.glob) {
+            Argument("pattern", at: \.pattern)
+                .description(
+                    "The glob pattern: *, ?, [...] and ** work. A pattern with no / and no ** matches file names. "
+                        + "None, with a path: each file under the path.")
+            Argument("path", at: \.path).description(searchPathDescription)
+            Argument("caseSensitive", at: \.caseSensitive).description("Whether the match is sensitive to case.")
+            Argument("respectGitIgnore", at: \.respectGitIgnore)
+                .description("Whether the ignore rules of git apply. None: they apply.")
+        }
+        .description(
+            "Finds files by a glob pattern, as tools.files.glob does. A broad pattern needs a path. A refused call "
+                + "gives INVALID_FILE with the correction of the verb.")
+    }
+
+    /// The `Query.grep` field.
+    ///
+    /// - Returns: The field.
+    static func grepField() -> SchemaField {
+        Field("grep", at: FilesGraphResolver.grep) {
+            Argument("pattern", at: \.pattern).description("The regular expression, in Swift Regex syntax.")
+            Argument("path", at: \.path).description(searchPathDescription)
+            Argument("glob", at: \.glob).description("A filter of the file names of a folder walk, such as *.swift.")
+            Argument("type", at: \.type).description("A filter of a known file type, such as swift, py or md.")
+            Argument("caseInsensitive", at: \.caseInsensitive).description("Whether the match ignores case.")
+            Argument("contextLines", at: \.contextLines)
+                .description("The number of context lines on each side of a match. None: two.")
+            Argument("outputMode", at: \.outputMode)
+                .description("content (the default), filesWithMatches, or count.")
+        }
+        .description(
+            "Searches the content of files by a regular expression, as tools.files.grep does. A refused call gives "
+                + "INVALID_FILE with the correction of the verb.")
+    }
+}

@@ -1,6 +1,7 @@
 // The GraphQL schema of the `files` endpoint (MT-11): the object types, the
 // arguments, the context, the resolver and the Graphiti API over one
-// `FileContext`.
+// `FileContext`. The mutations are in `FilesGraphMutations.swift`, and the
+// `glob` and `grep` queries in `FilesGraphSearch.swift`.
 //
 // Each path of a call goes through the `PathGuard` of the files capability,
 // the same guard that the `tools.files` verbs of the model use. The size and
@@ -142,8 +143,12 @@ struct FilesGraphContext: GraphQLRunContext {
     let warnings = ResponseWarnings()
 
     /// The change feed of the session folder, for the `cursor` query and the
-    /// `changes` subscription. A subscription holds it through its context.
+    /// `changes` subscription. A subscription holds it through its context,
+    /// and a mutation reads the tree again through it.
     let changes: FilesGraphChangeFeed
+
+    /// The client of the call, or `nil` for the agent.
+    let viewer: GraphQLViewer?
 }
 
 /// The root resolver of the `files` endpoint over the file context.
@@ -181,7 +186,17 @@ struct FilesGraphResolver: Sendable {
     ///   the attributes of the path cannot be read for another cause than an
     ///   absent path.
     func file(context _: FilesGraphContext, arguments: FilesGraphPathArguments) throws -> FilesGraphFile? {
-        let url = try guardedURL(of: arguments.path)
+        try item(at: try guardedURL(of: arguments.path))
+    }
+
+    /// The item at a location that the guard gave.
+    ///
+    /// - Parameter url: The location.
+    /// - Returns: The item, or `nil` when nothing is at the location.
+    /// - Throws: ``FilesGraphError/unreadableFile(path:reason:)`` when the
+    ///   attributes of the location cannot be read for another cause than an
+    ///   absent path.
+    func item(at url: URL) throws -> FilesGraphFile? {
         let path = clientPath(of: url)
         return try Self.kind(at: url, reportedAs: path).map { kind in FilesGraphFile(path: path, kind: kind, url: url) }
     }
@@ -196,6 +211,11 @@ struct FilesGraphResolver: Sendable {
     ///   attributes of the location cannot be read for another cause than an
     ///   absent path.
     static func kind(at url: URL, reportedAs path: String) throws -> FilesGraphKind? {
+        // A URL keeps the resource values that it read. A mutation reads the
+        // kind before and after its change, so each read starts again from
+        // the disk.
+        var url = url
+        url.removeAllCachedResourceValues()
         let values: URLResourceValues
         do {
             values = try url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
@@ -243,7 +263,7 @@ struct FilesGraphResolver: Sendable {
     /// - Returns: The absolute location.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
     ///   guard refuses.
-    private func guardedURL(of path: String) throws -> URL {
+    func guardedURL(of path: String) throws -> URL {
         switch context.pathGuard.validatePath(path, absentFolders: .accepted) {
         case .success(let url):
             return url
@@ -257,7 +277,7 @@ struct FilesGraphResolver: Sendable {
     ///
     /// - Parameter url: The location that the guard gave.
     /// - Returns: The path.
-    private func clientPath(of url: URL) -> String {
+    func clientPath(of url: URL) -> String {
         [root.path, context.root.standardizedFileURL.path].lazy
             .compactMap { base in FileWalker.relativePath(ofAbsolute: url.path, under: base) }
             .first ?? url.path
@@ -271,7 +291,7 @@ struct FilesGraphAPI: API {
     /// One type of the schema.
     typealias SchemaType = TypeComponent<FilesGraphResolver, FilesGraphContext>
 
-    /// One root field of the schema: a query or a subscription.
+    /// One root field of the schema: a query, a mutation or a subscription.
     typealias SchemaField = FieldComponent<FilesGraphResolver, FilesGraphContext>
 
     /// The schema of the endpoint, built once. It does not depend on a
@@ -279,7 +299,7 @@ struct FilesGraphAPI: API {
     static let builtSchema = Result { try makeSchema() }
 
     /// The text of the description of the `path` argument.
-    private static let pathDescription =
+    static let pathDescription =
         "The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED."
 
     /// The root resolver.
@@ -289,7 +309,9 @@ struct FilesGraphAPI: API {
     let schema: Schema<FilesGraphResolver, FilesGraphContext>
 
     /// Builds the schema of the endpoint. The `cursor` query, the `changes`
-    /// subscription and its type are in `FilesGraphChanges.swift`.
+    /// subscription and its type are in `FilesGraphChanges.swift`, the
+    /// mutations and their types in `FilesGraphMutations.swift`, and the
+    /// search queries and their types in `FilesGraphSearch.swift`.
     ///
     /// - Returns: The schema.
     /// - Throws: An error of the schema builder.
@@ -303,6 +325,19 @@ struct FilesGraphAPI: API {
                 diffStatusEnum()
                 diffType()
                 changeType()
+                addFileInput()
+                updateFileInput()
+                removeFileInput()
+                patchFilesInput()
+                makeDirectoryInput()
+                removeDirectoryInput()
+                removeFilePayloadType()
+                patchFilesPayloadType()
+                makeDirectoryPayloadType()
+                removeDirectoryPayloadType()
+                globResultType()
+                grepLineType()
+                grepResultType()
             }
             .addQuery {
                 Field("files", at: FilesGraphResolver.files)
@@ -326,8 +361,11 @@ struct FilesGraphAPI: API {
                     Argument("path", at: \.path).description(pathDescription)
                 }
                 .description("The diff of one file, or null when the file does not differ from HEAD.")
+                globField()
+                grepField()
                 cursorField()
             }
+            .addMutation(mutationFields)
             .addSubscription {
                 changesField()
             }

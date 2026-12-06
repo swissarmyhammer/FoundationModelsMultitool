@@ -93,6 +93,33 @@ These are the rules of the option:
 
 `FilesCapability(root:excludePatterns:)` takes the same option.
 
+The capability also gives the `files` GraphQL endpoint to the clients of the
+host. The endpoint does the same work as the verbs, over the same root, the
+same path guard and the same change journal:
+
+| Field | The verb that does the work | Aliases |
+|---|---|---|
+| `Mutation.addFile` | `write` | `createFile`, `writeFile`, `write` |
+| `Mutation.updateFile` | `edit` | `editFile`, `edit` |
+| `Mutation.removeFile` | `delete` | `deleteFile`, `delete` |
+| `Mutation.patchFiles` | `patch` | `patch` |
+| `Mutation.makeDirectory` | `makeDirectory` | none |
+| `Mutation.removeDirectory` | `removeDirectory` | none |
+| `Query.glob` | `glob` | none |
+| `Query.grep` | `grep` | none |
+
+- Each field takes the parameter names of its verb, with the same aliases
+  (for example `file` for `path`). `Query.file` takes `id` for `path`.
+- A mutation of an external client gives `EXTERNAL_CLIENT_READ_ONLY`, and a
+  mutation on a read-only session gives `FILE_READ_ONLY`. A path outside the
+  session gives `PATH_REFUSED`. A call that the verb refuses gives
+  `INVALID_FILE` with the correction of the verb.
+- A write is in the `changes` subscription when the response of the
+  mutation comes.
+- The model can call the verbs by the catalog names too: `tools.files.addFile`
+  runs `write`, `tools.files.editFile` runs `edit`, and
+  `tools.files.removeFile` runs `delete`.
+
 ### Web
 
 The web capability is off by default. Call
