@@ -898,9 +898,9 @@ enum PatchEngine {
                     error is AtomicWriter.DestinationExistsError
                     ? PathCorrective.pathErrorMessage(
                         description: Messages.destinationTakenDescription, path: shownPath)
-                    : PathCorrective.pathErrorMessage(
-                        description: Messages.commitFailureDescription, path: shownPath,
-                        reason: error.writeFailureReason(shownPath: patch.pathGuard.shownPath(of:)))
+                    : PathCorrective.writeFailureText(
+                        description: Messages.commitFailureDescription, path: shownPath, error: error,
+                        shownPath: patch.pathGuard.shownPath(of:))
                 return StepFailure(message: message, leftFiles: error.leftFiles + uncommitted)
             }
         }
@@ -937,10 +937,10 @@ enum PatchEngine {
                     applied.removed.append(index)
                 } catch {
                     return StepFailure(
-                        message: PathCorrective.pathErrorMessage(
+                        message: PathCorrective.writeFailureText(
                             description: Messages.removalFailureDescription,
-                            path: patch.pathGuard.shownPath(of: removal.url),
-                            reason: error.writeFailureReason(shownPath: patch.pathGuard.shownPath(of:))),
+                            path: patch.pathGuard.shownPath(of: removal.url), error: error,
+                            shownPath: patch.pathGuard.shownPath(of:)),
                         leftFiles: error.leftFiles)
                 }
             }
@@ -1182,7 +1182,7 @@ enum PatchEngine {
 
         /// The description of a non-UTF-8 (binary) Update source, before the `: path` suffix.
         ///
-        /// Composed with ``PathCorrective/pathErrorMessage(description:path:)`` at
+        /// Composed with ``PathCorrective/pathErrorMessage(description:path:reason:)`` at
         /// the call site; the unreadable-path description lives there too
         /// (``PathCorrective/unreadableDescription``), since it is byte-identical
         /// to `read file`/`edit file`'s. This wording is patch-specific (`patched`
