@@ -308,16 +308,32 @@ extension WebVerbArgumentTests {
     }
 
     /// A host can mount the verb on a session with no `runCode`. A model then
-    /// reads the result, thus the window keeps its size.
-    @Test("a direct call with no maxCharacters gives one window, and nextOffset tells where the rest starts")
-    func directCallHasADefaultWindow() async throws {
-        let body = String(repeating: "x", count: Fetch.directCallMaxCharacters + 1)
+    /// reads the result, thus the content fits in the budget of the host. One
+    /// emoji has two UTF-16 units, and `nextOffset` counts characters.
+    @Test("the content of a direct call fits in the budget of the host, and nextOffset tells where the rest starts")
+    func directCallFitsInTheBudget() async throws {
+        let body = String(repeating: "\u{1F389}", count: 1_000)
+        let tokens = 900
+        let start = 5
         let fixture = try WebVerbFixture(routes: [
-            WebVerbFixture.pageURL: WebVerbFixture.textReply(contentType: "text/plain", body: body)
+            WebVerbFixture.pageURL: WebVerbFixture.textReply(contentType: "text/plain; charset=utf-8", body: body)
         ])
-        let result = try await fixture.fetch()
-        #expect(result.content.count == Fetch.directCallMaxCharacters)
-        #expect(result.nextOffset == Fetch.directCallMaxCharacters)
+
+        let result = try await withModelTextBudget(.units(tokens)) { try await fixture.fetch(offset: start) }
+
+        let shown = try #require(shownPart(of: result.content), "the content was: \(result.content)")
+        let nextOffset = try #require(result.nextOffset)
+        #expect(!shown.isEmpty)
+        #expect(nextOffset == start + shown.count)
+        #expect(result.content.contains("with offset \(nextOffset) to"))
+        #expect(result.generatedContent.jsonString.utf16.count <= tokens)
+    }
+
+    @Test("a direct call with no budget and no maxCharacters gives the full page")
+    func directCallWithNoBudgetIsWhole() async throws {
+        let result = try await Self.pageFixture().fetch()
+        #expect(result.content == Self.pageText)
+        #expect(result.nextOffset == nil)
     }
 
     @Test("a stubbed HTML page gives the URL, the status, the type, the title, and the content")

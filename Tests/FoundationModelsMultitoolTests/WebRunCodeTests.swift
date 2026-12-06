@@ -130,7 +130,7 @@ struct WebRunCodeTests {
     /// `maxCharacters` gives the full page (task `^f06gyk4`).
     @Test("a fetch with no maxCharacters gives a snippet the full page")
     func fetchWithNoMaxCharactersGivesTheFullPage() async throws {
-        let body = String(repeating: "x", count: Fetch.directCallMaxCharacters + 1)
+        let body = String(repeating: "x", count: 20_001)
         let run = try WebRun(routes: [
             WebVerbFixture.pageURL: WebVerbFixture.textReply(contentType: "text/plain", body: body)
         ])
