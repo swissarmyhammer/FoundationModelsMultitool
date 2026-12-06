@@ -203,6 +203,14 @@ enum TestSupport {
         chflags(path, immutable ? UInt32(UF_IMMUTABLE) : 0) == 0
     }
 
+    /// Clears the flags of each leftover temporary file, thus the cleanup of a
+    /// test can remove it.
+    ///
+    /// - Parameter directory: the directory of the files.
+    static func unlockTemporaryFileLeftovers(in directory: URL) {
+        for name in temporaryFileLeftovers(in: directory) { setImmutable(path(name, in: directory), to: false) }
+    }
+
     /// The names of directory entries whose name marks them as a leftover
     /// temporary file.
     ///

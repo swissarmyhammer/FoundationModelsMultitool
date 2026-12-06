@@ -322,6 +322,22 @@ struct FilesGraphMutationTests {
 
     // MARK: - patchFiles
 
+    @Test("an applied patchFiles gives a warning with the relative path of an old file that it cannot delete")
+    func patchFilesWarnsAboutAnOldFileThatStays() async throws {
+        let setup = Setup()
+        try setup.write("a.txt", text: Self.text)
+        defer { TestSupport.unlockTemporaryFileLeftovers(in: setup.root) }
+        let context = FilesGraphContext(changes: setup.graph.changes, viewer: nil)
+
+        let payload = try await FilesGraphResolver(context: setup.context).applyPatch(
+            "*** Begin Patch\n*** Delete File: a.txt\n*** End Patch\n", in: context, steps: .withKeptFilesThatStay)
+
+        #expect(payload.status == "applied")
+        let kept = try #require(TestSupport.temporaryFileLeftovers(in: setup.root).first)
+        let warnings = await context.warnings.list.map(\.message)
+        #expect(warnings.count == 1 && warnings.first?.hasSuffix(" The original of a.txt is at \(kept).") == true)
+    }
+
     /// The document that applies the patch of the `patch` variable.
     private static let patchFiles =
         "mutation($patch: String!) { patchFiles(input: { patch: $patch }) { status files } }"

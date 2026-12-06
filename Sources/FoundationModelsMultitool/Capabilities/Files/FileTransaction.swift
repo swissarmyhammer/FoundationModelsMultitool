@@ -25,7 +25,7 @@ struct FileTransaction {
         /// The path where the file is until the transaction ends.
         let keptAt: URL
 
-        /// The file, as a file that a call that failed leaves.
+        /// The file, as a file that a call leaves.
         var leftFile: AtomicWriter.LeftFile { .original(of: original, at: keptAt) }
     }
 
@@ -101,8 +101,11 @@ struct FileTransaction {
     mutating func remove(_ url: URL) throws {
         try AtomicWriter.requireRegularFile(at: url)
         let keptAt = AtomicWriter.hiddenTemporaryURL(beside: url)
-        // The name is new, so nothing is there to replace.
-        try AtomicWriter.rename(url, onto: keptAt, existingFile: .replaced, steps: renameSteps)
+        // The name is new, so nothing is there to replace, and the rename needs
+        // no flags.
+        if let code = renameSteps.rename(url, keptAt, 0) {
+            throw AtomicWriteError(code: code, removing: url)
+        }
         steps.append(.removed(KeptFile(original: url, keptAt: keptAt)))
     }
 
@@ -139,10 +142,13 @@ struct FileTransaction {
 
     /// Ends the transaction: deletes the files that the steps replaced or
     /// removed. No step can be undone after this call.
-    mutating func finish() {
-        for kept in keptFiles {
-            AtomicWriter.removeTemporaryFile(at: kept.keptAt)
-        }
-        steps = []
+    ///
+    /// A file that cannot be deleted does not stop the delete of the others.
+    ///
+    /// - Returns: The files that cannot be deleted. They stay at their hidden
+    ///   paths.
+    mutating func finish() -> [AtomicWriter.LeftFile] {
+        defer { steps = [] }
+        return keptFiles.flatMap { AtomicWriter.removeTemporaryFile($0.leftFile) }
     }
 }

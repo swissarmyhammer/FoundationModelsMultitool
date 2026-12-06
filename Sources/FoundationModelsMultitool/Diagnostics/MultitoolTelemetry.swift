@@ -387,6 +387,16 @@ enum MultitoolTelemetry {
         /// during the read gives no record. Level: `error`.
         case fileAttributesReadFailed = "file attributes read failed"
 
+        /// A temporary file of a write could not be removed. It stays in the
+        /// folder of the written file, and the caller of the write gets its
+        /// path. Level: `error`.
+        case temporaryFileRemovalFailed = "temporary file removal failed"
+
+        /// The undo of a patch that failed also failed. A part of the patch
+        /// stays on the disk, and the caller of the patch gets the cause and
+        /// the paths. Level: `error`.
+        case patchUndoFailed = "patch undo failed"
+
         /// The diffs of the `files` GraphQL endpoint could not read a file of
         /// the work tree. The diff then shows the work-tree side of the file
         /// as binary. Level: `error`.

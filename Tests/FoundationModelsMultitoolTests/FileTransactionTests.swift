@@ -1,4 +1,5 @@
 import Foundation
+import TelemetryTestSupport
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -141,9 +142,34 @@ import Testing
         try transaction.commit(AtomicWriter.stage(Data("new".utf8), to: fixture.file), existingFile: .replaced)
         try transaction.remove(other)
 
-        transaction.finish()
+        #expect(transaction.finish().isEmpty)
 
         #expect(try fixture.texts == ["file.txt": "new"])
+    }
+
+    /// The first kept file cannot be deleted, and the second one can.
+    @Test(arguments: Volume.allCases)
+    func theEndGivesAndLogsAFileThatItCannotDelete(volume: Volume) async throws {
+        let fixture = try Fixture()
+        let other = fixture.root.appendingPathComponent("other.txt")
+        try Data("other".utf8).write(to: other)
+        defer { TestSupport.unlockTemporaryFileLeftovers(in: fixture.root) }
+        var transaction = volume.transaction
+        try transaction.remove(fixture.file)
+        try transaction.remove(other)
+        let kept = try #require(transaction.keptFiles.first)
+        #expect(TestSupport.setImmutable(kept.keptAt.path, to: true))
+
+        let (leftFiles, records) = try await TelemetryCapture.run(
+            forbidding: [fixture.root.lastPathComponent]
+        ) { context in
+            let leftFiles = transaction.finish()
+            return (leftFiles, LogReadback.records(.temporaryFileRemovalFailed, in: context))
+        }
+
+        #expect(leftFiles == [.original(of: fixture.file, at: kept.keptAt)])
+        #expect(TestSupport.temporaryFileLeftovers(in: fixture.root) == [kept.keptAt.lastPathComponent])
+        #expect(records.map(\.level) == [.error])
     }
 
     /// A file whose name has the maximum length has no space for a longer
@@ -156,7 +182,7 @@ import Testing
         var transaction = volume.transaction
 
         try transaction.remove(long)
-        transaction.finish()
+        #expect(transaction.finish().isEmpty)
 
         #expect(try fixture.texts == ["file.txt": "old"])
     }

@@ -327,7 +327,8 @@ extension Edit {
     /// (``AtomicWriter/encode(_:as:)``, the inverse of the decode that
     /// read it) and writes it through ``AtomicWriter/write(_:to:)``, which
     /// preserves the existing permission bits and removes its temporary
-    /// file on any failure. A landed commit is committed on the context's
+    /// file on any failure. The correction names a temporary file that cannot
+    /// be removed. A landed commit is committed on the context's
     /// ``FileContext/changes`` journal as a ``FileChangeKind/modify``
     /// carrying the text on both sides — only here, after the write, thus
     /// an unresolved batch (which commits nothing) delivers nothing. The
@@ -363,8 +364,8 @@ extension Edit {
         do {
             try AtomicWriter.write(data, to: url)
         } catch {
-            return corrective(
-                PathCorrective.pathErrorMessage(description: commitFailureDescription, path: path))
+            let message = PathCorrective.pathErrorMessage(description: commitFailureDescription, path: path)
+            return corrective(([message] + error.leftFiles.map(\.message)).joined(separator: " "))
         }
         await context.changes.commit(
             [FileChange(kind: .modify, path: url.path, oldContent: decoded.text, newContent: content)],

@@ -119,8 +119,11 @@ enum AtomicWriter {
         /// destination) or a second `discard()` is a no-op, thus it is safe
         /// to call on every staged write when rolling back an abandoned
         /// patch.
-        func discard() {
-            AtomicWriter.removeTemporaryFile(at: temporaryURL)
+        ///
+        /// - Returns: the temporary file when it cannot be removed, else nothing.
+        @discardableResult
+        func discard() -> [LeftFile] {
+            AtomicWriter.removeTemporaryFile(.newFile(at: temporaryURL))
         }
     }
 
@@ -132,7 +135,8 @@ enum AtomicWriter {
     /// destination's existing permission bits when overwriting — but does
     /// *not* rename onto the destination, thus the destination is untouched
     /// until ``StagedWrite/commit()``. On any failure the temporary file is
-    /// removed and the error is rethrown, leaving nothing behind.
+    /// removed and the error is rethrown. If the temporary file cannot be
+    /// removed, ``AtomicWriteError/leftFiles`` names it.
     ///
     /// - Parameters:
     ///   - data: the bytes to stage.
@@ -150,8 +154,7 @@ enum AtomicWriter {
                 try applyPermissionBits(originalPermissions, to: temporaryURL)
             }
         } catch {
-            removeTemporaryFile(at: temporaryURL)
-            throw error
+            throw failure(error, leaving: removeTemporaryFile(.newFile(at: temporaryURL)))
         }
         return StagedWrite(temporaryURL: temporaryURL, destinationURL: url, permissionBits: originalPermissions)
     }
@@ -165,7 +168,8 @@ enum AtomicWriter {
     /// to a sibling temporary file, re-applies the original file's permission
     /// bits when overwriting, and renames the temporary file onto the target.
     /// On any failure the temporary file is removed and the error is
-    /// rethrown, leaving the target untouched.
+    /// rethrown, leaving the target untouched. If the temporary file cannot be
+    /// removed, ``AtomicWriteError/leftFiles`` names it.
     ///
     /// - Parameters:
     ///   - data: the bytes to write.
@@ -184,9 +188,19 @@ enum AtomicWriter {
         do {
             try staged.commit(existingFile: existingFile, steps: steps)
         } catch {
-            staged.discard()
-            throw error
+            throw failure(error, leaving: staged.discard())
         }
+    }
+
+    /// The error of a call that failed, with the files that the call leaves.
+    ///
+    /// - Parameters:
+    ///   - error: the error of the call.
+    ///   - files: the files that the call leaves.
+    /// - Returns: `error` when the call leaves no file, else an
+    ///   ``AtomicWriteError`` that also names the files.
+    private static func failure(_ error: any Error, leaving files: [LeftFile]) -> any Error {
+        files.isEmpty ? error : AtomicWriteError(error, leaving: files)
     }
 
     /// The sibling temporary-file URL for a target, in the target's own directory.
@@ -210,18 +224,24 @@ enum AtomicWriter {
     /// Remove a temporary file of this package.
     ///
     /// The name of a temporary file has a new UUID, thus no other writer has a
-    /// file at that path. The removal does not change the result of the write,
-    /// thus a failure goes to the log. The record does not hold the path, because
-    /// the path is content of the user.
+    /// file at that path. A failure goes to the log and to the caller. The
+    /// record does not hold the path, because the path is content of the user.
     ///
-    /// - Parameter url: the temporary file; a path with no file is not a failure.
-    static func removeTemporaryFile(at url: URL) {
-        guard unlink(url.path) != 0 else { return }
-        let code = errno
-        guard code != ENOENT else { return }
-        MultitoolTelemetry.logger.error(
-            "A temporary file of a write cannot be removed; it stays in the folder of the written file.",
-            metadata: MultitoolTelemetry.errorMetadata(of: POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)))
+    /// - Parameter file: the temporary file; a path with no file is not a failure.
+    /// - Returns: the file when it cannot be removed, else nothing.
+    static func removeTemporaryFile(_ file: LeftFile) -> [LeftFile] {
+        do {
+            guard unlink(file.url.path) == 0 || errno == ENOENT else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            return []
+        } catch {
+            // A disk operation that fails is an expected condition, thus it is
+            // a result for the caller and no `assertionFailure`.
+            MultitoolTelemetry.logger.log(
+                .temporaryFileRemovalFailed, level: .error, metadata: MultitoolTelemetry.errorMetadata(of: error))
+            return [file]
+        }
     }
 
     /// Create the target's parent directory, including any missing intermediate directories.
@@ -335,8 +355,7 @@ enum AtomicWriter {
         return FileIdentity(status) == identity ? .ownFile : .otherFile
     }
 
-    /// A file that a call that failed leaves at a path where the caller does
-    /// not expect it.
+    /// A file that a call leaves at a path where the caller does not expect it.
     enum LeftFile: Equatable, Sendable {
         /// The file that was at a path is at another path now.
         case original(of: URL, at: URL)
@@ -344,11 +363,24 @@ enum AtomicWriter {
         /// A new file that the call made stays.
         case newFile(at: URL)
 
-        /// The sentence that tells where the file is.
-        var message: String {
+        /// The path where the file is.
+        var url: URL {
             switch self {
-            case .original(let original, let url): "The original of \(original.path) is at \(url.path)."
-            case .newFile(let url): "A new file that can be incomplete stays at \(url.path)."
+            case .original(_, let url), .newFile(let url): url
+            }
+        }
+
+        /// The sentence that tells where the file is, with absolute paths.
+        var message: String { message(shownPath: \.path) }
+
+        /// The sentence that tells where the file is.
+        ///
+        /// - Parameter shownPath: gives the path of a location that the reader sees.
+        /// - Returns: the sentence.
+        func message(shownPath: (URL) -> String) -> String {
+            switch self {
+            case .original(let original, let url): "The original of \(shownPath(original)) is at \(shownPath(url))."
+            case .newFile(let url): "A new file that can be incomplete stays at \(shownPath(url))."
             }
         }
     }
@@ -426,8 +458,7 @@ enum AtomicWriter {
             try unlinkFile(at: source)
             return identity
         } catch {
-            throw removeNewFile(at: destination, identity: identity, steps: steps)
-                .map { AtomicWriteError(error, leaving: [$0]) as any Error } ?? error
+            throw failure(error, leaving: removeNewFile(at: destination, identity: identity, steps: steps))
         }
     }
 
@@ -438,20 +469,20 @@ enum AtomicWriter {
     ///   - url: the path of the new file.
     ///   - identity: the identity of the new file, or `nil` when it is not known.
     ///   - steps: the file system calls.
-    /// - Returns: the new file when it stays, or `nil` when it is not there.
-    private static func removeNewFile(at url: URL, identity: FileIdentity?, steps: RenameSteps) -> LeftFile? {
+    /// - Returns: the new file when it stays, else nothing.
+    private static func removeNewFile(at url: URL, identity: FileIdentity?, steps: RenameSteps) -> [LeftFile] {
         switch occupant(of: url, expecting: identity) {
         case .nothing, .otherFile:
-            return nil
+            return []
         case .unknown:
-            return .newFile(at: url)
+            return [.newFile(at: url)]
         case .ownFile:
             // The copy can give the file a flag that refuses its removal.
             var status = stat()
-            guard lstat(url.path, &status) == 0 else { return .newFile(at: url) }
+            guard lstat(url.path, &status) == 0 else { return [.newFile(at: url)] }
             let flags = status.st_flags & ~removalBlockingFlags
-            if flags != status.st_flags, steps.changeFlags(url, flags) != nil { return .newFile(at: url) }
-            return unlink(url.path) == 0 ? nil : .newFile(at: url)
+            if flags != status.st_flags, steps.changeFlags(url, flags) != nil { return [.newFile(at: url)] }
+            return removeTemporaryFile(.newFile(at: url))
         }
     }
 
@@ -560,7 +591,8 @@ enum AtomicWriter {
                     try rename(destination, onto: source, existingFile: .replaced, steps: steps)
                 } catch let undoError {
                     throw AtomicWriteError(
-                        error, leaving: undoError.leftFiles + [.newFile(at: destination), .original(of: destination, at: aside)])
+                        error, undoError: undoError,
+                        leaving: [.newFile(at: destination), .original(of: destination, at: aside)])
                 }
             case .otherFile, .unknown:
                 throw AtomicWriteError(error, leaving: [.original(of: destination, at: aside)])
@@ -578,7 +610,7 @@ enum AtomicWriter {
     ///   - error: the error of the exchange.
     ///   - steps: the file system calls.
     /// - Returns: the error of the exchange. If the original file stays at the
-    ///   other path, the error tells it.
+    ///   other path, the error tells it, and why.
     private static func restore(
         _ destination: URL, from aside: URL, after error: any Error, steps: RenameSteps
     ) -> any Error {
@@ -587,7 +619,7 @@ enum AtomicWriter {
             return error
         } catch let restoreError {
             return AtomicWriteError(
-                error, leaving: restoreError.leftFiles + [.original(of: destination, at: aside)])
+                error, undoError: restoreError, leaving: [.original(of: destination, at: aside)])
         }
     }
 
@@ -597,7 +629,7 @@ enum AtomicWriter {
     /// - Throws: an ``AtomicWriteError`` when the file cannot be removed.
     static func unlinkFile(at url: URL) throws {
         guard unlink(url.path) == 0 else {
-            throw AtomicWriteError("could not remove \(url.path): \(String(cString: strerror(errno)))")
+            throw AtomicWriteError(code: errno, removing: url)
         }
     }
 
@@ -812,8 +844,8 @@ struct AtomicWriteError: Error, CustomStringConvertible {
         ([cause] + leftFiles.map(\.message)).joined(separator: " ")
     }
 
-    /// The description of what failed.
-    private let cause: String
+    /// The description of what failed, with no place of a file.
+    fileprivate let cause: String
 
     /// The files that the call leaves at a path where the caller does not expect them.
     let leftFiles: [AtomicWriter.LeftFile]
@@ -830,14 +862,13 @@ struct AtomicWriteError: Error, CustomStringConvertible {
     ///
     /// - Parameters:
     ///   - error: the error of the call. Its own files stay in the new error.
+    ///   - undoError: the error of the undo of the call, or `nil` when no undo
+    ///     failed. Its own files stay in the new error too.
     ///   - files: the files that the call leaves.
-    fileprivate init(_ error: any Error, leaving files: [AtomicWriter.LeftFile]) {
-        cause = switch error {
-        case let error as AtomicWriteError: error.cause
-        case is AtomicWriter.DestinationExistsError: "another writer made a file at the path during the write"
-        default: String(describing: error)
-        }
-        leftFiles = error.leftFiles + files
+    fileprivate init(_ error: any Error, undoError: (any Error)? = nil, leaving files: [AtomicWriter.LeftFile]) {
+        let undoReason = undoError.map { "; the undo failed: \($0.writeFailureReason)" } ?? ""
+        cause = error.writeFailureReason + undoReason
+        leftFiles = error.leftFiles + (undoError?.leftFiles ?? []) + files
     }
 
     /// Creates the error of a rename that failed.
@@ -848,9 +879,28 @@ struct AtomicWriteError: Error, CustomStringConvertible {
     fileprivate init(code: Int32, replacing destination: URL) {
         self.init("could not replace \(destination.path): \(String(cString: strerror(code)))")
     }
+
+    /// Creates the error of a removal that failed.
+    ///
+    /// - Parameters:
+    ///   - code: the `errno` of the failure.
+    ///   - file: the file that the call could not remove.
+    init(code: Int32, removing file: URL) {
+        self.init("could not remove \(file.path): \(String(cString: strerror(code)))")
+    }
 }
 
 extension Error {
+    /// Why a write failed, as text for the caller, with no place of a file of
+    /// ``leftFiles``.
+    var writeFailureReason: String {
+        switch self {
+        case let error as AtomicWriteError: error.cause
+        case is AtomicWriter.DestinationExistsError: "another writer made a file at the path during the write"
+        default: localizedDescription
+        }
+    }
+
     /// The files that a write that failed leaves at a path where the caller
     /// does not expect them. An error of another type leaves none.
     var leftFiles: [AtomicWriter.LeftFile] {

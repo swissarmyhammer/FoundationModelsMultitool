@@ -302,15 +302,31 @@ extension FilesGraphResolver {
     func patchFiles(
         context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphPatchFilesInput>
     ) async throws -> FilesGraphPatchFilesPayload {
-        let patch = arguments.input.patch
-        return try await write(in: context) {
+        try await applyPatch(arguments.input.patch, in: context)
+    }
+
+    /// Applies a patch envelope with the work of the `patch` verb. A note of
+    /// the verb is a warning of the response, because the patch is applied.
+    ///
+    /// - Parameters:
+    ///   - patch: The patch envelope.
+    ///   - context: The context of the call.
+    ///   - steps: The file system calls of the renames.
+    /// - Returns: The status and the result of each file of the patch.
+    /// - Throws: The errors of ``patchFiles(context:arguments:)``.
+    func applyPatch(
+        _ patch: String, in context: FilesGraphContext, steps: AtomicWriter.RenameSteps = .system
+    ) async throws -> FilesGraphPatchFilesPayload {
+        try await write(in: context) {
             // The verb gives the correction of an envelope that does not parse.
             for path in (try? PatchParser.parse(patch).get())?.flatMap(\.paths) ?? [] {
                 _ = try guardedURL(of: path)
             }
-            let result = try await Patch(context: self.context).call(arguments: PatchArguments(patch: patch))
+            let result = await Patch(context: self.context)
+                .apply(PatchArguments(patch: patch), steps: steps) { clientPath(of: $0) }
             try Self.require(no: result.correction)
             try Self.requireApplied(status: result.status, outcomes: result.outcome.map { [$0] } ?? [])
+            if let note = result.note { await context.warnings.add(note) }
             return FilesGraphPatchFilesPayload(status: result.status, files: try result.files.map(clientFileResult))
         }
     }

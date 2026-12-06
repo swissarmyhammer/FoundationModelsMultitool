@@ -135,8 +135,13 @@ same path guard and the same change journal:
   Three limits stay. A crash of the process during the writes can leave a part of
   the patch. The write that fails can leave a new file that it cannot remove, or
   an original file that it cannot put back: the correction gives the location of
-  that file. If the undo also fails, the correction says so, and it gives the
+  that file. If the undo also fails, the correction gives the cause, and the
   location of each original file that the patch did not put back.
+- A patch that succeeds can leave a hidden copy of a file that it replaced or
+  removed, when the system refuses the delete of that copy. The patch is still
+  applied. The `note` of the `patch` verb, or `extensions.warnings` of the
+  `patchFiles` response, gives the location of the copy, so that you can delete
+  it.
 - `removeFile` and `removeFolder` give the `id` and the `path` of the item that
   they removed. `removeFile` also gives `file`, the file that applies after the
   remove. It is always null, because a file has no layer. A path where there is

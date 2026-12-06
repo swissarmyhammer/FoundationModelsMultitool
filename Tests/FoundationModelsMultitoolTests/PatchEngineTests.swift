@@ -1,4 +1,5 @@
 import Foundation
+import TelemetryTestSupport
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -523,6 +524,29 @@ import Testing
         #expect(Self.bytes(TestSupport.path(kept, in: root)) == Data("first\n".utf8))
     }
 
+    @Test func anUndoThatFailsGivesItsCauseToTheCallerAndToTheLog() async throws {
+        let (root, pathGuard) = Self.makeFixture()
+        let source = try Self.seed(Data("payload\n".utf8), named: "source.txt", in: root)
+        let destination = TestSupport.path("new.txt", in: root)
+        #expect(TestSupport.setImmutable(source, to: true))
+        defer { for path in [source, destination] { TestSupport.setImmutable(path, to: false) } }
+
+        let (failure, records) = try await TelemetryCapture.run(forbidding: [root.lastPathComponent]) { context in
+            let failure = try Self.failure(
+                [.updateFile(path: source, movePath: destination, pairs: [])], using: pathGuard,
+                beforeUndo: { TestSupport.setImmutable(destination, to: true) })
+            return (failure, LogReadback.records(.patchUndoFailed, in: context))
+        }
+
+        guard case .corrective(let message, _) = failure else {
+            Issue.record("expected .corrective for an undo that fails")
+            return
+        }
+        #expect(message.contains("the undo of the patch failed: could not remove "))
+        #expect(message.contains("new.txt: Operation not permitted."))
+        #expect(records.map(\.level) == [.error])
+    }
+
     @Test func anUndoThatFailsCarriesTheOutcomesThatStayOnDisk() throws {
         let (root, pathGuard) = Self.makeFixture()
         let first = try Self.seed(Data("first\n".utf8), named: "first.txt", in: root)
@@ -885,8 +909,8 @@ import Testing
         capturingContent: Bool = false
     ) throws -> [PatchEngine.FileOutcome] {
         switch PatchEngine.apply(hunks, using: pathGuard, capturingContent: capturingContent) {
-        case .success(let outcomes):
-            return outcomes
+        case .success(let applied):
+            return applied.outcomes
         case .failure(let failure):
             Issue.record("expected success, got failure: \(failure)")
             throw failure
@@ -898,7 +922,7 @@ import Testing
     /// - Parameter result: the apply result to unwrap.
     /// - Returns: the failure, or a sentinel after a recorded issue.
     private static func failure(
-        _ result: Result<[PatchEngine.FileOutcome], PatchEngine.Failure>
+        _ result: Result<PatchEngine.AppliedPatch, PatchEngine.Failure>
     ) -> PatchEngine.Failure {
         switch result {
         case .success:

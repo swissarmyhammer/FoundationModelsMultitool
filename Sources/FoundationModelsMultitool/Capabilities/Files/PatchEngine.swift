@@ -170,6 +170,24 @@ enum PatchEngine {
         }
     }
 
+    /// The result of a patch that was applied.
+    struct AppliedPatch: Sendable {
+        /// The per-file outcomes, in hunk order.
+        let outcomes: [FileOutcome]
+
+        /// The files that the patch replaced or removed, and that it could not
+        /// delete. They stay at hidden paths beside their old paths.
+        let leftFiles: [AtomicWriter.LeftFile]
+
+        /// The note that names the ``leftFiles``.
+        ///
+        /// - Parameter shownPath: gives the path of a location that the reader sees.
+        /// - Returns: the note, or `nil` when no file stays.
+        func note(shownPath: (URL) -> String) -> String? {
+            leftFiles.isEmpty ? nil : Messages.notDeleted(leftFiles, shownPath: shownPath)
+        }
+    }
+
     /// Why a patch was rejected, before or during application.
     ///
     /// Follows the upstream *return-don't-throw* convention (shared with
@@ -232,20 +250,23 @@ enum PatchEngine {
     ///     both sides (see ``FileOutcome/oldContent``); defaults to `false`,
     ///     which also skips the one read the engine would not otherwise make —
     ///     a Delete's.
-    /// - Returns: `.success` with the per-file outcomes, or `.failure` with a
-    ///   ``Failure`` the operation layer projects.
+    ///   - steps: the file system calls of the renames.
+    /// - Returns: `.success` with the per-file outcomes and the files that the
+    ///   patch could not delete, or `.failure` with a ``Failure`` the operation
+    ///   layer projects.
     static func apply(
         _ hunks: [PatchParser.Hunk],
         using pathGuard: PathGuard,
-        capturingContent: Bool = false
-    ) -> Result<[FileOutcome], Failure> {
+        capturingContent: Bool = false,
+        steps: AtomicWriter.RenameSteps = .system
+    ) -> Result<AppliedPatch, Failure> {
         stage(hunks, using: pathGuard, capturingContent: capturingContent)
-            .flatMap { $0.commit() }
+            .flatMap { $0.commit(steps: steps) }
     }
 
     /// Compute every change and stage its bytes, with no change to a file of the patch.
     ///
-    /// The first half of ``apply(_:using:capturingContent:)``. The two halves
+    /// The first half of ``apply(_:using:capturingContent:steps:)``. The two halves
     /// are separate so a test can put the work of another writer between them.
     ///
     /// - Parameters:
@@ -735,8 +756,8 @@ enum PatchEngine {
         /// The stop keeps the ledger a true record: the steps that stay on disk
         /// are the first steps of the patch, with no gap between them.
         ///
-        /// - Returns: the files that the undo leaves when it fails, or `nil` when every step is undone.
-        mutating func undo() -> [AtomicWriter.LeftFile]? {
+        /// - Returns: why the undo failed and the files that it leaves, or `nil` when every step is undone.
+        mutating func undo() -> StepFailure? {
             do {
                 while !removed.isEmpty {
                     try transaction.undoLast()
@@ -750,23 +771,30 @@ enum PatchEngine {
                 }
                 return nil
             } catch {
-                return error.leftFiles + transaction.keptFiles.map(\.leftFile)
+                // A disk operation that fails is an expected condition, thus it
+                // is a result for the caller and no `assertionFailure`.
+                MultitoolTelemetry.logger.log(
+                    .patchUndoFailed, level: .error, metadata: MultitoolTelemetry.errorMetadata(of: error))
+                return StepFailure(
+                    message: error.writeFailureReason,
+                    leftFiles: error.leftFiles + transaction.keptFiles.map(\.leftFile))
             }
         }
     }
 
-    /// Why a step of phase 2 failed.
+    /// Why a step of phase 2, or the undo of the steps, failed.
     private struct StepFailure {
-        /// The corrective message of the step.
+        /// The corrective message of the step, or the cause of the failed undo.
         let message: String
 
-        /// The files that the step could not put back.
+        /// The files that the step or the undo could not remove or put back.
         let leftFiles: [AtomicWriter.LeftFile]
     }
 
     /// Stage the write of every computed change, with the destinations untouched.
     ///
-    /// A stage failure discards every staged temporary.
+    /// A stage failure discards every staged temporary, and its message names
+    /// each temporary that cannot be removed.
     ///
     /// - Parameter changes: the computed changes to stage.
     /// - Returns: `.success` with the staged patch, or `.failure`.
@@ -776,10 +804,11 @@ enum PatchEngine {
             do {
                 staged.append(try AtomicWriter.stage(write.data, to: write.url))
             } catch {
-                for stagedWrite in staged {
-                    stagedWrite.discard()
-                }
-                return .failure(.corrective(Messages.stageFailure(path: write.url.path)))
+                let leftFiles = error.leftFiles + staged.flatMap { $0.discard() }
+                return .failure(
+                    .corrective(
+                        Messages.stageFailure(
+                            path: write.url.path, reason: error.writeFailureReason, leftFiles: leftFiles)))
             }
         }
         return .success(StagedPatch(changes: changes, staged: staged))
@@ -807,24 +836,27 @@ enum PatchEngine {
         ///   - beforeUndo: the work to do after a step fails and before the undo
         ///     starts. A test uses it to make the undo fail in a fixed order;
         ///     the default does nothing.
-        /// - Returns: `.success` with the per-file outcomes, or `.failure`. The
-        ///   message of a failure tells where each file is that is not in its place.
+        /// - Returns: `.success` with the per-file outcomes and the files that
+        ///   the patch could not delete, or `.failure`. The message of a failure
+        ///   tells the cause, and where each file is that is not in its place.
         func commit(
             steps: AtomicWriter.RenameSteps = .system, beforeUndo: () -> Void = {}
-        ) -> Result<[FileOutcome], Failure> {
+        ) -> Result<AppliedPatch, Failure> {
             var applied = Applied(transaction: FileTransaction(renameSteps: steps))
             // `??` sequences the two steps: the first failing step's message wins.
             let failed =
                 PatchEngine.commitWrites(of: self, recordingInto: &applied)
                 ?? PatchEngine.performRemovals(changes, recordingInto: &applied)
             guard let failed else {
-                applied.transaction.finish()
-                return .success(PatchEngine.outcomes(of: changes, applied: applied))
+                let leftFiles = applied.transaction.finish()
+                return .success(
+                    AppliedPatch(outcomes: PatchEngine.outcomes(of: changes, applied: applied), leftFiles: leftFiles))
             }
             beforeUndo()
             let message =
-                if let undoLeftFiles = applied.undo() {
-                    Messages.undoFailure(after: failed.message, leftFiles: failed.leftFiles + undoLeftFiles)
+                if let undo = applied.undo() {
+                    Messages.undoFailure(
+                        reason: undo.message, after: failed.message, leftFiles: failed.leftFiles + undo.leftFiles)
                 } else if failed.leftFiles.isEmpty {
                     Messages.undone(after: failed.message)
                 } else {
@@ -847,14 +879,12 @@ enum PatchEngine {
                 try applied.transaction.commit(staged, existingFile: write.existingFile)
                 applied.committedWrites += 1
             } catch {
-                for uncommitted in patch.staged[applied.committedWrites...] {
-                    uncommitted.discard()
-                }
+                let uncommitted = patch.staged[applied.committedWrites...].flatMap { $0.discard() }
                 let message =
                     error is AtomicWriter.DestinationExistsError
                     ? Messages.destinationTaken(path: write.url.path)
-                    : Messages.commitFailure(path: write.url.path)
-                return StepFailure(message: message, leftFiles: error.leftFiles)
+                    : Messages.commitFailure(path: write.url.path, reason: error.writeFailureReason)
+                return StepFailure(message: message, leftFiles: error.leftFiles + uncommitted)
             }
         }
         return nil
@@ -892,7 +922,9 @@ enum PatchEngine {
                     applied.removed.append(index)
                 } catch {
                     return StepFailure(
-                        message: Messages.removalFailure(path: removal.url.path), leftFiles: error.leftFiles)
+                        message: Messages.removalFailure(
+                            path: removal.url.path, reason: error.writeFailureReason),
+                        leftFiles: error.leftFiles)
                 }
             }
         }
@@ -1160,10 +1192,15 @@ enum PatchEngine {
 
         /// The corrective for a write that could not be staged (nothing was changed).
         ///
-        /// - Parameter path: the destination that failed to stage.
+        /// - Parameters:
+        ///   - path: the destination that failed to stage.
+        ///   - reason: why the stage failed.
+        ///   - leftFiles: the temporary files that cannot be removed.
         /// - Returns: the corrective message.
-        static func stageFailure(path: String) -> String {
-            "A file in the patch could not be staged for writing, so no files were changed: \(path)"
+        static func stageFailure(path: String, reason: String, leftFiles: [AtomicWriter.LeftFile]) -> String {
+            joined(
+                "A file in the patch could not be staged for writing, so no files were changed: \(path) (\(reason))",
+                leftFiles)
         }
 
         /// The corrective for an Add or a move to a new path where another writer made a file after phase 1.
@@ -1176,18 +1213,22 @@ enum PatchEngine {
 
         /// The corrective for a staged write that could not be committed.
         ///
-        /// - Parameter path: the destination that failed to commit.
+        /// - Parameters:
+        ///   - path: the destination that failed to commit.
+        ///   - reason: why the commit failed.
         /// - Returns: the corrective message.
-        static func commitFailure(path: String) -> String {
-            "The patch resolved but a file could not be committed: \(path)"
+        static func commitFailure(path: String, reason: String) -> String {
+            "The patch resolved but a file could not be committed: \(path) (\(reason))"
         }
 
         /// The corrective for a move source or delete target that could not be removed.
         ///
-        /// - Parameter path: the path that could not be removed.
+        /// - Parameters:
+        ///   - path: the path that could not be removed.
+        ///   - reason: why the removal failed.
         /// - Returns: the corrective message.
-        static func removalFailure(path: String) -> String {
-            "The patch resolved but a file could not be removed: \(path)"
+        static func removalFailure(path: String, reason: String) -> String {
+            "The patch resolved but a file could not be removed: \(path) (\(reason))"
         }
 
         /// The corrective for a patch that failed and that the engine undid, with no file out of its place.
@@ -1211,24 +1252,45 @@ enum PatchEngine {
         /// The corrective for a patch that failed and whose undo failed too.
         ///
         /// - Parameters:
+        ///   - reason: why the undo failed.
         ///   - cause: the corrective of the step that failed.
         ///   - leftFiles: the files that are not in their place.
         /// - Returns: the corrective message, which says where each of these files is.
-        static func undoFailure(after cause: String, leftFiles: [AtomicWriter.LeftFile]) -> String {
-            joined("A part of the patch stays on disk, because the undo of the patch failed.", leftFiles, cause)
+        static func undoFailure(
+            reason: String, after cause: String, leftFiles: [AtomicWriter.LeftFile]
+        ) -> String {
+            joined(
+                "A part of the patch stays on disk, because the undo of the patch failed: \(reason).", leftFiles, cause)
         }
 
-        /// Joins the parts of a corrective that names left files.
+        /// The note of an applied patch that could not delete each file that it replaced or removed.
+        ///
+        /// - Parameters:
+        ///   - leftFiles: the files that stay.
+        ///   - shownPath: gives the path of a location that the reader sees.
+        /// - Returns: the note.
+        static func notDeleted(_ leftFiles: [AtomicWriter.LeftFile], shownPath: (URL) -> String) -> String {
+            joined(
+                "The patch is applied, but it could not delete each file that it replaced or removed.", leftFiles,
+                shownPath: shownPath)
+        }
+
+        /// Joins the parts of a message that names left files.
         ///
         /// - Parameters:
         ///   - lead: the first sentence, which tells the state of the patch.
         ///   - leftFiles: the files that are not in their place.
-        ///   - cause: the corrective of the step that failed.
-        /// - Returns: the corrective message.
+        ///   - cause: the corrective of the step that failed, or `nil` when the
+        ///     first sentence tells it or when no step failed.
+        ///   - shownPath: gives the path of a location that the reader sees. The
+        ///     default is the absolute path.
+        /// - Returns: the message.
         private static func joined(
-            _ lead: String, _ leftFiles: [AtomicWriter.LeftFile], _ cause: String
+            _ lead: String, _ leftFiles: [AtomicWriter.LeftFile], _ cause: String? = nil,
+            shownPath: (URL) -> String = \.path
         ) -> String {
-            ([lead] + leftFiles.map(\.message) + [cause]).joined(separator: " ")
+            ([lead] + leftFiles.map { $0.message(shownPath: shownPath) } + [cause].compactMap(\.self))
+                .joined(separator: " ")
         }
     }
 }

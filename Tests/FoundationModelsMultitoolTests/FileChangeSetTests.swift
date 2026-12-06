@@ -634,7 +634,8 @@ import Testing
 
         #expect(
             output.correction
-                == "No files were changed. The patch resolved but a file could not be committed: \(locked)")
+                == "No files were changed. The patch resolved but a file could not be committed: \(locked) "
+                + "(could not replace \(locked): Operation not permitted)")
         #expect(await context.changes.drain().changes.isEmpty)
     }
 
@@ -657,7 +658,8 @@ import Testing
 
         #expect(
             output.correction
-                == "No files were changed. The patch resolved but a file could not be removed: \(doomed)")
+                == "No files were changed. The patch resolved but a file could not be removed: \(doomed) "
+                + "(could not remove \(doomed): Operation not permitted)")
         #expect(await context.changes.drain().changes.isEmpty)
     }
 
@@ -711,8 +713,48 @@ import Testing
             output.correction
                 == "The patch failed, and no other change of the patch stays on disk. "
                 + "A new file that can be incomplete stays at \(new). "
-                + "The patch resolved but a file could not be committed: \(new)")
+                + "The patch resolved but a file could not be committed: \(new) "
+                + "(could not replace \(new): No space left on device)")
         #expect(await context.changes.drain().changes.isEmpty)
+    }
+
+    @Test func theCorrectionOfAPatchNamesATemporaryFileThatStays() async throws {
+        let (context, root) = try Self.makeContext(seeding: [])
+        let new = TestSupport.path("new.txt", in: root)
+        defer { TestSupport.unlockTemporaryFileLeftovers(in: root) }
+
+        let result = try PatchEngine.stage(
+            [.addFile(path: new, contents: "new\n")], using: context.pathGuard
+        ).get().commit(steps: .withTemporaryFileThatStays(for: new))
+        let correction = await Patch(context: context).answer(to: result, through: nil).correction
+
+        let temporaryFile = try #require(TestSupport.temporaryFileLeftovers(in: root).first)
+        #expect(correction?.contains("stays at \(TestSupport.path(temporaryFile, in: root)).") == true)
+    }
+
+    /// The patch replaces one file and removes another one, and the system
+    /// refuses the delete of the two old files.
+    @Test func anAppliedPatchNamesTheOldFilesThatItCannotDelete() async throws {
+        let (context, root) = try Self.makeContext(seeding: [("a.txt", "a\n"), ("b.txt", "b\n")])
+        defer { TestSupport.unlockTemporaryFileLeftovers(in: root) }
+        let patch = """
+            *** Begin Patch
+            *** Update File: \(TestSupport.path("a.txt", in: root))
+            *** Find:
+            a
+            *** Replace:
+            A
+            *** Delete File: \(TestSupport.path("b.txt", in: root))
+            *** End Patch
+            """
+
+        let result = await Patch(context: context).apply(PatchArguments(patch: patch), steps: .withKeptFilesThatStay)
+
+        #expect(result.status == "applied" && result.correction == nil && result.files.count == 2)
+        let kept = TestSupport.temporaryFileLeftovers(in: root).map { TestSupport.path($0, in: root) }
+        #expect(kept.compactMap { TestSupport.text(at: $0) }.sorted() == ["a\n", "b\n"])
+        #expect(kept.allSatisfy { result.note?.contains(" is at \($0).") == true })
+        #expect(await context.changes.drain().changes.count == 2)
     }
 
     @Test func aPatchWhoseUndoFailsRecordsThePartThatStaysOnDisk() async throws {
