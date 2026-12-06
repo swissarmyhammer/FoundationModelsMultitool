@@ -114,7 +114,7 @@ struct FilesGraphTests {
         /// - Returns: `true` for a volume with case-sensitive names.
         func hasCaseSensitiveNames() throws -> Bool {
             let values = try root.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
-            return try #require(values.volumeSupportsCaseSensitiveNames)
+            return try #require(values.volumeSupportsCaseSensitiveNames as Bool?)
         }
 
         /// Reads the path of each item of the tree.
