@@ -20,11 +20,7 @@ struct WebVerbArgumentTests {
     /// A `count` that is more than the maximum of some providers.
     private static let largeCount = 21
 
-    /// The `count` of a search that omits it.
-    private static let defaultCount = 10
-
-    /// The number of results in the reply that proves the default count. It
-    /// is more than ``defaultCount``.
+    /// The number of results in the reply to a search with no `count`.
     private static let manyResults = 12
 
     /// The site of the accepted site test.
@@ -141,10 +137,10 @@ struct WebVerbArgumentTests {
         #expect(result.results.count == count)
     }
 
-    @Test("a search with no count gives at most 10 results")
-    func defaultCountIsTen() async throws {
+    @Test("a search with no count gives each result that the provider gives")
+    func searchWithNoCountGivesEachResult() async throws {
         let result = try await Self.searchFixture().search()
-        #expect(result.results.count == Self.defaultCount)
+        #expect(result.results.count == Self.manyResults)
     }
 
     @Test(
