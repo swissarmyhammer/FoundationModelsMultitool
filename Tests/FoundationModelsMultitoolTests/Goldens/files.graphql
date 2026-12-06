@@ -408,7 +408,7 @@ type Mutation {
   ): RemoveFilePayload!
 
   """
-  Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives the result of each file, or INVALID_FILE when the patch did not apply. A patch that does not apply changes no file. If the undo of a failed write also fails, the correction says so. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the patch undoes its other writes. The correction gives the location of each file that the failed write could not remove or put back. If the undo also fails, the correction says so. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   patchFiles(
     """The patch envelope."""

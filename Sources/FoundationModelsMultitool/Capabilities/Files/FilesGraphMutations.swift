@@ -686,8 +686,9 @@ extension FilesGraphAPI {
             }
             .description(
                 "Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives "
-                    + "the result of each file, or INVALID_FILE when the patch did not apply. A patch that does not "
-                    + "apply changes no file. If the undo of a failed write also fails, the correction says so."
+                    + "the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the "
+                    + "patch undoes its other writes. The correction gives the location of each file that the failed "
+                    + "write could not remove or put back. If the undo also fails, the correction says so."
                     + refusals),
             Field("addFolder", at: FilesGraphResolver.addFolder) {
                 Argument("input", at: \.input).description("The folder.")

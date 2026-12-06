@@ -44,9 +44,11 @@ import Foundation
 /// targets are removed — deletes last, and never a path that is also a write
 /// destination, so a swap or rotation keeps the content another hunk wrote.
 /// Each commit and each removal is a step of a ``FileTransaction``: when one
-/// fails, the engine undoes the steps before it, the last one first, so the
-/// patch changes no file. An Add and a move to a new path are exclusive, so the
-/// engine does not replace a file that another writer made after phase 1.
+/// fails, the engine undoes the steps before it, the last one first, so no
+/// other step of the patch stays on disk. The step that failed can leave a new
+/// file that it cannot remove, or an original file that it cannot put back: the
+/// failure then names that file. An Add and a move to a new path are exclusive,
+/// so the engine does not replace a file that another writer made after phase 1.
 /// When an undo itself fails, the engine stops there, reports the part of the
 /// patch that stays on disk, and names the files that keep the original content.
 enum PatchEngine {
@@ -183,12 +185,12 @@ enum PatchEngine {
     enum Failure: Error, Equatable, Sendable {
         /// A recoverable hard failure carrying a corrective message for the model, plus whatever had already committed.
         ///
-        /// `committed` is empty for every rejection that leaves the filesystem
-        /// untouched — which is all of them except a post-commit failure whose
-        /// undo also fails (see ``committedOutcomes``) — so a caller that only projects the
-        /// message can ignore it. Constructing the case does not require it,
-        /// but *binding* the message does: match
-        /// `case .corrective(let message, _)`, or read
+        /// `committed` is empty for every rejection except a post-commit failure
+        /// whose undo also fails (see ``committedOutcomes``), so a caller that
+        /// only projects the message can ignore it. The message names each file
+        /// that the failed step could not remove or put back. Constructing the
+        /// case does not require `committed`, but *binding* the message does:
+        /// match `case .corrective(let message, _)`, or read
         /// ``committedOutcomes`` and match bindingless.
         case corrective(String, committed: [FileOutcome] = [])
 
@@ -204,8 +206,9 @@ enum PatchEngine {
         /// corrective — otherwise a host draining the change set would see
         /// nothing for files the patch really did rewrite.
         ///
-        /// Empty for every other failure, all of which leave every file
-        /// byte-identical.
+        /// Empty for every other failure. A failure before phase 2 leaves every
+        /// file byte-identical. A step of phase 2 that failed can leave a file
+        /// that it could not remove or put back, and the message names it.
         var committedOutcomes: [FileOutcome] {
             if case .corrective(_, let committed) = self { return committed }
             return []
@@ -793,9 +796,9 @@ enum PatchEngine {
         /// Commit every staged write, then remove the move sources and the delete targets.
         ///
         /// The removals run only when every commit succeeded. When a step
-        /// fails, every step before it is undone, the last one first, so the
-        /// patch changes no file. But the step that failed can leave a file that
-        /// it could not remove or put back, and the message then names that file.
+        /// fails, every step before it is undone, the last one first. The step
+        /// that failed can leave a file that it could not remove or put back,
+        /// and the message then names that file.
         /// An undo that fails stops the undo, and the failure then carries the
         /// outcomes of the part that stays on disk.
         ///
@@ -1202,8 +1205,7 @@ enum PatchEngine {
         ///   - leftFiles: the files that the failed step left.
         /// - Returns: the corrective message, which says where each of these files is.
         static func undone(after cause: String, leftFiles: [AtomicWriter.LeftFile]) -> String {
-            (["The patch failed, and no other change of the patch stays on disk."]
-                + leftFiles.map(\.message) + [cause]).joined(separator: " ")
+            joined("The patch failed, and no other change of the patch stays on disk.", leftFiles, cause)
         }
 
         /// The corrective for a patch that failed and whose undo failed too.
@@ -1213,8 +1215,20 @@ enum PatchEngine {
         ///   - leftFiles: the files that are not in their place.
         /// - Returns: the corrective message, which says where each of these files is.
         static func undoFailure(after cause: String, leftFiles: [AtomicWriter.LeftFile]) -> String {
-            (["A part of the patch stays on disk, because the undo of the patch failed."]
-                + leftFiles.map(\.message) + [cause]).joined(separator: " ")
+            joined("A part of the patch stays on disk, because the undo of the patch failed.", leftFiles, cause)
+        }
+
+        /// Joins the parts of a corrective that names left files.
+        ///
+        /// - Parameters:
+        ///   - lead: the first sentence, which tells the state of the patch.
+        ///   - leftFiles: the files that are not in their place.
+        ///   - cause: the corrective of the step that failed.
+        /// - Returns: the corrective message.
+        private static func joined(
+            _ lead: String, _ leftFiles: [AtomicWriter.LeftFile], _ cause: String
+        ) -> String {
+            ([lead] + leftFiles.map(\.message) + [cause]).joined(separator: " ")
         }
     }
 }

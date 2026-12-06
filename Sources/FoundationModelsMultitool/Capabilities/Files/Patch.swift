@@ -46,7 +46,7 @@ struct PatchArguments {
 
 /// The result of `tools.files.patch`: the whole-patch status with its
 /// per-file results, the unresolved fields of a retryable outcome, or the
-/// correction that says why nothing was applied.
+/// correction that says why the patch was not applied.
 ///
 /// `correction` and the patch fields are exclusive. An applied patch
 /// carries no correction, one `files` entry per touched file, and no
@@ -57,7 +57,7 @@ struct PatchArguments {
 /// `status`, empty `files`, and no unresolved field.
 @Generable(
     description:
-        "the patch's status with its per-file results, the unresolved fields of a retryable outcome, or the correction that says why nothing was applied."
+        "the patch's status with its per-file results, the unresolved fields of a retryable outcome, or the correction that says why the patch was not applied."
 )
 struct PatchResult {
 
@@ -82,7 +82,7 @@ struct PatchResult {
     /// on a correction.
     var outcome: String?
 
-    /// Why nothing was applied, or `nil` when the patch fields stand.
+    /// Why the patch was not applied, or `nil` when the patch fields stand.
     var correction: String?
 }
 
@@ -138,7 +138,7 @@ extension Patch {
 
     /// Applies the patch envelope and answers the whole-patch status with
     /// its per-file results, a structured retryable outcome, or the
-    /// correction that says why nothing was applied.
+    /// correction that says why the patch was not applied.
     ///
     /// Rejects a read-only session, then parses the `patch` scalar via
     /// ``PatchParser`` (a parse failure becomes a correction naming the
@@ -155,8 +155,10 @@ extension Patch {
     /// when the call has an ambient context, because the journal then posts
     /// one display diff for each changed file. A bare call with no
     /// recording does exactly the IO it always did. A
-    /// patch that fails changes no file: the engine undoes the writes before
-    /// the failure. When that undo fails too, the failure carries the files
+    /// patch that fails is undone: the engine undoes the writes before the
+    /// failure. The write that failed can leave a file that it cannot remove or
+    /// put back, and the correction then names that file. When the undo fails
+    /// too, the failure carries the files
     /// that stay changed on ``PatchEngine/Failure/committedOutcomes``, and
     /// they are committed before the correction is returned, so the change set never
     /// under-reports a mutation that landed. Every change of every outcome
@@ -491,9 +493,9 @@ struct Patch: Tool {
         let version = 2
         *** End Patch
 
-        Use absolute paths. All sections apply together atomically: if any section fails (bad \
-        path, a Find that does not match, an Add onto an existing file), NOTHING is written and \
-        a correction explains what to fix.
+        Use absolute paths. All sections apply together atomically: if any section does not \
+        resolve (bad path, a Find that does not match, an Add onto an existing file), NOTHING is \
+        written and a correction explains what to fix.
         """
 
     /// The session context this verb applies against, which the files capability owns.
