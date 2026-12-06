@@ -1,3 +1,4 @@
+import Foundation
 import MCP
 import MCPTestServer
 import Testing
@@ -123,6 +124,31 @@ struct TransportFactoryTests {
             Issue.record("expected .faulted state after exhausted backoff")
             return
         }
+    }
+
+    /// A spawn failure of too many open files takes the normal retry
+    /// schedule, and the final error carries it as a typed value.
+    @Test func factoryThatThrowsARetryableSpawnFailureExhaustsBackoffWithTheTypedCause() async throws {
+        let spawnFailure = StdioServerProcess.StdioServerProcessError.spawnFailed(
+            command: "/bin/cat", errno: EMFILE)
+        let counter = CallCounter()
+        let factory: TransportFactory = {
+            counter.increment()
+            throw spawnFailure
+        }
+        let policy = BackoffPolicy(
+            connectTimeout: Self.generousConnectTimeout, baseDelay: Self.shortBaseDelay,
+            maxDelay: Self.shortMaxDelay, maxAttempts: Self.exhaustionMaxAttempts)
+        let server = makeServer()
+
+        await #expect(
+            throws: MCPServerError.backoffExhausted(
+                serverName: Self.serverName, attempts: Self.exhaustionMaxAttempts,
+                lastError: spawnFailure.description, stdioError: spawnFailure)
+        ) {
+            try await server.connect(via: factory, backoffPolicy: policy)
+        }
+        #expect(counter.count == Self.exhaustionMaxAttempts)
     }
 
     // MARK: - A factory that throws a NonRetryableConnectError fails at once

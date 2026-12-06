@@ -343,10 +343,12 @@ struct StdioServerProcessTests {
             try await server.connect(via: stdio.respawn, backoffPolicy: policy)
             Issue.record("expected connect(via:backoffPolicy:) to throw")
         } catch let error as MCPServerError {
-            guard case .connectConfigurationFailed = error else {
+            guard case .connectConfigurationFailed(_, _, let stdioError) = error else {
                 Issue.record("expected .connectConfigurationFailed, got \(error)")
                 return
             }
+            // The host reads the cause as a typed value, and parses no string.
+            #expect(stdioError == .spawnFailed(command: Self.absentCommand, errno: ENOENT))
         }
 
         // No backoff delay was slept: the spawn failure was classified as
@@ -355,16 +357,72 @@ struct StdioServerProcessTests {
         Self.confirmNoLeaks()
     }
 
-    /// A pure classification test, with no spawn: `commandNotAbsolute` and
-    /// `spawnFailed` are permanent (a bad path never spawns, however often it
-    /// is retried), but `pipeCreationFailed` stays retryable — fd exhaustion
-    /// in this process is plausibly transient.
+    /// A pure classification test, with no spawn: `commandNotAbsolute` is
+    /// permanent, but `pipeCreationFailed` stays retryable — fd exhaustion in
+    /// this process is plausibly transient.
     @Test func stdioServerProcessErrorClassifiesOnlyPathFailuresAsNonRetryable() {
         #expect(StdioServerProcess.StdioServerProcessError.commandNotAbsolute(Self.relativeCommand).isNonRetryable)
-        #expect(
-            StdioServerProcess.StdioServerProcessError.spawnFailed(command: Self.absentCommand, errno: ENOENT)
-                .isNonRetryable)
         #expect(!StdioServerProcess.StdioServerProcessError.pipeCreationFailed(errno: EMFILE).isNonRetryable)
+    }
+
+    /// A `spawnFailed` whose `errno` tells of a bad `command` is permanent: a
+    /// bad path never spawns, however often it is retried.
+    ///
+    /// - Parameter errorNumber: The `errno` of the spawn failure.
+    @Test(arguments: [ENOENT, EACCES, ENOEXEC])
+    func spawnFailureOfABadCommandIsNonRetryable(errorNumber: Int32) {
+        #expect(
+            StdioServerProcess.StdioServerProcessError.spawnFailed(
+                command: Self.absentCommand, errno: errorNumber
+            ).isNonRetryable)
+    }
+
+    /// A `spawnFailed` whose `errno` tells of too many open files is
+    /// retryable: this process, or the system, can close files later.
+    ///
+    /// - Parameter errorNumber: The `errno` of the spawn failure.
+    @Test(arguments: [EBADF, EMFILE, ENFILE])
+    func spawnFailureOfTooManyOpenFilesIsRetryable(errorNumber: Int32) {
+        #expect(
+            !StdioServerProcess.StdioServerProcessError.spawnFailed(
+                command: Self.holdCommand, errno: errorNumber
+            ).isNonRetryable)
+    }
+
+    // MARK: - A file action that fails starts no child
+
+    /// A posix_spawn file action refuses a descriptor of `OPEN_MAX` or more
+    /// with `EBADF`. `respawn()` must then throw that `errno`, start no child
+    /// (the child would have the stdin and the stdout of the host), and close
+    /// each pipe descriptor.
+    ///
+    /// The descriptor limit and the open descriptors belong to the whole
+    /// process. Thus the body is an exit test: it runs in a process of its
+    /// own, and no other test sees the changes.
+    @Test(.enabled(if: Self.hardDescriptorLimit >= Self.highDescriptorLimit))
+    func respawnWithARefusedFileActionThrowsAndStartsNoChild() async {
+        await #expect(processExitsWith: .success) {
+            let highest = try StdioServerProcessTests.occupyDescriptorsBelowOpenMax()
+            let command = StdioServerProcessTests.holdCommand
+            let stdio = try StdioServerProcess(
+                command: command, name: "refused-file-action-test", registry: ProcessRegistry())
+
+            await #expect(
+                throws: StdioServerProcess.StdioServerProcessError.spawnFailed(command: command, errno: EBADF)
+            ) {
+                _ = try await stdio.respawn()
+            }
+
+            // This process started no other child, thus `waitpid` finds none.
+            let waited = waitpid(-1, nil, WNOHANG)
+            let waitError = errno
+            #expect(waited == -1)
+            #expect(waitError == ECHILD)
+            // The pipes took the numbers directly above `highest`.
+            for offset in 1...Int32(StdioServerProcessTests.pipeFdsPerSpawn) {
+                #expect(fcntl(highest + offset, F_GETFD) == -1, "a pipe descriptor stayed open")
+            }
+        }
     }
 
     // MARK: - respawn() spawns in its own process group and registers the pid
@@ -1098,6 +1156,41 @@ struct StdioServerProcessTests {
     ///   fails the test, and it never counts as a count.
     private static func openFileDescriptorCount() throws -> Int {
         try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count
+    }
+
+    /// How many descriptors above `OPEN_MAX` the limit of the refused file
+    /// action test permits: more than the pipes of one spawn need.
+    private static let descriptorHeadroom: rlim_t = 256
+
+    /// The soft descriptor limit that the refused file action test needs.
+    private static let highDescriptorLimit = rlim_t(OPEN_MAX) + descriptorHeadroom
+
+    /// The hard descriptor limit of this process, or 0 when `getrlimit`
+    /// fails.
+    private static var hardDescriptorLimit: rlim_t {
+        var limit = rlimit()
+        return getrlimit(RLIMIT_NOFILE, &limit) == 0 ? limit.rlim_max : 0
+    }
+
+    /// Raises the soft descriptor limit of this process, and opens
+    /// `/dev/null` until each descriptor number below `OPEN_MAX` is in use.
+    ///
+    /// Call this only in an exit test: it changes the whole process, and it
+    /// restores nothing.
+    ///
+    /// - Returns: The last descriptor it opened, which is `OPEN_MAX` or more.
+    ///   The next descriptor of this process gets a higher number.
+    /// - Throws: When the limit does not change or an open fails.
+    private static func occupyDescriptorsBelowOpenMax() throws -> Int32 {
+        var limit = rlimit(rlim_cur: highDescriptorLimit, rlim_max: hardDescriptorLimit)
+        try #require(setrlimit(RLIMIT_NOFILE, &limit) == 0)
+
+        var descriptor: Int32 = 0
+        while descriptor < OPEN_MAX {
+            descriptor = open("/dev/null", O_RDONLY)
+            try #require(descriptor >= 0)
+        }
+        return descriptor
     }
 
     /// One host descriptor of a spawn, and the identity of the file it names

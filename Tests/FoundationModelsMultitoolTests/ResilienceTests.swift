@@ -415,7 +415,7 @@ struct ResilienceTests {
         do {
             try await body()
             Issue.record("expected MCPServerError.backoffExhausted, and nothing was thrown")
-        } catch let MCPServerError.backoffExhausted(serverName, attemptCount, _) {
+        } catch let MCPServerError.backoffExhausted(serverName, attemptCount, _, _) {
             #expect(serverName == Self.serverName)
             #expect(attemptCount == attempts)
         } catch {

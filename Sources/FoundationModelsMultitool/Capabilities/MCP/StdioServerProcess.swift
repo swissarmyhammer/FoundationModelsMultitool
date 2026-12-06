@@ -143,15 +143,18 @@ public struct StdioServerProcess: Sendable {
         /// `errno`.
         case pipeCreationFailed(errno: Int32)
 
-        /// `posix_spawn` itself failed; carries the offending `command` path —
+        /// `posix_spawn` itself failed, or one of its file actions or spawn
+        /// attributes could not be made; carries the offending `command` path —
         /// which is what lets a host say WHICH server is misconfigured — and
-        /// the error number `posix_spawn` returned directly (unlike most POSIX
-        /// calls, it returns the number instead of setting `errno`).
+        /// the error number the call returned directly (unlike most POSIX
+        /// calls, these return the number instead of setting `errno`).
         ///
         /// Conforms to `NonRetryableConnectError` (see the extension below):
         /// `command`, `args` and `env` never change between two ``respawn()``
         /// calls of one value, so a `command` that fails to spawn one time
-        /// fails the same way every time after.
+        /// fails the same way every time after. The exceptions are `EBADF`,
+        /// `EMFILE` and `ENFILE`: they tell of too many open files, and not of
+        /// a bad `command`, so a retry can succeed.
         case spawnFailed(command: String, errno: Int32)
 
         /// ``respawn()`` was called on a value in a tool mode that does not
@@ -333,10 +336,12 @@ public struct StdioServerProcess: Sendable {
     ///   ``StdioServerProcessError/pipeCreationFailed(errno:)`` when a
     ///   pipe cannot be created, or
     ///   ``StdioServerProcessError/spawnFailed(command:errno:)`` when
-    ///   `posix_spawn` itself fails. `spawnFailed` reports `isNonRetryable`
+    ///   `posix_spawn` or the preparation of its file actions or attributes
+    ///   fails. `spawnFailed` of a bad `command` reports `isNonRetryable`
     ///   `true`, so a server that connects through this method fails at once
-    ///   on a `command` that will never spawn; `pipeCreationFailed` still
-    ///   takes the normal retry schedule.
+    ///   on a `command` that will never spawn. `pipeCreationFailed`, and
+    ///   `spawnFailed` of too many open files, still take the normal retry
+    ///   schedule.
     public func respawn() async throws -> any Transport {
         guard mode == .open else {
             throw StdioServerProcessError.notAvailable(mode: mode)
@@ -410,7 +415,8 @@ public struct StdioServerProcess: Sendable {
     /// - Throws: ``StdioServerProcessError/pipeCreationFailed(errno:)`` when a
     ///   pipe cannot be created, or
     ///   ``StdioServerProcessError/spawnFailed(command:errno:)`` when
-    ///   `posix_spawn` itself fails.
+    ///   `posix_spawn` or the preparation of its file actions or attributes
+    ///   fails.
     private static func spawn(
         command: String, args: [String], env: [EnvVariable]
     ) throws -> Spawned {
@@ -522,9 +528,31 @@ public struct StdioServerProcess: Sendable {
         return (fds[0], fds[1])
     }
 
+    /// Throws when a `posix_spawn` call, or a call that makes one of its file
+    /// actions or spawn attributes, did not return 0.
+    ///
+    /// - Parameters:
+    ///   - result: The error number the call returned; 0 is success.
+    ///   - command: The path of the executable, which the error names.
+    /// - Throws: ``StdioServerProcessError/spawnFailed(command:errno:)`` when
+    ///   `result` is not 0.
+    private static func requireSpawnSuccess(_ result: Int32, command: String) throws {
+        guard result == 0 else {
+            throw StdioServerProcessError.spawnFailed(command: command, errno: result)
+        }
+    }
+
     /// Performs the `posix_spawn` call: wires `childStdin` and `childStdout`
     /// onto fd 0 and fd 1 of the child, sends fd 2 to `/dev/null`, and puts
     /// the child in its own process group.
+    ///
+    /// The result of each file action and of each spawn attribute is checked
+    /// before the spawn. `posix_spawn` does not know of an action that was
+    /// refused: it starts the child without that action, and the child then
+    /// has the stdin or the stdout of the host. Darwin refuses a descriptor of
+    /// `OPEN_MAX` or more with `EBADF`, also when the limit of the process
+    /// permits it. Without the process group attribute, the child would stay
+    /// in the group of the host, and no group kill would reach it.
     ///
     /// - Parameters:
     ///   - command: The absolute path to the executable.
@@ -538,29 +566,36 @@ public struct StdioServerProcess: Sendable {
     ///     calling process.
     /// - Returns: The spawned pid.
     /// - Throws: ``StdioServerProcessError/spawnFailed(command:errno:)`` when
-    ///   `posix_spawn` fails.
+    ///   `posix_spawn` or the preparation of its file actions or attributes
+    ///   fails. No child started then, and the caller still owns each fd.
     private static func spawnChild(
         command: String, args: [String], env: [EnvVariable],
         childStdin: Int32, childStdout: Int32, parentSideFdsToClose: [Int32]
     ) throws -> pid_t {
         var fileActions: posix_spawn_file_actions_t?
-        posix_spawn_file_actions_init(&fileActions)
+        try requireSpawnSuccess(posix_spawn_file_actions_init(&fileActions), command: command)
         defer { posix_spawn_file_actions_destroy(&fileActions) }
-        posix_spawn_file_actions_adddup2(&fileActions, childStdin, childStdinFd)
-        posix_spawn_file_actions_adddup2(&fileActions, childStdout, childStdoutFd)
-        posix_spawn_file_actions_addopen(&fileActions, childStderrFd, childStderrPath, O_WRONLY, 0)
+        try requireSpawnSuccess(
+            posix_spawn_file_actions_adddup2(&fileActions, childStdin, childStdinFd), command: command)
+        try requireSpawnSuccess(
+            posix_spawn_file_actions_adddup2(&fileActions, childStdout, childStdoutFd), command: command)
+        try requireSpawnSuccess(
+            posix_spawn_file_actions_addopen(&fileActions, childStderrFd, childStderrPath, O_WRONLY, 0),
+            command: command)
         // Close every pipe fd this parent owns inside the post-fork image of
         // the child — it inherited copies of all four, and only the two dup2
         // targets above may stay live.
         for fd in [childStdin, childStdout] + parentSideFdsToClose {
-            posix_spawn_file_actions_addclose(&fileActions, fd)
+            try requireSpawnSuccess(
+                posix_spawn_file_actions_addclose(&fileActions, fd), command: command)
         }
 
         var attr: posix_spawnattr_t?
-        posix_spawnattr_init(&attr)
+        try requireSpawnSuccess(posix_spawnattr_init(&attr), command: command)
         defer { posix_spawnattr_destroy(&attr) }
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP))
-        posix_spawnattr_setpgroup(&attr, 0)
+        try requireSpawnSuccess(
+            posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP)), command: command)
+        try requireSpawnSuccess(posix_spawnattr_setpgroup(&attr, 0), command: command)
 
         let argv: [UnsafeMutablePointer<CChar>?] = ([command] + args).map { strdup($0) } + [nil]
         defer { Self.freePointers(argv) }
@@ -569,10 +604,8 @@ public struct StdioServerProcess: Sendable {
         defer { Self.freePointers(environment) }
 
         var pid: pid_t = 0
-        let spawnResult = posix_spawn(&pid, command, &fileActions, &attr, argv, environment)
-        guard spawnResult == 0 else {
-            throw StdioServerProcessError.spawnFailed(command: command, errno: spawnResult)
-        }
+        try requireSpawnSuccess(
+            posix_spawn(&pid, command, &fileActions, &attr, argv, environment), command: command)
         return pid
     }
 
@@ -622,21 +655,30 @@ public struct StdioServerProcess: Sendable {
     }
 }
 
-/// `commandNotAbsolute`, `spawnFailed` and `notAvailable` are permanent
-/// configuration failures, not flaky connections: a bad `command` path never
-/// spawns, however often it is retried, and the tool mode of a value never
-/// changes. `pipeCreationFailed` is left out on purpose — a pipe
-/// fails on fd exhaustion in THIS process (`EMFILE`, `ENFILE`), which is
-/// plausibly transient, unlike a `command` that will never exist.
+/// `commandNotAbsolute`, `notAvailable` and the `spawnFailed` of a bad
+/// `command` are permanent configuration failures, not flaky connections: a
+/// bad `command` path never spawns, however often it is retried, and the tool
+/// mode of a value never changes. `pipeCreationFailed`, and `spawnFailed` with
+/// an `errno` of too many open files, are left out on purpose — fd exhaustion
+/// in THIS process or in the system is plausibly transient, unlike a `command`
+/// that will never exist.
 extension StdioServerProcess.StdioServerProcessError: NonRetryableConnectError {
+    /// Each `errno` of a ``spawnFailed(command:errno:)`` that tells of too
+    /// many open files, and not of a bad `command`. `EBADF` is one of them: a
+    /// file action gives it for a descriptor of `OPEN_MAX` or more.
+    private static let tooManyOpenFilesErrors: Set<Int32> = [EBADF, EMFILE, ENFILE]
+
     /// Whether this error is a permanent configuration failure
-    /// (``commandNotAbsolute(_:)``, ``spawnFailed(command:errno:)`` and
-    /// ``notAvailable(mode:)``) or a transient, retryable condition
-    /// (``pipeCreationFailed(errno:)``).
+    /// (``commandNotAbsolute(_:)``, ``notAvailable(mode:)`` and the
+    /// ``spawnFailed(command:errno:)`` of a bad `command`) or a transient,
+    /// retryable condition (``pipeCreationFailed(errno:)`` and the
+    /// ``spawnFailed(command:errno:)`` of too many open files).
     public var isNonRetryable: Bool {
         switch self {
-        case .commandNotAbsolute, .spawnFailed, .notAvailable:
+        case .commandNotAbsolute, .notAvailable:
             return true
+        case .spawnFailed(_, let errno):
+            return !Self.tooManyOpenFilesErrors.contains(errno)
         case .pipeCreationFailed:
             return false
         }
