@@ -1,4 +1,12 @@
 ---
+comments:
+- actor: claude-code
+  id: 01m95wq2asmenkbxbyry80yfck
+  text: |-
+    ### finish — stuck (blocked external)
+    - Precondition not met: the task needs the one alias table and the conformance checks of FoundationModelsExtras (EXTRAS-13, D250). On Extras origin/main (f54d1d4, 2026-12-06), card 01M95SEXCXVJCYNJBMB0ZCC147 "One table of names and aliases for a tool and its GraphQL endpoint (EXTRAS-13)" and card 01M95SF28XCR8K225Z027BNZD5 "Conformance checks for the catalog shape of a tool and its endpoint" are both in todo.
+    - next: start this task when the two Extras cards are on Extras origin/main.
+  timestamp: 2026-12-06T14:39:19.897996+00:00
 depends_on:
 - 01M95SFNACS72TDZF9QXD0Q5T6
 position_column: todo

@@ -99,11 +99,16 @@ struct FilesGraphRemoveDirectoryInput: Codable, Sendable {
 
 /// The `RemoveFilePayload` object: the id of the removed file, and the item
 /// at its path after the remove.
+///
+/// A file has no layer, so the payload has no `layer`, and `file` is always
+/// `nil` after a remove: no lower layer exists that can show a file at the
+/// path.
 struct FilesGraphRemoveFilePayload: Codable, Sendable {
     /// The id of the removed file: its path.
     let id: ToolkitID
 
-    /// The item at the path after the remove, or `nil`.
+    /// The item at the path after the remove. Always `nil`, because a file
+    /// has no lower layer.
     let file: FilesGraphFile?
 }
 
@@ -142,7 +147,8 @@ struct FilesGraphRemoveDirectoryPayload: Codable, Sendable {
 // MARK: - The resolvers
 
 extension FilesGraphResolver {
-    /// Resolves `Mutation.addFile`: the work of the `write` verb.
+    /// Resolves `Mutation.addFile`: the work of the `write` verb. It makes or
+    /// replaces the file, so it never gives `FILE_EXISTS`.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -197,7 +203,7 @@ extension FilesGraphResolver {
     ///   - context: The context of the call.
     ///   - arguments: The input.
     /// - Returns: The id of the file, and the item at its path after the
-    ///   remove.
+    ///   remove, which is always `nil` because a file has no lower layer.
     /// - Throws: The refusals of ``write(in:_:)``, the `NOT_FOUND` of the
     ///   toolkit for a path where there is nothing, and
     ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
@@ -489,9 +495,12 @@ extension FilesGraphAPI {
     static func removeFilePayloadType() -> SchemaType {
         Type(FilesGraphRemoveFilePayload.self, as: "RemoveFilePayload") {
             Field("id", at: \.id).description("The id of the removed file: its path.")
-            Field("file", at: \.file).description("The item at the path after the remove, or null.")
+            Field("file", at: \.file)
+                .description(
+                    "The item at the path after the remove. Always null: a file has no layer, so no lower layer "
+                        + "can show a file at the path.")
         }
-        .description("The result of removeFile.")
+        .description("The result of removeFile. A file has no layer, so the payload has no layer.")
     }
 
     /// The `PatchFilesPayload` type.
@@ -548,7 +557,7 @@ extension FilesGraphAPI {
             }
             .description(
                 "Writes the full content of a file, as tools.files.write does: it makes the file, or replaces the "
-                    + "whole file that is there. Gives the file." + refusals),
+                    + "whole file that is there. Thus it never gives FILE_EXISTS. Gives the file." + refusals),
             Field("updateFile", at: FilesGraphResolver.updateFile) {
                 Argument("input", at: \.input).description("The file and the edits.")
             }
@@ -560,7 +569,8 @@ extension FilesGraphAPI {
             }
             .description(
                 "Deletes a file, as tools.files.delete does. Gives its id, or NOT_FOUND when nothing is at the "
-                    + "path." + refusals),
+                    + "path. A file has no layer, so the payload has no layer, and its file is always null "
+                    + "after a remove, because no lower layer exists." + refusals),
             Field("patchFiles", at: FilesGraphResolver.patchFiles) {
                 Argument("input", at: \.input).description("The patch envelope.")
             }

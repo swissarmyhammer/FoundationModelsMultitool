@@ -61,6 +61,30 @@ comments:
     - choices for the coordinator to confirm (not given in the answer): the result shapes (addFile/updateFile give File!; removeFile gives RemoveFilePayload { id, file }; the other fields give the fields of the result of their verb) and the error codes (FILE_READ_ONLY for a read-only session, INVALID_FILE for a correction of a verb or an edit/patch that did not apply, NOT_FOUND for update/remove of an absent path, PATH_REFUSED as in the queries). These use only contract codes and existing codes.
     - next: review.
   timestamp: 2026-12-06T14:33:12.611491+00:00
+- actor: claude-code
+  id: 01m95wnscw8fn6cez4p3hhbqx7
+  text: |-
+    ### review — clean
+    - evidence: `review sha a78f80c2~1..a78f80c2`. Counts: 0 findings, 0 confirmed, 1 refuted, 7 attempted, 0 failed. The engine reviewed 10 files. It did not review 4 files: 2 files in .kanban/ (ignore rule), Tests/FoundationModelsMultitoolTests/Goldens/files.graphql and docs/GUIDE.md (no validator matches them). The task had no earlier review findings.
+    - next: none. The task is in done.
+  timestamp: 2026-12-06T14:38:37.980726+00:00
+- actor: claude-code
+  id: 01m95wp7y2zjdqa1z9sygyyc66
+  text: |-
+    ### finish iteration 2 — clean
+    - implement: changed — 12 files (FilesGraphMutations.swift, FilesGraphSearch.swift and tests are new)
+    - test: green — swift test in the implement step, 3463 tests in 295 suites passed
+    - commit: a78f80c2
+    - review: clean — 0 findings; task in done
+  timestamp: 2026-12-06T14:38:52.866175+00:00
+- actor: claude-code
+  id: 01m95wy88vbm6fdjt54s485k7j
+  text: |-
+    ### implement — changed
+    - evidence: 3 files changed. Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphMutations.swift (the descriptions of addFile, removeFile, RemoveFilePayload and RemoveFilePayload.file, and their doc comments), Tests/FoundationModelsMultitoolTests/Goldens/files.graphql, docs/GUIDE.md (two new bullets in the files endpoint section). FilesGraphSchema.swift needed no change. There is no behaviour change. `swift test --filter 'FilesGraph'`: 78 tests in 5 suites passed. Full `swift test`: 3463 tests in 295 suites passed, exit 0. The build log has one SwiftPM build-system line: "warning: missing creator for mutated node" for the mlx-swift_Cmlx.bundle product. It does not come from the code of this package or from this change.
+    - notes: The schema printer of the GraphQL package writes a description with more than 70 characters as a block string, so the new RemoveFilePayload description in the golden is a block string. removeFile still calls item(at:) after the delete. That call gives nil because nothing is at the path, which agrees with the new text "always null".
+    - next: review.
+  timestamp: 2026-12-06T14:43:15.355201+00:00
 position_column: doing
 position_ordinal: '8180'
 title: Write mutations and search queries in the `files` endpoint
@@ -73,6 +97,13 @@ The `files` endpoint is read-only: `files`, `file(path:)`, `diffs`, `diff(path:)
 - [x] Each write goes to the change journal and to the change feed.
 - [x] The parameter names are the names of the verbs (D250).
 - [x] Tests, docs and the schema fixture.
+
+## Coordinator follow-up (2026-12-06)
+
+The TestudoApp coordinator confirmed the design and asked for two more changes to the descriptions. No behaviour change.
+
+- [x] The description of the `removeFile` field (and/or of `RemoveFilePayload.file`) says: a file has no layer, so the payload has no `layer`, and `file` is always null after a remove, because no lower layer exists.
+- [x] The description of the `addFile` field says: `addFile` creates or replaces the file (the `write` verb), so it never gives FILE_EXISTS.
 
 ## Context
 

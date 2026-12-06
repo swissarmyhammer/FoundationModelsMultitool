@@ -114,6 +114,10 @@ same path guard and the same change journal:
   mutation on a read-only session gives `FILE_READ_ONLY`. A path outside the
   session gives `PATH_REFUSED`. A call that the verb refuses gives
   `INVALID_FILE` with the correction of the verb.
+- `addFile` makes or replaces the file, as the `write` verb does, so it never
+  gives `FILE_EXISTS`.
+- A file has no layer, so `RemoveFilePayload` has no `layer`. Its `file` is
+  always null after a remove, because no lower layer exists.
 - A write is in the `changes` subscription when the response of the
   mutation comes.
 - The model can call the verbs by the catalog names too: `tools.files.addFile`

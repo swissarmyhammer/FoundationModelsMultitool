@@ -190,12 +190,16 @@ input RemoveDirectoryInput {
   recursive: Boolean
 }
 
-"""The result of removeFile."""
+"""
+The result of removeFile. A file has no layer, so the payload has no layer.
+"""
 type RemoveFilePayload {
   """The id of the removed file: its path."""
   id: ID!
 
-  """The item at the path after the remove, or null."""
+  """
+  The item at the path after the remove. Always null: a file has no layer, so no lower layer can show a file at the path.
+  """
   file: File
 }
 
@@ -371,7 +375,7 @@ type Query {
 
 type Mutation {
   """
-  Writes the full content of a file, as tools.files.write does: it makes the file, or replaces the whole file that is there. Gives the file. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Writes the full content of a file, as tools.files.write does: it makes the file, or replaces the whole file that is there. Thus it never gives FILE_EXISTS. Gives the file. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   addFile(
     """The file and its content."""
@@ -387,7 +391,7 @@ type Mutation {
   ): File!
 
   """
-  Deletes a file, as tools.files.delete does. Gives its id, or NOT_FOUND when nothing is at the path. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Deletes a file, as tools.files.delete does. Gives its id, or NOT_FOUND when nothing is at the path. A file has no layer, so the payload has no layer, and its file is always null after a remove, because no lower layer exists. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   removeFile(
     """The file."""
