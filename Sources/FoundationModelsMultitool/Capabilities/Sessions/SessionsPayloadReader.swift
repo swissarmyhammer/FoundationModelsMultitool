@@ -12,11 +12,6 @@
 //   resolver reads only the `op` to choose an operation, and `show sessions` is
 //   `show session` for it. Thus the step changes the op. Then the filters of
 //   the call reach `list sessions`.
-//
-// The step must read the payload as `OperationResolver` of Extras reads it. The
-// functions of Extras for this (`unwrappingArguments(_:)` and
-// `explicitOpString(of:)`) are internal, thus this file states the same two
-// rules. Use the functions of Extras here when they are public.
 
 import Foundation
 import FoundationModels
@@ -48,11 +43,12 @@ struct SessionsPayloadReader: Sendable {
     /// - Returns: The payload with the rules of this file, or `arguments` with
     ///   no change when it is not an object.
     func payload(of arguments: GeneratedContent) -> GeneratedContent {
-        guard case .structure(var fields, let orderedKeys) = Self.unwrapped(arguments).kind else {
+        let content = OperationResolver.unwrappingArguments(arguments)
+        guard case .structure(var fields, let orderedKeys) = content.kind else {
             return arguments
         }
         fields = removingHiddenBlanks(from: fields)
-        if let op = Self.explicitOp(of: fields).map(Self.compactedOp) {
+        if let op = OperationResolver.explicitOpString(of: content).map(Self.compactedOp) {
             if Self.addOps.contains(op) {
                 Self.preferOldFolder(in: &fields)
             }
@@ -126,9 +122,6 @@ struct SessionsPayloadReader: Sendable {
     /// The old key of the folder of `add session`.
     private static let oldFolderKey = "cwd"
 
-    /// The key that a caller sometimes puts a whole payload into, normalized.
-    private static let wrapperKey = "arguments"
-
     /// Each op of an operation of the noun `session`, compacted
     /// (``compactedOp(_:)``): each name of the verb alone, and with each number
     /// of the noun, in the two word orders.
@@ -161,37 +154,7 @@ struct SessionsPayloadReader: Sendable {
         sessionKeys.contains(VerbSynonyms.normalized(key))
     }
 
-    // MARK: - The payload
-
-    /// The payload in the one `arguments` key of `content`, as an object or as
-    /// JSON text, or `content` when it has no such key.
-    ///
-    /// - Parameter content: The payload of the model.
-    /// - Returns: The payload with the `op` key.
-    private static func unwrapped(_ content: GeneratedContent) -> GeneratedContent {
-        guard case .structure(let properties, _) = content.kind, properties.count == 1,
-            let (key, value) = properties.first, VerbSynonyms.normalized(key) == wrapperKey
-        else {
-            return content
-        }
-        if case .string(let text) = value.kind {
-            return (try? GeneratedContent(json: text)) ?? content
-        }
-        return value
-    }
-
-    /// The op that the resolver uses: the first text that is not empty, from
-    /// the key `op` and then from each other spelling of it in sorted order.
-    ///
-    /// - Parameter properties: The fields of the payload.
-    /// - Returns: The op, or `nil` when the payload has none.
-    private static func explicitOp(of properties: [String: GeneratedContent]) -> String? {
-        let name = OperationKeys.opFieldName
-        let otherKeys = properties.keys.filter { key in key != name && VerbSynonyms.normalized(key) == name }
-        return ([name] + otherKeys.sorted())
-            .compactMap { key in try? properties[key]?.value(String.self) }
-            .first { op in !op.isEmpty }
-    }
+    // MARK: - The values
 
     /// Tells if a field has no value: null, or a text with only space.
     ///
