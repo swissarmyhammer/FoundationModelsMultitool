@@ -19,8 +19,24 @@ comments:
     - evidence: 3 files — Tests/FoundationModelsMultitoolTests/Support/OwnedChild.swift, Tests/FoundationModelsMultitoolTests/ShellCommandGateTests.swift, Tests/FoundationModelsMultitoolTests/OwnedChildTests.swift (new). `swift test --filter "OwnedChildTests|ShellCommandGateTests|ShellCrashReapTests|ProcessLedgerTests|StdioCrashReapTests"`: 26 tests in 5 suites passed. Full `swift test`: 3420 tests in 292 suites passed, exit 0, no warnings.
     - next: review
   timestamp: 2026-12-06T13:24:00.279305+00:00
-position_column: doing
-position_ordinal: '8180'
+- actor: claude-code
+  id: 01m95rfyy1hh2x8k0723knjjp5
+  text: |-
+    ### review — clean
+    - evidence: `review sha HEAD~1..HEAD` (c922e2d2). 3 files reviewed, 7 validator runs attempted, 0 failed. 0 findings, 0 confirmed, 0 refuted. The task has no earlier review findings and no unchecked items.
+    - next: none. The task is in done.
+  timestamp: 2026-12-06T13:25:32.737959+00:00
+- actor: claude-code
+  id: 01m95rgbeftexjv8mfmqcw86rf
+  text: |-
+    ### finish iteration 1 — clean
+    - implement: changed — OwnedChild.swift, ShellCommandGateTests.swift, OwnedChildTests.swift (new)
+    - test: green — swift test in the implement step, 3420 tests in 292 suites passed (no second run on the same tree)
+    - commit: c922e2d2
+    - review: clean — 0 findings; task in done
+  timestamp: 2026-12-06T13:25:45.551461+00:00
+position_column: done
+position_ordinal: ffffffffb080
 title: ShellCommandGateTests withChild can SIGKILL a reused pid
 ---
 Found during ^40hf1bp. On the throw path, `ShellCommandGateTests.withChild` does `if child.isRunning { kill(child.processIdentifier, SIGKILL) }`. `Foundation.Process` reaps the child on its own. Between `isRunning` and `kill` the child can exit and be reaped. The kernel can then give the pid to an unrelated process, such as a test process of another repository that runs at the same time, and the test sends SIGKILL to that process. A test process that gets SIGKILL ends with exit 1, no summary and no error line.

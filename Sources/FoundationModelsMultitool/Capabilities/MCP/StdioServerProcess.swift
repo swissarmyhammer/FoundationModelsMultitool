@@ -58,6 +58,14 @@
 //      to the `StdioServerProcess` value, ARC drops the last strong reference
 //      and `deinit` fires with no call from anyone.
 //
+// **The host pipe ends close one time, at the teardown of the transport.**
+// The process teardowns above end the child, and they do not touch the two
+// pipe ends the host keeps. The vended transport owns them: its first
+// `disconnect()` or `dispose()` closes them. A close while the sdk transport
+// can still read or write them could let it use a later descriptor that took
+// the same number, thus the close waits until no call into the sdk transport
+// can use them.
+//
 // **The transport logs through the logger of the library.** The sdk's
 // `Transport` protocol requires `var logger: Logging.Logger`. `spawn` gives
 // the inner `StdioTransport` the logger `MultitoolTelemetry.logger`, thus the
@@ -827,6 +835,12 @@ private final class ProcessState: Sendable {
 /// — the path a host's disconnect of the server built over this transport
 /// reaches, without a call to `StdioServerProcess.shutdown()`.
 ///
+/// This actor owns the two host pipe ends of its spawn. The sdk's
+/// `StdioTransport.disconnect()` does not close its descriptors, thus the
+/// first teardown of this actor (`disconnect()` or `dispose()`) closes them,
+/// one time. Else each spawn would leak two descriptors for the life of the
+/// host.
+///
 /// Internal and not private, thus a test can read ``requestDescriptor`` and
 /// ``responseDescriptor``.
 actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
@@ -854,17 +868,51 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// The write end of the stdin pipe of the subprocess: the descriptor
     /// `inner` writes each request to. `spawn` sets `F_SETNOSIGPIPE` on it,
     /// thus a write after the subprocess died fails with `EPIPE`, and no
-    /// `SIGPIPE` reaches the host process.
+    /// `SIGPIPE` reaches the host process. The first teardown of this
+    /// transport closes it.
     nonisolated let requestDescriptor: FileDescriptor
 
     /// The read end of the stdout pipe of the subprocess: the descriptor
-    /// `inner` reads each response from.
+    /// `inner` reads each response from. The first teardown of this
+    /// transport closes it.
     nonisolated let responseDescriptor: FileDescriptor
 
     /// The receive stream of `inner`, cached by `connect()` — `receive()` is
     /// not `async` in the protocol, so it cannot fetch the stream of `inner`
     /// on demand and returns what `connect()` cached here instead.
     private var cachedReceiveStream: AsyncThrowingStream<Data, Swift.Error>?
+
+    /// The lifecycle of ``requestDescriptor`` and ``responseDescriptor``.
+    private enum DescriptorLifecycle {
+        /// The descriptors are open, and `inner` can use them.
+        case open
+        /// A teardown ran. The descriptors close when no call that can use
+        /// them is in flight.
+        case retired
+        /// The descriptors are closed. A later open in this process can own
+        /// their numbers.
+        case closed
+    }
+
+    /// Where the two host descriptors are in their lifecycle.
+    private var descriptorLifecycle = DescriptorLifecycle.open
+
+    /// The count of calls into `inner` in flight that can read or write the
+    /// two host descriptors: each `connect()` and each `send(_:)`.
+    ///
+    /// A `send` of `inner` that waits in its sleep on `EAGAIN` writes again
+    /// when it resumes, and it does not examine whether `inner` is still
+    /// connected. A `connect` of `inner` that a teardown overtakes starts a
+    /// read loop after that teardown. Thus the descriptors close only when
+    /// this count is zero.
+    private var descriptorUsers = 0
+
+    /// The error of a `connect()` or a `send(_:)` after a teardown: the
+    /// same error that `StdioTransport.send(_:)` gives when it is not
+    /// connected.
+    private static var notConnectedError: MCPError {
+        MCPError.transportError(Errno(rawValue: ENOTCONN))
+    }
 
     /// Wraps `inner`, tying its lifetime to `state`.
     ///
@@ -887,14 +935,27 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     }
 
     /// Delegates to `inner`, and caches its receive stream for `receive()`.
+    ///
+    /// - Throws: What `inner` throws, or `MCPError.transportError` with
+    ///   `ENOTCONN` when a teardown of this transport ran before or during
+    ///   this call.
     func connect() async throws {
-        try await inner.connect()
+        try await usingDescriptors {
+            try await inner.connect()
+            // A teardown that ran during `inner.connect()` can reach `inner`
+            // first. Then `inner` started its read loop after that teardown.
+            // Stop the loop again before the descriptors close.
+            guard descriptorLifecycle == .open else {
+                await inner.disconnect()
+                throw Self.notConnectedError
+            }
+        }
         cachedReceiveStream = await inner.receive()
     }
 
     /// Delegates to `inner`, then group-kills and reaps the subprocess this
     /// transport is wired to — `pid`, and only while `state` still holds it
-    /// as current.
+    /// as current — and then closes the two host descriptors.
     ///
     /// `MCPServer` makes a new client for each connect attempt, and tears an
     /// old client down in a task of its own. Thus the `disconnect()` of an
@@ -902,14 +963,75 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// process. "Whatever is current now" would then kill that wanted
     /// process. The pid of this transport was already killed and reaped when
     /// the newer spawn evicted it, thus nothing stays alive.
+    ///
+    /// The read loop of `inner` reads only while `inner` is connected, and it
+    /// examines that after each suspension. Thus, once `inner.disconnect()`
+    /// returned, the loop cannot read again, and a close cannot let it read a
+    /// later descriptor with the same number. See ``retireDescriptors()``.
     func disconnect() async {
         await inner.disconnect()
         await state.terminateIfCurrent(pid: pid)
+        retireDescriptors()
     }
 
     /// Delegates to `inner`.
+    ///
+    /// - Parameter data: The message to send.
+    /// - Throws: What `inner` throws, or `MCPError.transportError` with
+    ///   `ENOTCONN` after a teardown of this transport.
     func send(_ data: Data) async throws {
-        try await inner.send(data)
+        try await usingDescriptors {
+            try await inner.send(data)
+        }
+    }
+
+    /// Runs `operation`, a call into `inner` that can read or write the two
+    /// host descriptors, and counts it in ``descriptorUsers`` while it runs.
+    ///
+    /// When the last such call ends after a teardown, this closes the
+    /// descriptors.
+    ///
+    /// - Parameter operation: The call into `inner`.
+    /// - Throws: `MCPError.transportError` with `ENOTCONN` when a teardown
+    ///   ran before this call, else what `operation` throws.
+    private func usingDescriptors(_ operation: () async throws -> Void) async throws {
+        guard descriptorLifecycle == .open else {
+            throw Self.notConnectedError
+        }
+        descriptorUsers += 1
+        defer {
+            descriptorUsers -= 1
+            closeDescriptorsWhenIdle()
+        }
+        try await operation()
+    }
+
+    /// Marks the two host descriptors as no longer needed, and closes them
+    /// when no call that can use them is in flight.
+    ///
+    /// Each teardown of this transport (`disconnect()` and `dispose()`) calls
+    /// this. Only the first call changes the state, thus the descriptors
+    /// close one time.
+    private func retireDescriptors() {
+        guard descriptorLifecycle == .open else { return }
+        descriptorLifecycle = .retired
+        closeDescriptorsWhenIdle()
+    }
+
+    /// Closes the two host descriptors when a teardown retired them and no
+    /// call that can use them is in flight. A no-op otherwise.
+    ///
+    /// The state goes to `.closed` before the close, thus no path closes a
+    /// descriptor two times. A second close could close a later descriptor
+    /// that took the same number. For the same reason an error of `close` is
+    /// not retried: Darwin releases the number also when `close` reports an
+    /// error.
+    private func closeDescriptorsWhenIdle() {
+        guard descriptorLifecycle == .retired, descriptorUsers == 0 else { return }
+        descriptorLifecycle = .closed
+        for descriptor in [requestDescriptor, responseDescriptor] {
+            try? descriptor.close()
+        }
     }
 
     /// The `DisposableTransport` conformance: group-kills and reaps the
@@ -925,8 +1047,12 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// evicted this pid and installed its own, wanted pid as current, and
     /// "whatever is current now" would then kill that live process in place of
     /// the dead one this instance owns.
+    ///
+    /// Then it closes the two host descriptors. `inner` never connected, thus
+    /// no read loop of `inner` can read them.
     func dispose() async {
         await state.terminateIfCurrent(pid: pid)
+        retireDescriptors()
     }
 
     /// The receive stream of `inner`, cached by the most recent `connect()` —

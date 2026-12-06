@@ -773,6 +773,63 @@ struct StdioServerProcessTests {
         }
     }
 
+    // MARK: - Each teardown of the vended transport closes the two host descriptors
+
+    /// The host keeps two pipe ends for each spawn: the write end of the stdin
+    /// pipe of the child and the read end of its stdout pipe. The
+    /// `disconnect()` of the connected transport must close both. Else each
+    /// spawn leaks two descriptors for the life of the host.
+    ///
+    /// The suites of this target run in parallel, thus a later open in a
+    /// sibling suite can take a closed descriptor number. The test thus reads
+    /// the identity of the file of each descriptor before the disconnect, and
+    /// after it requires that the descriptor is closed or names a different
+    /// file.
+    @Test func disconnectClosesBothHostDescriptorsOfTheSpawn() async throws {
+        let stdio = try makeHeldChild(named: "disconnect-closes-descriptors-test")
+        try await ensuring({ await stdio.shutdown() }) {
+            let vended = try #require(try await stdio.respawn() as? StdioServerTransport)
+            try await vended.connect()
+            let held = try Self.hostDescriptors(of: vended)
+
+            await vended.disconnect()
+
+            #expect(held.allSatisfy(Self.isReleased), "the host descriptors of the spawn must close")
+            Self.confirmNoLeaks()
+        }
+    }
+
+    /// `dispose()` is the teardown of a transport that never connected. It
+    /// must close the two host descriptors too.
+    @Test func disposeClosesBothHostDescriptorsOfANeverConnectedSpawn() async throws {
+        let stdio = try makeHeldChild(named: "dispose-closes-descriptors-test")
+        try await ensuring({ await stdio.shutdown() }) {
+            let vended = try #require(try await stdio.respawn() as? StdioServerTransport)
+            let held = try Self.hostDescriptors(of: vended)
+
+            await vended.dispose()
+
+            #expect(held.allSatisfy(Self.isReleased), "the host descriptors of the spawn must close")
+            Self.confirmNoLeaks()
+        }
+    }
+
+    /// After a teardown closed the descriptors, a `connect()` must fail. It
+    /// must not give the closed descriptor numbers to the inner transport: a
+    /// later open can own those numbers.
+    @Test func connectAfterDisconnectThrows() async throws {
+        let stdio = try makeHeldChild(named: "connect-after-disconnect-test")
+        try await ensuring({ await stdio.shutdown() }) {
+            let transport = try await stdio.respawn()
+            await transport.disconnect()
+
+            await #expect(throws: MCPError.self) {
+                try await transport.connect()
+            }
+            Self.confirmNoLeaks()
+        }
+    }
+
     // MARK: - DisposableTransport conformance: dispose() reaps a never-connected spawn
 
     /// A `respawn()` that lost the race against a newer connect attempt has
@@ -985,5 +1042,51 @@ struct StdioServerProcessTests {
     ///   fails the test, and it never counts as a count.
     private static func openFileDescriptorCount() throws -> Int {
         try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count
+    }
+
+    /// One host descriptor of a spawn, and the identity of the file it names
+    /// at the time of the reading.
+    private struct HeldDescriptor {
+        /// The descriptor number.
+        let descriptor: Int32
+        /// The device of the file the descriptor names.
+        let device: dev_t
+        /// The inode of the file the descriptor names. Each pipe end on
+        /// Darwin has an inode of its own.
+        let inode: ino_t
+    }
+
+    /// The identity of the file `descriptor` names, or `nil` when it names
+    /// no file.
+    ///
+    /// - Parameter descriptor: The descriptor to read.
+    /// - Returns: The descriptor and its identity, or `nil` when `fstat`
+    ///   fails.
+    private static func heldDescriptor(_ descriptor: Int32) -> HeldDescriptor? {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { return nil }
+        return HeldDescriptor(descriptor: descriptor, device: info.st_dev, inode: info.st_ino)
+    }
+
+    /// The two host descriptors of `transport`, each with the identity of its
+    /// file.
+    ///
+    /// - Parameter transport: The vended transport.
+    /// - Returns: The request descriptor and the response descriptor.
+    /// - Throws: When a descriptor names no file.
+    private static func hostDescriptors(of transport: StdioServerTransport) throws -> [HeldDescriptor] {
+        try [transport.requestDescriptor, transport.responseDescriptor].map {
+            try #require(heldDescriptor($0.rawValue), "a host descriptor of a live spawn must be open")
+        }
+    }
+
+    /// Whether `held` no longer names its file: the descriptor is closed, or
+    /// a later open took its number for a different file.
+    ///
+    /// - Parameter held: The descriptor and the identity read before.
+    /// - Returns: `true` when the descriptor of the spawn was released.
+    private static func isReleased(_ held: HeldDescriptor) -> Bool {
+        guard let now = heldDescriptor(held.descriptor) else { return errno == EBADF }
+        return now.device != held.device || now.inode != held.inode
     }
 }
