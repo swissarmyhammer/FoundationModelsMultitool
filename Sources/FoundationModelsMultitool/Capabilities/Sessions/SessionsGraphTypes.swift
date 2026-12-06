@@ -358,7 +358,7 @@ struct SessionsGraphSessionsArguments: Codable, Sendable {
 
 /// The arguments of `Query.session`.
 struct SessionsGraphSessionArguments: Codable, Sendable {
-    /// The session id, in any letter case.
+    /// The session: its id in any letter case, its short id or its slug.
     let id: ToolkitID
 }
 

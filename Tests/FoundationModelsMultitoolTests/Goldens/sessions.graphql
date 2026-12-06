@@ -955,9 +955,11 @@ type Query {
     after: String
   ): SessionSearchConnection!
 
-  """One session, or null when no session that you can see has the id."""
+  """One session, or null when the id names no session that you can see."""
   session(
-    """The session id, in any letter case."""
+    """
+    The session: its id in any letter case, its short id, or @ and its slug.
+    """
     id: ID!
   ): Session
 

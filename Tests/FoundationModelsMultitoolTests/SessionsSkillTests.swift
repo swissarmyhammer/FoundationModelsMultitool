@@ -13,7 +13,7 @@
 // and the skill names each
 // form of a session reference, each receipt word of the tool and the note
 // `archived` of a `sent` receipt (D204), and the recap of a session with its
-// line forms in `check session` and `list sessions` (D206 (h)).
+// line forms in `show session` and `list sessions` (D206 (h)).
 //
 // The suite reads the skill through `BuiltinSkills.directory`, as ACPAgent
 // does. Thus a change of the tool that makes the skill wrong fails here.
@@ -393,7 +393,7 @@ import Testing
     }
 
     /// The terms of the recap of a session that the skill must name (D206
-    /// (h)): the word `recap`, the line form of `check session` and the fact
+    /// (h)): the word `recap`, the line form of `show session` and the fact
     /// form of `list sessions`. The tool writes the two forms in
     /// `SessionsToolText.facts(of:callerID:unreadFromIt:)` and
     /// `SessionsToolText.optionalFacts(of:)`, which keep them in string
@@ -401,10 +401,10 @@ import Testing
     private static let recapTerms = ["recap", "`Recap:`", "`recap \"<text>\"`"]
 
     /// A small skill text for the unit test of ``unnamedRecapTerms(in:)``: it
-    /// names the recap, but not the line form of `check session` and not the
+    /// names the recap, but not the line form of `show session` and not the
     /// fact form of `list sessions`.
     private static let recapWithoutLineForm = """
-        - The recap tells what a session did. Read it with `check session`.
+        - The recap tells what a session did. Read it with `show session`.
         """
 
     /// The recap terms that a text does not name.
@@ -421,7 +421,7 @@ import Testing
         #expect(Self.unnamedRecapTerms(in: Self.recapWithoutLineForm) == ["`Recap:`", "`recap \"<text>\"`"])
     }
 
-    @Test("the skill names the recap and its line forms in check session and list sessions")
+    @Test("the skill names the recap and its line forms in show session and list sessions")
     func theSkillNamesTheRecap() throws {
         #expect(Self.unnamedRecapTerms(in: try Self.skillText()) == [])
     }

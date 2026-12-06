@@ -5,7 +5,7 @@ license: MIT OR Apache-2.0
 compatibility: Requires the `sessions` tool of FoundationModelsMultitool (a top-level tool, and `tools.sessions` in `runCode`).
 metadata:
   author: swissarmyhammer
-  version: "1.16.0"
+  version: "1.17.0"
 ---
 
 # Sessions
@@ -61,7 +61,7 @@ Use `send message` when you write `@<session>` yourself, or when the user asks f
 - A target is only an id, a short id or a slug. A folder path is not a target. To reach a session in a folder, find it with `list sessions` and give its id.
 - The target sees only `message`. Put all the facts in it: the goal, the files, and what to send back.
 - When you do not know the target, find it first (below). Do not guess a slug.
-- The recap of a session tells what the session did and where it stands now. Before you send a message to a session that you do not know, read its recap: `check session` shows it on the `Recap:` line, and `list sessions` shows it as `recap "<text>"` at the end of the line of the session.
+- The recap of a session tells what the session did and where it stands now. Before you send a message to a session that you do not know, read its recap: `show session` shows it on the `Recap:` line, and `list sessions` shows it as `recap "<text>"` at the end of the line of the session.
 - Read the answer. It gives one line for each target, with the same words as the receipt: delivered, queued, sent, started or refused. On refused, tell the user the reason.
 - A message to an archived session waits in its inbox (receipt `sent`, note `archived`). The session does not start a turn. Tell the user, or start a new session for the work.
 
@@ -117,7 +117,7 @@ Run the API tests again.
 | Find the sessions of an agent | `{"op": "list sessions", "agent": "claude-code"}` |
 | Find the working sessions | `{"op": "list sessions", "state": "working"}` |
 | Also find the sessions that are not live | `{"op": "list sessions", "includeRecorded": true}` |
-| Get the state, the recap and the last summary | `{"op": "check session", "id": "v2w4abc"}` |
+| Get the state, the recap and the last summary | `{"op": "show session", "id": "v2w4abc"}` |
 | Read the messages to you | `{"op": "read inbox"}` |
 | Start a session | `{"op": "start session", "agent": "claude-code", "cwd": "~/code/api", "message": "...", "title": "api-tests"}` |
 | Rename a session | `{"op": "rename session", "id": "@claude-code-2", "title": "api-tests"}` |
@@ -143,7 +143,8 @@ Run the API tests again.
 - A rename changes the slug. Old `@<slug>` mentions then can name no session. The id and the short id do not change.
 - A session is stored in its working folder. The sessions of one folder work together and share the board of the folder.
 - `start session` opens no tab. The reply of the new session comes to you as a message.
-- `check session` never waits. Do not call it in a loop: the reply comes to you as a message.
+- With no `id`, `show session` gives the list, as `list sessions` does. `check session` is an old name of `show session`.
+- `show session` never waits. Do not call it in a loop: the reply comes to you as a message.
 - Archive a session only when the user asks, or when you started it and its work is done. An archive is not final: `unarchive session` brings the session back.
 - To give the user a session as a file, use `export session`. It writes `<slug>.md` in the session folder.
 - `export session` takes these parameters, and each is optional:
@@ -193,7 +194,7 @@ Run the API tests again.
   - `id`: the shared session. With no `id`, it stops the share of your session.
 - A session of Claude Code or Codex is an external session: another agent owns it. To find one, use `list external sessions`. To read it with no copy, use `read external session`. To continue it, use `continue external session`. Do not read the files of other agents.
 - `list external sessions` reads the index of this server. It never reads a session file. When the index is not complete, the answer has one line with the progress: a later call can give more sessions.
-- `list external sessions` gives one line for each session: its source, its id, its text (the title, else a prompt), its folder and its date, then its branch, `automated` for a session that a program started, the state of the index when the index has not read the file, and `continued <date> as <id>` for each session of this server that a continue made from it. To check that session, use `check session` with its id.
+- `list external sessions` gives one line for each session: its source, its id, its text (the title, else a prompt), its folder and its date, then its branch, `automated` for a session that a program started, the state of the index when the index has not read the file, and `continued <date> as <id>` for each session of this server that a continue made from it. To check that session, use `show session` with its id.
 - `list external sessions` takes these parameters, and each is optional:
   - `source`: the source agent, `claude-code` or `codex`. The default is each source.
   - `folder`: the absolute path of the working folder of the sessions, or `.` for the folder of your session. The default is each folder.
@@ -219,4 +220,4 @@ Run the API tests again.
 - `rebuild external session index` takes these parameters:
   - `source`: the source agent, `claude-code` or `codex`. It is necessary.
 - When an answer tells that there is no access to the sessions of a source, ask the user to run the command Allow Access to Claude Code Sessions… or Allow Access to Codex Sessions… of the File menu. An agent cannot give access to a folder.
-- In `runCode`, the same calls are `tools.sessions.sendMessage({...})`, `tools.sessions.listSessions({...})`, `tools.sessions.checkSession({...})`, `tools.sessions.forkSession({...})`, `tools.sessions.exportSession({...})`, `tools.sessions.searchSessions({...})`, `tools.sessions.shareSession({...})`, `tools.sessions.updateShare({...})`, `tools.sessions.stopSharing({...})`, `tools.sessions.listExternalSessions({...})`, `tools.sessions.countExternalSessions({...})`, `tools.sessions.readExternalSession({...})`, `tools.sessions.continueExternalSession({...})`, `tools.sessions.rebuildExternalSessionIndex({...})`, and so on.
+- In `runCode`, the same calls are `tools.sessions.sendMessage({...})`, `tools.sessions.listSessions({...})`, `tools.sessions.showSession({...})`, `tools.sessions.forkSession({...})`, `tools.sessions.exportSession({...})`, `tools.sessions.searchSessions({...})`, `tools.sessions.shareSession({...})`, `tools.sessions.updateShare({...})`, `tools.sessions.stopSharing({...})`, `tools.sessions.listExternalSessions({...})`, `tools.sessions.countExternalSessions({...})`, `tools.sessions.readExternalSession({...})`, `tools.sessions.continueExternalSession({...})`, `tools.sessions.rebuildExternalSessionIndex({...})`, and so on.

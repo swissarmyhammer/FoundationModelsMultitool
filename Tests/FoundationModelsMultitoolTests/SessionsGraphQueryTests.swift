@@ -669,16 +669,60 @@ struct SessionsGraphQueryTests {
         #expect(reply.isNull("session"))
     }
 
-    /// `session(id:)` of a text that is not a session id gives
-    /// `INVALID_SESSION_ID`, with the corrective of the tool.
-    @Test("session(id:) of a text that is not a session id gives INVALID_SESSION_ID")
-    func aMalformedIDGivesInvalidSessionID() async throws {
+    /// `session(id:)` of a text that names no session is `null`, as an id
+    /// that no session has.
+    @Test("session(id:) of a text that names no session is null", arguments: ["not-a-session", "@not-a-session"])
+    func aReferenceWithNoMatchIsNull(_ reference: String) async throws {
         let tree = Tree()
 
         let reply = try await GraphQLReply.run(
-            Self.sessionQuery, variables: ["id": .string("not-a-session")], on: tree.graph)
+            Self.sessionQuery, variables: ["id": .string(reference)], on: tree.graph)
 
-        #expect(reply.codes == ["INVALID_SESSION_ID"])
+        #expect(reply.codes.isEmpty)
+        #expect(reply.isNull("session"))
+    }
+
+    /// `session(id:)` takes a short id and a slug, as `show session` does.
+    @Test("session(id:) reads a short id and a slug")
+    func sessionReadsAShortIDAndASlug() async throws {
+        let tree = Tree()
+        let references = [tree.owned.shortID, "@\(tree.owned.shortID)", "@\(tree.owned.slug)"]
+
+        for reference in references {
+            let session = try await GraphQLReply.run(
+                Self.sessionQuery, variables: ["id": .string(reference)], on: tree.graph
+            ).object("session")
+
+            #expect(session["id"] as? String == tree.owned.id.ulidString, "\(reference)")
+        }
+    }
+
+    /// A reference that names more than one session gives the refusal of the
+    /// tool, not one of the sessions.
+    @Test("session(id:) of a slug of two sessions gives AMBIGUOUS_REFERENCE")
+    func anAmbiguousSlugGivesItsCode() async throws {
+        let tree = Tree()
+        let twin = Fixtures.summary(title: Self.ownedTitle)
+        tree.directory.register(twin)
+
+        let reply = try await GraphQLReply.run(
+            Self.sessionQuery, variables: ["id": .string("@\(tree.owned.slug)")], on: tree.graph)
+
+        #expect(reply.codes == ["AMBIGUOUS_REFERENCE"])
+        #expect(reply.isNull("session"))
+    }
+
+    /// The slug of a session that an external client cannot see is `null`,
+    /// so the response does not tell that the session exists.
+    @Test("session(id:) of the slug of a hidden session is null for an external viewer")
+    func aHiddenSlugIsNull() async throws {
+        let tree = Tree()
+
+        let reply = try await GraphQLReply.run(
+            Self.sessionQuery, variables: ["id": .string("@\(tree.owned.slug)")],
+            viewer: GraphQLViewer.external(owning: [tree.stranger.id.ulidString]), on: tree.graph)
+
+        #expect(reply.codes.isEmpty)
         #expect(reply.isNull("session"))
     }
 

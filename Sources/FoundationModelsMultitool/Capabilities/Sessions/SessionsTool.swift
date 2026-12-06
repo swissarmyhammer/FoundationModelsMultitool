@@ -24,7 +24,7 @@ import Operations
 /// external sessions of the index of the host: the sessions of other agents,
 /// such as Claude Code or Codex, and rebuild the index of one source (D212).
 ///
-/// The operations are `list sessions`, `check session`, `read inbox`,
+/// The operations are `list sessions`, `show session`, `read inbox`,
 /// `send message`, `reply message`, `start session`, `tag session`,
 /// `untag session`, `rename session`, `pin session`, `unpin session`,
 /// `archive session`, `unarchive session`, `fork session`,
@@ -33,7 +33,7 @@ import Operations
 /// `read external session`,
 /// `continue external session` and `rebuild external session index`. In
 /// code mode each one is a verb
-/// of `tools.sessions`: `listSessions`, `checkSession`, `readInbox`,
+/// of `tools.sessions`: `listSessions`, `showSession`, `readInbox`,
 /// `sendMessage`, `replyMessage`, `startSession`, `tagSession`,
 /// `untagSession`, `renameSession`, `pinSession`, `unpinSession`,
 /// `archiveSession`, `unarchiveSession`, `forkSession`, `exportSession`,
@@ -72,6 +72,34 @@ public struct SessionsTool: Tool, OperationDescribing {
     /// The model-facing name of the tool, and the noun of its verbs in code
     /// mode.
     static let toolName = "sessions"
+
+    /// The operations of the tool, in the order of the schema.
+    static let operations: [AnyOperation<SessionsToolContext>] = [
+        AnyOperation(ListSessions.self),
+        AnyOperation(ShowSession.self),
+        AnyOperation(ReadInbox.self),
+        AnyOperation(SendMessage.self),
+        AnyOperation(ReplyMessage.self),
+        AnyOperation(StartSession.self),
+        AnyOperation(TagSession.self),
+        AnyOperation(UntagSession.self),
+        AnyOperation(RenameSession.self),
+        AnyOperation(PinSession.self),
+        AnyOperation(UnpinSession.self),
+        AnyOperation(ArchiveSession.self),
+        AnyOperation(UnarchiveSession.self),
+        AnyOperation(ForkSession.self),
+        AnyOperation(ExportSession.self),
+        AnyOperation(SearchSessions.self),
+        AnyOperation(ShareSession.self),
+        AnyOperation(UpdateShare.self),
+        AnyOperation(StopSharing.self),
+        AnyOperation(ListExternalSessions.self),
+        AnyOperation(CountExternalSessions.self),
+        AnyOperation(ReadExternalSession.self),
+        AnyOperation(ContinueExternalSession.self),
+        AnyOperation(RebuildExternalSessionIndex.self),
+    ]
 
     /// The tool that resolves and dispatches each call.
     let operationTool: OperationTool<SessionsToolContext>
@@ -120,32 +148,7 @@ public struct SessionsTool: Tool, OperationDescribing {
                 directory: directory, exporter: endpoint.exporter, searcher: endpoint.searcher,
                 sharer: endpoint.sharer,
                 externalSessionHost: endpoint.externalSessionHost),
-            operations: [
-                AnyOperation(ListSessions.self),
-                AnyOperation(CheckSession.self),
-                AnyOperation(ReadInbox.self),
-                AnyOperation(SendMessage.self),
-                AnyOperation(ReplyMessage.self),
-                AnyOperation(StartSession.self),
-                AnyOperation(TagSession.self),
-                AnyOperation(UntagSession.self),
-                AnyOperation(RenameSession.self),
-                AnyOperation(PinSession.self),
-                AnyOperation(UnpinSession.self),
-                AnyOperation(ArchiveSession.self),
-                AnyOperation(UnarchiveSession.self),
-                AnyOperation(ForkSession.self),
-                AnyOperation(ExportSession.self),
-                AnyOperation(SearchSessions.self),
-                AnyOperation(ShareSession.self),
-                AnyOperation(UpdateShare.self),
-                AnyOperation(StopSharing.self),
-                AnyOperation(ListExternalSessions.self),
-                AnyOperation(CountExternalSessions.self),
-                AnyOperation(ReadExternalSession.self),
-                AnyOperation(ContinueExternalSession.self),
-                AnyOperation(RebuildExternalSessionIndex.self),
-            ],
+            operations: Self.operations,
             resolver: OperationResolver(
                 nouns: SessionNames.tables, verbAliases: SessionNames.toolVerbAliases))
     }
@@ -184,7 +187,7 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///   text.
     /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
-        Self.plainText(of: try await operationTool.call(arguments: arguments))
+        Self.plainText(of: try await operationTool.call(arguments: Self.resolvingShow(in: arguments)))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -196,7 +199,7 @@ public struct SessionsTool: Tool, OperationDescribing {
     /// - Throws: The refusal of `OperationTool.perform(_:)` for a payload
     ///   that names no operation or lacks a required field.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        Self.plainText(of: try await operationTool.perform(arguments))
+        Self.plainText(of: try await operationTool.perform(Self.resolvingShow(in: arguments)))
     }
 
     /// The plain text of an answer of the operation tool.

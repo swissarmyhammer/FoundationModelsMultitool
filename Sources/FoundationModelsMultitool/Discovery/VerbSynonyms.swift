@@ -40,7 +40,8 @@ struct VerbSynonym: Sendable {
 /// `^f4d43vr`). The catalog contract of the `file` noun (TestudoApp D250 (b),
 /// D251) names `addFile` for `files.write`, `editFile` for `files.edit` and
 /// `removeFile` for `files.delete`: the `files` GraphQL endpoint takes the
-/// same names as the aliases of its mutations.
+/// same names as the aliases of its mutations. The rows of `sessions` come
+/// from the alias tables of the tool (``SessionNames/verbSynonyms``).
 enum VerbSynonyms {
 
     /// The rows, one for each path.
@@ -84,7 +85,7 @@ enum VerbSynonyms {
         VerbSynonym(path: "code_context.grepCode", verbs: ["grep"], binds: true),
         VerbSynonym(path: "code_context.getCallgraph", verbs: ["callgraph"], binds: true),
         VerbSynonym(path: "code_context.getBlastradius", verbs: ["blastradius", "impact"], binds: true),
-    ]
+    ] + SessionNames.verbSynonyms
 
     /// `name` in the form the table holds: lowercase, with no `_` or `-`.
     ///

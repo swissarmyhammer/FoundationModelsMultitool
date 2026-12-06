@@ -40,6 +40,21 @@ enum SessionNames {
     /// tool and the root field aliases of the endpoint can be different.
     static let toolVerbAliases = ["find": SearchSessions.verb]
 
+    /// The names that code mode takes for a verb of the `sessions` tool: each
+    /// verb alias with the noun, for example `tools.sessions.checkSession` for
+    /// `tools.sessions.showSession`. An operation that gets a new name thus
+    /// keeps its old name in code mode (D86).
+    static let verbSynonyms = SessionsTool.operations.compactMap { operation -> VerbSynonym? in
+        let verb = OperationVerbTool.verbName(for: operation.opString)
+        let table = tables.first { NameMatcher.hasSameWordsInEitherNumber($0.singular, as: operation.noun) }
+        let aliases = table?.fieldAliases(of: verb, for: operation.definitionType) ?? []
+        guard !aliases.isEmpty else {
+            return nil
+        }
+        return VerbSynonym(
+            path: "\(SessionsTool.toolName).\(verb)", verbs: Set(aliases.map(VerbSynonyms.normalized)), binds: true)
+    }
+
     // MARK: - The tables
 
     /// The table of the noun `session`.
@@ -58,13 +73,13 @@ enum SessionNames {
         var table = NounAliasTable(
             singular: "session", plural: "sessions",
             verbs: [
-                CheckSession.verb: ["show", "get"], ExportSession.verb: ["save"], ForkSession.verb: ["branch"],
-                SearchSessions.verb: ["grep"], ShareSession.verb: ["publish"],
+                ListSessions.verb: ["all"], ShowSession.verb: ["get", "check"], ExportSession.verb: ["save"],
+                ForkSession.verb: ["branch"], SearchSessions.verb: ["grep"], ShareSession.verb: ["publish"],
             ],
             parameters: parameters,
             arguments: [
                 "Query.sessionPage": pageArguments,
-                "Query.searchSessions": pageArguments.merging(["session": ["sessionId"]], uniquingKeysWith: +)
+                "Query.searchSessions": pageArguments.merging(["session": ["sessionId", "sessionID"]], uniquingKeysWith: +)
                     .merging(
                         NounAliasTable.argumentAliases(of: SearchSessions.self, renaming: ["limit": "first"]),
                         uniquingKeysWith: +),
@@ -75,7 +90,7 @@ enum SessionNames {
         table.rootFields = [
             "Query": [
                 "sessions": table.fieldAliases(of: "sessions", for: ListSessions.self),
-                "session": table.fieldAliases(of: "session", for: CheckSession.self),
+                "session": table.fieldAliases(of: "session", for: ShowSession.self),
                 "searchSessions": table.fieldAliases(of: "searchSessions", for: SearchSessions.self),
                 "sessionPage": ["sessionsPage", "pagedSessions"],
             ],
@@ -100,7 +115,8 @@ enum SessionNames {
     /// The table of the noun `inbox`. Only the endpoint has the parameter
     /// `sessionId`: the tool reads the inbox of the caller.
     static let inbox = NounAliasTable(
-        singular: "inbox", plural: "inboxes", parameters: ["sessionId": ["id"]], rootFields: ["Query": ["inbox": []]])
+        singular: "inbox", plural: "inboxes", parameters: ["sessionId": ["id", "session"]],
+        rootFields: ["Query": ["inbox": []]])
 
     /// The table of the noun `share`.
     static let share: NounAliasTable = {
@@ -151,8 +167,15 @@ enum SessionNames {
 
     // MARK: - The shared parameters
 
-    /// The key of a session.
-    private static let sessionKey = ["id": ["sessionId", "session"]]
+    /// The name of the key of a session.
+    static let sessionKeyName = "id"
+
+    /// The aliases of the key of a session. `name` is not one of them: it is
+    /// an alias of `title`.
+    static let sessionKeyAliases = ["sessionId", "sessionID", "session"]
+
+    /// The key of a session, with its aliases.
+    private static let sessionKey = [sessionKeyName: sessionKeyAliases]
 
     /// The agent that an external session comes from.
     private static let externalSource = ["source": ["agent", "from"]]
