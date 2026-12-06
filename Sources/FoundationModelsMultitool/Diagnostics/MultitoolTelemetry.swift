@@ -381,6 +381,17 @@ enum MultitoolTelemetry {
         /// is the usual case, and gives no record. Level: `error`.
         case fileListingReadFailed = "file listing read failed"
 
+        /// The file tree of the `files` GraphQL endpoint could not read the
+        /// attributes of a file that is still at its path. The item of the
+        /// file then has no size and no time of change. A file that went away
+        /// during the read gives no record. Level: `error`.
+        case fileAttributesReadFailed = "file attributes read failed"
+
+        /// The diffs of the `files` GraphQL endpoint could not read a file of
+        /// the work tree. The diff then shows the work-tree side of the file
+        /// as binary. Level: `error`.
+        case diffWorkTreeReadFailed = "diff work tree file read failed"
+
         /// The `os` verb of the environment capability could not read the
         /// name of the host. The result gives an empty host name, and its
         /// other facts stand. Level: `error`.

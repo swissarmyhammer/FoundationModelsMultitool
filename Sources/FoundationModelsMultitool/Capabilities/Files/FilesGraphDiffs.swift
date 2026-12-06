@@ -5,8 +5,9 @@
 // process starts. The work-tree side is the file on the disk. The diff is the
 // git-format section of `GitPatch`, the same text that the change events of
 // the files verbs carry. A side that is not UTF-8 text gives the
-// `Binary files ... differ` line of git. A session folder in no repository has
-// no diff.
+// `Binary files ... differ` line of git. A work-tree file that cannot be read
+// gives that line too, and the read failure goes to the log. A session folder
+// in no repository has no diff.
 
 import Foundation
 import FoundationModelsExtras
@@ -193,16 +194,20 @@ struct FilesGraphDiffReader {
     ///
     /// - Parameter path: The path of the file, relative to the session folder.
     /// - Returns: The side. A file that cannot be read is binary, so the diff
-    ///   shows that it differs and invents no text.
+    ///   shows that it differs and invents no text. The read failure goes to
+    ///   the log at the `error` level.
     private func workTreeSide(of path: String) -> FilesGraphDiffSide {
         let url = root.appendingPathComponent(path, isDirectory: false)
         guard FileManager.default.fileExists(atPath: url.path) else {
             return .absent
         }
-        guard let data = try? Data(contentsOf: url) else {
+        do {
+            return .file(try Data(contentsOf: url))
+        } catch {
+            MultitoolTelemetry.logger.log(
+                .diffWorkTreeReadFailed, level: .error, metadata: MultitoolTelemetry.errorMetadata(of: error))
             return .binary
         }
-        return .file(data)
     }
 
     /// The absolute path of a path relative to the session folder.

@@ -37,7 +37,7 @@ type File {
   kind: FileKind!
 
   """
-  The size in bytes: of the file, or of all the files of a package. Null for a folder. A Float, because a file can be larger than the largest Int; each size up to 2^53 is exact.
+  The size in bytes: of the file, or of all the files of a package. Null for a folder. A Float, because a file can be larger than the largest Int; each size up to 2^53 is exact. A file or a package folder that cannot be read gives FILE_UNREADABLE.
   """
   size: Float
 
@@ -77,7 +77,7 @@ type FileDiff {
   status: FileDiffStatus!
 
   """
-  The unified diff from HEAD to the work tree, as git diff gives it. A side that is not UTF-8 text gives a 'Binary files ... differ' line.
+  The unified diff from HEAD to the work tree, as git diff gives it. A side that is not UTF-8 text, or a work-tree file that cannot be read, gives a 'Binary files ... differ' line.
   """
   diff: String!
 }
@@ -110,7 +110,9 @@ type Query {
   """
   files: [File!]!
 
-  """One file, folder or package, or null when nothing is at the path."""
+  """
+  One file, folder or package, or null when nothing is at the path. A path whose attributes cannot be read gives FILE_UNREADABLE.
+  """
   file(
     """
     The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
@@ -119,7 +121,7 @@ type Query {
   ): File
 
   """
-  Each file of the work tree that differs from HEAD, in path order, with its unified diff. None when the session folder is in no git repository.
+  Each file of the work tree that differs from HEAD, in path order, with its unified diff. None when the session folder is in no git repository. A work-tree file that cannot be read gives a 'Binary files ... differ' diff, and the read failure goes to the log of the server.
   """
   diffs: [FileDiff!]!
 

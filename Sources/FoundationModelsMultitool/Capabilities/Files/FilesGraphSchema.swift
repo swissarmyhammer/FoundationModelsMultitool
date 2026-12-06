@@ -67,11 +67,7 @@ struct FilesGraphFile: Codable, Sendable {
         case .file:
             return Double(try readSize(of: url))
         case .package:
-            let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey])
-            return Double(
-                try (files?.allObjects ?? []).compactMap { $0 as? URL }.reduce(0) { sum, file in
-                    sum + (try readSize(of: file))
-                })
+            return Double(try readPackageSize())
         }
     }
 
@@ -93,6 +89,25 @@ struct FilesGraphFile: Codable, Sendable {
         } catch {
             throw FilesGraphError.unreadableFile(path: path, reason: error.localizedDescription)
         }
+    }
+
+    /// The sum of the sizes in bytes of the files of a package.
+    ///
+    /// - Returns: The size.
+    /// - Throws: ``FilesGraphError/unreadableFile(path:reason:)`` when a
+    ///   folder of the package cannot be read, or when the attributes of a
+    ///   file cannot be read.
+    private func readPackageSize() throws -> Int {
+        var walkFailure: (any Error)?
+        let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) { _, error in
+            walkFailure = error
+            return false
+        }
+        let sizes = try (files?.allObjects ?? []).compactMap { $0 as? URL }.map { file in try readSize(of: file) }
+        if let walkFailure {
+            throw FilesGraphError.unreadableFile(path: path, reason: walkFailure.localizedDescription)
+        }
+        return sizes.reduce(0, +)
     }
 
     /// The size in bytes of one item, when it is a regular file.
@@ -162,15 +177,34 @@ struct FilesGraphResolver: Sendable {
     ///   - arguments: The path.
     /// - Returns: The item, or `nil` when nothing is at the path.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses.
+    ///   guard refuses; ``FilesGraphError/unreadableFile(path:reason:)`` when
+    ///   the attributes of the path cannot be read for another cause than an
+    ///   absent path.
     func file(context _: FilesGraphContext, arguments: FilesGraphPathArguments) throws -> FilesGraphFile? {
         let url = try guardedURL(of: arguments.path)
-        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]) else {
+        let path = clientPath(of: url)
+        return try Self.kind(at: url, reportedAs: path).map { kind in FilesGraphFile(path: path, kind: kind, url: url) }
+    }
+
+    /// The kind of the item at a location.
+    ///
+    /// - Parameters:
+    ///   - url: The location that the guard gave.
+    ///   - path: The path of the location that a client sees, for the error.
+    /// - Returns: The kind, or `nil` when nothing is at the location.
+    /// - Throws: ``FilesGraphError/unreadableFile(path:reason:)`` when the
+    ///   attributes of the location cannot be read for another cause than an
+    ///   absent path.
+    static func kind(at url: URL, reportedAs path: String) throws -> FilesGraphKind? {
+        let values: URLResourceValues
+        do {
+            values = try url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+        } catch where FilesGraphTree.isAbsentPathError(error) {
             return nil
+        } catch {
+            throw FilesGraphError.unreadableFile(path: path, reason: error.localizedDescription)
         }
-        let kind: FilesGraphKind =
-            values.isDirectory == true ? (values.isPackage == true ? .package : .folder) : .file
-        return FilesGraphFile(path: clientPath(of: url), kind: kind, url: url)
+        return values.isDirectory == true ? (values.isPackage == true ? .package : .folder) : .file
     }
 
     /// Resolves `Query.diffs`: each file of the work tree that differs from
@@ -279,11 +313,15 @@ struct FilesGraphAPI: API {
                 Field("file", at: FilesGraphResolver.file) {
                     Argument("path", at: \.path).description(pathDescription)
                 }
-                .description("One file, folder or package, or null when nothing is at the path.")
+                .description(
+                    "One file, folder or package, or null when nothing is at the path. A path whose attributes "
+                        + "cannot be read gives FILE_UNREADABLE.")
                 Field("diffs", at: FilesGraphResolver.diffs)
                     .description(
                         "Each file of the work tree that differs from HEAD, in path order, with its unified diff. "
-                            + "None when the session folder is in no git repository.")
+                            + "None when the session folder is in no git repository. A work-tree file that cannot "
+                            + "be read gives a 'Binary files ... differ' diff, and the read failure goes to the log of "
+                            + "the server.")
                 Field("diff", at: FilesGraphResolver.diff) {
                     Argument("path", at: \.path).description(pathDescription)
                 }
@@ -321,7 +359,8 @@ struct FilesGraphAPI: API {
             Field("size", at: FilesGraphFile.size)
                 .description(
                     "The size in bytes: of the file, or of all the files of a package. Null for a folder. A Float, "
-                        + "because a file can be larger than the largest Int; each size up to 2^53 is exact.")
+                        + "because a file can be larger than the largest Int; each size up to 2^53 is exact. A file "
+                        + "or a package folder that cannot be read gives FILE_UNREADABLE.")
             Field("text", at: FilesGraphFile.text)
                 .description(
                     "The text of a file that is UTF-8 text. Null for a folder, a package and a file that is not "
@@ -355,7 +394,7 @@ struct FilesGraphAPI: API {
             Field("diff", at: \.diff)
                 .description(
                     "The unified diff from HEAD to the work tree, as git diff gives it. A side that is not UTF-8 "
-                        + "text gives a 'Binary files ... differ' line.")
+                        + "text, or a work-tree file that cannot be read, gives a 'Binary files ... differ' line.")
         }
         .description("One file of the work tree that differs from HEAD.")
     }

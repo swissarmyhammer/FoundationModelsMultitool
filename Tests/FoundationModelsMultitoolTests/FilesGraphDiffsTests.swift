@@ -7,6 +7,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import TelemetryTestSupport
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -18,6 +19,12 @@ struct FilesGraphDiffsTests {
 
     /// The selection of each diff that a case reads.
     private static let selection = "{ id path oldPath status diff }"
+
+    /// The mode of a file that no process can read.
+    private static let unreadableFileMode = 0o000
+
+    /// The mode of a file that the owner can read and write.
+    private static let openFileMode = 0o644
 
     /// The endpoint over the work folder of a repository. The case keeps the
     /// repository until its end: the release of the repository removes its
@@ -111,6 +118,23 @@ struct FilesGraphDiffsTests {
         let reply = try await GraphQLReply.run("{ diffs { path } }", on: graph)
 
         #expect(try reply.list("diffs").isEmpty && reply.codes.isEmpty)
+    }
+
+    @Test("a work-tree file that cannot be read logs the read failure at the error level")
+    func anUnreadableWorkTreeFileLogsTheFailure() async throws {
+        let repository = try Self.committedRepository()
+        try repository.write("new\n", to: "c.txt")
+        let path = repository.workDirectory.appendingPathComponent("c.txt").path
+        try FileManager.default.setAttributes([.posixPermissions: Self.unreadableFileMode], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: Self.openFileMode], ofItemAtPath: path) }
+        let root = TestSupport.canonicalDirectory(repository.workDirectory)
+
+        let records = try await TelemetryCapture.run(forbidding: []) { context in
+            _ = try FilesGraphDiffReader(root: root).diffs()
+            return LogReadback.records(.diffWorkTreeReadFailed, in: context)
+        }
+
+        #expect(records.map(\.level) == [.error])
     }
 
     @Test("diff gives the diff of one changed file")

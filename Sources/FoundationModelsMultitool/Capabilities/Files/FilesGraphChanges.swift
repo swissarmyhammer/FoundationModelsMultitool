@@ -80,6 +80,11 @@ actor FilesGraphTreeState {
 
     /// The running watch, or `nil` before the start or when the watch could
     /// not start.
+    ///
+    /// The state holds the watch only to keep it alive: the release of the
+    /// watch stops its FSEvents stream. Thus no code reads the property, and
+    /// periphery sees no caller.
+    // periphery:ignore
     private var watch: FolderTreeWatch?
 
     /// The items of the last read, by path.

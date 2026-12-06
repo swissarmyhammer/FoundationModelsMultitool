@@ -10,6 +10,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 import GraphQL
+import TelemetryTestSupport
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -26,6 +27,13 @@ struct FilesGraphTests {
 
     /// The selection of each item of the tree that a case reads.
     private static let itemSelection = "{ id path name kind }"
+
+    /// The mode of a folder that no process can enter, so the attributes of
+    /// each file in it cannot be read.
+    private static let lockedFolderMode = 0o000
+
+    /// The mode of a folder that the owner can read, write and enter.
+    private static let openFolderMode = 0o755
 
     /// A session folder and its endpoint, for one case.
     struct Setup {
@@ -64,6 +72,30 @@ struct FilesGraphTests {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url)
+        }
+
+        /// Writes a file in a folder, then locks the folder, so the attributes
+        /// of the file cannot be read. The case calls ``unlock(_:)`` at its
+        /// end, so the temporary folder can be removed.
+        ///
+        /// - Parameters:
+        ///   - folder: The path of the folder, relative to the session folder.
+        ///   - file: The name of the file in the folder.
+        func writeLocked(_ folder: String, holding file: String) throws {
+            try write(folder + "/" + file)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: FilesGraphTests.lockedFolderMode],
+                ofItemAtPath: root.appendingPathComponent(folder).path)
+        }
+
+        /// Opens a folder that ``writeLocked(_:holding:)`` locked.
+        ///
+        /// - Parameter folder: The path of the folder, relative to the session
+        ///   folder.
+        func unlock(_ folder: String) {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: FilesGraphTests.openFolderMode],
+                ofItemAtPath: root.appendingPathComponent(folder).path)
         }
 
         /// Runs one document on the endpoint.
@@ -182,6 +214,32 @@ struct FilesGraphTests {
         #expect(paths == ["main.swift"])
     }
 
+    @Test("a tree item whose attributes cannot be read logs the read failure at the error level")
+    func anUnreadableTreeItemLogsTheFailure() async throws {
+        let setup = Setup()
+        try setup.writeLocked("Locked", holding: "secret.txt")
+        defer { setup.unlock("Locked") }
+
+        let records = try await TelemetryCapture.run(forbidding: []) { context in
+            _ = FilesGraphTree.item(at: "Locked/secret.txt", kind: .file, under: setup.root)
+            return LogReadback.records(.fileAttributesReadFailed, in: context)
+        }
+
+        #expect(records.map(\.level) == [.error])
+    }
+
+    @Test("a tree item that went away during the read logs no read failure")
+    func aRemovedTreeItemLogsNoFailure() async throws {
+        let setup = Setup()
+
+        let records = try await TelemetryCapture.run(forbidding: []) { context in
+            _ = FilesGraphTree.item(at: "gone.txt", kind: .file, under: setup.root)
+            return LogReadback.records(.fileAttributesReadFailed, in: context)
+        }
+
+        #expect(records.isEmpty)
+    }
+
     // MARK: - One file
 
     @Test("file gives the text and the size in bytes of a text file")
@@ -242,11 +300,44 @@ struct FilesGraphTests {
         #expect(file["kind"] as? String == "PACKAGE" && file["size"] as? Int == 7 && file["text"] is NSNull)
     }
 
+    @Test("file gives FILE_UNREADABLE for the size of a package with a folder that cannot be read")
+    func fileGivesUnreadableForAPackageWithALockedFolder() async throws {
+        let setup = Setup()
+        try setup.write("Guide.rtfd/TXT.rtf", text: "abc")
+        try setup.writeLocked("Guide.rtfd/Images", holding: "one.png")
+        defer { setup.unlock("Guide.rtfd/Images") }
+
+        let reply = try await setup.run("{ file(path: \"Guide.rtfd\") { size } }")
+
+        #expect(reply.codes == ["FILE_UNREADABLE"])
+    }
+
     @Test("file gives null for a path where there is no file")
     func fileGivesNullForAnAbsentPath() async throws {
         let reply = try await Setup().run("{ file(path: \"Missing/absent.txt\") { path } }")
 
         #expect(reply.isNull("file") && reply.codes.isEmpty)
+    }
+
+    @Test("the kind of a path whose attributes cannot be read gives FILE_UNREADABLE")
+    func theKindOfALockedPathIsUnreadable() throws {
+        let setup = Setup()
+        try setup.writeLocked("Locked", holding: "secret.txt")
+        defer { setup.unlock("Locked") }
+        let url = setup.root.appendingPathComponent("Locked/secret.txt")
+
+        #expect {
+            try FilesGraphResolver.kind(at: url, reportedAs: "Locked/secret.txt")
+        } throws: { error in
+            (error as? FilesGraphError)?.code == "FILE_UNREADABLE"
+        }
+    }
+
+    @Test("the kind of a path where there is no file is nil, with no error")
+    func theKindOfAnAbsentPathIsNil() throws {
+        let url = Setup().root.appendingPathComponent("Missing/absent.txt")
+
+        #expect(try FilesGraphResolver.kind(at: url, reportedAs: "Missing/absent.txt") == nil)
     }
 
     @Test("file refuses a path outside the session folder with PATH_REFUSED")

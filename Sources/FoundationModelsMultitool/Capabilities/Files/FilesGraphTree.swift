@@ -34,10 +34,18 @@ struct FilesGraphItem: Equatable, Sendable {
     let kind: FilesGraphKind
 
     /// The size of a file in bytes, or `nil` for a folder and a package.
+    ///
+    /// Read by the synthesized `Equatable` conformance, which the change feed
+    /// uses to find a changed file; periphery sees no caller.
+    // periphery:ignore
     let size: Int?
 
     /// The time of the last change of the content of a file or a package, or
     /// `nil` for a folder.
+    ///
+    /// Read by the synthesized `Equatable` conformance, which the change feed
+    /// uses to find a changed file; periphery sees no caller.
+    // periphery:ignore
     let modifiedAt: Date?
 }
 
@@ -80,19 +88,54 @@ enum FilesGraphTree {
     }
 
     /// The item of a file or a package, with its size and the time of its
-    /// last change. A file that went away during the read has neither.
+    /// last change. A leaf whose attributes cannot be read has neither. A
+    /// file that went away during the read gives no log record. Each other
+    /// read failure goes to the log at the `error` level.
     ///
     /// - Parameters:
     ///   - path: The path of the leaf, relative to the session folder.
     ///   - kind: The kind of the leaf.
     ///   - root: The canonical session folder.
     /// - Returns: The item.
-    private static func item(at path: String, kind: FilesGraphKind, under root: URL) -> FilesGraphItem {
-        let url = root.appendingPathComponent(path)
-        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+    static func item(at path: String, kind: FilesGraphKind, under root: URL) -> FilesGraphItem {
+        let values = attributes(of: root.appendingPathComponent(path))
         return FilesGraphItem(
             path: path, kind: kind, size: kind == .file ? values?.fileSize : nil,
             modifiedAt: values?.contentModificationDate)
+    }
+
+    /// Tells if the error of a file read says that nothing is at the path.
+    ///
+    /// - Parameter error: The error of the read.
+    /// - Returns: `true` when no file is at the path, or when a folder of the
+    ///   path is not a folder.
+    static func isAbsentPathError(_ error: any Error) -> Bool {
+        let nsError = error as NSError
+        switch nsError.domain {
+        case NSCocoaErrorDomain:
+            return [NSFileReadNoSuchFileError, NSFileNoSuchFileError].contains(nsError.code)
+        case NSPOSIXErrorDomain:
+            return [ENOENT, ENOTDIR].map(Int.init).contains(nsError.code)
+        default:
+            return false
+        }
+    }
+
+    /// The size and the time of the last change of a leaf.
+    ///
+    /// - Parameter url: The location of the leaf.
+    /// - Returns: The attributes, or `nil` when they cannot be read. A read
+    ///   failure other than an absent path goes to the log.
+    private static func attributes(of url: URL) -> URLResourceValues? {
+        do {
+            return try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        } catch {
+            if !isAbsentPathError(error) {
+                MultitoolTelemetry.logger.log(
+                    .fileAttributesReadFailed, level: .error, metadata: MultitoolTelemetry.errorMetadata(of: error))
+            }
+            return nil
+        }
     }
 }
 
