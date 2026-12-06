@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 
@@ -163,64 +164,136 @@ import Testing
         #expect(try Data(contentsOf: target) == Data("new\n".utf8))
     }
 
-    // MARK: The renames of a filesystem with no exclusive rename and no exchange
+    // MARK: A filesystem with no exclusive rename and no exchange
 
-    @Test func aRenameWithAClaimMakesAFileAtAFreePath() throws {
+    /// The permissions of a staged file, which the new file must have.
+    private static let stagedPermissions = 0o640
+
+    /// The permission bits of a file.
+    ///
+    /// - Parameter url: the file.
+    /// - Returns: the permission bits.
+    private static func permissions(of url: URL) throws -> Int? {
+        try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+    }
+
+    @Test func anExclusiveWriteWithNoExclusiveRenameMakesTheFile() throws {
         let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
         let target = root.appendingPathComponent("file.txt")
-        let staged = try AtomicWriter.stage(Data("staged\n".utf8), to: target)
 
-        try AtomicWriter.renameWithClaim(staged.temporaryURL, onto: target)
+        try AtomicWriter.write(Data("new\n".utf8), to: target, existingFile: .refused, steps: .withNoRenameFlags)
 
-        #expect(try Data(contentsOf: target) == Data("staged\n".utf8))
+        #expect(try Data(contentsOf: target) == Data("new\n".utf8))
         #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["file.txt"])
     }
 
-    @Test func aRenameWithAClaimKeepsAFileThatIsThere() throws {
+    @Test func anExclusiveWriteWithNoExclusiveRenameGivesTheNormalPermissions() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        let normal = root.appendingPathComponent("normal.txt")
+        let target = root.appendingPathComponent("file.txt")
+        try AtomicWriter.write(Data("new\n".utf8), to: normal, existingFile: .refused)
+
+        try AtomicWriter.write(Data("new\n".utf8), to: target, existingFile: .refused, steps: .withNoRenameFlags)
+
+        #expect(try Self.permissions(of: target) == Self.permissions(of: normal))
+    }
+
+    @Test func aCommitWithNoExclusiveRenameKeepsThePropertiesOfTheStagedFile() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        let target = root.appendingPathComponent("file.txt")
+        let staged = try AtomicWriter.stage(Data("new\n".utf8), to: target)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: Self.stagedPermissions], ofItemAtPath: staged.temporaryURL.path)
+        let attribute = "com.example.test"
+        #expect(setxattr(staged.temporaryURL.path, attribute, "v", 1, 0, 0) == 0)
+
+        try staged.commit(existingFile: .refused, steps: .withNoRenameFlags)
+
+        #expect(try Self.permissions(of: target) == Self.stagedPermissions)
+        #expect(getxattr(target.path, attribute, nil, 0, 0, 0) == 1)
+    }
+
+    /// The fixed order of the race: the destination is absent at the stage,
+    /// another writer makes it, and then the commit comes.
+    @Test func aCommitWithNoExclusiveRenameKeepsAFileMadeAfterTheStage() throws {
         let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
         let target = root.appendingPathComponent("file.txt")
         let staged = try AtomicWriter.stage(Data("staged\n".utf8), to: target)
         try Data("other writer\n".utf8).write(to: target)
 
         #expect(throws: AtomicWriter.DestinationExistsError.self) {
-            try AtomicWriter.renameWithClaim(staged.temporaryURL, onto: target)
+            try staged.commit(existingFile: .refused, steps: .withNoRenameFlags)
         }
 
         #expect(try Data(contentsOf: target) == Data("other writer\n".utf8))
     }
 
-    @Test func aRenameWithAClaimThatFailsLeavesNoFile() throws {
+    @Test func aRefusedWriteWithNoExclusiveRenameLeavesNoTempFile() throws {
         let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        let target = root.appendingPathComponent("file.txt")
+        try Data("original\n".utf8).write(to: target)
+
+        #expect(throws: AtomicWriter.DestinationExistsError.self) {
+            try AtomicWriter.write(Data("new\n".utf8), to: target, existingFile: .refused, steps: .withNoRenameFlags)
+        }
+
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["file.txt"])
+    }
+
+    @Test func aWriteThatFailsWithNoExclusiveRenameLeavesNoFile() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        var steps = AtomicWriter.RenameSteps.withNoRenameFlags
+        // The disk is full after the first byte.
+        steps.copy = { _, destination in
+            Darwin.write(destination, "n", 1) == 1 ? ENOSPC : EIO
+        }
 
         #expect(throws: AtomicWriteError.self) {
-            try AtomicWriter.renameWithClaim(
-                root.appendingPathComponent("absent.txt"), onto: root.appendingPathComponent("file.txt"))
+            try AtomicWriter.write(
+                Data("new\n".utf8), to: root.appendingPathComponent("file.txt"), existingFile: .refused, steps: steps)
         }
 
         #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
     }
 
-    @Test func anExchangeWithRenamesPutsEachFileAtThePathOfTheOther() throws {
+    /// The source cannot be removed after the copy, and the copy has the same
+    /// flag as the source.
+    @Test func aCommitWhoseTemporaryFileStaysLeavesNoFile() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        let target = root.appendingPathComponent("file.txt")
+        let staged = try AtomicWriter.stage(Data("new\n".utf8), to: target)
+        #expect(TestSupport.setImmutable(staged.temporaryURL.path, to: true))
+        defer { TestSupport.setImmutable(staged.temporaryURL.path, to: false) }
+
+        #expect(throws: AtomicWriteError.self) {
+            try staged.commit(existingFile: .refused, steps: .withNoRenameFlags)
+        }
+
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+    }
+
+    @Test func anExchangeWithNoAtomicExchangePutsEachFileAtThePathOfTheOther() throws {
         let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
         let first = root.appendingPathComponent("first.txt")
         let second = root.appendingPathComponent("second.txt")
         try Data("first\n".utf8).write(to: first)
         try Data("second\n".utf8).write(to: second)
 
-        try AtomicWriter.exchangeWithRenames(first, with: second)
+        try AtomicWriter.exchange(first, with: second, steps: .withNoRenameFlags)
 
         #expect(try Data(contentsOf: first) == Data("second\n".utf8))
         #expect(try Data(contentsOf: second) == Data("first\n".utf8))
         #expect(TestSupport.temporaryFileLeftovers(in: root).isEmpty)
     }
 
-    @Test func anExchangeWithRenamesThatFailsPutsTheFileBack() throws {
+    @Test func anExchangeWithNoAtomicExchangeThatFailsPutsTheFileBack() throws {
         let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
         let second = root.appendingPathComponent("second.txt")
         try Data("second\n".utf8).write(to: second)
 
         #expect(throws: AtomicWriteError.self) {
-            try AtomicWriter.exchangeWithRenames(root.appendingPathComponent("absent.txt"), with: second)
+            try AtomicWriter.exchange(
+                root.appendingPathComponent("absent.txt"), with: second, steps: .withNoRenameFlags)
         }
 
         #expect(try Data(contentsOf: second) == Data("second\n".utf8))
@@ -349,4 +422,14 @@ import Testing
 
         #expect(AtomicWriter.decodedText(at: target) == nil)
     }
+}
+
+extension AtomicWriter.RenameSteps {
+    /// The calls of a filesystem that has only the plain rename, as exFAT and
+    /// FAT: a rename with a flag gives `ENOTSUP`.
+    static let withNoRenameFlags = AtomicWriter.RenameSteps(
+        rename: { source, destination, flags in
+            flags == 0 ? system.rename(source, destination, flags) : ENOTSUP
+        },
+        copy: system.copy)
 }

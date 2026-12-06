@@ -4,10 +4,25 @@ import Testing
 @testable import FoundationModelsMultitool
 
 /// Tests for ``FileTransaction``: each step can be undone, and the end of the
-/// transaction leaves only the files of the steps.
+/// transaction leaves only the files of the steps. Each test runs with the
+/// calls of the system, and with the calls of a filesystem that has only the
+/// plain rename.
 @Suite(.ownsTemporaryDirectories) struct FileTransactionTests {
     /// The permissions of the file that a step replaces or removes.
     private static let permissions = 0o640
+
+    /// The file systems of the tests.
+    enum Volume: CaseIterable, Sendable {
+        case system, withNoRenameFlags
+
+        /// A transaction on the file system.
+        var transaction: FileTransaction {
+            switch self {
+            case .system: FileTransaction()
+            case .withNoRenameFlags: FileTransaction(renameSteps: .withNoRenameFlags)
+            }
+        }
+    }
 
     /// A folder with one file.
     private struct Fixture {
@@ -43,9 +58,10 @@ import Testing
         }
     }
 
-    @Test func theUndoPutsAReplacedFileBack() throws {
+    @Test(arguments: Volume.allCases)
+    func theUndoPutsAReplacedFileBack(volume: Volume) throws {
         let fixture = try Fixture()
-        var transaction = FileTransaction()
+        var transaction = volume.transaction
         try transaction.commit(AtomicWriter.stage(Data("new".utf8), to: fixture.file), existingFile: .replaced)
         #expect(try String(contentsOf: fixture.file, encoding: .utf8) == "new")
 
@@ -55,9 +71,10 @@ import Testing
         #expect(try fixture.permissions == Self.permissions)
     }
 
-    @Test func theUndoPutsARemovedFileBack() throws {
+    @Test(arguments: Volume.allCases)
+    func theUndoPutsARemovedFileBack(volume: Volume) throws {
         let fixture = try Fixture()
-        var transaction = FileTransaction()
+        var transaction = volume.transaction
         try transaction.remove(fixture.file)
         #expect(!FileManager.default.fileExists(atPath: fixture.file.path))
 
@@ -67,10 +84,11 @@ import Testing
         #expect(try fixture.permissions == Self.permissions)
     }
 
-    @Test func theUndoRemovesANewFile() throws {
+    @Test(arguments: Volume.allCases)
+    func theUndoRemovesANewFile(volume: Volume) throws {
         let fixture = try Fixture()
         let new = fixture.root.appendingPathComponent("new.txt")
-        var transaction = FileTransaction()
+        var transaction = volume.transaction
         try transaction.commit(AtomicWriter.stage(Data("new".utf8), to: new), existingFile: .refused)
 
         try transaction.undoLast()
@@ -78,9 +96,10 @@ import Testing
         #expect(try fixture.texts == ["file.txt": "old"])
     }
 
-    @Test func theUndoOfARemoveKeepsTheFileOfAnotherWriter() throws {
+    @Test(arguments: Volume.allCases)
+    func theUndoOfARemoveKeepsTheFileOfAnotherWriter(volume: Volume) throws {
         let fixture = try Fixture()
-        var transaction = FileTransaction()
+        var transaction = volume.transaction
         try transaction.remove(fixture.file)
         try Data("other writer".utf8).write(to: fixture.file)
 
@@ -91,11 +110,12 @@ import Testing
         #expect(try String(contentsOf: kept.keptAt, encoding: .utf8) == "old")
     }
 
-    @Test func theEndDeletesTheFilesThatTheStepsReplacedOrRemoved() throws {
+    @Test(arguments: Volume.allCases)
+    func theEndDeletesTheFilesThatTheStepsReplacedOrRemoved(volume: Volume) throws {
         let fixture = try Fixture()
         let other = fixture.root.appendingPathComponent("other.txt")
         try Data("other".utf8).write(to: other)
-        var transaction = FileTransaction()
+        var transaction = volume.transaction
         try transaction.commit(AtomicWriter.stage(Data("new".utf8), to: fixture.file), existingFile: .replaced)
         try transaction.remove(other)
 
@@ -106,11 +126,12 @@ import Testing
 
     /// A file whose name has the maximum length has no space for a longer
     /// temporary name.
-    @Test func aRemoveWorksForAFileWithTheLongestName() throws {
+    @Test(arguments: Volume.allCases)
+    func aRemoveWorksForAFileWithTheLongestName(volume: Volume) throws {
         let fixture = try Fixture()
         let long = fixture.root.appendingPathComponent(String(repeating: "n", count: Int(NAME_MAX)))
         try Data("long".utf8).write(to: long)
-        var transaction = FileTransaction()
+        var transaction = volume.transaction
 
         try transaction.remove(long)
         transaction.finish()

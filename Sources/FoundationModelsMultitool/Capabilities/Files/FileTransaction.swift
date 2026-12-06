@@ -6,7 +6,8 @@
 // steps changed the disk. Each step of this type keeps the file that it
 // replaces or removes, and the undo puts that file back with a rename. The undo
 // copies no bytes, so it needs no space on the disk, and the file keeps its
-// attributes.
+// attributes. Only a file system that has no exclusive rename, for example
+// exFAT, copies a removed file back.
 
 import Foundation
 
@@ -50,8 +51,15 @@ struct FileTransaction {
         }
     }
 
+    /// The file system calls of the steps.
+    private let renameSteps: AtomicWriter.RenameSteps
+
     /// Creates a transaction with no steps.
-    init() {}
+    ///
+    /// - Parameter renameSteps: The file system calls of the steps.
+    init(renameSteps: AtomicWriter.RenameSteps = .system) {
+        self.renameSteps = renameSteps
+    }
 
     /// Puts the bytes of a staged write at its destination.
     ///
@@ -66,10 +74,10 @@ struct FileTransaction {
     mutating func commit(_ staged: AtomicWriter.StagedWrite, existingFile: AtomicWriter.ExistingFileRule) throws {
         switch existingFile {
         case .refused:
-            try staged.commit(existingFile: .refused)
+            try staged.commit(existingFile: .refused, steps: renameSteps)
             steps.append(.made(staged.destinationURL))
         case .replaced:
-            try AtomicWriter.exchange(staged.temporaryURL, with: staged.destinationURL)
+            try AtomicWriter.exchange(staged.temporaryURL, with: staged.destinationURL, steps: renameSteps)
             steps.append(.replaced(KeptFile(original: staged.destinationURL, keptAt: staged.temporaryURL)))
         }
     }
@@ -81,7 +89,8 @@ struct FileTransaction {
     /// - Throws: The error of the rename. The file then stays at its path.
     mutating func remove(_ url: URL) throws {
         let keptAt = AtomicWriter.hiddenTemporaryURL(beside: url)
-        try AtomicWriter.rename(url, onto: keptAt, existingFile: .refused)
+        // The name is new, so nothing is there to replace.
+        try AtomicWriter.rename(url, onto: keptAt, existingFile: .replaced, steps: renameSteps)
         steps.append(.removed(KeptFile(original: url, keptAt: keptAt)))
     }
 
@@ -99,9 +108,9 @@ struct FileTransaction {
         case .made(let url):
             try AtomicWriter.unlinkFile(at: url)
         case .replaced(let kept):
-            try AtomicWriter.rename(kept.keptAt, onto: kept.original, existingFile: .replaced)
+            try AtomicWriter.rename(kept.keptAt, onto: kept.original, existingFile: .replaced, steps: renameSteps)
         case .removed(let kept):
-            try AtomicWriter.rename(kept.keptAt, onto: kept.original, existingFile: .refused)
+            try AtomicWriter.rename(kept.keptAt, onto: kept.original, existingFile: .refused, steps: renameSteps)
         }
         steps.removeLast()
     }

@@ -99,11 +99,12 @@ enum AtomicWriter {
         /// - Parameter existingFile: what to do when something is at the
         ///   destination; ``ExistingFileRule/replaced`` (the default)
         ///   replaces it.
+        /// - Parameter steps: the file system calls of the rename.
         /// - Throws: a ``DestinationExistsError`` when something is at the
         ///   destination and the rule refuses it, or an ``AtomicWriteError``
         ///   when the rename fails for another cause.
-        func commit(existingFile: ExistingFileRule = .replaced) throws {
-            try AtomicWriter.rename(temporaryURL, onto: destinationURL, existingFile: existingFile)
+        func commit(existingFile: ExistingFileRule = .replaced, steps: RenameSteps = .system) throws {
+            try AtomicWriter.rename(temporaryURL, onto: destinationURL, existingFile: existingFile, steps: steps)
         }
 
         /// Remove the staged temporary file, leaving the destination untouched.
@@ -166,14 +167,17 @@ enum AtomicWriter {
     ///   - url: the destination file URL.
     ///   - existingFile: what to do when something is at the destination;
     ///     ``ExistingFileRule/replaced`` (the default) replaces it.
+    ///   - steps: the file system calls of the rename.
     /// - Throws: a ``DestinationExistsError`` when something is at the
     ///   destination and the rule refuses it, an ``AtomicWriteError`` when the
     ///   rename fails for another cause, or the underlying error when creating
     ///   a directory or writing the bytes fails.
-    static func write(_ data: Data, to url: URL, existingFile: ExistingFileRule = .replaced) throws {
+    static func write(
+        _ data: Data, to url: URL, existingFile: ExistingFileRule = .replaced, steps: RenameSteps = .system
+    ) throws {
         let staged = try stage(data, to: url)
         do {
-            try staged.commit(existingFile: existingFile)
+            try staged.commit(existingFile: existingFile, steps: steps)
         } catch {
             staged.discard()
             throw error
@@ -214,77 +218,129 @@ enum AtomicWriter {
 
     // MARK: Renames
 
+    /// The file system calls of a rename, as values. A test gives the calls of
+    /// a filesystem that this Mac does not have.
+    struct RenameSteps: Sendable {
+        /// Calls `renamex_np` with a source, a destination and flags. Gives the
+        /// `errno` of a failure, or `nil`.
+        var rename: @Sendable (_ source: URL, _ destination: URL, _ flags: UInt32) -> Int32?
+
+        /// Copies the bytes and the properties of the first open file into the
+        /// second one. Gives the `errno` of a failure, or `nil`.
+        var copy: @Sendable (_ source: Int32, _ destination: Int32) -> Int32?
+
+        /// The calls of the system.
+        static let system = RenameSteps(
+            rename: { source, destination, flags in
+                renamex_np(source.path, destination.path, flags) == 0 ? nil : errno
+            },
+            copy: { source, destination in
+                fcopyfile(source, destination, nil, copyfile_flags_t(COPYFILE_ALL)) == 0 ? nil : errno
+            })
+    }
+
     /// Rename `source` onto `destination`.
     ///
     /// Uses `renamex_np`, thus the step is atomic on a single filesystem. With
     /// ``ExistingFileRule/replaced`` it is the POSIX `rename`, which replaces
     /// any existing file. With ``ExistingFileRule/refused`` the file system
-    /// refuses a destination that exists. A filesystem that has no such
-    /// refusal, for example ExFAT, gets ``renameWithClaim(_:onto:)``.
+    /// refuses a destination that exists. A filesystem that has no exclusive
+    /// rename (exFAT and FAT give `ENOTSUP`) gets
+    /// ``moveWithExclusiveCreate(_:to:steps:)``, which refuses such a
+    /// destination too.
     ///
     /// - Parameters:
     ///   - source: the file to rename.
     ///   - destination: the target.
     ///   - existingFile: what to do when something is at the target.
+    ///   - steps: the file system calls.
     /// - Throws: a ``DestinationExistsError`` when something is at the target
     ///   and the rule refuses it, or an ``AtomicWriteError`` carrying the
     ///   `errno` description when the rename fails for another cause (for
     ///   example, when a replaced `destination` is an existing directory).
-    static func rename(_ source: URL, onto destination: URL, existingFile: ExistingFileRule) throws {
-        guard let code = renameErrorCode(source, onto: destination, flags: existingFile.renameFlags) else { return }
-        if existingFile == .refused, code == EEXIST {
-            throw DestinationExistsError()
-        }
+    static func rename(
+        _ source: URL, onto destination: URL, existingFile: ExistingFileRule, steps: RenameSteps = .system
+    ) throws {
+        guard let code = steps.rename(source, destination, existingFile.renameFlags) else { return }
         guard existingFile == .refused, code == ENOTSUP else {
-            throw AtomicWriteError(code: code, replacing: destination)
+            throw renameError(code: code, existingFile: existingFile, destination: destination)
         }
-        try renameWithClaim(source, onto: destination)
+        try moveWithExclusiveCreate(source, to: destination, steps: steps)
     }
 
-    /// Rename `source` onto a free `destination` on a filesystem that has no
-    /// exclusive rename: make an empty file at the destination with an
-    /// exclusive `open`, then replace that empty file.
+    /// Move `source` to a free `destination` on a filesystem that has no
+    /// exclusive rename.
+    ///
+    /// Makes the destination with an exclusive `open`, copies the bytes and the
+    /// properties of the source into it, then removes the source. It never
+    /// replaces a file. The move is not atomic: until it ends, a reader can see
+    /// a part of the bytes at the destination.
     ///
     /// - Parameters:
-    ///   - source: the file to rename.
+    ///   - source: the file to move.
     ///   - destination: the target, where nothing must be.
+    ///   - steps: the file system calls.
     /// - Throws: a ``DestinationExistsError`` when something is at the target,
-    ///   or an ``AtomicWriteError`` for another failure. A failure leaves
-    ///   nothing new at the target.
-    static func renameWithClaim(_ source: URL, onto destination: URL) throws {
-        let descriptor = open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, claimPermissionBits)
-        guard descriptor >= 0 else {
-            let code = errno
-            if code == EEXIST {
-                throw DestinationExistsError()
-            }
-            throw AtomicWriteError(code: code, replacing: destination)
+    ///   or an ``AtomicWriteError`` for another failure. After a failure, the
+    ///   source is there, and the file that this call made is not.
+    private static func moveWithExclusiveCreate(_ source: URL, to destination: URL, steps: RenameSteps) throws {
+        let input = open(source.path, O_RDONLY | O_CLOEXEC)
+        guard input >= 0 else {
+            throw renameError(code: errno, existingFile: .refused, destination: destination)
         }
-        close(descriptor)
+        defer { close(input) }
+        let output = open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, newFilePermissionBits)
+        guard output >= 0 else {
+            throw renameError(code: errno, existingFile: .refused, destination: destination)
+        }
+        let copyCode = steps.copy(input, output)
+        let closeCode = close(output) == 0 ? nil : errno
         do {
-            try rename(source, onto: destination, existingFile: .replaced)
+            if let code = copyCode ?? closeCode {
+                throw AtomicWriteError(code: code, replacing: destination)
+            }
+            try unlinkFile(at: source)
         } catch {
+            // The copy can give the file a flag that refuses its removal.
+            chflags(destination.path, 0)
             try? unlinkFile(at: destination)
             throw error
         }
     }
 
-    /// The permission bits of the empty file of ``renameWithClaim(_:onto:)``:
-    /// only the owner can use it.
-    private static let claimPermissionBits: mode_t = 0o600
+    /// The permission bits of the new file of
+    /// ``moveWithExclusiveCreate(_:to:steps:)`` until it has those of the
+    /// source: only the owner can use it.
+    private static let newFilePermissionBits: mode_t = 0o600
+
+    /// The error of a rename or of an exclusive `open` that failed.
+    ///
+    /// - Parameters:
+    ///   - code: the `errno` of the failure.
+    ///   - existingFile: the rule of the call.
+    ///   - destination: the target of the call.
+    /// - Returns: a ``DestinationExistsError`` when the rule refused something
+    ///   at the target, or an ``AtomicWriteError``.
+    private static func renameError(
+        code: Int32, existingFile: ExistingFileRule, destination: URL
+    ) -> any Error {
+        existingFile == .refused && code == EEXIST
+            ? DestinationExistsError() as any Error : AtomicWriteError(code: code, replacing: destination)
+    }
 
     /// Exchange two files, thus each one is at the path of the other one.
     ///
     /// The exchange is one atomic step. A filesystem that has no such step, for
-    /// example ExFAT, gets ``exchangeWithRenames(_:with:)``.
+    /// example exFAT, gets ``exchangeWithRenames(_:with:steps:)``.
     ///
     /// - Parameters:
     ///   - source: the first file.
     ///   - destination: the second file, which must be a regular file. A folder
     ///     is refused, thus a write never moves a folder out of its place.
+    ///   - steps: the file system calls.
     /// - Throws: an ``AtomicWriteError`` when the destination is not a regular
     ///   file or when the exchange fails. The two files then stay in place.
-    static func exchange(_ source: URL, with destination: URL) throws {
+    static func exchange(_ source: URL, with destination: URL, steps: RenameSteps = .system) throws {
         var status = stat()
         guard lstat(destination.path, &status) == 0 else {
             throw AtomicWriteError(code: errno, replacing: destination)
@@ -292,35 +348,41 @@ enum AtomicWriter {
         guard status.st_mode & S_IFMT == S_IFREG else {
             throw AtomicWriteError("could not replace \(destination.path): it is not a regular file")
         }
-        guard let code = renameErrorCode(source, onto: destination, flags: UInt32(RENAME_SWAP)) else { return }
+        guard let code = steps.rename(source, destination, UInt32(RENAME_SWAP)) else { return }
         guard code == ENOTSUP else {
             throw AtomicWriteError(code: code, replacing: destination)
         }
-        try exchangeWithRenames(source, with: destination)
+        try exchangeWithRenames(source, with: destination, steps: steps)
     }
 
     /// Exchange two files on a filesystem that has no atomic exchange, with
-    /// three renames. For a moment, nothing is at `destination`.
+    /// three renames. For a moment, nothing is at `destination`. A file that
+    /// another writer makes there in that moment is not replaced: the exchange
+    /// fails.
     ///
     /// - Parameters:
-    ///   - source: the first file.
+    ///   - source: the first file, which is a temporary file of this call. No
+    ///     other writer uses its path.
     ///   - destination: the second file.
+    ///   - steps: the file system calls.
     /// - Throws: the error of the rename that failed. The renames before it are
     ///   then undone.
-    static func exchangeWithRenames(_ source: URL, with destination: URL) throws {
+    private static func exchangeWithRenames(
+        _ source: URL, with destination: URL, steps: RenameSteps
+    ) throws {
         let aside = hiddenTemporaryURL(beside: destination)
-        try rename(destination, onto: aside, existingFile: .replaced)
+        try rename(destination, onto: aside, existingFile: .replaced, steps: steps)
         do {
-            try rename(source, onto: destination, existingFile: .refused)
+            try rename(source, onto: destination, existingFile: .refused, steps: steps)
         } catch {
-            try? rename(aside, onto: destination, existingFile: .refused)
+            try? rename(aside, onto: destination, existingFile: .refused, steps: steps)
             throw error
         }
         do {
-            try rename(aside, onto: source, existingFile: .refused)
+            try rename(aside, onto: source, existingFile: .replaced, steps: steps)
         } catch {
-            try? rename(destination, onto: source, existingFile: .refused)
-            try? rename(aside, onto: destination, existingFile: .refused)
+            try? rename(destination, onto: source, existingFile: .replaced, steps: steps)
+            try? rename(aside, onto: destination, existingFile: .refused, steps: steps)
             throw error
         }
     }
@@ -333,17 +395,6 @@ enum AtomicWriter {
         guard unlink(url.path) == 0 else {
             throw AtomicWriteError("could not remove \(url.path): \(String(cString: strerror(errno)))")
         }
-    }
-
-    /// Call `renamex_np`.
-    ///
-    /// - Parameters:
-    ///   - source: the file to rename.
-    ///   - destination: the target.
-    ///   - flags: the flags of `renamex_np`.
-    /// - Returns: the `errno` of a failure, or `nil` when the rename succeeds.
-    private static func renameErrorCode(_ source: URL, onto destination: URL, flags: UInt32) -> Int32? {
-        renamex_np(source.path, destination.path, flags) == 0 ? nil : errno
     }
 
     // MARK: Permission preservation
