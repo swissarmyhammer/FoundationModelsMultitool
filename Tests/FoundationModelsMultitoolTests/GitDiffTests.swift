@@ -302,13 +302,43 @@ struct GitDiffTests {
         }
     }
 
-    /// A content longer than the cap is cut to the cap, and the change says
-    /// so.
-    @Test("a content longer than the cap is cut and the change says so")
+    /// The two versions of one Rust function. Each version is longer than
+    /// the cap of a direct call.
+    ///
+    /// - Returns: The old text and the new text.
+    private static func versionsLongerThanTheCap() -> (left: String, right: String) {
+        let line = "    let value = 1;\n"
+        let body = String(repeating: line, count: Diff.contentCharacterCap / line.count + 1)
+        return ("fn big() {\n\(body)}\n", "fn big() {\n\(body)    let last = 1;\n}\n")
+    }
+
+    /// No model reads the value that a snippet gets, thus the cap does not cut
+    /// it (task `^f06gyk4`).
+    @Test("a snippet gets the full content of each change, and isContentCapped is false")
+    func aSnippetGetsTheFullContent() async throws {
+        let (left, right) = Self.versionsLongerThanTheCap()
+        let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
+        let registry = try MultiTool.Builder(mode: .open).withGit(root: root).buildRegistry()
+
+        let output = try await MultiTool(registry: registry).call(
+            arguments: RunCodeArguments(
+                code: """
+                    const right = \(ToolAPIRenderer.jsStringLiteral(right));
+                    const diff = await tools.git.diff({
+                      leftText: \(ToolAPIRenderer.jsStringLiteral(left)), rightText: right, language: "rust" });
+                    const change = diff.changes[0];
+                    return [change.afterContent.trim() === right.trim(), change.isContentCapped];
+                    """))
+
+        #expect(output.hasPrefix("[true,false]"), "output was: \(output)")
+    }
+
+    /// A host can mount the verb on a session with no `runCode`. A model then
+    /// reads the result, thus a content longer than the cap is cut to the cap,
+    /// and the change says so.
+    @Test("a direct call cuts a content longer than the cap and the change says so")
     func aContentLongerThanTheCapIsCutAndTheChangeSaysSo() async throws {
-        let body = String(repeating: "    let value = 1;\n", count: Diff.contentCharacterCap)
-        let left = "fn big() {\n\(body)}\n"
-        let right = "fn big() {\n\(body)    let last = 1;\n}\n"
+        let (left, right) = Self.versionsLongerThanTheCap()
 
         let result = try await Self.inlineDiff(left: left, right: right, language: "rust")
 

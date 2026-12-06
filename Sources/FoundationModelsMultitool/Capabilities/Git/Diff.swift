@@ -53,10 +53,12 @@
 // (`swift/naming-clarity`). The engine already has a type `DiffResult`, thus
 // the result of this verb is `GitDiffResult`.
 //
-// The content of each change has a cap (``Diff/contentCharacterCap``): the
-// result renderer caps the whole return value of a snippet
-// (`ResultRendererLimits.defaultReturnValueCharacterLimit`), and one content
-// field is a quarter of that cap. A cut field sets `isContentCapped`.
+// A snippet gets the full content of each change: a value in a snippet uses no
+// tokens of the model, thus a cut there only loses data (task `^f06gyk4`). A
+// host can also mount the verb directly on a session, through
+// `GitCapability.tools`. A model then reads the result, and the content of each
+// change has a cap (``Diff/contentCharacterCap``). A cut field sets
+// `isContentCapped`, thus `isContentCapped` is always `false` in a snippet.
 //
 // A diff the verb cannot make stays IN BAND, as a `correction` beside no
 // change. It is never thrown: a missing argument, a path outside the root, an
@@ -181,18 +183,22 @@ internal struct DiffChange {
     @Guide(description: "The id of the entity.")
     var entityId: String
 
-    /// The source text of the entity before the change, cut to the cap, or
-    /// `nil` for an added entity.
+    /// The source text of the entity before the change, or `nil` for an
+    /// added entity. Only a direct call cuts it to the cap.
     @Guide(description: "The source text of the entity before the change; null for an added entity.")
     var beforeContent: String?
 
-    /// The source text of the entity after the change, cut to the cap, or
-    /// `nil` for a deleted entity.
+    /// The source text of the entity after the change, or `nil` for a deleted
+    /// entity. Only a direct call cuts it to the cap.
     @Guide(description: "The source text of the entity after the change; null for a deleted entity.")
     var afterContent: String?
 
-    /// Whether the cap cut `beforeContent` or `afterContent`.
-    @Guide(description: "True when beforeContent or afterContent holds only the first characters of the text.")
+    /// Whether the cap cut `beforeContent` or `afterContent`. Always `false`
+    /// in a snippet.
+    @Guide(
+        description:
+            "True when beforeContent or afterContent holds only the first characters of the text. Always false in a "
+            + "runCode snippet, which gets the full text.")
     var isContentCapped: Bool
 }
 
@@ -257,13 +263,15 @@ extension Diff {
 
     // MARK: Bounds
 
-    /// The part of the return-value cap that one content field can use: one
-    /// change with both sides then uses at most half of it.
+    /// The part of the cap of a `runCode` result that one content field of a
+    /// direct call can use: one change with both sides then uses at most half
+    /// of it.
     private static let contentShareDivisor = 4
 
-    /// The largest number of characters in `beforeContent` or
-    /// `afterContent`. A longer text gives its first characters and sets
-    /// `isContentCapped`.
+    /// The largest number of characters in `beforeContent` or `afterContent`
+    /// of a direct call, whose result a model reads. A longer text gives its
+    /// first characters and sets `isContentCapped`. It does not apply to a
+    /// snippet.
     static let contentCharacterCap = ResultRendererLimits.defaultReturnValueCharacterLimit / contentShareDivisor
 
     /// The number of files that the inline mode counts, as in Rust.
@@ -333,7 +341,7 @@ extension Diff {
     internal func call(arguments: DiffArguments) async throws -> GitDiffResult {
         switch DiffMode(arguments) {
         case .inline:
-            Self.inlineDiff(arguments)
+            inlineDiff(arguments)
         case .file:
             fileDiff(arguments)
         case .automatic:
@@ -348,14 +356,20 @@ extension Diff {
     /// - Parameter arguments: The arguments, with at least one inline text.
     /// - Returns: The diff of the two texts, or the correction that names the
     ///   missing argument.
-    private static func inlineDiff(_ arguments: DiffArguments) -> GitDiffResult {
-        guard let leftText = arguments.leftText else { return corrective(missingInlineArgumentMessage("leftText")) }
-        guard let rightText = arguments.rightText else { return corrective(missingInlineArgumentMessage("rightText")) }
-        guard let language = arguments.language else { return corrective(missingInlineArgumentMessage("language")) }
+    private func inlineDiff(_ arguments: DiffArguments) -> GitDiffResult {
+        guard let leftText = arguments.leftText else {
+            return Self.corrective(Self.missingInlineArgumentMessage("leftText"))
+        }
+        guard let rightText = arguments.rightText else {
+            return Self.corrective(Self.missingInlineArgumentMessage("rightText"))
+        }
+        guard let language = arguments.language else {
+            return Self.corrective(Self.missingInlineArgumentMessage("language"))
+        }
         let change = SemanticFileChange(
-            filePath: inlineFileName + fileExtension(forLanguage: language), status: .modified, oldFilePath: nil,
-            beforeContent: leftText, afterContent: rightText)
-        return result(of: semanticDiff(of: [change]), fileCount: inlineFileCount)
+            filePath: Self.inlineFileName + Self.fileExtension(forLanguage: language), status: .modified,
+            oldFilePath: nil, beforeContent: leftText, afterContent: rightText)
+        return result(of: Self.semanticDiff(of: [change]), fileCount: Self.inlineFileCount)
     }
 
     /// The file mode: `execute_file_diff` in `diff/mod.rs`.
@@ -371,7 +385,7 @@ extension Diff {
                     filePath: after.path, status: .modified, oldFilePath: nil, beforeContent: before.text,
                     afterContent: after.text)
                 let diff = Self.semanticDiff(of: [change])
-                return Self.result(of: diff, fileCount: diff.fileCount)
+                return result(of: diff, fileCount: diff.fileCount)
             }
         }
     }
@@ -386,7 +400,7 @@ extension Diff {
                 automaticChange(ofFile: path, renamedFrom: status.oldPathsOfRenamedFiles[path])
             }
             let diff = Self.semanticDiff(of: files)
-            return Self.result(of: diff, fileCount: diff.fileCount)
+            return result(of: diff, fileCount: diff.fileCount)
         }
     }
 
@@ -463,21 +477,21 @@ extension Diff {
     ///   - diff: The diff of the engine.
     ///   - fileCount: The number of files that the summary names.
     /// - Returns: The result with its counts and its changes.
-    private static func result(of diff: DiffResult, fileCount: Int) -> GitDiffResult {
+    private func result(of diff: DiffResult, fileCount: Int) -> GitDiffResult {
         GitDiffResult(
             summary: DiffSummary(
                 files: fileCount, added: diff.addedCount, modified: diff.modifiedCount, deleted: diff.deletedCount,
                 moved: diff.movedCount, renamed: diff.renamedCount),
-            changes: diff.changes.map(Self.change(of:)),
+            changes: diff.changes.map(change(of:)),
             correction: nil)
     }
 
-    /// The row of one change, with each content cut to the cap:
-    /// `to_change_entry` in `diff/mod.rs`.
+    /// The row of one change, with each content cut to the cap of a direct
+    /// call: `to_change_entry` in `diff/mod.rs`.
     ///
     /// - Parameter change: The change of the engine.
     /// - Returns: The row.
-    private static func change(of change: SemanticChange) -> DiffChange {
+    private func change(of change: SemanticChange) -> DiffChange {
         let before = cappedContent(change.beforeContent)
         let after = cappedContent(change.afterContent)
         return DiffChange(
@@ -487,7 +501,9 @@ extension Diff {
             isContentCapped: before.isCapped || after.isCapped)
     }
 
-    /// A content cut to ``contentCharacterCap`` characters.
+    /// The content for the reader of this call: the full content for a
+    /// snippet, or a content cut to ``contentCharacterCap`` characters for a
+    /// model that calls the verb directly.
     ///
     /// The cut counts `Character`s, the same as the result renderer, thus it
     /// never splits a grapheme cluster.
@@ -495,9 +511,9 @@ extension Diff {
     /// - Parameter content: The content, or `nil`.
     /// - Returns: The content, cut when it is longer than the cap, and
     ///   whether the cap cut it.
-    private static func cappedContent(_ content: String?) -> (text: String?, isCapped: Bool) {
-        guard let content, content.count > contentCharacterCap else { return (content, false) }
-        return (String(content.prefix(contentCharacterCap)), true)
+    private func cappedContent(_ content: String?) -> (text: String?, isCapped: Bool) {
+        guard !isSnippetForm, let content, content.count > Self.contentCharacterCap else { return (content, false) }
+        return (String(content.prefix(Self.contentCharacterCap)), true)
     }
 
     // MARK: Corrective results
@@ -570,8 +586,9 @@ private enum DiffMode {
 /// The contract: the counts of the changes and one row for each changed
 /// entity (function, class, key, or other entity) and for each run of
 /// changed lines that no entity holds (``UncoveredLines``), with its kind,
-/// its name, its file, and its text before and after, each text cut to
-/// ``contentCharacterCap`` characters with an honest `isContentCapped` flag.
+/// its name, its file, and its full text before and after. Only a direct call
+/// with no snippet cuts each text to ``contentCharacterCap`` characters, with an
+/// honest `isContentCapped` flag.
 /// Each path is relative to the root and bounded through the session's
 /// ``PathGuard``. A missing argument, a path outside the root, an unknown
 /// ref, an unknown path, a file that is not text, and a root in no
@@ -592,8 +609,8 @@ internal struct Diff: Tool {
         example 'a.swift@HEAD~1'); a path with no ref reads the work folder. Automatic: give no \
         argument to diff each changed file of the work folder against HEAD. summary counts the \
         changes; each change names the changeType, the entity, its file, and its text before and \
-        after. A text holds at most \(Diff.contentCharacterCap) characters; when isContentCapped \
-        is true, the text holds only its first characters. A missing argument, a path outside the \
+        after. In a runCode snippet each text is the full text. A direct call cuts a text to its \
+        first \(Diff.contentCharacterCap) characters and then sets isContentCapped to true. A missing argument, a path outside the \
         session root, an unknown ref, an unknown path, a binary file, and a root in no git \
         repository each come back as a correction rather than as an error — read it, correct the \
         call, and ask again.
@@ -602,7 +619,21 @@ internal struct Diff: Tool {
     /// The session context this verb reads against, which the git capability
     /// owns.
     ///
-    /// The compiler-synthesized memberwise initializer takes this one
+    /// The compiler-synthesized memberwise initializer needs only this
     /// property, thus the capability makes the verb as `Diff(context:)`.
     let context: GitContext
+
+    /// `true` when a snippet calls the verb. The answer then has the full
+    /// texts, because a value in a snippet uses no tokens of the model.
+    private(set) var isSnippetForm = false
+}
+
+extension Diff: SnippetFormTool {
+
+    /// This verb with no cut of a text.
+    var snippetForm: Diff {
+        var form = self
+        form.isSnippetForm = true
+        return form
+    }
 }
