@@ -61,6 +61,10 @@ struct DuckDuckGoHTMLProvider: SearchProviderAdapter {
     /// term in the query, and the limit of the parse.
     let supports: Set<SearchFeature> = [.freshness, .site, .count]
 
+    /// `nil`: the request has no count field. The count is only the limit of the
+    /// parse of one results page.
+    let maximumCount: Int? = nil
+
     /// `false`: the endpoint is fixed, thus the guard checks the search
     /// request.
     let isHostConfiguration = false

@@ -21,10 +21,6 @@ struct TavilyProvider: SearchProviderAdapter {
     /// The text before the key in ``keyHeader``.
     private static let bearerPrefix = "Bearer "
 
-    /// The counts that the service accepts. The service accepts 0 too, but a
-    /// search with no results has no use.
-    private static let countRange = 1...20
-
     /// The value of the `time_range` field for each age limit.
     private static let timeRanges = SearchFreshnessValues(
         day: "day", week: "week", month: "month", year: "year")
@@ -36,6 +32,10 @@ struct TavilyProvider: SearchProviderAdapter {
     /// The query fields that the provider sends: `time_range`,
     /// `include_domains`, and `max_results`.
     let supports: Set<SearchFeature> = [.freshness, .site, .count]
+
+    /// 20. The documentation of `max_results` gives the range 0 to
+    /// 20 (read on 2026-12-06).
+    let maximumCount: Int? = 20
 
     /// `false`: the endpoint is fixed, thus the guard checks the search
     /// request.
@@ -55,7 +55,7 @@ struct TavilyProvider: SearchProviderAdapter {
         let key = try SearchProviderSupport.requiredKey(key, provider: name)
         let body = TavilyRequestBody(
             query: query.text,
-            maxResults: SearchProviderSupport.clampedCount(query.count, to: Self.countRange),
+            maxResults: sentCount(of: query),
             timeRange: query.freshness.map(Self.timeRanges.value(for:)),
             includeDomains: query.site.map { [$0] })
         var request = try SearchProviderSupport.jsonPostRequest(to: Self.endpoint, body: body)

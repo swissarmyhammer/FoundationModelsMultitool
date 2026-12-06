@@ -115,17 +115,6 @@ enum SearchProviderSupport {
         return key
     }
 
-    /// Keeps a count in the range that a provider documents.
-    ///
-    /// - Parameters:
-    ///   - count: The count of the query, or `nil` for the default of the
-    ///     provider.
-    ///   - range: The counts that the provider accepts.
-    /// - Returns: The nearest count in `range`, or `nil` when `count` is `nil`.
-    static func clampedCount(_ count: Int?, to range: ClosedRange<Int>) -> Int? {
-        count.map { min(max($0, range.lowerBound), range.upperBound) }
-    }
-
     /// Percent-encodes each UTF-8 byte of a text that is not an unreserved
     /// character. A space becomes `%20`, and a `+` becomes `%2B`.
     ///

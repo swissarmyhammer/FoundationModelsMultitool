@@ -97,6 +97,10 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
     /// the provider.
     let responseBody: @Sendable ([FixtureResult]) -> String
 
+    /// The largest count that the documentation of the service states, or
+    /// `nil` when it states none. The default is `nil`.
+    var maximumCount: Int?
+
     /// `true` when the adapter must declare its request URL as host
     /// configuration. The default is `false`.
     var isHostConfiguration = false
@@ -130,7 +134,8 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
             }
             return "{\"type\": \"search\", \"web\": {\"type\": \"search\", \"results\": ["
                 + items.joined(separator: ", ") + "]}}"
-        })
+        },
+        maximumCount: 20)
 
     /// The row of `tavily`.
     static let tavily = KeyedProviderCase(
@@ -155,7 +160,8 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
                     + "\"content\": \(json(result.snippet)), \"score\": 0.5}"
             }
             return "{\"query\": \"q\", \"results\": [" + items.joined(separator: ", ") + "]}"
-        })
+        },
+        maximumCount: 20)
 
     /// The row of `exa`.
     static let exa = KeyedProviderCase(
@@ -180,7 +186,8 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
                     + "\"highlights\": [\(json(result.snippet))]}"
             }
             return "{\"requestId\": \"r\", \"results\": [" + items.joined(separator: ", ") + "]}"
-        })
+        },
+        maximumCount: 100)
 
     /// The row of `serper`.
     static let serper = KeyedProviderCase(
@@ -220,7 +227,8 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
                     + "\"snippet\": \(json(result.snippet))}"
             }
             return "{\"meta\": {\"trace\": \"t\"}, \"data\": {\"search\": [" + items.joined(separator: ", ") + "]}}"
-        })
+        },
+        maximumCount: 1024)
 
     /// The row of `searxng`. SearXNG takes no key, thus the key fields are
     /// empty, and the row is not in ``keyed``.
