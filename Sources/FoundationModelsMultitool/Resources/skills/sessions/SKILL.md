@@ -5,7 +5,7 @@ license: MIT OR Apache-2.0
 compatibility: Requires the `sessions` tool of FoundationModelsMultitool (a top-level tool, and `tools.sessions` in `runCode`).
 metadata:
   author: swissarmyhammer
-  version: "1.20.0"
+  version: "1.20.1"
 ---
 
 # Sessions
@@ -167,7 +167,7 @@ Run the API tests again.
   - `query`: the search text. It is necessary.
   - `folder`: the absolute path of the folder of the sessions, or `.` for the folder of your session. It is optional.
   - `archived`: `true` to also search the archived sessions. The default is `false`.
-  - `limit`: the most sessions to give, from 1 to 50. The default is 20.
+  - `limit`: the most sessions to give, 1 or more. The default is 20.
 - The `query` takes words and these tokens:
   - `"a phrase"`: a hit must have the phrase.
   - `-word`: a hit must not have the word.
