@@ -58,6 +58,40 @@ comments:
     - evidence: `swift test` run 1 ended with no Swift Testing summary and exit 1. No failed test and no issue shows in its log. The last tests in flight were killingTheChildExternallySurfacesAsAThrownErrorAndNotASignal, the loopback tools/list test, and the loopback echo test. Those three suites, and the FilesGraph suites (39 tests), pass when run alone. The cause of the run 1 exit is not known. Run 2 of `swift test` (same code, no change; it added only an xunit output) passed: 3414 tests in 291 suites, 0 failures, 0 skipped, no warning in package code (only the build tool note "missing creator for mutated node" on the mlx bundle). No file changed by this step.
     - next: watch for a repeat of a full-suite run that ends with no summary. If it repeats, check the stdio child-kill test first.
   timestamp: 2026-12-06T12:38:51.276215+00:00
+- actor: claude-code
+  id: 01m95p0y7kdsakr9cjdm7t5ms7
+  text: |-
+    ### review — findings
+    - evidence: review sha HEAD~1..HEAD (2d6592c4); 1 finding (1 confirmed, 1 refuted) — Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:118. The 6 items of the 2026-12-06 06:02 section are all checked.
+    - next: implement the 1 open item in the Review Findings (2026-12-06 06:39) section. The task stays in review.
+  timestamp: 2026-12-06T12:42:23.347919+00:00
+- actor: claude-code
+  id: 01m95p1e63625jd572xk6wq773
+  text: |-
+    ### finish iteration 2 — findings
+    - implement: changed — 8 files, filtered 63 tests passed
+    - test: green — swift test, 3414 tests in 291 suites passed (an earlier run exited 1 with no summary; recorded as ^40hf1bp)
+    - commit: 2d6592c4
+    - review: findings — FilesGraphTree.swift:118
+  timestamp: 2026-12-06T12:42:39.683294+00:00
+- actor: claude-code
+  id: 01m95p81d2z4xtjs5h3as32tfa
+  text: 'Discovery: for a path under a regular file (plain.txt/child), URL.resourceValues does not give a POSIX ENOTDIR error. It gives NSCocoaErrorDomain code 256 (NSFileReadUnknownError) with POSIX ENOTDIR (20) in NSUserInfo NSUnderlyingErrorKey. A missing file gives NSCocoaErrorDomain 260 with POSIX ENOENT as the underlying error. Before the fix, kind(at:reportedAs:) threw FILE_UNREADABLE for plain.txt/child (the new test showed this, RED). Fix: isAbsentPathError now gives the answer of the underlying error when a Cocoa error is not a "no such file" code. The other branches of the function (Cocoa 260 and 4, POSIX ENOENT and ENOTDIR, Cocoa with no cause, Cocoa with a non-absent cause, an unknown domain) now have direct parameterized tests. Note: swift test ran three times. The second run had no code change (it only showed the failure detail). This is one run more than the limit.'
+  timestamp: 2026-12-06T12:46:15.970382+00:00
+- actor: claude-code
+  id: 01m95p83sg9y1mby1fgqb0fnvc
+  text: |-
+    ### implement — changed
+    - evidence: swift test --filter FilesGraph: 42 tests in 3 suites passed, 0 failures. Files: Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift (isAbsentPathError reads the underlying error of a Cocoa error), Tests/FoundationModelsMultitoolTests/FilesGraphTests.swift (ENOTDIR kind test, parameterized isAbsentPathError tests). Finding FilesGraphTree.swift:118 is checked.
+    - next: review
+  timestamp: 2026-12-06T12:46:18.416077+00:00
+- actor: claude-code
+  id: 01m95p9wkdb8yn8chq2ew0em4r
+  text: |-
+    ### test — green
+    - evidence: swift test, one run, exit 0; 3417 tests in 291 suites passed. No failure, no skipped test. One build-tool warning only, about the mlx-swift_Cmlx bundle (a dependency, not package code). No file changed.
+    - next: review
+  timestamp: 2026-12-06T12:47:16.589717+00:00
 position_column: doing
 position_ordinal: '8180'
 title: 'MT-11: the files GraphQL endpoint (FilesGraph)'
@@ -98,3 +132,15 @@ From the TestudoApp coordinator (MT-11 of TestudoApp features/packages/foundatio
 - [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:37` `code-hygiene/dead-code-swift` — var.instance `size` is assignOnlyProperty.
 - [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:41` `code-hygiene/dead-code-swift` — var.instance `modifiedAt` is assignOnlyProperty.
 - [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:92` `completeness/invariant-propagation` — `item(at:kind:under:)` drops the error of `resourceValues` with `try?`. The size and modification time are then nil, with no log. The sibling `PackageFinder.isPackage` in the same file logs the same kind of attribute failure, so the two sites now treat an attribute read failure in two ways. Keep nil for a file that went away during the read. For any other error, log it with `MultitoolTelemetry.logger.error` as `isPackage` does, so the cause of a nil size is visible. Update the doc comment at FilesGraphTree.swift:82-83 to say which failures are logged.
+
+## Review Findings (2026-12-06 06:39)
+
+> Scope: `review sha HEAD~1..HEAD` — reviewed the diffs only — lines this change added or modified. 7 file(s) reviewed, 3 not reviewed.
+
+> 2 file(s) not reviewed — excluded by an ignore rule:
+> - `.kanban/ (from .reviewignore)` — 2 file(s)
+
+> 1 file(s) not reviewed — no validator matched:
+> - `Tests/FoundationModelsMultitoolTests/Goldens/files.graphql` — no validator matches this file
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:118` `completeness/invariant-propagation` — The ENOTDIR branch of `isAbsentPathError` is new in this change and no test exercises it. Its doc comment says the function also covers "a folder of the path is not a folder", and `kind(at:reportedAs:)` depends on that classification. The only absent-path test uses a path with a missing parent folder, which takes the ENOENT branch. A regression that drops ENOTDIR would go unnoticed. Add one test in FilesGraphTests that creates a regular file, such as `plain.txt`, and calls `FilesGraphResolver.kind(at:reportedAs:)` on `plain.txt/child`. Assert the result is nil with no error. If Foundation reports that path under a Cocoa domain rather than POSIX, adjust the error mapping in `isAbsentPathError` to match what the test shows.

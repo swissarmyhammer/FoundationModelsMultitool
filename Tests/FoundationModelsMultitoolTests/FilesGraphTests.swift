@@ -340,6 +340,56 @@ struct FilesGraphTests {
         #expect(try FilesGraphResolver.kind(at: url, reportedAs: "Missing/absent.txt") == nil)
     }
 
+    @Test("the kind of a path under a regular file is nil, with no error")
+    func theKindOfAPathUnderARegularFileIsNil() throws {
+        let setup = Setup()
+        try setup.write("plain.txt")
+        let url = setup.root.appendingPathComponent("plain.txt/child")
+
+        #expect(try FilesGraphResolver.kind(at: url, reportedAs: "plain.txt/child") == nil)
+    }
+
+    /// The errors that say that nothing is at the path: each code that
+    /// `FilesGraphTree.isAbsentPathError` maps to an absent path.
+    private static let absentPathErrors = [
+        NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError),
+        NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError),
+        NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT)),
+        NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTDIR)),
+        cocoaReadError(causedBy: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTDIR))),
+    ]
+
+    /// The errors that say that a path is present but cannot be read: a code
+    /// of each known domain that is not an absent path, a general Cocoa read
+    /// error with and without a cause, and a domain that the function does
+    /// not know.
+    private static let presentPathErrors = [
+        NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoPermissionError),
+        NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError),
+        cocoaReadError(causedBy: NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))),
+        NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES)),
+        NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist),
+    ]
+
+    /// A general Cocoa read error with an underlying error, as Foundation
+    /// gives it for a path under a regular file.
+    ///
+    /// - Parameter cause: The underlying error.
+    /// - Returns: The error.
+    private static func cocoaReadError(causedBy cause: NSError) -> NSError {
+        NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError, userInfo: [NSUnderlyingErrorKey: cause])
+    }
+
+    @Test("an error that says that nothing is at the path is an absent path", arguments: absentPathErrors)
+    func anAbsentPathErrorIsAbsent(error: NSError) {
+        #expect(FilesGraphTree.isAbsentPathError(error))
+    }
+
+    @Test("an error that does not say that nothing is at the path is not an absent path", arguments: presentPathErrors)
+    func aPresentPathErrorIsNotAbsent(error: NSError) {
+        #expect(!FilesGraphTree.isAbsentPathError(error))
+    }
+
     @Test("file refuses a path outside the session folder with PATH_REFUSED")
     func fileRefusesAPathOutsideTheRoot() async throws {
         let reply = try await Setup().run("{ file(path: \"/etc/hosts\") { text } }")

@@ -106,6 +106,11 @@ enum FilesGraphTree {
 
     /// Tells if the error of a file read says that nothing is at the path.
     ///
+    /// Foundation can report a POSIX cause inside a general Cocoa read error.
+    /// For example, a path under a regular file gives `NSFileReadUnknownError`
+    /// with `ENOTDIR` as its underlying error. Thus a Cocoa error that is not
+    /// a "no such file" error gives the answer of its underlying error.
+    ///
     /// - Parameter error: The error of the read.
     /// - Returns: `true` when no file is at the path, or when a folder of the
     ///   path is not a folder.
@@ -113,7 +118,13 @@ enum FilesGraphTree {
         let nsError = error as NSError
         switch nsError.domain {
         case NSCocoaErrorDomain:
-            return [NSFileReadNoSuchFileError, NSFileNoSuchFileError].contains(nsError.code)
+            if [NSFileReadNoSuchFileError, NSFileNoSuchFileError].contains(nsError.code) {
+                return true
+            }
+            guard let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError else {
+                return false
+            }
+            return isAbsentPathError(underlying)
         case NSPOSIXErrorDomain:
             return [ENOENT, ENOTDIR].map(Int.init).contains(nsError.code)
         default:
