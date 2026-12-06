@@ -47,7 +47,7 @@ enum FileNames {
     /// Each verb of `tools.files`.
     ///
     /// `list` has no field: it gives the entries of one folder, and
-    /// `Query.files` gives the whole tree. In the tool, `allFiles` is `list`,
+    /// `Query.files` gives the tree below the folder. In the tool, `allFiles` is `list`,
     /// as `all` is, and `listFiles` and `findFiles` are `glob`. In the
     /// endpoint, the three are `files`. Each name keeps its meaning, so no
     /// caller breaks (D86).

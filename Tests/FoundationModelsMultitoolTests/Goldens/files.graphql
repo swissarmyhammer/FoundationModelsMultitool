@@ -300,9 +300,14 @@ type GrepResult {
 
 type Query {
   """
-  The file tree of the session folder, in path order: each file, folder and package that the ignore rules of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files are not in the tree.
+  The file tree of the session folder, in path order: each file, folder and package that the ignore rules of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files are not in the tree. With a path, it gives the items of the tree below that folder, and none for a folder that the tree does not show. A path that is not a folder gives INVALID_FILE.
   """
-  files: [File!]!
+  files(
+    """
+    The folder whose tree to give, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED. The paths of the result stay relative to the session folder; they are absolute for another folder of the session.
+    """
+    path: String
+  ): [File!]!
 
   """
   One file, folder or package, or null when nothing is at the path. A path whose attributes cannot be read gives FILE_UNREADABLE.

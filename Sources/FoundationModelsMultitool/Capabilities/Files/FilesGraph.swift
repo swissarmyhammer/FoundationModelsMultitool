@@ -28,7 +28,9 @@ import GraphQL
 ///
 /// - `Query.files` gives the file tree of the session folder, in path order:
 ///   each file and each folder that the ignore rules of git and the host
-///   exclude patterns do not exclude. A package is one leaf.
+///   exclude patterns do not exclude. A package is one leaf. With a `path`, it
+///   gives the items of the tree below that folder, and it refuses the paths
+///   that the `list` verb refuses.
 /// - `Query.file(path:)` gives one file, folder or package, with its size and
 ///   its text, or `null` when nothing is at the path.
 /// - `Query.diffs` gives each file of the work tree that differs from HEAD,

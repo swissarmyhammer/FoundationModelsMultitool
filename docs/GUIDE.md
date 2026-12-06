@@ -99,7 +99,7 @@ same path guard and the same change journal:
 
 | Field | The verb that does the work | Aliases |
 |---|---|---|
-| `Query.files` | none: the whole file tree | `listFiles`, `allFiles`, `tree`, `fileTree` |
+| `Query.files` | none: the file tree, whole or below the folder `path` | `listFiles`, `allFiles`, `tree`, `fileTree` |
 | `Query.file` | `read` | `getFile`, `showFile` |
 | `Query.diffs` | none | `changedFiles` |
 | `Query.diff` | none | none |
@@ -175,6 +175,14 @@ same path guard and the same change journal:
   path that an exclude pattern of the host names. A package, for example an
   `.rtfd` document, is one item, and the folders in it are part of it. The
   folder of another repository in the repository of the session is one item too.
+- `Query.files(path:)` gives only the items below that folder, at each depth. The
+  folder itself is not in the result. With no `path`, the field gives the whole
+  tree. The paths stay relative to the session folder, so each `id` works in
+  `Query.file`. For a folder in another root of the session, they are absolute. A
+  folder that the whole tree does not show, for example a hidden folder or a
+  package, gives no item. The field refuses the same paths as the verb `list`: a
+  path outside the session gives `PATH_REFUSED`, and a path with no folder, or with
+  a file, gives `INVALID_FILE`. `Query.glob` gives the same codes.
 - When the git index and the disk give one folder two names that differ only in
   the letter case, the folder has the name from the list of the files while the
   list has a file in the folder, and else the name from the disk. Thus, when git

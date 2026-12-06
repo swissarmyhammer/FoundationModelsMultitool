@@ -458,7 +458,7 @@ struct PathGuard: Sendable {
     /// the additional roots sorted by path. Thus error messages and
     /// iteration order never depend on `Set`'s unspecified enumeration
     /// order.
-    private var allWorkspaceRoots: [URL] {
+    var allWorkspaceRoots: [URL] {
         var roots: [URL] = []
         if let workspaceRoot { roots.append(workspaceRoot) }
         roots.append(contentsOf: additionalWorkspaceRoots.sorted { $0.path < $1.path })

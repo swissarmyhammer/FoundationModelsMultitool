@@ -67,28 +67,40 @@ extension List {
             + "tools.files.read to read a file."
     }
 
-    /// Lists the directory and answers its entries, or the correction that
-    /// says why there are none.
+    /// Finds the directory that a path names, and reads the names in it.
     ///
     /// The path is bounded through the context's ``PathGuard`` for a
     /// directory, as `tools.files.glob` bounds its search root, and an absent
-    /// path lists the session root. Each entry the host exclude patterns name
-    /// is left out, as the search walks leave it out.
+    /// path is the session root. `Query.files` of the `files` endpoint uses
+    /// this function too, so the verb and the field refuse the same paths.
+    ///
+    /// - Parameter path: The path of the call, or `nil` for the session root.
+    /// - Returns: `.success` with the canonical directory and the names
+    ///   directly inside it, in no fixed order, or `.failure` with a
+    ///   corrective ``PathViolation``.
+    func readDirectory(at path: String?) -> Result<(url: URL, names: [String]), PathViolation> {
+        FileWalker.resolveRequestedPath(path, in: context) { context.pathGuard.validate($0, for: .directory) }
+            .flatMap { FileWalker.boundDirectory($0, in: context) }
+            .flatMap { directory in
+                guard FileWalker.isDirectory(directory.path),
+                    let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
+                else {
+                    return .failure(PathViolation(Self.notADirectoryMessage(path ?? directory.path)))
+                }
+                return .success((directory, names))
+            }
+    }
+
+    /// Lists the directory and answers its entries, or the correction that
+    /// says why there are none.
+    ///
+    /// ``readDirectory(at:)`` finds the directory. Each entry the host exclude
+    /// patterns name is left out, as the search walks leave it out.
     ///
     /// - Parameter arguments: The directory to list.
     /// - Returns: The entries, or the correction.
     func call(arguments: ListArguments) async throws -> ListResult {
-        let context = self.context
-        return FileWalker.resolveRequestedPath(arguments.path, in: context) {
-            context.pathGuard.validate($0, for: .directory)
-        }
-        .flatMap { FileWalker.boundDirectory($0, in: context) }
-        .resolve(corrective: Self.corrective) { directory in
-            guard FileWalker.isDirectory(directory.path),
-                let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
-            else {
-                return Self.corrective(Self.notADirectoryMessage(arguments.path ?? directory.path))
-            }
+        readDirectory(at: arguments.path).resolve(corrective: Self.corrective) { directory, names in
             let root = FileWalker.canonicalDirectory(context.root).path
             let entries = names.sorted().compactMap { name -> String? in
                 let url = directory.appendingPathComponent(name)

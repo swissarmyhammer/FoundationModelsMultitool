@@ -100,13 +100,6 @@ struct FilesConformanceTests {
             "format", onlyIn: .tool, reason: "the line anchors for a model; a client selects the field text"),
     ]
 
-    /// The one problem that the check gives. `list` gives the entries of the
-    /// folder `path`, and `Query.files` gives the whole tree and takes no
-    /// argument. The toolkit cannot state the difference: `path` is the key of
-    /// a file, so the two sides have the name in the other operations.
-    private static let listProblem =
-        "The parameter path of list files has no argument of the same name in Query.files."
-
     @Test("the verbs and the endpoint conform to the catalog contract, and each mutation refuses an external client")
     func theNounConforms() async throws {
         let setup = Setup()
@@ -116,7 +109,7 @@ struct FilesConformanceTests {
             tool: tool, endpoint: setup.graph, rules: FilesGraph.rules, noun: FileNames.file, columns: [.content],
             oneSided: Self.readWindow)
 
-        #expect(problems == [Self.listProblem])
+        #expect(problems == [])
     }
 
     /// The verbs whose work a mutation does.
