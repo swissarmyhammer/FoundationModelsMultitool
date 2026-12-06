@@ -1,8 +1,8 @@
 ---
 depends_on:
 - 01M96KVEJJ5RKTXWBHZHGTHDMR
-position_column: todo
-position_ordinal: '8280'
+position_column: doing
+position_ordinal: '9180'
 title: 'Session catalog 3: edit session and updateSession'
 ---
 ## Context

@@ -1,7 +1,16 @@
 ---
+comments:
+- actor: claude-code
+  id: 01m96nx2kj80c9sqqr2wxd1v6v
+  text: |-
+    ### implement — changed
+    - evidence: the branch `session-catalog`, commit "feat(sessions): add session and addSession start a session". `SessionNames.swift`, `SessionsToolChangeOperations.swift` (`AddSession`, `SessionStartArguments`), `SessionsGraphMutations.swift`, `SessionsGraphTypes.swift`, `SessionsGraphSchema.swift`, `SKILL.md` 1.18.0 and the golden. Full `swift test`: 3537 tests, all pass.
+    - decisions: the host can set `title` and `tags` at the start, so `add session` has the two. `startSession` is not an alias: its input type has the fields `agentId` and `cwd`, and an old document can name the type `StartSessionInput` in a variable. It stays as its own field, with the bare alias `start`, and its description tells the caller to use `addSession`. The rule for an external client stays (`UNTRUSTED_CLIENT`).
+    - next: review
+  timestamp: 2026-12-06T21:59:31.186319+00:00
 depends_on:
 - 01M96KVAP4WYMHX221940S4WQ9
-position_column: todo
+position_column: review
 position_ordinal: '8180'
 title: 'Session catalog 2: add session and addSession'
 ---

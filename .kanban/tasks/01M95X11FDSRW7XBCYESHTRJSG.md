@@ -1,15 +1,56 @@
 ---
+comments:
+- actor: claude-code
+  id: 01m964trdc3d0px9j41ztfcecc
+  text: 'Correction of the TestudoApp coordinator (2026-12-06). This replaces the second checkbox where the two differ. The external client check (D251 (k)) is for the noun `file` only. Do NOT add it to `sessions` or `mcpServers`: they are not catalog nouns, they keep their own access rules, and an external client can act on the sessions that it owns (MT-10, MT-13). For `session` and `mcpServer`, the work is only the alias tables: check the names and the aliases. The contract file (TestudoApp features/catalog-contract.md) says this now.'
+  timestamp: 2026-12-06T17:01:09.420203+00:00
+- actor: wballard
+  id: 01m964yxfjc5rtfh8w7zjb46gv
+  text: 'Coordinator correction: the external client check of this task is for the noun `file` only. Do not add it to `session` or `mcpServer`: D251 (k) is for the catalog endpoints only, and an external client can act on the sessions that it owns (MT-10, MT-13). For `session` and `mcpServer` this task checks only the names and the aliases.'
+  timestamp: 2026-12-06T17:03:25.682641+00:00
+- actor: claude-code
+  id: 01m96n8x294fwxktagdeas8131
+  text: |-
+    Decisions of the coordinator (2026-12-06):
+    1. `tools.files.allFiles` is `list`, the same as `tools.files.all`. `tools.files.listFiles` stays `glob`. `allFiles` is in the one table.
+    2. `tools.files.edit` accepts `content` (alias `text`) with the rules of `updateFile`: the file must exist, and `content` together with find and replace pairs is an error. The rules are in the edit verb only, and `updateFile` uses that verb. The existing calls of `edit` do not change.
+    3. `session` is now a catalog noun, and the card ^47qbhfz does its conformance. This card has only the light check of its names and aliases, and does not change Capabilities/Sessions.
+  timestamp: 2026-12-06T21:48:30.153662+00:00
+- actor: claude-code
+  id: 01m96n949g80xjzza0jfdfc8tj
+  text: |-
+    ### implement — stuck
+    - evidence: commits e6aa470f (the merge of 48a20494) and d671c709 on the branch worktree-agent-a5a5db474fc7042ec. Full `swift test` on 5d84150f, which is on top of them: 3605 tests in 304 suites passed, exit 0.
+    - The gap: the catalog check of `file` gives one problem: "The parameter path of list files has no argument of the same name in Query.files." `tools.files.list` gives the entries of the folder `path`. `Query.files` gives the whole tree and takes no argument. `oneSided:` cannot state this, because the endpoint has `path` in other fields, so the statement is not true for the toolkit. `FilesConformanceTests` expects exactly this one problem. The contract does not cover the case, so the second item stays open until the coordinator decides.
+    - All the other parts of the check pass, with the columns `[.content]` and the external client check. The stated names of one side are `offset`, `limit` and `format` of the verb `read`: the part and the line anchors that a model reads.
+    - `mcpServer`: `MCPServersNameTests` compares the parameters of each operation with its field. Only the tool has `secretHeaders` and `secretEnv`. Only the endpoint has `headerSecrets`, `envSecrets`, `headers` and `enabled`. `MCPServersAliasTests` checks the aliases.
+    - `session`: `SessionNamesTests` and `SessionsAliasTests` check the names and the aliases. There is no change in this card.
+    - The guide has the names and the codes of the files and of the MCP server registry, and `GuideNamesTests` compares it with the tables. The guide of the sessions is for ^47qbhfz, because that card changes the names.
+    - next: a decision on `path` of `list files`
+  timestamp: 2026-12-06T21:48:37.552469+00:00
+- actor: claude-code
+  id: 01m96ny3eaq1h3ws8dfm7tm1mc
+  text: |-
+    ### implement — changed
+    - evidence: commit 7a97c90e on the branch worktree-agent-a5a5db474fc7042ec. Filtered run of the files suites: 779 tests in 102 suites passed, exit 0. The new tests failed first. The full run follows on the merged code.
+    - Decision: `Query.files` has the optional argument `path`, with the aliases of `path` from the one table. With no `path`, it gives the whole tree, as before. The catalog check of `file` now gives no problem, so the second item is complete.
+    - The verb `list` and the field find the folder with one function, `List.readDirectory(at:)`.
+    - The codes: a path that the guard refuses gives `PATH_REFUSED`. An absent folder and a file give `INVALID_FILE` with the correction of the verb, as `Query.glob` does. The `NOT_FOUND` of the endpoint is only for a change or a remove.
+    - The paths stay relative to the session folder. For a folder in another root of the session, which the verb `list` accepts, they are absolute, so each id works in `file(path:)`.
+    - A hidden, ignored or excluded folder and a package give what the whole tree has below them. For a tracked file in an ignored folder, that is the file.
+    - next: review
+  timestamp: 2026-12-06T22:00:04.810908+00:00
 depends_on:
 - 01M95X0Z42H40G2Z9ZXDJMZV41
 - 01M95X10B89E0APB4TX7CWG7PE
-position_column: todo
-position_ordinal: 8b80
+position_column: doing
+position_ordinal: 8c80
 title: Conformance of the files, sessions and mcpServers tools and endpoints
 ---
-- [ ] Do this task after FoundationModelsExtras has the conformance checks.
-- [ ] The conformance checks pass for the nouns `file`, `session` and `mcpServer`: the names, the aliases and the external client check.
-- [ ] One test for each write verb of `tools.files`: the verb and the mutation give the same result on the disk.
-- [ ] The schema fixtures are current, and the docs list each verb, field, alias and code.
+- [x] Do this task after FoundationModelsExtras has the conformance checks.
+- [x] The conformance checks pass for the nouns `file`, `session` and `mcpServer`: the names, the aliases and the external client check.
+- [x] One test for each write verb of `tools.files`: the verb and the mutation give the same result on the disk.
+- [x] The schema fixtures are current, and the docs list each verb, field, alias and code.
 
 ## Context
 

@@ -1,4 +1,16 @@
 ---
+comments:
+- actor: claude-code
+  id: 01m96nxy1qjbeaa5vgjc69k6aj
+  text: |-
+    Facts from the TestudoApp coordinator (2026-12-06). The check for the noun `session` is on the Extras branch `catalog-held` (worktree /Users/wballard/github/swissarmyhammer/FoundationModelsExtras/.claude/worktrees/catalog-held, commits 2c390f8 and ef49bb2). It is not on the Extras origin yet.
+    - `NounAliasTable.session` has the names of a session. State `columns: []` (or `[.search]`) and `hostMakesKey: true`.
+    - `.search` asks for `search <nouns>` and `search<Nouns>(query:first:after:)`.
+    - Operations that a noun has on top of the core give no problem.
+    - State a mutation with its own access rule for an external client: `ownAccess: [GraphQLCatalogOwnAccess("updateSession", reason: "...")]`. The check gives a problem when a stated mutation refuses with EXTERNAL_CLIENT_READ_ONLY or does not exist.
+    - The check SENDS each stated mutation with placeholder values, so `addSession` can start a session. Use an endpoint that is only for the test. Our own tests prove the access rule itself.
+    - Build this task against that worktree. Do not push a dependency on it before the coordinator says that Extras is on origin.
+  timestamp: 2026-12-06T21:59:59.287913+00:00
 depends_on:
 - 01M96KVP579J2NJJHF8KADH1G6
 position_column: todo

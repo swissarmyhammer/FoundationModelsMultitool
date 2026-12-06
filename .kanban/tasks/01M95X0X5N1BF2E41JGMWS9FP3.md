@@ -1,16 +1,78 @@
 ---
+comments:
+- actor: claude-code
+  id: 01m96a0hxqc2mxfw566ng1qj3a
+  text: |-
+    Research and decisions:
+    - `patchFiles` came with a78f80c2. It already ran `tools.files.patch`, and one patch already gave one change.
+    - The result of each file has `action` (`added`, `modified`, `deleted`, `moved`), `path` and `movedTo`: the names of the verb. No name is new. `path` and `movedTo` are now relative to the session folder, as in the other mutations, so a client can use them as the `id` of a file.
+    - A path that the guard refuses gave `INVALID_FILE`, but the schema said `PATH_REFUSED`. It gives `PATH_REFUSED` now. Each other failure of a patch stays `INVALID_FILE` with the correction of the verb.
+    - A disk failure after the first write left a part of the patch on the disk. The comments of the engine said that a rollback is not possible. It is possible: each replaced or removed file stays in a temporary name until the patch ends, and the undo renames it back (`FileTransaction`).
+    - An add, and a move to a new path, are exclusive. An update of a file that another writer removes during the patch fails now; before, the patch made the file again.
+    - Limits: a crash of the process during the writes can leave a part of the patch. If the undo itself fails, the correction says so and names the location of each original file, and the journal records the part that stays. A change that another writer makes to the content of an updated file, after the patch reads it and before the patch ends, can be lost, as before.
+  timestamp: 2026-12-06T18:31:42.263658+00:00
+- actor: claude-code
+  id: 01m96a0mede1kj4qvk802g18fy
+  text: |-
+    ### implement — changed
+    - evidence: commit 0b11672782b1d53586607c1f883b14dc0493f8d8 on the branch worktree-agent-a9992ba94a11c66f1 (local, not pushed, not merged). 13 files: AtomicWriter.swift, FileTransaction.swift (new), FilesGraphMutations.swift, Patch.swift, PatchEngine.swift, PatchParser.swift, AtomicWriterTests.swift, FileChangeSetTests.swift, FileTransactionTests.swift (new), FilesGraphMutationTests.swift, PatchEngineTests.swift, Goldens/files.graphql, docs/GUIDE.md. RED: 37 issues in 157 tests, each one because the behavior was not there. Full `swift test`: 3517 tests in 296 suites passed.
+    - next: review, then merge.
+  timestamp: 2026-12-06T18:31:44.845183+00:00
+- actor: claude-code
+  id: 01m96kb1faze04tc5xapq6vsmj
+  text: |-
+    ### review — findings
+    - evidence: `review sha e32557b4..0b116727`: the engine gave 10 findings (14 tasks attempted, 0 failed, 5 refuted). 3 are open at a2de68ed: Sources/FoundationModelsMultitool/Capabilities/Files/FileTransaction.swift:144 (two rules) and Sources/FoundationModelsMultitool/Capabilities/Files/PatchEngine.swift:749.
+    - corrected before this review, thus not recorded: the 7 findings of AtomicWriter.swift:267, :316, :322 and :323 of 0b116727. At a2de68ed, AtomicWriter.swift:428-431 and :442-456 report a new file that cannot be removed, and AtomicWriter.swift:548-568 and :582-592 report the location of an original file that cannot go back.
+    - facts for the implementer: (1) Tests in PatchEngineTests.swift and FileChangeSetTests.swift make the undo fail on purpose, with `beforeUndo`. An `assertionFailure` in `Applied.undo()` stops the test process in a debug build. If the rule and these tests cannot both stay, that is a conflict for a person to decide. (2) `MultitoolTelemetry.errorMetadata(of:)` says that a log record never holds the description of an error, because it can carry content of the user. The text of the findings asks for the description and the path in the log.
+    - acceptance points: the code agrees with each of the four points, and with the current `catalog-contract.md`, which has no rule for `patchFiles`. A patch that fails can leave an empty new parent folder, because the stage makes it; the card speaks only of files.
+    - tool rules: the five scripts of `code-hygiene` gave 0 findings on the changed Swift files of a2de68ed. I ran no build and no test of my own.
+    - next: implement the 3 findings, then review again.
+  timestamp: 2026-12-06T21:14:43.050569+00:00
+- actor: claude-code
+  id: 01m96kc0vr5mk3rz2k6tcqqt58
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — patchFiles in the files endpoint
+    - test: green — swift test, 3517 tests passed
+    - commit: 0b116727
+    - review: findings — Sources/FoundationModelsMultitool/Capabilities/Files/FileTransaction.swift:144 (completeness/public-output-contract), FileTransaction.swift:144 (swift/preconditions), Sources/FoundationModelsMultitool/Capabilities/Files/PatchEngine.swift:749 (swift/preconditions) (lines of a2de68ed)
+  timestamp: 2026-12-06T21:15:15.192238+00:00
+- actor: claude-code
+  id: 01m96m74a4qmsnvdaqbnyrm1ph
+  text: |-
+    ### implement — changed
+    - evidence: commit 5fc78408a7a8f00177b5b39da60a51de3b6ea5ce on top of d6e95d2c, on the branch worktree-agent-a9992ba94a11c66f1 (local, not pushed). 14 files: AtomicWriter.swift, Edit.swift, FileTransaction.swift, FilesGraphMutations.swift, Patch.swift, PatchEngine.swift, MultitoolTelemetry.swift, six test files, docs/GUIDE.md. RED: 17 issues in 161 tests, with the new behavior off. GREEN, filtered run of the files suites: exit code 0, 730 tests in 96 suites passed, 0 compiler warnings. The full run waits for the merge of the branches.
+    - An applied patch that cannot delete an old file stays `applied`. The verb names the hidden copy in `note`, the name that the results of `read` and `edit` have. `patchFiles` gives the same text with relative paths in `extensions.warnings`, the form of the GraphQL toolkit, so the schema has no new field.
+    - The same cause was also in these places, and it is corrected: the temporary file of a write or a staged patch that cannot be removed, the cause of a failed stage, commit or removal of a patch, and the cause of a failed undo of an exchange.
+    - `AtomicWriter.decodedText(at:)` keeps its `try?`. It is a documented best-effort read of the old text for the change set, before the write, and it changes nothing on the disk.
+    - No test covers a staged temporary file that cannot be removed after a failed stage, and the same text in the correction of `edit`: the two calls have no file system steps that a test can replace.
+    - next: review.
+  timestamp: 2026-12-06T21:30:03.460634+00:00
+- actor: claude-code
+  id: 01m96mx8z3ww6p5yjfea5fgba1
+  text: |-
+    ### review — findings
+    - evidence: `review sha d6e95d2c..5fc78408`: the engine gave 4 findings (14 tasks attempted, 0 failed, 4 refuted). The check by hand gave 4 more. Open: AtomicWriter.swift:191, AtomicWriter.swift:234, AtomicWriter.swift:888, Edit.swift:368 (two rules), FileTransaction.swift:106, FilesGraphMutations.swift:326, PatchEngine.swift:807 (lines of 5fc78408).
+    - the 3 findings of the first review are corrected. `finish()` gives each file that it cannot delete, and the caller gets the path in `note` or in `extensions.warnings`. A failed undo gives its cause and the paths in the correction, and the log gets a record with no path and no description. The two decisions of the coordinator are obeyed.
+    - the new field `note` is optional, and it is absent when no file stays. The other fields of the result did not change, and the GraphQL schema has no new field. Thus it does not break an old caller.
+    - the paths of `patchFiles`: `extensions.warnings` gives relative paths. The message of `INVALID_FILE` gives absolute paths, with the new cause too. This is the finding at FilesGraphMutations.swift:326.
+    - fact for the implementer: `Write.writeFailureMessage` (Write.swift:125, not changed by this commit) has one more copy of the join of the two findings at Edit.swift:368. `write` and `edit` give the left files to the caller, but not the cause (`writeFailureReason`).
+    - tool rules: the five scripts of `code-hygiene` gave 0 findings on the 13 changed Swift files of 5fc78408. I ran no build and no test of my own.
+    - next: implement the 8 findings, then review again.
+  timestamp: 2026-12-06T21:42:09.123171+00:00
 depends_on:
 - 01M95X0T4PJ19AH8HM3JGM4QRF
-position_column: todo
-position_ordinal: '8780'
+position_column: doing
+position_ordinal: 8f80
 title: '`patchFiles` in the `files` endpoint'
 ---
 The `files` endpoint is read-only today. Each mutation uses the one `FileContext` and the `PathGuard` of the verbs, so the endpoint and `tools.files` obey the same limits. A file has no `layer`, no `enabled` and no diagnostics.
 
-- [ ] `patchFiles(input:)` does the work of `tools.files.patch`: one patch envelope for several files.
-- [ ] The answer gives each file that the patch changed, added or removed.
-- [ ] A patch that fails changes no file.
-- [ ] Tests, docs and the schema fixture.
+- [x] `patchFiles(input:)` does the work of `tools.files.patch`: one patch envelope for several files.
+- [x] The answer gives each file that the patch changed, added or removed.
+- [x] A patch that fails changes no file.
+- [x] Tests, docs and the schema fixture.
 
 ## Context
 
@@ -135,5 +197,34 @@ One package at a time, in the dependency order:
 7. FoundationModelsACPAgent.
 8. TestudoApp.
 9. FoundationModelsExtras again: remove the `Marketplace` targets and libgit2.
+
+## Review Findings (2026-12-06 15:03)
+
+> Scope: `review sha e32557b4..0b116727` — reviewed the diffs only — lines this change added or modified. 11 file(s) reviewed, 2 not reviewed by the engine (`Goldens/files.graphql` and `docs/GUIDE.md` have no validator; they were read by hand). The engine gave 10 findings. The later commit a2de68ed corrects 7 of them, so they are not here. The 3 items below are still open at a2de68ed, and the line numbers are those of a2de68ed.
+
+> Five tool rules of `code-hygiene` (`disallowed-constructs-swift`, `function-length-swift`, `idioms-swift`, `magic-numbers-swift`, `missing-docs-swift`) found no `FileTransaction.swift` and no `FileTransactionTests.swift` in the main checkout. The scripts of these rules were run by hand on the changed Swift files of a2de68ed: 0 findings.
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FileTransaction.swift:144` `completeness/public-output-contract` — In finish(), the deletion of each kept file uses try?. If a delete fails, the replaced or removed content stays in a hidden file in the user's folder, and no message reports it. The commit has already succeeded, so the caller reports a clean success. Make finish() able to report leftover files, for example by returning the paths that could not be removed, and have the patch result list them so the user can remove them. At least document in the patch result that hidden copies can remain. (State at a2de68ed: the `try?` is gone, and `AtomicWriter.removeTemporaryFile` writes a log record with no path. The patch result still reports a clean success, and no document tells that a hidden copy can remain.)
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FileTransaction.swift:144` `swift/preconditions` — `finish()` removes each kept file with `try?`. When a removal fails, a hidden temporary file stays in the folder, and no assertion or log records it. The silence hides a leftover file from everybody. Use `do`/`catch` here. On failure, call `assertionFailure` with the `keptAt` path and log the same text with the project logger in production. Keep going with the other kept files. (State at a2de68ed: the log record is there, at `AtomicWriter.swift:222`. The `assertionFailure` is not there.)
+  - Decision of the coordinator: no `assertionFailure`. The rule swift/preconditions says that it "reads the condition the code did not expect — a lookup that should always find its key". A disk operation that fails is an expected condition, and the tests make it happen on purpose. The failure is a modeled result that the caller and the log get.
+  - Decision of the coordinator: the log record has no path and no error description, as `MultitoolTelemetry.errorMetadata(of:)` documents. The path goes to the caller, in the result.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/PatchEngine.swift:749` `swift/preconditions` — `Applied.undo()` catches the error of a failed undo step and returns `false` with no assertion and no log. The real cause of the failed undo is lost. The caller sees only that part of the patch stays on disk. Bind the error in the `catch` and call `assertionFailure` with its description. Log the same description in production with the project logger, then return `false`. (State at a2de68ed: the `catch` returns the left files and not `false`, but the cause of the failed undo is still lost: there is no assertion and no log.)
+  - Decision of the coordinator: no `assertionFailure`, for the same reason as the item above: a disk operation that fails is an expected condition, and the tests make it happen on purpose.
+  - Decision of the coordinator: the log record has the type and the code of the error, with no path and no description. The cause and the paths go to the caller, in the correction.
+
+## Review Findings (2026-12-06 15:30)
+
+> Scope: `review sha d6e95d2c..5fc78408` — reviewed the diffs only — lines this change added or modified. 13 file(s) reviewed, 1 not reviewed by the engine (`docs/GUIDE.md` has no validator; it was read by hand). The engine gave 4 findings: the first 4 items. The last 4 items come from the check by hand that the coordinator asked for. The line numbers are those of 5fc78408.
+
+> Five tool rules of `code-hygiene` (`disallowed-constructs-swift`, `function-length-swift`, `idioms-swift`, `magic-numbers-swift`, `missing-docs-swift`) found no `FileTransaction.swift` and no `FileTransactionTests.swift` in the main checkout. The scripts of these rules were run by hand on the 13 changed Swift files of 5fc78408: 0 findings.
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/AtomicWriter.swift:234` `reuse/reuse` — `removeTemporaryFile` calls `unlink` directly and handles `ENOENT` itself. The existing `unlinkFile(at:)` at line 630 already wraps `unlink` and throws `AtomicWriteError`. The new code is a parallel copy of that logic. Only the `ENOENT` tolerance differs. Extend `unlinkFile(at:)` with a parameter that tolerates a missing file, or add a non-throwing variant beside it. Then build `removeTemporaryFile` on that one `unlink` wrapper so the removal logic exists once.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/AtomicWriter.swift:888` `reuse/reuse` — The new initializer `init(code:removing:)` copies the message format of the existing `init(code:replacing:)` at line 879. Both build `"could not <verb> <path>: <strerror>"`. The near-match was not generalized, so the wording of the two messages can drift apart. Give one private initializer a verb parameter, for example `init(code:, couldNot verb:, path:)`, and call it from both `init(code:replacing:)` and `init(code:removing:)`.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/Edit.swift:368` `duplication/duplication` — The line that joins a corrective message with the left-file sentences repeats the join that `AtomicWriteError.description` (AtomicWriter.swift) and `PatchEngine.Messages.joined` already perform: `([head] + leftFiles.map(...)).joined(separator: " ")`. Three copies of this join can drift, for example in separator or in how the paths are shown. Use one shared message builder that takes a lead sentence and the left files, and reuse it here. Alternatively, let the error carry the full message and return `corrective(error.description)` with the path sentence added inside the shared builder.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/Edit.swift:368` `reuse/reuse` — The new code joins a message with its left-file sentences using `([message] + error.leftFiles.map(\.message)).joined(separator: " ")`. `AtomicWriteError.description` and `PatchEngine.Messages.joined` already do this join. The message format is now kept in three places. Build the message through the existing error type, for example `AtomicWriteError(error, leaving: error.leftFiles).description`, or through `PathCorrective.pathErrorMessage` with the file sentences included. Do not keep a separate join in `Edit.commit`.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphMutations.swift:326` `check by hand: paths of the endpoint` — `shownPath` changes only the `note` of an applied patch. The correction of a patch that fails keeps absolute paths, and line 327 gives it to the client with no change, as the message of `INVALID_FILE`. This commit adds more absolute paths to that message: the cause in parentheses (`could not replace <absolute path>: ...`), the cause of a failed undo, and the location of each temporary file that stays. `updateFile` with edits has the same problem at line 269, with the new text of `Edit.swift:368`. An absolute path of the disk must not go to a client for a location in the session folder. Use the path form of the client for each path of a correction: the path of the step, the cause, and the left files. Add a test of `patchFiles` that fails on the disk and that checks that the message does not contain the path of the session folder. `aPatchThatFailsChangesNoFile` has such failures (`writeThatFails`, `deleteThatFails`), but it checks only the code.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/AtomicWriter.swift:191` `check by hand: contract of write` — When the rename is refused because a file is at the destination, and the temporary file cannot be removed, `failure(_:leaving:)` changes the `DestinationExistsError` into an `AtomicWriteError`. The documentation of `AtomicWriter.write` and of `Write.write` says that a `DestinationExistsError` comes when something is at the path and the rule refuses it. The `catch` of `Write.write` does not find that type now, so `addFile` gives `INVALID_FILE` and not `FILE_EXISTS`. The message of `Write.writeFailureMessage` has no cause, so the caller does not learn that a file is at the path. Before this commit, the type stayed. Keep the type of the error, for example with the left files in `DestinationExistsError`, and give the two facts to the caller. Add a test with the `steps` of `Write.write`.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FileTransaction.swift:106` `check by hand: cause of a failed removal` — The rename of `remove(_:)` now gives `could not remove`, but the check before it, `AtomicWriter.requireRegularFile(at:)`, still gives `could not replace`. The correction now shows this cause to the caller. When another writer removes the file before the step, the caller reads: `a file could not be removed: X (could not replace X: No such file or directory)`. The patch did not try to replace X. Give the check the operation of its caller, so that the cause says `could not remove` for a removal. Add a test.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/PatchEngine.swift:807` `check by hand: missing tests` — No test covers the temporary file that stays after a failed stage (`PatchEngine.swift:807`), and no test covers the same text in the correction of `edit` (`Edit.swift:368`). The two tests are possible, and they need no new seam. A folder with the flag `UF_APPEND` permits a new file, and it refuses the rename and the removal of that file with `Operation not permitted`. This was checked on this Mac with `chflags uappnd`. For `edit`: put the file in such a folder, then edit it; the rename fails, and the temporary file stays. For the stage: the first add goes into such a folder, and the second add goes into a folder with no write permission, as in `stageFailureLeavesDestinationsUntouchedAndNoTempFiles`. Remove the flag in a `defer`. Add the two tests.
 
 #tool-consistency
