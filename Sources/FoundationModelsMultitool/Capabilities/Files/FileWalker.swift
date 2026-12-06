@@ -266,6 +266,93 @@ enum FileWalker {
         return paths
     }
 
+    // MARK: Empty folders
+
+    /// The entry that makes a folder the work folder of a repository.
+    private static let repositoryEntry = ".git"
+
+    /// The character that starts the name of a hidden entry.
+    private static let hiddenPrefix = "."
+
+    /// The empty folders under a directory, as paths relative to it.
+    ///
+    /// A folder is empty when it holds no entry, or hidden entries only. A
+    /// file walk gives no such folder, thus a caller that shows the folders
+    /// adds them from here. The walk goes into no hidden folder, no symbolic
+    /// link, no folder that `excludePatterns` excludes, and no folder that
+    /// the ignore rules of git exclude. In the work folder of a repository it
+    /// also goes into no other repository, the same as the git-aware listing.
+    ///
+    /// A folder that cannot be read gives no empty folder, the same as in the
+    /// plain file walk.
+    ///
+    /// - Parameters:
+    ///   - root: the canonical directory to walk. It is not in the result.
+    ///   - excludePatterns: the host exclude patterns.
+    /// - Returns: the paths relative to `root`, in no fixed order.
+    static func emptyFolders(under root: URL, excluding excludePatterns: ExcludePatterns) -> [String] {
+        let repository = openRepository(containing: root)
+        let prefix = repository.flatMap { workFolderPrefix(of: root, in: $0) }
+        var pending = visibleFolders(in: root, at: "").folders
+        var empty: [String] = []
+        while let folder = pending.popLast() {
+            guard !excludePatterns.excludes(folderPath: folder),
+                !isIgnored(folder, under: prefix, in: repository)
+            else { continue }
+            let url = root.appendingPathComponent(folder, isDirectory: true)
+            if prefix != nil, FileManager.default.fileExists(atPath: url.appendingPathComponent(repositoryEntry).path) {
+                continue
+            }
+            let content = visibleFolders(in: url, at: folder + "/")
+            if content.isEmpty { empty.append(folder) }
+            pending += content.folders
+        }
+        return empty
+    }
+
+    /// Reads the folders that a folder holds, with no hidden folder and no
+    /// symbolic link.
+    ///
+    /// - Parameters:
+    ///   - folder: the folder to read.
+    ///   - pathPrefix: the text before the name of an entry in its path.
+    /// - Returns: the path of each folder, and whether `folder` holds no
+    ///   entry that is not hidden. A folder that cannot be read is not empty.
+    private static func visibleFolders(in folder: URL, at pathPrefix: String) -> (folders: [String], isEmpty: Bool) {
+        guard
+            let entries = try? FileManager.default.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: [.isDirectoryKey])
+        else {
+            return ([], false)
+        }
+        let visible = entries.filter { !$0.lastPathComponent.hasPrefix(hiddenPrefix) }
+        let folders = visible.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+        return (folders.map { pathPrefix + $0.lastPathComponent }, visible.isEmpty)
+    }
+
+    /// Whether the ignore rules of a repository exclude a folder.
+    ///
+    /// - Parameters:
+    ///   - folder: the path of the folder, relative to the walked directory.
+    ///   - prefix: the path of the walked directory relative to the work
+    ///     folder, or `nil` when no work folder holds it.
+    ///   - repository: the open repository, or `nil` for none.
+    /// - Returns: `true` when the rules exclude the folder, and also when
+    ///   libgit2 cannot read the rules: the failure goes to the log, and the
+    ///   walk shows no folder that can be ignored. `false` outside a
+    ///   repository.
+    private static func isIgnored(
+        _ folder: String, under prefix: String?, in repository: LibGit2Repository?
+    ) -> Bool {
+        guard let repository, let prefix else { return false }
+        do {
+            return try repository.ignores(folder: prefix.isEmpty ? folder : prefix + "/" + folder)
+        } catch {
+            logListingFailure(error)
+            return true
+        }
+    }
+
     /// Whether a path names a regular file now.
     ///
     /// The test does not follow a symbolic link: a link is not a regular

@@ -29,7 +29,7 @@ struct FilesGraphChangesTests {
     ///   - graph: The endpoint.
     ///   - cursor: The cursor to resume after.
     /// - Returns: The stream of the responses.
-    private static func subscribe(to graph: FilesGraph, after cursor: String) async throws -> AsyncThrowingStream<
+    static func subscribe(to graph: FilesGraph, after cursor: String) async throws -> AsyncThrowingStream<
         String, Error
     > {
         try await graph.subscribe(
@@ -40,7 +40,7 @@ struct FilesGraphChangesTests {
     ///
     /// - Parameter iterator: The iterator of the stream of the responses.
     /// - Returns: The change object of the next response.
-    private static func nextChange(
+    static func nextChange(
         of iterator: inout AsyncThrowingStream<String, Error>.AsyncIterator
     ) async throws -> [String: Any] {
         let response = try #require(try await iterator.next())

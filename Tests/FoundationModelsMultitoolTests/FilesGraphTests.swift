@@ -88,6 +88,22 @@ struct FilesGraphTests {
             try data.write(to: url)
         }
 
+        /// Makes an empty folder, and each parent folder that is missing.
+        ///
+        /// - Parameter path: The path of the folder, relative to the session
+        ///   folder.
+        func makeFolder(_ path: String) throws {
+            try FileManager.default.createDirectory(
+                at: root.appendingPathComponent(path, isDirectory: true), withIntermediateDirectories: true)
+        }
+
+        /// Reads the path of each item of the tree.
+        ///
+        /// - Returns: The paths, in the order of the response.
+        func treePaths() async throws -> [String] {
+            try await run("{ files { path } }").list("files").compactMap { $0["path"] as? String }
+        }
+
         /// Writes a file in a folder, then locks the folder, so the attributes
         /// of the file cannot be read. The case calls ``unlock(_:)`` at its
         /// end, so the temporary folder can be removed.
@@ -242,6 +258,57 @@ struct FilesGraphTests {
         let paths = try await setup.run("{ files { path } }").list("files").compactMap { $0["path"] as? String }
 
         #expect(paths == ["main.swift"])
+    }
+
+    @Test("files gives an empty folder, and each folder that holds it")
+    func filesGivesAnEmptyFolder() async throws {
+        let setup = Setup()
+        try setup.makeFolder("Outer/Empty")
+
+        let items = try await setup.run("{ files { path kind } }").list("files")
+
+        #expect(
+            items.map { [$0["path"], $0["kind"]] as? [String] } == [["Outer", "FOLDER"], ["Outer/Empty", "FOLDER"]])
+    }
+
+    @Test("files gives a folder that holds only a hidden file")
+    func filesGivesAFolderWithAHiddenFile() async throws {
+        let setup = Setup()
+        try setup.write("Empty/.keep")
+
+        #expect(try await setup.treePaths() == ["Empty"])
+    }
+
+    @Test("files gives an empty package as a package")
+    func filesGivesAnEmptyPackage() async throws {
+        let setup = Setup()
+        try setup.makeFolder("Guide.rtfd")
+
+        let items = try await setup.run("{ files { path kind } }").list("files")
+
+        #expect(items.map { [$0["path"], $0["kind"]] as? [String] } == [["Guide.rtfd", "PACKAGE"]])
+    }
+
+    @Test("files gives no empty folder that is hidden or that a host exclude pattern names")
+    func filesSkipsTheHiddenAndExcludedEmptyFolders() async throws {
+        let setup = Setup(excludePatterns: ["cache/"])
+        for folder in ["Shown", ".hidden/Inner", "cache/Inner"] {
+            try setup.makeFolder(folder)
+        }
+
+        #expect(try await setup.treePaths() == ["Shown"])
+    }
+
+    @Test("files gives no empty folder that the ignore rules of git exclude")
+    func filesSkipsTheIgnoredEmptyFolders() async throws {
+        let setup = Setup()
+        try setup.write(".gitignore", text: "build/\n")
+        for folder in ["Shown", "build/Inner", "Sources/build"] {
+            try setup.makeFolder(folder)
+        }
+        try GitFixture.initRepository(at: setup.root)
+
+        #expect(try await setup.treePaths() == ["Shown"])
     }
 
     @Test("a tree item whose attributes cannot be read logs the read failure at the error level")

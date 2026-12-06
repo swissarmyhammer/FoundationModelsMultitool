@@ -59,6 +59,22 @@ extension LibGit2Repository {
         return try (indexPaths() + untrackedPaths()).filter { path in seen.insert(path).inserted }
     }
 
+    /// Tells if the ignore rules exclude a folder of the work folder, or a
+    /// folder that holds it.
+    ///
+    /// The status list has no entry for an empty folder, thus the walk of the
+    /// empty folders asks for each folder here.
+    ///
+    /// - Parameter path: The path of the folder, relative to the work folder.
+    /// - Returns: `true` when the rules exclude the folder.
+    /// - Throws: ``LibGit2Error`` when the rules cannot be read.
+    func ignores(folder path: String) throws(LibGit2Error) -> Bool {
+        var ignored: Int32 = 0
+        // The `/` at the end tells libgit2 that the path is a folder.
+        try LibGit2.check(git_ignore_path_is_ignored(&ignored, handle, path + "/"))
+        return ignored == LibGit2.trueValue
+    }
+
     /// The path of each entry of the index.
     ///
     /// A file with a merge conflict has an entry for each stage, thus its

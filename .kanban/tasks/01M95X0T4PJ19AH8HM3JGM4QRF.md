@@ -1,14 +1,41 @@
 ---
-position_column: todo
-position_ordinal: '8480'
+comments:
+- actor: claude-code
+  id: 01m962x3y3sba0sxf69avc95c1
+  text: |-
+    Progress, not a step record. Corrected after the first RED run: the earlier text said that `makeDirectory` gives a change. That was wrong.
+    - Found in the code: the viewer is already in `FilesGraphContext`, and all six mutations already use one guard (`FilesGraphResolver.write(in:_:)`). The guard throws a local error in place of `GraphQLToolkitError.externalClientReadOnly`.
+    - Found in the code: two mutations that run at the same time can give one change together, because the writes and the reads of the tree are not in one line.
+    - Found by the first RED run: `makeDirectory` gives no change in `changes(after:)`, because the tree shows only a folder that holds a file. The coordinator decided that the tree shows an empty folder. A hidden folder, a folder that git ignores and a folder that a host pattern excludes stay out of the tree.
+    - `makeDirectory` records nothing in the change journal, because a journal change is a change of a file.
+    - In the work tree: the new tests in FilesGraphMutationTests.swift and FilesGraphTests.swift, and two helpers in FilesGraphChangesTests.swift that are no longer private.
+    - Not in the work tree yet: the production change. It is the patch /private/tmp/claude-501/s/081243763839/scratchpad/impl.full.patch. Apply it after the new tests fail (RED). It replaces impl.patch.
+    - The local pins are updated. The build passes with Router 7d6f637 and Extras 5292621.
+  timestamp: 2026-12-06T16:27:29.603288+00:00
+- actor: claude-code
+  id: 01m96680h002cfnfyqrtcpn0e3
+  text: |-
+    ### implement — changed
+    - evidence: `swift test` one full run, exit 0: 3474 tests in 295 suites passed. The new tests failed first (RED, 15 issues), then passed: 64 tests in FilesGraphMutationTests and FilesGraphTests.
+    - The viewer was already in `FilesGraphContext`, from the earlier work.
+    - The one guard of all the mutations now throws `GraphQLToolkitError.externalClientReadOnly`. The local error is gone. A read-only session gives `FILE_READ_ONLY`.
+    - The change feed runs each write and its read of the tree in one line, so each write gives one change, also when mutations run at the same time.
+    - The file tree shows an empty folder, so a new folder and the remove of an empty folder each give one change. A hidden folder, a folder that git ignores and a folder that a host pattern excludes stay out of the tree.
+    - A write to a path that is not in the tree gives no change in `changes(after:)`. `makeDirectory` records nothing in the change journal, because a journal change is a change of a file.
+    - The tests use `makeDirectory` and the other five mutations. The name `addFolder` is in ^1yzgwrs.
+    - files: FilesGraph.swift, FilesGraphMutations.swift, FilesGraphChanges.swift, FilesGraphTree.swift, FileWalker.swift, LibGit2ListedFiles.swift, FilesGraphMutationTests.swift, FilesGraphTests.swift, FilesGraphChangesTests.swift, docs/GUIDE.md
+    - next: review
+  timestamp: 2026-12-06T17:25:52.288075+00:00
+position_column: doing
+position_ordinal: '8380'
 title: The write guard of the `files` endpoint
 ---
 The `files` endpoint is read-only today. Each mutation uses the one `FileContext` and the `PathGuard` of the verbs, so the endpoint and `tools.files` obey the same limits. A file has no `layer`, no `enabled` and no diagnostics.
 
-- [ ] Give the viewer to `FilesGraphContext`. Today `FilesGraph.execute` drops it.
-- [ ] One guard for each mutation: it refuses a viewer with the trust `external` with `EXTERNAL_CLIENT_READ_ONLY`, and it refuses each write when the session is `readOnly`.
-- [ ] Each write of the endpoint goes to the change journal of the session and gives one change in `changes(after:)`.
-- [ ] Tests with one small mutation, for example `addFolder`.
+- [x] Give the viewer to `FilesGraphContext`. Today `FilesGraph.execute` drops it.
+- [x] One guard for each mutation: it refuses a viewer with the trust `external` with `EXTERNAL_CLIENT_READ_ONLY`, and it refuses each write when the session is `readOnly`.
+- [x] Each write of the endpoint goes to the change journal of the session and gives one change in `changes(after:)`.
+- [x] Tests with one small mutation, for example `addFolder`.
 
 ## Context
 

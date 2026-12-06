@@ -41,9 +41,10 @@ import GraphQL
 ///
 /// A mutation of an external client gives `EXTERNAL_CLIENT_READ_ONLY`, and a
 /// mutation on a read-only session gives `FILE_READ_ONLY`. A write goes to the
-/// change journal of the session, as a write of the verb does, and the
-/// endpoint reads the tree again before the response, so the change is in the
-/// change feed when the response comes.
+/// change journal of the session, as a write of the verb does. The endpoint
+/// runs the writes one after the other and reads the tree again after each
+/// one, so each write gives one change, and the change is in the change feed
+/// when the response comes.
 ///
 /// Its changes follow EXTRAS-9 rule 9: `Query.cursor` gives the cursor of the
 /// newest change, and `Subscription.changes(after:)` gives each change of the
@@ -207,9 +208,6 @@ enum FilesGraphError: CodedError, Equatable {
         /// The code of ``FilesGraphError/gitFailed(reason:)``.
         case gitFailed = "GIT_FAILED"
 
-        /// The code of ``FilesGraphError/externalClientReadOnly``.
-        case externalClientReadOnly = "EXTERNAL_CLIENT_READ_ONLY"
-
         /// The code of ``FilesGraphError/readOnly``.
         case readOnly = "FILE_READ_ONLY"
 
@@ -217,7 +215,8 @@ enum FilesGraphError: CodedError, Equatable {
         case invalidFile = "INVALID_FILE"
     }
 
-    /// Each code that the endpoint gives, for the conformance check.
+    /// Each code of the endpoint itself, for the conformance check. The
+    /// toolkit owns its own codes, for example `EXTERNAL_CLIENT_READ_ONLY`.
     static let codes = Code.allCases.map(\.rawValue)
 
     /// `PATH_REFUSED`: the `PathGuard` of the files capability refuses the
@@ -230,10 +229,6 @@ enum FilesGraphError: CodedError, Equatable {
     /// `GIT_FAILED`: libgit2 cannot read the status or the files of the
     /// repository of the session folder.
     case gitFailed(reason: String)
-
-    /// `EXTERNAL_CLIENT_READ_ONLY`: an external client sent a mutation. Only
-    /// the devices of the user and the agent of the session change the files.
-    case externalClientReadOnly
 
     /// `FILE_READ_ONLY`: the session is read-only, so no mutation can change
     /// a file.
@@ -250,7 +245,6 @@ enum FilesGraphError: CodedError, Equatable {
         case .pathRefused: Code.pathRefused.rawValue
         case .unreadableFile: Code.unreadableFile.rawValue
         case .gitFailed: Code.gitFailed.rawValue
-        case .externalClientReadOnly: Code.externalClientReadOnly.rawValue
         case .readOnly: Code.readOnly.rawValue
         case .invalidFile: Code.invalidFile.rawValue
         }
@@ -265,9 +259,6 @@ enum FilesGraphError: CodedError, Equatable {
             "The file \(path) is in the session folder, but it cannot be read: \(reason)"
         case .gitFailed(let reason):
             "The diffs cannot be read from the git repository of the session folder: \(reason)"
-        case .externalClientReadOnly:
-            "An external client cannot change the files of the session. Ask the agent of the session to make "
-                + "the change."
         case .readOnly:
             "The session is read-only, so no file of the session can change."
         case .invalidFile(let correction):

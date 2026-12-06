@@ -10,6 +10,10 @@
 // reads run one after the other, so each read compares with the read before
 // it.
 //
+// A mutation of the endpoint runs in the same line as the reads: its write,
+// then its read, with no other write or read between them. Thus the change of
+// a mutation is one change, and not a part of the change of another mutation.
+//
 // The feed starts at the first `cursor` or `changes` call: it starts the
 // watch, then reads the first tree. A change during that first read starts
 // one more read, so no change after the cursor is lost.
@@ -61,6 +65,18 @@ final class FilesGraphChangeFeed: Sendable {
     func rescan() async {
         await tree.rescan()
     }
+
+    /// Runs one write, then reads the tree again, and records the difference
+    /// as one change. No other write or read of the feed runs between the
+    /// two.
+    ///
+    /// - Parameter write: The write. It must not call the feed.
+    /// - Returns: The result of the write.
+    /// - Throws: The error of the write. The feed reads the tree also then,
+    ///   because a write can change a part of the tree before it fails.
+    func record<Output: Sendable>(_ write: @escaping @Sendable () async throws -> Output) async throws -> Output {
+        try await tree.record(write)
+    }
 }
 
 /// The tree of the last read of a session folder, and the reads that update
@@ -94,8 +110,9 @@ actor FilesGraphTreeState {
     /// ``start()`` waits for the same task.
     private var starting: Task<Void, Never>?
 
-    /// The last read that a caller asked for. The next read waits for it.
-    private var lastRead: Task<Void, Never>?
+    /// The last turn that a caller asked for: a read, or a write and its
+    /// read. The next turn waits for it.
+    private var lastTurn: Task<Void, Never>?
 
     /// Makes the state of a session folder.
     ///
@@ -125,14 +142,47 @@ actor FilesGraphTreeState {
     /// Reads the tree again after the start, and records the difference as
     /// one change. The reads run one after the other.
     func rescan() async {
+        await takeTurn {}.value
+    }
+
+    /// Runs one write after the start, then reads the tree again, and records
+    /// the difference as one change.
+    ///
+    /// The write runs in a task of its own turn, so a caller that is cancelled
+    /// does not stop a write or its read part of the way.
+    ///
+    /// - Parameter write: The write. It must not ask for a turn.
+    /// - Returns: The result of the write.
+    /// - Throws: The error of the write, after the read.
+    func record<Output: Sendable>(_ write: @escaping @Sendable () async throws -> Output) async throws -> Output {
+        let outcome = await takeTurn { () async -> Result<Output, any Error> in
+            do {
+                return .success(try await write())
+            } catch {
+                return .failure(error)
+            }
+        }.value
+        return try outcome.get()
+    }
+
+    /// Puts one turn at the end of the line: some work, then a read of the
+    /// tree that records the difference as one change.
+    ///
+    /// - Parameter work: The work before the read.
+    /// - Returns: The task of the turn, which ends after the read.
+    private func takeTurn<Output: Sendable>(
+        _ work: @escaping @Sendable () async -> Output
+    ) async -> Task<Output, Never> {
         await start()
-        let previous = lastRead
-        let read = Task {
+        let previous = lastTurn
+        let turn = Task {
             await previous?.value
+            let output = await work()
             await self.readAndRecord()
+            return output
         }
-        lastRead = read
-        await read.value
+        lastTurn = Task { _ = await turn.value }
+        return turn
     }
 
     /// Starts the watch, then reads the first tree. The watch starts first,

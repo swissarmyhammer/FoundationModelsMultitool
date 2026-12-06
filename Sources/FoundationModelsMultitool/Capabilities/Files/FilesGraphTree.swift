@@ -8,7 +8,9 @@
 // drops each file that a host exclude pattern names, so a client sees no file
 // that the search verbs of the model skip. A package (for example an `.rtfd`
 // document or an `.app` bundle) is one leaf, as the Finder shows it, and the
-// tree has each folder that holds a leaf.
+// tree has each folder that holds a leaf. The tree also has each empty folder
+// that the same rules do not exclude, so a new folder and the remove of an
+// empty folder are each a change of the tree.
 
 import Foundation
 
@@ -17,7 +19,7 @@ enum FilesGraphKind: String, Codable, CaseIterable, Sendable {
     /// A regular file.
     case file = "FILE"
 
-    /// A folder that holds at least one item of the tree.
+    /// A folder that holds at least one item of the tree, or an empty folder.
     case folder = "FOLDER"
 
     /// A folder that the system shows as one file, for example an `.rtfd`
@@ -64,8 +66,16 @@ enum FilesGraphTree {
             !excludePatterns.excludes(relativePath: path)
         }
         var packages = PackageFinder(root: canonicalRoot)
-        let leaves = Set(files.map { path in packages.leaf(of: path) })
-        let folders = Set(leaves.flatMap(Self.folders(holding:)))
+        var leaves = Set(files.map { path in packages.leaf(of: path) })
+        var folders: Set<String> = []
+        for folder in FileWalker.emptyFolders(under: canonicalRoot, excluding: excludePatterns) {
+            if let package = packages.package(at: folder) {
+                leaves.insert(package)
+            } else {
+                folders.formUnion(Self.folders(holding: folder) + [folder])
+            }
+        }
+        folders.formUnion(leaves.flatMap(Self.folders(holding:)))
         let leafItems = leaves.map { path in
             item(at: path, kind: packages.isPackage(path) ? .package : .file, under: canonicalRoot)
         }
@@ -175,6 +185,17 @@ struct PackageFinder {
     /// - Returns: The path of the leaf.
     mutating func leaf(of path: String) -> String {
         FilesGraphTree.folders(holding: path).first { folder in examine(folder) } ?? path
+    }
+
+    /// The outer package that holds a folder, or the folder itself when it is
+    /// a package.
+    ///
+    /// - Parameter folder: The path of the folder, relative to the session
+    ///   folder.
+    /// - Returns: The path of the package, or `nil` for a folder that is not a
+    ///   package and is in no package.
+    mutating func package(at folder: String) -> String? {
+        (FilesGraphTree.folders(holding: folder) + [folder]).first { candidate in examine(candidate) }
     }
 
     /// Tells if the finder found a package at a path.

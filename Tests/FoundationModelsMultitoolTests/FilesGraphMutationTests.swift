@@ -24,6 +24,9 @@ struct FilesGraphMutationTests {
     /// The text of each file that a case writes.
     private static let text = "hello\n"
 
+    /// The number of mutations that a case runs at the same time.
+    private static let concurrentWriteCount = 16
+
     /// The document that writes `a.md` with `addFile`.
     private static let addFile = ##"mutation { addFile(input: { path: "a.md", content: "# A\n" }) { id kind text } }"##
 
@@ -289,22 +292,140 @@ struct FilesGraphMutationTests {
 
     // MARK: - Who can write
 
-    @Test("a mutation of an external client gives EXTERNAL_CLIENT_READ_ONLY and writes nothing")
-    func anExternalClientCannotWrite() async throws {
-        let setup = Setup()
+    /// One call of each mutation of the endpoint, over the files that
+    /// ``MutationCall/makeSetup(readOnly:recordsChanges:)`` writes.
+    enum MutationCall: String, CaseIterable, Sendable {
+        case addFile, updateFile, removeFile, patchFiles, makeDirectory, removeDirectory
 
-        let reply = try await setup.run(Self.addFile, viewer: .external())
+        /// Makes a session folder with `a.txt` and `Old/b.txt`, the files
+        /// that the calls change.
+        ///
+        /// - Parameters:
+        ///   - readOnly: Whether the session forbids the writes.
+        ///   - recordsChanges: Whether the writes record their changes in the
+        ///     change journal.
+        /// - Returns: The session folder and its endpoint.
+        static func makeSetup(readOnly: Bool = false, recordsChanges: Bool = false) throws -> Setup {
+            let setup = Setup(readOnly: readOnly, recordsChanges: recordsChanges)
+            try setup.write("a.txt", text: FilesGraphMutationTests.text)
+            try setup.write("Old/b.txt", text: FilesGraphMutationTests.text)
+            return setup
+        }
 
-        #expect(reply.codes == ["EXTERNAL_CLIENT_READ_ONLY"] && setup.text(of: "a.md") == nil)
+        /// The document of the call.
+        var document: String {
+            switch self {
+            case .addFile:
+                #"mutation { addFile(input: { path: "new.txt", content: "x" }) { id } }"#
+            case .updateFile:
+                #"mutation { updateFile(input: { path: "a.txt", find: ["hello"], replace: ["goodbye"] }) { id } }"#
+            case .removeFile:
+                #"mutation { removeFile(input: { path: "a.txt" }) { id } }"#
+            case .patchFiles:
+                FilesGraphMutationTests.patchFiles
+            case .makeDirectory:
+                #"mutation { makeDirectory(input: { path: "New" }) { path } }"#
+            case .removeDirectory:
+                #"mutation { removeDirectory(input: { path: "Old", recursive: true }) { path } }"#
+            }
+        }
+
+        /// The path of each file that the call records in the change journal,
+        /// relative to the session folder. A journal change is a change of a
+        /// file, so a new folder records none.
+        var journalPaths: [String] {
+            switch self {
+            case .addFile: ["new.txt"]
+            case .updateFile, .removeFile: ["a.txt"]
+            case .patchFiles: ["p.txt"]
+            case .makeDirectory: []
+            case .removeDirectory: ["Old/b.txt"]
+            }
+        }
+
+        /// Runs the call.
+        ///
+        /// - Parameters:
+        ///   - setup: The session folder and its endpoint.
+        ///   - viewer: The client of the call, or `nil` for the agent.
+        /// - Returns: The response.
+        func run(on setup: Setup, viewer: GraphQLViewer? = nil) async throws -> GraphQLReply {
+            let variables: [String: Map] =
+                self == .patchFiles
+                ? ["patch": .string(FilesGraphMutationTests.addPatch("p.txt", in: setup.root))] : [:]
+            return try await setup.run(document, variables: variables, viewer: viewer)
+        }
     }
 
-    @Test("a mutation on a read-only session gives FILE_READ_ONLY and writes nothing")
-    func aReadOnlySessionCannotWrite() async throws {
-        let setup = Setup(readOnly: true)
+    /// A device of the user, which can write.
+    private static let deviceViewer = GraphQLViewer(clientId: "client-device", trust: .userDevice)
 
-        let reply = try await setup.run(Self.addFile)
+    /// Reads the changes that the endpoint recorded after a cursor. The read
+    /// makes one more file, and the change of that file ends the list, so the
+    /// read does not wait for a change that does not come.
+    ///
+    /// - Parameters:
+    ///   - setup: The session folder and its endpoint.
+    ///   - cursor: The cursor.
+    /// - Returns: The `added`, `changed` and `removed` paths of each change.
+    private static func changes(of setup: Setup, after cursor: String) async throws -> [[[String]]] {
+        let lastFile = "the-last-change.txt"
+        try setup.write(lastFile)
+        await setup.graph.changes.rescan()
+        var iterator = try await FilesGraphChangesTests.subscribe(to: setup.graph, after: cursor).makeAsyncIterator()
+        var changes: [[[String]]] = []
+        while true {
+            let change = try await FilesGraphChangesTests.nextChange(of: &iterator)
+            let paths = try #require([change["added"], change["changed"], change["removed"]] as? [[String]])
+            guard !paths.joined().contains(lastFile) else {
+                return changes
+            }
+            changes.append(paths)
+        }
+    }
 
-        #expect(reply.codes == ["FILE_READ_ONLY"] && setup.text(of: "a.md") == nil)
+    @Test("the calls of the guard tests are all the mutations of the schema")
+    func theCallsAreAllTheMutations() throws {
+        let mutation = try #require(try buildSchema(source: Setup().graph.schema).mutationType)
+
+        #expect(try Set(mutation.fields().keys) == Set(MutationCall.allCases.map(\.rawValue)))
+    }
+
+    @Test(
+        "each mutation of an external client gives the shared EXTERNAL_CLIENT_READ_ONLY error",
+        arguments: MutationCall.allCases)
+    func anExternalClientGetsTheSharedError(call: MutationCall) async throws {
+        let reply = try await call.run(on: MutationCall.makeSetup(), viewer: .external())
+
+        let error = GraphQLToolkitError.externalClientReadOnly
+        #expect(reply.codes == [error.code] && reply.messages == [error.message])
+    }
+
+    @Test("each mutation of an external client changes nothing", arguments: MutationCall.allCases)
+    func anExternalClientChangesNothing(call: MutationCall) async throws {
+        let setup = try MutationCall.makeSetup()
+        let cursor = try await GraphQLReply.cursor(of: setup.graph)
+
+        _ = try await call.run(on: setup, viewer: .external())
+
+        #expect(try await Self.changes(of: setup, after: cursor).isEmpty)
+    }
+
+    @Test("each mutation on a read-only session gives FILE_READ_ONLY", arguments: MutationCall.allCases)
+    func aReadOnlySessionGivesFileReadOnly(call: MutationCall) async throws {
+        let reply = try await call.run(on: MutationCall.makeSetup(readOnly: true), viewer: Self.deviceViewer)
+
+        #expect(reply.codes == ["FILE_READ_ONLY"])
+    }
+
+    @Test("each mutation on a read-only session changes nothing", arguments: MutationCall.allCases)
+    func aReadOnlySessionChangesNothing(call: MutationCall) async throws {
+        let setup = try MutationCall.makeSetup(readOnly: true)
+        let cursor = try await GraphQLReply.cursor(of: setup.graph)
+
+        _ = try await call.run(on: setup)
+
+        #expect(try await Self.changes(of: setup, after: cursor).isEmpty)
     }
 
     @Test("a mutation with a path outside the session folder gives PATH_REFUSED")
@@ -316,14 +437,40 @@ struct FilesGraphMutationTests {
 
     // MARK: - The change journal and the change feed
 
-    @Test("a write of a mutation goes to the change journal of the session")
-    func aWriteGoesToTheJournal() async throws {
-        let setup = Setup(recordsChanges: true)
+    @Test("each mutation records the files that it changed in the change journal", arguments: MutationCall.allCases)
+    func aWriteGoesToTheJournal(call: MutationCall) async throws {
+        let setup = try MutationCall.makeSetup(recordsChanges: true)
 
-        _ = try await setup.run(Self.addFile)
+        _ = try await call.run(on: setup)
         let changes = await setup.context.changes.drain().changes
 
-        #expect(changes.map(\.path) == [setup.root.appendingPathComponent("a.md").path])
+        #expect(changes.map(\.path) == call.journalPaths.map { setup.root.appendingPathComponent($0).path })
+    }
+
+    @Test("each mutation of a device of the user gives one change in changes(after:)", arguments: MutationCall.allCases)
+    func aWriteGivesOneChange(call: MutationCall) async throws {
+        let setup = try MutationCall.makeSetup()
+        let cursor = try await GraphQLReply.cursor(of: setup.graph)
+
+        _ = try await call.run(on: setup, viewer: Self.deviceViewer)
+
+        #expect(try await Self.changes(of: setup, after: cursor).count == 1)
+    }
+
+    @Test(
+        "the remove of an empty folder gives one change",
+        arguments: [
+            #"mutation { removeDirectory(input: { path: "Empty" }) { path } }"#,
+            #"mutation { removeFile(input: { path: "Empty", directory: true }) { id } }"#,
+        ])
+    func theRemoveOfAnEmptyFolderGivesOneChange(document: String) async throws {
+        let setup = Setup()
+        try setup.makeFolder("Empty")
+        let cursor = try await GraphQLReply.cursor(of: setup.graph)
+
+        _ = try await setup.run(document)
+
+        #expect(try await Self.changes(of: setup, after: cursor) == [[[], [], ["Empty"]]])
     }
 
     @Test("a write of a mutation is in the change feed when the response comes")
@@ -334,5 +481,24 @@ struct FilesGraphMutationTests {
         _ = try await setup.run(Self.addFile)
 
         #expect(try await GraphQLReply.cursor(of: setup.graph) != cursor)
+    }
+
+    @Test("mutations that run at the same time each give their own change")
+    func concurrentWritesEachGiveOneChange() async throws {
+        let setup = Setup()
+        let cursor = try await GraphQLReply.cursor(of: setup.graph)
+        let files = (1...Self.concurrentWriteCount).map { "file\($0).txt" }
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for file in files {
+                group.addTask {
+                    _ = try await setup.run(#"mutation { addFile(input: { path: "\#(file)", content: "x" }) { id } }"#)
+                }
+            }
+            try await group.waitForAll()
+        }
+
+        let changes = try await Self.changes(of: setup, after: cursor)
+        #expect(Set(changes) == Set(files.map { [[$0], [], []] }) && changes.count == files.count)
     }
 }
