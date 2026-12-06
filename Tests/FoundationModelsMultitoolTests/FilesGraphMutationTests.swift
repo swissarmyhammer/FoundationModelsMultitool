@@ -654,6 +654,9 @@ struct FilesGraphMutationTests {
         case addFile, addFileInAnAbsentFolder, updateFileWithContent, updateFileWithEdits, updateOfAReadOnlyFile
         case updateOfABinaryFile, removeFile, removeFileOfAFolder, patchFiles, addFolder, addFolderOnAFile
         case removeFolder, removeFolderOfAFile, removeFolderOfTheRoot, pathThroughTheParent, glob, grep
+        case updateOfAReadOnlyFileWithContent, updateOfAFolderWithContent, updateWithContentAndEdits
+        case updateWithNoChange, updateOfAnAbsentFile, removeOfAnAbsentFile, removeOfAnAbsentFolder
+        case files, filesInAnAbsentFolder, filesOfAFile, filesThroughTheParent
 
         /// The document of the call.
         ///
@@ -666,7 +669,7 @@ struct FilesGraphMutationTests {
             case .addFile: #"mutation { addFile(input: { path: "\#(folder)/b.txt", content: "x" }) { id } }"#
             case .addFileInAnAbsentFolder:
                 #"mutation { addFile(input: { path: "\#(folder)/No/b.txt", content: "x" }) { id } }"#
-            case .updateFileWithContent:
+            case .updateFileWithContent, .updateOfAReadOnlyFileWithContent:
                 #"mutation { updateFile(input: { path: "\#(folder)/a.txt", content: "x" }) { id } }"#
             case .updateFileWithEdits, .updateOfAReadOnlyFile, .updateOfABinaryFile:
                 #"mutation { updateFile(input: { path: "\#(folder)/a.txt", \#(edit) }) { id } }"#
@@ -681,6 +684,28 @@ struct FilesGraphMutationTests {
             case .pathThroughTheParent: #"mutation { removeFile(input: { path: "\#(folder)/../a.txt" }) { id } }"#
             case .glob: #"{ glob(pattern: "*", path: "\#(folder)/No") { __typename } }"#
             case .grep: #"{ grep(pattern: "x", path: "\#(folder)/No.txt") { __typename } }"#
+            case .updateOfAFolderWithContent:
+                #"mutation { updateFile(input: { path: "\#(folder)", content: "x" }) { id } }"#
+            case .updateWithContentAndEdits:
+                #"mutation { updateFile(input: { path: "\#(folder)/a.txt", content: "x", \#(edit) }) { id } }"#
+            case .updateWithNoChange: #"mutation { updateFile(input: { path: "\#(folder)/a.txt" }) { id } }"#
+            case .updateOfAnAbsentFile:
+                #"mutation { updateFile(input: { path: "\#(folder)/No.txt", content: "x" }) { id } }"#
+            case .removeOfAnAbsentFile: #"mutation { removeFile(input: { path: "\#(folder)/No.txt" }) { id } }"#
+            case .removeOfAnAbsentFolder: #"mutation { removeFolder(input: { path: "\#(folder)/No" }) { id } }"#
+            case .files: #"{ files(path: "\#(folder)/No") { id } }"#
+            case .filesInAnAbsentFolder: #"{ files(path: "\#(folder)/No/Inner") { id } }"#
+            case .filesOfAFile: #"{ files(path: "\#(folder)/a.txt") { id } }"#
+            case .filesThroughTheParent: #"{ files(path: "\#(folder)/../Locked") { id } }"#
+            }
+        }
+
+        /// The code of the error.
+        var code: String {
+            switch self {
+            case .pathThroughTheParent, .filesThroughTheParent: "PATH_REFUSED"
+            case .updateOfAnAbsentFile, .removeOfAnAbsentFile, .removeOfAnAbsentFolder: "NOT_FOUND"
+            default: "INVALID_FILE"
             }
         }
 
@@ -690,7 +715,9 @@ struct FilesGraphMutationTests {
         }
 
         /// The permission bits of `Locked/a.txt`.
-        var fileMode: Int { self == .updateOfAReadOnlyFile ? 0o444 : 0o644 }
+        var fileMode: Int {
+            [.updateOfAReadOnlyFile, .updateOfAReadOnlyFileWithContent].contains(self) ? 0o444 : 0o644
+        }
 
         /// The permission bits of a folder that refuses each change.
         static let lockedFolderMode = 0o555
@@ -715,8 +742,7 @@ struct FilesGraphMutationTests {
 
         let reply = try await setup.run(call.document(in: setup.root), variables: variables)
 
-        let code = call == .pathThroughTheParent ? "PATH_REFUSED" : "INVALID_FILE"
-        #expect(reply.codes == [code], "messages: \(reply.messages)")
+        #expect(reply.codes == [call.code], "messages: \(reply.messages)")
         #expect(!reply.messages.contains { $0.contains(setup.root.path) }, "messages: \(reply.messages)")
     }
 

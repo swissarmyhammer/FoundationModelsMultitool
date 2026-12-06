@@ -425,7 +425,7 @@ extension FilesGraphResolver {
     private func existingURL(of path: String) throws -> URL {
         let url = try guardedURL(of: path)
         guard try item(at: url) != nil else {
-            throw GraphQLToolkitError.notFound(kind: Self.itemKind, id: path)
+            throw GraphQLToolkitError.notFound(kind: Self.itemKind, id: context.pathGuard.shownPath(path))
         }
         return url
     }
@@ -461,7 +461,7 @@ extension FilesGraphResolver {
     ///   write.
     private func writtenItem(at url: URL, path: String) throws -> FilesGraphFile {
         guard let item = try item(at: url) else {
-            throw GraphQLToolkitError.notFound(kind: Self.itemKind, id: path)
+            throw GraphQLToolkitError.notFound(kind: Self.itemKind, id: context.pathGuard.shownPath(path))
         }
         return item
     }

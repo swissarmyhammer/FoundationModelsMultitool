@@ -85,7 +85,8 @@ extension List {
                 guard FileWalker.isDirectory(directory.path),
                     let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
                 else {
-                    return .failure(PathViolation(Self.notADirectoryMessage(path ?? directory.path)))
+                    let shownPath = context.pathGuard.shownPath(path ?? directory.path)
+                    return .failure(PathViolation(Self.notADirectoryMessage(shownPath)))
                 }
                 return .success((directory, names))
             }
