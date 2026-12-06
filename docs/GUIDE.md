@@ -105,11 +105,13 @@ same path guard and the same change journal:
 | `Mutation.patchFiles` | `patch` | `patch` |
 | `Mutation.makeDirectory` | `makeDirectory` | none |
 | `Mutation.removeDirectory` | `removeDirectory` | none |
-| `Query.glob` | `glob` | none |
-| `Query.grep` | `grep` | none |
+| `Query.glob` | `glob` | `globFiles`, `matchFiles` |
+| `Query.grep` | `grep` | `grepFiles`, `searchFiles` |
 
 - Each field takes the parameter names of its verb, with the same aliases
   (for example `file` for `path`). `Query.file` takes `id` for `path`.
+- `Query.glob` and `Query.grep` obey the ignore rules of git and the
+  `excludePatterns` of the host, as their verbs do.
 - A mutation of an external client gives `EXTERNAL_CLIENT_READ_ONLY`, and a
   mutation on a read-only session gives `FILE_READ_ONLY`. A path outside the
   session gives `PATH_REFUSED`. A call that the verb refuses gives

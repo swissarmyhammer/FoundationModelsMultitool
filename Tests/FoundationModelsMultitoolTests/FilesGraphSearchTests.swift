@@ -5,6 +5,9 @@
 // Each case uses its own temporary session folder.
 
 import Foundation
+import FoundationModels
+import FoundationModelsExtras
+import GraphQL
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -26,6 +29,145 @@ struct FilesGraphSearchTests {
         try setup.write("Sources/util.swift", text: "func help() {}\n")
         try setup.write("README.md", text: "The answer is here.\n")
         return setup
+    }
+
+    /// A session folder in a git repository: one file to find, one file that
+    /// `.gitignore` ignores, and one file that a host exclude pattern names.
+    ///
+    /// - Returns: The setup.
+    private static func treeWithSkippedFiles() throws -> Setup {
+        let setup = Setup(excludePatterns: ["hidden/"])
+        try setup.write(".gitignore", text: "ignored/\n")
+        try setup.write("kept.txt", text: "needle\n")
+        try setup.write("ignored/a.txt", text: "needle\n")
+        try setup.write("hidden/b.txt", text: "needle\n")
+        try GitFixture.initRepository(at: setup.root)
+        return setup
+    }
+
+    /// The names of the arguments of a query of the schema.
+    ///
+    /// - Parameter query: The name of the query.
+    /// - Returns: The names.
+    private static func argumentNames(of query: String) throws -> Set<String> {
+        let type = try #require(try buildSchema(source: Setup().graph.schema).queryType)
+        return Set(try #require(try type.fields()[query]).args.keys)
+    }
+
+    /// The names of the parameters of a verb of `tools.files`.
+    ///
+    /// - Parameter verb: The verb.
+    /// - Returns: The names.
+    private static func parameterNames(of verb: any Tool) throws -> Set<String> {
+        let schema = try JSONSerialization.jsonObject(with: JSONEncoder().encode(verb.parameters)) as? [String: Any]
+        return Set(try #require(schema?["properties"] as? [String: Any]).keys)
+    }
+
+    /// Each alias of `glob` and `grep`, with its query.
+    private static let aliases = [
+        ("globFiles", "glob"), ("matchFiles", "glob"), ("grepFiles", "grep"), ("searchFiles", "grep"),
+    ]
+
+    /// The query that the name rewrite gives for a name.
+    ///
+    /// - Parameters:
+    ///   - name: The name that a call writes.
+    ///   - rules: The rules of the rewrite. The default is the rules of the
+    ///     endpoint.
+    /// - Returns: The match.
+    private static func match(for name: String, rules: GraphQLNameRules = FilesGraph.rules) throws -> NameMatch {
+        let type = try #require(try buildSchema(source: Setup().graph.schema).queryType)
+        let queries = try type.fields().keys.map { query in
+            CanonicalName(name: query, aliases: rules.aliases.aliases(of: query, in: .selection(type: type.name)))
+        }
+        return NameMatcher.match(for: name, among: queries, at: .topLevelQuery, rules: rules)
+    }
+
+    // MARK: - The names
+
+    @Test("glob has the parameter names of the glob verb")
+    func globHasTheParameterNamesOfTheVerb() throws {
+        #expect(try Self.argumentNames(of: "glob") == Self.parameterNames(of: Glob(context: Setup().context)))
+    }
+
+    @Test("grep has the parameter names of the grep verb")
+    func grepHasTheParameterNamesOfTheVerb() throws {
+        #expect(try Self.argumentNames(of: "grep") == Self.parameterNames(of: Grep(context: Setup().context)))
+    }
+
+    @Test("each alias of glob and grep names its query", arguments: aliases)
+    func eachAliasNamesItsQuery(alias: String, query: String) throws {
+        #expect(try Self.match(for: alias) == .found(canonical: query))
+    }
+
+    @Test("an alias of glob and grep takes no name that has a different meaning", arguments: aliases)
+    func anAliasTakesNoOtherName(alias: String, query: String) throws {
+        var rules = FilesGraph.rules
+        rules.aliases.byType["Query"]?[query] = nil
+
+        #expect(try Self.match(for: alias, rules: rules) == .notFound)
+    }
+
+    @Test(
+        "each name with the general query verb find names the query of its noun",
+        arguments: [
+            ("findFiles", "files"), ("filesFind", "files"), ("getFindFiles", "files"), ("findDiffs", "diffs"),
+            ("findCursor", "cursor"),
+        ])
+    func eachFindNameNamesTheQueryOfItsNoun(name: String, query: String) throws {
+        #expect(try Self.match(for: name) == .found(canonical: query))
+    }
+
+    @Test("glob answers a call by each of its aliases", arguments: ["globFiles", "matchFiles"])
+    func globAnswersItsAliases(alias: String) async throws {
+        let reply = try await Self.sourceTree().run(#"{ \#(alias)(pattern: "main.*") { files } }"#)
+
+        #expect(try reply.object(alias)["files"] as? [String] == ["Sources/main.swift"])
+    }
+
+    @Test("grep answers a call by each of its aliases", arguments: ["grepFiles", "searchFiles"])
+    func grepAnswersItsAliases(alias: String) async throws {
+        let reply = try await Self.sourceTree().run(#"{ \#(alias)(pattern: "help") { fileCount } }"#)
+
+        #expect(try reply.object(alias)["fileCount"] as? Int == 1)
+    }
+
+    @Test("findFiles gives the file tree, as files does")
+    func findFilesGivesTheTree() async throws {
+        let items = try await Self.sourceTree().run("{ findFiles { path } }").list("findFiles")
+
+        #expect(
+            items.map { $0["path"] as? String }
+                == ["README.md", "Sources", "Sources/main.swift", "Sources/util.swift"])
+    }
+
+    // MARK: - The skipped files
+
+    @Test("glob skips the files that git ignores and the files that the host excludes")
+    func globSkipsTheIgnoredAndTheExcludedFiles() async throws {
+        let result = try await Self.treeWithSkippedFiles().run(
+            #"{ glob(pattern: "*.txt") { files } }"#
+        ).object("glob")
+
+        #expect(result["files"] as? [String] == ["kept.txt"])
+    }
+
+    @Test("glob with respectGitIgnore false gives the files that git ignores, and not the files that the host excludes")
+    func globWithNoIgnoreRulesSkipsTheExcludedFiles() async throws {
+        let result = try await Self.treeWithSkippedFiles().run(
+            #"{ glob(pattern: "*.txt", respectGitIgnore: false) { files } }"#
+        ).object("glob")
+
+        #expect(Set(result["files"] as? [String] ?? []) == ["kept.txt", "ignored/a.txt"])
+    }
+
+    @Test("grep skips the files that git ignores and the files that the host excludes")
+    func grepSkipsTheIgnoredAndTheExcludedFiles() async throws {
+        let result = try await Self.treeWithSkippedFiles().run(
+            #"{ grep(pattern: "needle", outputMode: "filesWithMatches") { files } }"#
+        ).object("grep")
+
+        #expect(result["files"] as? [String] == ["kept.txt"])
     }
 
     // MARK: - glob

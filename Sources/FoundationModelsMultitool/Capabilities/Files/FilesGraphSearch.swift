@@ -117,9 +117,13 @@ extension FilesGraphResolver {
 
 extension FilesGraphAPI {
     /// The text of the description of the `path` argument of a search.
-    private static let searchPathDescription =
-        "The file or the folder to search, relative to the session folder. None: the session folder. A path outside "
-        + "the folders of the session gives PATH_REFUSED."
+    ///
+    /// - Parameter target: What the path can name, for example `The folder`.
+    /// - Returns: The text.
+    private static func searchPathDescription(of target: String) -> String {
+        "\(target) to search, relative to the session folder. None: the session folder. A path outside "
+            + "the folders of the session gives PATH_REFUSED."
+    }
 
     /// The `GlobResult` type: the result of the `glob` verb.
     ///
@@ -174,7 +178,7 @@ extension FilesGraphAPI {
                 .description(
                     "The glob pattern: *, ?, [...] and ** work. A pattern with no / and no ** matches file names. "
                         + "None, with a path: each file under the path.")
-            Argument("path", at: \.path).description(searchPathDescription)
+            Argument("path", at: \.path).description(searchPathDescription(of: "The folder"))
             Argument("caseSensitive", at: \.caseSensitive).description("Whether the match is sensitive to case.")
             Argument("respectGitIgnore", at: \.respectGitIgnore)
                 .description("Whether the ignore rules of git apply. None: they apply.")
@@ -190,7 +194,7 @@ extension FilesGraphAPI {
     static func grepField() -> SchemaField {
         Field("grep", at: FilesGraphResolver.grep) {
             Argument("pattern", at: \.pattern).description("The regular expression, in Swift Regex syntax.")
-            Argument("path", at: \.path).description(searchPathDescription)
+            Argument("path", at: \.path).description(searchPathDescription(of: "The file or the folder"))
             Argument("glob", at: \.glob).description("A filter of the file names of a folder walk, such as *.swift.")
             Argument("type", at: \.type).description("A filter of a known file type, such as swift, py or md.")
             Argument("caseInsensitive", at: \.caseInsensitive).description("Whether the match ignores case.")

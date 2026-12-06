@@ -328,7 +328,7 @@ type Query {
     pattern: String
 
     """
-    The file or the folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    The folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED.
     """
     path: String
 
