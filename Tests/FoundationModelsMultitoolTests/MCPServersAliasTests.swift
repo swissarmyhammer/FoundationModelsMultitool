@@ -6,6 +6,7 @@
 
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -87,6 +88,40 @@ struct MCPServersAliasTests {
     /// Each verb of each operation.
     static let verbCases = operationCases.flatMap { operation in
         operation.verbs.map { verb in VerbCase(verb: verb, operation: operation) }
+    }
+
+    // MARK: - The table
+
+    /// The full table, as text. An alias or a position that is only in the
+    /// table, or only here, is a failure.
+    private static let expectedTable = NounAliasTable(
+        singular: "mcpServer", plural: "mcpServers",
+        verbs: [
+            "list": ["all"], "show": ["get"], "add": ["create", "new"], "edit": ["update", "change"],
+            "remove": ["delete", "rm", "del"],
+        ],
+        nouns: ["server"],
+        rootFields: [
+            "Query": [
+                "mcpServers": ["servers", "listMcpServers", "listServers", "allMcpServers", "allServers"],
+                "mcpServer": ["server", "showMcpServer", "showServer", "getMcpServer", "getServer"],
+            ],
+            "Mutation": [
+                "addMCPServer": ["addServer", "createMcpServer", "createServer", "newMcpServer", "newServer"],
+                "updateMCPServer": [
+                    "editMcpServer", "editServer", "updateServer", "changeMcpServer", "changeServer",
+                ],
+                "removeMCPServer": [
+                    "removeServer", "deleteMcpServer", "deleteServer", "rmMcpServer", "rmServer", "delMcpServer",
+                    "delServer",
+                ],
+            ],
+            "Subscription": ["changes": ["mcpServerChanges"]],
+        ])
+
+    @Test("the table has each alias at each position, and no other alias")
+    func theTableHasEachAlias() {
+        #expect(MCPServerNames.tables == [Self.expectedTable])
     }
 
     // MARK: - The verbs and the noun

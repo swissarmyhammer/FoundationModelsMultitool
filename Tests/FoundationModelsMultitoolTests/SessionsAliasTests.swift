@@ -198,7 +198,8 @@ struct SessionsAliasTests {
         }
     }
 
-    /// One argument or input field that only the endpoint has.
+    /// One argument or input field of the endpoint at a position that no
+    /// operation of the tool has.
     struct EndpointParameterCase: Sendable, CustomTestStringConvertible {
         /// The name.
         let name: String
@@ -213,8 +214,8 @@ struct SessionsAliasTests {
         var testDescription: String { "\(name) in \(scope)" }
     }
 
-    /// The arguments and the input fields that only the endpoint has, each
-    /// with its aliases.
+    /// The arguments and the input fields at the positions that no operation
+    /// of the tool has, each with its aliases.
     static let endpointParameterCases = [
         EndpointParameterCase(
             name: "fromSession", scope: .inputField(type: "SendMessageInput", coordinate: "Mutation.sendMessage"),
@@ -227,9 +228,11 @@ struct SessionsAliasTests {
         EndpointParameterCase(name: "after", scope: .argument(coordinate: "Query.sessionPage"), aliases: ["cursor"]),
         EndpointParameterCase(
             name: "after", scope: .argument(coordinate: "Query.externalSessions"), aliases: ["cursor"]),
+        EndpointParameterCase(
+            name: "folder", scope: .argument(coordinate: "Subscription.externalSessionChanges"), aliases: ["cwd"]),
     ]
 
-    @Test("the endpoint accepts each name of the parameters that only it has", arguments: endpointParameterCases)
+    @Test("the endpoint accepts each name at the positions that only it has", arguments: endpointParameterCases)
     func theEndpointAcceptsItsOwnParameterNames(_ parameterCase: EndpointParameterCase) {
         let aliases = SessionsGraph.rules.aliases.aliases(of: parameterCase.name, in: parameterCase.scope)
 
@@ -336,13 +339,27 @@ struct SessionsAliasTests {
         return String(answer.prefix { !$0.isNumber })
     }
 
+    /// Expects that a call with no `op` gives the answer of the call that
+    /// names the operation.
+    ///
+    /// - Parameters:
+    ///   - inferenceCase: The call and its operation.
+    ///   - sourceLocation: The position of a failure. The default is the
+    ///     position of the caller.
+    /// - Throws: What the tool throws.
+    private static func expectInference(
+        of inferenceCase: InferenceCase, sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
+        let named = try await answer(to: [("op", inferenceCase.op)] + inferenceCase.fields)
+        let inferred = try await answer(to: inferenceCase.fields)
+
+        #expect(!named.isEmpty, sourceLocation: sourceLocation)
+        #expect(inferred == named, sourceLocation: sourceLocation)
+    }
+
     @Test("a call with no op runs the same operation as the call that names it", arguments: inferenceCases)
     func aCallWithNoOpRunsItsOperation(_ inferenceCase: InferenceCase) async throws {
-        let named = try await Self.answer(to: [("op", inferenceCase.op)] + inferenceCase.fields)
-        let inferred = try await Self.answer(to: inferenceCase.fields)
-
-        #expect(!named.isEmpty)
-        #expect(inferred == named)
+        try await Self.expectInference(of: inferenceCase)
     }
 
     /// `folder` is an alias of `cwd` on `start session`. This test shows that
@@ -351,15 +368,8 @@ struct SessionsAliasTests {
     /// noun, the call runs the same operation.
     @Test("a call with no op, a message and a folder runs start session")
     func aCallWithNoOpTakesTheFolderOfAStart() async throws {
-        let fields = InferenceCase(
-            texts: ["message": "Fix it.", "folder": "/work/project"], op: StartSession.opString
-        ).fields
-
-        let named = try await Self.answer(to: [("op", StartSession.opString)] + fields)
-        let inferred = try await Self.answer(to: fields)
-
-        #expect(!named.isEmpty)
-        #expect(inferred == named)
+        try await Self.expectInference(
+            of: InferenceCase(texts: ["message": "Fix it.", "folder": "/work/project"], op: StartSession.opString))
     }
 
     // MARK: - The verbs
@@ -438,36 +448,15 @@ struct SessionsAliasTests {
         #expect(reply.rewrote(fieldCase.alias, to: fieldCase.field), "rewrites: \(reply.rewrites)")
     }
 
-    /// The aliases of each mutation, by the name of the mutation. They are
-    /// text, for the reason that ``parameterAliases`` gives.
-    private static let mutationAliases: [String: Set<String>] = [
-        "startSession": ["start"],
-        "tagSession": ["tag"],
-        "untagSession": ["untag"],
-        "renameSession": ["rename"],
-        "pinSession": ["pin"],
-        "unpinSession": ["unpin"],
-        "archiveSession": ["archive"],
-        "unarchiveSession": ["unarchive"],
-        "forkSession": ["fork", "branch", "branchSession"],
-        "sendMessage": ["send"],
-        "replyMessage": ["reply"],
-        "shareSession": ["share", "publish", "publishSession"],
-        "updateSessionShare": ["update", "updateShare", "refresh", "refreshShare"],
-        "stopSharingSession": ["stop", "stopSharing"],
-        "continueExternalSession": ["continue"],
-        "rebuildExternalSessionIndex": ["rebuild"],
-    ]
+    @Test("pagedSessions and sessionsPage are aliases of sessionPage", arguments: ["pagedSessions", "sessionsPage"])
+    func theNamesOfTheSessionPage(_ name: String) async throws {
+        let setup = try Setup()
 
-    @Test("each mutation has the aliases of its verb")
-    func eachMutationHasTheAliasesOfItsVerb() {
-        let aliases = Dictionary(
-            uniqueKeysWithValues: SessionsGraphMutation.all.map { mutation in
-                let names = SessionsGraph.rules.aliases.aliases(of: mutation.name, in: .selection(type: "Mutation"))
-                return (mutation.name, Set(names))
-            })
+        let reply = try await setup.run("{ \(name) { sessions { id } } }")
+        let page = try reply.object(name)
 
-        #expect(aliases == Self.mutationAliases)
+        #expect((page["sessions"] as? [[String: Any]])?.map { $0["id"] as? String } == [setup.id])
+        #expect(reply.rewrote(name, to: "sessionPage"), "rewrites: \(reply.rewrites)")
     }
 
     /// `find` has two older meanings, and no caller may break (D86): the tool
