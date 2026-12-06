@@ -47,10 +47,10 @@ struct WebVerbArgumentTests {
     // MARK: Fetch bounds
 
     /// The smallest `maxCharacters`.
-    private static let minimumMaxCharacters = 500
+    private static let minimumMaxCharacters = 1
 
-    /// The largest `maxCharacters`.
-    private static let maximumMaxCharacters = 200_000
+    /// A `maxCharacters` that is more than the old maximum, 200000.
+    private static let largeMaxCharacters = 200_001
 
     /// The correction for a bad `url`, before the value.
     private static let urlCorrectionLead = "The `url` parameter must be an absolute http or https URL: "
@@ -63,7 +63,7 @@ struct WebVerbArgumentTests {
 
     /// The correction for a bad `maxCharacters`.
     private static let maxCharactersCorrection =
-        "The `maxCharacters` parameter must be a character count between 500 and 200000."
+        "The `maxCharacters` parameter must be a character count of 1 or more."
 
     /// The HTTP status of a rate limit.
     private static let tooManyRequestsStatus = 429
@@ -291,17 +291,33 @@ extension WebVerbArgumentTests {
     }
 
     @Test(
-        "a maxCharacters out of 500 to 200000 gives the maxCharacters correction",
-        arguments: [minimumMaxCharacters - 1, maximumMaxCharacters + 1])
+        "a maxCharacters of less than 1 gives the maxCharacters correction",
+        arguments: [minimumMaxCharacters - 1, -1])
     func badMaxCharactersIsCorrected(maxCharacters: Int) async throws {
         let result = try await WebVerbFixture().fetch(maxCharacters: maxCharacters)
         #expect(result.correction == Self.maxCharactersCorrection)
     }
 
-    @Test("a maxCharacters of 500 or 200000 is accepted", arguments: [minimumMaxCharacters, maximumMaxCharacters])
+    @Test(
+        "each maxCharacters of 1 or more gives a window of that size",
+        arguments: [minimumMaxCharacters, largeMaxCharacters])
     func boundMaxCharactersIsAccepted(maxCharacters: Int) async throws {
         let result = try await Self.pageFixture().fetch(maxCharacters: maxCharacters)
         #expect(result.correction == nil)
+        #expect(result.content == String(Self.pageText.prefix(maxCharacters)))
+    }
+
+    /// A host can mount the verb on a session with no `runCode`. A model then
+    /// reads the result, thus the window keeps its size.
+    @Test("a direct call with no maxCharacters gives one window, and nextOffset tells where the rest starts")
+    func directCallHasADefaultWindow() async throws {
+        let body = String(repeating: "x", count: Fetch.directCallMaxCharacters + 1)
+        let fixture = try WebVerbFixture(routes: [
+            WebVerbFixture.pageURL: WebVerbFixture.textReply(contentType: "text/plain", body: body)
+        ])
+        let result = try await fixture.fetch()
+        #expect(result.content.count == Fetch.directCallMaxCharacters)
+        #expect(result.nextOffset == Fetch.directCallMaxCharacters)
     }
 
     @Test("a stubbed HTML page gives the URL, the status, the type, the title, and the content")
@@ -416,10 +432,10 @@ extension WebVerbArgumentTests {
         #expect(doc.contains("(minimum \(Self.minimumOffset))"), "doc was: \(doc)")
     }
 
-    @Test("the fetch schema bounds maxCharacters to the range the verb accepts")
+    @Test("the fetch schema bounds maxCharacters to the minimum the verb accepts")
     func fetchSchemaBoundsMaxCharacters() throws {
         let doc = try Self.renderedDoc(of: Fetch(context: try WebVerbFixture().context))
-        #expect(doc.contains("(range \(Self.minimumMaxCharacters)…\(Self.maximumMaxCharacters))"), "doc was: \(doc)")
+        #expect(doc.contains("(minimum \(Self.minimumMaxCharacters))"), "doc was: \(doc)")
     }
 
     /// The one time limit of a fetch is the tool-level timeout of the

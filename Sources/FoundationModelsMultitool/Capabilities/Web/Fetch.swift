@@ -19,6 +19,14 @@
 // A non-2xx status is a normal result with the status and the content. A bad
 // argument, a guard refusal, a network failure, and a type that is not text
 // each stay IN BAND, as a `correction`. The verb never throws for them.
+//
+// A fetch in a snippet that omits `maxCharacters` gives the full page: a value
+// in a snippet uses no tokens of the model, thus a smaller window only loses
+// data (task `^f06gyk4`). `WebFetchPolicy.maxBytes` bounds the download, and
+// `notes` tells when the download stopped there. A host can also mount the verb
+// directly on a session, through `WebCapability.tools`. A model then reads the
+// result, and a call that omits `maxCharacters` gives one window of
+// `Fetch.directCallMaxCharacters`.
 
 import Foundation
 import FoundationModels
@@ -45,13 +53,15 @@ struct FetchArguments {
         .minimum(FetchArguments.minimumOffset))
     var offset: Int?
 
-    /// The maximum number of characters in the window, or `nil` for 20000.
+    /// The maximum number of characters in the window, or `nil` for the full
+    /// page in a snippet.
     ///
-    /// The guide carries ``maxCharactersRange``, thus a guided generator
+    /// The guide carries ``minimumMaxCharacters``, thus a guided generator
     /// cannot write a value that the verb refuses.
     @Guide(
-        description: "The maximum number of characters in the window, 500 to 200000. Omit it for 20000.",
-        .range(FetchArguments.maxCharactersRange))
+        description:
+            "The maximum number of characters in the window. Omit it in a runCode snippet to get the full page.",
+        .minimum(FetchArguments.minimumMaxCharacters))
     var maxCharacters: Int?
 }
 
@@ -64,12 +74,13 @@ extension FetchArguments {
     /// value, thus the two cannot disagree.
     static let minimumOffset = 0
 
-    /// The accepted `maxCharacters` values: a character count from 500 to
-    /// 200000.
+    /// The smallest accepted `maxCharacters`: a window with no character has
+    /// no use, and its `nextOffset` does not move. The size has no upper end,
+    /// because the caller selects it.
     ///
     /// The generation schema and the verb's own bound check read this one
-    /// range, thus the two cannot disagree.
-    static let maxCharactersRange = 500...200_000
+    /// value, thus the two cannot disagree.
+    static let minimumMaxCharacters = 1
 }
 
 /// The result of `tools.web.fetch`: one window of the page, or the
@@ -114,18 +125,20 @@ struct FetchResult {
 extension Fetch {
     // MARK: Bounds
 
-    /// The window size of a fetch that omits `maxCharacters`.
-    private static let defaultMaxCharacters = 20_000
+    /// The window size of a direct call that omits `maxCharacters`, whose
+    /// result a model reads. It does not apply to a snippet.
+    static let directCallMaxCharacters = 20_000
 
     /// The bound on `offset`: a character offset of
     /// ``FetchArguments/minimumOffset`` or more.
     private static let offsetBound = BoundParameter(
         parameterName: "offset", typeDescription: "character offset", minimum: FetchArguments.minimumOffset)
 
-    /// The bound on `maxCharacters`: a character count in
-    /// ``FetchArguments/maxCharactersRange``.
+    /// The bound on `maxCharacters`: a character count of
+    /// ``FetchArguments/minimumMaxCharacters`` or more.
     private static let maxCharactersBound = BoundParameter(
-        parameterName: "maxCharacters", typeDescription: "character count", range: FetchArguments.maxCharactersRange)
+        parameterName: "maxCharacters", typeDescription: "character count",
+        minimum: FetchArguments.minimumMaxCharacters)
 
     /// The URL schemes that the verb fetches.
     private static let fetchSchemes: Set<String> = ["http", "https"]
@@ -164,7 +177,7 @@ extension Fetch {
     func call(arguments: FetchArguments) async throws -> FetchResult {
         let corrective: (String) -> FetchResult = { message in Self.corrective(message, url: arguments.url) }
         let byteLimit = context.fetcher.policy.maxBytes
-        return await Self.request(from: arguments).resolveAsync(corrective: corrective) { request in
+        return await request(from: arguments).resolveAsync(corrective: corrective) { request in
             await context.reader.read(
                 url: request.url, format: request.format, offset: request.offset,
                 maxCharacters: request.maxCharacters
@@ -180,17 +193,17 @@ extension Fetch {
     ///
     /// - Parameter arguments: The arguments of the call.
     /// - Returns: The request, or the rejection with its correction.
-    private static func request(from arguments: FetchArguments) -> Result<PageRequest, CorrectiveRejection> {
-        guard let url = httpURL(arguments.url) else {
-            return .failure(CorrectiveRejection(correctiveMessage: urlCorrection(arguments.url)))
+    private func request(from arguments: FetchArguments) -> Result<PageRequest, CorrectiveRejection> {
+        guard let url = Self.httpURL(arguments.url) else {
+            return .failure(CorrectiveRejection(correctiveMessage: Self.urlCorrection(arguments.url)))
         }
         guard let format = WebPageFormat(rawValue: (arguments.format ?? WebPageFormat.markdown.rawValue).lowercased())
         else {
-            return .failure(CorrectiveRejection(correctiveMessage: formatCorrection))
+            return .failure(CorrectiveRejection(correctiveMessage: Self.formatCorrection))
         }
         let bounds = [
-            offsetBound.violation(arguments.offset),
-            maxCharactersBound.violation(arguments.maxCharacters)
+            Self.offsetBound.violation(arguments.offset),
+            Self.maxCharactersBound.violation(arguments.maxCharacters)
         ]
         if let message = bounds.compactMap({ $0 }).first {
             return .failure(CorrectiveRejection(correctiveMessage: message))
@@ -198,7 +211,7 @@ extension Fetch {
         return .success(
             PageRequest(
                 url: url, format: format, offset: arguments.offset ?? 0,
-                maxCharacters: arguments.maxCharacters ?? defaultMaxCharacters))
+                maxCharacters: arguments.maxCharacters ?? (isSnippetForm ? nil : Self.directCallMaxCharacters)))
     }
 
     /// Reads an absolute `http` or `https` URL with a host.
@@ -264,8 +277,9 @@ private struct PageRequest {
     /// The character offset of the window.
     let offset: Int
 
-    /// The maximum number of characters in the window.
-    let maxCharacters: Int
+    /// The maximum number of characters in the window, or `nil` to read to
+    /// the end of the page.
+    let maxCharacters: Int?
 }
 
 /// Fetches one URL, and gives the page as markdown, text, or raw content, in
@@ -293,8 +307,9 @@ struct Fetch: Tool {
         tools.web.fetch in one snippet. Promise.all fetches pages in parallel, for example await \
         Promise.all(urls.map(url => tools.web.fetch({ url, maxCharacters: 5000 }))). url must be an \
         absolute http or https URL. format is markdown (the default), text, or raw. The content \
-        comes in windows: maxCharacters is 500 to 200000 (default 20000), and nextOffset is the \
-        offset of the next window, or null at the end. A page with a status that is not 2xx is \
+        is the full page when a runCode snippet omits maxCharacters. A direct call that omits it \
+        gets \(Fetch.directCallMaxCharacters) characters. nextOffset is the offset of the next window, or null at \
+        the end of the page. A page with a status that is not 2xx is \
         still a result: read status and content. notes tell when the download stopped at the byte \
         limit. A bad argument, a refused address, a failed download, or a type that is not text \
         comes back as a correction rather than as an error — read it, correct the call, and ask \
@@ -304,7 +319,21 @@ struct Fetch: Tool {
     /// The web context that this verb fetches with, which the web capability
     /// owns.
     ///
-    /// The compiler-synthesized memberwise initializer takes this one
+    /// The compiler-synthesized memberwise initializer needs only this
     /// property, thus the capability makes the verb as `Fetch(context:)`.
     let context: WebContext
+
+    /// `true` when a snippet calls the verb. A call that omits `maxCharacters`
+    /// then gives the full page, because a value in a snippet uses no tokens
+    /// of the model.
+    private(set) var isSnippetForm = false
+}
+
+extension Fetch: SnippetFormTool {
+    /// This verb with no default window size.
+    var snippetForm: Fetch {
+        var form = self
+        form.isSnippetForm = true
+        return form
+    }
 }

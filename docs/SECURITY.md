@@ -242,7 +242,17 @@ has no guard. A host that mounts the shell must accept these rights, or use
   (`MultiToolConfiguration.consoleCharacterLimit`, default
   `ResultRendererLimits.defaultConsoleCharacterLimit`, 2,000 characters)
   — `ResultRenderer` truncates and appends a visible note rather than
-  flooding the model's context with a fat result.
+  flooding the model's context with a fat result. These two limits apply only
+  to the result of the outermost `runCode` call, which the model reads.
+- **Values in a snippet** — a value that a `tools.*` call gives to a snippet
+  has no character limit, because it uses no tokens of the model. This is true
+  for the result of an MCP server tool, the texts of `tools.git.diff`, the page
+  of `tools.web.fetch` with no `maxCharacters`, and the value of a nested
+  `tools.runCode`. `WebFetchPolicy.maxBytes` bounds the download of a page.
+  When a host mounts one of these tools directly on a session, the model reads
+  the result, and these limits apply: `MCPServer.renderBudget` (default 8,192
+  characters for each text), 1,000 characters for each text of `git.diff`, and
+  20,000 characters for a fetch with no `maxCharacters`.
 - **Live snippets** — no number limits how many `runCode` snippets run or
   wait at the same time. A snippet executes JS only in short jobs, and a
   snippet that waits for a `tools.*` call holds no thread, only its

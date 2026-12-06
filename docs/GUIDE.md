@@ -236,7 +236,10 @@ capability adds two verbs:
 - `tools.web.search` searches the web. It gives ranked hits (title, URL,
   snippet). It never fetches a page.
 - `tools.web.fetch` fetches one URL. It gives the page as markdown, text, or
-  raw content, in windows.
+  raw content. A snippet that omits `maxCharacters` gets the full page. A
+  snippet that gives it (1 or more, with no maximum) gets one window, and
+  `nextOffset` tells where the next window starts. `WebFetchPolicy.maxBytes`
+  bounds the download, and `notes` tells when the download stopped there.
 
 A snippet searches, and then fetches the pages that it selects, in parallel:
 

@@ -124,6 +124,26 @@ struct WebRunCodeTests {
         #expect(titles == pages.map(\.title))
     }
 
+    // MARK: - The full page
+
+    /// No model reads the value that a snippet gets, thus a fetch with no
+    /// `maxCharacters` gives the full page (task `^f06gyk4`).
+    @Test("a fetch with no maxCharacters gives a snippet the full page")
+    func fetchWithNoMaxCharactersGivesTheFullPage() async throws {
+        let body = String(repeating: "x", count: Fetch.directCallMaxCharacters + 1)
+        let run = try WebRun(routes: [
+            WebVerbFixture.pageURL: WebVerbFixture.textReply(contentType: "text/plain", body: body)
+        ])
+
+        let output = try await run.runSnippet(
+            """
+            const page = await tools.web.fetch({ url: \(Self.literal(WebVerbFixture.pageURL)) });
+            return [page.content.length === page.totalCharacters, page.totalCharacters, page.nextOffset];
+            """)
+
+        #expect(output.hasPrefix("[true,\(body.count),null]"), "output was: \(output)")
+    }
+
     // MARK: - Corrections inside JavaScript
 
     /// The value that the correction snippet returns: the correction of each
