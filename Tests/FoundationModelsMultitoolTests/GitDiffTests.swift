@@ -302,51 +302,73 @@ struct GitDiffTests {
         }
     }
 
+    /// The free tokens of the budget tests. The rows fit, and the contents of
+    /// ``longVersions()`` do not fit.
+    private static let budgetTokens = 1_500
+
     /// The two versions of one Rust function. Each version is longer than
-    /// the cap of a direct call.
+    /// ``budgetTokens``.
     ///
     /// - Returns: The old text and the new text.
-    private static func versionsLongerThanTheCap() -> (left: String, right: String) {
+    private static func longVersions() -> (left: String, right: String) {
         let line = "    let value = 1;\n"
-        let body = String(repeating: line, count: Diff.contentCharacterCap / line.count + 1)
+        let body = String(repeating: line, count: budgetTokens / line.count + 1)
         return ("fn big() {\n\(body)}\n", "fn big() {\n\(body)    let last = 1;\n}\n")
     }
 
-    /// No model reads the value that a snippet gets, thus the cap does not cut
-    /// it (task `^f06gyk4`).
+    /// No model reads the value that a snippet gets, thus the budget does not
+    /// cut it (task `^f06gyk4`).
     @Test("a snippet gets the full content of each change, and isContentCapped is false")
     func aSnippetGetsTheFullContent() async throws {
-        let (left, right) = Self.versionsLongerThanTheCap()
+        let (left, right) = Self.longVersions()
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let registry = try MultiTool.Builder(mode: .open).withGit(root: root).buildRegistry()
 
-        let output = try await MultiTool(registry: registry).call(
-            arguments: RunCodeArguments(
-                code: """
-                    const right = \(ToolAPIRenderer.jsStringLiteral(right));
-                    const diff = await tools.git.diff({
-                      leftText: \(ToolAPIRenderer.jsStringLiteral(left)), rightText: right, language: "rust" });
-                    const change = diff.changes[0];
-                    return [change.afterContent.trim() === right.trim(), change.isContentCapped];
-                    """))
+        let code = """
+            const right = \(ToolAPIRenderer.jsStringLiteral(right));
+            const diff = await tools.git.diff({
+              leftText: \(ToolAPIRenderer.jsStringLiteral(left)), rightText: right, language: "rust" });
+            const change = diff.changes[0];
+            return [change.afterContent.trim() === right.trim(), change.isContentCapped];
+            """
+        let output = try await withModelTextBudget(.units(Self.budgetTokens)) {
+            try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
+        }
 
         #expect(output.hasPrefix("[true,false]"), "output was: \(output)")
     }
 
     /// A host can mount the verb on a session with no `runCode`. A model then
-    /// reads the result, thus a content longer than the cap is cut to the cap,
-    /// and the change says so.
-    @Test("a direct call cuts a content longer than the cap and the change says so")
-    func aContentLongerThanTheCapIsCutAndTheChangeSaysSo() async throws {
-        let (left, right) = Self.versionsLongerThanTheCap()
+    /// reads the result, thus the contents fit in the budget of the host, and
+    /// the change says when one of them is cut.
+    @Test("the contents of a direct call fit in the budget of the host, and the change says that they are cut")
+    func theContentsOfADirectCallFitInTheBudget() async throws {
+        let (left, right) = Self.longVersions()
 
-        let result = try await Self.inlineDiff(left: left, right: right, language: "rust")
+        let result = try await withModelTextBudget(.units(Self.budgetTokens)) {
+            try await Self.inlineDiff(left: left, right: right, language: "rust")
+        }
 
         let modified = try #require(result.changes.first)
+        let before = try #require(modified.beforeContent)
+        let after = try #require(modified.afterContent)
+        let shown = try #require(shownPart(of: before), "the content was: \(before)")
         #expect(modified.isContentCapped)
-        #expect(modified.beforeContent?.count == Diff.contentCharacterCap)
-        #expect(modified.afterContent?.count == Diff.contentCharacterCap)
-        #expect(modified.afterContent.map { right.hasPrefix($0) } == true)
+        #expect(!shown.isEmpty && left.hasPrefix(shown))
+        #expect(before.contains("The rest is in the leftText of this call."))
+        #expect(shownPart(of: after) == "")
+        #expect(result.generatedContent.jsonString.utf16.count <= Self.budgetTokens)
+    }
+
+    @Test("a direct call with no budget gives the full contents")
+    func aDirectCallWithNoBudgetIsWhole() async throws {
+        let (left, right) = Self.longVersions()
+
+        let modified = try #require(
+            try await Self.inlineDiff(left: left, right: right, language: "rust").changes.first)
+
+        #expect(!modified.isContentCapped)
+        #expect(modified.afterContent.map { right.hasPrefix($0) && $0.count > Self.budgetTokens } == true)
     }
 
     // MARK: - File mode

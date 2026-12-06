@@ -56,9 +56,11 @@
 // A snippet gets the full content of each change: a value in a snippet uses no
 // tokens of the model, thus a cut there only loses data (task `^f06gyk4`). A
 // host can also mount the verb directly on a session, through
-// `GitCapability.tools`. A model then reads the result, and the content of each
-// change has a cap (``Diff/contentCharacterCap``). A cut field sets
-// `isContentCapped`, thus `isContentCapped` is always `false` in a snippet.
+// `GitCapability.tools`. A model then reads the result, and the content of the
+// changes fits in the budget that the host gives
+// (`ToolContext.modelTextBudget`). A cut content ends with the mark of the cut
+// and sets `isContentCapped`, thus `isContentCapped` is always `false` in a
+// snippet. The rows themselves are never cut.
 //
 // A diff the verb cannot make stays IN BAND, as a `correction` beside no
 // change. It is never thrown: a missing argument, a path outside the root, an
@@ -73,6 +75,7 @@
 
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
 
 /// The arguments of `tools.git.diff`: the two texts of the inline mode, the
 /// two files of the file mode, or none for the automatic mode.
@@ -184,20 +187,20 @@ internal struct DiffChange {
     var entityId: String
 
     /// The source text of the entity before the change, or `nil` for an
-    /// added entity. Only a direct call cuts it to the cap.
+    /// added entity. Only the budget of a direct call can cut it.
     @Guide(description: "The source text of the entity before the change; null for an added entity.")
     var beforeContent: String?
 
     /// The source text of the entity after the change, or `nil` for a deleted
-    /// entity. Only a direct call cuts it to the cap.
+    /// entity. Only the budget of a direct call can cut it.
     @Guide(description: "The source text of the entity after the change; null for a deleted entity.")
     var afterContent: String?
 
-    /// Whether the cap cut `beforeContent` or `afterContent`. Always `false`
-    /// in a snippet.
+    /// Whether the budget cut `beforeContent` or `afterContent`. Always
+    /// `false` in a snippet.
     @Guide(
         description:
-            "True when beforeContent or afterContent holds only the first characters of the text. Always false in a "
+            "True when beforeContent or afterContent is cut. The end of the text then tells it. Always false in a "
             + "runCode snippet, which gets the full text.")
     var isContentCapped: Bool
 }
@@ -260,19 +263,6 @@ extension DiffFileSpec {
 }
 
 extension Diff {
-
-    // MARK: Bounds
-
-    /// The part of the cap of a `runCode` result that one content field of a
-    /// direct call can use: one change with both sides then uses at most half
-    /// of it.
-    private static let contentShareDivisor = 4
-
-    /// The largest number of characters in `beforeContent` or `afterContent`
-    /// of a direct call, whose result a model reads. A longer text gives its
-    /// first characters and sets `isContentCapped`. It does not apply to a
-    /// snippet.
-    static let contentCharacterCap = ResultRendererLimits.defaultReturnValueCharacterLimit / contentShareDivisor
 
     /// The number of files that the inline mode counts, as in Rust.
     private static let inlineFileCount = 1
@@ -337,16 +327,74 @@ extension Diff {
     /// back as the `correction` field of the result; nothing here throws.
     ///
     /// - Parameter arguments: The texts, the files, or none.
-    /// - Returns: The counts and the changes, or the correction.
+    /// - Returns: The counts and the changes, or the correction. The contents
+    ///   fit in the budget of the call, when the host gives one.
     internal func call(arguments: DiffArguments) async throws -> GitDiffResult {
-        switch DiffMode(arguments) {
-        case .inline:
-            inlineDiff(arguments)
-        case .file:
-            fileDiff(arguments)
-        case .automatic:
-            automaticDiff()
+        let budget = ToolContext.current?.modelTextBudget
+        let mode = DiffMode(arguments)
+        let diff =
+            switch mode {
+            case .inline: inlineDiff(arguments)
+            case .file: fileDiff(arguments)
+            case .automatic: automaticDiff()
+            }
+        return try await Self.fitting(diff, of: mode, in: budget)
+    }
+
+    // MARK: The budget of the model
+
+    /// Makes the contents of the changes fit in the budget of a direct call.
+    ///
+    /// The first change has the highest priority. Only the contents are cut:
+    /// the rows and the counts tell the model what changed.
+    ///
+    /// - Parameters:
+    ///   - result: The full result.
+    ///   - mode: The mode of the call, which tells where the rest of a content
+    ///     is.
+    ///   - budget: The budget of the call, or `nil` for no limit.
+    /// - Returns: The result for the reader of the call.
+    /// - Throws: `CancellationError` when the task of the call is cancelled.
+    private static func fitting(
+        _ result: GitDiffResult, of mode: DiffMode, in budget: ModelTextBudget?
+    ) async throws -> GitDiffResult {
+        try await ModelTextRoom.fit(result, in: budget) { room in
+            guard try await !room.holds(result.generatedContent.jsonString) else { return result }
+            var fitted = result
+            var contents: [(change: Int, field: WritableKeyPath<DiffChange, String?>)] = []
+            var parts: [ModelTextRoom.Part] = []
+            for (index, change) in result.changes.enumerated() {
+                for field in [\DiffChange.beforeContent, \DiffChange.afterContent] {
+                    guard let text = change[keyPath: field] else { continue }
+                    let sentence = restSentence(of: change, isOldSide: field == \.beforeContent, in: mode)
+                    contents.append((index, field))
+                    parts.append(ModelTextRoom.Part(text: text) { _ in sentence })
+                    fitted.changes[index][keyPath: field] = nil
+                }
+            }
+            let texts = try await room.countingJSON.fitting(parts, beside: fitted.generatedContent.jsonString)
+            for (content, text) in zip(contents, texts) {
+                fitted.changes[content.change][keyPath: content.field] = text.text
+                if text.isCut { fitted.changes[content.change].isContentCapped = true }
+            }
+            return fitted
         }
+    }
+
+    /// What the mark of a cut content tells the model: where the rest is.
+    ///
+    /// - Parameters:
+    ///   - change: The change of the content.
+    ///   - isOldSide: Whether the content is the text before the change.
+    ///   - mode: The mode of the call.
+    /// - Returns: The sentence.
+    private static func restSentence(of change: DiffChange, isOldSide: Bool, in mode: DiffMode) -> String {
+        guard mode != .inline else {
+            return "The rest is in the \(isOldSide ? "leftText" : "rightText") of this call."
+        }
+        return isOldSide
+            ? "The rest is in the old version of the file \(change.oldFilePath ?? change.filePath)."
+            : "The rest is in the new version of the file \(change.filePath)."
     }
 
     // MARK: Modes
@@ -482,38 +530,21 @@ extension Diff {
             summary: DiffSummary(
                 files: fileCount, added: diff.addedCount, modified: diff.modifiedCount, deleted: diff.deletedCount,
                 moved: diff.movedCount, renamed: diff.renamedCount),
-            changes: diff.changes.map(change(of:)),
+            changes: diff.changes.map(Self.change(of:)),
             correction: nil)
     }
 
-    /// The row of one change, with each content cut to the cap of a direct
-    /// call: `to_change_entry` in `diff/mod.rs`.
+    /// The row of one change, with its full contents: `to_change_entry` in
+    /// `diff/mod.rs`.
     ///
     /// - Parameter change: The change of the engine.
     /// - Returns: The row.
-    private func change(of change: SemanticChange) -> DiffChange {
-        let before = cappedContent(change.beforeContent)
-        let after = cappedContent(change.afterContent)
-        return DiffChange(
+    private static func change(of change: SemanticChange) -> DiffChange {
+        DiffChange(
             changeType: change.changeType.rawValue, entityType: change.entityType, entityName: change.entityName,
             filePath: change.filePath, oldFilePath: change.oldFilePath, isStructuralChange: change.isStructuralChange,
-            entityId: change.entityID, beforeContent: before.text, afterContent: after.text,
-            isContentCapped: before.isCapped || after.isCapped)
-    }
-
-    /// The content for the reader of this call: the full content for a
-    /// snippet, or a content cut to ``contentCharacterCap`` characters for a
-    /// model that calls the verb directly.
-    ///
-    /// The cut counts `Character`s, the same as the result renderer, thus it
-    /// never splits a grapheme cluster.
-    ///
-    /// - Parameter content: The content, or `nil`.
-    /// - Returns: The content, cut when it is longer than the cap, and
-    ///   whether the cap cut it.
-    private func cappedContent(_ content: String?) -> (text: String?, isCapped: Bool) {
-        guard !isSnippetForm, let content, content.count > Self.contentCharacterCap else { return (content, false) }
-        return (String(content.prefix(Self.contentCharacterCap)), true)
+            entityId: change.entityID, beforeContent: change.beforeContent, afterContent: change.afterContent,
+            isContentCapped: false)
     }
 
     // MARK: Corrective results
@@ -586,9 +617,9 @@ private enum DiffMode {
 /// The contract: the counts of the changes and one row for each changed
 /// entity (function, class, key, or other entity) and for each run of
 /// changed lines that no entity holds (``UncoveredLines``), with its kind,
-/// its name, its file, and its full text before and after. Only a direct call
-/// with no snippet cuts each text to ``contentCharacterCap`` characters, with an
-/// honest `isContentCapped` flag.
+/// its name, its file, and its full text before and after. Only the budget of a
+/// direct call with no snippet can cut a text. The text then ends with the mark
+/// of the cut, and `isContentCapped` is `true`.
 /// Each path is relative to the root and bounded through the session's
 /// ``PathGuard``. A missing argument, a path outside the root, an unknown
 /// ref, an unknown path, a file that is not text, and a root in no
@@ -609,8 +640,8 @@ internal struct Diff: Tool {
         example 'a.swift@HEAD~1'); a path with no ref reads the work folder. Automatic: give no \
         argument to diff each changed file of the work folder against HEAD. summary counts the \
         changes; each change names the changeType, the entity, its file, and its text before and \
-        after. In a runCode snippet each text is the full text. A direct call cuts a text to its \
-        first \(Diff.contentCharacterCap) characters and then sets isContentCapped to true. A missing argument, a path outside the \
+        after. In a runCode snippet each text is the full text. A direct call cuts a text that does \
+        not fit in your context, and then sets isContentCapped to true. A missing argument, a path outside the \
         session root, an unknown ref, an unknown path, a binary file, and a root in no git \
         repository each come back as a correction rather than as an error — read it, correct the \
         call, and ask again.
@@ -622,18 +653,4 @@ internal struct Diff: Tool {
     /// The compiler-synthesized memberwise initializer needs only this
     /// property, thus the capability makes the verb as `Diff(context:)`.
     let context: GitContext
-
-    /// `true` when a snippet calls the verb. The answer then has the full
-    /// texts, because a value in a snippet uses no tokens of the model.
-    private(set) var isSnippetForm = false
-}
-
-extension Diff: SnippetFormTool {
-
-    /// This verb with no cut of a text.
-    var snippetForm: Diff {
-        var form = self
-        form.isSnippetForm = true
-        return form
-    }
 }
