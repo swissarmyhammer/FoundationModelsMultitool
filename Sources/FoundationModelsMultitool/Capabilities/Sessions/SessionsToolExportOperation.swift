@@ -50,7 +50,6 @@ struct SessionExportOptions: Sendable {
 struct ExportSession {
     /// The session to export: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
-    @OperationParam(aliases: ["sessionId", "session"])
     var id: String?
 
     /// The format of the file.
@@ -59,7 +58,6 @@ struct ExportSession {
 
     /// True to include the thoughts of the agent.
     @Guide(description: "Optional. True to include the thoughts of the agent. The default is false.")
-    @OperationParam(aliases: ["includeThoughts"])
     var thoughts: Bool?
 
     /// The file, relative to the session folder.
@@ -68,12 +66,10 @@ struct ExportSession {
             Optional. A file name or a relative path in the session folder. The default is the slug of the \
             session and .md.
             """)
-    @OperationParam(aliases: ["file", "fileName"])
     var path: String?
 
     /// True to replace a file that exists.
     @Guide(description: "Optional. True to replace a file that exists. The default is false.")
-    @OperationParam(aliases: ["overwrite"])
     var replace: Bool?
 }
 

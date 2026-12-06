@@ -39,57 +39,49 @@ import ULID
 ///
 /// The name of the mutation is the code-mode verb of the op
 /// (`tools.sessions.startSession` and `startSession`), or a name of the form
-/// `verbNoun` that a mutation gives in its place. The alias tables take the
-/// bare verb of the op for the mutation, the code-mode verb of the op for a
-/// mutation of a different name, and the names of the parameters of the op,
-/// and their aliases, for the fields of its input object.
+/// `verbNoun` that a mutation gives in its place. ``SessionNames`` has the
+/// aliases of the mutations and of the fields of their input objects.
 struct SessionsGraphMutation: Sendable {
     /// The end of the name of the input object of a mutation.
     private static let inputSuffix = "Input"
 
-    /// The aliases of the `id` of an input object that names a session.
-    private static let sessionIDAliases = ["id": ["sessionId"]]
-
-    /// `startSession`: its input calls the agent `agentId`.
-    static let start = Self(StartSession.self, renaming: ["agent": "agentId"])
+    /// `startSession`.
+    static let start = Self(StartSession.self)
 
     /// `tagSession`.
-    static let tag = Self(TagSession.self, adding: sessionIDAliases)
+    static let tag = Self(TagSession.self)
 
     /// `untagSession`.
-    static let untag = Self(UntagSession.self, adding: sessionIDAliases)
+    static let untag = Self(UntagSession.self)
 
     /// `renameSession`.
-    static let rename = Self(RenameSession.self, adding: sessionIDAliases)
+    static let rename = Self(RenameSession.self)
 
     /// `pinSession` (D118).
-    static let pin = Self(PinSession.self, adding: sessionIDAliases)
+    static let pin = Self(PinSession.self)
 
     /// `unpinSession` (D118).
-    static let unpin = Self(UnpinSession.self, adding: sessionIDAliases)
+    static let unpin = Self(UnpinSession.self)
 
     /// `archiveSession`.
-    static let archive = Self(ArchiveSession.self, adding: sessionIDAliases)
+    static let archive = Self(ArchiveSession.self)
 
     /// `unarchiveSession` (D204).
-    static let unarchive = Self(UnarchiveSession.self, adding: sessionIDAliases)
+    static let unarchive = Self(UnarchiveSession.self)
 
     /// `forkSession` (D205).
-    static let fork = Self(ForkSession.self, adding: sessionIDAliases)
+    static let fork = Self(ForkSession.self)
 
     /// `sendMessage`: its input has the source session, which the op does
     /// not have (D199 (f)).
-    static let send = Self(SendMessage.self, adding: ["fromSession": ["fromSessionId", "from_session"]])
+    static let send = Self(SendMessage.self)
 
     /// `replyMessage`.
     static let reply = Self(ReplyMessage.self)
 
-    /// The name of the parameter of a session in each share op.
-    private static let sessionParameter = "id"
-
     /// `shareSession` (D208 (k)): its input has the session and the
     /// options object, whose fields are the other parameters of the op.
-    static let share = Self(ShareSession.self, keeping: { $0 == sessionParameter })
+    static let share = Self(ShareSession.self)
 
     /// `updateSessionShare` (D208 (k)), the mutation of `updateShare`.
     static let updateShare = Self(UpdateShare.self, named: "updateSessionShare")
@@ -112,12 +104,6 @@ struct SessionsGraphMutation: Sendable {
     /// The name of the input object of the options of `shareSession`.
     static let shareOptionsInputName = "SessionShareOptionsInput"
 
-    /// The aliases of the fields of ``shareOptionsInputName``: the names of
-    /// the option parameters of `share session`, and their aliases.
-    static let shareOptionsAliases = inputAliases(
-        of: ShareSession.self, renaming: ["thoughts": "includeThoughts", "toolOutput": "includeToolOutput"],
-        keeping: { $0 != sessionParameter })
-
     /// The tool op of the mutation. The module name tells it from the
     /// `OperationDefinition` of GraphQL.
     let operation: any Operations.OperationDefinition.Type
@@ -126,76 +112,21 @@ struct SessionsGraphMutation: Sendable {
     /// that the mutation gives in its place.
     let name: String
 
-    /// The aliases of the fields of the input object, by the field name.
-    let inputAliases: [String: [String]]
-
     /// Makes a mutation of a tool op.
     ///
     /// - Parameters:
     ///   - operation: The tool op.
     ///   - name: The name of the mutation, or `nil` for the code-mode verb of
     ///     the op.
-    ///   - renaming: The input field of each parameter of the op whose
-    ///     name differs; the name of the parameter becomes an alias.
-    ///   - adding: The aliases of the input object that the op does not have.
-    ///   - keeping: Tells if the input object has the field of a parameter.
-    ///     The default keeps each parameter.
-    private init(
-        _ operation: any Operations.OperationDefinition.Type,
-        named name: String? = nil,
-        renaming: [String: String] = [:],
-        adding: [String: [String]] = [:],
-        keeping: (String) -> Bool = { _ in true }
-    ) {
+    private init(_ operation: any Operations.OperationDefinition.Type, named name: String? = nil) {
         self.operation = operation
         self.name = name ?? OperationVerbTool.verbName(for: operation.opString)
-        inputAliases = Self.inputAliases(of: operation, renaming: renaming, keeping: keeping)
-            .merging(adding, uniquingKeysWith: +)
-    }
-
-    /// The aliases of the fields of an input object whose fields are
-    /// parameters of a tool op: the name of each parameter and its aliases,
-    /// less the name of the field.
-    ///
-    /// - Parameters:
-    ///   - operation: The tool op.
-    ///   - renaming: The input field of each parameter of the op whose name
-    ///     differs.
-    ///   - keeping: Tells if the input object has the field of a parameter.
-    /// - Returns: The aliases, by the field name.
-    private static func inputAliases(
-        of operation: any Operations.OperationDefinition.Type, renaming: [String: String],
-        keeping: (String) -> Bool
-    ) -> [String: [String]] {
-        let parameterAliases = operation.parameterMetadata.map { parameter in
-            let field = renaming[parameter.name] ?? parameter.name
-            return (field, ([parameter.name] + parameter.aliases).filter { $0 != field })
-        }
-        return Dictionary(
-            parameterAliases.filter { keeping($0.0) && !$0.1.isEmpty }, uniquingKeysWith: +)
-    }
-
-    /// The other names of the mutation: the bare verb of the op, and the
-    /// code-mode verb of the op when the mutation has a different name.
-    var nameAliases: [String] {
-        let verb = OperationVerbTool.verbName(for: operation.opString)
-        return [operation.verb] + (verb == name ? [] : [verb])
     }
 
     /// The name of the input object of the mutation, for example
     /// `StartSessionInput`.
     var inputName: String {
         name.prefix(1).uppercased() + name.dropFirst() + Self.inputSuffix
-    }
-
-    /// The alias tables of the mutations, by the GraphQL name of the type:
-    /// the other names of each mutation, and the fields of each input
-    /// object and of the options input of `shareSession`.
-    static var aliasTables: [String: [String: [String]]] {
-        let verbs = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0.nameAliases) })
-        let inputs = all.map { ($0.inputName, $0.inputAliases) }
-        return Dictionary(
-            uniqueKeysWithValues: inputs + [("Mutation", verbs), (shareOptionsInputName, shareOptionsAliases)])
     }
 }
 

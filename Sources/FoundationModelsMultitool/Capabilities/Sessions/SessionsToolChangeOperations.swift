@@ -42,7 +42,6 @@ struct StartSession {
             Optional. The agent id. Use findAgents of the agents tool to get one; default is the default agent. \
             With no agent, the AGENT.md of the folder, else the default agent.
             """)
-    @OperationParam(aliases: ["agentId"])
     var agent: String?
 
     /// The working folder of the new session.
@@ -61,7 +60,6 @@ struct StartSession {
 
     /// The title of the new session.
     @Guide(description: "Optional. The title of the new session.")
-    @OperationParam(aliases: ["name"])
     var title: String?
 }
 
@@ -197,7 +195,6 @@ struct RenameSession {
 
     /// The new title.
     @Guide(description: "The new title.")
-    @OperationParam(aliases: ["name"])
     var title: String
 }
 

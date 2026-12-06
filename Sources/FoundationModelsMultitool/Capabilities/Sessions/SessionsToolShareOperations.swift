@@ -58,17 +58,14 @@ struct SessionShareOutcome: Sendable, Equatable {
 struct ShareSession {
     /// The session to share: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
-    @OperationParam(aliases: ["sessionId", "session"])
     var id: String?
 
     /// True to put the thoughts of the agent in the share.
     @Guide(description: "Optional. True to put the thoughts of the agent in the share. The default is true.")
-    @OperationParam(aliases: ["includeThoughts"])
     var thoughts: Bool?
 
     /// True to put the output of the tool calls in the share.
     @Guide(description: "Optional. True to put the output of the tool calls in the share. The default is true.")
-    @OperationParam(aliases: ["includeToolOutput"])
     var toolOutput: Bool?
 
     /// True when anyone with the link can open the share.
@@ -77,7 +74,6 @@ struct ShareSession {
             Optional. True when anyone with the link can open the share. False when only the people that the user \
             invites can open it. The default is true.
             """)
-    @OperationParam(aliases: ["anyone", "public"])
     var anyoneWithLink: Bool?
 }
 
@@ -111,7 +107,6 @@ extension ShareSession {
 struct UpdateShare {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
-    @OperationParam(aliases: ["sessionId", "session"])
     var id: String?
 }
 
@@ -143,7 +138,6 @@ extension UpdateShare {
 struct StopSharing {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
-    @OperationParam(aliases: ["sessionId", "session"])
     var id: String?
 }
 
