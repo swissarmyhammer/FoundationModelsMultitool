@@ -138,8 +138,9 @@ same path guard and the same change journal:
   undo also fails, the correction says so, and it gives the location of each
   original file that the patch did not put back.
 - `removeFile` and `removeFolder` give the `id` and the `path` of the item that
-  they removed. A path where there is nothing gives `NOT_FOUND`. A folder that
-  is not empty needs `recursive: true`.
+  they removed. `removeFile` also gives `file`, the file that applies after the
+  remove. It is always null, because a file has no layer. A path where there is
+  nothing gives `NOT_FOUND`. A folder that is not empty needs `recursive: true`.
 - `Query.files` gives each file and each folder, whatever the folder holds. It
   does not give a hidden path, a symbolic link, a path that git ignores, or a
   path that an exclude pattern of the host names. A package, for example an

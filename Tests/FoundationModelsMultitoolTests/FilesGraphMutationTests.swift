@@ -253,7 +253,7 @@ struct FilesGraphMutationTests {
     // MARK: - removeFile
 
     /// The document that removes `a.txt` with `removeFile`.
-    private static let removeFile = #"mutation { removeFile(input: { path: "a.txt" }) { id path } }"#
+    private static let removeFile = #"mutation { removeFile(input: { path: "a.txt" }) { id path file { id } } }"#
 
     @Test("removeFile deletes the file, as the delete verb does")
     func removeFileDeletesTheFile() async throws {
@@ -265,14 +265,15 @@ struct FilesGraphMutationTests {
         #expect(!FileManager.default.fileExists(atPath: setup.root.appendingPathComponent("a.txt").path))
     }
 
-    @Test("removeFile gives the id and the path of the file")
+    @Test("removeFile gives the id and the path of the file, and null for the file that applies after the remove")
     func removeFileGivesTheIdAndThePath() async throws {
         let setup = Setup()
         try setup.write("a.txt", text: Self.text)
 
         let payload = try await setup.run(Self.removeFile).object("removeFile")
 
-        #expect(payload as? [String: String] == ["id": "a.txt", "path": "a.txt"])
+        #expect(payload["id"] as? String == "a.txt" && payload["path"] as? String == "a.txt")
+        #expect(payload["file"] is NSNull)
     }
 
     @Test(
