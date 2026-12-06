@@ -72,6 +72,7 @@ import Testing
     ///   - replace: the `replace` values, or `nil`.
     ///   - replacesAll: whether every occurrence is rewritten, or `nil`.
     ///   - occurrence: the 1-based occurrence selector, or `nil`.
+    ///   - content: the full content that replaces the whole file, or `nil`.
     ///   - context: the session context the verb edits against.
     /// - Returns: the verb's flat result.
     private static func edit(
@@ -80,11 +81,13 @@ import Testing
         replace: [String]? = nil,
         replacesAll: Bool? = nil,
         occurrence: Int? = nil,
+        content: String? = nil,
         in context: FileContext
     ) async throws -> EditResult {
         try await Edit(context: context).call(
             arguments: EditArguments(
-                path: path, find: find, replace: replace, replacesAll: replacesAll, occurrence: occurrence))
+                path: path, find: find, replace: replace, replacesAll: replacesAll, occurrence: occurrence,
+                content: content))
     }
 
     /// Write `data` to a file named `name` inside a fresh temporary directory.
@@ -141,6 +144,87 @@ import Testing
 
         #expect(result.status == "applied")
         #expect(try TestSupport.readBytes(at: path) == Data("x\ny\nx\n".utf8))
+    }
+
+    // MARK: The full content
+
+    /// The full content replaces the whole file. The envelope is that of the
+    /// new content, which a read gives after the edit.
+    @Test func contentReplacesTheWholeFile() async throws {
+        let (context, _, path) = try Self.makeContext(seeding: Data("alpha\nbeta\n".utf8))
+        let content = "new\r\n"
+
+        let result = try await Self.edit(path: path, content: content, in: context)
+
+        #expect(try TestSupport.readBytes(at: path) == Data(content.utf8))
+        #expect(result.correction == nil)
+        #expect([result.status, result.encoding, result.lineEndings] == ["applied", "utf-8", "crlf"])
+        #expect(result.applied == 1 && result.outcomes.isEmpty)
+        #expect(result.bytesWritten == content.utf8.count)
+        #expect(result.hash == Hashline.wholeFileHash(bytes: Data(content.utf8)))
+        #expect(result.taggedContent == Hashline.taggedLines(of: content))
+    }
+
+    /// An empty content is a content: it makes the file empty.
+    @Test func emptyContentMakesTheFileEmpty() async throws {
+        let (context, _, path) = try Self.makeContext(seeding: Data("alpha\n".utf8))
+
+        let result = try await Self.edit(path: path, content: "", in: context)
+
+        #expect(result.status == "applied")
+        #expect(try TestSupport.readBytes(at: path).isEmpty)
+    }
+
+    /// The edit changes a file that is there: the content of an absent file
+    /// makes no file.
+    @Test func contentOfAnAbsentFileIsCorrective() async throws {
+        let (context, url, _) = try Self.makeContext(seeding: Data())
+        let absent = url.deletingLastPathComponent().appendingPathComponent("absent.txt").path
+
+        let result = try await Self.edit(path: absent, content: "new", in: context)
+
+        #expect(result.correction != nil)
+        #expect(!FileManager.default.fileExists(atPath: absent))
+    }
+
+    /// The content together with a parameter of the pairs is a correction that
+    /// names the two, and nothing changes.
+    @Test func contentAndPairsAreCorrective() async throws {
+        let original = Data("alpha\n".utf8)
+        let (context, _, path) = try Self.makeContext(seeding: original)
+
+        let corrections = [
+            try await Self.edit(path: path, find: ["alpha"], replace: ["beta"], content: "new", in: context),
+            try await Self.edit(path: path, replace: ["beta"], content: "new", in: context),
+            try await Self.edit(path: path, replacesAll: true, content: "new", in: context),
+            try await Self.edit(path: path, occurrence: 1, content: "new", in: context),
+        ].map(\.correction)
+
+        for correction in corrections {
+            let message = try #require(correction)
+            #expect(message.contains("`content`") && message.contains("`find`"))
+        }
+        #expect(try TestSupport.readBytes(at: path) == original)
+    }
+
+    /// A call with no content and no pair is a correction that names the two.
+    @Test func noContentAndNoPairIsCorrective() async throws {
+        let (context, _, path) = try Self.makeContext(seeding: Data("alpha\n".utf8))
+
+        let message = try #require(try await Self.edit(path: path, in: context).correction)
+
+        #expect(message.contains("`content`") && message.contains("`find`"))
+    }
+
+    /// A content edit is one modify in the journal, with the two texts.
+    @Test func contentEditRecordsOneModify() async throws {
+        let (context, _, path) = try Self.makeContext(seeding: Data("alpha\n".utf8), recordsChanges: true)
+
+        _ = try await Self.edit(path: path, content: "new\n", in: context)
+
+        let changes = await context.changes.drain().changes
+        #expect(changes.map(\.kind) == [.modify])
+        #expect(changes.map(\.oldContent) == ["alpha\n"] && changes.map(\.newContent) == ["new\n"])
     }
 
     // MARK: Multi-pair batch
@@ -269,13 +353,31 @@ import Testing
         let result = try await Self.edit(path: fileURL.path, find: ["beta"], replace: ["BETA"], in: context)
         let message = try #require(result.correction)
 
-        #expect(message == "The edit resolved but could not be committed: \(fileURL.path)")
+        #expect(message.hasPrefix("The edit resolved but could not be committed: \(fileURL.path) ("))
         #expect(
             TestSupport.temporaryFileLeftovers(in: lockedDirectory).isEmpty,
             "a failed commit must remove the temp file")
         #expect(
             try TestSupport.readBytes(at: fileURL.path) == original,
             "a failed commit must leave the file byte-identical")
+    }
+
+    @Test func theCorrectionOfAFailedCommitGivesTheCauseAndTheTemporaryFileThatStays() async throws {
+        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesEditTests"))
+        let path = TestSupport.path("target.txt", in: root)
+        try Data("alpha\n".utf8).write(to: URL(fileURLWithPath: path))
+        #expect(TestSupport.setAppendOnly(root, to: true))
+        defer { TestSupport.setAppendOnly(root, to: false) }
+
+        let result = try await Self.edit(path: path, find: ["alpha"], replace: ["ALPHA"], in: FileContext(root: root))
+
+        let temporaryFile = try #require(TestSupport.temporaryFileLeftovers(in: root).first)
+        #expect(
+            result.correction
+                == "The edit resolved but could not be committed: \(path) "
+                + "(could not replace \(path): Operation not permitted) "
+                + "A new file that can be incomplete stays at \(TestSupport.path(temporaryFile, in: root)).")
+        #expect(TestSupport.text(at: path) == "alpha\n")
     }
 
     // MARK: Structured retryable outcomes

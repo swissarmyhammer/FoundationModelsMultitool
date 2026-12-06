@@ -105,7 +105,7 @@ type FileChange {
 }
 
 """
-The file to write, and its content: the parameters of tools.files.write.
+The file to make, and its content: the parameters of tools.files.write.
 """
 input AddFileInput {
   """
@@ -113,18 +113,23 @@ input AddFileInput {
   """
   path: String!
 
-  """
-  The full content to write. The write replaces the whole file that is there.
-  """
+  """The full content of the new file."""
   content: String!
 }
 
-"""The file to edit, and the edits: the parameters of tools.files.edit."""
+"""
+The file to change, and its full content or the edits: the parameters of tools.files.edit.
+"""
 input UpdateFileInput {
   """
   The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
   """
   path: String!
+
+  """
+  The full content to write. The write replaces the whole file. Give the content or the edits, and not the two.
+  """
+  content: String
 
   """
   The find values: each one a literal text or an N:HH|text hashline anchor from a read.
@@ -167,7 +172,7 @@ input PatchFilesInput {
 }
 
 """The folder to make: the parameters of tools.files.makeDirectory."""
-input MakeDirectoryInput {
+input AddFolderInput {
   """
   The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
   """
@@ -178,7 +183,7 @@ input MakeDirectoryInput {
 }
 
 """The folder to remove: the parameters of tools.files.removeDirectory."""
-input RemoveDirectoryInput {
+input RemoveFolderInput {
   """
   The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
   """
@@ -190,15 +195,16 @@ input RemoveDirectoryInput {
   recursive: Boolean
 }
 
-"""
-The result of removeFile. A file has no layer, so the payload has no layer.
-"""
+"""The result of removeFile."""
 type RemoveFilePayload {
   """The id of the removed file: its path."""
   id: ID!
 
+  """The path of the removed file, relative to the session folder."""
+  path: String!
+
   """
-  The item at the path after the remove. Always null: a file has no layer, so no lower layer can show a file at the path.
+  The file that applies after the remove. Always null: a file has no layer, so no other file applies at the path.
   """
   file: File
 }
@@ -209,13 +215,13 @@ type PatchFilesPayload {
   status: String!
 
   """
-  One result for each file of the patch: path, action and applied, with movedTo for a moved file and bytesWritten and hash for a written file.
+  One result for each file of the patch. action is added, modified, deleted or moved. path is the path of the file, relative to the session folder, and movedTo is the new path of a moved file. applied is the number of edits. A file that the patch wrote also has bytesWritten and hash.
   """
   files: [JSON!]!
 }
 
-"""The result of makeDirectory: the result of tools.files.makeDirectory."""
-type MakeDirectoryPayload {
+"""The result of addFolder: the result of tools.files.makeDirectory."""
+type AddFolderPayload {
   """The path of the folder, relative to the session folder."""
   path: String!
 
@@ -224,9 +230,12 @@ type MakeDirectoryPayload {
 }
 
 """
-The result of removeDirectory: the result of tools.files.removeDirectory.
+The result of removeFolder: the id, and the result of tools.files.removeDirectory.
 """
-type RemoveDirectoryPayload {
+type RemoveFolderPayload {
+  """The id of the removed folder: its path."""
+  id: ID!
+
   """The path of the folder, relative to the session folder."""
   path: String!
 
@@ -291,9 +300,14 @@ type GrepResult {
 
 type Query {
   """
-  The file tree of the session folder, in path order: each file, folder and package that the ignore rules of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files are not in the tree.
+  The file tree of the session folder, in path order: each file, folder and package that the ignore rules of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files are not in the tree. With a path, it gives the items of the tree below that folder, and none for a folder that the tree does not show. A path that is not a folder gives INVALID_FILE.
   """
-  files: [File!]!
+  files(
+    """
+    The folder whose tree to give, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED. The paths of the result stay relative to the session folder; they are absolute for another folder of the session.
+    """
+    path: String
+  ): [File!]!
 
   """
   One file, folder or package, or null when nothing is at the path. A path whose attributes cannot be read gives FILE_UNREADABLE.
@@ -375,7 +389,7 @@ type Query {
 
 type Mutation {
   """
-  Writes the full content of a file, as tools.files.write does: it makes the file, or replaces the whole file that is there. Thus it never gives FILE_EXISTS. Gives the file. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Makes a file with its full content, as tools.files.write does. Gives the file, or FILE_EXISTS when something is at the path: updateFile changes a file that is there. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   addFile(
     """The file and its content."""
@@ -383,15 +397,15 @@ type Mutation {
   ): File!
 
   """
-  Edits a file, as tools.files.edit does. Gives the file, NOT_FOUND when there is no file, or INVALID_FILE when the edit did not apply. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Changes a file, as tools.files.edit does. With content, it replaces the whole file. With find and replace, it edits the file. Gives the file, NOT_FOUND when nothing is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an edit that did not apply. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   updateFile(
-    """The file and the edits."""
+    """The file, and its full content or the edits."""
     input: UpdateFileInput!
   ): File!
 
   """
-  Deletes a file, as tools.files.delete does. Gives its id, or NOT_FOUND when nothing is at the path. A file has no layer, so the payload has no layer, and its file is always null after a remove, because no lower layer exists. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Deletes a file, as tools.files.delete does. Gives its id and its path, or NOT_FOUND when nothing is at the path. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   removeFile(
     """The file."""
@@ -399,7 +413,7 @@ type Mutation {
   ): RemoveFilePayload!
 
   """
-  Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives the result of each file, or INVALID_FILE when the patch did not apply. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the patch undoes its other writes. The correction gives the location of each file that the failed write could not remove or put back. If the undo also fails, the correction says so. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   patchFiles(
     """The patch envelope."""
@@ -409,18 +423,18 @@ type Mutation {
   """
   Makes a folder, as tools.files.makeDirectory does. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
-  makeDirectory(
+  addFolder(
     """The folder."""
-    input: MakeDirectoryInput!
-  ): MakeDirectoryPayload!
+    input: AddFolderInput!
+  ): AddFolderPayload!
 
   """
-  Removes a folder, as tools.files.removeDirectory does. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Removes a folder, as tools.files.removeDirectory does. Gives its id and its path, or NOT_FOUND when nothing is at the path. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
-  removeDirectory(
+  removeFolder(
     """The folder."""
-    input: RemoveDirectoryInput!
-  ): RemoveDirectoryPayload!
+    input: RemoveFolderInput!
+  ): RemoveFolderPayload!
 }
 
 type Subscription {

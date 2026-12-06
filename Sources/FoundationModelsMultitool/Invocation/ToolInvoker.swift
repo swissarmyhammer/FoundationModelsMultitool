@@ -210,7 +210,9 @@ public enum ToolInvoker {
         journalOp: String? = nil
     ) async throws -> (output: T.Output, notes: [String]) {
         let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
-        let renamed = renamingArgumentSynonyms(content, against: schema)
+        let renamed = renamingArgumentSynonyms(
+            content, against: schema,
+            aliases: { names in (tool as? any ArgumentAliasing)?.argumentAliases(besides: names) ?? [:] })
         let (normalized, notes) = mappingEnumValueSynonyms(
             encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
             against: schema)
@@ -492,9 +494,10 @@ public enum ToolInvoker {
     /// SWE-bench run bench24-1023 is the evidence: the model called
     /// `tools.files.read({ file: "…" })` and got "missing its required
     /// argument \"path\"". Each name here is lowercase with no `_` or `-`,
-    /// the form ``normalizedArgumentName(_:)`` compares in. The `files`
-    /// GraphQL endpoint reads the same table for the aliases of the
-    /// parameters of its fields, so a field and its verb take the same names.
+    /// the form ``normalizedArgumentName(_:)`` compares in. Each tool takes
+    /// these names. The names that only some tools take are in their
+    /// ``ArgumentAliasing``. ``FileNames`` reads the names of `path` and
+    /// `pattern` from here, so the `files` GraphQL endpoint takes them too.
     static let argumentSynonyms: [String: Set<String>] = [
         "path": ["file", "filepath", "filename", "dir", "directory", "folder", "dirpath", "pathname"],
         "pattern": ["query", "regex", "regexp", "search", "expression"],
@@ -526,40 +529,67 @@ public enum ToolInvoker {
     /// A name stands for a property when the property is absent from
     /// `content` and the name is that property in another letter case or
     /// with `_` or `-` (`file_path` for `filePath`), or a name of
-    /// ``argumentSynonyms`` (`file` for `path`). A name that stands for two
-    /// properties, or a property that two names stand for, is not renamed:
-    /// the meaning is not clear, and validation reports it as before.
+    /// ``argumentSynonyms`` (`file` for `path`). The aliases of the tool (`id`
+    /// for the `path` of a file) are only for a property that no such name
+    /// stands for, thus `{ file: "a.txt", id: "7" }` is the file `a.txt`. A
+    /// name that stands for two properties, or a property that two names stand
+    /// for, is not renamed: the meaning is not clear, and validation reports it
+    /// as before.
     ///
     /// - Parameters:
     ///   - content: the marshaled call arguments.
     ///   - schema: the decoded argument schema of the tool.
+    ///   - aliases: gives the names that only this tool takes, by the name of
+    ///     the property, for a call that gives some properties.
     /// - Returns: `content` with each such name renamed, or `content`
     ///   unchanged.
     private static func renamingArgumentSynonyms(
         _ content: GeneratedContent,
-        against schema: ArgumentsSchema
+        against schema: ArgumentsSchema,
+        aliases: (Set<String>) -> [String: Set<String>]
     ) -> GeneratedContent {
         guard let properties = schema.properties,
             case .structure(var contentProperties, let orderedKeys) = content.kind
         else { return content }
-        let absent = properties.keys.filter { contentProperties[$0] == nil }
-        var renames: [String: String] = [:]
-        var claimed: [String: Int] = [:]
-        for key in contentProperties.keys where properties[key] == nil {
-            let name = normalizedArgumentName(key)
-            let targets = absent.filter {
-                normalizedArgumentName($0) == name || argumentSynonyms[$0]?.contains(name) == true
-            }
-            guard targets.count == 1, let target = targets.first else { continue }
-            renames[key] = target
-            claimed[target, default: 0] += 1
+        let given = Set(contentProperties.keys)
+        let unknown = given.subtracting(properties.keys)
+        let general = standIns(among: unknown, for: Set(properties.keys).subtracting(given)) { name, property in
+            normalizedArgumentName(property) == name || argumentSynonyms[property]?.contains(name) == true
         }
+        let named = given.subtracting(unknown).union(general.keys)
+        let ownAliases = aliases(named)
+        let own = standIns(
+            among: unknown.subtracting(general.values.flatMap { $0 }), for: Set(properties.keys).subtracting(named)
+        ) { name, property in ownAliases[property]?.contains(name) == true }
         var keys = orderedKeys
-        for (key, target) in renames where claimed[target] == 1 {
+        for (target, names) in general.merging(own, uniquingKeysWith: { first, _ in first }) {
+            guard names.count == 1, let key = names.first else { continue }
             contentProperties[target] = contentProperties.removeValue(forKey: key)
             keys = keys.map { $0 == key ? target : $0 }
         }
         return GeneratedContent(kind: .structure(properties: contentProperties, orderedKeys: keys))
+    }
+
+    /// The unknown names of a call that stand for each property.
+    ///
+    /// - Parameters:
+    ///   - unknown: the names of the call that the schema does not have.
+    ///   - absent: the properties that the call does not give.
+    ///   - matches: whether a name, in its normalized form, stands for a
+    ///     property.
+    /// - Returns: the names, by the property. A name that stands for two
+    ///   properties is not here.
+    private static func standIns(
+        among unknown: Set<String>, for absent: Set<String>, matches: (_ name: String, _ property: String) -> Bool
+    ) -> [String: [String]] {
+        var names: [String: [String]] = [:]
+        for key in unknown {
+            let name = normalizedArgumentName(key)
+            let targets = absent.filter { matches(name, $0) }
+            guard targets.count == 1, let target = targets.first else { continue }
+            names[target, default: []].append(key)
+        }
+        return names
     }
 
     /// The argument a single string stands for in a call of `tool`, or `nil`.

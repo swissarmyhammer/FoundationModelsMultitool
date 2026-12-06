@@ -99,32 +99,98 @@ same path guard and the same change journal:
 
 | Field | The verb that does the work | Aliases |
 |---|---|---|
+| `Query.files` | none: the file tree, whole or below the folder `path` | `listFiles`, `allFiles`, `tree`, `fileTree` |
+| `Query.file` | `read` | `getFile`, `showFile` |
+| `Query.diffs` | none | `changedFiles` |
+| `Query.diff` | none | none |
 | `Mutation.addFile` | `write` | `createFile`, `writeFile`, `write` |
 | `Mutation.updateFile` | `edit` | `editFile`, `edit` |
 | `Mutation.removeFile` | `delete` | `deleteFile`, `delete` |
 | `Mutation.patchFiles` | `patch` | `patch` |
-| `Mutation.makeDirectory` | `makeDirectory` | none |
-| `Mutation.removeDirectory` | `removeDirectory` | none |
+| `Mutation.addFolder` | `makeDirectory` | `makeDirectory` |
+| `Mutation.removeFolder` | `removeDirectory` | `removeDirectory` |
 | `Query.glob` | `glob` | `globFiles`, `matchFiles` |
 | `Query.grep` | `grep` | `grepFiles`, `searchFiles` |
+| `Query.cursor` | none: the place of the newest change | none |
+| `Subscription.changes` | none | `fileChanges`, `filesChanges`; `since` for `after` |
 
-- Each field takes the parameter names of its verb, with the same aliases
-  (for example `file` for `path`). `Query.file` takes `id` for `path`.
+- The verbs and the endpoint read one table of names (`FileNames`). Each field
+  takes the parameter names of its verb, with the same aliases:
+
+  | Parameter | Aliases |
+  |---|---|
+  | `path` | `id`, `fileId`, `fileID`, `filePath`, `file`, `filename`, `pathname`, `dir`, `directory`, `dirpath`, `folder` |
+  | `content` | `text` |
+  | `pattern` | `query`, `regex`, `regexp`, `search`, `expression` |
+  | `find` | `oldText`, `oldString`, `old`, `search`, `from`, `before`, `original` |
+  | `replace` | `newText`, `newString`, `new`, `to`, `after`, `replacement` |
+
+  `name` is not an alias of `path`. In `tools.files`, `id` and `fileId` are the
+  path only when the call gives no other name for it: `{ file: "a.txt", id: "7" }`
+  is the file `a.txt`. In `edit`, `text` is the content only when the call has no
+  `find`.
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
   `excludePatterns` of the host, as their verbs do.
-- A mutation of an external client gives `EXTERNAL_CLIENT_READ_ONLY`, and a
-  mutation on a read-only session gives `FILE_READ_ONLY`. A path outside the
-  session gives `PATH_REFUSED`. A call that the verb refuses gives
-  `INVALID_FILE` with the correction of the verb.
-- `addFile` makes or replaces the file, as the `write` verb does, so it never
-  gives `FILE_EXISTS`.
-- A file has no layer, so `RemoveFilePayload` has no `layer`. Its `file` is
-  always null after a remove, because no lower layer exists.
+- An error of the endpoint has one of these codes:
+
+  | Code | The cause |
+  |---|---|
+  | `NOT_FOUND` | Nothing is at the path of a change or a remove. |
+  | `FILE_EXISTS` | `addFile` has a path where there is a file or a folder. |
+  | `FILE_READ_ONLY` | A mutation on a read-only session. |
+  | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
+  | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
+  | `FILE_UNREADABLE` | The file is there, but it cannot be read. |
+  | `GIT_FAILED` | The git repository of the session folder cannot be read. |
+  | `EXTERNAL_CLIENT_READ_ONLY` | A mutation of an external client. |
+  | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Read the files and the cursor again. |
+- `addFile` makes a new file. A path that has a file or a folder gives
+  `FILE_EXISTS`, and the call changes nothing, also when another program makes
+  the file at the same moment. The `write` verb of the model still replaces a
+  file that is there.
+- `updateFile` and the `edit` verb of the model change a file that is there,
+  with the same rules. With `content`, they replace the whole file. With `find`
+  and `replace`, they edit the file. A call with the two, or with none of them,
+  and a path that has no file change nothing. The endpoint gives `INVALID_FILE`
+  or `NOT_FOUND`, and the verb gives a `correction`.
+- `patchFiles` gives one result for each file of the patch. `action` is `added`,
+  `modified`, `deleted` or `moved`, `path` is the path of the file, and `movedTo`
+  is the new path of a moved file. One patch is one change in the `changes`
+  subscription.
+- A patch that fails changes no file, in `patchFiles` and in the `patch` verb of
+  the model, with the limits below. When a write fails after other writes of the
+  patch, the patch undoes those writes. An add, or a move to a new path, does not
+  replace a file that another program makes at the same moment: the patch fails.
+  Three limits stay. A crash of the process during the writes can leave a part of
+  the patch. The write that fails can leave a new file that it cannot remove, or
+  an original file that it cannot put back: the correction gives the location of
+  that file. If the undo also fails, the correction gives the cause, and the
+  location of each original file that the patch did not put back.
+- The message of an error gives each path in the session folder relative to that
+  folder: the path of the file, the paths in the cause, and the location of a
+  file that stays. The corrections of the verbs of the model give absolute paths.
+- A patch that succeeds can leave a hidden copy of a file that it replaced or
+  removed, when the system refuses the delete of that copy. The patch is still
+  applied. The `note` of the `patch` verb, or `extensions.warnings` of the
+  `patchFiles` response, gives the location of the copy, so that you can delete
+  it.
+- `removeFile` and `removeFolder` give the `id` and the `path` of the item that
+  they removed. `removeFile` also gives `file`, the file that applies after the
+  remove. It is always null, because a file has no layer. A path where there is
+  nothing gives `NOT_FOUND`. A folder that is not empty needs `recursive: true`.
 - `Query.files` gives each file and each folder, whatever the folder holds. It
   does not give a hidden path, a symbolic link, a path that git ignores, or a
   path that an exclude pattern of the host names. A package, for example an
   `.rtfd` document, is one item, and the folders in it are part of it. The
   folder of another repository in the repository of the session is one item too.
+- `Query.files(path:)` gives only the items below that folder, at each depth. The
+  folder itself is not in the result. With no `path`, the field gives the whole
+  tree. The paths stay relative to the session folder, so each `id` works in
+  `Query.file`. For a folder in another root of the session, they are absolute. A
+  folder that the whole tree does not show, for example a hidden folder or a
+  package, gives no item. The field refuses the same paths as the verb `list`: a
+  path outside the session gives `PATH_REFUSED`, and a path with no folder, or with
+  a file, gives `INVALID_FILE`. `Query.glob` gives the same codes.
 - When the git index and the disk give one folder two names that differ only in
   the letter case, the folder has the name from the list of the files while the
   list has a file in the folder, and else the name from the disk. Thus, when git
@@ -138,9 +204,28 @@ same path guard and the same change journal:
   write to a path that `Query.files` does not give is no change there. But when
   that write also makes a parent folder that `Query.files` gives, the new parent
   folder is one change.
-- The model can call the verbs by the catalog names too: `tools.files.addFile`
-  runs `write`, `tools.files.editFile` runs `edit`, and
-  `tools.files.removeFile` runs `delete`.
+- The model can call the verbs by the catalog names too, by the name and the
+  aliases of the field that does the same work, and by the usual words for the
+  work:
+
+  | Verb | The other names |
+  |---|---|
+  | `read` | `show`, `get`, `getFile`, `showFile`, `readFile`, `readText`, `cat`, `view`, `open` |
+  | `write` | `add`, `create`, `new`, `addFile`, `createFile`, `writeFile`, `save`, `saveFile` |
+  | `edit` | `update`, `change`, `updateFile`, `editFile` |
+  | `delete` | `remove`, `rm`, `del`, `removeFile`, `deleteFile`, `unlink`, `erase`, `trash` |
+  | `list` | `all`, `allFiles`, `ls`, `dir`, `listDir`, `listDirectory`, `readDir`, `lsDir`, `listFolder` |
+  | `patch` | `patchFiles` |
+  | `makeDirectory` | `addFolder`, `mkdir`, `makeDir`, `createDirectory`, `createDir`, `newDirectory` |
+  | `removeDirectory` | `removeFolder`, `rmdir`, `removeDir`, `deleteDirectory`, `deleteDir` |
+  | `glob` | `globFiles`, `matchFiles`, `find`, `findFiles`, `listFiles` |
+  | `grep` | `grepFiles`, `searchFiles`, `search`, `rg`, `findText`, `searchText` |
+
+  `add`, `create`, `new`, `update`, `change`, `all` and `allFiles` work only as
+  `tools.files.<name>`.
+- `allFiles`, `listFiles` and `findFiles` have two meanings. In the endpoint they
+  are `Query.files`. In `tools.files`, `allFiles` is `list`, and `listFiles` and
+  `findFiles` are `glob`.
 
 ### Web
 
@@ -282,6 +367,43 @@ These are the rules of the capability:
   `environment`, and `buildRegistry()` fails.
 
 `EnvironmentCapability()` gives the same capability.
+
+### The MCP server registry
+
+`MCPServersTool(registry:)` gives a model the `mcpServers` tool over the
+`MCPServerRegistry` of the host. The tool also gives the `mcpServers` GraphQL
+endpoint to the clients of the host. The two read one table of names
+(`MCPServerNames`):
+
+| Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
+|---|---|---|---|
+| `list mcp servers` | `all` | `Query.mcpServers` | `servers`, `listMcpServers`, `listServers`, `allMcpServers`, `allServers` |
+| `show mcp server` | `get` | `Query.mcpServer` | `server`, `showMcpServer`, `showServer`, `getMcpServer`, `getServer` |
+| `add mcp server` | `create`, `new` | `Mutation.addMCPServer` | `addServer`, `createMcpServer`, `createServer`, `newMcpServer`, `newServer` |
+| `edit mcp server` | `update`, `change` | `Mutation.updateMCPServer` | `editMcpServer`, `editServer`, `updateServer`, `changeMcpServer`, `changeServer` |
+| `remove mcp server` | `delete`, `rm`, `del` | `Mutation.removeMCPServer` | `removeServer`, `deleteMcpServer`, `deleteServer`, `rmMcpServer`, `rmServer`, `delMcpServer`, `delServer` |
+| `enable mcp server`, `disable mcp server` | none | `Mutation.setMCPServerEnabled` | none |
+| none | none | `Query.cursor` | none |
+| none | none | `Subscription.changes` | `mcpServerChanges` |
+
+- `server` is another name of the noun: `add server` is `add mcp server`.
+- The key of a server is `name`. No parameter has an alias.
+- A model never gives a secret value. The tool takes the names of the secrets in
+  `secretHeaders` and `secretEnv`, and the host asks the user for the values. The
+  endpoint takes the values in `headerSecrets` and `envSecrets`.
+
+An error of the endpoint has one of these codes:
+
+| Code | The cause |
+|---|---|
+| `NOT_FOUND` | No server has the name. |
+| `DUPLICATE_NAME` | A server has the name already. |
+| `INVALID_NAME` | The name is not valid, or it is reserved. |
+| `INVALID_INPUT` | A field of the input breaks a rule. |
+| `SECRET_DECLINED` | The user gave no secret. |
+| `NO_SECRET_STORE` | The host cannot store a secret. |
+| `UNTRUSTED_CLIENT` | An external client reads or changes the servers. |
+| `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Read the servers and the cursor again. |
 
 ### Questions from an MCP server
 

@@ -56,14 +56,15 @@ struct FilesGraphTests {
         ///   - recordsChanges: Whether the writes record their changes in the
         ///     change journal.
         ///   - allowSymlinks: Whether the path guard resolves a symlink.
+        ///   - additionalRoots: The other roots of the session.
         init(
             excludePatterns: [String] = [], readOnly: Bool = false, recordsChanges: Bool = false,
-            allowSymlinks: Bool = false
+            allowSymlinks: Bool = false, additionalRoots: Set<URL> = []
         ) {
             root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphTests"))
             context = FileContext(
-                root: root, readOnly: readOnly, allowSymlinks: allowSymlinks, recordsChanges: recordsChanges,
-                excludePatterns: excludePatterns)
+                root: root, additionalRoots: additionalRoots, readOnly: readOnly, allowSymlinks: allowSymlinks,
+                recordsChanges: recordsChanges, excludePatterns: excludePatterns)
             graph = FilesGraph(context: context, watch: FilesGraph.noWatch)
         }
 
@@ -220,7 +221,7 @@ struct FilesGraphTests {
 
         #expect(
             try Set(mutation.fields().keys)
-                == ["addFile", "updateFile", "removeFile", "patchFiles", "makeDirectory", "removeDirectory"])
+                == ["addFile", "updateFile", "removeFile", "patchFiles", "addFolder", "removeFolder"])
     }
 
     // MARK: - The tree

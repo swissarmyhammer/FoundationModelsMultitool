@@ -150,7 +150,7 @@ extension RemoveDirectory {
             return link.map(Target.link)
         }
         return pathGuard.validatePath(path).flatMap { url in
-            directoryTarget(at: url, path: path, pathGuard: pathGuard)
+            directoryTarget(at: url, path: pathGuard.shownPath(path), pathGuard: pathGuard)
         }
     }
 
@@ -282,14 +282,15 @@ extension RemoveDirectory {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
         let recursive = arguments.recursive ?? Self.removesRecursivelyByDefault
+        let shownPath = context.pathGuard.shownPath(arguments.path)
         return await Self.target(of: arguments.path, pathGuard: context.pathGuard)
             .resolveAsync(corrective: { Self.corrective($0) }) { target in
                 switch target {
                 case .link(let url):
-                    return Self.removeLink(at: url, path: arguments.path)
+                    return Self.removeLink(at: url, path: shownPath)
                 case .directory(let url):
                     return await removeDirectory(
-                        at: url, recursive: recursive, path: arguments.path, toolContext: toolContext
+                        at: url, recursive: recursive, path: shownPath, toolContext: toolContext
                     )
                 }
             }

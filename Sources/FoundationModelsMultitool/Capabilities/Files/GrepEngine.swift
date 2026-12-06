@@ -570,7 +570,8 @@ struct GrepEngine: Sendable {
             .flatMap { resolved in
                 var isDirectory: ObjCBool = false
                 guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory) else {
-                    return .failure(PathViolation(pathMissingMessage(path: path ?? resolved.path)))
+                    return .failure(
+                        PathViolation(pathMissingMessage(path: context.pathGuard.shownPath(path ?? resolved.path))))
                 }
                 guard isDirectory.boolValue else {
                     return .success(.singleFile(FileWalker.canonicalDirectory(resolved)))

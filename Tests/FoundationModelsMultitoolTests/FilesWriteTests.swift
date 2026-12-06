@@ -418,6 +418,42 @@ import Testing
         #expect(changes.isEmpty)
     }
 
+    // MARK: A file that stays
+
+    /// `addFile` writes with this rule and gives the correction to its client.
+    @Test func theCorrectionOfAnExclusiveWriteNamesAFileThatStays() async throws {
+        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesWriteTests"))
+        let path = TestSupport.path("file.txt", in: root)
+        defer { TestSupport.setImmutable(path, to: false) }
+
+        let result = try await Write(context: FileContext(root: root))
+            .write(
+                WriteArguments(path: "file.txt", content: "new\n"), existingFile: .refused,
+                steps: .withNewFileThatStays)
+
+        #expect(
+            result.correction
+                == "The file could not be written: file.txt (could not replace \(path): No space left on device) "
+                + "A new file that can be incomplete stays at \(path).")
+    }
+
+    /// The endpoint gives `FILE_EXISTS` for the type of this error.
+    @Test func anExclusiveWriteKeepsItsErrorTypeWhenTheTemporaryFileStays() async throws {
+        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesWriteTests"))
+        try Data("old\n".utf8).write(to: root.appendingPathComponent("file.txt"))
+        defer { TestSupport.unlockTemporaryFileLeftovers(in: root) }
+
+        let error = await #expect(throws: AtomicWriter.DestinationExistsError.self) {
+            try await Write(context: FileContext(root: root))
+                .write(
+                    WriteArguments(path: "file.txt", content: "new\n"), existingFile: .refused,
+                    steps: .withTakenPathAndTemporaryFileThatStays)
+        }
+
+        let temporaryFile = try #require(TestSupport.temporaryFileLeftovers(in: root).first)
+        #expect(error?.leftFiles.map(\.url.path) == [TestSupport.path(temporaryFile, in: root)])
+    }
+
     // MARK: Description
 
     /// The `tools.*` paths that the description of the verb names, without

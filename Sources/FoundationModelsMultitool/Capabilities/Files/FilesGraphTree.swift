@@ -87,6 +87,39 @@ enum FilesGraphTree {
         return (leafItems + folderItems).sorted { $0.path < $1.path }
     }
 
+    /// Reads the items of the tree below one folder.
+    ///
+    /// The function reads the tree of the root and keeps the items that the
+    /// folder holds. Thus a folder that the tree does not show, for example a
+    /// hidden folder, an ignored folder or a package, gives the items that the
+    /// whole tree has below it, and that is no item for most of them.
+    ///
+    /// The tree can give the folder another name than the disk: see
+    /// ``namedAsListed(_:files:isSameFolder:)``. The name of the tree stays.
+    ///
+    /// - Parameters:
+    ///   - folder: The path of the folder, relative to the root. An empty path
+    ///     is the root.
+    ///   - root: The canonical root.
+    ///   - excludePatterns: The host exclude patterns of the files capability.
+    /// - Returns: Each item, in path order, with its path relative to the root.
+    static func items(
+        below folder: String, under root: URL, excluding excludePatterns: ExcludePatterns
+    ) async -> [FilesGraphItem] {
+        let tree = await items(under: root, excluding: excludePatterns)
+        guard !folder.isEmpty else {
+            return tree
+        }
+        let shown = tree.filter { $0.kind == .folder }.map(\.path)
+        let name =
+            shown.first { $0 == folder }
+            ?? shown.first { foldedName(of: $0) == foldedName(of: folder) && isSameFolder($0, folder, under: root) }
+        guard let name else {
+            return []
+        }
+        return tree.filter { item in folders(holding: item.path).contains(name) }
+    }
+
     /// Gives each folder of the walk the name that the list of the files gives
     /// to the same folder.
     ///

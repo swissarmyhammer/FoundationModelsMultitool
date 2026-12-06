@@ -203,6 +203,29 @@ enum TestSupport {
         chflags(path, immutable ? UInt32(UF_IMMUTABLE) : 0) == 0
     }
 
+    /// Sets or clears the user append-only flag (`UF_APPEND`) of a folder.
+    ///
+    /// The folder then permits a new file, and it refuses the rename and the
+    /// removal of a file in it. Thus a write makes its temporary file, cannot
+    /// commit it, and cannot remove it.
+    ///
+    /// - Parameters:
+    ///   - directory: the folder.
+    ///   - isAppendOnly: `true` to set the flag, `false` to clear it.
+    /// - Returns: `true` when the flag change succeeded.
+    @discardableResult
+    static func setAppendOnly(_ directory: URL, to isAppendOnly: Bool) -> Bool {
+        chflags(directory.path, isAppendOnly ? UInt32(UF_APPEND) : 0) == 0
+    }
+
+    /// Clears the flags of each leftover temporary file, thus the cleanup of a
+    /// test can remove it.
+    ///
+    /// - Parameter directory: the directory of the files.
+    static func unlockTemporaryFileLeftovers(in directory: URL) {
+        for name in temporaryFileLeftovers(in: directory) { setImmutable(path(name, in: directory), to: false) }
+    }
+
     /// The names of directory entries whose name marks them as a leftover
     /// temporary file.
     ///

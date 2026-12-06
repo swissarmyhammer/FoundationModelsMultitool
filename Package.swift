@@ -252,13 +252,14 @@ private let webProducts: [Target.Dependency] = [
 /// host setup. The code calls the C API directly through the `libgit2`
 /// module. There is no Swift wrapper package between them.
 ///
-/// **The version must stay equal to the version in FoundationModelsExtras.**
-/// That package declares the same URL with the same exact version for its
-/// `Marketplace` target, thus SwiftPM resolves one copy. Two exact versions
-/// that are not equal do not resolve. A second libgit2 package stops the
-/// build, because two packages cannot declare a target with the same name
-/// `libgit2` — the first spike of git.md found this with SwiftGitX. Thus a
-/// change of the version here needs the same change in FoundationModelsExtras.
+/// **Each package of one host app that declares `swift-libgit2` must use the
+/// same URL and the same exact version.** Thus SwiftPM resolves one copy. Two
+/// exact versions that are not equal do not resolve. A second libgit2 package
+/// stops the build, because two packages cannot declare a target with the same
+/// name `libgit2` — the first spike of git.md found this with SwiftGitX. The
+/// other packages are `hooksDependencyName` and FoundationModelsMarketplaces,
+/// which has the marketplace code. Thus a change of the version here needs the
+/// same change in each of them.
 private let libgit2Package = "swift-libgit2"
 
 /// The products of `libgit2Package`, linked by the library target and by the
@@ -581,9 +582,9 @@ let package = Package(
         // The package of `gitProducts` — see `libgit2Package`. It stands under
         // an organization of its own, so the helper above does not fit it.
         //
-        // The version is an EXACT pin, and it is the pin
-        // FoundationModelsExtras states today. The two packages must resolve
-        // one copy of libgit2, thus the two pins must stay equal.
+        // The version is an EXACT pin. Each package of one host app that
+        // declares swift-libgit2 must use this URL and this exact version,
+        // because the app must resolve one copy of libgit2.
         .package(url: "https://github.com/danielctull-forks/\(libgit2Package).git", exact: "1.9.7"),
         // The packages of `dataFormatProducts` — see `yamlPackage` and
         // `tomlPackage`. Each stands under an organization of its own, so the

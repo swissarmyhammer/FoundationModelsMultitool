@@ -114,13 +114,8 @@ extension Write {
     private static let readOnlySessionMessage =
         "The session is read-only, so the `write` verb cannot change files."
 
-    /// A corrective message for a path that validated but could not be written.
-    ///
-    /// - Parameter path: the requested path.
-    /// - Returns: the corrective message.
-    private static func writeFailureMessage(path: String) -> String {
-        "The file could not be written: \(path)"
-    }
+    /// The description of a path that validated but could not be written, before the `: path` suffix.
+    private static let writeFailureDescription = "The file could not be written"
 
     /// A result carrying only a correction: empty path, zero bytes, empty
     /// hash, no tagged line.
@@ -184,32 +179,62 @@ extension Write {
     /// - Parameter arguments: What to write and where.
     /// - Returns: The written envelope, or the correction.
     func call(arguments: WriteArguments) async throws -> WriteResult {
+        try await write(arguments, existingFile: .replaced)
+    }
+
+    /// Does the work of ``call(arguments:)``, with a rule for a file that is
+    /// at the path. The verb replaces that file; the `addFile` mutation of the
+    /// `files` endpoint refuses it.
+    ///
+    /// - Parameters:
+    ///   - arguments: What to write and where.
+    ///   - existingFile: What to do when something is at the path.
+    ///   - steps: The file system calls of the write.
+    /// - Returns: The written envelope, or the correction.
+    /// - Throws: ``AtomicWriter/DestinationExistsError`` when something is at
+    ///   the path and the rule refuses it. The file at the path does not change
+    ///   then, and the journal gets no change. The `leftFiles` of the error name
+    ///   a temporary file that cannot be removed.
+    func write(
+        _ arguments: WriteArguments, existingFile: AtomicWriter.ExistingFileRule,
+        steps: AtomicWriter.RenameSteps = .system
+    ) async throws -> WriteResult {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
         if let message = Self.contentSizeViolation(content: arguments.content) {
             return Self.corrective(message)
         }
 
-        return await context.pathGuard.validate(arguments.path, for: .write)
-            .resolveAsync(corrective: Self.corrective) { url in
+        let outcome: Result<WriteResult, AtomicWriter.DestinationExistsError> = await context.pathGuard
+            .validate(arguments.path, for: .write)
+            .resolveAsync(corrective: { .success(Self.corrective($0)) }) { url in
                 // Captured before the write: afterward the overwritten text is gone.
                 let change = context.changes.capturesChanges(through: toolContext) ? Self.change(writing: arguments.content, to: url) : nil
                 let data = Data(arguments.content.utf8)
                 do {
-                    try AtomicWriter.write(data, to: url)
+                    try AtomicWriter.write(data, to: url, existingFile: existingFile, steps: steps)
+                } catch let error as AtomicWriter.DestinationExistsError {
+                    return .failure(error)
                 } catch {
-                    return Self.corrective(Self.writeFailureMessage(path: arguments.path))
+                    return .success(
+                        Self.corrective(
+                            PathCorrective.writeFailureMessage(
+                                description: Self.writeFailureDescription,
+                                path: context.pathGuard.shownPath(arguments.path), error: error,
+                                shownPath: context.pathGuard.shownPath(of:))))
                 }
                 if let change { await context.changes.commit([change], through: toolContext) }
 
-                return WriteResult(
-                    path: url.path,
-                    bytesWritten: data.count,
-                    hash: Hashline.wholeFileHash(bytes: data),
-                    taggedContent: Hashline.taggedLines(of: arguments.content),
-                    correction: nil
-                )
+                return .success(
+                    WriteResult(
+                        path: url.path,
+                        bytesWritten: data.count,
+                        hash: Hashline.wholeFileHash(bytes: data),
+                        taggedContent: Hashline.taggedLines(of: arguments.content),
+                        correction: nil
+                    ))
             }
+        return try outcome.get()
     }
 }
 

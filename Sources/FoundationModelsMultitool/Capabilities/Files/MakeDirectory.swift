@@ -128,7 +128,8 @@ extension MakeDirectory {
         return context.pathGuard
             .validate(arguments.path, for: .directory, absentFolders: parents ? .accepted : .refused)
             .resolve(corrective: Self.corrective) { url in
-                Self.makeDirectory(at: url, parents: parents, path: arguments.path)
+                Self.makeDirectory(
+                    at: url, parents: parents, path: context.pathGuard.shownPath(arguments.path))
             }
     }
 }

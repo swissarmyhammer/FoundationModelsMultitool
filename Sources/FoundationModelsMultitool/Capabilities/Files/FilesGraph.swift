@@ -28,16 +28,21 @@ import GraphQL
 ///
 /// - `Query.files` gives the file tree of the session folder, in path order:
 ///   each file and each folder that the ignore rules of git and the host
-///   exclude patterns do not exclude. A package is one leaf.
+///   exclude patterns do not exclude. A package is one leaf. With a `path`, it
+///   gives the items of the tree below that folder, and it refuses the paths
+///   that the `list` verb refuses.
 /// - `Query.file(path:)` gives one file, folder or package, with its size and
 ///   its text, or `null` when nothing is at the path.
 /// - `Query.diffs` gives each file of the work tree that differs from HEAD,
 ///   with its unified diff, and `Query.diff(path:)` gives one of them.
 /// - `Query.glob` and `Query.grep` do the work of the `glob` and `grep` verbs.
-/// - `Mutation.addFile`, `updateFile` and `removeFile` do the work of the
-///   `write`, `edit` and `delete` verbs, the catalog operations of the `file`
-///   noun. `Mutation.patchFiles`, `makeDirectory` and `removeDirectory` do the
-///   work of the `patch`, `makeDirectory` and `removeDirectory` verbs.
+/// - `Mutation.addFile`, `updateFile` and `removeFile` are the catalog
+///   operations of the `file` noun. `addFile` does the work of the `write` verb
+///   for a new file, and gives `FILE_EXISTS` for a path that has a file.
+///   `updateFile` does the work of the `write` or the `edit` verb for a file
+///   that is there, and `removeFile` does the work of the `delete` verb.
+///   `Mutation.patchFiles`, `addFolder` and `removeFolder` do the work of the
+///   `patch`, `makeDirectory` and `removeDirectory` verbs.
 ///
 /// A mutation of an external client gives `EXTERNAL_CLIENT_READ_ONLY`, and a
 /// mutation on a read-only session gives `FILE_READ_ONLY`. A write goes to the
@@ -56,14 +61,11 @@ import GraphQL
 /// the endpoint (EXTRAS-9 rule 4): an external client reads only the folders
 /// of the sessions that it owns or started.
 ///
-/// The name rewrite takes `tree` and `fileTree` for `files`, `changedFiles`
-/// for `diffs`, `globFiles` and `matchFiles` for `glob`, `grepFiles` and
-/// `searchFiles` for `grep`, `fileChanges` for `changes`, `id` for the `path`
-/// of `file`, and the general query verbs, for example `listFiles` for `files`. A
-/// mutation takes the names of its verb and of the catalog as aliases, for
-/// example `writeFile` and `write` for `addFile`. The parameters of a mutation
-/// and of a search query take the aliases that the verb takes, for example
-/// `file` for `path` (``ToolInvoker/argumentSynonyms``).
+/// The name rewrite takes the names of ``FileNames``, the one alias table of
+/// the noun `file`: for example `tree` and `listFiles` for `files`, `writeFile`
+/// for `addFile`, `since` for the `after` of `changes`, and `id` for a `path`.
+/// The verbs of `tools.files` read the same table, so a field and its verb take
+/// the same names for a parameter.
 public struct FilesGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "files"
@@ -72,31 +74,9 @@ public struct FilesGraph: GraphQLEndpoint {
     /// subscription resumes after a cursor at most this many changes old.
     static let changeLogCapacity = 1024
 
-    /// The aliases of the parameters of the verbs of `tools.files`, by the
-    /// canonical name: the table that the tool reads, so a field and its verb
-    /// take the same names.
-    static let verbParameterAliases = ToolInvoker.argumentSynonyms.mapValues { $0.sorted() }
-
-    /// The other names that a call can write for the names of the schema.
-    static let rules = GraphQLNameRules(
-        aliases: GraphQLAliasTable(
-            inEachInput: verbParameterAliases,
-            byType: [
-                "Query": [
-                    "files": ["tree", "fileTree"], "diffs": ["changedFiles"], "glob": ["globFiles", "matchFiles"],
-                    "grep": ["grepFiles", "searchFiles"],
-                ],
-                "Mutation": [
-                    "addFile": ["createFile", "writeFile", "write"], "updateFile": ["editFile", "edit"],
-                    "removeFile": ["deleteFile", "delete"], "patchFiles": ["patch"],
-                ],
-                "Subscription": ["changes": ["fileChanges"]],
-            ],
-            byField: [
-                "Query.file": ["path": ["id"]], "Query.glob": verbParameterAliases,
-                "Query.grep": verbParameterAliases,
-            ])
-    )
+    /// The other names that a call can write for the names of the schema: the
+    /// table of the noun `file`, which the verbs of `tools.files` read too.
+    static let rules = GraphQLNameRules(nouns: [FileNames.file])
 
     /// The name of the endpoint.
     public let name = endpointName
@@ -215,6 +195,9 @@ enum FilesGraphError: CodedError, Equatable {
         /// The code of ``FilesGraphError/readOnly``.
         case readOnly = "FILE_READ_ONLY"
 
+        /// The code of ``FilesGraphError/fileExists(reason:)``.
+        case fileExists = "FILE_EXISTS"
+
         /// The code of ``FilesGraphError/invalidFile(correction:)``.
         case invalidFile = "INVALID_FILE"
     }
@@ -238,9 +221,14 @@ enum FilesGraphError: CodedError, Equatable {
     /// a file.
     case readOnly
 
-    /// `INVALID_FILE`: the verb that does the work of the call refused it,
-    /// for example an edit whose find text is not in the file. The correction
-    /// of the verb says how to correct the call.
+    /// `FILE_EXISTS`: the path of `addFile` has a file, a folder or a
+    /// package, and `addFile` does not replace it. The reason is
+    /// ``fileExistsReason(path:)``, with each file that the call leaves.
+    case fileExists(reason: String)
+
+    /// `INVALID_FILE`: the input of the call is not correct, or the verb that
+    /// does the work of the call refused it, for example an edit whose find
+    /// text is not in the file. The correction says how to correct the call.
     case invalidFile(correction: String)
 
     /// The code of the error, for example `PATH_REFUSED`.
@@ -250,8 +238,17 @@ enum FilesGraphError: CodedError, Equatable {
         case .unreadableFile: Code.unreadableFile.rawValue
         case .gitFailed: Code.gitFailed.rawValue
         case .readOnly: Code.readOnly.rawValue
+        case .fileExists: Code.fileExists.rawValue
         case .invalidFile: Code.invalidFile.rawValue
         }
+    }
+
+    /// The sentence of ``fileExists(reason:)`` that names the path.
+    ///
+    /// - Parameter path: The path that a client sees.
+    /// - Returns: The sentence.
+    static func fileExistsReason(path: String) -> String {
+        "A file or a folder is at \(path) already."
     }
 
     /// The message of the error: what is wrong, and how to correct the call.
@@ -265,6 +262,8 @@ enum FilesGraphError: CodedError, Equatable {
             "The diffs cannot be read from the git repository of the session folder: \(reason)"
         case .readOnly:
             "The session is read-only, so no file of the session can change."
+        case .fileExists(let reason):
+            "\(reason) To change a file that is there, call updateFile."
         case .invalidFile(let correction):
             correction
         }
