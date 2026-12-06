@@ -1,4 +1,50 @@
 ---
+comments:
+- actor: claude-code
+  id: 01m96rb6dhpkyay8v6rchgf6v3
+  text: |-
+    ### The parser part is released (2026-12-06)
+    The coordinator: the metadata registry has the one search and the one parser on main, 3bb2ab5 (parser ed3ab17, metadata d5a8331).
+    - `SearchQuery(parsing:timeZone:)` replaces `SessionSearchQueryParser`. The text of the `query` guide comes from the registry.
+    - The search runs in ACPAgent, and ACPAgent takes the new registry only after its Search 6. Thus this task has two steps.
+    - Step 1, now: the port and the request types take the query of the registry. Multitool resolves `folder:.` before the search, as QUERY.md says.
+    - Step 2, later: delete what ACPAgent no longer needs.
+    - Send the port change to the coordinator before code, because ACPAgent must agree. The design is in work.
+  timestamp: 2026-12-06T22:42:10.993983+00:00
+- actor: claude-code
+  id: 01m96rkkf7eja9784dcrcejg8r
+  text: |-
+    ### design of step 1 — sent to the coordinator (2026-12-06)
+    From a read of Multitool ec7c8a80, registry 3bb2ab5 and ACPAgent 31e4434b. No build was run.
+
+    The port
+    - A second port, `SessionQuerySearcher: SessionTranscriptSearcher`, has `search(_ request: SessionQueryRequest)`. The request has `query: SearchQuery`, `visible: Set<ULID>?`, `preferredFolder`, `session`, `limit` and `cursor`.
+    - `SessionsVisibility.search` uses it when the searcher of the host conforms to it. If not, the path of today stays. So ACPAgent needs no change now, and its own later commit (A1) turns on the new syntax.
+
+    Who resolves what
+    - Multitool: the time zone (`.current`), `folder:.`, `~` and an absolute path (in the expression, not in the text), `@` names to a full ULID, the `folder` argument, `archived: true` as `(is:archived || not:archived)`, and the errors (`.empty` is a blank query; each other problem is INVALID_QUERY with the text of the registry).
+    - The registry: tags, `agent:`, `from:`, dates, on the metadata of ACPAgent.
+    - Access is never a term of the query. `visible` is separate, and the registry tests it before the expression. For an external client it is always a set, and an empty set gives no session. The check after the search stays.
+    - An added term goes into the top "and", with no nested "and".
+
+    No version conflict: all three packages use the registry with `branch: main`, and no repository tracks Package.resolved. The gate before code is one build of ACPAgent with registry 3bb2ab5 or later.
+
+    Sequence: M1 (Multitool, new port and tests), R4 (registry, the guide text, its Search 4), A1 (ACPAgent conforms, after Search 6), M2 (Multitool, guide, schema text, deprecations, a default for the old method), T1 (TestudoApp uses SearchQuery; it uses our parser directly today, ClientTranscriptIndex.swift:87-126), A2 (ACPAgent removes the old types), M3 (Multitool deletes them; this is step 2).
+
+    Differences that a caller sees only after A1: two `from:` terms mean both (write `||`), `is:archived` gives only archived sessions, a tag ignores the letter case, `-` and a key exclude the key, quoted values work, and unbalanced brackets are refused.
+
+    Files of M1: SessionTranscriptSearcher.swift, SessionQueryRequestReader.swift (new), SessionsToolSearchOperation.swift, SessionsVisibility.swift, SessionTranscriptSearcherFixtures.swift, SessionQueryRequestTests.swift (new).
+  timestamp: 2026-12-06T22:46:46.503285+00:00
+- actor: claude-code
+  id: 01m96rn1gjvtmd4n23svp4w26n
+  text: |-
+    ### design of step 1 — accepted, with a hold (2026-12-06)
+    - The coordinator accepted points 1, 2, 4, 5 and 6 as recommended. Point 3 (`@x` and the session item of x) goes to the registry as a general rule. Write no special case here.
+    - HOLD: ACPAgent and TestudoApp keep the registry at 6514a953 until the registry has the stored format version 3 (its Search 5 and 6). Each new format makes them embed approximately 100,000 items again. A public type of our main that uses `SearchQuery` forces the new registry on them. So write the second port on a branch, with its tests, and do NOT merge it into main until the coordinator sends the registry commit with version 3.
+    - Our main does not need a registry after 6514a953. The main checkout and all the worktrees build with 6514a953. Only the branch of this task updates the registry pin.
+    - Multitool already has an own type `SearchQuery` for the web search (Capabilities/Web/Search.swift). Solve the two names clearly, for example with a new name for the web type.
+    - TestudoApp gets its own task to use `SearchQuery` in ClientTranscriptIndex.swift.
+  timestamp: 2026-12-06T22:47:33.650406+00:00
 position_column: todo
 position_ordinal: '8680'
 title: Session search has no parser of its own

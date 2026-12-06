@@ -50,11 +50,41 @@ comments:
     - The conflicts: `edit` keeps the two forms, and the pairs use `shownPath`. `writeContent` is only for `addFile`, so it has `steps` and no `existingFile`.
     - next: review of f506498d
   timestamp: 2026-12-06T22:08:30.404339+00:00
+- actor: claude-code
+  id: 01m96qs0nxmn9v2hz0ptsr4j3p
+  text: |-
+    ### review — findings
+    - evidence: 5 findings (lines of f506498d) — Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:116, Tests/FoundationModelsMultitoolTests/FilesGraphMutationTests.swift:705, Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphSchema.swift:195, Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphSchema.swift:198, Tests/FoundationModelsMultitoolTests/FilesConformanceTests.swift:96
+    - The ranges: `e6aa470f..d671c709`, `5d84150f..7a97c90e` and `f506498d~1..f506498d`, one run of the engine for each. The engine gave one finding for each range. The other three findings come from the check against the contract, by reading the code. No test was run for them.
+    - Not recorded, because 7a97c90e corrects it: the finding of the first range on `FilesConformanceTests.swift` (`test-integrity/no-test-cheating`, the expected problem `listProblem`). The test now expects an empty list.
+    - The five Swift tool rules, by hand on the 18 changed Swift files of f506498d: no finding.
+    - next: implement the 5 findings. For `offset` and `limit`, the coordinator can decide that the endpoint does not have them.
+  timestamp: 2026-12-06T22:32:15.293404+00:00
+- actor: claude-code
+  id: 01m96qt7wmb1fw620pq1gd6n7x
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — the conformance of files, sessions and mcpServers
+    - test: green — the merged code: swift test, 3633 tests in 305 suites passed
+    - commit: d671c709, 7a97c90e, f506498d (on main with 76c4ab64)
+    - review: findings — FilesGraphTree.swift:116, FilesGraphMutationTests.swift:705, FilesGraphSchema.swift:195, FilesGraphSchema.swift:198, FilesConformanceTests.swift:96 (lines of f506498d)
+  timestamp: 2026-12-06T22:32:55.444461+00:00
+- actor: claude-code
+  id: 01m96rqktwb31xpbdj5zrwzd0s
+  text: |-
+    ### implement — changed
+    - evidence: 12650e32, 14 files; full swift test: 3679 tests in 306 suites passed, exit 0
+    - The red run showed the two faults of `files(path:)`: an excluded file of the session folder was in the result, and one file had two ids.
+    - The id of the session folder itself is now `.` in `files(path:)` and in `file(path:)`. It was an empty text, which `file(path:)` refuses.
+    - The same cause in `grep`: one file in another root gave only its name. It now gives the absolute path, in the verb and in the endpoint.
+    - Not changed: `glob` and `grep` of a folder in another root give only the files that are in the session folder. `FileWalker.walkAndFilter` drops the other files by design, for the verbs too.
+    - next: review
+  timestamp: 2026-12-06T22:48:57.948930+00:00
 depends_on:
 - 01M95X0Z42H40G2Z9ZXDJMZV41
 - 01M95X10B89E0APB4TX7CWG7PE
 position_column: doing
-position_ordinal: 8c80
+position_ordinal: '9780'
 title: Conformance of the files, sessions and mcpServers tools and endpoints
 ---
 - [x] Do this task after FoundationModelsExtras has the conformance checks.
@@ -187,3 +217,13 @@ One package at a time, in the dependency order:
 9. FoundationModelsExtras again: remove the `Marketplace` targets and libgit2.
 
 #tool-consistency
+
+## Review Findings (2026-12-06 16:31)
+
+> Scope: `review sha e6aa470f..d671c709`, `review sha 5d84150f..7a97c90e` and `review sha f506498d~1..f506498d`, the five Swift tool rules by hand on the changed files of f506498d (no finding), and a check against the catalog contract. Each line number is a line of f506498d.
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:116` `reuse/reuse` — The new folder lookup in `items(below:under:excluding:)` reimplements the case-insensitive same-folder match that `namedAsListed` already performs. It compares `foldedName(of:)` and calls `isSameFolder` on each shown folder, which is the same logic `namedAsListed` applies at line 157. Two copies of the case rule can drift apart, and a later change to the folding or to the same-folder test would have to be made twice. Reuse the existing name rule. Run `namedAsListed` over the walked folders and match `folder` against its result, or extract the fold-and-same-folder predicate into one helper that both `namedAsListed` and `items(below:under:excluding:)` call.
+- [x] `Tests/FoundationModelsMultitoolTests/FilesGraphMutationTests.swift:705` `code-hygiene/data-driven` — The new `code` property is a switch over `self` (RefusedCall). Its arms differ only in the constant they return: "PATH_REFUSED", "NOT_FOUND" or "INVALID_FILE". This is a table written out longhand. The switch also has a `default:` arm, so the compiler does not check that every case is covered, and the exhaustiveness carve-out does not apply. A new RefusedCall case that needs a different code would fall silently into the default arm. Write the mapping as a table of rows, for example a static dictionary `[RefusedCall: String]` with an explicit entry for every case, and read the code with a lookup that fails the test when a case has no row. Or keep the switch and remove the `default:` arm, so the compiler checks every case.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphSchema.swift:195` `contract check` — `files(path:)` gives the host exclude patterns to the tree of another root, and the tree matches them relative to that root. `ExcludePatterns` is relative to the session folder, and `List` and `FileWalker.walkAndFilter` match it there. Example: the session folder is `/p/s`, another root is `/p`, and the host pattern is `/private/`. `files(path: "/p")` gives `/p/s/private/key.txt`, which the host excludes, and it does not give `/p/private/a.txt`, which the pattern does not name. Match the patterns against the path relative to the session folder, as the verb `list` does, and add a test with an anchored pattern and another root that holds the session folder.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphSchema.swift:198` `contract check` — The path of an item is absolute for each base that is not the session folder, also when the item is in the session folder. Example: the session folder is `/p/s` and another root is `/p`. `files(path: "/p")` gives the id `/p/s/a.txt`, but `files`, `file(path:)` and `changes` give the id `a.txt` for the same file. The schema says that the path is relative to the session folder, and absolute only for another folder of the session. Make the path with the rule of `clientPath(of:)`, which the other fields use, and add a test that compares the id of `files(path:)` with the id of `file(path:)` for a root that holds the session folder.
+- [x] `Tests/FoundationModelsMultitoolTests/FilesConformanceTests.swift:96` `contract check` — The `oneSided:` statements of `offset` (line 96) and `limit` (line 98) hide names that can be on the two sides. Rule 4 of the contract permits a statement only for a name that only one side can have, and `reason` must tell why the other side does not have the name. The two reasons tell only what the parameter is. `Query.file` can take `offset` and `limit` for the lines of `text`, and the contract asks for the same two arguments in the endpoint for the transcript of a session, "with the same names and aliases as the read of a file". Give `Query.file` the optional arguments `offset` and `limit` with the rules of the verb `read`, with no change of a call that does not give them, and remove the two statements. If the endpoint must not have them, get the decision of the coordinator and write the true reason in the statements.

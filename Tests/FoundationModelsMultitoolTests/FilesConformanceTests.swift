@@ -90,12 +90,8 @@ struct FilesConformanceTests {
 
     // MARK: - The catalog contract
 
-    /// The names that only the verb `read` has.
-    private static let readWindow: Set<GraphQLCatalogOneSidedName> = [
-        GraphQLCatalogOneSidedName(
-            "offset", onlyIn: .tool, reason: "the first line of the part of a file that a model reads"),
-        GraphQLCatalogOneSidedName(
-            "limit", onlyIn: .tool, reason: "the number of lines of the part of a file that a model reads"),
+    /// The name that only the verb `read` has.
+    private static let readFormat: Set<GraphQLCatalogOneSidedName> = [
         GraphQLCatalogOneSidedName(
             "format", onlyIn: .tool, reason: "the line anchors for a model; a client selects the field text"),
     ]
@@ -107,7 +103,7 @@ struct FilesConformanceTests {
 
         let problems = await GraphQLCatalogConformance.problems(
             tool: tool, endpoint: setup.graph, rules: FilesGraph.rules, noun: FileNames.file, columns: [.content],
-            oneSided: Self.readWindow)
+            oneSided: Self.readFormat)
 
         #expect(problems == [])
     }
