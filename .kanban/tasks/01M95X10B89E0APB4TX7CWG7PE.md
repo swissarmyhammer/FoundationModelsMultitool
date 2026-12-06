@@ -1,4 +1,12 @@
 ---
+comments:
+- actor: claude-code
+  id: 01m95y03jed987bwere615d5y4
+  text: |-
+    ### finish — stuck (blocked external)
+    - Precondition not met: the task needs the alias table type of FoundationModelsExtras. On Extras origin/main (615882f, 2026-12-06), card 01M95SEXCXVJCYNJBMB0ZCC147 "One table of names and aliases for a tool and its GraphQL endpoint (EXTRAS-13)" is in todo.
+    - next: start this task when EXTRAS-13 is on Extras origin/main.
+  timestamp: 2026-12-06T15:01:44.654545+00:00
 position_column: todo
 position_ordinal: 8a80
 title: The alias tables of the `sessions` and `mcpServers` tools and endpoints

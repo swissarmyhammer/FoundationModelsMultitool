@@ -16,8 +16,24 @@ comments:
     - resolve: `IntegrationTests/Package.resolved` is ignored by git and not tracked, so nothing is committed for it. The old local file pinned Router 9b30a4c9. After `swift package update`, it kept location ml-explore/mlx-swift with a revision of the swissarmyhammer fork, so the checkout failed ("unable to read tree"). Router main pulls FoundationModelsCluster, which pins the fork with the same identity `mlx-swift`. CI resolves from nothing and is not affected (CI run 47657074586 got to compile and failed only on `merged`). Fix in this tree: the old file is in the scratchpad (`IntegrationTests.Package.resolved.bak`), and a fresh resolve wrote a new local file (fork location, Router 7d6f637a). The build used a scratch path, because the workspace state in `IntegrationTests/.build` still names the old mlx-swift checkout, and that folder holds the recordings. A later local build in the default `.build` can need the same scratch path, or that stale workspace state removed.
     - next: review
   timestamp: 2026-12-06T14:59:40.517020+00:00
-position_column: doing
-position_ordinal: '8180'
+- actor: claude-code
+  id: 01m95xz7cfpjds13j6dv8w0pq3
+  text: |-
+    ### review — clean
+    - evidence: `review sha 13387430~1..13387430`. The engine reviewed 3 files (the diffs only) with 7 validator runs: 0 findings, 0 confirmed, 0 refuted, 0 failed. It did not review the 2 `.kanban/` files, because `.reviewignore` excludes them. The task had no earlier `## Review Findings` section.
+    - next: none. The task is in done.
+  timestamp: 2026-12-06T15:01:15.791063+00:00
+- actor: claude-code
+  id: 01m95xzqymcbnbht110qs7rdtw
+  text: |-
+    ### finish iteration 1 — clean
+    - implement: changed — LiveRouterFixture.swift, ShellBackgroundRunner.swift, StubRouterFixtures.swift (call and comments only)
+    - test: green — IntegrationTests build against Router 7d6f637a, 0 errors; 4 suites that use the stub fixture, 56 tests passed; integration tests not run (they need live models and network)
+    - commit: 13387430
+    - review: clean — 0 findings; task in done
+  timestamp: 2026-12-06T15:01:32.756927+00:00
+position_column: done
+position_ordinal: ffffffffb380
 title: IntegrationTests use TranscriptEvent.read(under:) in place of the removed merged(under:)
 ---
 FoundationModelsRouter main removed `TranscriptEvent.merged(under:)` and `TranscriptEvent.seq`. Main 7d6f637a adds `TranscriptEvent.read(under:)` in its place. The user decided this change (as the Router session reported on 2026-12-06). The IntegrationTests do not compile against the new Router.
