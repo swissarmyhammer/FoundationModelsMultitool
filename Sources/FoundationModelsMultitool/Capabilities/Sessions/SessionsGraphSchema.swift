@@ -349,6 +349,7 @@ struct SessionsGraphAPI: API {
                 searchConnectionType()
                 addInput()
                 startInput()
+                editInput()
                 tagInput()
                 untagInput()
                 renameInput()

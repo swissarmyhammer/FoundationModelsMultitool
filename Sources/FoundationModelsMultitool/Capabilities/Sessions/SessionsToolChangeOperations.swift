@@ -11,10 +11,11 @@
 // is such a corrective, and so are the archive of a session that is archived
 // already and the unarchive of a session that is not archived.
 //
-// The work of each change is in the extension of ``SessionsToolContext`` at
-// the end of this file, which the mutations of the `sessions` endpoint call
-// too (MT-10): the tool op and its mutation change the directory the same
-// way, and refuse a call with the same corrective.
+// The work of the start is in the extension of ``SessionsToolContext`` at the
+// end of this file, and the work of each other change is in
+// `SessionsToolEditOperation.swift`. The mutations of the `sessions` endpoint
+// call the same work (MT-10): the tool op and its mutation change the
+// directory the same way, and refuse a call with the same corrective.
 //
 // TODO(MT-7): declare the risk facts of session.md section 8.3 on each
 // operation (`tag session` and `untag session` change local facts,
@@ -151,9 +152,7 @@ extension TagSession {
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The tags of the session after the call, or a corrective.
     func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerTagChange(of: id, opString: Self.opString) { target in
-            try await context.addTags(named: tags, to: target)
-        }
+        await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(tags: .add(tags)) }
     }
 }
 
@@ -178,9 +177,7 @@ extension UntagSession {
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The tags of the session after the call, or a corrective.
     func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerTagChange(of: id, opString: Self.opString) { target in
-            try await context.removeTags(named: tags, from: target)
-        }
+        await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(tags: .remove(tags)) }
     }
 }
 
@@ -206,10 +203,7 @@ extension RenameSession {
     ///   no caller, a blank title, an id that names no session or more than
     ///   one session, or another error of the directory.
     func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answer(asCallerOf: Self.opString) { callerID in
-            let target = try await context.sessionID(referencedBy: id, defaultingTo: callerID)
-            return SessionsToolText.renamed(try await context.rename(session: target, to: title))
-        }
+        await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(title: title) }
     }
 }
 
@@ -234,7 +228,7 @@ extension PinSession {
     /// - Returns: The pin state of the session after the call, or a
     ///   corrective.
     func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerPinChange(of: id, to: true, opString: Self.opString)
+        await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(pinned: true) }
     }
 }
 
@@ -257,7 +251,7 @@ extension UnpinSession {
     /// - Returns: The pin state of the session after the call, or a
     ///   corrective.
     func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerPinChange(of: id, to: false, opString: Self.opString)
+        await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(pinned: false) }
     }
 }
 
@@ -284,8 +278,8 @@ extension ArchiveSession {
     ///   archived already, an id that names no session or more than one
     ///   session, or another error of the directory.
     func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerArchiveChange(of: id, opString: Self.opString, scope: .unarchived) {
-            SessionsToolText.archived(try await context.archive(session: $0, by: $1))
+        await context.answerChange(of: id, opString: Self.opString) { caller in
+            SessionChanges(archive: SessionChanges.Archive(archived: true, actor: caller))
         }
     }
 }
@@ -317,8 +311,8 @@ extension UnarchiveSession {
     ///   not archived, an id that names no archived session or more than one
     ///   archived session, or another error of the directory.
     func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerArchiveChange(of: id, opString: Self.opString, scope: .archived) {
-            SessionsToolText.unarchived(try await context.unarchive(session: $0, by: $1))
+        await context.answerChange(of: id, opString: Self.opString) { caller in
+            SessionChanges(archive: SessionChanges.Archive(archived: false, actor: caller))
         }
     }
 }
@@ -335,154 +329,5 @@ extension SessionsToolContext {
     ///   read, and each error of `SessionDirectory.start(_:)`.
     func start(with arguments: SessionStartArguments, by starter: SessionMessageSender) async throws -> SessionSummary {
         try await directory.start(try arguments.request(by: starter))
-    }
-
-    /// Adds tags to a session, for `tag session` and the `tagSession`
-    /// mutation.
-    ///
-    /// - Parameters:
-    ///   - texts: The tags of the call.
-    ///   - target: The session.
-    /// - Returns: The session after the call.
-    /// - Throws: ``SessionsRefusal`` for a call with no tag, and each error
-    ///   of `SessionDirectory.addTags(_:to:)`.
-    func addTags(named texts: [String], to target: ULID) async throws -> SessionSummary {
-        try await directory.addTags(try SessionsToolInput.tags(texts), to: target)
-    }
-
-    /// Removes tags from a session, for `untag session` and the
-    /// `untagSession` mutation.
-    ///
-    /// - Parameters:
-    ///   - texts: The tags of the call.
-    ///   - target: The session.
-    /// - Returns: The session after the call.
-    /// - Throws: ``SessionsRefusal`` for a call with no tag, and each error
-    ///   of `SessionDirectory.removeTags(_:from:)`.
-    func removeTags(named texts: [String], from target: ULID) async throws -> SessionSummary {
-        try await directory.removeTags(try SessionsToolInput.tags(texts), from: target)
-    }
-
-    /// Sets the title of a session, for `rename session` and the
-    /// `renameSession` mutation.
-    ///
-    /// - Parameters:
-    ///   - target: The session.
-    ///   - title: The new title, with any space around it.
-    /// - Returns: The session after the call.
-    /// - Throws: ``SessionsRefusal`` for a blank title, and each error of
-    ///   `SessionDirectory.setTitle(_:of:)`.
-    func rename(session target: ULID, to title: String) async throws -> SessionSummary {
-        let newTitle = try SessionsToolInput.requiredText(title, parameter: SessionsToolText.titleParameter)
-        return try await directory.setTitle(newTitle, of: target)
-    }
-
-    /// Pins or unpins a session, for `pin session`, `unpin session` and the
-    /// `pinSession` and `unpinSession` mutations. A second pin keeps the
-    /// first pin time, thus the place of the session in the Pinned list.
-    ///
-    /// - Parameters:
-    ///   - target: The session.
-    ///   - pinned: True to pin, false to unpin.
-    /// - Returns: The session after the call.
-    /// - Throws: `SessionDirectoryError.unknownSession` when no session has
-    ///   the id, and each other error of `SessionDirectory.setPinned(_:of:)`.
-    func setPinned(session target: ULID, to pinned: Bool) async throws -> SessionSummary {
-        try await directory.setPinned(pinned, of: target)
-    }
-
-    /// Pins or unpins the session `id`, or the caller session, for `pin
-    /// session` and `unpin session`, and answers the pin state after the
-    /// call.
-    ///
-    /// - Parameters:
-    ///   - id: The session reference, or `nil` for the caller session.
-    ///   - pinned: True to pin, false to unpin.
-    ///   - opString: The op string of the operation.
-    /// - Returns: The pin state of the session after the call. A corrective
-    ///   for a call with no caller, an id that names no session or more than
-    ///   one session, or another error of the directory.
-    func answerPinChange(of id: String?, to pinned: Bool, opString: String) async -> String {
-        await answer(asCallerOf: opString) { callerID in
-            let target = try await sessionID(referencedBy: id, defaultingTo: callerID)
-            return SessionsToolText.pinState(of: try await setPinned(session: target, to: pinned))
-        }
-    }
-
-    /// Archives a session, for `archive session` and the `archiveSession`
-    /// mutation.
-    ///
-    /// - Parameters:
-    ///   - target: The session.
-    ///   - archiver: The session or the user that archives it.
-    /// - Returns: The archived session.
-    /// - Throws: ``SessionsRefusal`` for a session that is archived already,
-    ///   `SessionDirectoryError.unknownSession` when no session has the id,
-    ///   and each error of `SessionDirectory.archive(_:by:)`.
-    func archive(session target: ULID, by archiver: SessionMessageSender) async throws -> SessionSummary {
-        guard try await existingSummary(of: target).state != .archived else {
-            throw SessionsRefusal(.archivedSession, SessionsToolText.archivedAlready(target))
-        }
-        return try await directory.archive(target, by: archiver)
-    }
-
-    /// Unarchives a session, for `unarchive session` and the
-    /// `unarchiveSession` mutation (D204).
-    ///
-    /// - Parameters:
-    ///   - target: The session.
-    ///   - unarchiver: The session or the user that unarchives it.
-    /// - Returns: The unarchived session.
-    /// - Throws: ``SessionsRefusal`` for a session that is not archived,
-    ///   `SessionDirectoryError.unknownSession` when no session has the id,
-    ///   and each error of `SessionDirectory.unarchive(_:by:)`.
-    func unarchive(session target: ULID, by unarchiver: SessionMessageSender) async throws -> SessionSummary {
-        guard try await existingSummary(of: target).state == .archived else {
-            throw SessionsRefusal(.notArchived, SessionsToolText.notArchived(target))
-        }
-        return try await directory.unarchive(target, by: unarchiver)
-    }
-
-    /// Archives or unarchives the session `id` for the caller session, for
-    /// `archive session` and `unarchive session`, and answers the text of
-    /// the change.
-    ///
-    /// - Parameters:
-    ///   - id: The session reference.
-    ///   - opString: The op string of the operation.
-    ///   - scope: The sessions that a short id and a slug of `id` look at.
-    ///   - change: The change, given the target session and the caller as
-    ///     the sender. It gives the answer text.
-    /// - Returns: The answer text of `change`. A corrective for a call with
-    ///   no caller, an id that names no session or more than one session, a
-    ///   refusal of `change`, or another error of the directory.
-    func answerArchiveChange(
-        of id: String, opString: String, scope: SessionsReferenceScope,
-        _ change: (ULID, SessionMessageSender) async throws -> String
-    ) async -> String {
-        await answer(asCallerOf: opString) { callerID in
-            let target = try await sessions.sessionID(referencedBy: id, callerID: callerID, scope: scope)
-            return try await change(target, .session(callerID))
-        }
-    }
-
-    /// Changes the tags of the session `id`, or of the caller session, for
-    /// `tag session` and `untag session`, and answers the tags after the
-    /// call.
-    ///
-    /// - Parameters:
-    ///   - id: The session reference, or `nil` for the caller session.
-    ///   - opString: The op string of the operation.
-    ///   - change: The change, given the target session.
-    /// - Returns: The tags of the session after the call. A corrective for a
-    ///   call with no caller, no tag, an invalid tag, an id that names no
-    ///   session or more than one session, or another error of the
-    ///   directory.
-    func answerTagChange(
-        of id: String?, opString: String, _ change: (ULID) async throws -> SessionSummary
-    ) async -> String {
-        await answer(asCallerOf: opString) { callerID in
-            SessionsToolText.tags(of: try await change(try await sessionID(referencedBy: id, defaultingTo: callerID)))
-        }
     }
 }

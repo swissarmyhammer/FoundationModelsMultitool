@@ -471,6 +471,25 @@ struct SessionsGraphStartInput: Codable, Sendable {
     }
 }
 
+/// The `UpdateSessionInput` input object of `Mutation.updateSession`. A field
+/// that is `nil` does not change.
+struct SessionsGraphEditInput: Codable, Sendable {
+    /// The session to change, in any letter case.
+    let id: ToolkitID
+
+    /// The new title.
+    let title: String?
+
+    /// The full list of the tags.
+    let tags: [String]?
+
+    /// True to pin the session, false to unpin it.
+    let pinned: Bool?
+
+    /// True to archive the session, false to unarchive it.
+    let archived: Bool?
+}
+
 /// The `TagSessionInput` input object of `Mutation.tagSession`.
 struct SessionsGraphTagInput: Codable, Sendable {
     /// The session to tag, in any letter case.

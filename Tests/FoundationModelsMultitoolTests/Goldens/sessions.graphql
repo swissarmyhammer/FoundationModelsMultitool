@@ -466,6 +466,32 @@ input StartSessionInput {
   title: String
 }
 
+"""
+The fields of a session to change. A field that is absent or null does not change.
+"""
+input UpdateSessionInput {
+  """
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND. With archived and no other field, an external client must only see the session. With archived: false, a short id or a slug names only an archived session.
+  """
+  id: ID!
+
+  """The new title."""
+  title: String
+
+  """
+  The full list of the tags. A tag that is not in the list goes away, and an empty list removes each tag. A tag has 1 to 64 characters: letters, digits, -, _, : and .
+  """
+  tags: [String!]
+
+  """True to pin the session, false to unpin it."""
+  pinned: Boolean
+
+  """
+  True to archive the session, false to unarchive it. A session that is archived already gives ARCHIVED_SESSION, and a session that is not archived gives NOT_ARCHIVED.
+  """
+  archived: Boolean
+}
+
 """The tags to add to a session."""
 input TagSessionInput {
   """
@@ -1072,6 +1098,14 @@ type Mutation {
   startSession(
     """The agent, the folder and the first message."""
     input: StartSessionInput!
+  ): Session!
+
+  """
+  Changes a session: its title, its tags, its pin and its archive state, each field that the input gives, in one call. An input with no field to change gives INVALID_SESSION. Gives the session.
+  """
+  updateSession(
+    """The session and the fields to change."""
+    input: UpdateSessionInput!
   ): Session!
 
   """Adds tags to a session. Gives the session with its tags."""

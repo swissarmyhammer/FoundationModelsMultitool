@@ -109,14 +109,18 @@ struct SessionsToolContext: Sendable {
     /// - Parameters:
     ///   - text: The `id` as written, or `nil`.
     ///   - callerID: The caller session.
+    ///   - scope: The sessions that a short id and a slug look at. The default
+    ///     is the sessions that are not archived.
     /// - Returns: The session id.
-    /// - Throws: What ``SessionsVisibility/sessionID(referencedBy:callerID:)``
+    /// - Throws: What ``SessionsVisibility/sessionID(referencedBy:callerID:scope:)``
     ///   throws.
-    func sessionID(referencedBy text: String?, defaultingTo callerID: ULID) async throws -> ULID {
+    func sessionID(
+        referencedBy text: String?, defaultingTo callerID: ULID, scope: SessionsReferenceScope = .unarchived
+    ) async throws -> ULID {
         guard let text else {
             return callerID
         }
-        return try await sessions.sessionID(referencedBy: text, callerID: callerID)
+        return try await sessions.sessionID(referencedBy: text, callerID: callerID, scope: scope)
     }
 
     /// The summary of the session `id`, which must exist.

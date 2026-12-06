@@ -58,7 +58,8 @@ import Synchronization
 ///
 /// Its mutations (EXTRAS-9 rule 7) have the names of the code-mode verbs of
 /// the tool ops, and share their work and their correctives:
-/// `addSession` (and `startSession`, its old name), `tagSession`, `untagSession`, `renameSession`,
+/// `addSession` (and `startSession`, its old name), `updateSession` for the
+/// tool op `edit session`, `tagSession`, `untagSession`, `renameSession`,
 /// `archiveSession`, `unarchiveSession`, `forkSession`, `sendMessage`,
 /// `replyMessage`, and `shareSession`, `updateSessionShare` and
 /// `stopSharingSession` for the tool ops `share session`, `update share` and

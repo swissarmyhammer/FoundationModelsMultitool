@@ -17,7 +17,7 @@ import Operations
 
 /// The `sessions` tool: find the sessions of the server, check one of them,
 /// read the messages that other sessions sent to the caller session, send a
-/// message and reply to one, start a new session, tag, untag, rename, pin
+/// message and reply to one, start a new session, edit, tag, untag, rename, pin
 /// and unpin a session, archive and unarchive a session, fork a session from
 /// here, export a session as Markdown, search the transcripts of the
 /// sessions, share a session as a link, list, count, read and continue the
@@ -25,7 +25,7 @@ import Operations
 /// such as Claude Code or Codex, and rebuild the index of one source (D212).
 ///
 /// The operations are `list sessions`, `show session`, `read inbox`,
-/// `send message`, `reply message`, `add session`, `tag session`,
+/// `send message`, `reply message`, `add session`, `edit session`, `tag session`,
 /// `untag session`, `rename session`, `pin session`, `unpin session`,
 /// `archive session`, `unarchive session`, `fork session`,
 /// `export session`, `search sessions`, `share session`, `update share`,
@@ -34,7 +34,7 @@ import Operations
 /// `continue external session` and `rebuild external session index`. In
 /// code mode each one is a verb
 /// of `tools.sessions`: `listSessions`, `showSession`, `readInbox`,
-/// `sendMessage`, `replyMessage`, `addSession`, `tagSession`,
+/// `sendMessage`, `replyMessage`, `addSession`, `editSession`, `tagSession`,
 /// `untagSession`, `renameSession`, `pinSession`, `unpinSession`,
 /// `archiveSession`, `unarchiveSession`, `forkSession`, `exportSession`,
 /// `searchSessions`, `shareSession`, `updateShare`, `stopSharing`,
@@ -81,6 +81,7 @@ public struct SessionsTool: Tool, OperationDescribing {
         AnyOperation(SendMessage.self),
         AnyOperation(ReplyMessage.self),
         AnyOperation(AddSession.self),
+        AnyOperation(EditSession.self),
         AnyOperation(TagSession.self),
         AnyOperation(UntagSession.self),
         AnyOperation(RenameSession.self),
@@ -150,7 +151,8 @@ public struct SessionsTool: Tool, OperationDescribing {
                 externalSessionHost: endpoint.externalSessionHost),
             operations: Self.operations,
             resolver: OperationResolver(
-                nouns: SessionNames.tables, verbAliases: SessionNames.toolVerbAliases))
+                nouns: SessionNames.tables, verbAliases: SessionNames.toolVerbAliases,
+                defaultOp: SessionNames.defaultOp))
     }
 
     /// The model-facing name of the tool: `sessions`.

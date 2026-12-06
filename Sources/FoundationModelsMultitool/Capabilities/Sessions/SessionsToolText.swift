@@ -16,7 +16,8 @@ enum SessionsToolText {
     static let toolDescription = """
         Find the other sessions on this server, check their state, and read the messages that other sessions \
         sent to your session. Send a message to a session, an agent, a folder or a tag, and reply to a message. \
-        Start a new session of an agent, tag, untag and rename a session, and archive and unarchive a session. \
+        Start a new session of an agent, edit a session (its title, tags, pin and archive state), tag, untag and \
+        rename a session, and archive and unarchive a session. \
         `\(ForkSession.opString)` forks a session from here: the fork has the history up to this call and then works \
         alone. Export a session as a Markdown file in its folder, and search the transcripts of the sessions by \
         their words or by their meaning. Share a session as a read-only link, update the share and stop it. List \
@@ -33,6 +34,10 @@ enum SessionsToolText {
     /// The `id` guide of an operation that acts on the caller session when
     /// the `id` is absent.
     static let optionalSessionReference = "Optional. " + sessionReference + " The default is your session."
+
+    /// The `id` guide of `edit session`: a change of the archive state needs
+    /// the `id`, as `archive session` and `unarchive session` do.
+    static let editedSessionReference = optionalSessionReference + " A change of archived needs the id."
 
     /// The `id` guide of `show session`.
     static let shownSessionReference = "Optional. \(sessionReference) With no id, you get the list of the sessions."
@@ -277,6 +282,8 @@ enum SessionsToolText {
     ///   or a sentence that names any other error.
     static func corrective(for error: any Error) -> String {
         switch error {
+        case let refusal as SessionsRefusal where refusal.kind == .invalidSession:
+            return coded(refusal.code, refusal.message)
         case let refusal as SessionsRefusal:
             return refusal.message
         case let unknown as SessionsUnknownMessage:
@@ -333,7 +340,17 @@ enum SessionsToolText {
     /// - Parameter corrective: The corrective.
     /// - Returns: The code, then the corrective.
     static func notFound(_ corrective: String) -> String {
-        "\(notFoundCode): \(corrective)"
+        coded(notFoundCode, corrective)
+    }
+
+    /// A corrective with a code of the catalog contract at its start.
+    ///
+    /// - Parameters:
+    ///   - code: The code.
+    ///   - corrective: The corrective.
+    /// - Returns: The code, then the corrective.
+    private static func coded(_ code: String, _ corrective: String) -> String {
+        "\(code): \(corrective)"
     }
 
     /// The corrective of a call with no caller session, of an operation that

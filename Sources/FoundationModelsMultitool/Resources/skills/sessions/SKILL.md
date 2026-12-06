@@ -5,7 +5,7 @@ license: MIT OR Apache-2.0
 compatibility: Requires the `sessions` tool of FoundationModelsMultitool (a top-level tool, and `tools.sessions` in `runCode`).
 metadata:
   author: swissarmyhammer
-  version: "1.18.0"
+  version: "1.19.0"
 ---
 
 # Sessions
@@ -120,6 +120,7 @@ Run the API tests again.
 | Get the state, the recap and the last summary | `{"op": "show session", "id": "v2w4abc"}` |
 | Read the messages to you | `{"op": "read inbox"}` |
 | Start a session | `{"op": "add session", "agent": "claude-code", "folder": "~/code/api", "message": "...", "title": "api-tests"}` |
+| Change more than one field of a session | `{"op": "edit session", "id": "v2w4abc", "title": "api-tests", "tags": ["release"], "pinned": true}` |
 | Rename a session | `{"op": "rename session", "id": "@claude-code-2", "title": "api-tests"}` |
 | Pin or unpin a session | `{"op": "pin session", "id": "v2w4abc"}`, `{"op": "unpin session", "id": "v2w4abc"}` |
 | Tag or untag a session | `{"op": "tag session", "id": "v2w4abc", "tags": ["release"]}`, `{"op": "untag session", "id": "v2w4abc", "tags": ["release"]}` |
@@ -139,7 +140,8 @@ Run the API tests again.
 
 - The `id` of these calls takes the same forms as `to`: `<id>`, `@<id>`, `<short id>`, `@<short id>` or `@<slug>`. It never starts an agent, and it takes no `#<tag>`.
 - The `parent` and `startedBy` filters of `list sessions` take a full id only.
-- With no `id`, `rename session`, `pin session`, `unpin session`, `tag session` and `untag session` act on your session.
+- `edit session` changes each field that you give: `title`, `tags`, `pinned` and `archived`. `tags` is the full list, and an empty list removes each tag. `archived` needs the `id`: `true` archives the session and `false` unarchives it. `rename session`, `pin session`, `tag session` and `archive session` do a part of this work.
+- With no `id`, `edit session`, `rename session`, `pin session`, `unpin session`, `tag session` and `untag session` act on your session.
 - A rename changes the slug. Old `@<slug>` mentions then can name no session. The id and the short id do not change.
 - A session is stored in its working folder. The sessions of one folder work together and share the board of the folder.
 - `add session` starts a session: `start session` is its old name. It opens no tab. The reply of the new session comes to you as a message.

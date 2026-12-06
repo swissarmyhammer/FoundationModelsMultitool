@@ -45,8 +45,8 @@ struct SessionNamesTests {
     private static let session = NounAliasTable(
         singular: "session", plural: "sessions",
         verbs: [
-            "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"], "export": ["save"],
-            "fork": ["branch"], "search": ["grep"], "share": ["publish"],
+            "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
+            "edit": ["update", "change"], "export": ["save"], "fork": ["branch"], "search": ["grep"], "share": ["publish"],
         ],
         parameters: sessionParameters,
         rootFields: [
@@ -59,6 +59,7 @@ struct SessionNamesTests {
             "Mutation": [
                 "addSession": ["add", "create", "new", "createSession", "newSession"],
                 "startSession": ["start"],
+                "updateSession": ["edit", "change", "editSession", "changeSession"],
                 "tagSession": ["tag"],
                 "untagSession": ["untag"],
                 "renameSession": ["rename"],
@@ -172,6 +173,7 @@ struct SessionNamesTests {
         "sessions.listSessions": ["allsessions"],
         "sessions.showSession": ["getsession", "checksession"],
         "sessions.addSession": ["createsession", "newsession", "startsession"],
+        "sessions.editSession": ["updatesession", "changesession"],
         "sessions.exportSession": ["savesession"],
         "sessions.forkSession": ["branchsession"],
         "sessions.searchSessions": ["grepsessions"],

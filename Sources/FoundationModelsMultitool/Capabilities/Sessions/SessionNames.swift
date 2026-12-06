@@ -40,6 +40,12 @@ enum SessionNames {
     /// tool and the root field aliases of the endpoint can be different.
     static let toolVerbAliases = ["find": SearchSessions.verb]
 
+    /// The operation of a call with no `op` whose keys fit more than one
+    /// operation. The `id` and the `title` fit `rename session` and
+    /// `edit session`. Such a call ran `rename session` before `edit session`
+    /// came, so it keeps its answer (D86).
+    static let defaultOp = RenameSession.opString
+
     /// The names that code mode takes for a verb of the `sessions` tool: each
     /// verb alias with the noun, for example `tools.sessions.checkSession` for
     /// `tools.sessions.showSession`. An operation that gets a new name thus
@@ -74,13 +80,15 @@ enum SessionNames {
             singular: "session", plural: "sessions",
             verbs: [
                 ListSessions.verb: ["all"], ShowSession.verb: ["get", "check"],
-                AddSession.verb: ["create", "new", startVerb], ExportSession.verb: ["save"],
+                AddSession.verb: ["create", "new", startVerb], EditSession.verb: ["update", "change"],
+                ExportSession.verb: ["save"],
                 ForkSession.verb: ["branch"], SearchSessions.verb: ["grep"], ShareSession.verb: ["publish"],
             ],
             parameters: parameters,
             arguments: [
                 "Query.sessionPage": pageArguments,
-                "Query.searchSessions": pageArguments.merging(["session": ["sessionId", "sessionID"]], uniquingKeysWith: +)
+                "Query.searchSessions": pageArguments
+                    .merging(["session": ["sessionId", "sessionID"]], uniquingKeysWith: +)
                     .merging(
                         NounAliasTable.argumentAliases(of: SearchSessions.self, renaming: ["limit": "first"]),
                         uniquingKeysWith: +),
@@ -209,7 +217,9 @@ enum SessionNames {
     ///
     /// A mutation that keeps the old verb of its operation has only that
     /// verb, and the new mutation of the operation does not have it. Thus no
-    /// alias names two mutations.
+    /// alias names two mutations. For the same reason, an alias that is the
+    /// verb of another operation is not a bare verb of the mutation: `update`
+    /// is `updateSessionShare`, as before `edit session` came.
     ///
     /// - Parameter table: The table of the noun, with its verbs.
     /// - Returns: The aliases, by the name of the mutation.
@@ -223,7 +233,10 @@ enum SessionNames {
                 let verbs = mutation.oldVerb.map { [$0] }
                     ?? table.verbNames(of: mutation.operation).filter { !oldVerbs.contains($0) }
                 let names = verbs.map { verb in OperationVerbTool.verbName(for: "\(verb) \(mutation.operation.noun)") }
-                return (mutation.name, verbs + names.filter { $0 != mutation.name })
+                let otherVerbs = SessionsGraphMutation.all.filter { $0.operation != mutation.operation }
+                    .map { $0.operation.verb }
+                let bareVerbs = verbs.filter { $0 == mutation.operation.verb || !otherVerbs.contains($0) }
+                return (mutation.name, bareVerbs + names.filter { $0 != mutation.name })
             })
     }
 }

@@ -1,5 +1,5 @@
 // The mutations of the `sessions` GraphQL endpoint (MT-10, EXTRAS-9 rule 7):
-// `addSession`, `startSession`, `tagSession`, `untagSession`, `renameSession`,
+// `addSession`, `startSession`, `updateSession`, `tagSession`, `untagSession`, `renameSession`,
 // `pinSession`, `unpinSession`, `archiveSession`, `unarchiveSession`,
 // `forkSession`, `sendMessage` and `replyMessage`. The share mutations
 // `shareSession`, `updateSessionShare` and `stopSharingSession` are in
@@ -9,7 +9,8 @@
 //
 // Each mutation has the name of the code-mode verb of a tool op of the
 // `sessions` tool, or a name that tells its session when that verb does not
-// (`updateSessionShare` for `updateShare`), and calls the work of that op in
+// (`updateSessionShare` for `updateShare`), or the name of the catalog
+// contract (`updateSession` for `editSession`), and calls the work of that op in
 // ``SessionsToolContext``:
 // the op and the mutation change the directory the same way, and refuse a
 // call with the same corrective (session.md section 11.4). The `id` of each
@@ -21,7 +22,7 @@
 // Who acts (section 11.3): a client acts as its user, `user(clientID)`, and a
 // call with no viewer acts as the agent of the caller session, as the tool
 // does. An external client archives and unarchives only the sessions that it
-// can see; it
+// can see; it changes the title, the tags and the pin,
 // tags, untags, renames, pins, unpins, forks, shares, sends and replies only
 // to the sessions that it owns;
 // and it cannot start or continue a session.
@@ -51,6 +52,10 @@ struct SessionsGraphMutation: Sendable {
     /// `startSession`: the old mutation of ``add``. Its input has the fields
     /// `agentId` and `cwd`, so it is not an alias (D86).
     static let start = Self(AddSession.self, oldVerb: SessionNames.startVerb)
+
+    /// `updateSession`: the catalog contract gives this name to the mutation
+    /// of `edit session`.
+    static let edit = Self(EditSession.self, named: "updateSession")
 
     /// `tagSession`.
     static let tag = Self(TagSession.self)
@@ -101,8 +106,8 @@ struct SessionsGraphMutation: Sendable {
 
     /// Each mutation of the endpoint.
     static let all = [
-        add, start, tag, untag, rename, pin, unpin, archive, unarchive, fork, send, reply, share, updateShare,
-        stopSharing, continueExternalSession, rebuildExternalIndex,
+        add, start, edit, tag, untag, rename, pin, unpin, archive, unarchive, fork, send, reply, share,
+        updateShare, stopSharing, continueExternalSession, rebuildExternalIndex,
     ]
 
     /// The name of the input object of the options of `shareSession`.
@@ -452,6 +457,29 @@ extension SessionsGraphResolver {
         }
     }
 
+    /// Resolves `Mutation.updateSession`: each field that the input gives
+    /// changes.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The input object.
+    /// - Returns: The session after the call.
+    /// - Throws: The coded error of a refusal, and each other error of the
+    ///   directory.
+    func updateSession(
+        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphEditInput>
+    ) async throws -> SessionsGraphSession {
+        let input = arguments.input
+        return try await Self.changedSession(input.id, in: context) {
+            var changes = SessionChanges(
+                title: input.title, tags: input.tags.map { .replace($0) }, pinned: input.pinned)
+            if let archived = input.archived {
+                changes.archive = SessionChanges.Archive(archived: archived, actor: try context.actor(of: .edit))
+            }
+            return changes
+        }
+    }
+
     /// Resolves `Mutation.tagSession`.
     ///
     /// - Parameters:
@@ -463,8 +491,8 @@ extension SessionsGraphResolver {
     func tagSession(
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphTagInput>
     ) async throws -> SessionsGraphSession {
-        try await Self.changedSession(arguments.input.id, in: context) { target in
-            try await context.actions.addTags(named: arguments.input.tags, to: target)
+        try await Self.changedSession(arguments.input.id, in: context) {
+            SessionChanges(tags: .add(arguments.input.tags))
         }
     }
 
@@ -479,8 +507,8 @@ extension SessionsGraphResolver {
     func untagSession(
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphUntagInput>
     ) async throws -> SessionsGraphSession {
-        try await Self.changedSession(arguments.input.id, in: context) { target in
-            try await context.actions.removeTags(named: arguments.input.tags, from: target)
+        try await Self.changedSession(arguments.input.id, in: context) {
+            SessionChanges(tags: .remove(arguments.input.tags))
         }
     }
 
@@ -495,8 +523,8 @@ extension SessionsGraphResolver {
     func renameSession(
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphRenameInput>
     ) async throws -> SessionsGraphSession {
-        try await Self.changedSession(arguments.input.id, in: context) { target in
-            try await context.actions.rename(session: target, to: arguments.input.title)
+        try await Self.changedSession(arguments.input.id, in: context) {
+            SessionChanges(title: arguments.input.title)
         }
     }
 
@@ -512,8 +540,8 @@ extension SessionsGraphResolver {
     func pinSession(
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphPinInput>
     ) async throws -> SessionsGraphSession {
-        try await Self.changedSession(arguments.input.id, in: context) { target in
-            try await context.actions.setPinned(session: target, to: true)
+        try await Self.changedSession(arguments.input.id, in: context) {
+            SessionChanges(pinned: true)
         }
     }
 
@@ -529,8 +557,8 @@ extension SessionsGraphResolver {
     func unpinSession(
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphUnpinInput>
     ) async throws -> SessionsGraphSession {
-        try await Self.changedSession(arguments.input.id, in: context) { target in
-            try await context.actions.setPinned(session: target, to: false)
+        try await Self.changedSession(arguments.input.id, in: context) {
+            SessionChanges(pinned: false)
         }
     }
 
@@ -546,8 +574,9 @@ extension SessionsGraphResolver {
     func archiveSession(
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphArchiveInput>
     ) async throws -> SessionsGraphSession {
-        try await Self.visibleSessionChange(of: .archive, on: arguments.input.id, scope: .unarchived, in: context) {
-            try await context.actions.archive(session: $0, by: $1)
+        try await Self.changedSession(arguments.input.id, in: context) {
+            SessionChanges(
+                archive: SessionChanges.Archive(archived: true, actor: try context.actor(of: .archive)))
         }
     }
 
@@ -566,8 +595,9 @@ extension SessionsGraphResolver {
     func unarchiveSession(
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphUnarchiveInput>
     ) async throws -> SessionsGraphSession {
-        try await Self.visibleSessionChange(of: .unarchive, on: arguments.input.id, scope: .archived, in: context) {
-            try await context.actions.unarchive(session: $0, by: $1)
+        try await Self.changedSession(arguments.input.id, in: context) {
+            SessionChanges(
+                archive: SessionChanges.Archive(archived: false, actor: try context.actor(of: .unarchive)))
         }
     }
 
@@ -657,48 +687,32 @@ extension SessionsGraphResolver {
         }
     }
 
-    /// Runs the change of a mutation on the session of an id argument, which
-    /// the viewer must own (section 11.3).
+    /// Makes the changes of a mutation on the session of an id argument.
+    ///
+    /// The viewer must own the session (section 11.3). For a change of only
+    /// the archive state, the viewer must only see it (D72). The actor of
+    /// `changes` comes first, then the reference, then the check of the
+    /// viewer.
     ///
     /// - Parameters:
     ///   - id: The id argument.
     ///   - context: The context of the call.
-    ///   - change: The change, given the session id.
-    /// - Returns: The session after the change.
+    ///   - changes: The changes of the mutation.
+    /// - Returns: The session after the changes.
     /// - Throws: The coded error of a refusal, and each other error of the
     ///   directory.
     private static func changedSession(
-        _ id: ToolkitID, in context: SessionsGraphContext, _ change: (ULID) async throws -> SessionSummary
+        _ id: ToolkitID, in context: SessionsGraphContext, _ changes: () throws -> SessionChanges
     ) async throws -> SessionsGraphSession {
         try await coding {
-            SessionsGraphSession(try await change(try await context.ownedSession(id)))
-        }
-    }
-
-    /// Runs the action of a mutation on the session of an id argument, which
-    /// the viewer must see (D72): the action of `archiveSession` and
-    /// `unarchiveSession`. The actor comes first, then the reference, then
-    /// the check of the viewer.
-    ///
-    /// - Parameters:
-    ///   - mutation: The mutation, for the corrective of a call with no
-    ///     caller session.
-    ///   - id: The id argument.
-    ///   - scope: The sessions that a short id and a slug of `id` look at.
-    ///   - context: The context of the call.
-    ///   - action: The action, given the session id and the actor.
-    /// - Returns: The session after the action.
-    /// - Throws: The coded error of a refusal, and each other error of the
-    ///   directory.
-    private static func visibleSessionChange(
-        of mutation: SessionsGraphMutation, on id: ToolkitID, scope: SessionsReferenceScope,
-        in context: SessionsGraphContext, _ action: (ULID, SessionMessageSender) async throws -> SessionSummary
-    ) async throws -> SessionsGraphSession {
-        try await coding {
-            let actor = try context.actor(of: mutation)
-            let target = try await context.referencedSession(id, scope: scope)
-            try await context.requireVisible(target)
-            return SessionsGraphSession(try await action(target, actor))
+            let changes = try changes()
+            let target = try await context.referencedSession(id, scope: changes.scope)
+            if changes.changesOnlyArchive {
+                try await context.requireVisible(target)
+            } else {
+                _ = try await context.ownedSummary(target)
+            }
+            return SessionsGraphSession(try await context.actions.change(session: target, with: changes))
         }
     }
 
@@ -900,6 +914,26 @@ extension SessionsGraphAPI {
         .description(startInputDescription)
     }
 
+    /// The `UpdateSessionInput` input object.
+    ///
+    /// - Returns: The input object.
+    static func editInput() -> SchemaType {
+        Input(SessionsGraphEditInput.self, as: SessionsGraphMutation.edit.inputName) {
+            InputField("id", at: \.id).description(
+                "\(ownedIDDescription) With archived and no other field, an external client must only see the "
+                    + "session. With archived: false, a short id or a slug names only an archived session.")
+            InputField("title", at: \.title).description("The new title.")
+            InputField("tags", at: \.tags).description(
+                "The full list of the tags. A tag that is not in the list goes away, and an empty list removes each "
+                    + "tag. \(SessionsToolText.tagRule)")
+            InputField("pinned", at: \.pinned).description("True to pin the session, false to unpin it.")
+            InputField("archived", at: \.archived).description(
+                "True to archive the session, false to unarchive it. A session that is archived already gives "
+                    + "ARCHIVED_SESSION, and a session that is not archived gives NOT_ARCHIVED.")
+        }
+        .description("The fields of a session to change. A field that is absent or null does not change.")
+    }
+
     /// The `TagSessionInput` input object.
     ///
     /// - Returns: The input object.
@@ -1036,6 +1070,11 @@ extension SessionsGraphAPI {
                 input: "The agent, the folder and the first message.",
                 description: "The old name of addSession, with agentId and cwd in its input. It does the same work. "
                     + "Use addSession."),
+            mutationField(
+                .edit, at: SessionsGraphResolver.updateSession, input: "The session and the fields to change.",
+                description: "Changes a session: its title, its tags, its pin and its archive state, each field that "
+                    + "the input gives, in one call. An input with no field to change gives INVALID_SESSION. Gives "
+                    + "the session."),
             mutationField(
                 .tag, at: SessionsGraphResolver.tagSession, input: "The session and the tags.",
                 description: "Adds tags to a session. Gives the session with its tags."),

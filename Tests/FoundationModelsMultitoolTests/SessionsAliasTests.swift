@@ -158,6 +158,9 @@ struct SessionsAliasTests {
         "add session": [
             "agent": ["agentId"], "folder": ["cwd"], "message": ["firstMessage", "prompt", "text"], "title": ["name"],
         ],
+        "edit session": [
+            "id": ["sessionId", "sessionID", "session"], "title": ["name"], "archived": ["includeArchived"],
+        ],
         "tag session": ["id": ["sessionId", "sessionID", "session"]],
         "untag session": ["id": ["sessionId", "sessionID", "session"]],
         "rename session": ["id": ["sessionId", "sessionID", "session"], "title": ["name"]],
