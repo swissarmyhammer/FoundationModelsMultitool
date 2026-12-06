@@ -189,7 +189,7 @@ extension SessionsVisibility {
         case .ambiguous(let matches):
             throw Self.ambiguity(of: text, among: matches, outcome: outcome)
         case .none:
-            throw SessionsRefusal(.invalidSessionID, scope.noMatch(text))
+            throw SessionsRefusal(.notFound, scope.noMatch(text))
         }
     }
 

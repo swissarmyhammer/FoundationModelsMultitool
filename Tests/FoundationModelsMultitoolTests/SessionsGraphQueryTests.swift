@@ -328,14 +328,14 @@ struct SessionsGraphQueryTests {
 
     // MARK: - The endpoint contract
 
-    /// The endpoint has the name `sessions`, the version `1` and the server
+    /// The endpoint has the name `sessions`, the version `2` and the server
     /// scope.
-    @Test("the endpoint is sessions, version 1, with the server scope")
+    @Test("the endpoint is sessions, version 2, with the server scope")
     func theEndpointFacts() {
         let graph = SessionsGraph.endpoint(of: InMemorySessionDirectory())
 
         #expect(graph.name == "sessions")
-        #expect(graph.version == "1")
+        #expect(graph.version == "2")
         #expect(graph.scope == .server)
     }
 
@@ -876,25 +876,25 @@ struct SessionsGraphQueryTests {
         #expect(ids == [tree.stranger.id.ulidString])
     }
 
-    /// A relative `cwd` gives `INVALID_FOLDER`, with the corrective of the
+    /// A relative `cwd` gives `INVALID_SESSION`, with the corrective of the
     /// tool.
-    @Test("a relative cwd gives INVALID_FOLDER")
-    func aRelativeFolderGivesInvalidFolder() async throws {
+    @Test("a relative cwd gives INVALID_SESSION")
+    func aRelativeFolderGivesInvalidSession() async throws {
         let tree = Tree()
 
         let reply = try await Self.sessions(filter: ["cwd": "project"], on: tree.graph)
 
-        #expect(reply.codes == ["INVALID_FOLDER"])
+        #expect(reply.codes == ["INVALID_SESSION"])
     }
 
-    /// A `parentId` that is not a session id gives `INVALID_SESSION_ID`.
-    @Test("a parentId that is not a session id gives INVALID_SESSION_ID")
-    func aMalformedParentGivesInvalidSessionID() async throws {
+    /// A `parentId` that is not a session id gives `INVALID_SESSION`.
+    @Test("a parentId that is not a session id gives INVALID_SESSION")
+    func aMalformedParentGivesInvalidSession() async throws {
         let tree = Tree()
 
         let reply = try await Self.sessions(filter: ["parentId": "not-a-session"], on: tree.graph)
 
-        #expect(reply.codes == ["INVALID_SESSION_ID"])
+        #expect(reply.codes == ["INVALID_SESSION"])
     }
 
     // MARK: - inbox(sessionId:)
@@ -981,8 +981,8 @@ struct SessionsGraphQueryTests {
     }
 
     /// `inbox` of an id that no session has is empty, and of a text that is
-    /// not a session id gives `INVALID_SESSION_ID`.
-    @Test("inbox of an unknown session is empty, and of a malformed id gives INVALID_SESSION_ID")
+    /// not a session id gives `INVALID_SESSION`.
+    @Test("inbox of an unknown session is empty, and of a malformed id gives INVALID_SESSION")
     func inboxOfAnUnknownSession() async throws {
         let tree = Tree()
 
@@ -993,7 +993,7 @@ struct SessionsGraphQueryTests {
 
         #expect(unknown.codes.isEmpty)
         #expect(try unknown.list("inbox").isEmpty)
-        #expect(malformed.codes == ["INVALID_SESSION_ID"])
+        #expect(malformed.codes == ["INVALID_SESSION"])
     }
 
     /// `unreadCount` counts the unread messages to a session, and marks none

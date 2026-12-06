@@ -90,13 +90,13 @@ extension ListSessions {
     /// - Throws: ``SessionsRefusal`` for a filter that the tool cannot read.
     private func query() throws(SessionsRefusal) -> SessionQuery {
         let filter = SessionQuery(
-            workingDirectory: try SessionsToolInput.folder(cwd),
+            workingDirectory: try SessionsToolInput.folder(cwd, parameter: SessionsToolText.cwdParameter),
             agentID: agent,
             tag: tag,
             kind: try SessionsToolInput.kind(kind),
             state: try SessionsToolInput.state(state),
-            parentID: try SessionsToolInput.sessionID(parent),
-            startedBy: try SessionsToolInput.sessionID(startedBy))
+            parentID: try SessionsToolInput.sessionID(parent, parameter: SessionsToolText.parentParameter),
+            startedBy: try SessionsToolInput.sessionID(startedBy, parameter: SessionsToolText.startedByParameter))
         return SessionsToolInput.listQuery(
             filter, includeRecorded: includeRecorded, limit: limit, defaultingTo: SessionQuery.defaultLimit)
     }
@@ -137,8 +137,6 @@ extension ShowSession {
             let summary = try await context.existingSummary(of: sessionID)
             let unread = try await Self.unreadCount(from: sessionID, to: callerID, in: context.directory)
             return SessionsToolText.facts(of: summary, callerID: callerID, unreadFromIt: unread)
-        } catch let refusal as SessionsRefusal where refusal.kind == .invalidSessionID {
-            return SessionsToolText.notFound(refusal.message)
         } catch {
             return SessionsToolText.corrective(for: error)
         }

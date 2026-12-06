@@ -190,10 +190,10 @@ extension SessionsVisibility {
     ///   no caller folder, and for a relative path.
     static func requestFolder(_ path: String, callerFolder: URL?, outcome: String) throws(SessionsRefusal) -> URL {
         guard path.trimmingCharacters(in: .whitespacesAndNewlines) == callerFolderPath else {
-            return try SessionsToolInput.absoluteFolder(path)
+            return try SessionsToolInput.absoluteFolder(path, parameter: SessionsToolText.folderParameter)
         }
         guard let callerFolder else {
-            throw SessionsRefusal(.invalidFolder, SessionsToolText.noCallerFolder(outcome))
+            throw SessionsRefusal(.invalidSession, SessionsToolText.noCallerFolder(outcome))
         }
         return callerFolder
     }

@@ -24,7 +24,7 @@
 // subscription.
 //
 // The `folder` of each field: a call with no viewer is the agent of the caller session, so `.` is the folder of that
-// session. A client has no caller session, so `.` gives `INVALID_FOLDER`.
+// session. A client has no caller session, so `.` gives `INVALID_SESSION`.
 //
 // Who acts: a device of the user and the agent continue a session, as for a
 // start. An external client cannot continue a session, as it cannot start
@@ -448,7 +448,7 @@ extension SessionsGraphResolver {
     /// - Returns: The page.
     /// - Throws: ``SessionsRefusal`` with the code
     ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host,
-    ///   `INVALID_FOLDER` for a folder that the step cannot read,
+    ///   `INVALID_SESSION` for a folder that the step cannot read,
     ///   `NO_SOURCE_ACCESS` and `EXTERNAL_SESSION_FAILED` for an error of the
     ///   host; `CancellationError`; the coded error of each error of the
     ///   directory.
@@ -473,7 +473,7 @@ extension SessionsGraphResolver {
     /// - Returns: The counts.
     /// - Throws: ``SessionsRefusal`` with the code
     ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host,
-    ///   `INVALID_FOLDER` for a folder that the step cannot read, and
+    ///   `INVALID_SESSION` for a folder that the step cannot read, and
     ///   `EXTERNAL_SESSION_FAILED` for an error of the host;
     ///   `CancellationError`; the coded error of each error of the directory.
     func externalSessionCounts(
@@ -498,7 +498,7 @@ extension SessionsGraphResolver {
     ///   subscription.
     /// - Throws: ``SessionsRefusal`` with the code
     ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host, and
-    ///   `INVALID_FOLDER` for a folder that the step cannot read; the coded
+    ///   `INVALID_SESSION` for a folder that the step cannot read; the coded
     ///   error of each error of the directory.
     func externalSessionChanges(
         context: SessionsGraphContext, arguments: SessionsGraphExternalChangesArguments
@@ -522,7 +522,7 @@ extension SessionsGraphResolver {
     ///   `EXTERNAL_SESSION_FAILED`.
     /// - Throws: ``SessionsRefusal`` with the code
     ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host, and
-    ///   `BLANK_TEXT` for a blank source or id.
+    ///   `INVALID_SESSION` for a blank source or id.
     func externalSessionUpdates(
         context: SessionsGraphContext, arguments: SessionsGraphExternalUpdatesArguments
     ) async throws -> ExternalSessionUpdateSequence {
@@ -548,7 +548,7 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphSession {
         try await Self.coding {
             guard !context.viewerIsExternal else {
-                throw SessionsRefusal(.untrustedClient, SessionsGraphText.externalContinue)
+                throw SessionsRefusal(.externalClientReadOnly, SessionsGraphText.externalContinue)
             }
             _ = try context.actor(of: .continueExternalSession)
             let continueArguments = arguments.input.continueArguments(
@@ -569,9 +569,9 @@ extension SessionsGraphResolver {
     ///   - context: The context of the call, which gives the host.
     ///   - arguments: The input object, with the source.
     /// - Returns: True when the host started the rebuild.
-    /// - Throws: ``SessionsRefusal`` with the code `UNTRUSTED_CLIENT` for an
+    /// - Throws: ``SessionsRefusal`` with the code `EXTERNAL_CLIENT_READ_ONLY` for an
     ///   external client, `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint
-    ///   has no host, `BLANK_TEXT` for a blank source, `NO_SOURCE_ACCESS` for
+    ///   has no host, `INVALID_SESSION` for a blank source, `NO_SOURCE_ACCESS` for
     ///   a source that the host does not know or cannot read, and
     ///   `EXTERNAL_SESSION_FAILED` for a different error of the host;
     ///   `CancellationError`.
@@ -580,7 +580,7 @@ extension SessionsGraphResolver {
     ) async throws -> Bool {
         try await Self.coding {
             guard !context.viewerIsExternal else {
-                throw SessionsRefusal(.untrustedClient, SessionsGraphText.externalRebuild)
+                throw SessionsRefusal(.externalClientReadOnly, SessionsGraphText.externalRebuild)
             }
             _ = try await SessionsToolContext.rebuildExternalSessionIndex(
                 source: arguments.input.source, with: context.externalSessionHost)
@@ -594,7 +594,7 @@ extension SessionsGraphResolver {
 extension SessionsGraphAPI {
     /// The text of the rule of the folder `.` of an external session field.
     private static let externalDotFolderRule =
-        "For the agent, . is the folder of its session. A client has no session, so . gives INVALID_FOLDER."
+        "For the agent, . is the folder of its session. A client has no session, so . gives INVALID_SESSION."
 
     /// The text of the rule of each external session field with no host.
     private static let noExternalHostRule =

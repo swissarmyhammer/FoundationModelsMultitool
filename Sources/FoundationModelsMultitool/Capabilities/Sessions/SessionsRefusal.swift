@@ -16,8 +16,9 @@ import FoundationModelsExtras
 struct SessionsRefusal: CodedError {
     /// What the call does wrong. The raw value is the code of the endpoint.
     enum Kind: String, CaseIterable, Sendable {
-        /// An id argument is not a session id.
-        case invalidSessionID = "INVALID_SESSION_ID"
+        /// A reference names no session that the caller can see. A hidden
+        /// session and a missing session give the same refusal.
+        case notFound = "NOT_FOUND"
 
         /// An id argument is not a message id.
         case invalidMessageID = "INVALID_MESSAGE_ID"
@@ -32,24 +33,9 @@ struct SessionsRefusal: CodedError {
         /// A reference names more than one session (D199 (d)).
         case ambiguousReference = "AMBIGUOUS_REFERENCE"
 
-        /// A working folder is not an absolute path of a folder.
-        case invalidFolder = "INVALID_FOLDER"
-
-        /// A text names no allowed value.
-        case invalidValue = "INVALID_VALUE"
-
-        /// A tag breaks the tag rule.
-        case invalidTag = "INVALID_TAG"
-
-        /// A tag call names no tag.
-        case missingTags = "MISSING_TAGS"
-
-        /// A change of a session has no field to change, or the fields do not
-        /// agree.
+        /// A value of the call is not valid, or a change of a session has no
+        /// field to change. The message names the argument and its rule.
         case invalidSession = "INVALID_SESSION"
-
-        /// A text argument holds only space.
-        case blankText = "BLANK_TEXT"
 
         /// The launcher knows no agent with the id.
         case unknownAgent = "UNKNOWN_AGENT"
@@ -78,7 +64,7 @@ struct SessionsRefusal: CodedError {
 
         /// A client that is not a device of the user asks for a change that
         /// only a device of the user can make.
-        case untrustedClient = "UNTRUSTED_CLIENT"
+        case externalClientReadOnly = "EXTERNAL_CLIENT_READ_ONLY"
 
         /// A call of the agent names, as the source session of a message, a
         /// session that is not its caller session (D199 (f)).
@@ -109,7 +95,8 @@ struct SessionsRefusal: CodedError {
         /// The server cannot import a session.
         case importUnsupported = "IMPORT_UNSUPPORTED"
 
-        /// A token of a session search query has a wrong value (D207 (e)).
+        /// A session search query has no text, or a token of it has a wrong
+        /// value (D207 (e)).
         case invalidQuery = "INVALID_QUERY"
 
         /// The server has no searcher, so it cannot search the transcripts
@@ -148,6 +135,12 @@ struct SessionsRefusal: CodedError {
         /// The external session host could not list, read or continue an
         /// external session.
         case externalSessionFailed = "EXTERNAL_SESSION_FAILED"
+
+        /// Whether the text of the tool starts with the code: the code is a
+        /// code of the catalog contract, which each noun has.
+        var startsToolText: Bool {
+            self == .notFound || self == .invalidSession
+        }
     }
 
     /// The code of each kind, for the conformance check of EXTRAS-9 rule 8.

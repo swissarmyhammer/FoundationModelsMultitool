@@ -49,26 +49,28 @@ enum SessionsToolInput {
 
     /// The session id of `text`, or `nil` for no text.
     ///
-    /// - Parameter text: A session id, in any letter case, with any space
-    ///   around it.
+    /// - Parameters:
+    ///   - text: A session id, in any letter case, with any space around it.
+    ///   - parameter: The name of the argument, for the corrective.
     /// - Returns: The id, or `nil` when `text` is `nil`.
     /// - Throws: ``SessionsRefusal`` when `text` is not a ULID.
-    static func sessionID(_ text: String?) throws(SessionsRefusal) -> ULID? {
+    static func sessionID(_ text: String?, parameter: String) throws(SessionsRefusal) -> ULID? {
         guard let text else {
             return nil
         }
-        return try sessionID(text)
+        return try requiredSessionID(text, parameter: parameter)
     }
 
     /// The session id of `text`.
     ///
-    /// - Parameter text: A session id, in any letter case, with any space
-    ///   around it.
+    /// - Parameters:
+    ///   - text: A session id, in any letter case, with any space around it.
+    ///   - parameter: The name of the argument, for the corrective.
     /// - Returns: The id.
     /// - Throws: ``SessionsRefusal`` when `text` is not a ULID. The text
-    ///   names `listSessions`.
-    static func sessionID(_ text: String) throws(SessionsRefusal) -> ULID {
-        try requiredULID(text, kind: .invalidSessionID, corrective: SessionsToolText.notAFullSessionID)
+    ///   names the argument and `listSessions`.
+    static func requiredSessionID(_ text: String, parameter: String) throws(SessionsRefusal) -> ULID {
+        try requiredULID(text, kind: .invalidSession) { SessionsToolText.notAFullSessionID($0, parameter: parameter) }
     }
 
     /// The session id of a reference that is a full session id, with or
@@ -170,26 +172,30 @@ enum SessionsToolInput {
 
     /// The working folder of `path`, or `nil` for no path.
     ///
-    /// - Parameter path: An absolute path, or a path that starts with `~`.
+    /// - Parameters:
+    ///   - path: An absolute path, or a path that starts with `~`.
+    ///   - parameter: The name of the argument, for the corrective.
     /// - Returns: The folder, or `nil` when `path` is `nil`.
     /// - Throws: ``SessionsRefusal`` for a relative path.
-    static func folder(_ path: String?) throws(SessionsRefusal) -> URL? {
+    static func folder(_ path: String?, parameter: String) throws(SessionsRefusal) -> URL? {
         guard let path else {
             return nil
         }
-        return try absoluteFolder(path)
+        return try absoluteFolder(path, parameter: parameter)
     }
 
     /// The working folder of `path`.
     ///
-    /// - Parameter path: An absolute path, or a path that starts with `~`.
+    /// - Parameters:
+    ///   - path: An absolute path, or a path that starts with `~`.
+    ///   - parameter: The name of the argument, for the corrective.
     /// - Returns: The folder.
     /// - Throws: ``SessionsRefusal`` for a relative path.
-    static func absoluteFolder(_ path: String) throws(SessionsRefusal) -> URL {
+    static func absoluteFolder(_ path: String, parameter: String) throws(SessionsRefusal) -> URL {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         let expanded = trimmed.hasPrefix(homePrefix) ? NSString(string: trimmed).expandingTildeInPath : trimmed
         guard expanded.hasPrefix(rootPrefix) else {
-            throw SessionsRefusal(.invalidFolder, SessionsToolText.relativeFolder(path))
+            throw SessionsRefusal(.invalidSession, SessionsToolText.relativeFolder(path, parameter: parameter))
         }
         return URL(fileURLWithPath: expanded, isDirectory: true)
     }
@@ -288,7 +294,7 @@ enum SessionsToolInput {
     static func tags(_ texts: [String]) throws(SessionsRefusal) -> Set<String> {
         let tags = tagSet(texts)
         guard !tags.isEmpty else {
-            throw SessionsRefusal(.missingTags, SessionsToolText.noTags)
+            throw SessionsRefusal(.invalidSession, SessionsToolText.noTags)
         }
         return tags
     }
@@ -326,7 +332,7 @@ enum SessionsToolInput {
     /// - Throws: ``SessionsRefusal`` for a text that holds only space.
     static func requiredText(_ text: String, parameter: String) throws(SessionsRefusal) -> String {
         guard let value = nonBlank(text) else {
-            throw SessionsRefusal(.blankText, SessionsToolText.blankText(parameter))
+            throw SessionsRefusal(.invalidSession, SessionsToolText.blankText(parameter))
         }
         return value
     }
@@ -404,7 +410,7 @@ enum SessionsToolInput {
         let wanted = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard let match = values.first(where: { $0.rawValue.lowercased() == wanted }) else {
             throw SessionsRefusal(
-                .invalidValue,
+                .invalidSession,
                 SessionsToolText.unknownValue(text, parameter: parameter, allowed: values.map(\.rawValue)))
         }
         return match
