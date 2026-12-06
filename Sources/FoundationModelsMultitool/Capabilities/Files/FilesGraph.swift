@@ -32,7 +32,8 @@ import GraphQL
 ///   gives the items of the tree below that folder, and it refuses the paths
 ///   that the `list` verb refuses.
 /// - `Query.file(path:)` gives one file, folder or package, with its size and
-///   its text, or `null` when nothing is at the path.
+///   its text, or `null` when nothing is at the path. `offset` and `limit`
+///   select the lines of the text, by the rules of the `read` verb.
 /// - `Query.diffs` gives each file of the work tree that differs from HEAD,
 ///   with its unified diff, and `Query.diff(path:)` gives one of them.
 /// - `Query.glob` and `Query.grep` do the work of the `glob` and `grep` verbs.

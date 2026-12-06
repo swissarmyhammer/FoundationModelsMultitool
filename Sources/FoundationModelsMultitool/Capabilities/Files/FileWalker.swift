@@ -280,7 +280,7 @@ enum FileWalker {
     /// holds. Thus a folder goes out of the result only when it goes away or
     /// when a rule excludes it, and not when an entry that a file walk does
     /// not give is written into it. The rules exclude a hidden folder, a
-    /// folder that `excludePatterns` excludes, a folder that the ignore rules
+    /// folder that `isExcluded` excludes, a folder that the ignore rules
     /// of git exclude, and each folder in one of these. A symbolic link is not
     /// a folder.
     ///
@@ -291,15 +291,16 @@ enum FileWalker {
     ///
     /// - Parameters:
     ///   - root: the canonical directory to walk. It is not in the result.
-    ///   - excludePatterns: the host exclude patterns.
+    ///   - isExcluded: whether the host exclude patterns exclude a folder,
+    ///     given its path relative to `root`.
     /// - Returns: the paths relative to `root`, in no fixed order.
-    static func folders(under root: URL, excluding excludePatterns: ExcludePatterns) -> [String] {
+    static func folders(under root: URL, isExcluded: (_ folder: String) -> Bool) -> [String] {
         let repository = openRepository(containing: root)
         let prefix = repository.flatMap { workFolderPrefix(of: root, in: $0) }
         var pending = visibleFolders(in: root, at: "")
         var folders: [String] = []
         while let folder = pending.popLast() {
-            guard !excludePatterns.excludes(folderPath: folder),
+            guard !isExcluded(folder),
                 !isIgnored(folder, under: prefix, in: repository)
             else { continue }
             folders.append(folder)

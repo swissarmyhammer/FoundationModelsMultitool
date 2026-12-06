@@ -144,7 +144,10 @@ extension FilesGraphAPI {
     /// - Returns: The type.
     static func grepLineType() -> SchemaType {
         Type(GrepLine.self, as: "GrepLine") {
-            Field("file", at: \.file).description("The path of the file, relative to the session folder.")
+            Field("file", at: \.file)
+                .description(
+                    "The path of the file, relative to the session folder; absolute for a file of another folder of "
+                        + "the session.")
             Field("line", at: \.line).description("The 1-based line number of the line in its file.")
             Field("text", at: \.text).description("The text of the line, with no line terminator.")
             Field("isMatch", at: \.isMatch).description("Whether the line matched, and is not a context line.")
@@ -159,8 +162,9 @@ extension FilesGraphAPI {
         Type(GrepResult.self, as: "GrepResult") {
             Field("matches", at: \.matches).description("The matched lines and the context lines: content mode only.")
             Field("files", at: \.files)
-                .description("The paths of the files with a match, relative to the session folder: filesWithMatches "
-                    + "mode only.")
+                .description(
+                    "The paths of the files with a match, relative to the session folder, or absolute for a file of "
+                        + "another folder of the session: filesWithMatches mode only.")
             Field("matchCount", at: \.matchCount)
                 .description("The number of matched lines; context lines do not count.")
             Field("fileCount", at: \.fileCount).description("The number of files with a matched line.")

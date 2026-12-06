@@ -34,18 +34,31 @@ struct FilesGraphFile: Codable, Sendable {
     /// `text` resolvers read it.
     let url: URL
 
+    /// The first line of `text`, or `nil` for the first line of the file. Not a
+    /// field: the `text` resolver reads it.
+    let offset: Int?
+
+    /// The maximum number of lines of `text`, or `nil` for each line. Not a
+    /// field: the `text` resolver reads it.
+    let limit: Int?
+
     /// Makes the object of an item.
     ///
     /// - Parameters:
     ///   - path: The path of the item that a client sees.
     ///   - kind: The kind of the item.
     ///   - url: The location of the item on the disk.
-    init(path: String, kind: FilesGraphKind, url: URL) {
+    ///   - offset: The first line of `text`, or `nil` for the first line of the
+    ///     file.
+    ///   - limit: The maximum number of lines of `text`, or `nil` for each line.
+    init(path: String, kind: FilesGraphKind, url: URL, offset: Int? = nil, limit: Int? = nil) {
         id = ToolkitID(path)
         self.path = path
         name = url.lastPathComponent
         self.kind = kind
         self.url = url
+        self.offset = offset
+        self.limit = limit
     }
 
     /// Resolves `File.size`: the size in bytes of a file, or the sum of the
@@ -72,7 +85,8 @@ struct FilesGraphFile: Codable, Sendable {
         }
     }
 
-    /// Resolves `File.text`: the text of a file that is UTF-8 text.
+    /// Resolves `File.text`: the text of a file that is UTF-8 text, or the lines
+    /// of it that the call of `Query.file` selects.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -85,11 +99,17 @@ struct FilesGraphFile: Codable, Sendable {
         guard kind == .file else {
             return nil
         }
+        let data: Data
         do {
-            return String(data: try Data(contentsOf: url), encoding: .utf8)
+            data = try Data(contentsOf: url)
         } catch {
             throw FilesGraphError.unreadableFile(path: path, reason: error.localizedDescription)
         }
+        let text = String(data: data, encoding: .utf8)
+        guard offset != nil || limit != nil else {
+            return text
+        }
+        return text.map { Read.windowText(of: $0, offset: offset, limit: limit) }
     }
 
     /// The sum of the sizes in bytes of the files of a package.
@@ -136,7 +156,21 @@ struct FilesGraphFilesArguments: Codable, Sendable {
     let path: String?
 }
 
-/// The arguments of `Query.file` and `Query.diff`.
+/// The arguments of `Query.file`: the parameters of the `read` verb, with no
+/// `format`.
+struct FilesGraphFileArguments: Codable, Sendable {
+    /// The path, relative to the session folder or absolute.
+    let path: String
+
+    /// The 1-based line number of the first line of `text`, or `nil` for the
+    /// first line of the file.
+    let offset: Int?
+
+    /// The maximum number of lines of `text`, or `nil` for each line.
+    let limit: Int?
+}
+
+/// The arguments of `Query.diff`.
 struct FilesGraphPathArguments: Codable, Sendable {
     /// The path, relative to the session folder or absolute.
     let path: String
@@ -184,19 +218,22 @@ struct FilesGraphResolver: Sendable {
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The folder, or none for the session folder.
-    /// - Returns: Each file, folder and package of the tree, in path order. A
-    ///   folder in another root of the session gives absolute paths.
+    /// - Returns: Each file, folder and package of the tree, in path order. Each
+    ///   path is the path that ``clientPath(of:)`` gives for the item.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
     ///   guard refuses, and ``FilesGraphError/invalidFile(correction:)`` for
     ///   another path that the `list` verb refuses.
     func files(context _: FilesGraphContext, arguments: FilesGraphFilesArguments) async throws -> [FilesGraphFile] {
         let sessionRoot = root
         let (base, folder) = try arguments.path.map(listedFolder(at:)) ?? (sessionRoot, "")
-        let items = await FilesGraphTree.items(below: folder, under: base, excluding: context.excludePatterns)
-        return items.map { item in
-            let url = base.appendingPathComponent(item.path)
-            return FilesGraphFile(path: base == sessionRoot ? item.path : url.path, kind: item.kind, url: url)
+        let treeRoot = FilesGraphTreeRoot(base, sessionFolder: sessionRoot, excluding: context.excludePatterns)
+        let files = await FilesGraphTree.items(below: folder, under: treeRoot).map { item in
+            let url = treeRoot.url.appendingPathComponent(item.path)
+            let sessionPath = treeRoot.sessionPath(of: item.path)
+            let path = sessionPath.map { $0.isEmpty ? clientPath(of: sessionRoot) : $0 } ?? url.path
+            return FilesGraphFile(path: path, kind: item.kind, url: url)
         }
+        return files.sorted { $0.path < $1.path }
     }
 
     /// Finds the folder of a call by the rules of the `list` verb.
@@ -226,26 +263,35 @@ struct FilesGraphResolver: Sendable {
     ///
     /// - Parameters:
     ///   - context: The context of the call.
-    ///   - arguments: The path.
+    ///   - arguments: The path, and the lines of `text` to give.
     /// - Returns: The item, or `nil` when nothing is at the path.
-    /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
+    /// - Throws: ``FilesGraphError/invalidFile(correction:)`` for an `offset` or
+    ///   a `limit` that the `read` verb refuses;
+    ///   ``FilesGraphError/pathRefused(reason:)`` for a path that the
     ///   guard refuses; ``FilesGraphError/unreadableFile(path:reason:)`` when
     ///   the attributes of the path cannot be read for another cause than an
     ///   absent path.
-    func file(context _: FilesGraphContext, arguments: FilesGraphPathArguments) throws -> FilesGraphFile? {
-        try item(at: try guardedURL(of: arguments.path))
+    func file(context _: FilesGraphContext, arguments: FilesGraphFileArguments) throws -> FilesGraphFile? {
+        try Self.require(no: Read.windowViolation(offset: arguments.offset, limit: arguments.limit))
+        return try item(at: try guardedURL(of: arguments.path), offset: arguments.offset, limit: arguments.limit)
     }
 
     /// The item at a location that the guard gave.
     ///
-    /// - Parameter url: The location.
+    /// - Parameters:
+    ///   - url: The location.
+    ///   - offset: The first line of `text`, or `nil` for the first line of the
+    ///     file.
+    ///   - limit: The maximum number of lines of `text`, or `nil` for each line.
     /// - Returns: The item, or `nil` when nothing is at the location.
     /// - Throws: ``FilesGraphError/unreadableFile(path:reason:)`` when the
     ///   attributes of the location cannot be read for another cause than an
     ///   absent path.
-    func item(at url: URL) throws -> FilesGraphFile? {
+    func item(at url: URL, offset: Int? = nil, limit: Int? = nil) throws -> FilesGraphFile? {
         let path = clientPath(of: url)
-        return try Self.kind(at: url, reportedAs: path).map { kind in FilesGraphFile(path: path, kind: kind, url: url) }
+        return try Self.kind(at: url, reportedAs: path).map { kind in
+            FilesGraphFile(path: path, kind: kind, url: url, offset: offset, limit: limit)
+        }
     }
 
     /// The kind of the item at a location.
@@ -320,12 +366,14 @@ struct FilesGraphResolver: Sendable {
     }
 
     /// The path of a location that a client sees: relative to the session
-    /// folder, or absolute for a location of another root of the session.
+    /// folder, `.` for the session folder, or absolute for a location of another
+    /// root of the session. It is the form of the paths in the messages, and
+    /// each field takes it as a path.
     ///
     /// - Parameter url: The location that the guard gave.
     /// - Returns: The path.
     func clientPath(of url: URL) -> String {
-        context.pathGuard.relativePath(ofAbsolute: url.path) ?? url.path
+        context.pathGuard.shownPath(of: url)
     }
 }
 
@@ -386,12 +434,7 @@ struct FilesGraphAPI: API {
             }
             .addQuery {
                 filesField()
-                Field("file", at: FilesGraphResolver.file) {
-                    Argument("path", at: \.path).description(pathDescription)
-                }
-                .description(
-                    "One file, folder or package, or null when nothing is at the path. A path whose attributes "
-                        + "cannot be read gives FILE_UNREADABLE.")
+                fileField()
                 Field("diffs", at: FilesGraphResolver.diffs)
                     .description(
                         "Each file of the work tree that differs from HEAD, in path order, with its unified diff. "
@@ -421,14 +464,36 @@ struct FilesGraphAPI: API {
             Argument("path", at: \.path)
                 .description(
                     "The folder whose tree to give, relative to the session folder. None: the session folder. A path "
-                        + "outside the folders of the session gives PATH_REFUSED. The paths of the result stay "
-                        + "relative to the session folder; they are absolute for another folder of the session.")
+                        + "outside the folders of the session gives PATH_REFUSED. The path of each item in the session "
+                        + "folder stays relative to it; the path of each other item is absolute.")
         }
         .description(
             "The file tree of the session folder, in path order: each file, folder and package that the ignore rules "
                 + "of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files "
-                + "are not in the tree. With a path, it gives the items of the tree below that folder, and none for "
+                + "are not in the tree. The exclude patterns are for the session folder only. "
+                + "With a path, it gives the items of the tree below that folder, and none for "
                 + "a folder that the tree does not show. A path that is not a folder gives INVALID_FILE.")
+    }
+
+    /// The `Query.file` field.
+    ///
+    /// - Returns: The field.
+    private static func fileField() -> SchemaField {
+        Field("file", at: FilesGraphResolver.file) {
+            Argument("path", at: \.path).description(pathDescription)
+            Argument("offset", at: \.offset)
+                .description(
+                    "The 1-based number of the first line that text gives, in the range of tools.files.read. None: "
+                        + "the first line of the file.")
+            Argument("limit", at: \.limit)
+                .description(
+                    "The maximum number of lines that text gives, in the range of tools.files.read. None: each line "
+                        + "to the end of the file.")
+        }
+        .description(
+            "One file, folder or package, or null when nothing is at the path. A path whose attributes cannot be read "
+                + "gives FILE_UNREADABLE. offset and limit select the lines of text only; each other field is for the "
+                + "whole file. An offset or a limit out of its range gives INVALID_FILE.")
     }
 
     /// The `FileKind` enum.
@@ -450,18 +515,23 @@ struct FilesGraphAPI: API {
         Type(FilesGraphFile.self, as: "File") {
             Field("id", at: \.id).description("The id of the item: its path.")
             Field("path", at: \.path)
-                .description("The path, relative to the session folder; absolute for another folder of the session.")
+                .description(
+                    "The path, relative to the session folder; absolute for another folder of the session. The path "
+                        + "of the session folder is '.'.")
             Field("name", at: \.name).description("The last component of the path.")
             Field("kind", at: \.kind).description("The kind of the item.")
             Field("size", at: FilesGraphFile.size)
                 .description(
-                    "The size in bytes: of the file, or of all the files of a package. Null for a folder. A Float, "
+                    "The size in bytes: of the whole file, also when text gives a part of it, or of all the files "
+                        + "of a package. Null for a folder. A Float, "
                         + "because a file can be larger than the largest Int; each size up to 2^53 is exact. A file "
                         + "or a package folder that cannot be read gives FILE_UNREADABLE.")
             Field("text", at: FilesGraphFile.text)
                 .description(
-                    "The text of a file that is UTF-8 text. Null for a folder, a package and a file that is not "
-                        + "UTF-8 text. Select size first for a large file.")
+                    "The text of a file that is UTF-8 text. With offset or limit in the call of file, only the "
+                        + "selected lines, each with its line end, and an empty text when offset is after the last "
+                        + "line. Null for a folder, a package and a file that is not UTF-8 text. Select size first "
+                        + "for a large file.")
         }
         .description("One file, folder or package of the session folder.")
     }

@@ -185,12 +185,22 @@ same path guard and the same change journal:
   folder of another repository in the repository of the session is one item too.
 - `Query.files(path:)` gives only the items below that folder, at each depth. The
   folder itself is not in the result. With no `path`, the field gives the whole
-  tree. The paths stay relative to the session folder, so each `id` works in
-  `Query.file`. For a folder in another root of the session, they are absolute. A
+  tree. The path of an item in the session folder stays relative to it, and the
+  path of the session folder is `.`. The path of an item that is only in another
+  root of the session is absolute. Thus a file has the same `id` in `Query.files`
+  and in `Query.file`, also when the other root holds the session folder. The
+  `excludePatterns` of the host are relative to the session folder for each
+  `path`, and they exclude no item outside it. A
   folder that the whole tree does not show, for example a hidden folder or a
   package, gives no item. The field refuses the same paths as the verb `list`: a
   path outside the session gives `PATH_REFUSED`, and a path with no folder, or with
   a file, gives `INVALID_FILE`. `Query.glob` gives the same codes.
+- `Query.file` takes `offset` and `limit`, with the rules and the ranges of the
+  verb `read`: `offset` is the 1-based number of the first line, and `limit` is
+  the maximum number of lines. `text` then gives only these lines, each with its
+  line end. Each other field, for example `size`, stays the field of the whole
+  file. A value out of its range gives `INVALID_FILE` with the correction of the
+  verb. With none of the two, `text` gives the whole file.
 - When the git index and the disk give one folder two names that differ only in
   the letter case, the folder has the name from the list of the files while the
   list has a file in the folder, and else the name from the disk. Thus, when git
