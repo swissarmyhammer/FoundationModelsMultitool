@@ -29,8 +29,31 @@ comments:
     - downstream: FoundationModelsACPAgent swift package update foundationmodelsmultitool -> cdebdcc, swift build: Build complete, no errors. Its Package.resolved is gitignored, nothing committed there. FoundationModelsRouter does not depend on Multitool, and no Router or ACPAgent source uses executionTimeLimit, defaultExecutionTimeLimit, callTimeout or defaultCallTimeout.
     - next: /review
   timestamp: 2026-12-05T19:39:42.429646+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m95pgzh39revnqcq636z9659
+  text: |-
+    ### test — green
+    - evidence: swift test, one run, exit 0. Test run with 3417 tests in 291 suites passed. 0 failed, 0 skipped. One build-system warning: "missing creator for mutated node" for the mlx-swift_Cmlx bundle. It comes from a dependency, not from package code. I changed no files.
+    - next: review
+  timestamp: 2026-12-06T12:51:08.963030+00:00
+- actor: claude-code
+  id: 01m95pmc40swzz5c3hy0vh4vrt
+  text: |-
+    ### review — clean
+    - evidence: review sha cdebdcc9~1..cdebdcc9. 0 findings, 0 confirmed, 0 refuted. 14 validator runs attempted, 0 failed. 15 files reviewed. The review did not examine docs/SECURITY.md, because no validator matches that file. The .kanban files are excluded by .reviewignore. The task has no prior Review Findings sections.
+    - next: none. The task moved to done.
+  timestamp: 2026-12-06T12:53:00.160096+00:00
+- actor: claude-code
+  id: 01m95pmt8e9rs1q3na4y4bbzx5
+  text: |-
+    ### finish iteration 1 — clean
+    - implement: changed — earlier session, committed and pushed at cdebdcc9
+    - test: green — swift test, 3417 tests in 291 suites passed
+    - commit: cdebdcc9 (no new commit; work already committed)
+    - review: clean — 0 findings; task in done
+  timestamp: 2026-12-06T12:53:14.638260+00:00
+position_column: done
+position_ordinal: ffffffffaf80
 title: 'Background tools: no timeout unless requested (runCode executionTimeLimit, MCP callTimeout)'
 ---
 User decision: background tools have no timeout unless one is requested. Shell `execute` already works this way (optional `timeout`, absent = no limit; the caller cancels). Make `runCode` and MCP bare calls match.

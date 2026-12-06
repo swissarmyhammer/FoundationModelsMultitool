@@ -92,8 +92,24 @@ comments:
     - evidence: swift test, one run, exit 0; 3417 tests in 291 suites passed. No failure, no skipped test. One build-tool warning only, about the mlx-swift_Cmlx bundle (a dependency, not package code). No file changed.
     - next: review
   timestamp: 2026-12-06T12:47:16.589717+00:00
-position_column: doing
-position_ordinal: '8180'
+- actor: claude-code
+  id: 01m95pdgj2d51fz67z4g2719vt
+  text: |-
+    ### review — clean
+    - evidence: review sha HEAD~1..HEAD (72a2dd92); 0 findings (0 confirmed, 0 refuted, 7 attempted, 0 failed). 2 files reviewed; 4 .kanban files not reviewed because of .reviewignore. All items in the Review Findings sections of 2026-12-06 06:02 and 06:39 are checked.
+    - next: none. The task moved to done.
+  timestamp: 2026-12-06T12:49:15.330070+00:00
+- actor: claude-code
+  id: 01m95pe3za6eyab38npbfjp25r
+  text: |-
+    ### finish iteration 3 — clean
+    - implement: changed — FilesGraphTree.swift, FilesGraphTests.swift; filtered 42 tests passed
+    - test: green — swift test, 3417 tests in 291 suites passed
+    - commit: 72a2dd92
+    - review: clean — 0 findings; all 7 prior findings checked; task in done
+  timestamp: 2026-12-06T12:49:35.210364+00:00
+position_column: done
+position_ordinal: ffffffffae80
 title: 'MT-11: the files GraphQL endpoint (FilesGraph)'
 ---
 From the TestudoApp coordinator (MT-11 of TestudoApp features/packages/foundationmodels-multitool.md; D82 (a), D83 (c), D115). Testudo roadmap Step 3: the Files view and the File inspector of Testudo must read the files of the session folder through the agent, over the GraphQL tunnel, and not from the disk in the app. Testudo task ^fb8n1bd (FileLibrary) uses this schema.
