@@ -83,10 +83,31 @@ comments:
     - review: findings — AtomicWriter.swift:234, AtomicWriter.swift:888, Edit.swift:368 (two rules), FilesGraphMutations.swift:326, AtomicWriter.swift:191, FileTransaction.swift:106, PatchEngine.swift:807 (all in Sources/FoundationModelsMultitool/Capabilities/Files/; all are new)
     - note: a concurrent write of the card removed the first copy of this comment, so this is a second copy. All eight findings are corrected in c363b6cd.
   timestamp: 2026-12-06T22:02:11.258844+00:00
+- actor: claude-code
+  id: 01m96q29y751baa2cdn08we3xp
+  text: |-
+    ### review — findings
+    - evidence: `review sha 5fc78408..c363b6cd`: the engine gave 2 findings (21 tasks attempted, 0 failed, 2 refuted). The check by hand gave 2 more. Open: PatchEngine.swift:901, TestSupport.swift:217, docs/GUIDE.md:140, PathCorrective.swift:51 (lines of c363b6cd).
+    - the 8 findings of the second review are corrected. There is one `unlink` call, one text for `could not <operation>`, and one join of the left files. `DestinationExistsError` keeps its type and its left files. The check before a removal says `could not remove`. The two tests that were missing are there. The finding at PatchEngine.swift:901 is a remaining copy of the cause text, not of the join.
+    - the messages of the model verbs: no information is lost. The path form is `absolute`, which gives each path as before. `write` and `edit` now also give the cause.
+    - the messages of the endpoint: each refusal of the guard, each correction of a verb, each cause and each left file uses the relative form. The only text that can still have the path of the session folder, other than the accepted ones, is `GIT_FAILED`. Its code is older than this commit, but the new text of the guide is not true for it.
+    - the two decisions of the coordinator are obeyed: there is no `assertionFailure` for a disk failure, and a log record has only the type and the code of the error.
+    - tool rules: the five scripts of `code-hygiene` gave 0 findings on the 24 changed Swift files of c363b6cd. I ran no build and no test of my own.
+    - next: implement the 4 findings, then review again.
+  timestamp: 2026-12-06T22:19:51.111239+00:00
+- actor: claude-code
+  id: 01m96q39k2rh4bxcqyegcn3j6m
+  text: |-
+    ### finish iteration 3 — findings
+    - implement: changed — 25 files
+    - test: green — the files suites, 838 tests in 102 suites passed; the merged code: swift test, 3633 tests in 305 suites passed
+    - commit: c363b6cd (on main with 76c4ab64)
+    - review: findings — PatchEngine.swift:901, TestSupport.swift:217, docs/GUIDE.md:140 (with FilesGraphDiffs.swift:112 and :120), PathCorrective.swift:51 (lines of c363b6cd; all are new; the eight findings of iteration 2 are corrected)
+  timestamp: 2026-12-06T22:20:23.522619+00:00
 depends_on:
 - 01M95X0T4PJ19AH8HM3JGM4QRF
-position_column: review
-position_ordinal: '8280'
+position_column: doing
+position_ordinal: '9480'
 title: '`patchFiles` in the `files` endpoint'
 ---
 The `files` endpoint is read-only today. Each mutation uses the one `FileContext` and the `PathGuard` of the verbs, so the endpoint and `tools.files` obey the same limits. A file has no `layer`, no `enabled` and no diagnostics.
@@ -248,5 +269,16 @@ One package at a time, in the dependency order:
 - [x] `Sources/FoundationModelsMultitool/Capabilities/Files/AtomicWriter.swift:191` `check by hand: contract of write` — When the rename is refused because a file is at the destination, and the temporary file cannot be removed, `failure(_:leaving:)` changes the `DestinationExistsError` into an `AtomicWriteError`. The documentation of `AtomicWriter.write` and of `Write.write` says that a `DestinationExistsError` comes when something is at the path and the rule refuses it. The `catch` of `Write.write` does not find that type now, so `addFile` gives `INVALID_FILE` and not `FILE_EXISTS`. The message of `Write.writeFailureMessage` has no cause, so the caller does not learn that a file is at the path. Before this commit, the type stayed. Keep the type of the error, for example with the left files in `DestinationExistsError`, and give the two facts to the caller. Add a test with the `steps` of `Write.write`.
 - [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FileTransaction.swift:106` `check by hand: cause of a failed removal` — The rename of `remove(_:)` now gives `could not remove`, but the check before it, `AtomicWriter.requireRegularFile(at:)`, still gives `could not replace`. The correction now shows this cause to the caller. When another writer removes the file before the step, the caller reads: `a file could not be removed: X (could not replace X: No such file or directory)`. The patch did not try to replace X. Give the check the operation of its caller, so that the cause says `could not remove` for a removal. Add a test.
 - [x] `Sources/FoundationModelsMultitool/Capabilities/Files/PatchEngine.swift:807` `check by hand: missing tests` — No test covers the temporary file that stays after a failed stage (`PatchEngine.swift:807`), and no test covers the same text in the correction of `edit` (`Edit.swift:368`). The two tests are possible, and they need no new seam. A folder with the flag `UF_APPEND` permits a new file, and it refuses the rename and the removal of that file with `Operation not permitted`. This was checked on this Mac with `chflags uappnd`. For `edit`: put the file in such a folder, then edit it; the rename fails, and the temporary file stays. For the stage: the first add goes into such a folder, and the second add goes into a folder with no write permission, as in `stageFailureLeavesDestinationsUntouchedAndNoTempFiles`. Remove the flag in a `defer`. Add the two tests.
+
+## Review Findings (2026-12-06 16:02)
+
+> Scope: `review sha 5fc78408..c363b6cd` — reviewed the diffs only — lines this change added or modified. 24 file(s) reviewed, 1 not reviewed by the engine (`docs/GUIDE.md` has no validator; it was read by hand). The engine gave 2 findings: the first 2 items. The last 2 items come from the check by hand that the coordinator asked for. The line numbers are those of c363b6cd.
+
+> The five scripts of `code-hygiene` (`disallowed-constructs`, `function-length`, `idioms`, `magic-numbers`, `missing-docs`) were run by hand on the 24 changed Swift files of c363b6cd: 0 findings.
+
+- [ ] `Sources/FoundationModelsMultitool/Capabilities/Files/PatchEngine.swift:901` `reuse/reuse` — commitWrites builds a write-failure corrective by hand, composing pathErrorMessage(description:path:reason: error.writeFailureReason(shownPath:)). The same composition is written again in performRemovals (line 940), and it is the text that PathCorrective.writeFailureMessage builds before it appends the left files. The three sites can drift apart on the reason wording or the shape of the message. Those sites need the message without the left files, because they return the left files separately, so the existing writeFailureMessage cannot be called as it is. Add one helper, for example `PathCorrective.writeFailureText(description:path:error:shownPath:) -> String`, that returns `pathErrorMessage(description:path:reason: error.writeFailureReason(shownPath:))`. Have writeFailureMessage call it and then append the left files. Use it at the commitWrites and performRemovals sites, so the reason composition lives in one place.
+- [ ] `Tests/FoundationModelsMultitoolTests/TestSupport.swift:217` `reuse/reuse` — The new setAppendOnly helper repeats the chflags wrapper of the existing setImmutable helper (same body shape, same return check, same discardable attribute, same doc-comment pattern). It is a near-match that was copied rather than extended. A single flag-parameterized helper would keep one canonical chflags wrapper, so a later fix to the flag handling is made once. Generalize the existing helper, for example `static func setFlag(_ flag: UInt32, on path: String, to isSet: Bool) -> Bool`, and keep setImmutable and setAppendOnly as thin one-line callers. Alternatively, keep the two named helpers but have setAppendOnly call the shared flag helper so the chflags call exists in one place.
+- [ ] `docs/GUIDE.md:140` `check by hand: paths of the endpoint` — The new text says that the message of an error gives each path in the session folder relative to that folder. `GIT_FAILED` does not obey it. `FilesGraphDiffs.swift:112` and `FilesGraphDiffs.swift:120` give the text of libgit2 to the client with no change, and that text can have an absolute path. Example: when `.git/index` is there but cannot be opened, `git_index_read` of libgit2 gives `failed to read index: '<absolute path of the session folder>/.git/index' no longer exists`, and `Query.diffs` and `Query.diff` show it. This was found in the source of libgit2, not in a run. Give the reason of `GIT_FAILED` with no path of the session folder, at the two places. Add a test of `diffs` with a `.git/index` that has no read permission, and check that the code is `GIT_FAILED` and that the message does not contain the path of the session folder.
+- [ ] `Sources/FoundationModelsMultitool/Capabilities/Files/PathCorrective.swift:51` `check by hand: old names in the documentation` — The function is now `pathErrorMessage(description:path:reason:)`, but the documentation still names `pathErrorMessage(description:path:)`, which is not there now. The symbol links do not resolve. The places are `PathCorrective.swift:15`, `PathCorrective.swift:22`, `Edit.swift:172`, `PatchEngine.swift:1185`, `Read.swift:332`, and in the tests `PathCorrectiveTests.swift:10` and `PatchEngineTests.swift:227`. Use the new name in each place.
 
 #tool-consistency
