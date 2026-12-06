@@ -34,10 +34,13 @@ import GraphQL
 /// - `Query.diffs` gives each file of the work tree that differs from HEAD,
 ///   with its unified diff, and `Query.diff(path:)` gives one of them.
 /// - `Query.glob` and `Query.grep` do the work of the `glob` and `grep` verbs.
-/// - `Mutation.addFile`, `updateFile` and `removeFile` do the work of the
-///   `write`, `edit` and `delete` verbs, the catalog operations of the `file`
-///   noun. `Mutation.patchFiles`, `makeDirectory` and `removeDirectory` do the
-///   work of the `patch`, `makeDirectory` and `removeDirectory` verbs.
+/// - `Mutation.addFile`, `updateFile` and `removeFile` are the catalog
+///   operations of the `file` noun. `addFile` does the work of the `write` verb
+///   for a new file, and gives `FILE_EXISTS` for a path that has a file.
+///   `updateFile` does the work of the `write` or the `edit` verb for a file
+///   that is there, and `removeFile` does the work of the `delete` verb.
+///   `Mutation.patchFiles`, `makeDirectory` and `removeDirectory` do the work
+///   of the `patch`, `makeDirectory` and `removeDirectory` verbs.
 ///
 /// A mutation of an external client gives `EXTERNAL_CLIENT_READ_ONLY`, and a
 /// mutation on a read-only session gives `FILE_READ_ONLY`. A write goes to the
@@ -211,6 +214,9 @@ enum FilesGraphError: CodedError, Equatable {
         /// The code of ``FilesGraphError/readOnly``.
         case readOnly = "FILE_READ_ONLY"
 
+        /// The code of ``FilesGraphError/fileExists(path:)``.
+        case fileExists = "FILE_EXISTS"
+
         /// The code of ``FilesGraphError/invalidFile(correction:)``.
         case invalidFile = "INVALID_FILE"
     }
@@ -234,9 +240,13 @@ enum FilesGraphError: CodedError, Equatable {
     /// a file.
     case readOnly
 
-    /// `INVALID_FILE`: the verb that does the work of the call refused it,
-    /// for example an edit whose find text is not in the file. The correction
-    /// of the verb says how to correct the call.
+    /// `FILE_EXISTS`: the path of `addFile` has a file, a folder or a
+    /// package, and `addFile` does not replace it.
+    case fileExists(path: String)
+
+    /// `INVALID_FILE`: the input of the call is not correct, or the verb that
+    /// does the work of the call refused it, for example an edit whose find
+    /// text is not in the file. The correction says how to correct the call.
     case invalidFile(correction: String)
 
     /// The code of the error, for example `PATH_REFUSED`.
@@ -246,6 +256,7 @@ enum FilesGraphError: CodedError, Equatable {
         case .unreadableFile: Code.unreadableFile.rawValue
         case .gitFailed: Code.gitFailed.rawValue
         case .readOnly: Code.readOnly.rawValue
+        case .fileExists: Code.fileExists.rawValue
         case .invalidFile: Code.invalidFile.rawValue
         }
     }
@@ -261,6 +272,8 @@ enum FilesGraphError: CodedError, Equatable {
             "The diffs cannot be read from the git repository of the session folder: \(reason)"
         case .readOnly:
             "The session is read-only, so no file of the session can change."
+        case .fileExists(let path):
+            "A file or a folder is at \(path) already. To change a file that is there, call updateFile."
         case .invalidFile(let correction):
             correction
         }

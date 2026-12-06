@@ -105,7 +105,7 @@ type FileChange {
 }
 
 """
-The file to write, and its content: the parameters of tools.files.write.
+The file to make, and its content: the parameters of tools.files.write.
 """
 input AddFileInput {
   """
@@ -113,18 +113,23 @@ input AddFileInput {
   """
   path: String!
 
-  """
-  The full content to write. The write replaces the whole file that is there.
-  """
+  """The full content of the new file."""
   content: String!
 }
 
-"""The file to edit, and the edits: the parameters of tools.files.edit."""
+"""
+The file to change, and its full content or the edits: the parameters of tools.files.write or of tools.files.edit.
+"""
 input UpdateFileInput {
   """
   The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
   """
   path: String!
+
+  """
+  The full content to write. The write replaces the whole file. Give the content or the edits, and not the two.
+  """
+  content: String
 
   """
   The find values: each one a literal text or an N:HH|text hashline anchor from a read.
@@ -375,7 +380,7 @@ type Query {
 
 type Mutation {
   """
-  Writes the full content of a file, as tools.files.write does: it makes the file, or replaces the whole file that is there. Thus it never gives FILE_EXISTS. Gives the file. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Makes a file with its full content, as tools.files.write does. Gives the file, or FILE_EXISTS when something is at the path: updateFile changes a file that is there. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   addFile(
     """The file and its content."""
@@ -383,10 +388,10 @@ type Mutation {
   ): File!
 
   """
-  Edits a file, as tools.files.edit does. Gives the file, NOT_FOUND when there is no file, or INVALID_FILE when the edit did not apply. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Changes a file. With content, it replaces the whole file, as tools.files.write does. With find and replace, it edits the file, as tools.files.edit does. Gives the file, NOT_FOUND when nothing is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an edit that did not apply. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   updateFile(
-    """The file and the edits."""
+    """The file, and its full content or the edits."""
     input: UpdateFileInput!
   ): File!
 

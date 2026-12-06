@@ -100,7 +100,7 @@ same path guard and the same change journal:
 | Field | The verb that does the work | Aliases |
 |---|---|---|
 | `Mutation.addFile` | `write` | `createFile`, `writeFile`, `write` |
-| `Mutation.updateFile` | `edit` | `editFile`, `edit` |
+| `Mutation.updateFile` | `write` or `edit` | `editFile`, `edit` |
 | `Mutation.removeFile` | `delete` | `deleteFile`, `delete` |
 | `Mutation.patchFiles` | `patch` | `patch` |
 | `Mutation.makeDirectory` | `makeDirectory` | none |
@@ -114,8 +114,13 @@ same path guard and the same change journal:
   mutation on a read-only session gives `FILE_READ_ONLY`. A path outside the
   session gives `PATH_REFUSED`. A call that the verb refuses gives
   `INVALID_FILE` with the correction of the verb.
-- `addFile` makes or replaces the file, as the `write` verb does, so it never
-  gives `FILE_EXISTS`.
+- `addFile` makes a new file. A path that has a file or a folder gives
+  `FILE_EXISTS`, and the call changes nothing. The `write` verb of the model
+  still replaces a file that is there.
+- `updateFile` changes a file that is there. With `content`, it replaces the
+  whole file, as the `write` verb does. With `find` and `replace`, it edits the
+  file, as the `edit` verb does. A call with the two, or with none of them,
+  gives `INVALID_FILE`. A path that has no file gives `NOT_FOUND`.
 - A file has no layer, so `RemoveFilePayload` has no `layer`. Its `file` is
   always null after a remove, because no lower layer exists.
 - `Query.files` gives each file and each folder, whatever the folder holds. It

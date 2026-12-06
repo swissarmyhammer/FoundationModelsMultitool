@@ -48,14 +48,38 @@ struct FilesGraphMutationTests {
         #expect([file["id"], file["kind"], file["text"]] as? [String] == ["a.md", "FILE", "# A\n"])
     }
 
-    @Test("addFile replaces the whole content of a file that is there")
-    func addFileReplacesAFile() async throws {
+    @Test("addFile of a path that has a file gives FILE_EXISTS and does not replace the file")
+    func addFileOfAFileThatIsThereIsRefused() async throws {
         let setup = Setup()
-        try setup.write("a.md", text: "old text\n")
+        try setup.write("a.md", text: Self.text)
 
-        _ = try await setup.run(Self.addFile)
+        let reply = try await setup.run(Self.addFile)
 
-        #expect(setup.text(of: "a.md") == "# A\n")
+        #expect(reply.codes == ["FILE_EXISTS"] && setup.text(of: "a.md") == Self.text)
+    }
+
+    @Test("addFile of a path that has a folder gives FILE_EXISTS, because a folder is an item of the tree")
+    func addFileOfAFolderIsRefused() async throws {
+        let setup = Setup()
+        try setup.makeFolder("a.md")
+
+        let reply = try await setup.run(Self.addFile)
+
+        #expect(reply.codes == ["FILE_EXISTS"])
+    }
+
+    @Test("addFile calls of one path that run at the same time make the file one time")
+    func concurrentAddsOfOnePathMakeOneFile() async throws {
+        let setup = Setup()
+
+        let codes = try await withThrowingTaskGroup(of: [String].self) { group in
+            for _ in 1...Self.concurrentWriteCount {
+                group.addTask { try await setup.run(Self.addFile).codes }
+            }
+            return try await group.reduce(into: [] as [String]) { codes, replyCodes in codes += replyCodes }
+        }
+
+        #expect(codes == Array(repeating: "FILE_EXISTS", count: Self.concurrentWriteCount - 1))
     }
 
     @Test(
@@ -96,6 +120,87 @@ struct FilesGraphMutationTests {
         ).object("updateFile")
 
         #expect(file["text"] as? String == "bye\n")
+    }
+
+    @Test("updateFile finds the line of a hashline anchor, as the edit verb does")
+    func updateFileEditsAtAnAnchor() async throws {
+        let setup = Setup()
+        try setup.write("a.txt", text: Self.text)
+        let anchor = try #require(Hashline.taggedLines(of: Self.text).first)
+
+        let file = try await setup.run(
+            #"mutation($a: [String!]) { updateFile(input: { path: "a.txt", find: $a, replace: ["bye"] }) { text } }"#,
+            variables: ["a": .array([.string(anchor)])]
+        ).object("updateFile")
+
+        #expect(file["text"] as? String == "bye\n")
+    }
+
+    /// The document that writes the full content of `a.txt` with `updateFile`.
+    private static let updateContent =
+        #"mutation { updateFile(input: { path: "a.txt", content: "new\n" }) { id kind text } }"#
+
+    @Test("updateFile with content replaces the whole file, as the write verb does")
+    func updateFileWritesTheFullContent() async throws {
+        let setup = Setup()
+        try setup.write("a.txt", text: Self.text)
+
+        _ = try await setup.run(Self.updateContent)
+
+        #expect(setup.text(of: "a.txt") == "new\n")
+    }
+
+    @Test("updateFile with content gives the file after the write")
+    func updateFileWithContentGivesTheFile() async throws {
+        let setup = Setup()
+        try setup.write("a.txt", text: Self.text)
+
+        let file = try await setup.run(Self.updateContent).object("updateFile")
+
+        #expect([file["id"], file["kind"], file["text"]] as? [String] == ["a.txt", "FILE", "new\n"])
+    }
+
+    @Test("updateFile with content of a path where there is no file gives NOT_FOUND and makes no file")
+    func updateFileWithContentMakesNoFile() async throws {
+        let setup = Setup()
+
+        let reply = try await setup.run(Self.updateContent)
+
+        #expect(reply.codes == ["NOT_FOUND"] && setup.text(of: "a.txt") == nil)
+    }
+
+    @Test("updateFile with content of a folder gives INVALID_FILE with the correction of the write verb")
+    func updateFileWithContentOfAFolderIsInvalid() async throws {
+        let setup = Setup()
+        try setup.makeFolder("a.txt")
+
+        let reply = try await setup.run(Self.updateContent)
+
+        #expect(reply.codes == ["INVALID_FILE"])
+    }
+
+    @Test(
+        "updateFile with content and an edit parameter gives INVALID_FILE and changes nothing",
+        arguments: [#"find: ["hello"], replace: ["bye"]"#, #"replace: ["bye"]"#, "replacesAll: true", "occurrence: 1"])
+    func updateFileWithContentAndEditsIsInvalid(edits: String) async throws {
+        let setup = Setup()
+        try setup.write("a.txt", text: Self.text)
+
+        let reply = try await setup.run(
+            #"mutation { updateFile(input: { path: "a.txt", content: "new\n", \#(edits) }) { id } }"#)
+
+        #expect(reply.codes == ["INVALID_FILE"] && setup.text(of: "a.txt") == Self.text)
+    }
+
+    @Test("updateFile with no content and no edit gives INVALID_FILE, and the message names the two inputs")
+    func updateFileWithNoChangeIsInvalid() async throws {
+        let setup = Setup()
+        try setup.write("a.txt", text: Self.text)
+
+        let reply = try await setup.run(#"mutation { updateFile(input: { path: "a.txt" }) { id } }"#)
+
+        let message = try #require(reply.messages.first)
+        #expect(reply.codes == ["INVALID_FILE"] && message.contains("`content`") && message.contains("`find`"))
     }
 
     @Test("updateFile takes the names of the edit verb and the catalog as aliases", arguments: ["editFile", "edit"])
