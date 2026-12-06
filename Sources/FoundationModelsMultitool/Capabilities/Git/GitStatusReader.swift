@@ -98,7 +98,13 @@ extension GitContext {
     ///   correction for a root in no repository and for a status that libgit2
     ///   cannot read.
     func status() -> Result<GitStatus, CorrectiveRejection> {
-        repository.flatMap(Self.readStatus(in:))
+        repository.flatMap { location in
+            do {
+                return .success(try Self.readStatus(in: location))
+            } catch {
+                return .failure(CorrectiveRejection(correctiveMessage: "\(Self.failedStatusDescription): \(error)"))
+            }
+        }
     }
 
     // MARK: Steps
@@ -112,25 +118,20 @@ extension GitContext {
     /// (``currentBranchName(of:)``).
     ///
     /// - Parameter location: The repository of the root.
-    /// - Returns: The status, or the correction for a failed read.
-    private static func readStatus(in location: GitRepositoryLocation) -> Result<GitStatus, CorrectiveRejection> {
-        let repository: LibGit2Repository
-        let status: LibGit2Status
-        do {
-            repository = try LibGit2Repository(discoveringFrom: location.workDirectory)
-            status = try repository.status()
-        } catch {
-            return .failure(CorrectiveRejection(correctiveMessage: "\(failedStatusDescription): \(error)"))
-        }
+    /// - Returns: The status, with each path relative to the root.
+    /// - Throws: ``LibGit2Error`` when libgit2 cannot read the status. Its
+    ///   text can have a path of the disk.
+    static func readStatus(in location: GitRepositoryLocation) throws(LibGit2Error) -> GitStatus {
+        let repository = try LibGit2Repository(discoveringFrom: location.workDirectory)
+        let status = try repository.status()
         let paths = { (group: LibGit2StatusGroup) in
             status.paths(in: group).compactMap(location.rootRelativePath(fromRepositoryPath:))
         }
-        return .success(
-            GitStatus(
-                staged: paths(.staged) + removalsOfRenamesOutOfTheRoot(of: status, in: location),
-                unstaged: paths(.unstaged), untracked: paths(.untracked), renamed: paths(.renamed),
-                oldPathsOfRenamedFiles: rootRelativeRenames(of: status, in: location),
-                branch: currentBranchName(of: repository)))
+        return GitStatus(
+            staged: paths(.staged) + removalsOfRenamesOutOfTheRoot(of: status, in: location),
+            unstaged: paths(.unstaged), untracked: paths(.untracked), renamed: paths(.renamed),
+            oldPathsOfRenamedFiles: rootRelativeRenames(of: status, in: location),
+            branch: currentBranchName(of: repository))
     }
 
     /// The branch that HEAD names, or `nil` when libgit2 cannot read HEAD.

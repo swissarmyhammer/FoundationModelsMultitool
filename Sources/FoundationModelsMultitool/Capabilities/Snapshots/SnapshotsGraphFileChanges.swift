@@ -44,9 +44,9 @@ extension SnapshotsGraphCheckpoint {
     ///   - context: The context of the call, which gives the diff provider.
     ///   - arguments: No argument.
     /// - Returns: One change for each file that the checkpoint changed.
-    /// - Throws: A ``SnapshotsGraphError`` for each store error. Each other
-    ///   error, for example a libgit2 failure, stays as it is and gives the
-    ///   `INTERNAL` code of the toolkit.
+    /// - Throws: A ``SnapshotsGraphError`` for each store error, and the
+    ///   `INTERNAL` of the toolkit for each other error, for example a libgit2
+    ///   failure.
     func changes(context: SnapshotsGraphContext, arguments _: NoArguments) async throws
         -> [SnapshotsGraphFileChange]
     {
@@ -61,8 +61,8 @@ extension SnapshotsGraphCheckpoint {
                 let placed = try await group.reduce(into: [PlacedChange]()) { $0.append($1) }
                 return placed.sorted { $0.offset < $1.offset }.map(\.change)
             }
-        } catch let error as SnapshotError {
-            throw SnapshotsGraphError.coded(error, sessionId: sessionId)
+        } catch {
+            throw SnapshotsGraphError.codedFailure(error, sessionId: sessionId)
         }
     }
 }

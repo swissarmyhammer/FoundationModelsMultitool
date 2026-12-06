@@ -44,6 +44,10 @@ struct SessionsRefusal: CodedError {
         /// A tag call names no tag.
         case missingTags = "MISSING_TAGS"
 
+        /// A change of a session has no field to change, or the fields do not
+        /// agree.
+        case invalidSession = "INVALID_SESSION"
+
         /// A text argument holds only space.
         case blankText = "BLANK_TEXT"
 

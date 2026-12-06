@@ -1,7 +1,7 @@
 // `SessionsAddressReader` — the one reader of a message address, which the
 // `send message` operation of the `sessions` tool and the `sendMessage`
 // mutation of the `sessions` endpoint both call (D100, D199 (c) to (e)). The
-// `id` of `check session` and of each change operation of the tool reads a
+// `id` of `show session` and of each change operation of the tool reads a
 // session reference through the same resolver (D200 (e)).
 //
 // A session has one namespace: `@<id>`, `<id>`, `@<short id>`, `<short id>`

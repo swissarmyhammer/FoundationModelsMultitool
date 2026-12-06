@@ -1821,6 +1821,9 @@ public struct MultiTool: GraphQLEndpointTool {
         if let entry = surface.entries.first(where: { $0.path == name }) {
             return entry.block
         }
+        if let entry = synonymEntry(of: name, in: surface) {
+            return entry.block
+        }
         // `tools.docs("files")` (noturn24 django__django-14730): a group
         // name gives the docs of each function of the group.
         let group = surface.entries.filter { $0.path.hasPrefix(name + ".") }
@@ -1840,6 +1843,24 @@ public struct MultiTool: GraphQLEndpointTool {
             return "Unknown tool \"\(name)\". No tools are registered."
         }
         return "Unknown tool \"\(name)\". Did you mean: \(suggestions.joined(separator: ", "))?"
+    }
+
+    /// The entry that `name` calls through a bound row of ``VerbSynonyms``:
+    /// `docs()` documents each name that a snippet can call in its group.
+    ///
+    /// - Parameters:
+    ///   - name: the dotted path that `docs()` got.
+    ///   - surface: the catalog to read.
+    /// - Returns: the entry, or `nil` when `name` has no group, or no bound
+    ///   row of its group holds its verb.
+    private static func synonymEntry(of name: String, in surface: APISurface) -> APISurface.Entry? {
+        guard let separator = name.lastIndex(of: ".") else {
+            return nil
+        }
+        let paths = VerbSynonyms.rows(for: String(name[name.index(after: separator)...]))
+            .filter { row in row.binds && row.path.hasPrefix(name[...separator]) }
+            .map(\.path)
+        return surface.entries.first { paths.contains($0.path) }
     }
 
     /// The closest known tool paths to `name`, ranked by Levenshtein edit

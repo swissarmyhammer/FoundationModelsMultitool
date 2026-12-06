@@ -1,5 +1,5 @@
 // The read operations of the `sessions` tool: `list sessions`,
-// `check session` and `read inbox` (session.md section 8).
+// `show session` and `read inbox` (session.md section 8).
 //
 // Each operation is an `@Operation` over ``SessionsToolContext``, in the
 // style of the `agents` tool. Each answer is plain text, and each error is a
@@ -9,7 +9,7 @@
 // operations in `SessionsToolMessageOperations.swift`.
 //
 // TODO(MT-7): declare the risk facts of session.md section 8.3 on each
-// operation (`list sessions`, `check session` and `read inbox` each read),
+// operation (`list sessions`, `show session` and `read inbox` each read),
 // when MT-1 and MT-7 land.
 
 import Foundation
@@ -102,34 +102,43 @@ extension ListSessions {
     }
 }
 
-/// Gives the state and the facts of one session (`check session`).
+/// Gives the state and the facts of one session (`show session`).
 @Generable
 @Operation(
-    verb: "check", noun: "session",
-    description:
-        "Give the state, the agent, the folder, the tags, the recap and the last summary of a session. It never waits.")
-struct CheckSession {
-    /// The session to check: its id, its short id or its slug.
-    @Guide(description: SessionsToolText.sessionReference)
-    var id: String
+    verb: "show", noun: "session",
+    description: """
+        Give the state, the agent, the folder, the tags, the recap and the last summary of a session. It never waits. \
+        With no id, it gives the list of the sessions, as `list sessions` does.
+        """)
+struct ShowSession {
+    /// The session to show: its id, its short id or its slug, or `nil` for
+    /// the list of the sessions.
+    @Guide(description: SessionsToolText.shownSessionReference)
+    var id: String?
 }
 
-extension CheckSession {
+extension ShowSession {
     /// Gives the facts of the session `id`, and the count of the unread
     /// messages from that session to the caller when the call has a caller.
+    /// With no `id`, gives what ``ListSessions`` with no filter gives.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: The facts. A corrective that names `listSessions` for an
-    ///   id that names no session, the corrective with each match for an id
-    ///   that names more than one session, or a corrective for another error
-    ///   of the directory.
+    /// - Returns: The facts. A corrective that starts with `NOT_FOUND` and
+    ///   names `listSessions` for an id that names no session, the corrective
+    ///   with each match for an id that names more than one session, or a
+    ///   corrective for another error of the directory.
     func execute(in context: SessionsToolContext) async throws -> String {
+        guard let id else {
+            return try await ListSessions().execute(in: context)
+        }
         do {
             let callerID = context.callerID
             let sessionID = try await context.sessions.sessionID(referencedBy: id, callerID: callerID)
             let summary = try await context.existingSummary(of: sessionID)
             let unread = try await Self.unreadCount(from: sessionID, to: callerID, in: context.directory)
             return SessionsToolText.facts(of: summary, callerID: callerID, unreadFromIt: unread)
+        } catch let refusal as SessionsRefusal where refusal.kind == .invalidSessionID {
+            return SessionsToolText.notFound(refusal.message)
         } catch {
             return SessionsToolText.corrective(for: error)
         }
@@ -139,7 +148,7 @@ extension CheckSession {
     /// session `caller`. It does not mark them read.
     ///
     /// - Parameters:
-    ///   - sender: The checked session.
+    ///   - sender: The shown session.
     ///   - caller: The caller session, or `nil` for a call with no caller.
     ///   - directory: The session directory.
     /// - Returns: The count, or `nil` when the call has no caller or the

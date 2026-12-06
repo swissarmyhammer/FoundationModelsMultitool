@@ -1,5 +1,5 @@
 // The text of the change operations of the `sessions` tool: the answers of
-// `start session`, `tag session`, `untag session`, `rename session`,
+// `add session`, `edit session`, `tag session`, `untag session`, `rename session`,
 // `archive session`, `unarchive session` and `fork session`, and their
 // correctives (session.md section 8.2, D204, D205).
 
@@ -7,13 +7,13 @@ import FoundationModelsExtras
 import ULID
 
 extension SessionsToolText {
-    /// The name of the `message` argument of `start session`.
+    /// The name of the `message` argument of `add session`.
     static let messageParameter = "message"
 
     /// The name of the `title` argument of `rename session`.
     static let titleParameter = "title"
 
-    /// The sentence of the answer of `start session`.
+    /// The sentence of the answer of `add session`.
     static let startSentence = "The session works in the background. Its reply comes to you as a message."
 
     /// The sentence of the answer of `archive session` (D204).
@@ -39,6 +39,17 @@ extension SessionsToolText {
     /// more than one session.
     static let notChangedSentence = "Nothing changed."
 
+    /// The corrective of an `edit session` call with no field to change.
+    static let nothingToChange = """
+        The call gives no field to change. Give one or more of \(titleParameter), tags, pinned and archived.
+        """
+
+    /// The corrective of an `edit session` call that changes the archive
+    /// state of no given session.
+    static let noArchiveTarget = """
+        The call has archived and no id. Give the id of the session to archive or to unarchive.
+        """
+
     /// The corrective of a `tag session` or `untag session` call with no tag.
     static let noTags = "Give at least one tag. \(tagRule)"
 
@@ -48,13 +59,31 @@ extension SessionsToolText {
         OperationVerbTool.verbName(for: UnarchiveSession.opString)
     }
 
-    /// The answer of `start session`: the new session, its agent and its
+    /// The answer of `add session`: the new session, its agent and its
     /// folder, then ``startSentence``.
     ///
     /// - Parameter summary: The new session.
     /// - Returns: The answer.
     static func started(_ summary: SessionSummary) -> String {
         "Started session \(identity(of: summary)). \(startSentence)"
+    }
+
+    /// The answer of `edit session` and of each operation that does a part of
+    /// its work: the text of each change, one on each line.
+    ///
+    /// - Parameters:
+    ///   - summary: The session after the call.
+    ///   - changes: The changes of the call.
+    /// - Returns: The answer.
+    static func changed(_ summary: SessionSummary, by changes: SessionChanges) -> String {
+        [
+            changes.title.map { _ in renamed(summary) },
+            changes.tags.map { _ in tags(of: summary) },
+            changes.pinned.map { _ in pinState(of: summary) },
+            changes.archive.map { $0.archived ? archived(summary) : unarchived(summary) },
+        ]
+        .compactMap(\.self)
+        .joined(separator: "\n")
     }
 
     /// The answer of `tag session` and `untag session`: the tags that the

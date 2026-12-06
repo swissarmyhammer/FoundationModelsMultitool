@@ -50,7 +50,8 @@ struct VerbSynonym: Sendable {
 /// user named `reset` and `rewind` as the other names of a rollback (task
 /// `^f4d43vr`). The rows of the files come from ``FileNames``, the one alias
 /// table of the noun `file`, which the `files` GraphQL endpoint reads too
-/// (TestudoApp D250 (b), D251).
+/// (TestudoApp D250 (b), D251). The rows of `sessions` come from the alias
+/// tables of the tool (``SessionNames/verbSynonyms``).
 enum VerbSynonyms {
 
     /// The rows, one for each path.
@@ -79,7 +80,7 @@ enum VerbSynonyms {
         VerbSynonym(path: "code_context.grepCode", verbs: ["grep"], binds: true),
         VerbSynonym(path: "code_context.getCallgraph", verbs: ["callgraph"], binds: true),
         VerbSynonym(path: "code_context.getBlastradius", verbs: ["blastradius", "impact"], binds: true),
-    ]
+    ] + SessionNames.verbSynonyms
 
     /// `name` in the form the table holds: lowercase, with no `_` or `-`.
     ///

@@ -74,15 +74,20 @@ struct SessionsGraphResolver: Sendable {
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the visibility.
-    ///   - arguments: The session id.
-    /// - Returns: The session, or `nil` when no session has the id or the
-    ///   viewer cannot see it.
-    /// - Throws: ``SessionsRefusal`` for an id that is not a session id, or
-    ///   an error of the directory.
+    ///   - arguments: The reference of the session: its id, its short id or
+    ///     its slug.
+    /// - Returns: The session, or `nil` when the reference names no session
+    ///   that the viewer can see.
+    /// - Throws: ``SessionsRefusal`` for a reference that names more than one
+    ///   session, or an error of the directory.
     func session(
         context: SessionsGraphContext, arguments: SessionsGraphSessionArguments
     ) async throws -> SessionsGraphSession? {
-        try await SessionsGraphSession.visible(SessionsGraphInput.sessionID(arguments.id), in: context)
+        do {
+            return try await SessionsGraphSession.visible(context.referencedSession(arguments.id), in: context)
+        } catch let refusal as SessionsRefusal where refusal.kind == .invalidSessionID {
+            return nil
+        }
     }
 
     /// Resolves `Query.inbox`: the unread messages to a session, the oldest
@@ -342,7 +347,9 @@ struct SessionsGraphAPI: API {
                 searchResultType()
                 externalSearchResultType()
                 searchConnectionType()
+                addInput()
                 startInput()
+                editInput()
                 tagInput()
                 untagInput()
                 renameInput()
@@ -416,9 +423,10 @@ struct SessionsGraphAPI: API {
     /// - Returns: The field.
     private static func sessionField() -> FieldComponent<SessionsGraphResolver, SessionsGraphContext> {
         Field("session", at: SessionsGraphResolver.session) {
-            Argument("id", at: \.id).description("The session id, in any letter case.")
+            Argument("id", at: \.id).description(
+                "The session: its id in any letter case, its short id, or @ and its slug.")
         }
-        .description("One session, or null when no session that you can see has the id.")
+        .description("One session, or null when the id names no session that you can see.")
     }
 
     /// The `Query.inbox` field.
