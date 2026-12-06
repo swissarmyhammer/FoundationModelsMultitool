@@ -50,6 +50,9 @@ struct SearXNGProvider: SearchProviderAdapter {
     /// parse of one results page.
     let maximumCount: Int? = nil
 
+    /// `false`: the provider reads one results page.
+    let sendsCount = false
+
     /// `true`: the base URL of the instance is host configuration, thus the
     /// guard does not check the search request.
     let isHostConfiguration = true

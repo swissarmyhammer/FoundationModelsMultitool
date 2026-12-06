@@ -50,6 +50,9 @@ struct QueryRoutedAdapter: SearchProviderAdapter {
     /// The largest count that the wrapped adapter accepts.
     var maximumCount: Int? { wrapped.maximumCount }
 
+    /// `true` when the wrapped adapter tells its service the count.
+    var sendsCount: Bool { wrapped.sendsCount }
+
     /// `true` when the endpoint of the wrapped adapter is host configuration.
     var isHostConfiguration: Bool { wrapped.isHostConfiguration }
 

@@ -232,8 +232,8 @@ struct WebSearchChain: Sendable {
     /// - Parameter query: The query.
     /// - Returns: The hits of the first provider that gives hits, with one
     ///   note for each skipped provider, then one note for each ignored
-    ///   field, then the note of ``countNotes(of:adapter:)``; else each skipped provider, in order. The notes are not
-    ///   redacted.
+    ///   field, then the note of ``countNotes(of:adapter:hitCount:)``; else
+    ///   each skipped provider, in order. The notes are not redacted.
     private func run(_ query: SearchQuery) async -> ChainRun {
         var skipped: [SkippedProvider] = []
         for (provider, adapter) in providers {
@@ -241,7 +241,7 @@ struct WebSearchChain: Sendable {
             case .success(let hits):
                 let notes =
                     skipped.map(\.note) + Self.ignoredFieldNotes(of: query, adapter: adapter)
-                    + Self.countNotes(of: query, adapter: adapter)
+                    + Self.countNotes(of: query, adapter: adapter, hitCount: hits.count)
                 return .hits(provider: adapter.name, hits: hits, notes: notes)
             case .failure(let skip):
                 skipped.append(SkippedProvider(name: adapter.name, skip: skip))
@@ -333,8 +333,9 @@ struct WebSearchChain: Sendable {
 
     /// Reads the hits of one response.
     ///
-    /// The status comes first: 401, 403, 429, and 5xx are failures before
-    /// the adapter reads the body. The adapter reads each other status, thus
+    /// The status comes first: 401, 403, 414, 429, and 5xx are failures before
+    /// the adapter reads the body. Thus an adapter that reads only the page
+    /// does not report such an answer as no results. The adapter reads each other status, thus
     /// it can map a status that only its service uses, for example the HTTP
     /// 422 of a refused Brave Search API key. An adapter that gives an empty
     /// list gives ``ProviderFailure/noResults``.
@@ -389,16 +390,30 @@ struct WebSearchChain: Sendable {
             .map { "\($0.rawValue) is not supported by \(adapter.name) and was ignored." }
     }
 
-    /// Makes the note that tells that the provider gets a smaller count than
-    /// the caller set, because its service has a maximum.
+    /// Makes the note that tells that the provider cannot give the count that
+    /// the caller set.
+    ///
+    /// A service with a maximum gets a smaller count. A provider that reads one
+    /// results page gives the hits of that page, and the note has their real
+    /// number: the size of a page is not a number of this package.
     ///
     /// - Parameters:
     ///   - query: The query.
     ///   - adapter: The adapter of the provider that won.
-    /// - Returns: One note, or no note when the provider gets the count of the
-    ///   query.
-    private static func countNotes(of query: SearchQuery, adapter: any SearchProviderAdapter) -> [String] {
-        guard let count = query.count, let sent = adapter.sentCount(of: query), sent < count else { return [] }
+    ///   - hitCount: The number of hits that the provider gave.
+    /// - Returns: One note, or no note when the service got the count of the
+    ///   query, or when the page has that number of hits.
+    private static func countNotes(
+        of query: SearchQuery, adapter: any SearchProviderAdapter, hitCount: Int
+    ) -> [String] {
+        guard let count = query.count else { return [] }
+        guard adapter.sendsCount else {
+            guard hitCount < count else { return [] }
+            return [
+                "\(adapter.name) reads one results page, and that page gave \(hitCount) results, not count \(count)."
+            ]
+        }
+        guard let sent = adapter.sentCount(of: query), sent < count else { return [] }
         return [
             "\(adapter.name) gives at most \(sent) results for one search, thus count \(count) was sent as \(sent)."
         ]
@@ -429,10 +444,13 @@ private struct SkippedProvider {
         return true
     }
 
-    /// `true` when the query is over the documented maximum of the service.
+    /// `true` when the query is over the documented maximum of the service, or
+    /// when the service itself refused its length.
     var refusedQueryLength: Bool {
-        guard case .queryTooLong = skip else { return false }
-        return true
+        switch skip {
+        case .queryTooLong, .provider(.queryTooLong): true
+        default: false
+        }
     }
 
     /// The note of the skip, for example
@@ -503,6 +521,7 @@ private extension ProviderFailure {
         switch self {
         case .badKey(let status): "the API key was refused (HTTP \(status))"
         case .rateLimited: "blocked (HTTP 429)"
+        case .queryTooLong: "the service refused the length of the query (HTTP 414)"
         case .serverError(let status): "server error (HTTP \(status))"
         case .challenge: "blocked by a challenge page"
         case .noResults: "no results"

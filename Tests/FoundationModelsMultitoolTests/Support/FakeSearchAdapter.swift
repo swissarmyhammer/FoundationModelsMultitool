@@ -44,6 +44,9 @@ struct FakeSearchAdapter: SearchProviderAdapter {
     /// The largest count that the provider accepts, or `nil` for no maximum.
     let maximumCount: Int?
 
+    /// `false` when the provider reads one results page.
+    let sendsCount: Bool
+
     /// Makes a fake adapter.
     ///
     /// - Parameters:
@@ -55,15 +58,17 @@ struct FakeSearchAdapter: SearchProviderAdapter {
     ///     configuration.
     ///   - maximumCount: The largest count that the provider accepts, or `nil`
     ///     for no maximum.
+    ///   - sendsCount: `false` when the provider reads one results page.
     init(
         name: String, endpoint: URL?, supports: Set<SearchFeature> = [], isHostConfiguration: Bool = false,
-        maximumCount: Int? = nil
+        maximumCount: Int? = nil, sendsCount: Bool = true
     ) {
         self.name = name
         self.endpoint = endpoint
         self.supports = supports
         self.isHostConfiguration = isHostConfiguration
         self.maximumCount = maximumCount
+        self.sendsCount = sendsCount
     }
 
     /// Makes a `GET` request to ``endpoint``, with the key in ``keyHeader``.

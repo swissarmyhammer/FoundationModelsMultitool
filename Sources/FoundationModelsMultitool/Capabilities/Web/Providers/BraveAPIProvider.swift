@@ -35,9 +35,17 @@ struct BraveAPIProvider: SearchProviderAdapter {
     private static let freshnessValues = SearchFreshnessValues(
         day: "pd", week: "pw", month: "pm", year: "py")
 
-    /// The largest query. The documentation states: "Maximum of 600 characters
-    /// and 75 words in the query." (read on 2026-12-06).
-    private static let maximumQuerySize = SearchQueryTooLong.Size(characters: 600, words: 75)
+    /// The most characters of a query. The documentation states: "Maximum of
+    /// 600 characters and 75 words in the query." (read on 2026-12-06).
+    private static let maximumQueryCharacters = 600
+
+    /// The most words of a query. The documentation states: "Maximum of 600
+    /// characters and 75 words in the query." (read on 2026-12-06).
+    private static let maximumQueryWords = 75
+
+    /// The largest query.
+    private static let maximumQuerySize = SearchQueryTooLong.Size(
+        characters: maximumQueryCharacters, words: maximumQueryWords)
 
     /// The HTTP status of the answer to a token that is not valid. The live
     /// service gave this status on 2026-09-26.
@@ -57,6 +65,9 @@ struct BraveAPIProvider: SearchProviderAdapter {
     /// 20. The documentation states: "The maximum is 20." (read on
     /// 2026-12-06).
     let maximumCount: Int? = 20
+
+    /// `true`: the request has the `count` field.
+    let sendsCount = true
 
     /// `false`: the endpoint is fixed, thus the guard checks the search
     /// request.

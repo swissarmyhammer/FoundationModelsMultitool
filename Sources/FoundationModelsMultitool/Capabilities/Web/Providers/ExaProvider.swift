@@ -34,6 +34,9 @@ struct ExaProvider: SearchProviderAdapter {
     /// public limit is 100 results." (read on 2026-12-06).
     let maximumCount: Int? = 100
 
+    /// `true`: the request has the `numResults` field.
+    let sendsCount = true
+
     /// `false`: the endpoint is fixed, thus the guard checks the search
     /// request.
     let isHostConfiguration = false

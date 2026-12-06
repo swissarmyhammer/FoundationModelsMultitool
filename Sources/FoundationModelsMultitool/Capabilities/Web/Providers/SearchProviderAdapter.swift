@@ -164,6 +164,10 @@ enum ProviderFailure: Error, Sendable, Equatable {
     /// The service refused the request because of its rate limit (HTTP 429).
     case rateLimited
 
+    /// The service refused the request because its URL, which can hold the
+    /// query, is too long (HTTP 414). The same query fails each time.
+    case queryTooLong
+
     /// The service failed, with this HTTP status (5xx).
     case serverError(Int)
 
@@ -186,6 +190,9 @@ enum ProviderFailure: Error, Sendable, Equatable {
     /// The HTTP status of a rate limit.
     private static let tooManyRequestsStatus = 429
 
+    /// The HTTP status of a URL that is too long for the service.
+    private static let uriTooLongStatus = 414
+
     /// The HTTP statuses of a server failure.
     private static let serverErrorStatuses = 500...599
 
@@ -194,11 +201,12 @@ enum ProviderFailure: Error, Sendable, Equatable {
     ///
     /// - Parameter status: The HTTP status of the response.
     /// - Returns: ``badKey(_:)`` for 401 and 403, ``rateLimited`` for 429,
-    ///   ``serverError(_:)`` for 5xx, else `nil`.
+    ///   ``queryTooLong`` for 414, ``serverError(_:)`` for 5xx, else `nil`.
     init?(status: Int) {
         switch status {
         case Self.unauthorizedStatus, Self.forbiddenStatus: self = .badKey(status)
         case Self.tooManyRequestsStatus: self = .rateLimited
+        case Self.uriTooLongStatus: self = .queryTooLong
         case Self.serverErrorStatuses: self = .serverError(status)
         default: return nil
         }
@@ -220,6 +228,13 @@ protocol SearchProviderAdapter: Sendable {
     /// hits and a note. Each adapter declares the value, thus no adapter gets
     /// `nil` by accident.
     var maximumCount: Int? { get }
+
+    /// `true` when the request tells the service the count. `false` when the
+    /// provider reads one results page, and the count is only the limit of the
+    /// parse: the page can then have fewer hits than the count, and the chain
+    /// adds a note. Each adapter declares the value, thus no adapter gets
+    /// `true` by accident.
+    var sendsCount: Bool { get }
 
     /// `true` when the request URL is host configuration, for example the
     /// base URL of a SearXNG instance. The guard then does not check the

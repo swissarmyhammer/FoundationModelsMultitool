@@ -65,6 +65,9 @@ struct DuckDuckGoHTMLProvider: SearchProviderAdapter {
     /// parse of one results page.
     let maximumCount: Int? = nil
 
+    /// `false`: the provider reads one results page.
+    let sendsCount = false
+
     /// `false`: the endpoint is fixed, thus the guard checks the search
     /// request.
     let isHostConfiguration = false

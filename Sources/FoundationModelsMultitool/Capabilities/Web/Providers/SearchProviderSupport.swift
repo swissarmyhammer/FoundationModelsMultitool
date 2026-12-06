@@ -256,8 +256,8 @@ enum SearchProviderSupport {
     ///   - data: The body of the response.
     ///   - response: The response.
     /// - Returns: The decoded body.
-    /// - Throws: `.badKey`, `.rateLimited`, or `.serverError` for the status
-    ///   that each names; `.parse` for another status that is not 2xx, and
+    /// - Throws: `.badKey`, `.rateLimited`, `.queryTooLong`, or `.serverError`
+    ///   for the status that each names; `.parse` for another status that is not 2xx, and
     ///   for a body that does not decode.
     static func decodedBody<Body: Decodable>(
         _ type: Body.Type, from data: Data, response: HTTPURLResponse

@@ -40,6 +40,9 @@ struct SerperProvider: SearchProviderAdapter {
     /// service refuses it, the chain adds a note and goes to the next provider.
     let maximumCount: Int? = nil
 
+    /// `true`: the request has the `num` field.
+    let sendsCount = true
+
     /// `false`: the endpoint is fixed, thus the guard checks the search
     /// request.
     let isHostConfiguration = false

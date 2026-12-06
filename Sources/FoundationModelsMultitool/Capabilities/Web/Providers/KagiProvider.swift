@@ -38,6 +38,9 @@ struct KagiProvider: SearchProviderAdapter {
     /// (read on 2026-12-06).
     let maximumCount: Int? = 1024
 
+    /// `true`: the request has the `limit` field.
+    let sendsCount = true
+
     /// `false`: the endpoint is fixed, thus the guard checks the search
     /// request.
     let isHostConfiguration = false
