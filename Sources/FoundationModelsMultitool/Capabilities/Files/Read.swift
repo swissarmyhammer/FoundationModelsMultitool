@@ -329,7 +329,7 @@ extension Read {
 
     /// The description of a non-UTF-8 (binary) file, which is never decoded, before the `: path` suffix.
     ///
-    /// Composed with ``PathCorrective/pathErrorMessage(description:path:)``
+    /// Composed with ``PathCorrective/pathErrorMessage(description:path:reason:)``
     /// at the call site; the unreadable-path description lives there too
     /// (``PathCorrective/unreadableDescription``), since it is
     /// byte-identical to the edit verb's, while this wording is

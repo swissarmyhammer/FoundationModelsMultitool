@@ -12,14 +12,14 @@
 // `PathGuard`, then attempt to read its on-disk bytes, and both report a
 // read failure with the identical leading description before the requested
 // path. This type derives `unreadableDescription` and
-// `pathErrorMessage(description:path:)` one time, thus the wording — and
+// `pathErrorMessage(description:path:reason:)` one time, thus the wording — and
 // the `<description>: <path>` shape it renders in — cannot drift between
 // the two operations.
 //
 // Each operation's binary-file description differs in wording (`read` vs.
 // `edit`), and the commit-failure description exists only for the edit
 // verb. Thus those stay local to their own operation, and they compose only
-// through `pathErrorMessage(description:path:)` rather than living here.
+// through `pathErrorMessage(description:path:reason:)` rather than living here.
 
 import Foundation
 
@@ -52,6 +52,21 @@ enum PathCorrective {
         "\(description): \(path)" + (reason.map { " (\($0))" } ?? "")
     }
 
+    /// The text for a write that failed: the path with the cause, and no file
+    /// that the write leaves.
+    ///
+    /// - Parameters:
+    ///   - description: the leading description of what went wrong.
+    ///   - path: the path, in the form that the reader sees.
+    ///   - error: the error of the write.
+    ///   - shownPath: gives the path of a location that the reader sees.
+    /// - Returns: the text.
+    static func writeFailureText(
+        description: String, path: String, error: any Error, shownPath: (URL) -> String
+    ) -> String {
+        pathErrorMessage(description: description, path: path, reason: error.writeFailureReason(shownPath: shownPath))
+    }
+
     /// The corrective message for a write that failed: the path with the
     /// cause, then the files that the write leaves.
     ///
@@ -67,8 +82,7 @@ enum PathCorrective {
         shownPath: (URL) -> String
     ) -> String {
         message(
-            pathErrorMessage(
-                description: description, path: path, reason: error.writeFailureReason(shownPath: shownPath)),
+            writeFailureText(description: description, path: path, error: error, shownPath: shownPath),
             leftFiles: error.leftFiles + otherFiles, shownPath: shownPath)
     }
 

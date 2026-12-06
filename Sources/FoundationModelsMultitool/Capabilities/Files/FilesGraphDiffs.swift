@@ -100,25 +100,36 @@ struct FilesGraphDiffReader {
     /// - Throws: ``FilesGraphError/gitFailed(reason:)`` when libgit2 cannot
     ///   read the status or a file of HEAD.
     func diffs() throws(FilesGraphError) -> [FilesGraphDiff] {
-        let git = GitContext(root: root)
-        guard case .success(let location) = git.repository else {
+        guard case .success(let location) = GitContext(root: root).repository else {
             return []
         }
         let status: GitStatus
-        switch git.status() {
-        case .success(let read):
-            status = read
-        case .failure(let rejection):
-            throw .gitFailed(reason: rejection.correctiveMessage)
-        }
+        let repository: LibGit2Repository
         do {
-            let repository = try LibGit2Repository(discoveringFrom: location.workDirectory)
-            return try status.allFiles.compactMap { path in
-                try diff(of: path, renamedFrom: status.oldPathsOfRenamedFiles[path], in: location, of: repository)
-            }
+            status = try GitContext.readStatus(in: location)
+            repository = try LibGit2Repository(discoveringFrom: location.workDirectory)
         } catch {
-            throw .gitFailed(reason: "\(error)")
+            throw Self.failure(error, reading: "the status of the repository")
         }
+        let diffs = try status.allFiles.map { path throws(FilesGraphError) in
+            try diff(of: path, renamedFrom: status.oldPathsOfRenamedFiles[path], in: location, of: repository)
+        }
+        return diffs.compactMap(\.self)
+    }
+
+    /// The error for a read that libgit2 could not do.
+    ///
+    /// The reason does not have the text of libgit2. libgit2 gives a finished
+    /// text, which can have the absolute path of the session folder, of a
+    /// repository above it, or of a git folder at another place. A client must
+    /// not see where they are on the disk.
+    ///
+    /// - Parameters:
+    ///   - error: The error of libgit2.
+    ///   - subject: What libgit2 could not read, with no absolute path.
+    /// - Returns: The error, with the subject and the code of libgit2.
+    private static func failure(_ error: LibGit2Error, reading subject: String) -> FilesGraphError {
+        .gitFailed(reason: "libgit2 cannot read \(subject) (libgit2 code \(error.code)).")
     }
 
     /// The diff of one file of the status.
@@ -130,18 +141,25 @@ struct FilesGraphDiffReader {
     ///   - repository: The open repository.
     /// - Returns: The diff, or `nil` when neither HEAD nor the work tree holds
     ///   the file.
-    /// - Throws: ``LibGit2Error`` when libgit2 cannot read the file in HEAD.
+    /// - Throws: ``FilesGraphError/gitFailed(reason:)`` when libgit2 cannot read
+    ///   the file in HEAD.
     private func diff(
         of path: String, renamedFrom oldPath: String?, in location: GitRepositoryLocation,
         of repository: LibGit2Repository
-    ) throws(LibGit2Error) -> FilesGraphDiff? {
-        let before = try headSide(of: oldPath ?? path, in: location, of: repository)
+    ) throws(FilesGraphError) -> FilesGraphDiff? {
+        let headPath = oldPath ?? path
+        let before: FilesGraphDiffSide
+        do {
+            before = try headSide(of: headPath, in: location, of: repository)
+        } catch {
+            throw Self.failure(error, reading: "the file \(headPath) of HEAD")
+        }
         let after = workTreeSide(of: path)
         guard let status = Self.status(before: before, after: after, isRenamed: oldPath != nil) else {
             return nil
         }
         let change = FileChange(
-            kind: status.changeKind, path: absolutePath(of: oldPath ?? path),
+            kind: status.changeKind, path: absolutePath(of: headPath),
             destinationPath: oldPath.map { _ in absolutePath(of: path) }, oldContent: before.text,
             newContent: after.text)
         return FilesGraphDiff(
