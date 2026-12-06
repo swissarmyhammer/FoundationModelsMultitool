@@ -330,6 +330,27 @@ struct FilesGraphTests {
         #expect(try await setup.treePaths() == ["Clone"])
     }
 
+    @Test("a path that is a file in the list and a folder in the later walk is only a folder")
+    func aFileThatBecameAFolderIsAFolder() {
+        let tree = FilesGraphTree.joined(leaves: ["config", "main.swift"], folders: ["config", "config/Inner"])
+
+        #expect(tree.leaves == ["main.swift"] && tree.folders == ["config", "config/Inner"])
+    }
+
+    @Test("a path that is a file and also holds a file of the same list is only a folder")
+    func aFileThatHoldsAFileIsAFolder() {
+        let tree = FilesGraphTree.joined(leaves: ["config", "config/a.txt"], folders: [])
+
+        #expect(tree.leaves == ["config/a.txt"] && tree.folders == ["config"])
+    }
+
+    @Test("a folder that became a file after the list of its files is one folder, with its files")
+    func aFolderThatBecameAFileStaysAFolder() {
+        let tree = FilesGraphTree.joined(leaves: ["config/a.txt"], folders: [])
+
+        #expect(tree.leaves == ["config/a.txt"] && tree.folders == ["config"])
+    }
+
     @Test("a tree item whose attributes cannot be read logs the read failure at the error level")
     func anUnreadableTreeItemLogsTheFailure() async throws {
         let setup = Setup()

@@ -67,16 +67,16 @@ enum FilesGraphTree {
             !excludePatterns.excludes(relativePath: path)
         }
         var packages = PackageFinder(root: canonicalRoot)
-        var leaves = Set(files.map { path in packages.leaf(of: path) })
-        var folders: Set<String> = []
+        var readLeaves = Set(files.map { path in packages.leaf(of: path) })
+        var readFolders: Set<String> = []
         for folder in FileWalker.folders(under: canonicalRoot, excluding: excludePatterns) {
             if let package = packages.package(at: folder) {
-                leaves.insert(package)
+                readLeaves.insert(package)
             } else {
-                folders.insert(folder)
+                readFolders.insert(folder)
             }
         }
-        folders.formUnion(leaves.flatMap(Self.folders(holding:)))
+        let (leaves, folders) = joined(leaves: readLeaves, folders: readFolders)
         let leafItems = leaves.map { path in
             item(at: path, kind: packages.isPackage(path) ? .package : .file, under: canonicalRoot)
         }
@@ -84,6 +84,36 @@ enum FilesGraphTree {
             FilesGraphItem(path: path, kind: .folder, size: nil, modifiedAt: nil)
         }
         return (leafItems + folderItems).sorted { $0.path < $1.path }
+    }
+
+    /// Joins the two reads of the disk that make the tree: the list of the
+    /// files, and the later walk of the folders.
+    ///
+    /// The disk can change between the two reads and during each one, so the
+    /// reads can disagree on a path. Each path is in the result one time, and
+    /// each item that holds another item is a folder:
+    ///
+    /// - A path that is a file in one read and a folder in the other is a
+    ///   folder, because the walk of the folders is the later read.
+    /// - A path that is a file, and that also holds a file of the same list,
+    ///   is a folder.
+    /// - A folder that became a file after the list of its files stays a
+    ///   folder with these files. A folder that git ignores can hold a tracked
+    ///   file, so the absence of a folder in the walk does not tell that it
+    ///   went away.
+    ///
+    /// The change on the disk starts one more read, which gives the new state.
+    ///
+    /// - Parameters:
+    ///   - leaves: The paths of the files and the packages.
+    ///   - folders: The paths of the folders that the walk gave.
+    /// - Returns: The leaves and the folders of the tree, with no path in the
+    ///   two sets.
+    static func joined(
+        leaves: Set<String>, folders: Set<String>
+    ) -> (leaves: Set<String>, folders: Set<String>) {
+        let allFolders = folders.union(leaves.flatMap(Self.folders(holding:)))
+        return (leaves.subtracting(allFolders), allFolders)
     }
 
     /// The folders that hold an item: each folder of its path, and not the
