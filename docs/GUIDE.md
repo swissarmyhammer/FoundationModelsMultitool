@@ -476,6 +476,34 @@ kept as it is, and each other value is kept as its JSON text. The texts belong t
 the session. They are gone when the process starts again, and `fullText(id)` then
 throws an error.
 
+A tool cuts a text only when it knows the free tokens of the context. When
+`ToolContext.modelTextBudget` is `nil`, or when its `tokensLeft()` gives `nil`,
+the model gets the full text, with no cut and no mark. No number of this package
+replaces a value that is not known. This is true for `runCode`, and for each
+other tool with this limit that a host mounts directly (`docs/SECURITY.md` has
+the list).
+
+- `modelTextBudget` is `nil` when the host gives no budget, and for each
+  `tools.*` call in a snippet. The value of such a call goes to the snippet, not
+  to the model.
+- `tokensLeft()` gives `nil` when the host does not know the free tokens. A
+  session of FoundationModelsRouter calculates them from the size of the context
+  and the tokens in use. It gives `nil` when it does not know one of the two.
+  Some examples:
+  - A restored session whose record has no measured usage.
+  - A session whose usage is not known at that time.
+  - A transcript that the token counter cannot count.
+  - A model with no known context size, in a session with no hard ceiling.
+  - A session object that is gone while a background run of it continues.
+
+A host can set `TokenBudget.toolOutputLimit` of FoundationModelsRouter. While the
+session object exists, `tokensLeft()` then always gives a value: the smaller of
+the free tokens and this limit, or this limit when the free tokens are not known.
+Thus the limit applies in each example but the last one. When the session object
+is gone, `tokensLeft()` gives `nil` also with this limit, and the result of the
+background run is not cut. No model reads that result, because only the session
+gives the result of its run to its model.
+
 `wait` is not a usable global. The sandbox `wait()` is removed, because a
 snippet that waits for a background run holds the model for every session on
 it. The name stays only so that a call to `wait()` fails with a repair text:
