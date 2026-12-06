@@ -131,17 +131,109 @@ struct SessionsAliasTests {
     /// Each case of the parameters.
     static let parameterCases = queryCases + mutationCases
 
-    @Test("the tool and the endpoint accept the same names for each parameter", arguments: parameterCases)
-    func theTwoSidesAcceptTheSameParameterNames(_ parameterCase: ParameterCase) throws {
+    /// The aliases of the parameters of each operation, by the op string,
+    /// then by the name in the tool. A parameter that is not here has no
+    /// alias.
+    ///
+    /// The tool and the endpoint read one table. Thus the aliases are text
+    /// here: a comparison of only the two sides does not find an alias that
+    /// goes out of the table.
+    private static let parameterAliases: [String: [String: Set<String>]] = [
+        "list sessions": ["agent": ["agentId"], "parent": ["parentId"], "startedBy": ["startedById"]],
+        "check session": ["id": ["sessionId", "session"]],
+        "search sessions": [
+            "query": ["text", "q"], "folder": ["cwd"], "archived": ["includeArchived"], "limit": ["first"],
+        ],
+        "export session": [
+            "id": ["sessionId", "session"], "thoughts": ["includeThoughts"], "path": ["file", "fileName"],
+            "replace": ["overwrite"],
+        ],
+        "start session": [
+            "agent": ["agentId"], "cwd": ["folder"], "message": ["firstMessage", "prompt", "text"], "title": ["name"],
+        ],
+        "tag session": ["id": ["sessionId", "session"]],
+        "untag session": ["id": ["sessionId", "session"]],
+        "rename session": ["id": ["sessionId", "session"], "title": ["name"]],
+        "pin session": ["id": ["sessionId", "session"]],
+        "unpin session": ["id": ["sessionId", "session"]],
+        "archive session": ["id": ["sessionId", "session"]],
+        "unarchive session": ["id": ["sessionId", "session"]],
+        "fork session": ["id": ["sessionId", "session"], "message": ["firstPrompt", "prompt", "text"]],
+        "send message": ["to": ["address", "target", "recipient"], "message": ["text", "content", "body"]],
+        "reply message": ["inReplyTo": ["messageId", "replyTo", "id"], "message": ["text", "content", "body"]],
+        "share session": [
+            "id": ["sessionId", "session"], "thoughts": ["includeThoughts"], "toolOutput": ["includeToolOutput"],
+            "anyoneWithLink": ["anyone", "public"],
+        ],
+        "update share": ["id": ["sessionId", "session"]],
+        "stop sharing": ["id": ["sessionId", "session"]],
+        "list external sessions": [
+            "source": ["agent", "from"], "folder": ["cwd"], "automated": ["includeAutomated"], "limit": ["first"],
+        ],
+        "count external sessions": ["source": ["agent", "from"], "folder": ["cwd"]],
+        "read external session": [
+            "source": ["agent", "from"], "id": ["sourceId", "sourceID"], "fromTurn": ["from_turn", "start"],
+            "turns": ["limit", "count"],
+        ],
+        "continue external session": [
+            "source": ["agent", "from"], "id": ["sourceId", "sourceID"], "folder": ["cwd"], "name": ["title"],
+        ],
+        "rebuild external session index": ["source": ["agent", "from"]],
+    ]
+
+    @Test("the tool and the endpoint accept each name of each parameter", arguments: parameterCases)
+    func theTwoSidesAcceptEachParameterName(_ parameterCase: ParameterCase) throws {
+        let expected = try #require(Self.parameterAliases[parameterCase.op])
         let operation = try #require(
             try Setup().tool.operationDescriptors.first { $0.opString == parameterCase.op })
 
+        #expect(Set(expected.keys).isSubset(of: operation.parameters.map(\.name)))
         for parameter in operation.parameters {
+            let names = (expected[parameter.name] ?? []).union([parameter.name])
             let field = parameterCase.renamed[parameter.name] ?? parameter.name
             let endpointAliases = SessionsGraph.rules.aliases.aliases(of: field, in: parameterCase.scope)
 
-            #expect(Set([parameter.name] + parameter.aliases) == Set([field] + endpointAliases), "\(parameter.name)")
+            #expect(Set([parameter.name] + parameter.aliases) == names, "tool: \(parameter.name)")
+            #expect(Set([field] + endpointAliases) == names, "endpoint: \(field)")
         }
+    }
+
+    /// One argument or input field that only the endpoint has.
+    struct EndpointParameterCase: Sendable, CustomTestStringConvertible {
+        /// The name.
+        let name: String
+
+        /// The position.
+        let scope: AliasScope
+
+        /// The aliases.
+        let aliases: Set<String>
+
+        /// The name of the case in the test report.
+        var testDescription: String { "\(name) in \(scope)" }
+    }
+
+    /// The arguments and the input fields that only the endpoint has, each
+    /// with its aliases.
+    static let endpointParameterCases = [
+        EndpointParameterCase(
+            name: "fromSession", scope: .inputField(type: "SendMessageInput", coordinate: "Mutation.sendMessage"),
+            aliases: ["fromSessionId", "from_session"]),
+        EndpointParameterCase(name: "sessionId", scope: .argument(coordinate: "Query.inbox"), aliases: ["id"]),
+        EndpointParameterCase(
+            name: "session", scope: .argument(coordinate: "Query.searchSessions"), aliases: ["sessionId"]),
+        EndpointParameterCase(
+            name: "after", scope: .argument(coordinate: "Query.searchSessions"), aliases: ["cursor"]),
+        EndpointParameterCase(name: "after", scope: .argument(coordinate: "Query.sessionPage"), aliases: ["cursor"]),
+        EndpointParameterCase(
+            name: "after", scope: .argument(coordinate: "Query.externalSessions"), aliases: ["cursor"]),
+    ]
+
+    @Test("the endpoint accepts each name of the parameters that only it has", arguments: endpointParameterCases)
+    func theEndpointAcceptsItsOwnParameterNames(_ parameterCase: EndpointParameterCase) {
+        let aliases = SessionsGraph.rules.aliases.aliases(of: parameterCase.name, in: parameterCase.scope)
+
+        #expect(Set(aliases) == parameterCase.aliases)
     }
 
     @Test(
@@ -209,7 +301,6 @@ struct SessionsAliasTests {
     /// aliases of that operation are not on each operation of the noun.
     static let inferenceCases = [
         InferenceCase(texts: ["firstMessage": "Fix it."], op: StartSession.opString),
-        InferenceCase(texts: ["message": "Fix it.", "folder": "/work/project"], op: StartSession.opString),
         InferenceCase(texts: ["firstPrompt": "Fix it."], op: ForkSession.opString),
         InferenceCase(numbers: ["first": 1], op: ListExternalSessions.opString),
         InferenceCase(texts: ["cwd": "/work/project"], numbers: ["first": 1], op: ListExternalSessions.opString),
@@ -254,6 +345,23 @@ struct SessionsAliasTests {
         #expect(inferred == named)
     }
 
+    /// `folder` is an alias of `cwd` on `start session`. This test shows that
+    /// a call with no `op` can use the alias. It does not show that the alias
+    /// is on that operation only: with the alias on each operation of the
+    /// noun, the call runs the same operation.
+    @Test("a call with no op, a message and a folder runs start session")
+    func aCallWithNoOpTakesTheFolderOfAStart() async throws {
+        let fields = InferenceCase(
+            texts: ["message": "Fix it.", "folder": "/work/project"], op: StartSession.opString
+        ).fields
+
+        let named = try await Self.answer(to: [("op", StartSession.opString)] + fields)
+        let inferred = try await Self.answer(to: fields)
+
+        #expect(!named.isEmpty)
+        #expect(inferred == named)
+    }
+
     // MARK: - The verbs
 
     @Test("get session and show session are aliases of check session", arguments: ["get session", "show session"])
@@ -284,10 +392,14 @@ struct SessionsAliasTests {
         var testDescription: String { "\(alias) to \(field)" }
     }
 
-    /// The endpoint name of each verb alias of the tool.
+    /// The endpoint names of each verb alias of the tool, and `checkSession`:
+    /// the verb `check` is not in the name of its field. A mutation takes a
+    /// verb alias alone, and with the noun. `find` has its own test.
     static let fieldCases = [
         FieldCase(
             alias: "checkSession", field: "session", document: "{ checkSession(id: \(idPlaceholder)) { id } }"),
+        FieldCase(alias: "showSession", field: "session", document: "{ showSession(id: \(idPlaceholder)) { id } }"),
+        FieldCase(alias: "getSession", field: "session", document: "{ getSession(id: \(idPlaceholder)) { id } }"),
         FieldCase(
             alias: "grepSessions", field: "searchSessions",
             document: "{ grepSessions(query: \"parser\") { nextCursor } }", codes: ["MISSING_SEARCHER"]),
@@ -301,8 +413,16 @@ struct SessionsAliasTests {
             alias: "branchSession", field: "forkSession",
             document: "mutation { branchSession(input: {id: \(idPlaceholder)}) { id } }"),
         FieldCase(
+            alias: "publish", field: "shareSession",
+            document: "mutation { publish(input: {id: \(idPlaceholder)}) { id } }",
+            codes: ["SHARING_UNAVAILABLE"]),
+        FieldCase(
             alias: "publishSession", field: "shareSession",
             document: "mutation { publishSession(input: {id: \(idPlaceholder)}) { id } }",
+            codes: ["SHARING_UNAVAILABLE"]),
+        FieldCase(
+            alias: "refresh", field: "updateSessionShare",
+            document: "mutation { refresh(input: {id: \(idPlaceholder)}) { id } }",
             codes: ["SHARING_UNAVAILABLE"]),
         FieldCase(
             alias: "refreshShare", field: "updateSessionShare",
@@ -316,6 +436,38 @@ struct SessionsAliasTests {
 
         #expect(reply.codes == fieldCase.codes, "errors: \(reply.messages)")
         #expect(reply.rewrote(fieldCase.alias, to: fieldCase.field), "rewrites: \(reply.rewrites)")
+    }
+
+    /// The aliases of each mutation, by the name of the mutation. They are
+    /// text, for the reason that ``parameterAliases`` gives.
+    private static let mutationAliases: [String: Set<String>] = [
+        "startSession": ["start"],
+        "tagSession": ["tag"],
+        "untagSession": ["untag"],
+        "renameSession": ["rename"],
+        "pinSession": ["pin"],
+        "unpinSession": ["unpin"],
+        "archiveSession": ["archive"],
+        "unarchiveSession": ["unarchive"],
+        "forkSession": ["fork", "branch", "branchSession"],
+        "sendMessage": ["send"],
+        "replyMessage": ["reply"],
+        "shareSession": ["share", "publish", "publishSession"],
+        "updateSessionShare": ["update", "updateShare", "refresh", "refreshShare"],
+        "stopSharingSession": ["stop", "stopSharing"],
+        "continueExternalSession": ["continue"],
+        "rebuildExternalSessionIndex": ["rebuild"],
+    ]
+
+    @Test("each mutation has the aliases of its verb")
+    func eachMutationHasTheAliasesOfItsVerb() {
+        let aliases = Dictionary(
+            uniqueKeysWithValues: SessionsGraphMutation.all.map { mutation in
+                let names = SessionsGraph.rules.aliases.aliases(of: mutation.name, in: .selection(type: "Mutation"))
+                return (mutation.name, Set(names))
+            })
+
+        #expect(aliases == Self.mutationAliases)
     }
 
     /// `find` has two older meanings, and no caller may break (D86): the tool
