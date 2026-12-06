@@ -42,11 +42,11 @@ struct SessionsPayloadReader: Sendable {
     ///
     /// - Parameter arguments: The payload of the model, or that payload in one
     ///   `arguments` key.
-    /// - Returns: The payload with the rules of this file, or `arguments` with
-    ///   no change when it is not an object.
+    /// - Returns: The payload with the rules of this file in one `arguments`
+    ///   key, or `arguments` with no change when it names no operation.
     func payload(of arguments: GeneratedContent) -> GeneratedContent {
         let content = OperationResolver.unwrappingArguments(arguments)
-        guard case .structure(var fields, let orderedKeys) = content.kind,
+        guard case .structure(var fields, _) = content.kind,
             var opString = opString(of: content, fields: fields)
         else {
             return arguments
@@ -63,8 +63,7 @@ struct SessionsPayloadReader: Sendable {
         for key in fields.keys where VerbSynonyms.normalized(key) == OperationKeys.opFieldName {
             fields[key] = GeneratedContent(opString)
         }
-        return GeneratedContent(
-            kind: .structure(properties: fields, orderedKeys: orderedKeys.filter { fields[$0] != nil }))
+        return Self.payload(of: fields)
     }
 
     /// The op string of the operation that a call runs.
@@ -103,12 +102,17 @@ struct SessionsPayloadReader: Sendable {
             .first?.opString
     }
 
-    /// The payload of some fields, in the order of their keys.
+    /// The payload of some fields, in one `arguments` key.
+    ///
+    /// The tool takes a payload out of one `arguments` key, and no more than
+    /// one. This file reads fields that are out of that key. With no new key,
+    /// the tool would take a second `arguments` key of the model away.
     ///
     /// - Parameter fields: The fields.
     /// - Returns: The payload.
     private static func payload(of fields: [String: GeneratedContent]) -> GeneratedContent {
-        GeneratedContent(kind: .structure(properties: fields, orderedKeys: fields.keys.sorted()))
+        let payload = GeneratedContent(kind: .structure(properties: fields, orderedKeys: fields.keys.sorted()))
+        return GeneratedContent(kind: .structure(properties: [wrapperKey: payload], orderedKeys: [wrapperKey]))
     }
 
     // MARK: - The rules
@@ -176,6 +180,9 @@ struct SessionsPayloadReader: Sendable {
     /// The keys that name one session, normalized.
     private static let sessionKeys = Set(
         ([SessionNames.sessionKeyName] + SessionNames.sessionKeyAliases).map(VerbSynonyms.normalized))
+
+    /// The key that a payload can be in.
+    private static let wrapperKey = "arguments"
 
     /// The key of the folder of `add session`.
     private static let folderKey = "folder"

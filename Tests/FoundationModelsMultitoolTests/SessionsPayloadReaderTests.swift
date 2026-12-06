@@ -67,4 +67,45 @@ struct SessionsPayloadReaderTests {
 
         #expect(blank.answer == given.answer)
     }
+
+    /// The payload of a list of the sessions with a tag that no session has.
+    private static let filteredList = #"{"op": "show sessions", "tag": "review"}"#
+
+    @Test(
+        "the reader reads a payload in one wrapper as it reads the payload",
+        arguments: [
+            filteredList, #"{"arguments": {"op": "show sessions", "tag": "review"}}"#,
+            #"{"arguments": "{\"op\": \"show sessions\", \"tag\": \"review\"}"}"#,
+            #"{"Arguments": {"OP": "list sessions", "tag": "review"}}"#,
+        ])
+    func aPayloadInOneWrapperIsThePayload(_ json: String) async throws {
+        let plain = try await Self.call(#"{"op": "list sessions", "tag": "review"}"#)
+        let read = try await Self.call(json)
+
+        #expect(!plain.answer.contains(Self.targetID.ulidString), "answer: \(plain.answer)")
+        #expect(read.answer == plain.answer)
+    }
+
+    @Test("a payload with no op in one wrapper runs as the payload does")
+    func aWrappedPayloadWithNoOpRuns() async throws {
+        let renamed = try await Self.call(
+            #"{"arguments": {"id": "", "sessionId": "\#(Self.targetID.ulidString)", "title": "\#(Self.newTitle)"}}"#)
+
+        #expect(renamed.title == Self.newTitle, "answer: \(renamed.answer)")
+    }
+
+    @Test(
+        "a payload in two wrappers names no operation",
+        arguments: [
+            #"{"arguments": {"arguments": {"op": "show sessions", "tag": "review"}}}"#,
+            #"{"arguments": {"arguments": {"op": "list sessions"}}}"#,
+            #"{"arguments": {"arguments": {"id": "\#(targetID.ulidString)", "title": "\#(newTitle)"}}}"#,
+        ])
+    func aPayloadInTwoWrappersNamesNoOperation(_ json: String) async throws {
+        let unnamed = try await Self.call(#"{"arguments": {"unknown": "value"}}"#)
+        let called = try await Self.call(json)
+
+        #expect(called.answer == unnamed.answer)
+        #expect(called.title != Self.newTitle)
+    }
 }
