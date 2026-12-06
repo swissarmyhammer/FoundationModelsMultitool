@@ -202,6 +202,11 @@ type RemoveFilePayload {
 
   """The path of the removed file, relative to the session folder."""
   path: String!
+
+  """
+  The file that applies after the remove. Always null: a file has no layer, so no other file applies at the path.
+  """
+  file: File
 }
 
 """The result of patchFiles: the result of tools.files.patch."""

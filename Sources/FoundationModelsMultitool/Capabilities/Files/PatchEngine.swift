@@ -794,8 +794,10 @@ enum PatchEngine {
         ///
         /// The removals run only when every commit succeeded. When a step
         /// fails, every step before it is undone, the last one first, so the
-        /// patch changes no file. An undo that fails stops the undo, and the
-        /// failure then carries the outcomes of the part that stays on disk.
+        /// patch changes no file. But the step that failed can leave a file that
+        /// it could not remove or put back, and the message then names that file.
+        /// An undo that fails stops the undo, and the failure then carries the
+        /// outcomes of the part that stays on disk.
         ///
         /// - Parameters:
         ///   - steps: the file system calls of the renames.
@@ -817,15 +819,16 @@ enum PatchEngine {
                 return .success(PatchEngine.outcomes(of: changes, applied: applied))
             }
             beforeUndo()
-            let undoLeftFiles = applied.undo()
-            let leftFiles = failed.leftFiles + (undoLeftFiles ?? [])
-            guard undoLeftFiles != nil || !leftFiles.isEmpty else {
-                return .failure(.corrective(Messages.undone(after: failed.message)))
-            }
+            let message =
+                if let undoLeftFiles = applied.undo() {
+                    Messages.undoFailure(after: failed.message, leftFiles: failed.leftFiles + undoLeftFiles)
+                } else if failed.leftFiles.isEmpty {
+                    Messages.undone(after: failed.message)
+                } else {
+                    Messages.undone(after: failed.message, leftFiles: failed.leftFiles)
+                }
             return .failure(
-                .corrective(
-                    Messages.undoFailure(after: failed.message, leftFiles: leftFiles),
-                    committed: PatchEngine.outcomes(of: changes, applied: applied)))
+                .corrective(message, committed: PatchEngine.outcomes(of: changes, applied: applied)))
         }
     }
 
@@ -1184,12 +1187,23 @@ enum PatchEngine {
             "The patch resolved but a file could not be removed: \(path)"
         }
 
-        /// The corrective for a patch that failed and that the engine undid.
+        /// The corrective for a patch that failed and that the engine undid, with no file out of its place.
         ///
         /// - Parameter cause: the corrective of the step that failed.
         /// - Returns: the corrective message.
         static func undone(after cause: String) -> String {
             "No files were changed. \(cause)"
+        }
+
+        /// The corrective for a patch that the engine undid, but whose failed step left files.
+        ///
+        /// - Parameters:
+        ///   - cause: the corrective of the step that failed.
+        ///   - leftFiles: the files that the failed step left.
+        /// - Returns: the corrective message, which says where each of these files is.
+        static func undone(after cause: String, leftFiles: [AtomicWriter.LeftFile]) -> String {
+            (["The patch failed, and no other change of the patch stays on disk."]
+                + leftFiles.map(\.message) + [cause]).joined(separator: " ")
         }
 
         /// The corrective for a patch that failed and whose undo failed too.

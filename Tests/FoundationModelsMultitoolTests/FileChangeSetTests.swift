@@ -682,7 +682,37 @@ import Testing
         let kept = try #require(TestSupport.temporaryFileLeftovers(in: root).first)
         #expect(TestSupport.text(at: TestSupport.path(kept, in: root)) == "original\n")
         #expect(correction.contains(TestSupport.path(kept, in: root)))
-        #expect(!correction.contains("No files were changed"))
+        #expect(correction.hasPrefix("The patch failed, and no other change of the patch stays on disk. "))
+    }
+
+    /// The second write fails and its new file stays, but the undo of the first
+    /// write succeeds.
+    @Test func theCorrectionOfAnUndonePatchNamesTheNewFileThatStays() async throws {
+        let (context, root) = try Self.makeContext(seeding: [("first.txt", "first\n")])
+        let first = TestSupport.path("first.txt", in: root)
+        let new = TestSupport.path("new.txt", in: root)
+        defer { TestSupport.setImmutable(new, to: false) }
+        var steps = AtomicWriter.RenameSteps.withNewFileThatStays
+        // Only the write of the new file has no exclusive rename.
+        steps.rename = { source, target, flags in
+            target.path == new ? ENOTSUP : AtomicWriter.RenameSteps.system.rename(source, target, flags)
+        }
+
+        let result = try PatchEngine.stage(
+            [
+                .updateFile(path: first, movePath: nil, pairs: [(find: "first", replace: "FIRST")]),
+                .addFile(path: new, contents: "new\n"),
+            ], using: context.pathGuard, capturingContent: true
+        ).get().commit(steps: steps)
+        let output = await Patch(context: context).answer(to: result, through: nil)
+
+        #expect(TestSupport.text(at: first) == "first\n")
+        #expect(
+            output.correction
+                == "The patch failed, and no other change of the patch stays on disk. "
+                + "A new file that can be incomplete stays at \(new). "
+                + "The patch resolved but a file could not be committed: \(new)")
+        #expect(await context.changes.drain().changes.isEmpty)
     }
 
     @Test func aPatchWhoseUndoFailsRecordsThePartThatStaysOnDisk() async throws {

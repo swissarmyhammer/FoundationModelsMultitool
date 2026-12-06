@@ -145,13 +145,16 @@ same path guard and the same change journal:
 - A patch that fails changes no file, in `patchFiles` and in the `patch` verb of
   the model. When a write fails after other writes of the patch, the patch undoes
   those writes. An add, or a move to a new path, does not replace a file that
-  another program makes at the same moment: the patch fails. Two limits stay. A
-  crash of the process during the writes can leave a part of the patch. If the
+  another program makes at the same moment: the patch fails. Three limits stay. A
+  crash of the process during the writes can leave a part of the patch. The write
+  that fails can leave a new file that it cannot remove, or an original file that
+  it cannot put back: the correction gives the location of that file. If the
   undo also fails, the correction says so, and it gives the location of each
   original file that the patch did not put back.
 - `removeFile` and `removeFolder` give the `id` and the `path` of the item that
-  they removed. A path where there is nothing gives `NOT_FOUND`. A folder that
-  is not empty needs `recursive: true`.
+  they removed. `removeFile` also gives `file`, the file that applies after the
+  remove. It is always null, because a file has no layer. A path where there is
+  nothing gives `NOT_FOUND`. A folder that is not empty needs `recursive: true`.
 - `Query.files` gives each file and each folder, whatever the folder holds. It
   does not give a hidden path, a symbolic link, a path that git ignores, or a
   path that an exclude pattern of the host names. A package, for example an

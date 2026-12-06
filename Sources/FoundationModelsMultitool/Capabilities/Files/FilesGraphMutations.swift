@@ -116,13 +116,18 @@ struct FilesGraphRemoveFolderInput: Codable, Sendable {
 
 // MARK: - The payloads
 
-/// The `RemoveFilePayload` object: the id and the path of the removed file.
+/// The `RemoveFilePayload` object: the id and the path of the removed file,
+/// and the file that applies after the remove, as the catalog contract asks.
 struct FilesGraphRemoveFilePayload: Codable, Sendable {
     /// The id of the removed file: its path.
     let id: ToolkitID
 
     /// The path of the removed file, relative to the session folder.
     let path: String
+
+    /// The file that applies after the remove. Always `nil`: a file has no
+    /// layer, so no other file applies at the path.
+    let file: FilesGraphFile?
 }
 
 /// The `PatchFilesPayload` object: the result of the `patch` verb.
@@ -270,23 +275,18 @@ extension FilesGraphResolver {
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The input.
-    /// - Returns: The id and the path of the file.
-    /// - Throws: The refusals of ``write(in:_:)``, the `NOT_FOUND` of the
-    ///   toolkit for a path where there is nothing, and
-    ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
-    ///   verb.
+    /// - Returns: The id and the path of the file, with no file that applies
+    ///   after the remove.
+    /// - Throws: The errors of ``removeItem(in:path:correction:verb:)``.
     func removeFile(
         context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphRemoveFileInput>
     ) async throws -> FilesGraphRemoveFilePayload {
         let input = arguments.input
-        return try await write(in: context) {
-            let url = try removableURL(of: input.path)
-            let result = try await Delete(context: self.context)
+        let (path, _) = try await removeItem(in: context, path: input.path, correction: \.correction) {
+            try await Delete(context: self.context)
                 .call(arguments: DeleteArguments(path: input.path, directory: input.directory))
-            try Self.require(no: result.correction)
-            let path = clientPath(of: url)
-            return FilesGraphRemoveFilePayload(id: ToolkitID(path), path: path)
         }
+        return FilesGraphRemoveFilePayload(id: ToolkitID(path), path: path, file: nil)
     }
 
     /// Resolves `Mutation.patchFiles`: the work of the `patch` verb.
@@ -361,22 +361,42 @@ extension FilesGraphResolver {
     ///   - arguments: The input.
     /// - Returns: The id and the path of the folder, whether this call removed
     ///   it, and the number of files that the remove deleted.
-    /// - Throws: The refusals of ``write(in:_:)``, the `NOT_FOUND` of the
-    ///   toolkit for a path where there is nothing, and
-    ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
-    ///   verb.
+    /// - Throws: The errors of ``removeItem(in:path:correction:verb:)``.
     func removeFolder(
         context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphRemoveFolderInput>
     ) async throws -> FilesGraphRemoveFolderPayload {
         let input = arguments.input
-        return try await write(in: context) {
-            let url = try removableURL(of: input.path)
-            let result = try await RemoveDirectory(context: self.context)
+        let (path, result) = try await removeItem(in: context, path: input.path, correction: \.correction) {
+            try await RemoveDirectory(context: self.context)
                 .call(arguments: RemoveDirectoryArguments(path: input.path, recursive: input.recursive))
-            try Self.require(no: result.correction)
-            let path = clientPath(of: url)
-            return FilesGraphRemoveFolderPayload(
-                id: ToolkitID(path), path: path, removed: result.removed, filesRemoved: result.filesRemoved)
+        }
+        return FilesGraphRemoveFolderPayload(
+            id: ToolkitID(path), path: path, removed: result.removed, filesRemoved: result.filesRemoved)
+    }
+
+    /// Removes the item at a path with a verb: the shared steps of
+    /// `removeFile` and `removeFolder`.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - path: The path of the call.
+    ///   - correction: The correction in the result of the verb.
+    ///   - verb: The call of the verb.
+    /// - Returns: The path of the removed item, relative to the session
+    ///   folder, and the result of the verb.
+    /// - Throws: The refusals of ``write(in:_:)``, the `NOT_FOUND` of the
+    ///   toolkit for a path where there is nothing, and
+    ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
+    ///   verb.
+    private func removeItem<Output: Sendable>(
+        in context: FilesGraphContext, path: String, correction: KeyPath<Output, String?> & Sendable,
+        verb: @escaping @Sendable () async throws -> Output
+    ) async throws -> (path: String, result: Output) {
+        try await write(in: context) {
+            let url = try removableURL(of: path)
+            let result = try await verb()
+            try Self.require(no: result[keyPath: correction])
+            return (clientPath(of: url), result)
         }
     }
 
@@ -581,6 +601,10 @@ extension FilesGraphAPI {
         Type(FilesGraphRemoveFilePayload.self, as: "RemoveFilePayload") {
             Field("id", at: \.id).description("The id of the removed file: its path.")
             Field("path", at: \.path).description("The path of the removed file, relative to the session folder.")
+            Field("file", at: \.file)
+                .description(
+                    "The file that applies after the remove. Always null: a file has no layer, so no other file "
+                        + "applies at the path.")
         }
         .description("The result of removeFile.")
     }

@@ -294,18 +294,13 @@ import Testing
 
     // MARK: A cleanup that fails, and the file of another writer
 
-    /// The copy gives the new file a flag that refuses its removal, the disk is
-    /// full, and the flag cannot be cleared.
     @Test func aNewFileThatCannotBeRemovedIsInTheError() throws {
         let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
         let target = root.appendingPathComponent("file.txt")
         defer { TestSupport.setImmutable(target.path, to: false) }
-        var steps = AtomicWriter.RenameSteps.withNoRenameFlags
-        steps.copy = { _, destination in fchflags(destination, UInt32(UF_IMMUTABLE)) == 0 ? ENOSPC : EIO }
-        steps.changeFlags = { _, _ in EPERM }
 
         let error = #expect(throws: AtomicWriteError.self) {
-            try AtomicWriter.write(Data("new\n".utf8), to: target, existingFile: .refused, steps: steps)
+            try AtomicWriter.write(Data("new\n".utf8), to: target, existingFile: .refused, steps: .withNewFileThatStays)
         }
 
         #expect(FileManager.default.fileExists(atPath: target.path))
@@ -550,6 +545,14 @@ extension AtomicWriter.RenameSteps {
         },
         copy: system.copy,
         changeFlags: system.changeFlags)
+
+    /// The calls of a filesystem that has only the plain rename, where the new
+    /// file of a write that fails stays: the copy gives the file a flag that
+    /// refuses its removal, the disk is full, and the flag cannot be cleared.
+    static let withNewFileThatStays = AtomicWriter.RenameSteps(
+        rename: withNoRenameFlags.rename,
+        copy: { _, destination in fchflags(destination, UInt32(UF_IMMUTABLE)) == 0 ? ENOSPC : EIO },
+        changeFlags: { _, _ in EPERM })
 }
 
 extension URL {
