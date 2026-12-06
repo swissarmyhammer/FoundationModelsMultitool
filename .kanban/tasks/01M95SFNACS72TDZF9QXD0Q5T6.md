@@ -1,4 +1,23 @@
 ---
+comments:
+- actor: claude-code
+  id: 01m95v2mf71zqaqvev1mf2f5s9
+  text: |-
+    ### implement — stuck
+    - evidence: I made no code changes. The catalog contract (TestudoApp features/catalog-contract.md) gives `file` as a catalog noun. Thus the contract gives the mutations `addFile` (alias `createFile`), `updateFile` (alias `editFile`) and `removeFile` (alias `deleteFile`), and the query `file(id:)` with `path` as the key and `id` as an alias. The task and D251 (i) ask for one mutation for each write verb of `tools.files`: write, edit, patch, delete, makeDirectory and removeDirectory. They also ask for queries for glob and grep, with "the parameter names are the names of the verbs (D250)". The contract does not give these field names. It does not tell which of write, edit and patch is `addFile` or `updateFile`. It does not give a name for makeDirectory, removeDirectory, glob or grep (directories are not the `file` noun). Also, `delete` is an alias of `removeFile` in the contract, and it is a verb name in the task.
+    - question for the TestudoApp coordinator: What are the exact GraphQL field names (and aliases) for the `files` endpoint? (1) The mutations for write, edit, patch, delete, makeDirectory and removeDirectory. (2) The queries for glob and grep. For example: is it one mutation for each verb (`writeFile`, `editFile`, `patchFiles`, `deleteFile`, `makeDirectory`, `removeDirectory`) and the queries `glob` and `grep`, or the contract shape `addFile`/`updateFile`/`removeFile`, with the verbs as aliases or as input modes?
+    - next: The coordinator answers the question and adds the names to the contract. Then implement starts again.
+  timestamp: 2026-12-06T14:10:41.767168+00:00
+- actor: claude-code
+  id: 01m95v3hd6aw2j1qtsmr7n4ddm
+  text: |-
+    ### finish iteration 1 — stuck
+    - implement: stuck — the catalog contract does not give the GraphQL field names for the file verbs (write, edit, patch, delete, makeDirectory, removeDirectory, glob, grep). No files changed.
+    - test: not run
+    - commit: none
+    - review: not run
+    - next: the question was sent to the TestudoApp coordinator session (2026-12-06). Continue when it answers.
+  timestamp: 2026-12-06T14:11:11.398004+00:00
 position_column: todo
 position_ordinal: '8180'
 title: Write mutations and search queries in the `files` endpoint

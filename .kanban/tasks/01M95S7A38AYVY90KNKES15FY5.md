@@ -47,8 +47,24 @@ comments:
     - finding item flipped to `- [x]`.
     - next: review.
   timestamp: 2026-12-06T14:08:29.226805+00:00
-position_column: doing
-position_ordinal: '8180'
+- actor: claude-code
+  id: 01m95v0vtn69fm6frc53avejzc
+  text: |-
+    ### review — clean
+    - evidence: `review sha c2d56003~1..c2d56003`: 0 findings (0 confirmed, 0 refuted, 7 attempted, 0 failed). 1 file reviewed (StdioServerProcess.swift); 2 .kanban files not reviewed because of .reviewignore. The one item of `## Review Findings (2026-12-06 08:03)` is checked.
+    - next: none. The task moved to done.
+  timestamp: 2026-12-06T14:09:43.765713+00:00
+- actor: claude-code
+  id: 01m95v1a8sg5882v5ycnpe7vch
+  text: |-
+    ### finish iteration 2 — clean
+    - implement: changed — StdioServerProcess.swift (one close helper)
+    - test: green — swift test in the implement step, 3425 tests in 292 suites passed
+    - commit: c2d56003
+    - review: clean — 0 findings; prior finding checked; task in done
+  timestamp: 2026-12-06T14:09:58.553946+00:00
+position_column: done
+position_ordinal: ffffffffb280
 title: StdioServerTransport released with no teardown keeps its two host fds
 ---
 Found during ^bbteafx. The vended `StdioServerTransport` now closes its two host pipe fds at its first `disconnect()` or `dispose()`. A host that releases the transport with neither call (for example after only `StdioServerProcess.shutdown()`, as several tests of `StdioServerProcessTests` do) keeps the two fds for the life of the host. `MCPServer` always calls one of the two, thus the production path does not leak.
