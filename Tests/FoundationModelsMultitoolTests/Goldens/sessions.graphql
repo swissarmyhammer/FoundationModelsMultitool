@@ -423,6 +423,28 @@ type SessionSearchConnection {
 }
 
 """A new root session of an agent, with its first message."""
+input AddSessionInput {
+  """
+  The agent id. With none, the AGENT.md of the folder, else the default agent.
+  """
+  agent: String
+
+  """
+  The absolute path of an existing folder. ~ expands. With none, the default folder.
+  """
+  folder: String
+
+  """The first message. The new agent sees only this text."""
+  message: String!
+
+  """The tags of the new session."""
+  tags: [String!]
+
+  """The title of the new session."""
+  title: String
+}
+
+"""A new root session of an agent, with its first message."""
 input StartSessionInput {
   """
   The agent id. With none, the AGENT.md of the folder, else the default agent.
@@ -1037,7 +1059,15 @@ type Query {
 
 type Mutation {
   """
-  Starts a new root session of an agent. It works in the background, and only your client opens it in a tab. An external client cannot start a session.
+  Starts a new root session of an agent. It works in the background, and only your client opens it in a tab. An external client cannot start a session. Gives the session.
+  """
+  addSession(
+    """The agent, the folder and the first message."""
+    input: AddSessionInput!
+  ): Session!
+
+  """
+  The old name of addSession, with agentId and cwd in its input. It does the same work. Use addSession.
   """
   startSession(
     """The agent, the folder and the first message."""

@@ -385,12 +385,12 @@ enum SessionsToolText {
         "\"\(text)\" is not a session id. A session id is a ULID of 26 characters. \(findSessionSentence)"
     }
 
-    /// The corrective of a `cwd` that is not an absolute path.
+    /// The corrective of a folder that is not an absolute path.
     ///
     /// - Parameter path: The path.
     /// - Returns: The corrective.
     static func relativeFolder(_ path: String) -> String {
-        "The cwd \"\(path)\" is not an absolute path. Give a path that starts with / or ~."
+        "The folder \"\(path)\" is not an absolute path. Give a path that starts with / or ~."
     }
 
     /// The corrective of an argument whose text names no allowed value.

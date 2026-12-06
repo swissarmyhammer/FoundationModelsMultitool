@@ -5,7 +5,7 @@ license: MIT OR Apache-2.0
 compatibility: Requires the `sessions` tool of FoundationModelsMultitool (a top-level tool, and `tools.sessions` in `runCode`).
 metadata:
   author: swissarmyhammer
-  version: "1.17.0"
+  version: "1.18.0"
 ---
 
 # Sessions
@@ -119,7 +119,7 @@ Run the API tests again.
 | Also find the sessions that are not live | `{"op": "list sessions", "includeRecorded": true}` |
 | Get the state, the recap and the last summary | `{"op": "show session", "id": "v2w4abc"}` |
 | Read the messages to you | `{"op": "read inbox"}` |
-| Start a session | `{"op": "start session", "agent": "claude-code", "cwd": "~/code/api", "message": "...", "title": "api-tests"}` |
+| Start a session | `{"op": "add session", "agent": "claude-code", "folder": "~/code/api", "message": "...", "title": "api-tests"}` |
 | Rename a session | `{"op": "rename session", "id": "@claude-code-2", "title": "api-tests"}` |
 | Pin or unpin a session | `{"op": "pin session", "id": "v2w4abc"}`, `{"op": "unpin session", "id": "v2w4abc"}` |
 | Tag or untag a session | `{"op": "tag session", "id": "v2w4abc", "tags": ["release"]}`, `{"op": "untag session", "id": "v2w4abc", "tags": ["release"]}` |
@@ -142,7 +142,7 @@ Run the API tests again.
 - With no `id`, `rename session`, `pin session`, `unpin session`, `tag session` and `untag session` act on your session.
 - A rename changes the slug. Old `@<slug>` mentions then can name no session. The id and the short id do not change.
 - A session is stored in its working folder. The sessions of one folder work together and share the board of the folder.
-- `start session` opens no tab. The reply of the new session comes to you as a message.
+- `add session` starts a session: `start session` is its old name. It opens no tab. The reply of the new session comes to you as a message.
 - With no `id`, `show session` gives the list, as `list sessions` does. `check session` is an old name of `show session`.
 - `show session` never waits. Do not call it in a loop: the reply comes to you as a message.
 - Archive a session only when the user asks, or when you started it and its work is done. An archive is not final: `unarchive session` brings the session back.

@@ -1,4 +1,4 @@
-// The change operations of the `sessions` tool: `start session`,
+// The change operations of the `sessions` tool: `add session`,
 // `tag session`, `untag session`, `rename session`, `pin session`,
 // `unpin session`, `archive session` and `unarchive session` (session.md
 // section 8, D68, D72, D90, D100, D118, D204).
@@ -18,7 +18,7 @@
 //
 // TODO(MT-7): declare the risk facts of session.md section 8.3 on each
 // operation (`tag session` and `untag session` change local facts,
-// `start session` delegates work, `archive session` stops the turn of a
+// `add session` delegates work, `archive session` stops the turn of a
 // session and hides it), when MT-1 and MT-7 land.
 
 import Foundation
@@ -27,15 +27,15 @@ import FoundationModelsExtras
 import Operations
 import ULID
 
-/// Starts a new root session of an agent (`start session`).
+/// Starts a new root session of an agent (`add session`).
 @Generable
 @Operation(
-    verb: "start", noun: "session",
+    verb: "add", noun: "session",
     description: """
         Start a new root session of an agent with a first message. It works in the background, and its reply \
         comes to you as a message. The user sees it in the Sessions window; no tab opens.
         """)
-struct StartSession {
+struct AddSession {
     /// The agent id of the new session.
     @Guide(
         description: """
@@ -46,8 +46,7 @@ struct StartSession {
 
     /// The working folder of the new session.
     @Guide(description: "Optional. The absolute path of an existing folder. ~ expands. The default is your folder.")
-    @OperationParam(aliases: ["folder"])
-    var cwd: String?
+    var folder: String?
 
     /// The first message of the new session.
     @Guide(description: "The first message. The new agent sees only this text.")
@@ -63,32 +62,33 @@ struct StartSession {
     var title: String?
 }
 
-extension StartSession {
+extension AddSession {
     /// Starts the session, started by the caller, with the origin `tool`. A
     /// start by a model opens no tab (D90).
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The new session, its agent and its folder. A corrective for
-    ///   a call with no caller, a relative `cwd`, a blank `message`, a server
+    ///   a call with no caller, a relative `folder`, a blank `message`, a server
     ///   with no launcher, an unknown agent, or another error of the
     ///   directory.
     func execute(in context: SessionsToolContext) async throws -> String {
         await context.answer(asCallerOf: Self.opString) { callerID in
-            let arguments = SessionStartArguments(agentId: agent, cwd: cwd, message: message, tags: tags, title: title)
+            let arguments = SessionStartArguments(
+                agent: agent, folder: folder, message: message, tags: tags, title: title)
             return SessionsToolText.started(try await context.start(with: arguments, by: .session(callerID)))
         }
     }
 }
 
-/// The text arguments of a start: the arguments of `start session`, and the
-/// `StartSessionInput` of the `startSession` mutation.
+/// The text arguments of a start: the arguments of `add session`, and the
+/// `AddSessionInput` of the `addSession` mutation.
 struct SessionStartArguments: Codable, Sendable {
     /// The agent id, as it is written, or `nil` for the default agent.
-    let agentId: String?
+    let agent: String?
 
     /// The working folder, or `nil` for the folder of the session that
     /// starts it.
-    let cwd: String?
+    let folder: String?
 
     /// The first message.
     let message: String
@@ -113,8 +113,8 @@ struct SessionStartArguments: Codable, Sendable {
     ///   read.
     func request(by starter: SessionMessageSender) throws(SessionsRefusal) -> SessionStartRequest {
         var request = SessionStartRequest(
-            agentID: SessionsToolInput.agentID(agentId),
-            workingDirectory: try SessionsToolInput.folder(cwd),
+            agentID: SessionsToolInput.agentID(agent),
+            workingDirectory: try SessionsToolInput.folder(folder),
             firstMessage: try SessionsToolInput.requiredText(message, parameter: SessionsToolText.messageParameter),
             tags: SessionsToolInput.tagSet(tags),
             title: SessionsToolInput.nonBlank(title),
@@ -324,8 +324,8 @@ extension UnarchiveSession {
 }
 
 extension SessionsToolContext {
-    /// Starts a new root session, for `start session` and the `startSession`
-    /// mutation.
+    /// Starts a new root session, for `add session` and the `addSession` and
+    /// `startSession` mutations.
     ///
     /// - Parameters:
     ///   - arguments: The text arguments of the start.

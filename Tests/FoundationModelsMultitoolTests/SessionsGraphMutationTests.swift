@@ -260,8 +260,23 @@ struct SessionsGraphMutationTests {
         var testDescription: String { op }
     }
 
+    /// The fields of an `add session` call with each parameter.
+    private static var addFields: [(String, any ConvertibleToGeneratedContent)] {
+        [
+            ("agent", Fixtures.agentID), ("folder", namedFolder.path), ("message", firstMessage),
+            ("tags", [reviewTag]), ("title", title),
+        ]
+    }
+
     /// One case for each tool op that changes the directory.
     static let parityCases: [ParityCase] = [
+        ParityCase(
+            op: "add session",
+            payload: { _ in Fixtures.payload("add session", addFields) },
+            mutation: { _ in
+                "mutation { addSession(input: {agent: \"\(Fixtures.agentID)\", folder: \"\(namedFolder.path)\", "
+                    + "message: \"\(firstMessage)\", tags: [\"\(reviewTag)\"], title: \"\(title)\"}) { id } }"
+            }),
         ParityCase(
             op: "start session",
             payload: { _ in
@@ -413,6 +428,12 @@ struct SessionsGraphMutationTests {
             payload: { _ in Fixtures.payload("send message", [("to", notAnID), ("message", messageText)]) },
             mutation: { _ in
                 "mutation { sendMessage(input: {to: \"\(notAnID)\", message: \"\(messageText)\"}) { outcome } }"
+            }),
+        RefusalCase(
+            code: "UNKNOWN_AGENT", fault: "an add of a session of an agent that the launcher does not know",
+            payload: { _ in Fixtures.payload("add session", [("agent", misspelledAgent), ("message", firstMessage)]) },
+            mutation: { _ in
+                "mutation { addSession(input: {agent: \"\(misspelledAgent)\", message: \"\(firstMessage)\"}) { id } }"
             }),
         RefusalCase(
             code: "UNKNOWN_AGENT", fault: "a start of an agent that the launcher does not know",
@@ -997,13 +1018,13 @@ struct SessionsGraphMutationTests {
     /// An external client cannot start a session: only a device of the user
     /// starts one (section 11.3). It gets `UNTRUSTED_CLIENT`, and nothing
     /// starts.
-    @Test("an external viewer cannot start a session")
-    func anExternalViewerCannotStart() async throws {
+    @Test("an external viewer cannot start a session", arguments: ["addSession", "startSession"])
+    func anExternalViewerCannotStart(_ mutation: String) async throws {
         let directory = Fixtures.directoryWithLauncher()
         let viewer = GraphQLViewer.external()
 
         let reply = try await GraphQLReply.run(
-            "mutation { startSession(input: \(Self.startInput)) { id } }", viewer: viewer,
+            "mutation { \(mutation)(input: \(Self.startInput)) { id } }", viewer: viewer,
             on: SessionsGraph.endpoint(of: directory))
 
         #expect(reply.codes == ["UNTRUSTED_CLIENT"])
@@ -1306,6 +1327,8 @@ struct SessionsGraphMutationTests {
 
     /// One case for each bare verb.
     static let aliasCases: [AliasCase] = [
+        AliasCase(verb: "add", mutation: "addSession", input: { _ in startInput }, selection: "id"),
+        AliasCase(verb: "createSession", mutation: "addSession", input: { _ in startInput }, selection: "id"),
         AliasCase(verb: "start", mutation: "startSession", input: { _ in startInput }, selection: "id"),
         AliasCase(
             verb: "tag", mutation: "tagSession",
@@ -1372,6 +1395,34 @@ struct SessionsGraphMutationTests {
         #expect(reply.rewrote("agent", to: "agentId"))
         #expect(reply.rewrote("folder", to: "cwd"))
         #expect(reply.rewrote("prompt", to: "message"))
+    }
+
+    /// `startSession` keeps its own input type, so a document that names the
+    /// type in a variable still works, and it gives what `addSession` gives.
+    @Test("an old startSession document with a variable of its input type still works")
+    func anOldStartDocumentStillWorks() async throws {
+        let variables = ["agentId": Fixtures.agentID, "cwd": Self.namedFolder.path, "message": Self.firstMessage]
+
+        let reply = try await GraphQLReply.run(
+            "mutation Start($input: StartSessionInput!) { startSession(input: $input) { agentId cwd origin } }",
+            variables: ["input": .dictionary(.init(uniqueKeysWithValues: variables.map { ($0, .string($1)) }))],
+            viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: Fixtures.directoryWithLauncher()))
+        let added = try await GraphQLReply.run(
+            "mutation Add($input: AddSessionInput!) { addSession(input: $input) { agentId cwd origin } }",
+            variables: [
+                "input": [
+                    "agent": .string(Fixtures.agentID), "folder": .string(Self.namedFolder.path),
+                    "message": .string(Self.firstMessage),
+                ]
+            ],
+            viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: Fixtures.directoryWithLauncher()))
+
+        let session = try reply.object("startSession")
+        #expect(session["agentId"] as? String == Fixtures.agentID)
+        #expect(session["cwd"] as? String == Self.namedFolder.path)
+        #expect(session["origin"] as? String == "CLIENT")
+        #expect(try added.object("addSession") as? [String: String] == session as? [String: String])
+        #expect(reply.rewrites.isEmpty && added.rewrites.isEmpty)
     }
 
     /// The input of a send takes the names of the arguments of the tool op:

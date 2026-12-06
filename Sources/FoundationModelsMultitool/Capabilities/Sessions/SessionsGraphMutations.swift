@@ -1,5 +1,5 @@
 // The mutations of the `sessions` GraphQL endpoint (MT-10, EXTRAS-9 rule 7):
-// `startSession`, `tagSession`, `untagSession`, `renameSession`,
+// `addSession`, `startSession`, `tagSession`, `untagSession`, `renameSession`,
 // `pinSession`, `unpinSession`, `archiveSession`, `unarchiveSession`,
 // `forkSession`, `sendMessage` and `replyMessage`. The share mutations
 // `shareSession`, `updateSessionShare` and `stopSharingSession` are in
@@ -38,15 +38,19 @@ import ULID
 /// One mutation of the endpoint, and the tool op whose rules it shares.
 ///
 /// The name of the mutation is the code-mode verb of the op
-/// (`tools.sessions.startSession` and `startSession`), or a name of the form
+/// (`tools.sessions.addSession` and `addSession`), or a name of the form
 /// `verbNoun` that a mutation gives in its place. ``SessionNames`` has the
 /// aliases of the mutations and of the fields of their input objects.
 struct SessionsGraphMutation: Sendable {
     /// The end of the name of the input object of a mutation.
     private static let inputSuffix = "Input"
 
-    /// `startSession`.
-    static let start = Self(StartSession.self)
+    /// `addSession`.
+    static let add = Self(AddSession.self)
+
+    /// `startSession`: the old mutation of ``add``. Its input has the fields
+    /// `agentId` and `cwd`, so it is not an alias (D86).
+    static let start = Self(AddSession.self, oldVerb: SessionNames.startVerb)
 
     /// `tagSession`.
     static let tag = Self(TagSession.self)
@@ -97,8 +101,8 @@ struct SessionsGraphMutation: Sendable {
 
     /// Each mutation of the endpoint.
     static let all = [
-        start, tag, untag, rename, pin, unpin, archive, unarchive, fork, send, reply, share, updateShare, stopSharing,
-        continueExternalSession, rebuildExternalIndex,
+        add, start, tag, untag, rename, pin, unpin, archive, unarchive, fork, send, reply, share, updateShare,
+        stopSharing, continueExternalSession, rebuildExternalIndex,
     ]
 
     /// The name of the input object of the options of `shareSession`.
@@ -112,6 +116,10 @@ struct SessionsGraphMutation: Sendable {
     /// that the mutation gives in its place.
     let name: String
 
+    /// The old verb of the op that the mutation keeps in its name, or `nil`
+    /// for a mutation with the verb of the op.
+    let oldVerb: String?
+
     /// Makes a mutation of a tool op.
     ///
     /// - Parameters:
@@ -121,10 +129,22 @@ struct SessionsGraphMutation: Sendable {
     private init(_ operation: any Operations.OperationDefinition.Type, named name: String? = nil) {
         self.operation = operation
         self.name = name ?? OperationVerbTool.verbName(for: operation.opString)
+        oldVerb = nil
+    }
+
+    /// Makes a mutation that keeps the old verb of a tool op.
+    ///
+    /// - Parameters:
+    ///   - operation: The tool op.
+    ///   - oldVerb: The old verb.
+    private init(_ operation: any Operations.OperationDefinition.Type, oldVerb: String) {
+        self.operation = operation
+        name = OperationVerbTool.verbName(for: "\(oldVerb) \(operation.noun)")
+        self.oldVerb = oldVerb
     }
 
     /// The name of the input object of the mutation, for example
-    /// `StartSessionInput`.
+    /// `AddSessionInput`.
     var inputName: String {
         name.prefix(1).uppercased() + name.dropFirst() + Self.inputSuffix
     }
@@ -382,25 +402,53 @@ extension SessionsGraphResolver {
     /// The kind that `NOT_FOUND` names for a message.
     static let messageKind = "message"
 
-    /// Resolves `Mutation.startSession`: a device of the user starts a session
-    /// of the origin `client` that only its client opens in a tab, and the
-    /// agent starts a session of the origin `tool` (D90).
+    /// Resolves `Mutation.addSession`.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The input object.
     /// - Returns: The new session.
-    /// - Throws: The coded error of a refusal, and each other error of the
-    ///   directory.
-    func startSession(
+    /// - Throws: What ``startedSession(of:with:in:)`` throws.
+    func addSession(
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionStartArguments>
     ) async throws -> SessionsGraphSession {
-        try await Self.coding {
+        try await Self.startedSession(of: .add, with: arguments.input, in: context)
+    }
+
+    /// Resolves `Mutation.startSession`, the old name of `addSession`.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The input object.
+    /// - Returns: The new session.
+    /// - Throws: What ``startedSession(of:with:in:)`` throws.
+    func startSession(
+        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphStartInput>
+    ) async throws -> SessionsGraphSession {
+        try await Self.startedSession(of: .start, with: arguments.input.arguments, in: context)
+    }
+
+    /// Starts a session: a device of the user starts a session of the origin
+    /// `client` that only its client opens in a tab, and the agent starts a
+    /// session of the origin `tool` (D90).
+    ///
+    /// - Parameters:
+    ///   - mutation: The mutation, for the corrective of a call with no caller
+    ///     session.
+    ///   - arguments: The arguments of the start.
+    ///   - context: The context of the call.
+    /// - Returns: The new session.
+    /// - Throws: The coded error of a refusal, and each other error of the
+    ///   directory.
+    private static func startedSession(
+        of mutation: SessionsGraphMutation, with arguments: SessionStartArguments, in context: SessionsGraphContext
+    ) async throws -> SessionsGraphSession {
+        try await coding {
             guard !context.viewerIsExternal else {
                 throw SessionsRefusal(.untrustedClient, SessionsGraphText.externalStart)
             }
-            let starter = try context.actor(of: .start)
-            return SessionsGraphSession(try await context.actions.start(with: arguments.input, by: starter))
+            let starter = try context.actor(of: mutation)
+            return SessionsGraphSession(try await context.actions.start(with: arguments, by: starter))
         }
     }
 
@@ -804,20 +852,52 @@ extension SessionsGraphAPI {
         .description("What happened to a message at one target.")
     }
 
+    /// The text of the description of the agent of a start.
+    private static let startAgentDescription =
+        "The agent id. With none, the AGENT.md of the folder, else the default agent."
+
+    /// The text of the description of the folder of a start.
+    private static let startFolderDescription =
+        "The absolute path of an existing folder. ~ expands. With none, the default folder."
+
+    /// The text of the description of the first message of a start.
+    private static let startMessageDescription = "The first message. The new agent sees only this text."
+
+    /// The text of the description of the tags of a start.
+    private static let startTagsDescription = "The tags of the new session."
+
+    /// The text of the description of the title of a start.
+    private static let startTitleDescription = "The title of the new session."
+
+    /// The text of the description of the input of a start.
+    private static let startInputDescription = "A new root session of an agent, with its first message."
+
+    /// The `AddSessionInput` input object.
+    ///
+    /// - Returns: The input object.
+    static func addInput() -> SchemaType {
+        Input(SessionStartArguments.self, as: SessionsGraphMutation.add.inputName) {
+            InputField("agent", at: \.agent).description(startAgentDescription)
+            InputField("folder", at: \.folder).description(startFolderDescription)
+            InputField("message", at: \.message).description(startMessageDescription)
+            InputField("tags", at: \.tags).description(startTagsDescription)
+            InputField("title", at: \.title).description(startTitleDescription)
+        }
+        .description(startInputDescription)
+    }
+
     /// The `StartSessionInput` input object.
     ///
     /// - Returns: The input object.
     static func startInput() -> SchemaType {
-        Input(SessionStartArguments.self, as: SessionsGraphMutation.start.inputName) {
-            InputField("agentId", at: \.agentId)
-                .description("The agent id. With none, the AGENT.md of the folder, else the default agent.")
-            InputField("cwd", at: \.cwd)
-                .description("The absolute path of an existing folder. ~ expands. With none, the default folder.")
-            InputField("message", at: \.message).description("The first message. The new agent sees only this text.")
-            InputField("tags", at: \.tags).description("The tags of the new session.")
-            InputField("title", at: \.title).description("The title of the new session.")
+        Input(SessionsGraphStartInput.self, as: SessionsGraphMutation.start.inputName) {
+            InputField("agentId", at: \.agentId).description(startAgentDescription)
+            InputField("cwd", at: \.cwd).description(startFolderDescription)
+            InputField("message", at: \.message).description(startMessageDescription)
+            InputField("tags", at: \.tags).description(startTagsDescription)
+            InputField("title", at: \.title).description(startTitleDescription)
         }
-        .description("A new root session of an agent, with its first message.")
+        .description(startInputDescription)
     }
 
     /// The `TagSessionInput` input object.
@@ -947,10 +1027,15 @@ extension SessionsGraphAPI {
     static func mutationFields() -> [SchemaField] {
         [
             mutationField(
-                .start, at: SessionsGraphResolver.startSession,
+                .add, at: SessionsGraphResolver.addSession,
                 input: "The agent, the folder and the first message.",
                 description: "Starts a new root session of an agent. It works in the background, and only your client "
-                    + "opens it in a tab. An external client cannot start a session."),
+                    + "opens it in a tab. An external client cannot start a session. Gives the session."),
+            mutationField(
+                .start, at: SessionsGraphResolver.startSession,
+                input: "The agent, the folder and the first message.",
+                description: "The old name of addSession, with agentId and cwd in its input. It does the same work. "
+                    + "Use addSession."),
             mutationField(
                 .tag, at: SessionsGraphResolver.tagSession, input: "The session and the tags.",
                 description: "Adds tags to a session. Gives the session with its tags."),

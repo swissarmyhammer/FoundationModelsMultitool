@@ -25,7 +25,7 @@ import Operations
 /// such as Claude Code or Codex, and rebuild the index of one source (D212).
 ///
 /// The operations are `list sessions`, `show session`, `read inbox`,
-/// `send message`, `reply message`, `start session`, `tag session`,
+/// `send message`, `reply message`, `add session`, `tag session`,
 /// `untag session`, `rename session`, `pin session`, `unpin session`,
 /// `archive session`, `unarchive session`, `fork session`,
 /// `export session`, `search sessions`, `share session`, `update share`,
@@ -34,7 +34,7 @@ import Operations
 /// `continue external session` and `rebuild external session index`. In
 /// code mode each one is a verb
 /// of `tools.sessions`: `listSessions`, `showSession`, `readInbox`,
-/// `sendMessage`, `replyMessage`, `startSession`, `tagSession`,
+/// `sendMessage`, `replyMessage`, `addSession`, `tagSession`,
 /// `untagSession`, `renameSession`, `pinSession`, `unpinSession`,
 /// `archiveSession`, `unarchiveSession`, `forkSession`, `exportSession`,
 /// `searchSessions`, `shareSession`, `updateShare`, `stopSharing`,
@@ -80,7 +80,7 @@ public struct SessionsTool: Tool, OperationDescribing {
         AnyOperation(ReadInbox.self),
         AnyOperation(SendMessage.self),
         AnyOperation(ReplyMessage.self),
-        AnyOperation(StartSession.self),
+        AnyOperation(AddSession.self),
         AnyOperation(TagSession.self),
         AnyOperation(UntagSession.self),
         AnyOperation(RenameSession.self),

@@ -347,6 +347,7 @@ struct SessionsGraphAPI: API {
                 searchResultType()
                 externalSearchResultType()
                 searchConnectionType()
+                addInput()
                 startInput()
                 tagInput()
                 untagInput()

@@ -45,8 +45,8 @@ struct SessionNamesTests {
     private static let session = NounAliasTable(
         singular: "session", plural: "sessions",
         verbs: [
-            "list": ["all"], "show": ["get", "check"], "export": ["save"], "fork": ["branch"],
-            "search": ["grep"], "share": ["publish"],
+            "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"], "export": ["save"],
+            "fork": ["branch"], "search": ["grep"], "share": ["publish"],
         ],
         parameters: sessionParameters,
         rootFields: [
@@ -57,6 +57,7 @@ struct SessionNamesTests {
                 "sessionPage": ["sessionsPage", "pagedSessions"],
             ],
             "Mutation": [
+                "addSession": ["add", "create", "new", "createSession", "newSession"],
                 "startSession": ["start"],
                 "tagSession": ["tag"],
                 "untagSession": ["untag"],
@@ -74,6 +75,7 @@ struct SessionNamesTests {
             "Query.sessionPage": ["after": ["cursor"]],
             "Query.searchSessions": ["after": ["cursor"], "session": ["sessionId", "sessionID"], "first": ["limit"]],
             "Session.export": sessionParameters,
+            "Mutation.addSession": ["message": ["firstMessage", "prompt", "text"]],
             "Mutation.startSession": ["cwd": ["folder"], "message": ["firstMessage", "prompt", "text"]],
             "Mutation.forkSession": ["message": ["firstPrompt", "prompt", "text"]],
         ])
@@ -169,6 +171,7 @@ struct SessionNamesTests {
     private static let verbSynonyms: [String: Set<String>] = [
         "sessions.listSessions": ["allsessions"],
         "sessions.showSession": ["getsession", "checksession"],
+        "sessions.addSession": ["createsession", "newsession", "startsession"],
         "sessions.exportSession": ["savesession"],
         "sessions.forkSession": ["branchsession"],
         "sessions.searchSessions": ["grepsessions"],

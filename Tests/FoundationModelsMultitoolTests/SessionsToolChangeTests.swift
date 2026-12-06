@@ -7,7 +7,7 @@ import ULID
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// Coverage for the change operations of ``SessionsTool`` — `start session`,
+/// Coverage for the change operations of ``SessionsTool`` — `add session`,
 /// `tag session`, `untag session`, `rename session` and `archive session` —
 /// over an `InMemorySessionDirectory`.
 ///
@@ -88,17 +88,17 @@ struct SessionsToolChangeTests {
         try await directory.sessions(matching: SessionQuery(startedBy: starter))
     }
 
-    // MARK: - start session
+    // MARK: - add session
 
-    @Test("start session starts a root session of the agent in the folder of the caller, started by the caller")
-    func startSessionStartsASessionInTheFolderOfTheCaller() async throws {
+    @Test("add session starts a root session of the agent in the folder of the caller, started by the caller")
+    func addSessionStartsASessionInTheFolderOfTheCaller() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory)
 
         let (output, started) = try await Fixtures.asCaller(in: directory) { callerID in
             let output = try await tool.call(
                 arguments: Fixtures.payload(
-                    "start session", [("agent", Fixtures.agentID), ("message", Self.firstMessage)]))
+                    "add session", [("agent", Fixtures.agentID), ("message", Self.firstMessage)]))
             return (output, try await Self.sessions(startedBy: callerID, in: directory))
         }
 
@@ -112,17 +112,17 @@ struct SessionsToolChangeTests {
         #expect(output.contains(Self.startSentence), "output was: \(output)")
     }
 
-    @Test("start session with a cwd, tags and a title starts the session with them")
-    func startSessionTakesTheFolderTheTagsAndTheTitle() async throws {
+    @Test("add session with a folder, tags and a title starts the session with them")
+    func addSessionTakesTheFolderTheTagsAndTheTitle() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory)
 
         let started = try await Fixtures.asCaller(in: directory) { callerID in
             _ = try await tool.call(
                 arguments: Fixtures.payload(
-                    "start session",
+                    "add session",
                     [
-                        ("agent", Fixtures.agentID), ("cwd", Self.namedFolder.path), ("message", Self.firstMessage),
+                        ("agent", Fixtures.agentID), ("folder", Self.namedFolder.path), ("message", Self.firstMessage),
                         ("tags", [Self.reviewTag]), ("title", Self.title),
                     ]))
             return try await Self.sessions(startedBy: callerID, in: directory)
@@ -134,29 +134,77 @@ struct SessionsToolChangeTests {
         #expect(session.title == Self.title)
     }
 
-    @Test("start session reads an agent id written as @agent with space around it")
-    func startSessionReadsAnAgentAddress() async throws {
+    /// The names of `add session` that a model writes.
+    static let addOps = ["add session", "create session", "new session", "start session", "start"]
+
+    @Test("each name of add session starts the same session, with the old names of its parameters", arguments: addOps)
+    func eachNameOfAddSessionStartsTheSession(_ op: String) async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let tool = try SessionsTool(directory: directory)
+
+        let (output, started) = try await Fixtures.asCaller(in: directory) { callerID in
+            let output = try await tool.call(
+                arguments: Fixtures.payload(
+                    op,
+                    [
+                        ("agentId", Fixtures.agentID), ("cwd", Self.namedFolder.path),
+                        ("firstMessage", Self.firstMessage), ("name", Self.title),
+                    ]))
+            return (output, try await Self.sessions(startedBy: callerID, in: directory))
+        }
+
+        let session = try #require(started.first)
+        #expect(started.count == 1)
+        #expect(session.agentID == Fixtures.agentID)
+        #expect(session.workingDirectory.path == Self.namedFolder.path)
+        #expect(session.title == Self.title)
+        #expect(output.hasPrefix("Started session \(session.id.ulidString)"), "output was: \(output)")
+    }
+
+    @Test("tools.sessions.startSession starts a session, with named and with positional arguments")
+    func theOldStartVerbWorksInASnippet() async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let tool = try SessionsTool(directory: directory)
+        let multiTool = MultiTool(registry: try MultiTool.Builder(mode: .open).withSessions(tool).buildRegistry())
+
+        let (output, started) = try await Fixtures.asCaller(in: directory) { callerID in
+            let output = try await multiTool.call(
+                arguments: RunCodeArguments(
+                    code: """
+                        const folder = "\(Self.namedFolder.path)";
+                        await tools.sessions.startSession({ cwd: folder, message: "\(Self.firstMessage)" });
+                        await tools.sessions.startSession("\(Fixtures.agentID)", folder, "\(Self.firstMessage)");
+                        return "done";
+                        """))
+            return (output, try await Self.sessions(startedBy: callerID, in: directory))
+        }
+
+        #expect(started.map(\.workingDirectory.path) == [Self.namedFolder.path, Self.namedFolder.path], "\(output)")
+    }
+
+    @Test("add session reads an agent id written as @agent with space around it")
+    func addSessionReadsAnAgentAddress() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory)
 
         let started = try await Fixtures.asCaller(in: directory) { callerID in
             _ = try await tool.call(
                 arguments: Fixtures.payload(
-                    "start session", [("agent", " @\(Fixtures.agentID) "), ("message", Self.firstMessage)]))
+                    "add session", [("agent", " @\(Fixtures.agentID) "), ("message", Self.firstMessage)]))
             return try await Self.sessions(startedBy: callerID, in: directory)
         }
 
         #expect(started.map(\.agentID) == [Fixtures.agentID])
     }
 
-    @Test("start session with no launcher gives a corrective, not a thrown error, and starts nothing")
-    func startSessionWithNoLauncherIsACorrective() async throws {
+    @Test("add session with no launcher gives a corrective, not a thrown error, and starts nothing")
+    func addSessionWithNoLauncherIsACorrective() async throws {
         let directory = InMemorySessionDirectory()
         let tool = try SessionsTool(directory: directory)
 
         let (output, started) = try await Fixtures.asCaller(in: directory) { callerID in
             let output = try await tool.call(
-                arguments: Fixtures.payload("start session", [("message", Self.firstMessage)]))
+                arguments: Fixtures.payload("add session", [("message", Self.firstMessage)]))
             return (output, try await Self.sessions(startedBy: callerID, in: directory))
         }
 
@@ -164,15 +212,15 @@ struct SessionsToolChangeTests {
         #expect(started.isEmpty)
     }
 
-    @Test("start session of an unknown agent gives a corrective with the near names and findAgents")
-    func startSessionOfAnUnknownAgentNamesTheNearNames() async throws {
+    @Test("add session of an unknown agent gives a corrective with the near names and findAgents")
+    func addSessionOfAnUnknownAgentNamesTheNearNames() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
             try await tool.call(
                 arguments: Fixtures.payload(
-                    "start session", [("agent", Self.misspelledAgent), ("message", Self.firstMessage)]))
+                    "add session", [("agent", Self.misspelledAgent), ("message", Self.firstMessage)]))
         }
 
         #expect(output.contains(Self.misspelledAgent), "output was: \(output)")
@@ -180,15 +228,15 @@ struct SessionsToolChangeTests {
         #expect(output.contains(Self.findAgentsVerb), "output was: \(output)")
     }
 
-    @Test("start session of an agent id with capitals, written as @Coder, starts the agent registered as Coder")
-    func startSessionKeepsTheLetterCaseOfTheAgentID() async throws {
+    @Test("add session of an agent id with capitals, written as @Coder, starts the agent registered as Coder")
+    func addSessionKeepsTheLetterCaseOfTheAgentID() async throws {
         let directory = Fixtures.directoryWithLauncher(agentIDs: [Self.capitalizedAgent])
         let tool = try SessionsTool(directory: directory)
 
         let started = try await Fixtures.asCaller(in: directory) { callerID in
             _ = try await tool.call(
                 arguments: Fixtures.payload(
-                    "start session", [("agent", "@\(Self.capitalizedAgent)"), ("message", Self.firstMessage)]))
+                    "add session", [("agent", "@\(Self.capitalizedAgent)"), ("message", Self.firstMessage)]))
             return try await Self.sessions(startedBy: callerID, in: directory)
         }
 
@@ -196,16 +244,16 @@ struct SessionsToolChangeTests {
     }
 
     @Test(
-        "start session of a registered agent id in another letter case gives the unknown-agent corrective with the near name"
+        "add session of a registered agent id in another letter case gives the unknown-agent corrective with the near name"
     )
-    func startSessionOfAnAgentIDInAnotherCaseNamesTheNearMatch() async throws {
+    func addSessionOfAnAgentIDInAnotherCaseNamesTheNearMatch() async throws {
         let directory = Fixtures.directoryWithLauncher(agentIDs: [Self.capitalizedAgent])
         let tool = try SessionsTool(directory: directory)
         let otherCase = Self.capitalizedAgent.lowercased()
 
         let (output, started) = try await Fixtures.asCaller(in: directory) { callerID in
             let output = try await tool.call(
-                arguments: Fixtures.payload("start session", [("agent", otherCase), ("message", Self.firstMessage)]))
+                arguments: Fixtures.payload("add session", [("agent", otherCase), ("message", Self.firstMessage)]))
             return (output, try await Self.sessions(startedBy: callerID, in: directory))
         }
 
@@ -215,13 +263,13 @@ struct SessionsToolChangeTests {
         #expect(started.isEmpty)
     }
 
-    @Test("start session with a blank first message gives a corrective and starts nothing")
-    func startSessionWithABlankMessageIsACorrective() async throws {
+    @Test("add session with a blank first message gives a corrective and starts nothing")
+    func addSessionWithABlankMessageIsACorrective() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory)
 
         let (output, started) = try await Fixtures.asCaller(in: directory) { callerID in
-            let output = try await tool.call(arguments: Fixtures.payload("start session", [("message", "  ")]))
+            let output = try await tool.call(arguments: Fixtures.payload("add session", [("message", "  ")]))
             return (output, try await Self.sessions(startedBy: callerID, in: directory))
         }
 
@@ -229,12 +277,12 @@ struct SessionsToolChangeTests {
         #expect(started.isEmpty)
     }
 
-    @Test("start session with no ToolContext gives a corrective and starts nothing")
-    func startSessionWithNoCallerIsACorrective() async throws {
+    @Test("add session with no ToolContext gives a corrective and starts nothing")
+    func addSessionWithNoCallerIsACorrective() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory)
 
-        let output = try await tool.call(arguments: Fixtures.payload("start session", [("message", Self.firstMessage)]))
+        let output = try await tool.call(arguments: Fixtures.payload("add session", [("message", Self.firstMessage)]))
 
         #expect(output.contains("session"), "output was: \(output)")
         #expect(try await directory.sessions(matching: SessionQuery(includesRecorded: true)).isEmpty)
@@ -504,7 +552,7 @@ struct SessionsToolChangeTests {
 
     /// What the snippet reports about the five verbs.
     private struct SnippetReport: Decodable {
-        /// What `startSession` gave.
+        /// What `addSession` gave.
         let started: String
 
         /// What `tagSession` gave.
@@ -521,7 +569,7 @@ struct SessionsToolChangeTests {
     }
 
     @Test(
-        "tools.sessions.startSession, tagSession, untagSession, renameSession and archiveSession change the directory in one runCode snippet"
+        "tools.sessions.addSession, tagSession, untagSession, renameSession and archiveSession change the directory in one runCode snippet"
     )
     func theChangeVerbsWorkInASnippet() async throws {
         let directory = Fixtures.directoryWithLauncher()
@@ -535,7 +583,7 @@ struct SessionsToolChangeTests {
             let output = try await multiTool.call(
                 arguments: RunCodeArguments(
                     code: """
-                        const started = await tools.sessions.startSession({ agent: "\(Fixtures.agentID)", message: "\(Self.firstMessage)" });
+                        const started = await tools.sessions.addSession({ agent: "\(Fixtures.agentID)", message: "\(Self.firstMessage)" });
                         const tagged = await tools.sessions.tagSession({ id: "\(id)", tags: ["\(Self.reviewTag)"] });
                         const untagged = await tools.sessions.untagSession({ id: "\(id)", tags: ["\(Self.urgentTag)"] });
                         const renamed = await tools.sessions.renameSession({ id: "\(id)", title: "\(Self.title)" });

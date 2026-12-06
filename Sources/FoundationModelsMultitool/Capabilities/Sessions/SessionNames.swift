@@ -14,7 +14,7 @@ import Operations
 /// The `parameters` of a table apply to each operation of its noun. An alias
 /// that only one operation may take is on that operation
 /// (`@OperationParam(aliases:)`), and its table reads it from there into
-/// `arguments`. For example, `firstMessage` is only on `start session`: a call
+/// `arguments`. For example, `firstMessage` is only on `add session`: a call
 /// with no `op` and only `firstMessage` then fits one operation, and runs it.
 ///
 /// Some parameters have one name in the tool and another name in the
@@ -73,7 +73,8 @@ enum SessionNames {
         var table = NounAliasTable(
             singular: "session", plural: "sessions",
             verbs: [
-                ListSessions.verb: ["all"], ShowSession.verb: ["get", "check"], ExportSession.verb: ["save"],
+                ListSessions.verb: ["all"], ShowSession.verb: ["get", "check"],
+                AddSession.verb: ["create", "new", startVerb], ExportSession.verb: ["save"],
                 ForkSession.verb: ["branch"], SearchSessions.verb: ["grep"], ShareSession.verb: ["publish"],
             ],
             parameters: parameters,
@@ -84,7 +85,9 @@ enum SessionNames {
                         NounAliasTable.argumentAliases(of: SearchSessions.self, renaming: ["limit": "first"]),
                         uniquingKeysWith: +),
                 "Session.export": parameters,
-                "Mutation.\(SessionsGraphMutation.start.name)": NounAliasTable.argumentAliases(of: StartSession.self),
+                "Mutation.\(SessionsGraphMutation.add.name)": NounAliasTable.argumentAliases(of: AddSession.self),
+                "Mutation.\(SessionsGraphMutation.start.name)": NounAliasTable.argumentAliases(of: AddSession.self)
+                    .merging(["cwd": ["folder"]], uniquingKeysWith: +),
                 "Mutation.\(SessionsGraphMutation.fork.name)": NounAliasTable.argumentAliases(of: ForkSession.self),
             ])
         table.rootFields = [
@@ -165,6 +168,11 @@ enum SessionNames {
         return table
     }()
 
+    /// The old verb of ``AddSession``. The endpoint keeps the mutation
+    /// `startSession` as its own field, because the fields of its input are
+    /// different.
+    static let startVerb = "start"
+
     // MARK: - The shared parameters
 
     /// The name of the key of a session.
@@ -197,7 +205,11 @@ enum SessionNames {
     // MARK: - The mutations
 
     /// The mutations of the operations of one noun, each with its aliases:
-    /// each verb of the operation alone, and with the noun.
+    /// each verb of the mutation alone, and with the noun.
+    ///
+    /// A mutation that keeps the old verb of its operation has only that
+    /// verb, and the new mutation of the operation does not have it. Thus no
+    /// alias names two mutations.
     ///
     /// - Parameter table: The table of the noun, with its verbs.
     /// - Returns: The aliases, by the name of the mutation.
@@ -207,9 +219,11 @@ enum SessionNames {
         }
         return Dictionary(
             uniqueKeysWithValues: mutations.map { mutation in
-                let names = table.verbNames(of: mutation.operation)
-                    + table.fieldAliases(of: mutation.name, for: mutation.operation)
-                return (mutation.name, names)
+                let oldVerbs = mutations.filter { $0.operation == mutation.operation }.compactMap(\.oldVerb)
+                let verbs = mutation.oldVerb.map { [$0] }
+                    ?? table.verbNames(of: mutation.operation).filter { !oldVerbs.contains($0) }
+                let names = verbs.map { verb in OperationVerbTool.verbName(for: "\(verb) \(mutation.operation.noun)") }
+                return (mutation.name, verbs + names.filter { $0 != mutation.name })
             })
     }
 }

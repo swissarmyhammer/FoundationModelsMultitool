@@ -119,13 +119,20 @@ struct SessionsAliasTests {
             op: "read external session", scope: .argument(coordinate: "Subscription.externalSessionUpdates")),
     ]
 
+    /// The input fields of each mutation that have a different name in the
+    /// tool, by the name of the mutation, then by the name in the tool.
+    private static let renamedInputFields = [
+        "startSession": ["agent": "agentId", "folder": "cwd"],
+        "shareSession": ["thoughts": "includeThoughts", "toolOutput": "includeToolOutput"],
+    ]
+
     /// The operations that a mutation does, each with the input object of the
     /// mutation.
     private static let mutationCases = SessionsGraphMutation.all.map { mutation in
         ParameterCase(
             op: mutation.operation.opString,
             scope: .inputField(type: mutation.inputName, coordinate: "Mutation.\(mutation.name)"),
-            renamed: ["agent": "agentId", "thoughts": "includeThoughts", "toolOutput": "includeToolOutput"])
+            renamed: renamedInputFields[mutation.name] ?? [:])
     }
 
     /// Each case of the parameters.
@@ -148,8 +155,8 @@ struct SessionsAliasTests {
             "id": ["sessionId", "sessionID", "session"], "thoughts": ["includeThoughts"], "path": ["file", "fileName"],
             "replace": ["overwrite"],
         ],
-        "start session": [
-            "agent": ["agentId"], "cwd": ["folder"], "message": ["firstMessage", "prompt", "text"], "title": ["name"],
+        "add session": [
+            "agent": ["agentId"], "folder": ["cwd"], "message": ["firstMessage", "prompt", "text"], "title": ["name"],
         ],
         "tag session": ["id": ["sessionId", "sessionID", "session"]],
         "untag session": ["id": ["sessionId", "sessionID", "session"]],
@@ -305,7 +312,7 @@ struct SessionsAliasTests {
     /// Calls with no `op` whose keys fit one operation only while the
     /// aliases of that operation are not on each operation of the noun.
     static let inferenceCases = [
-        InferenceCase(texts: ["firstMessage": "Fix it."], op: StartSession.opString),
+        InferenceCase(texts: ["firstMessage": "Fix it."], op: AddSession.opString),
         InferenceCase(texts: ["firstPrompt": "Fix it."], op: ForkSession.opString),
         InferenceCase(numbers: ["first": 1], op: ListExternalSessions.opString),
         InferenceCase(texts: ["cwd": "/work/project"], numbers: ["first": 1], op: ListExternalSessions.opString),
@@ -364,14 +371,10 @@ struct SessionsAliasTests {
         try await Self.expectInference(of: inferenceCase)
     }
 
-    /// `folder` is an alias of `cwd` on `start session`. This test shows that
-    /// a call with no `op` can use the alias. It does not show that the alias
-    /// is on that operation only: with the alias on each operation of the
-    /// noun, the call runs the same operation.
-    @Test("a call with no op, a message and a folder runs start session")
-    func aCallWithNoOpTakesTheFolderOfAStart() async throws {
+    @Test("a call with no op, a message and a folder runs add session", arguments: ["folder", "cwd"])
+    func aCallWithNoOpTakesTheFolderOfAStart(_ name: String) async throws {
         try await Self.expectInference(
-            of: InferenceCase(texts: ["message": "Fix it.", "folder": "/work/project"], op: StartSession.opString))
+            of: InferenceCase(texts: ["message": "Fix it.", name: "/work/project"], op: AddSession.opString))
     }
 
     // MARK: - The verbs

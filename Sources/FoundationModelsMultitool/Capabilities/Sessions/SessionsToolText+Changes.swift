@@ -1,5 +1,5 @@
 // The text of the change operations of the `sessions` tool: the answers of
-// `start session`, `tag session`, `untag session`, `rename session`,
+// `add session`, `tag session`, `untag session`, `rename session`,
 // `archive session`, `unarchive session` and `fork session`, and their
 // correctives (session.md section 8.2, D204, D205).
 
@@ -7,13 +7,13 @@ import FoundationModelsExtras
 import ULID
 
 extension SessionsToolText {
-    /// The name of the `message` argument of `start session`.
+    /// The name of the `message` argument of `add session`.
     static let messageParameter = "message"
 
     /// The name of the `title` argument of `rename session`.
     static let titleParameter = "title"
 
-    /// The sentence of the answer of `start session`.
+    /// The sentence of the answer of `add session`.
     static let startSentence = "The session works in the background. Its reply comes to you as a message."
 
     /// The sentence of the answer of `archive session` (D204).
@@ -48,7 +48,7 @@ extension SessionsToolText {
         OperationVerbTool.verbName(for: UnarchiveSession.opString)
     }
 
-    /// The answer of `start session`: the new session, its agent and its
+    /// The answer of `add session`: the new session, its agent and its
     /// folder, then ``startSentence``.
     ///
     /// - Parameter summary: The new session.
