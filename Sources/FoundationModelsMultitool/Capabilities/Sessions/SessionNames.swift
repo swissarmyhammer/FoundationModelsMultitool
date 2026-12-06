@@ -73,7 +73,7 @@ enum SessionNames {
                 ]), uniquingKeysWith: +)
             .merging(
                 [
-                    "title": ["name"], "query": ["text", "q"], "folder": ["cwd"], "archived": ["includeArchived"],
+                    "title": ["name"], "query": ["text", "q"], "folder": ["cwd"],
                     "anyoneWithLink": ["anyone", "public"], "path": ["file", "fileName"], "replace": ["overwrite"],
                 ], uniquingKeysWith: +)
         var table = NounAliasTable(

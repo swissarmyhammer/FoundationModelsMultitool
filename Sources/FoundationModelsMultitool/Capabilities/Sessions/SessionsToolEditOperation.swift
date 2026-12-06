@@ -142,9 +142,11 @@ extension SessionsToolContext {
     /// Makes each change of `changes` on a session, for `edit session`, for
     /// each operation that does a part of its work, and for their mutations.
     ///
-    /// It reads each value before the first write, and the directory checks
-    /// the tags in the first write. Thus a value that is not valid changes
-    /// nothing. The archive state is the last change, because an archive stops
+    /// It reads each value before the first write. The directory checks the
+    /// tags of a write before it writes them, and the tags are the first write.
+    /// A full list of tags can need two writes, so this function checks the
+    /// tags of the two before the first one. Thus a value that is not valid
+    /// changes nothing. The archive state is the last change, because an archive stops
     /// the turn of the session.
     ///
     /// - Parameters:
@@ -169,6 +171,9 @@ extension SessionsToolContext {
             throw SessionsRefusal(.invalidSession, SessionsToolText.nothingToChange)
         }
 
+        if let tags, !tags.added.isEmpty, !tags.removed.isEmpty {
+            try SessionsToolInput.requireValidTags(tags.added.union(tags.removed))
+        }
         if let tags, !tags.added.isEmpty {
             summary = try await directory.addTags(tags.added, to: target)
         }

@@ -70,6 +70,7 @@ struct SearchSessions {
 
     /// True to include the archived sessions.
     @Guide(description: "Optional. True to also search the archived sessions. The default is false.")
+    @OperationParam(aliases: ["includeArchived"])
     var archived: Bool?
 
     /// The most sessions to give.

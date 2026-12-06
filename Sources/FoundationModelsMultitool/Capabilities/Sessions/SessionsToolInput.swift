@@ -293,6 +293,30 @@ enum SessionsToolInput {
         return tags
     }
 
+    /// The most characters of a tag (session.md section 8.2).
+    static let maximumTagLength = 64
+
+    /// The characters of a tag that are not a letter or a digit (session.md
+    /// section 8.2).
+    private static let tagPunctuation: Set<Character> = ["-", "_", ":", "."]
+
+    /// Checks tags against the tag rule of the session directory, for a change
+    /// that needs more than one write. The rule of Extras is not public, so
+    /// this is the same rule.
+    ///
+    /// - Parameter tags: The tags.
+    /// - Throws: `SessionDirectoryError.invalidTag` for the first tag outside
+    ///   the rule, in name order, as the directory does.
+    static func requireValidTags(_ tags: Set<String>) throws {
+        let invalid = tags.sorted().first { tag in
+            !(1...maximumTagLength).contains(tag.count)
+                || !tag.allSatisfy { $0.isLetter || $0.isASCII && $0.isNumber || tagPunctuation.contains($0) }
+        }
+        if let invalid {
+            throw SessionDirectoryError.invalidTag(invalid)
+        }
+    }
+
     /// `text` with no space around it, which must hold more than space.
     ///
     /// - Parameters:
