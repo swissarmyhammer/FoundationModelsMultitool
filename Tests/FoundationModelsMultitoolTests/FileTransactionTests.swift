@@ -49,92 +49,77 @@ import Testing
                     })
             }
         }
+    }
 
-        /// The permissions of the file.
-        var permissions: Int? {
-            get throws {
-                try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
+    /// The steps of a transaction, on the file of a ``Fixture`` or on a free path.
+    enum Step: CaseIterable, Sendable {
+        case remove, replace, make
+
+        /// The path that the step changes.
+        ///
+        /// - Parameter file: the file of the fixture.
+        /// - Returns: the path.
+        func target(for file: URL) -> URL {
+            self == .make ? file.deletingLastPathComponent().appendingPathComponent("new.txt") : file
+        }
+
+        /// Does the step.
+        ///
+        /// - Parameters:
+        ///   - target: the path that the step changes.
+        ///   - transaction: the transaction.
+        func run(on target: URL, in transaction: inout FileTransaction) throws {
+            switch self {
+            case .remove:
+                try transaction.remove(target)
+            case .replace, .make:
+                try transaction.commit(
+                    AtomicWriter.stage(Data("new".utf8), to: target),
+                    existingFile: self == .make ? .refused : .replaced)
             }
         }
+
+        /// The text at the path after the step.
+        var textAfterStep: String? { self == .remove ? nil : "new" }
+
+        /// The texts of the files that the step keeps for the undo.
+        var keptTexts: [String] { self == .make ? [] : ["old"] }
     }
 
-    @Test(arguments: Volume.allCases)
-    func theUndoPutsAReplacedFileBack(volume: Volume) throws {
+    @Test(arguments: Step.allCases, Volume.allCases)
+    func theUndoPutsTheFolderBack(step: Step, volume: Volume) throws {
         let fixture = try Fixture()
+        let target = step.target(for: fixture.file)
         var transaction = volume.transaction
-        try transaction.commit(AtomicWriter.stage(Data("new".utf8), to: fixture.file), existingFile: .replaced)
-        #expect(try String(contentsOf: fixture.file, encoding: .utf8) == "new")
+        try step.run(on: target, in: &transaction)
+        #expect(TestSupport.text(at: target.path) == step.textAfterStep)
 
         try transaction.undoLast()
 
         #expect(try fixture.texts == ["file.txt": "old"])
-        #expect(try fixture.permissions == Self.permissions)
+        #expect(TestSupport.permissionBits(fixture.file.path) == Self.permissions)
     }
 
-    @Test(arguments: Volume.allCases)
-    func theUndoPutsARemovedFileBack(volume: Volume) throws {
+    /// A file that a step keeps cannot go back when another writer took the
+    /// path, so the undo fails. A step that keeps no file has nothing to put
+    /// back, so its undo succeeds.
+    @Test(arguments: Step.allCases, Volume.allCases)
+    func theUndoKeepsTheFileOfAnotherWriter(step: Step, volume: Volume) throws {
         let fixture = try Fixture()
+        let target = step.target(for: fixture.file)
         var transaction = volume.transaction
-        try transaction.remove(fixture.file)
-        #expect(!FileManager.default.fileExists(atPath: fixture.file.path))
+        try step.run(on: target, in: &transaction)
+        #expect(target.replaceByAnotherWriter())
 
-        try transaction.undoLast()
+        let result = Result { try transaction.undoLast() }
 
-        #expect(try fixture.texts == ["file.txt": "old"])
-        #expect(try fixture.permissions == Self.permissions)
-    }
-
-    @Test(arguments: Volume.allCases)
-    func theUndoRemovesANewFile(volume: Volume) throws {
-        let fixture = try Fixture()
-        let new = fixture.root.appendingPathComponent("new.txt")
-        var transaction = volume.transaction
-        try transaction.commit(AtomicWriter.stage(Data("new".utf8), to: new), existingFile: .refused)
-
-        try transaction.undoLast()
-
-        #expect(try fixture.texts == ["file.txt": "old"])
-    }
-
-    @Test(arguments: Volume.allCases)
-    func theUndoOfARemoveKeepsTheFileOfAnotherWriter(volume: Volume) throws {
-        let fixture = try Fixture()
-        var transaction = volume.transaction
-        try transaction.remove(fixture.file)
-        try Data("other writer".utf8).write(to: fixture.file)
-
-        #expect(throws: AtomicWriter.DestinationExistsError.self) { try transaction.undoLast() }
-
-        #expect(try String(contentsOf: fixture.file, encoding: .utf8) == "other writer")
-        let kept = try #require(transaction.keptFiles.first)
-        #expect(try String(contentsOf: kept.keptAt, encoding: .utf8) == "old")
-    }
-
-    @Test(arguments: Volume.allCases)
-    func theUndoOfAReplaceKeepsTheFileOfAnotherWriter(volume: Volume) throws {
-        let fixture = try Fixture()
-        var transaction = volume.transaction
-        try transaction.commit(AtomicWriter.stage(Data("new".utf8), to: fixture.file), existingFile: .replaced)
-        #expect(fixture.file.replaceByAnotherWriter())
-
-        #expect(throws: AtomicWriter.DestinationExistsError.self) { try transaction.undoLast() }
-
-        #expect(try Data(contentsOf: fixture.file) == URL.otherWriterData)
-        let kept = try #require(transaction.keptFiles.first)
-        #expect(try String(contentsOf: kept.keptAt, encoding: .utf8) == "old")
-    }
-
-    @Test(arguments: Volume.allCases)
-    func theUndoOfANewFileKeepsTheFileOfAnotherWriter(volume: Volume) throws {
-        let fixture = try Fixture()
-        let new = fixture.root.appendingPathComponent("new.txt")
-        var transaction = volume.transaction
-        try transaction.commit(AtomicWriter.stage(Data("new".utf8), to: new), existingFile: .refused)
-        #expect(new.replaceByAnotherWriter())
-
-        try transaction.undoLast()
-
-        #expect(try Data(contentsOf: new) == URL.otherWriterData)
+        if step.keptTexts.isEmpty {
+            #expect(throws: Never.self) { try result.get() }
+        } else {
+            #expect(throws: AtomicWriter.DestinationExistsError.self) { try result.get() }
+        }
+        #expect(try Data(contentsOf: target) == URL.otherWriterData)
+        #expect(transaction.keptFiles.map { TestSupport.text(at: $0.keptAt.path) } == step.keptTexts)
     }
 
     @Test(arguments: Volume.allCases)
