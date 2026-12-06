@@ -27,9 +27,9 @@
 // Operations-shaped route (`operationRoute`, `routingOperationEvents(through:)`),
 // the `renamed(to:)` and `bound(to:)` copies, and the `MCPToolCalling` seam
 // are gone. The server is the one seam, and the catalog entry is the one
-// source of the metadata. So is `rendering(withBudget:)`, the render budget of
-// one tool: its one use was to turn the budget off, and the snippet form of the
-// verb does that (`snippetForm`).
+// source of the metadata. The render budget of a server and of one tool is gone
+// too: the session of the call owns the limit of the text that a model reads
+// (`ToolContext.modelTextBudget`).
 //
 // **Verb legality.** The rule is `ToolAPIRenderer.isLegalTSIdentifier` in
 // `Surface/ToolAPIRenderer.swift` (`[A-Za-z_$][A-Za-z0-9_$]*`), and the
@@ -71,10 +71,6 @@ struct MCPTool: FoundationModels.Tool {
     /// seam of this verb.
     let server: MCPServer
 
-    /// `true` when a snippet calls the verb. The answer is then the full text,
-    /// because a value in a snippet uses no tokens of the model.
-    private(set) var isSnippetForm = false
-
     /// The tool's name, verbatim from the server — the verb the model calls.
     var name: String { entry.name }
 
@@ -106,10 +102,10 @@ struct MCPTool: FoundationModels.Tool {
     /// Encodes `arguments` into the argument map of `tools/call`, forwards it
     /// verbatim to ``MCPServer/call(name:arguments:)``, and renders whatever
     /// comes back — success, `isError`, or `structuredContent` — through
-    /// `ToolContentRenderer` against this tool's own declared `outputSchema`,
-    /// in full for a snippet, and under ``MCPServer/renderBudget`` for a model
-    /// that calls the verb directly. An `isError` result is
-    /// rendered, never thrown: the server's failure is content the model
+    /// `ToolContentRenderer` against this tool's own declared `outputSchema`.
+    /// When a host mounts the verb directly on a session and gives a budget,
+    /// the text fits in that budget. Each other caller gets the full text. An
+    /// `isError` result is rendered, never thrown: the server's failure is content the model
     /// reads and can react to. So are the two in-band answers of the server,
     /// a server that is not `.ready` and a bare call that exceeded the
     /// `MCPServer.callTimeout` its host set.
@@ -136,17 +132,17 @@ struct MCPTool: FoundationModels.Tool {
         if let toolContext, let content = MCPToolContent.displayed(from: result) {
             await toolContext.emit(chunk: content.display)
         }
-        return ToolContentRenderer.render(
-            result: result, outputSchema: entry.outputSchema,
-            budget: isSnippetForm ? .unlimited : server.renderBudget)
+        return try await ModelTextRoom.fit(
+            ToolContentRenderer.render(result: result, outputSchema: entry.outputSchema),
+            in: toolContext?.modelTextBudget
+        ) { _ in Self.readingRest }
     }
-}
 
-extension MCPTool: SnippetFormTool {
-    /// This verb with no cut of the result.
-    var snippetForm: MCPTool {
-        var form = self
-        form.isSnippetForm = true
-        return form
-    }
+    /// What the mark of a cut tells the model.
+    ///
+    /// This package does not know how a server gives a part of a result, and a
+    /// second call can change something. Thus the sentence names no argument,
+    /// and it does not tell the model to send the same call again.
+    private static let readingRest =
+        "The rest is not kept. If this tool only reads data, call it with arguments that give a smaller result."
 }

@@ -94,17 +94,14 @@ struct MCPToolTests {
     /// How many progress notifications the progress tool sends.
     private static let progressSteps = 3
 
-    /// A render budget far under the echoed text of the budget cases.
-    private static let tightBudgetCharacters = 16
+    /// The free tokens of the budget case, less than the echoed text.
+    private static let tightBudgetTokens = 300
 
     /// How many characters the oversized echo of the budget cases carries.
-    private static let oversizedTextCount = 64
+    private static let oversizedTextCount = 600
 
     /// The one character the oversized echo repeats.
     private static let oversizedTextUnit = "x"
-
-    /// The head of the elision marker `ToolContentRenderer` inserts.
-    private static let elisionMarkerPrefix = "[elided"
 
     /// The `Error:` paragraph the renderer prepends to an `isError` result.
     private static let renderedErrorHeading = "Error:"
@@ -208,15 +205,13 @@ struct MCPToolTests {
     ///
     /// - Parameters:
     ///   - tools: The tools to register before the connect.
-    ///   - renderBudget: The render budget of the server.
     /// - Returns: The scripted server, which the test keeps alive, and the
     ///   connected server.
     /// - Throws: What the connect throws.
     private static func connected(
-        serving tools: [ScriptedTool], renderBudget: RenderBudget = .default
+        serving tools: [ScriptedTool]
     ) async throws -> (scripted: ScriptedServer, server: MCPServer) {
-        try await MCPTestSupport.connectedMCPServer(
-            serving: tools, name: serverName, renderBudget: renderBudget)
+        try await MCPTestSupport.connectedMCPServer(serving: tools, name: serverName)
     }
 
     /// The sorted-key JSON of `schema` — the one comparable form of a
@@ -331,31 +326,30 @@ struct MCPToolTests {
         withExtendedLifetime(scripted) {}
     }
 
-    // MARK: - The render budget
+    // MARK: - The budget of the model
 
-    @Test("the rendered output of a direct call is bounded by the server's render budget")
-    func rendersUnderTheServersBudget() async throws {
-        let (scripted, server) = try await Self.connected(
-            serving: [ScriptedServer.echoTool()],
-            renderBudget: .limited(characters: Self.tightBudgetCharacters))
+    @Test("the output of a direct call fits in the budget of the host, with the mark of the cut")
+    func fitsInTheBudgetOfTheHost() async throws {
+        let (scripted, server) = try await Self.connected(serving: [ScriptedServer.echoTool()])
         try await MCPTestSupport.withConnection(of: server) {
             let tool = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: server)
 
-            let output = try await tool.call(arguments: Self.oversizedEchoArguments)
+            let output = try await withModelTextBudget(.units(Self.tightBudgetTokens)) {
+                try await tool.call(arguments: Self.oversizedEchoArguments)
+            }
 
-            #expect(output.contains(Self.elisionMarkerPrefix), "output was: \(output)")
+            let shown = try #require(shownPart(of: output), "output was: \(output)")
+            #expect(!shown.isEmpty)
+            #expect(output.utf16.count <= Self.tightBudgetTokens)
         }
         withExtendedLifetime(scripted) {}
     }
 
-    @Test("the snippet form of the verb renders in full, and the server's render budget does not apply")
-    func snippetFormRendersInFull() async throws {
-        let (scripted, server) = try await Self.connected(
-            serving: [ScriptedServer.echoTool()],
-            renderBudget: .limited(characters: Self.tightBudgetCharacters))
+    @Test("a call with no budget renders in full")
+    func rendersInFullWithNoBudget() async throws {
+        let (scripted, server) = try await Self.connected(serving: [ScriptedServer.echoTool()])
         try await MCPTestSupport.withConnection(of: server) {
             let tool = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: server)
-                .snippetForm
 
             let output = try await tool.call(arguments: Self.oversizedEchoArguments)
 

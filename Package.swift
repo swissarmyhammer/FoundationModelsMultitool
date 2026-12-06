@@ -118,7 +118,7 @@ private let shellProducts: [Target.Dependency] = [
 /// eventplan.md § "Consolidation of the siblings" moves the FoundationModelsMCP
 /// package into this one as `Capabilities/MCP`. The ported files — `MCPServer`,
 /// `StdioServerProcess`, the `SchemaConverter` / `GeneratedContentCodec` pair,
-/// `ToolContentRenderer` with its `RenderBudget`, and the `ToolCatalog` — are
+/// `ToolContentRenderer`, and the `ToolCatalog` — are
 /// written over this package's `MCP` module: its `Client`, its `Transport`,
 /// and its `Tool` / `Value` wire types.
 ///

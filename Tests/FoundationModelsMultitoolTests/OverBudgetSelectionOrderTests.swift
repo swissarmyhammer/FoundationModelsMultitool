@@ -168,7 +168,7 @@ struct OverBudgetSelectionOrderTests {
     /// product already holds the verbs the mount connects.
     ///
     /// Each server of the mount comes from
-    /// ``MCPTestSupport/makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:renderBudget:elicitationHandler:userPresence:logger:)``,
+    /// ``MCPTestSupport/makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:elicitationHandler:userPresence:logger:)``,
     /// so no connect of the mount can time out on a busy machine.
     ///
     /// - Parameter body: The work of the test on the mount: the registry and

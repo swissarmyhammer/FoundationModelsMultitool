@@ -189,28 +189,30 @@ struct MCPCapabilityTests {
         withExtendedLifetime(scripted) {}
     }
 
-    /// A render budget that is less than the echoed text of the snippet test.
-    private static let tightBudgetCharacters = 16
+    /// The free tokens of the snippet test: more than the return value, and
+    /// less than the text of the server.
+    private static let smallBudgetTokens = 50
 
-    /// No model reads the result that a snippet gets, thus the render budget
-    /// of the server does not cut it (task `^f06gyk4`). A cut text is not
+    /// No model reads the result that a snippet gets, thus the budget of the
+    /// model does not cut it (task `^f06gyk4`). A cut text is not
     /// JSON, thus the snippet would also get a string and not the list.
-    @Test("a snippet gets the full result of a server tool, also when the render budget is smaller")
+    @Test("a snippet gets the full result of a server tool, also when the budget of the model is smaller")
     func aSnippetGetsTheFullResult() async throws {
         let (scripted, server) = try await MCPTestSupport.connectedMCPServer(
-            serving: [ScriptedServer.echoTool()], name: Self.serverName,
-            renderBudget: .limited(characters: Self.tightBudgetCharacters))
+            serving: [ScriptedServer.echoTool()], name: Self.serverName)
         try await MCPTestSupport.withConnection(of: server) {
             let registry = try await Self.makeRegistry(over: server)
             let items = ["the first item", "the second item", "the last item"]
             let list = try #require(String(data: try JSONEncoder().encode(items), encoding: .utf8))
 
-            let result = try await Self.stringResult(
-                of: """
-                    const list = await tools.\(Self.echoPath)({ \(ScriptedServer.echoTextArgument): \(ToolAPIRenderer.jsStringLiteral(list)) });
-                    return list.join("|");
-                    """,
-                over: registry)
+            let result = try await withModelTextBudget(.units(Self.smallBudgetTokens)) {
+                try await Self.stringResult(
+                    of: """
+                        const list = await tools.\(Self.echoPath)({ \(ScriptedServer.echoTextArgument): \(ToolAPIRenderer.jsStringLiteral(list)) });
+                        return list.join("|");
+                        """,
+                    over: registry)
+            }
 
             #expect(result == items.joined(separator: "|"))
         }

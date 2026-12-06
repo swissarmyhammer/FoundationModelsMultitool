@@ -3,10 +3,10 @@
 //
 // eventplan.md § "Consolidation of the siblings": "MCP (`Capabilities/MCP`)
 // gets `MCPServer`, `StdioServerProcess`, the `SchemaConverter` /
-// `GeneratedContentCodec` pair, `ToolContentRenderer` with its
-// `RenderBudget`, and the `ToolCatalog`. Each connected server registers as
-// its own top-level group: `tools.github.createIssue`, never
-// `tools.mcp.github.createIssue`. The model must not see the transport."
+// `GeneratedContentCodec` pair, `ToolContentRenderer` [...], and the
+// `ToolCatalog`. Each connected server registers as its own top-level group:
+// `tools.github.createIssue`, never `tools.mcp.github.createIssue`. The model
+// must not see the transport."
 //
 // **One capability for each server.** eventplan.md § "The capability
 // contract" names the short form: "The modules are opt-in: `withShell()`,
