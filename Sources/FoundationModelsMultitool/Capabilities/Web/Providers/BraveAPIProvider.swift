@@ -35,6 +35,10 @@ struct BraveAPIProvider: SearchProviderAdapter {
     private static let freshnessValues = SearchFreshnessValues(
         day: "pd", week: "pw", month: "pm", year: "py")
 
+    /// The largest query. The documentation states: "Maximum of 600 characters
+    /// and 75 words in the query." (read on 2026-12-06).
+    private static let maximumQuerySize = SearchQueryTooLong.Size(characters: 600, words: 75)
+
     /// The HTTP status of the answer to a token that is not valid. The live
     /// service gave this status on 2026-09-26.
     private static let invalidTokenStatus = 422
@@ -65,10 +69,13 @@ struct BraveAPIProvider: SearchProviderAdapter {
     ///   - query: The query. A site adds a `site:<host>` term to the text.
     ///   - key: The key value.
     /// - Returns: The request.
-    /// - Throws: ``MissingProviderKey`` when `key` is `nil` or empty, and
-    ///   ``InvalidProviderEndpoint`` when the URL cannot be made.
+    /// - Throws: ``MissingProviderKey`` when `key` is `nil` or empty,
+    ///   ``SearchQueryTooLong`` when the text with its `site:` term is over
+    ///   ``maximumQuerySize``, and ``InvalidProviderEndpoint`` when the URL
+    ///   cannot be made.
     func request(for query: SearchQuery, key: String?) throws -> URLRequest {
         let key = try SearchProviderSupport.requiredKey(key, provider: name)
+        if let tooLong = SearchQueryTooLong(query.textWithSiteTerm, maximum: Self.maximumQuerySize) { throw tooLong }
         var request = try SearchProviderSupport.jsonGetRequest(to: Self.endpoint, items: queryItems(of: query))
         request.setValue(key, forHTTPHeaderField: Self.keyHeader)
         return request

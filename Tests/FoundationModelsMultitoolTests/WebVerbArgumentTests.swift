@@ -14,8 +14,8 @@ import Testing
 struct WebVerbArgumentTests {
     // MARK: Search bounds
 
-    /// The largest number of characters in a query.
-    private static let maximumQueryLength = 500
+    /// A query length over 500, the old maximum of the verb.
+    private static let longQueryLength = 501
 
     /// A `count` that is more than the maximum of some providers.
     private static let largeCount = 21
@@ -32,7 +32,7 @@ struct WebVerbArgumentTests {
 
     /// The correction for a bad `query`.
     private static let queryCorrection =
-        "The `query` parameter must have 1 to 500 characters after the white space at each end is removed."
+        "The `query` parameter must have 1 character or more after the white space at each end is removed."
 
     /// The correction for a bad `count`.
     private static let countCorrection = "The `count` parameter must be a result count of 1 or more."
@@ -105,16 +105,16 @@ struct WebVerbArgumentTests {
 
     @Test(
         "a bad query gives the query correction",
-        arguments: ["", "   ", String(repeating: "q", count: maximumQueryLength + 1)])
+        arguments: ["", "   "])
     func badQueryIsCorrected(query: String) async throws {
         let result = try await WebVerbFixture().search(query)
         #expect(result.correction == Self.queryCorrection)
         #expect(result.results.isEmpty)
     }
 
-    @Test("a query of 500 characters goes to the provider")
-    func longestQueryIsAccepted() async throws {
-        let query = String(repeating: "q", count: Self.maximumQueryLength)
+    @Test("a long query goes to a provider that documents no maximum")
+    func longQueryIsAccepted() async throws {
+        let query = String(repeating: "q", count: Self.longQueryLength)
         let result = try await Self.searchFixture(for: SearchQuery(text: query), resultCount: 1).search(query)
         #expect(result.correction == nil)
         #expect(result.results.count == 1)

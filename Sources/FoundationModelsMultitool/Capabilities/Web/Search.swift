@@ -22,7 +22,7 @@ import FoundationModels
 @Generable
 struct SearchArguments {
     /// The text to search for.
-    @Guide(description: "The text to search for, 1 to 500 characters.")
+    @Guide(description: "The text to search for.")
     var query: String
 
     /// The number of results, or `nil` for 10.
@@ -82,9 +82,6 @@ struct SearchResult {
 extension Search {
     // MARK: Bounds
 
-    /// The largest number of characters in a query, after the trim.
-    private static let maximumQueryLength = 500
-
     /// The number of results of a search that omits `count`.
     private static let defaultCount = 10
 
@@ -98,10 +95,12 @@ extension Search {
 
     // MARK: Corrective messages
 
-    /// The correction for a query that is empty or too long after the trim.
+    /// The correction for a query that is empty after the trim.
+    ///
+    /// There is no largest length here. A provider with a documented maximum
+    /// refuses a longer query with ``SearchQueryTooLong``.
     private static let queryCorrection =
-        "The `query` parameter must have 1 to \(maximumQueryLength) characters after the white space at each "
-        + "end is removed."
+        "The `query` parameter must have 1 character or more after the white space at each end is removed."
 
     /// The correction for an unknown `freshness`, with the accepted names.
     private static let freshnessCorrection = EnumParameter.unknownValueMessage(
@@ -141,7 +140,7 @@ extension Search {
     /// - Returns: The query, or the rejection with its correction.
     private static func query(from arguments: SearchArguments) -> Result<SearchQuery, CorrectiveRejection> {
         let text = arguments.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (1...maximumQueryLength).contains(text.count) else {
+        guard !text.isEmpty else {
             return .failure(CorrectiveRejection(correctiveMessage: queryCorrection))
         }
         if let message = countBound.violation(arguments.count) {
@@ -233,7 +232,7 @@ struct Search: Tool {
         never fetches a page. The normal pattern is tools.web.search then tools.web.fetch in one \
         snippet: search, keep the best hits, and fetch them. Promise.all fetches pages in parallel, \
         for example await Promise.all(found.results.map(hit => tools.web.fetch({ url: hit.url }))). \
-        query has 1 to 500 characters. count is 1 or more (default 10). freshness is day, week, month, \
+        count is 1 or more (default 10). freshness is day, week, month, \
         or year. site limits the hits to one host name, for example developer.apple.com. notes tell \
         which providers were skipped, which arguments were ignored, and when count is more than the \
         provider gives. A bad argument or a failed \
