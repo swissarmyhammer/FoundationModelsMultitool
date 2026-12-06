@@ -56,8 +56,79 @@ comments:
     - files: FileWalker.swift, FilesGraphTree.swift, LibGit2ListedFiles.swift, FilesGraphMutationTests.swift, FilesGraphTests.swift, docs/GUIDE.md
     - next: review
   timestamp: 2026-12-06T17:43:35.635310+00:00
+- actor: claude-code
+  id: 01m967r9tdmrveatbe451nkn7d
+  text: |-
+    ### review — findings
+    - evidence: `review sha e9ddc866~1..e9ddc866` — engine: 0 findings, 2 refuted, 7 attempted, 0 failed. Check by hand: 1 finding — Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:76
+    - The item of 2026-12-06 11:26 (FileWalker.swift:307) is confirmed as corrected at its cause. The tree gives each folder that no rule excludes, whatever it holds.
+    - The new finding comes from a read of the code. A small separate program confirmed that `Dictionary(uniqueKeysWithValues:)` stops the process on a duplicate key. The race itself was not reproduced. No `swift build` and no `swift test` ran in this step.
+    - next: implement the open item of the Review Findings of 2026-12-06 11:48, then review again
+  timestamp: 2026-12-06T17:52:14.669063+00:00
+- actor: claude-code
+  id: 01m967rs5xb1wwzsbdf7aqd1bn
+  text: |-
+    ### finish iteration 2 — findings
+    - implement: changed — 6 files
+    - test: green — swift test, 3479 tests in 295 suites passed
+    - commit: e9ddc866
+    - review: findings — Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:76 (the finding of iteration 1 is corrected)
+  timestamp: 2026-12-06T17:52:30.397771+00:00
+- actor: claude-code
+  id: 01m968eevz46jfdak3fbmedh9y
+  text: |-
+    ### implement — changed
+    - evidence: `swift test` one full run, exit 0: 3482 tests in 295 suites passed. Two new tests failed first with an expectation (RED), then passed: 79 tests in FilesGraphMutationTests, FilesGraphTests and FilesGraphChangesTests.
+    - The finding is corrected at its cause. The pure function `FilesGraphTree.joined(leaves:folders:)` joins the list of the files and the later walk of the folders. Each path is in the result one time. A path that is in the two sets is a folder.
+    - The same gap in the list alone: the list tests each path one after the other, so it can give `config` and `config/a.txt`. `config` is then a folder.
+    - A path that changes from a folder to a file after the list stays a folder with its files until the next read. The walk cannot tell that the folder went away, because git can ignore a folder that holds a tracked file.
+    - `FilesGraphTreeState.read()` no longer uses `uniqueKeysWithValues`. The two other uses in Capabilities/Files have fixed tables as keys, and not paths of the disk.
+    - files: FilesGraphTree.swift, FilesGraphChanges.swift, FilesGraphTests.swift
+    - next: review
+  timestamp: 2026-12-06T18:04:20.735291+00:00
+- actor: claude-code
+  id: 01m968ykd90dvc6jebeg2j9015
+  text: |-
+    ### implement — changed
+    - evidence: A folder whose name differs only in the letter case between the git index and the disk is in the file tree one time, with the name of the index. `FilesGraphTree.namedAsListed` gives each walked folder the name of the list, at each level of the path, also for an empty folder and a package. `FilesGraphTree.isSameFolder` compares the device and the file number, only for names that are equal without the letter case. The ids of the files did not change.
+    - evidence: The composed and decomposed text forms had the same problem: the bytes of the folder id were not the start of the bytes of the file id. The same function corrects it.
+    - evidence: Without the fix: 4 of the new tests failed (86 tests in the filter), and the test of the text form failed after a correction of its setup. With the fix: the filter passed with 86 tests in 3 suites, and the full `swift test` passed with 3489 tests in 295 suites.
+    - evidence: Files: Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift, Tests/FoundationModelsMultitoolTests/FilesGraphTests.swift, docs/GUIDE.md.
+    - open: The list of the files can itself hold two names of one folder: a tracked `docs/a.txt` and a new, untracked `Docs/b.txt`. Then the tree has `docs` and `Docs`, the same as before this task. One folder there needs a change of the id of a file, and the order for this work does not permit that.
+    - next: review
+  timestamp: 2026-12-06T18:13:09.673900+00:00
+- actor: claude-code
+  id: 01m969bbhdjmd42k1ggp3yn06e
+  text: |-
+    ### review — findings
+    - evidence: `review sha e9ddc866..07bc4a6a` — engine: 1 finding, 1 confirmed, 0 refuted, 7 attempted, 0 failed — Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:71 (`swift/immutability`). Check by hand: 0 findings.
+    - The item of 2026-12-06 11:48 (FilesGraphTree.swift:76) is confirmed as corrected at its cause. `joined(leaves:folders:)` gives each path one time, and `FilesGraphTreeState.read()` does not stop the process on a duplicate path.
+    - The folder names agree with the order for this work: one folder on the disk has the name from the list of the files, and two different folders both stay.
+    - Seen, and not recorded as a finding, because the order says that the name comes from the list of the files: when the index has `docs/a.txt` and the disk has `Docs`, the remove of the last listed file in the folder changes the id of the folder from `docs` to `Docs`. The feed gives this as one change. This is from a read of the code, and not from a test.
+    - No `swift build` and no `swift test` ran in this step.
+    - next: implement the open item of the Review Findings of 2026-12-06 12:16 and obey the note below it, then review again
+  timestamp: 2026-12-06T18:20:07.597481+00:00
+- actor: claude-code
+  id: 01m969c1m9mbk8pa38xfr5y261
+  text: |-
+    ### finish iteration 3 — findings
+    - implement: changed — 4 files
+    - test: green — swift test, 3489 tests in 295 suites passed
+    - commit: 865371a5, 07bc4a6a
+    - review: findings — Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:71 (the findings of iterations 1 and 2 are corrected)
+  timestamp: 2026-12-06T18:20:30.217937+00:00
+- actor: claude-code
+  id: 01m969sv9e6vym86v3zk4s80gy
+  text: |-
+    ### implement — changed
+    - evidence: The finding of 2026-12-06 12:16 is corrected. `FilesGraphTree.items` makes the leaves and the folders with expressions and no loop. The folders are each folder for which `package(at:)` gives `nil`. `FilesGraphTree.namedAsListed` had the same pattern (`var names`), and it is now a `reduce(into:)`. No behavior changed.
+    - evidence: The existing test "files gives a package and not a folder in it" shows that a folder in a package stays out of the tree, so no new test was necessary.
+    - evidence: `docs/GUIDE.md` now tells that the name of a folder comes from the list of the files while the list has a file in the folder, and else from the disk.
+    - evidence: The filter passed with 86 tests in 3 suites. The full `swift test` passed with 3493 tests in 295 suites.
+    - next: review
+  timestamp: 2026-12-06T18:28:02.478258+00:00
 position_column: doing
-position_ordinal: '8380'
+position_ordinal: 8a80
 title: The write guard of the `files` endpoint
 ---
 The `files` endpoint is read-only today. Each mutation uses the one `FileContext` and the `PathGuard` of the verbs, so the endpoint and `tools.files` obey the same limits. A file has no `layer`, no `enabled` and no diagnostics.
@@ -201,4 +272,34 @@ One package at a time, in the dependency order:
 > 1 file(s) not reviewed by the engine — no validator matched:
 > - `docs/GUIDE.md` — no validator matches this file. It was compared with the code by hand.
 
-- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FileWalker.swift:307` `card/each write gives one change` — An existing folder goes out of the tree when its first entry is an entry that the tree does not show. `emptyFolders(under:excluding:)` tests the raw entries of the folder (`visible.isEmpty`), and not the entries that the tree shows. Example: git ignores `*.log`, and the tree shows the empty folder `Logs`. `addFile` writes `Logs/a.log`. The file listing does not give `Logs/a.log`, and `Logs` is no longer empty for the walk, so `changes(after:)` gives `removed: ["Logs"]`, but the folder is on the disk. The remove of `Logs/a.log` then gives `added: ["Logs"]`. The same occurs for a file or a folder that a host pattern excludes, for an ignored folder in the folder, and for a symbolic link. From the same cause, `makeDirectory` of `Sources/build` with `parents`, where git ignores `build/`, makes the new folder `Sources` that no rule excludes, and gives no change. This is also against the new text of `docs/GUIDE.md`: "`Query.files` gives each file and each folder, also an empty folder" and "A write to a path that `Query.files` does not give is no change there". Give each folder that the walk enters and that the rules do not exclude, whatever it holds, so that a folder goes out of the tree only when it goes away or when a rule excludes it. Keep the rule that a folder in a package is part of the package. Correct the test `filesSkipsTheIgnoredEmptyFolders`, which expects no `Sources`. Add tests: a write of an ignored file, and of a file that a host pattern excludes, into an empty folder gives no change. #tool-consistency
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FileWalker.swift:307` `card/each write gives one change` — An existing folder goes out of the tree when its first entry is an entry that the tree does not show. `emptyFolders(under:excluding:)` tests the raw entries of the folder (`visible.isEmpty`), and not the entries that the tree shows. Example: git ignores `*.log`, and the tree shows the empty folder `Logs`. `addFile` writes `Logs/a.log`. The file listing does not give `Logs/a.log`, and `Logs` is no longer empty for the walk, so `changes(after:)` gives `removed: ["Logs"]`, but the folder is on the disk. The remove of `Logs/a.log` then gives `added: ["Logs"]`. The same occurs for a file or a folder that a host pattern excludes, for an ignored folder in the folder, and for a symbolic link. From the same cause, `makeDirectory` of `Sources/build` with `parents`, where git ignores `build/`, makes the new folder `Sources` that no rule excludes, and gives no change. This is also against the new text of `docs/GUIDE.md`: "`Query.files` gives each file and each folder, also an empty folder" and "A write to a path that `Query.files` does not give is no change there". Give each folder that the walk enters and that the rules do not exclude, whatever it holds, so that a folder goes out of the tree only when it goes away or when a rule excludes it. Keep the rule that a folder in a package is part of the package. Correct the test `filesSkipsTheIgnoredEmptyFolders`, which expects no `Sources`. Add tests: a write of an ignored file, and of a file that a host pattern excludes, into an empty folder gives no change.
+
+## Review Findings (2026-12-06 11:48)
+
+> Scope: `review sha e9ddc866~1..e9ddc866` — reviewed the diffs only — lines this change added or modified. 5 file(s) reviewed, 3 not reviewed. The engine gave 0 findings (7 attempted, 2 refuted, 0 failed). The finding below comes from the check of the correction by hand.
+
+> 2 file(s) not reviewed — excluded by an ignore rule:
+> - `.kanban/ (from .reviewignore)` — 2 file(s)
+
+> 1 file(s) not reviewed by the engine — no validator matched:
+> - `docs/GUIDE.md` — no validator matches this file. It was compared with the code by hand.
+
+> The item of 2026-12-06 11:26 is confirmed as corrected: the tree gives each folder that no rule excludes, whatever the folder holds.
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:76` `card/each write gives one change` — A path that changes from a file to a folder during one read of the tree stops the process. `items(under:excluding:)` reads the files first (`FolderFiles.list`), and walks the folders after that (`FileWalker.folders`). Example: the list gives the file `config`. Then a checkout of a branch replaces it with the folder `config/`, which holds files. The walk then gives the folder `config`. The path is now in `leaves` and in `folders`, so `items` gives two items with the path `config`. `FilesGraphTreeState.read()` gives them to `Dictionary(uniqueKeysWithValues:)`, which stops the process with "Duplicate values for key". `Query.files` gives the same id two times. The watch starts a read while the disk changes, so the two can occur at the same time. Before this change, only a folder that was empty, or that held an empty folder, could cause this. Now each folder can. Make sure that `items` gives each path one time, whatever changes on the disk between the two reads: for example, when a path is in the two sets, keep the folder, because the walk of the folders is the later read. Add a test with a fixed order that gives the two reads a path that is a file in the first and a folder in the second. The test must not depend on the speed of the machine. #tool-consistency
+
+## Review Findings (2026-12-06 12:16)
+
+> Scope: `review sha e9ddc866..07bc4a6a` — reviewed the diffs only — lines this change added or modified. 3 file(s) reviewed, 3 not reviewed.
+
+> 2 file(s) not reviewed — excluded by an ignore rule:
+> - `.kanban/ (from .reviewignore)` — 2 file(s)
+
+> 1 file(s) not reviewed — no validator matched:
+> - `docs/GUIDE.md` — no validator matches this file. It was compared with the code by hand.
+
+> The item of 2026-12-06 11:48 is confirmed as corrected at its cause: `joined(leaves:folders:)` gives each path one time.
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraphTree.swift:71` `swift/immutability` — `readFolders` is a `var` accumulator that a `for` loop fills (lines 76-82) through a nested if/else. A reader must read the whole loop to learn the final set, and the rule asks for a `map`/`compactMap` build instead. Build the two sets from separate expressions, for example `let packageFolders = Set(namedFolders.compactMap { packages.package(at: $0) })` and `let plainFolders = Set(namedFolders).subtracting(packageFolders)`, then combine them with `readLeaves`. Remove the `var` accumulators. If `packages.package(at:)` mutates `packages`, first check that the two expressions can run in turn without a conflicting access.
+
+> Note of the reviewer for the item above: do not copy the `subtracting` expression of the example. `package(at:)` gives the outer package for a folder in a package. For `demo.app` and `demo.app/Contents` it gives `demo.app` two times, so `subtracting` keeps `demo.app/Contents`, and the tree then shows a folder in the package. Make the set of the folders from each folder for which `package(at:)` gives `nil`.

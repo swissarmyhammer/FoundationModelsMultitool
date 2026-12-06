@@ -105,11 +105,13 @@ same path guard and the same change journal:
 | `Mutation.patchFiles` | `patch` | `patch` |
 | `Mutation.addFolder` | `makeDirectory` | `makeDirectory` |
 | `Mutation.removeFolder` | `removeDirectory` | `removeDirectory` |
-| `Query.glob` | `glob` | none |
-| `Query.grep` | `grep` | none |
+| `Query.glob` | `glob` | `globFiles`, `matchFiles` |
+| `Query.grep` | `grep` | `grepFiles`, `searchFiles` |
 
 - Each field takes the parameter names of its verb, with the same aliases
   (for example `file` for `path`). `Query.file` takes `id` for `path`.
+- `Query.glob` and `Query.grep` obey the ignore rules of git and the
+  `excludePatterns` of the host, as their verbs do.
 - A mutation of an external client gives `EXTERNAL_CLIENT_READ_ONLY`, and a
   mutation on a read-only session gives `FILE_READ_ONLY`. A path outside the
   session gives `PATH_REFUSED`. A call that the verb refuses gives
@@ -141,6 +143,12 @@ same path guard and the same change journal:
   path that an exclude pattern of the host names. A package, for example an
   `.rtfd` document, is one item, and the folders in it are part of it. The
   folder of another repository in the repository of the session is one item too.
+- When the git index and the disk give one folder two names that differ only in
+  the letter case, the folder has the name from the list of the files while the
+  list has a file in the folder, and else the name from the disk. Thus, when git
+  has `docs/a.txt` and the disk has `Docs`, the remove of the last listed file
+  in the folder changes the id of the folder from `docs` to `Docs`. Two
+  different folders on a volume with case-sensitive names both stay.
 - A folder goes out of `Query.files` only when it goes away or when a rule
   excludes it. A write of an ignored file into a folder changes no folder there.
 - A write to a path that `Query.files` gives is one change in the `changes`

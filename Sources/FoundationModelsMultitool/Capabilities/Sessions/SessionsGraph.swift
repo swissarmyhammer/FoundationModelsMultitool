@@ -110,7 +110,8 @@ import Synchronization
 /// with one change log and one cursor.
 ///
 /// The name rewrite takes the general query verbs, for example `listSessions`
-/// for `sessions`, and the aliases of ``rules``.
+/// for `sessions`, and the aliases of ``rules``, which include the aliases
+/// of the `sessions` tool (``SessionNames``).
 public final class SessionsGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "sessions"
@@ -122,93 +123,39 @@ public final class SessionsGraph: GraphQLEndpoint {
     static let changeLogCapacity = 1024
 
     /// The other names that a call can write for the names of the schema
-    /// (D86): `agent` and `folder` for the `agentId` and the `cwd` of a
-    /// session, `short_id` and `shortID` for its `shortId`, `sessionRecap`
-    /// for its `recap` and `recapTime` for its `recapAt`, `sessionId` for
-    /// the `id` of `session`, `id` for the `sessionId` of `inbox`,
-    /// `sessionsPage` and `pagedSessions` for
-    /// `sessionPage`, `cursor` for its `after`, `items` and `nodes` for the
-    /// `sessions` of a page, `endCursor` for its `nextCursor`,
-    /// `sessionChanges` for the `changes` subscription, `exportSession` for
-    /// the `export` field of a session and `includeThoughts` for its
-    /// `thoughts`; for the arguments of `searchSessions` the names of the
-    /// arguments of the `search sessions` op (`text` and `q` for `query`,
-    /// `cwd` for `folder`, `includeArchived` for `archived`, `limit` for
-    /// `first`), `sessionId` for `session` and `cursor` for `after`; `items`,
-    /// `nodes` and `sessions` for the `results` of a search page, `endCursor`
-    /// for its `nextCursor`, and `date` for the `at` of a hit;
-    /// `imported_from` and `provenance` for the `importedFrom` of a session,
-    /// and the snake-case names (`source_id`, `source_path`, `source_title`,
-    /// `source_last_date`, `imported_at`, `skipped_record_count`), `sourceID`
-    /// for `sourceId` and `skipped` for `skippedRecordCount` of its
-    /// provenance; for the arguments of `externalSessions` the names of the
-    /// arguments of the `list external sessions` op (`agent` and `from` for
-    /// `source`, `cwd` for `folder`, `includeAutomated` for `automated`,
-    /// `limit` for `first`) and `cursor` for `after`; `items` and `nodes`
-    /// for the `sessions` of an external session page and `endCursor` for its
-    /// `nextCursor`; `sourceID` and `source_id` for the `sourceId` of an
-    /// external session and of its key, `folder` for the `cwd` of an
-    /// external session, `continued_sessions` and `continuations` for its
-    /// `continuedSessions`, `file_path` and `absolutePath` for its
-    /// `filePath`, and `sessionId` for the `id` and `created_at` for
-    /// the `createdAt` of a continuation; `countExternalSessions` for
-    /// `externalSessionCounts`, `agent` and `from` for its `source`, `cwd`
-    /// for its `folder`, and `typed` and `automated` for the `typedCount`
-    /// and the `automatedCount` of its counts; `cwd` for the `folder` of
-    /// `externalSessionChanges`,
-    /// and `agent` and `from` for the `source`, and `sourceId` and
-    /// `sourceID` for the `id`, of `externalSessionUpdates`; the bare verb of each
-    /// mutation, and the names of the tool op of each mutation for the fields
-    /// of its input.
+    /// (D86).
+    ///
+    /// The aliases of the root fields, of the arguments and of the input
+    /// fields come from the tables of ``SessionNames``, which the `sessions`
+    /// tool reads too. The aliases here are only those of the result types:
+    /// the tool has no such names.
     static let rules = GraphQLNameRules(
-        aliases: GraphQLAliasTable(
-            byType: SessionsGraphMutation.aliasTables.merging([
-                "Session": [
-                    "agentId": ["agent"], "cwd": ["folder"], "shortId": ["short_id", "shortID"],
-                    "export": ["exportSession"], "recap": ["sessionRecap"], "recapAt": ["recapTime"],
-                    "importedFrom": ["imported_from", "provenance"],
-                ],
-                "SessionImportProvenance": [
-                    "sourceId": ["source_id", "sourceID"], "sourcePath": ["source_path"],
-                    "sourceTitle": ["source_title"],
-                    "sourceLastDate": ["source_last_date"], "importedAt": ["imported_at"],
-                    "skippedRecordCount": ["skipped_record_count", "skipped"],
-                ],
-                "SessionPage": ["sessions": ["items", "nodes"], "nextCursor": ["endCursor"]],
-                "SessionSearchConnection": [
-                    "results": ["items", "nodes", "sessions"], "nextCursor": ["endCursor"],
-                ],
-                "SessionSearchHit": ["at": ["date"]],
-                "ExternalSessionPage": ["sessions": ["items", "nodes"], "nextCursor": ["endCursor"]],
-                "ExternalSession": [
-                    "sourceId": ["sourceID", "source_id"], "cwd": ["folder"],
-                    "continuedSessions": ["continued_sessions", "continuations"],
-                    "filePath": ["file_path", "absolutePath"],
-                ],
-                "ExternalSessionContinuation": ["id": ["sessionId"], "createdAt": ["created_at"]],
-                "ExternalSessionKey": ["sourceId": ["sourceID", "source_id"]],
-                "Query": [
-                    "sessionPage": ["sessionsPage", "pagedSessions"],
-                    "externalSessionCounts": ["countExternalSessions"],
-                ],
-                "ExternalSessionCounts": ["typedCount": ["typed"], "automatedCount": ["automated"]],
-                "Subscription": ["changes": ["sessionChanges"]],
-            ]) { mutation, _ in mutation },
-            byField: [
-                "Query.session": ["id": ["sessionId"]], "Query.inbox": ["sessionId": ["id"]],
-                "Query.sessionPage": ["after": ["cursor"]], "Session.export": ["thoughts": ["includeThoughts"]],
-                "Query.searchSessions": [
-                    "query": ["text", "q"], "folder": ["cwd"], "session": ["sessionId"],
-                    "archived": ["includeArchived"], "first": ["limit"], "after": ["cursor"],
-                ],
-                "Query.externalSessions": [
-                    "source": ["agent", "from"], "folder": ["cwd"], "automated": ["includeAutomated"],
-                    "first": ["limit"], "after": ["cursor"],
-                ],
-                "Query.externalSessionCounts": ["source": ["agent", "from"], "folder": ["cwd"]],
-                "Subscription.externalSessionChanges": ["folder": ["cwd"]],
-                "Subscription.externalSessionUpdates": ["source": ["agent", "from"], "id": ["sourceId", "sourceID"]],
-            ]))
+        aliases: GraphQLAliasTable(byType: [
+            "Session": [
+                "agentId": ["agent"], "cwd": ["folder"], "shortId": ["short_id", "shortID"],
+                "export": SessionNames.session.fieldAliases(of: "export", for: ExportSession.self),
+                "recap": ["sessionRecap"], "recapAt": ["recapTime"], "importedFrom": ["imported_from", "provenance"],
+            ],
+            "SessionImportProvenance": [
+                "sourceId": ["source_id", "sourceID"], "sourcePath": ["source_path"],
+                "sourceTitle": ["source_title"],
+                "sourceLastDate": ["source_last_date"], "importedAt": ["imported_at"],
+                "skippedRecordCount": ["skipped_record_count", "skipped"],
+            ],
+            "SessionPage": ["sessions": ["items", "nodes"], "nextCursor": ["endCursor"]],
+            "SessionSearchConnection": ["results": ["items", "nodes", "sessions"], "nextCursor": ["endCursor"]],
+            "SessionSearchHit": ["at": ["date"]],
+            "ExternalSessionPage": ["sessions": ["items", "nodes"], "nextCursor": ["endCursor"]],
+            "ExternalSession": [
+                "sourceId": ["sourceID", "source_id"], "cwd": ["folder"],
+                "continuedSessions": ["continued_sessions", "continuations"],
+                "filePath": ["file_path", "absolutePath"],
+            ],
+            "ExternalSessionContinuation": ["id": ["sessionId"], "createdAt": ["created_at"]],
+            "ExternalSessionKey": ["sourceId": ["sourceID", "source_id"]],
+            "ExternalSessionCounts": ["typedCount": ["typed"], "automatedCount": ["automated"]],
+        ]),
+        nouns: SessionNames.tables)
 
     /// The name of the endpoint.
     public let name = endpointName

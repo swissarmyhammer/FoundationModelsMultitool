@@ -184,7 +184,6 @@ struct ExternalSessionReading: Sendable {
 struct ListExternalSessions {
     /// The source agent.
     @Guide(description: "Optional. The source agent: claude-code or codex. The default is each source.")
-    @OperationParam(aliases: ["agent", "from"])
     var source: String?
 
     /// The working folder of the sessions.
@@ -193,7 +192,6 @@ struct ListExternalSessions {
             Optional. The absolute path of the working folder of the sessions, or . for the folder of your session. \
             ~ expands. The default is each folder.
             """)
-    @OperationParam(aliases: ["cwd"])
     var folder: String?
 
     /// Whether the automated sessions also show.
@@ -202,12 +200,10 @@ struct ListExternalSessions {
             Optional. True to also give the sessions that a program started. The default is false: only the \
             sessions that a person typed.
             """)
-    @OperationParam(aliases: ["includeAutomated"])
     var automated: Bool?
 
     /// The most sessions to give.
     @Guide(description: "Optional. The most sessions to give: 1 to 50. The default is 20.")
-    @OperationParam(aliases: ["first"])
     var limit: Int?
 }
 
@@ -244,7 +240,6 @@ extension ListExternalSessions {
 struct CountExternalSessions {
     /// The source agent.
     @Guide(description: "Optional. The source agent: claude-code or codex. The default is each source.")
-    @OperationParam(aliases: ["agent", "from"])
     var source: String?
 
     /// The working folder of the sessions.
@@ -253,7 +248,6 @@ struct CountExternalSessions {
             Optional. The absolute path of the working folder of the sessions, or . for the folder of your session. \
             ~ expands. The default is each folder.
             """)
-    @OperationParam(aliases: ["cwd"])
     var folder: String?
 }
 
@@ -289,22 +283,18 @@ extension CountExternalSessions {
 struct ReadExternalSession {
     /// The source agent.
     @Guide(description: "The source agent: claude-code or codex.")
-    @OperationParam(aliases: ["agent", "from"])
     var source: String
 
     /// The id of the session.
     @Guide(description: "The id of the session that list external sessions gives.")
-    @OperationParam(aliases: ["sourceId", "sourceID"])
     var id: String
 
     /// The first turn to give.
     @Guide(description: "Optional. The first turn to give, from 1. The default is 1.")
-    @OperationParam(aliases: ["from_turn", "start"])
     var fromTurn: Int?
 
     /// The most turns to give.
     @Guide(description: "Optional. The most turns to give: 1 to 50. The default is 10.")
-    @OperationParam(aliases: ["limit", "count"])
     var turns: Int?
 }
 
@@ -339,12 +329,10 @@ extension ReadExternalSession {
 struct ContinueExternalSession {
     /// The source agent.
     @Guide(description: "The source agent: claude-code or codex.")
-    @OperationParam(aliases: ["agent", "from"])
     var source: String
 
     /// The id of the session.
     @Guide(description: "The id of the session that list external sessions gives.")
-    @OperationParam(aliases: ["sourceId", "sourceID"])
     var id: String
 
     /// The working folder of the new session.
@@ -353,7 +341,6 @@ struct ContinueExternalSession {
             Optional. The absolute path of the folder of the new session, or . for the folder of your session. ~ \
             expands. The default is the working folder of the source session.
             """)
-    @OperationParam(aliases: ["cwd"])
     var folder: String?
 
     /// The name of the new session.
@@ -362,7 +349,6 @@ struct ContinueExternalSession {
             Optional. The name of the new session. The default is the name that the host gives. When a session of \
             the folder has the name, the new session gets the next free number.
             """)
-    @OperationParam(aliases: ["title"])
     var name: String?
 }
 
@@ -398,7 +384,6 @@ extension ContinueExternalSession {
 struct RebuildExternalSessionIndex {
     /// The source agent.
     @Guide(description: "The source agent: claude-code or codex.")
-    @OperationParam(aliases: ["agent", "from"])
     var source: String
 }
 

@@ -59,7 +59,6 @@ struct SearchSessions {
             folder:<path> (folder:. is your folder), from:user, from:agent, from:message, from:tool, from:plan, \
             from:thought, after:YYYY-MM-DD, before:YYYY-MM-DD and is:archived.
             """)
-    @OperationParam(aliases: ["text", "q"])
     var query: String
 
     /// The folder of the sessions.
@@ -67,12 +66,10 @@ struct SearchSessions {
         description: """
             Optional. The absolute path of the folder of the sessions, or . for the folder of your session. ~ expands.
             """)
-    @OperationParam(aliases: ["cwd"])
     var folder: String?
 
     /// True to include the archived sessions.
     @Guide(description: "Optional. True to also search the archived sessions. The default is false.")
-    @OperationParam(aliases: ["includeArchived"])
     var archived: Bool?
 
     /// The most sessions to give.

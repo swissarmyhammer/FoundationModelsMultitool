@@ -64,7 +64,7 @@ public struct BackoffPolicy: Sendable, Equatable {
     public var maxDelay: Duration
 
     /// The maximum number of connect attempts before the connect fails with
-    /// ``MCPServerError/backoffExhausted(serverName:attempts:lastError:)``.
+    /// ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:)``.
     /// Defaults to 5.
     public var maxAttempts: Int
 
@@ -131,7 +131,14 @@ public enum MCPServerError: Error, Sendable, Equatable, LostRunError {
     /// Every attempt of one `MCPServer.connect(via:backoffPolicy:)` call
     /// failed — carries the name of the server, how many attempts were made,
     /// and a human-readable description of the last underlying failure.
-    case backoffExhausted(serverName: String, attempts: Int, lastError: String)
+    ///
+    /// `stdioError` is that last failure as a typed value when a
+    /// `StdioServerProcess` threw it, and `nil` for each other failure. Thus a
+    /// host identifies a spawn failure, and reads its `errno`, with no parse
+    /// of a string.
+    case backoffExhausted(
+        serverName: String, attempts: Int, lastError: String,
+        stdioError: StdioServerProcess.StdioServerProcessError?)
 
     /// A `MCPServer.connect(via:backoffPolicy:)` factory call failed with an
     /// error whose `NonRetryableConnectError` conformance answers
@@ -140,10 +147,15 @@ public enum MCPServerError: Error, Sendable, Equatable, LostRunError {
     /// connection. Carries the name of the server and a human-readable
     /// description of the underlying failure.
     ///
-    /// Unlike ``backoffExhausted(serverName:attempts:lastError:)``, this fires
+    /// Unlike ``backoffExhausted(serverName:attempts:lastError:stdioError:)``, this fires
     /// after exactly one attempt: the connect never retries, and never sleeps
     /// between attempts for, an error classified this way.
-    case connectConfigurationFailed(serverName: String, underlying: String)
+    ///
+    /// `stdioError` is the underlying failure as a typed value when a
+    /// `StdioServerProcess` threw it, and `nil` for each other failure.
+    case connectConfigurationFailed(
+        serverName: String, underlying: String,
+        stdioError: StdioServerProcess.StdioServerProcessError?)
 
     /// One single connect attempt inside the retry loop of
     /// `MCPServer.connect(via:backoffPolicy:)` exceeded its

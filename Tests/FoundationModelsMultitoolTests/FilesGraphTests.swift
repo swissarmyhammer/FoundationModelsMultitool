@@ -97,6 +97,26 @@ struct FilesGraphTests {
                 at: root.appendingPathComponent(path, isDirectory: true), withIntermediateDirectories: true)
         }
 
+        /// Gives a folder another name, with the exact bytes of that name.
+        /// The other name can differ only in the letter case or in the text
+        /// form of a character.
+        ///
+        /// - Parameters:
+        ///   - path: The path of the folder, relative to the session folder.
+        ///   - newPath: The new path, relative to the session folder.
+        func renameFolder(_ path: String, to newPath: String) throws {
+            try #require(Foundation.rename(root.path + "/" + path, root.path + "/" + newPath) == 0)
+        }
+
+        /// Tells if two names that differ only in the letter case are two
+        /// items on the volume of the session folder.
+        ///
+        /// - Returns: `true` for a volume with case-sensitive names.
+        func hasCaseSensitiveNames() throws -> Bool {
+            let values = try root.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+            return try #require(values.volumeSupportsCaseSensitiveNames as Bool?)
+        }
+
         /// Reads the path of each item of the tree.
         ///
         /// - Returns: The paths, in the order of the response.
@@ -328,6 +348,122 @@ struct FilesGraphTests {
         try GitFixture.initRepository(at: setup.root.appendingPathComponent("Clone", isDirectory: true))
 
         #expect(try await setup.treePaths() == ["Clone"])
+    }
+
+    @Test("a folder whose letter case differs in the git index is in the tree one time, with the name of the index")
+    func aFolderWithAnotherLetterCaseIsOneFolder() async throws {
+        let setup = Setup()
+        try setup.write("docs/sub/a.txt")
+        try GitFixture.initRepository(at: setup.root)
+        try GitFixture.stageAll(in: setup.root)
+        try setup.renameFolder("docs/sub", to: "docs/Sub")
+        try setup.renameFolder("docs", to: "Docs")
+        try setup.makeFolder("Docs/Sub/Empty")
+
+        // On a case-sensitive volume the file of the index is absent, and the
+        // file of the disk is a new file.
+        let expected =
+            try setup.hasCaseSensitiveNames()
+            ? ["Docs", "Docs/Sub", "Docs/Sub/Empty", "Docs/Sub/a.txt"]
+            : ["docs", "docs/sub", "docs/sub/Empty", "docs/sub/a.txt"]
+        #expect(try await setup.treePaths() == expected)
+    }
+
+    @Test("a package whose letter case differs in the git index is in the tree one time")
+    func aPackageWithAnotherLetterCaseIsOnePackage() async throws {
+        let setup = Setup()
+        try setup.write("demo.app/Contents/Info.plist")
+        try GitFixture.initRepository(at: setup.root)
+        try GitFixture.stageAll(in: setup.root)
+        try setup.renameFolder("demo.app", to: "Demo.app")
+
+        let expected = try setup.hasCaseSensitiveNames() ? ["Demo.app"] : ["demo.app"]
+        #expect(try await setup.treePaths() == expected)
+    }
+
+    @Test("the id of a folder has the same text form as the ids of its files")
+    func aFolderHasTheTextFormOfItsFiles() async throws {
+        let setup = Setup()
+        let composed = "caf\u{E9}"
+        let decomposed = "cafe\u{301}"
+        try setup.write(decomposed + "/a.txt")
+        // Foundation can write a name in another text form than the form that
+        // it gets. The rename sets the exact bytes.
+        try setup.renameFolder(decomposed, to: composed)
+        try GitFixture.initRepository(at: setup.root)
+        try GitFixture.stageAll(in: setup.root)
+        try setup.renameFolder(composed, to: decomposed)
+
+        let paths = try await setup.treePaths()
+
+        // Two equal strings can have different bytes, so the case compares
+        // the bytes.
+        try #require(paths.count == 2)
+        #expect(Array(paths[1].utf8) == Array((paths[0] + "/a.txt").utf8))
+    }
+
+    @Test("each folder of the walk gets the name of the list, at each level of the path")
+    func eachLevelGetsTheNameOfTheList() {
+        let names = FilesGraphTree.namedAsListed(
+            ["Docs", "Docs/Other", "Docs/Sub", "Docs/Sub/Empty"], files: ["docs/sub/a.txt"]
+        ) { _, _ in true }
+
+        #expect(names == ["docs", "docs/Other", "docs/sub", "docs/sub/Empty"])
+    }
+
+    @Test("two different folders whose names differ only in the letter case both stay")
+    func twoDifferentFoldersBothStay() {
+        let walked = ["Docs", "Docs/Sub", "docs", "docs/Sub"]
+
+        let names = FilesGraphTree.namedAsListed(walked, files: ["docs/Sub/a.txt"]) { _, _ in false }
+
+        #expect(names == walked)
+    }
+
+    @Test("the walk examines the disk only for names that differ only in the letter case")
+    func onlyNamesWithAnotherLetterCaseAreExamined() {
+        var examined: [[String]] = []
+
+        _ = FilesGraphTree.namedAsListed(
+            ["Empty", "Guide", "Sources"], files: ["Sources/a.swift", "guide/a.txt"]
+        ) { listed, walked in
+            examined.append([listed, walked])
+            return true
+        }
+
+        #expect(examined == [["guide", "Guide"]])
+    }
+
+    @Test("two folders on the disk are not the same folder, and a folder is the same folder as itself")
+    func theIdentityOfAFolderIsItsPlaceOnTheDisk() throws {
+        let setup = Setup()
+        try setup.makeFolder("First")
+        try setup.makeFolder("Second")
+
+        #expect(FilesGraphTree.isSameFolder("First", "First", under: setup.root))
+        #expect(!FilesGraphTree.isSameFolder("First", "Second", under: setup.root))
+        #expect(!FilesGraphTree.isSameFolder("First", "Absent", under: setup.root))
+    }
+
+    @Test("a path that is a file in the list and a folder in the later walk is only a folder")
+    func aFileThatBecameAFolderIsAFolder() {
+        let tree = FilesGraphTree.joined(leaves: ["config", "main.swift"], folders: ["config", "config/Inner"])
+
+        #expect(tree.leaves == ["main.swift"] && tree.folders == ["config", "config/Inner"])
+    }
+
+    @Test("a path that is a file and also holds a file of the same list is only a folder")
+    func aFileThatHoldsAFileIsAFolder() {
+        let tree = FilesGraphTree.joined(leaves: ["config", "config/a.txt"], folders: [])
+
+        #expect(tree.leaves == ["config/a.txt"] && tree.folders == ["config"])
+    }
+
+    @Test("a folder that became a file after the list of its files is one folder, with its files")
+    func aFolderThatBecameAFileStaysAFolder() {
+        let tree = FilesGraphTree.joined(leaves: ["config/a.txt"], folders: [])
+
+        #expect(tree.leaves == ["config/a.txt"] && tree.folders == ["config"])
     }
 
     @Test("a tree item whose attributes cannot be read logs the read failure at the error level")

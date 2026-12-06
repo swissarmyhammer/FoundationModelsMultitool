@@ -146,23 +146,9 @@ public struct SessionsTool: Tool, OperationDescribing {
                 AnyOperation(ContinueExternalSession.self),
                 AnyOperation(RebuildExternalSessionIndex.self),
             ],
-            resolver: OperationResolver(verbAliases: Self.verbAliases))
+            resolver: OperationResolver(
+                nouns: SessionNames.tables, verbAliases: SessionNames.toolVerbAliases))
     }
-
-    /// The verb aliases of the tool over the default aliases of the
-    /// resolver: `read` stays `read`. The default table makes `read` the
-    /// verb `get`, and then `read inbox` names no operation. `save` is
-    /// `export`, `branch` is `fork`, `find` and `grep` are `search`,
-    /// `publish` is `share`, and `refresh` is `update` (D86).
-    static let verbAliases: [String: String] = [
-        ReadInbox.verb: ReadInbox.verb,
-        "save": ExportSession.verb,
-        "branch": ForkSession.verb,
-        "find": SearchSessions.verb,
-        "grep": SearchSessions.verb,
-        "publish": ShareSession.verb,
-        "refresh": UpdateShare.verb,
-    ]
 
     /// The model-facing name of the tool: `sessions`.
     public var name: String {
