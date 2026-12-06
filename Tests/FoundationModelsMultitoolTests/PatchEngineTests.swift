@@ -13,7 +13,8 @@ import Testing
 /// update that aborts the whole patch byte-identical; the phase-1 correctives
 /// (add-onto-existing, delete of a missing file, a binary update target);
 /// per-file encoding and line-ending preservation; a phase-2 stage failure that
-/// leaves every destination untouched with no temporary files behind; a pure
+/// leaves every destination untouched with no temporary files behind; a commit
+/// or a removal that fails, after which the steps before it are undone; a pure
 /// rename that moves byte-identical content; and the cross-file conflict rules
 /// (move-destination collisions and same-final-path duplicates abort, while
 /// legal swaps and rotations pass).
@@ -366,16 +367,163 @@ import Testing
             Issue.record("expected .corrective when a move source cannot be unlinked")
             return
         }
-        // Removals run after commits, so the destination was written — but the
-        // source still exists, so the engine must not have claimed a completed
-        // move; it reports the failure instead.
+        // Removals run after commits, so the destination was written — and the
+        // undo removed it again, so the patch changed no file.
         #expect(Self.bytes(source) == payload)
-        #expect(Self.bytes(destination) == payload)
+        #expect(Self.entries(of: root) == ["locked-source.txt"])
     }
 
-    // MARK: Post-commit failure reporting
+    // MARK: The undo of a patch that fails
 
-    @Test func commitFailurePartwayCarriesTheOutcomesThatCommitted() throws {
+    /// The names of the entries of a directory, hidden ones included, in order.
+    ///
+    /// - Parameter root: the directory.
+    /// - Returns: the names.
+    private static func entries(of root: URL) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).sorted()
+    }
+
+    @Test func aCommitThatFailsUndoesTheWritesBeforeIt() throws {
+        let (root, pathGuard) = Self.makeFixture()
+        let first = try Self.seed(Data("first\n".utf8), named: "first.txt", in: root)
+        let locked = try Self.seed(Data("locked\n".utf8), named: "locked.txt", in: root)
+        #expect(TestSupport.setImmutable(locked, to: true))
+        defer { TestSupport.setImmutable(locked, to: false) }
+
+        let failure = Self.failure(
+            PatchEngine.apply(
+                [
+                    .addFile(path: TestSupport.path("added.txt", in: root), contents: "added\n"),
+                    .updateFile(path: first, movePath: nil, pairs: [(find: "first", replace: "FIRST")]),
+                    .updateFile(path: locked, movePath: nil, pairs: [(find: "locked", replace: "LOCKED")]),
+                ], using: pathGuard, capturingContent: true))
+
+        #expect(Self.bytes(first) == Data("first\n".utf8))
+        #expect(Self.entries(of: root) == ["first.txt", "locked.txt"])
+        #expect(failure.committedOutcomes.isEmpty)
+    }
+
+    @Test func aRemovalThatFailsUndoesTheWholePatch() throws {
+        let (root, pathGuard) = Self.makeFixture()
+        let contents = ["doomed.txt", "gone.txt", "left.txt", "mover.txt", "right.txt", "taken.txt"]
+        let paths = try contents.map { try Self.seed(Data("\($0)\n".utf8), named: $0, in: root) }
+        #expect(TestSupport.setImmutable(paths[0], to: true))
+        defer { TestSupport.setImmutable(paths[0], to: false) }
+
+        // A delete, a swap and a move onto a file all land before the last
+        // delete fails.
+        let failure = Self.failure(
+            PatchEngine.apply(
+                [
+                    .deleteFile(path: paths[1]),
+                    .updateFile(path: paths[2], movePath: paths[4], pairs: []),
+                    .updateFile(path: paths[4], movePath: paths[2], pairs: []),
+                    .updateFile(path: paths[3], movePath: paths[5], pairs: []),
+                    .deleteFile(path: paths[0]),
+                ], using: pathGuard))
+
+        #expect(paths.map(Self.bytes) == contents.map { Data("\($0)\n".utf8) })
+        #expect(Self.entries(of: root) == contents)
+        #expect(failure.committedOutcomes.isEmpty)
+    }
+
+    @Test func aPatchThatAppliesLeavesNoTemporaryFile() throws {
+        let (root, pathGuard) = Self.makeFixture()
+        let changed = try Self.seed(Data("old\n".utf8), named: "changed.txt", in: root)
+        let gone = try Self.seed(Data("gone\n".utf8), named: "gone.txt", in: root)
+
+        _ = try Self.apply(
+            [
+                .updateFile(path: changed, movePath: nil, pairs: [(find: "old", replace: "new")]),
+                .deleteFile(path: gone),
+            ], using: pathGuard)
+
+        #expect(Self.entries(of: root) == ["changed.txt"])
+    }
+
+    @Test func aMoveOntoAFolderChangesNothing() throws {
+        let (root, pathGuard) = Self.makeFixture()
+        let source = try Self.seed(Data("payload\n".utf8), named: "source.txt", in: root)
+        let folder = root.appendingPathComponent("folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let inside = try Self.seed(Data("inside\n".utf8), named: "inside.txt", in: folder)
+
+        _ = Self.failure(
+            PatchEngine.apply([.updateFile(path: source, movePath: folder.path, pairs: [])], using: pathGuard))
+
+        #expect(Self.bytes(inside) == Data("inside\n".utf8))
+        #expect(Self.entries(of: root) == ["folder", "source.txt"])
+    }
+
+    // MARK: Another writer
+
+    /// The fixed order of the race: the patch is staged, another writer makes
+    /// the file that the patch adds, or the file that it moves to, and then
+    /// the commit comes.
+    @Test(arguments: [false, true])
+    func aPatchDoesNotReplaceAFileThatAnotherWriterMadeAfterTheStage(moves: Bool) throws {
+        let (root, pathGuard) = Self.makeFixture()
+        let first = try Self.seed(Data("first\n".utf8), named: "first.txt", in: root)
+        let source = try Self.seed(Data("source\n".utf8), named: "source.txt", in: root)
+        let new = TestSupport.path("new.txt", in: root)
+        let staged = try PatchEngine.stage(
+            [
+                .updateFile(path: first, movePath: nil, pairs: [(find: "first", replace: "FIRST")]),
+                moves
+                    ? .updateFile(path: source, movePath: new, pairs: [])
+                    : .addFile(path: new, contents: "patch\n"),
+            ], using: pathGuard
+        ).get()
+        try Self.seed(Data("other writer\n".utf8), named: "new.txt", in: root)
+
+        _ = Self.failure(staged.commit())
+
+        #expect(Self.bytes(new) == Data("other writer\n".utf8))
+        #expect(Self.bytes(first) == Data("first\n".utf8))
+        #expect(Self.entries(of: root) == ["first.txt", "new.txt", "source.txt"])
+    }
+
+    // MARK: The report of an undo that fails
+
+    /// Applies a patch that fails, and makes its undo fail in a fixed order.
+    ///
+    /// - Parameters:
+    ///   - hunks: the hunks of the patch.
+    ///   - pathGuard: the guard that validates and resolves every path.
+    ///   - beforeUndo: the work that makes the undo fail.
+    /// - Returns: the failure.
+    /// - Throws: the failure of the stage, which no test expects.
+    private static func failure(
+        _ hunks: [PatchParser.Hunk], using pathGuard: PathGuard, beforeUndo: () -> Void
+    ) throws -> PatchEngine.Failure {
+        failure(
+            try PatchEngine.stage(hunks, using: pathGuard, capturingContent: true).get()
+                .commit(beforeUndo: beforeUndo))
+    }
+
+    @Test func anUndoThatFailsSaysWhereTheOriginalIs() throws {
+        let (root, pathGuard) = Self.makeFixture()
+        let first = try Self.seed(Data("first\n".utf8), named: "first.txt", in: root)
+        let locked = try Self.seed(Data("locked\n".utf8), named: "locked.txt", in: root)
+        #expect(TestSupport.setImmutable(locked, to: true))
+        defer { for path in [first, locked] { TestSupport.setImmutable(path, to: false) } }
+
+        let failure = try Self.failure(
+            [
+                .updateFile(path: first, movePath: nil, pairs: [(find: "first", replace: "FIRST")]),
+                .updateFile(path: locked, movePath: nil, pairs: [(find: "locked", replace: "LOCKED")]),
+            ], using: pathGuard, beforeUndo: { TestSupport.setImmutable(first, to: true) })
+
+        let kept = try #require(TestSupport.temporaryFileLeftovers(in: root).first)
+        guard case .corrective(let message, _) = failure else {
+            Issue.record("expected .corrective for an undo that fails")
+            return
+        }
+        #expect(message.contains(kept))
+        #expect(Self.bytes(TestSupport.path(kept, in: root)) == Data("first\n".utf8))
+    }
+
+    @Test func anUndoThatFailsCarriesTheOutcomesThatStayOnDisk() throws {
         let (root, pathGuard) = Self.makeFixture()
         let first = try Self.seed(Data("first\n".utf8), named: "first.txt", in: root)
         let locked = try Self.seed(Data("locked\n".utf8), named: "locked.txt", in: root)
@@ -384,14 +532,14 @@ import Testing
         // onto an immutable file is denied — so the second section's commit
         // fails once the first section's has already landed.
         #expect(TestSupport.setImmutable(locked, to: true))
-        defer { TestSupport.setImmutable(locked, to: false) }
+        defer { for path in [first, locked] { TestSupport.setImmutable(path, to: false) } }
 
         let hunks: [PatchParser.Hunk] = [
             .updateFile(path: first, movePath: nil, pairs: [(find: "first", replace: "FIRST")]),
             .updateFile(path: locked, movePath: nil, pairs: [(find: "locked", replace: "LOCKED")]),
         ]
-        let failure = Self.failure(
-            PatchEngine.apply(hunks, using: pathGuard, capturingContent: true))
+        let failure = try Self.failure(
+            hunks, using: pathGuard, beforeUndo: { TestSupport.setImmutable(first, to: true) })
 
         #expect(Self.bytes(first) == Data("FIRST\n".utf8))
         #expect(Self.bytes(locked) == Data("locked\n".utf8))
@@ -410,13 +558,13 @@ import Testing
         let destination = TestSupport.path("moved-dest.txt", in: root)
 
         #expect(TestSupport.setImmutable(source, to: true))
-        defer { TestSupport.setImmutable(source, to: false) }
+        defer { for path in [source, destination] { TestSupport.setImmutable(path, to: false) } }
 
         let hunks: [PatchParser.Hunk] = [
             .updateFile(path: source, movePath: destination, pairs: [])
         ]
-        let failure = Self.failure(
-            PatchEngine.apply(hunks, using: pathGuard, capturingContent: true))
+        let failure = try Self.failure(
+            hunks, using: pathGuard, beforeUndo: { TestSupport.setImmutable(destination, to: true) })
 
         // The rename never completed — the source is still on disk — so what
         // landed is a new file at the destination, and that is what is reported.
@@ -441,15 +589,15 @@ import Testing
         let destination = try Self.seed(Data("previous\n".utf8), named: "occupied.txt", in: root)
 
         #expect(TestSupport.setImmutable(source, to: true))
-        defer { TestSupport.setImmutable(source, to: false) }
+        defer { for path in [source, destination] { TestSupport.setImmutable(path, to: false) } }
 
         // The move carries an edit, so the pair count is a value the outcome
         // has to report rather than the `0` a pure rename would report anyway.
         let hunks: [PatchParser.Hunk] = [
             .updateFile(path: source, movePath: destination, pairs: [(find: "payload", replace: "PAYLOAD")])
         ]
-        let failure = Self.failure(
-            PatchEngine.apply(hunks, using: pathGuard, capturingContent: true))
+        let failure = try Self.failure(
+            hunks, using: pathGuard, beforeUndo: { TestSupport.setImmutable(destination, to: true) })
 
         // The move overwrote a file that was already there, so the stranded
         // rename is that file's modification, not a creation.
@@ -528,6 +676,7 @@ import Testing
     @Test func removalFailureStillReportsAMoveWhoseSourceWasAlreadyUnlinked() throws {
         let (root, pathGuard) = Self.makeFixture()
         let moverBytes = Data("mover\n".utf8)
+        let otherWriter = Data("other writer\n".utf8)
         let mover = try Self.seed(moverBytes, named: "mover.txt", in: root)
         let renamed = TestSupport.path("renamed.txt", in: root)
         let doomed = try Self.seed(Data("obsolete\n".utf8), named: "doomed.txt", in: root)
@@ -541,10 +690,12 @@ import Testing
             .updateFile(path: mover, movePath: renamed, pairs: []),
             .deleteFile(path: doomed),
         ]
-        let failure = Self.failure(
-            PatchEngine.apply(hunks, using: pathGuard, capturingContent: true))
+        let failure = try Self.failure(
+            hunks, using: pathGuard, beforeUndo: { FileManager.default.createFile(atPath: mover, contents: otherWriter) })
 
-        #expect(!Self.exists(mover))
+        // The undo does not replace the file of the other writer, so it stops
+        // there, and the move stays.
+        #expect(Self.bytes(mover) == otherWriter)
         #expect(Self.bytes(renamed) == moverBytes)
         #expect(failure.committedOutcomes.count == 1)
         let landed = try #require(failure.committedOutcomes.first)
@@ -556,27 +707,28 @@ import Testing
     @Test func aFailedRemovalIsNotCreditedByAPeerSectionRemovingTheSamePath() throws {
         let (root, pathGuard) = Self.makeFixture()
         let payload = Data("payload\n".utf8)
+        let otherWriter = Data("other writer\n".utf8)
         let source = try Self.seed(payload, named: "aliased.txt", in: root)
         let destination = TestSupport.path("renamed.txt", in: root)
         // The same file spelled two ways. `PatchParser` dedups sections on the
         // raw path string while ``PathGuard`` canonicalizes, so both sections
         // reach the engine as distinct changes removing one file: the move
-        // unlinks it, and the delete's own unlink then fails with ENOENT.
+        // removes it, and the delete's own removal then fails with ENOENT.
         let alias = "\(root.path)/./aliased.txt"
 
         let hunks: [PatchParser.Hunk] = [
             .updateFile(path: source, movePath: destination, pairs: []),
             .deleteFile(path: alias),
         ]
-        let failure = Self.failure(
-            PatchEngine.apply(hunks, using: pathGuard, capturingContent: true))
+        let failure = try Self.failure(
+            hunks, using: pathGuard, beforeUndo: { FileManager.default.createFile(atPath: source, contents: otherWriter) })
 
         // Only the move landed. Crediting the delete with the move's removal
         // would report the same file as both renamed and deleted.
         #expect(failure.committedOutcomes.count == 1)
         #expect(failure.committedOutcomes.allSatisfy { $0.action == .moved })
         #expect(Self.bytes(destination) == payload)
-        #expect(!Self.exists(source))
+        #expect(Self.bytes(source) == otherWriter)
     }
 
     // MARK: Pure rename

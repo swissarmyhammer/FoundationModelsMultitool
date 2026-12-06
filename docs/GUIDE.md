@@ -122,6 +122,17 @@ same path guard and the same change journal:
   whole file, as the `write` verb does. With `find` and `replace`, it edits the
   file, as the `edit` verb does. A call with the two, or with none of them,
   gives `INVALID_FILE`. A path that has no file gives `NOT_FOUND`.
+- `patchFiles` gives one result for each file of the patch. `action` is `added`,
+  `modified`, `deleted` or `moved`, `path` is the path of the file, and `movedTo`
+  is the new path of a moved file. One patch is one change in the `changes`
+  subscription.
+- A patch that fails changes no file, in `patchFiles` and in the `patch` verb of
+  the model. When a write fails after other writes of the patch, the patch undoes
+  those writes. An add, or a move to a new path, does not replace a file that
+  another program makes at the same moment: the patch fails. Two limits stay. A
+  crash of the process during the writes can leave a part of the patch. If the
+  undo also fails, the correction says so, and it gives the location of each
+  original file that the patch did not put back.
 - `removeFile` and `removeFolder` give the `id` and the `path` of the item that
   they removed. A path where there is nothing gives `NOT_FOUND`. A folder that
   is not empty needs `recursive: true`.

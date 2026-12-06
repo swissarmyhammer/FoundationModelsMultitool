@@ -366,6 +366,140 @@ struct FilesGraphMutationTests {
         #expect(reply.rewrote("patch", to: "patchFiles"), "rewrites: \(reply.rewrites)")
     }
 
+    /// A patch envelope over the files of ``makePatchSetup()`` that has the
+    /// four types of section.
+    ///
+    /// - Parameter root: The session folder.
+    /// - Returns: The envelope.
+    private static func patchOfEachType(in root: URL) -> String {
+        envelope(
+            """
+            *** Add File: \(root.path)/added.txt
+            +added
+            *** Update File: \(root.path)/changed.txt
+            *** Find:
+            old
+            *** Replace:
+            new
+            *** Delete File: \(root.path)/gone.txt
+            *** Update File: \(root.path)/from.txt
+            *** Move to: \(root.path)/Sub/to.txt
+            """)
+    }
+
+    /// Puts the sections of a patch in an envelope.
+    ///
+    /// - Parameter sections: The sections.
+    /// - Returns: The envelope.
+    private static func envelope(_ sections: String) -> String {
+        "*** Begin Patch\n\(sections)\n*** End Patch\n"
+    }
+
+    /// The text of each file that ``makePatchSetup()`` writes, by its path.
+    private static let patchedTexts = [
+        "Sub/keep.txt": "keep\n", "changed.txt": "old\n", "from.txt": "from\n", "gone.txt": "gone\n",
+    ]
+
+    /// Makes a session folder with the files of ``patchedTexts``.
+    ///
+    /// - Returns: The session folder and its endpoint.
+    private static func makePatchSetup() throws -> Setup {
+        let setup = Setup()
+        for (path, text) in patchedTexts {
+            try setup.write(path, text: text)
+        }
+        return setup
+    }
+
+    @Test("patchFiles gives the action and the path of each added, changed, removed and moved file")
+    func patchFilesGivesEachFile() async throws {
+        let setup = try Self.makePatchSetup()
+
+        let payload = try await setup.run(
+            Self.patchFiles, variables: ["patch": .string(Self.patchOfEachType(in: setup.root))]
+        ).object("patchFiles")
+
+        let files = try #require(payload["files"] as? [[String: Any]])
+        #expect(
+            files.map { file in ["action", "path", "movedTo"].map { file[$0] as? String } } == [
+                ["added", "added.txt", nil],
+                ["modified", "changed.txt", nil],
+                ["deleted", "gone.txt", nil],
+                ["moved", "from.txt", "Sub/to.txt"],
+            ])
+    }
+
+    @Test("one patch gives one change with all its files")
+    func onePatchGivesOneChange() async throws {
+        let setup = try Self.makePatchSetup()
+        let cursor = try await GraphQLReply.cursor(of: setup.graph)
+
+        _ = try await setup.run(
+            Self.patchFiles, variables: ["patch": .string(Self.patchOfEachType(in: setup.root))])
+
+        let changes = try await Self.changes(of: setup, after: cursor)
+        #expect(
+            changes.map { change in change.map(Set.init) } == [
+                [["added.txt", "Sub/to.txt"], ["changed.txt"], ["gone.txt", "from.txt"]]
+            ])
+    }
+
+    /// The last section of a patch that fails, with the code of its error.
+    enum FailingSection: String, CaseIterable, Sendable {
+        case findWithNoMatch, pathOutsideTheRoot, moveOutsideTheRoot, addOfAFile, deleteOfNothing, updateOfNothing
+        case writeThatFails, deleteThatFails
+
+        /// The text of the section.
+        ///
+        /// - Parameter root: The session folder.
+        /// - Returns: The section.
+        func text(in root: URL) -> String {
+            let pair = "*** Find:\nkeep\n*** Replace:\nKEEP"
+            return switch self {
+            case .findWithNoMatch:
+                "*** Update File: \(root.path)/Sub/keep.txt\n*** Find:\nnothing like this line\n*** Replace:\nx"
+            case .pathOutsideTheRoot: "*** Add File: \(root.path)/../outside.txt\n+x"
+            case .moveOutsideTheRoot:
+                "*** Update File: \(root.path)/Sub/keep.txt\n*** Move to: /private/outside.txt"
+            case .addOfAFile: "*** Add File: \(root.path)/Sub/keep.txt\n+x"
+            case .deleteOfNothing: "*** Delete File: \(root.path)/absent.txt"
+            case .updateOfNothing: "*** Update File: \(root.path)/absent.txt\n\(pair)"
+            case .writeThatFails: "*** Update File: \(root.path)/Sub/keep.txt\n\(pair)"
+            case .deleteThatFails: "*** Delete File: \(root.path)/Sub/keep.txt"
+            }
+        }
+
+        /// The code of the error that the patch gives.
+        var code: String {
+            switch self {
+            case .pathOutsideTheRoot, .moveOutsideTheRoot: "PATH_REFUSED"
+            default: "INVALID_FILE"
+            }
+        }
+
+        /// Whether the disk refuses a change of `Sub/keep.txt`.
+        var locksTheFile: Bool {
+            self == .writeThatFails || self == .deleteThatFails
+        }
+    }
+
+    @Test("a patch whose last section fails changes no file", arguments: FailingSection.allCases)
+    func aPatchThatFailsChangesNoFile(section: FailingSection) async throws {
+        let setup = try Self.makePatchSetup()
+        let locked = setup.root.appendingPathComponent("Sub/keep.txt").path
+        #expect(TestSupport.setImmutable(locked, to: section.locksTheFile))
+        defer { TestSupport.setImmutable(locked, to: false) }
+        let sections = Self.patchOfEachType(in: setup.root)
+            .replacingOccurrences(of: "*** End Patch", with: section.text(in: setup.root) + "\n*** End Patch")
+
+        let reply = try await setup.run(Self.patchFiles, variables: ["patch": .string(sections)])
+
+        #expect(reply.codes == [section.code], "messages: \(reply.messages)")
+        let paths = try FileManager.default.subpathsOfDirectory(atPath: setup.root.path)
+        let texts = paths.compactMap { path in setup.text(of: path).map { (path, $0) } }
+        #expect(Dictionary(uniqueKeysWithValues: texts) == Self.patchedTexts)
+    }
+
     @Test("patchFiles with an envelope that does not parse gives INVALID_FILE")
     func patchFilesWithABadEnvelopeIsInvalid() async throws {
         let reply = try await Setup().run(Self.patchFiles, variables: ["patch": .string("not a patch")])

@@ -163,6 +163,70 @@ import Testing
         #expect(try Data(contentsOf: target) == Data("new\n".utf8))
     }
 
+    // MARK: The renames of a filesystem with no exclusive rename and no exchange
+
+    @Test func aRenameWithAClaimMakesAFileAtAFreePath() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        let target = root.appendingPathComponent("file.txt")
+        let staged = try AtomicWriter.stage(Data("staged\n".utf8), to: target)
+
+        try AtomicWriter.renameWithClaim(staged.temporaryURL, onto: target)
+
+        #expect(try Data(contentsOf: target) == Data("staged\n".utf8))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["file.txt"])
+    }
+
+    @Test func aRenameWithAClaimKeepsAFileThatIsThere() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        let target = root.appendingPathComponent("file.txt")
+        let staged = try AtomicWriter.stage(Data("staged\n".utf8), to: target)
+        try Data("other writer\n".utf8).write(to: target)
+
+        #expect(throws: AtomicWriter.DestinationExistsError.self) {
+            try AtomicWriter.renameWithClaim(staged.temporaryURL, onto: target)
+        }
+
+        #expect(try Data(contentsOf: target) == Data("other writer\n".utf8))
+    }
+
+    @Test func aRenameWithAClaimThatFailsLeavesNoFile() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+
+        #expect(throws: AtomicWriteError.self) {
+            try AtomicWriter.renameWithClaim(
+                root.appendingPathComponent("absent.txt"), onto: root.appendingPathComponent("file.txt"))
+        }
+
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+
+    @Test func anExchangeWithRenamesPutsEachFileAtThePathOfTheOther() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        let first = root.appendingPathComponent("first.txt")
+        let second = root.appendingPathComponent("second.txt")
+        try Data("first\n".utf8).write(to: first)
+        try Data("second\n".utf8).write(to: second)
+
+        try AtomicWriter.exchangeWithRenames(first, with: second)
+
+        #expect(try Data(contentsOf: first) == Data("second\n".utf8))
+        #expect(try Data(contentsOf: second) == Data("first\n".utf8))
+        #expect(TestSupport.temporaryFileLeftovers(in: root).isEmpty)
+    }
+
+    @Test func anExchangeWithRenamesThatFailsPutsTheFileBack() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
+        let second = root.appendingPathComponent("second.txt")
+        try Data("second\n".utf8).write(to: second)
+
+        #expect(throws: AtomicWriteError.self) {
+            try AtomicWriter.exchangeWithRenames(root.appendingPathComponent("absent.txt"), with: second)
+        }
+
+        #expect(try Data(contentsOf: second) == Data("second\n".utf8))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["second.txt"])
+    }
+
     @Test func stagePreservesPermissionBitsThroughCommit() throws {
         let root = TestSupport.makeTemporaryDirectory(named: "AtomicWriterTests")
         let target = root.appendingPathComponent("script.sh")

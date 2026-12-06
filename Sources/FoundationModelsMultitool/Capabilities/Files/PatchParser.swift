@@ -109,6 +109,14 @@ enum PatchParser {
         /// `movePath` `nil` with non-empty `pairs`; both together rename *and*
         /// edit.
         case updateFile(path: String, movePath: String?, pairs: [Pair])
+
+        /// Each path that the section names: its file, then the move destination when there is one.
+        var paths: [String] {
+            switch self {
+            case .addFile(let path, _), .deleteFile(let path): [path]
+            case .updateFile(let path, let movePath, _): [path] + (movePath.map { [$0] } ?? [])
+            }
+        }
     }
 
     // MARK: Parsing

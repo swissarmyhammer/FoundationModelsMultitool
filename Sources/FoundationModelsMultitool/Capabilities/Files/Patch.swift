@@ -155,10 +155,10 @@ extension Patch {
     /// when the call has an ambient context, because the journal then posts
     /// one display diff for each changed file. A bare call with no
     /// recording does exactly the IO it always did. A
-    /// failure commits too: a patch that fails after some of its writes
-    /// have committed carries those files on
-    /// ``PatchEngine/Failure/committedOutcomes``, and they are committed
-    /// before the correction is returned, so the change set never
+    /// patch that fails changes no file: the engine undoes the writes before
+    /// the failure. When that undo fails too, the failure carries the files
+    /// that stay changed on ``PatchEngine/Failure/committedOutcomes``, and
+    /// they are committed before the correction is returned, so the change set never
     /// under-reports a mutation that landed. Every change of every outcome
     /// goes in ONE commit, thus a patch that touches four files delivers one
     /// event with four changes.
@@ -178,15 +178,32 @@ extension Patch {
         return await PatchParser.parse(arguments.patch)
             .resolveAsync(corrective: Self.corrective) { hunks in
                 let capturingContent = context.changes.capturesChanges(through: toolContext)
-                switch PatchEngine.apply(hunks, using: context.pathGuard, capturingContent: capturingContent) {
-                case .success(let outcomes):
-                    await Self.commit(outcomes, in: context, through: toolContext)
-                    return Self.appliedResult(from: outcomes)
-                case .failure(let failure):
-                    await Self.commit(failure.committedOutcomes, in: context, through: toolContext)
-                    return Self.result(for: failure)
-                }
+                return await answer(
+                    to: PatchEngine.apply(hunks, using: context.pathGuard, capturingContent: capturingContent),
+                    through: toolContext)
             }
+    }
+
+    /// Commits the files that an engine result changed to the journal, and
+    /// gives the result of the verb.
+    ///
+    /// - Parameters:
+    ///   - result: the engine result.
+    ///   - toolContext: the ambient context the verb read at the start of
+    ///     its call, or `nil` on a bare session.
+    /// - Returns: the result of the verb.
+    func answer(
+        to result: Result<[PatchEngine.FileOutcome], PatchEngine.Failure>,
+        through toolContext: ToolContext?
+    ) async -> PatchResult {
+        switch result {
+        case .success(let outcomes):
+            await Self.commit(outcomes, in: context, through: toolContext)
+            return Self.appliedResult(from: outcomes)
+        case .failure(let failure):
+            await Self.commit(failure.committedOutcomes, in: context, through: toolContext)
+            return Self.result(for: failure)
+        }
     }
 
     // MARK: Change recording
@@ -401,8 +418,8 @@ extension Patch {
 /// failing file's `path` and its JSON `outcome` — the same candidates and
 /// near-miss diffs the `edit` verb reports — says how to retry. The
 /// session's ``FileChangeJournal`` delivers every committed mutation to the
-/// session as one event when it is recording, a partially-committed
-/// failure's landed writes included. Under an ambient context, the journal
+/// session as one event when it is recording, the part of a patch whose
+/// undo failed included. Under an ambient context, the journal
 /// also posts one display diff for each changed file to the client. An envelope that cannot parse, a path outside the root, an
 /// add onto an existing file, a delete of a missing file, a binary update
 /// target, a cross-file conflict, a read-only session, and a failed

@@ -15,7 +15,8 @@
 // can make or remove the file between the check and the write. Another writer,
 // for example a verb of the model or an editor, does not use that line: the
 // write of `addFile` is exclusive, so the file system refuses to replace a file
-// that such a writer makes after the check.
+// that such a writer makes after the check. `patchFiles` writes an added file in
+// the same exclusive way.
 //
 // The names come from the catalog contract (TestudoApp D250, D251): a verb
 // that does the work of a catalog operation of the `file` noun gives the
@@ -129,8 +130,9 @@ struct FilesGraphPatchFilesPayload: Codable, Sendable {
     /// The status of the whole patch: `applied`.
     let status: String
 
-    /// One result for each file of the patch, with its path, its action, and
-    /// whether it applied.
+    /// One result for each file that the patch added, modified, deleted or
+    /// moved: the fields of ``PatchFileResult``, with the paths that a client
+    /// sees.
     let files: [Map]
 }
 
@@ -293,20 +295,40 @@ extension FilesGraphResolver {
     ///   - context: The context of the call.
     ///   - arguments: The input.
     /// - Returns: The status and the result of each file of the patch.
-    /// - Throws: The refusals of ``write(in:_:)``, and
-    ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
-    ///   verb or a patch that did not apply.
+    /// - Throws: The refusals of ``write(in:_:)``,
+    ///   ``FilesGraphError/pathRefused(reason:)`` when the guard refuses a
+    ///   path of the patch, and ``FilesGraphError/invalidFile(correction:)``
+    ///   for a correction of the verb or a patch that did not apply.
     func patchFiles(
         context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphPatchFilesInput>
     ) async throws -> FilesGraphPatchFilesPayload {
         let patch = arguments.input.patch
         return try await write(in: context) {
+            // The verb gives the correction of an envelope that does not parse.
+            for path in (try? PatchParser.parse(patch).get())?.flatMap(\.paths) ?? [] {
+                _ = try guardedURL(of: path)
+            }
             let result = try await Patch(context: self.context).call(arguments: PatchArguments(patch: patch))
             try Self.require(no: result.correction)
             try Self.requireApplied(status: result.status, outcomes: result.outcome.map { [$0] } ?? [])
-            let files = try result.files.map { text in try JSONDecoder().decode(Map.self, from: Data(text.utf8)) }
-            return FilesGraphPatchFilesPayload(status: result.status, files: files)
+            return FilesGraphPatchFilesPayload(status: result.status, files: try result.files.map(clientFileResult))
         }
+    }
+
+    /// The result of one file of a patch, with the paths that a client sees in
+    /// place of the absolute paths of the verb.
+    ///
+    /// - Parameter text: The JSON text of a ``PatchFileResult``.
+    /// - Returns: The result.
+    /// - Throws: The decode error of the text.
+    private func clientFileResult(_ text: String) throws -> Map {
+        var result = try JSONDecoder().decode(Map.self, from: Data(text.utf8))
+        for name in ["path", "movedTo"] {
+            if let path = result[name].string {
+                result[name] = .string(clientPath(of: URL(fileURLWithPath: path)))
+            }
+        }
+        return result
     }
 
     /// Resolves `Mutation.addFolder`: the work of the `makeDirectory` verb.
@@ -571,8 +593,10 @@ extension FilesGraphAPI {
             Field("status", at: \.status).description("The status of the whole patch: applied.")
             Field("files", at: \.files)
                 .description(
-                    "One result for each file of the patch: path, action and applied, with movedTo for a moved "
-                        + "file and bytesWritten and hash for a written file.")
+                    "One result for each file of the patch. action is added, modified, deleted or moved. path is the "
+                        + "path of the file, relative to the session folder, and movedTo is the new path of a moved "
+                        + "file. applied is the number of edits. A file that the patch wrote also has bytesWritten "
+                        + "and hash.")
         }
         .description("The result of patchFiles: the result of tools.files.patch.")
     }
@@ -638,7 +662,9 @@ extension FilesGraphAPI {
             }
             .description(
                 "Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives "
-                    + "the result of each file, or INVALID_FILE when the patch did not apply." + refusals),
+                    + "the result of each file, or INVALID_FILE when the patch did not apply. A patch that does not "
+                    + "apply changes no file. If the undo of a failed write also fails, the correction says so."
+                    + refusals),
             Field("addFolder", at: FilesGraphResolver.addFolder) {
                 Argument("input", at: \.input).description("The folder.")
             }

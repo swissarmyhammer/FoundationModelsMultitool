@@ -210,7 +210,7 @@ type PatchFilesPayload {
   status: String!
 
   """
-  One result for each file of the patch: path, action and applied, with movedTo for a moved file and bytesWritten and hash for a written file.
+  One result for each file of the patch. action is added, modified, deleted or moved. path is the path of the file, relative to the session folder, and movedTo is the new path of a moved file. applied is the number of edits. A file that the patch wrote also has bytesWritten and hash.
   """
   files: [JSON!]!
 }
@@ -403,7 +403,7 @@ type Mutation {
   ): RemoveFilePayload!
 
   """
-  Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives the result of each file, or INVALID_FILE when the patch did not apply. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives the result of each file, or INVALID_FILE when the patch did not apply. A patch that does not apply changes no file. If the undo of a failed write also fails, the correction says so. EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   patchFiles(
     """The patch envelope."""
