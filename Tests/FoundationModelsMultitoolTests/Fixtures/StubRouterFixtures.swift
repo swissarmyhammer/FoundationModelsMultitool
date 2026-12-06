@@ -300,7 +300,7 @@ struct StubRun {
 ///
 /// The stub router is given one because `Router.init(recorder:)` defaults to
 /// `nil`, and with no recorder nothing is journaled at all — which makes
-/// `TranscriptEvent.merged(under:)` read an empty set and every event
+/// `TranscriptEvent.read(under:)` read an empty set and every event
 /// assertion silently observe nothing.
 ///
 /// A test that must wait for an event waits with

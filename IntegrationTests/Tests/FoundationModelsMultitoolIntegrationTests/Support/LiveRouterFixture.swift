@@ -794,14 +794,20 @@ struct LiveRouterFixture {
         )
     }
 
-    /// Reads back this fixture's whole recorded run as a totally-ordered
-    /// event stream — `TranscriptEvent.merged(under:)` over this router's
-    /// own recording root (`recordings/<routerId>/`).
+    /// Reads back the whole recorded run of this fixture with
+    /// `TranscriptEvent.read(under:)` over the recording root of this router
+    /// (`recordings/<routerId>/`).
     ///
-    /// - Returns: every recorded event, ordered by `(ts, seq)`.
+    /// The result is not in time order across sessions. Each session folder
+    /// comes in turn: a parent folder before its child folders, and sibling
+    /// folders in the order in which their sessions started. The events of
+    /// each folder are in file order. A check that needs a time order across
+    /// sessions must sort the events by `ts` itself.
+    ///
+    /// - Returns: every recorded event, one session folder after the other.
     /// - Throws: if a transcript file can't be read or decoded.
     func transcriptEvents() throws -> [TranscriptEvent] {
-        try TranscriptEvent.merged(under: recordingsDir.appendingPathComponent(router.id.description))
+        try TranscriptEvent.read(under: recordingsDir.appendingPathComponent(router.id.description))
     }
 
     /// The durable root every fixture's recordings directory stands under:

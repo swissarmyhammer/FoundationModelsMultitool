@@ -650,7 +650,8 @@ private func journaledRunEvents(
 /// side that makes both writes. This fixture used to destructure the segment
 /// itself and name the internal `OperationEventSegment`; it names neither now.
 ///
-/// - Parameter events: the merged transcript.
+/// - Parameter events: the recorded transcript, as
+///   `LiveRouterFixture.transcriptEvents()` reads it.
 /// - Returns: the operation events, in transcript order.
 private func journaledOperationEvents(in events: [TranscriptEvent]) -> [OperationEvent] {
     events.flatMap(\.operationEvents)
