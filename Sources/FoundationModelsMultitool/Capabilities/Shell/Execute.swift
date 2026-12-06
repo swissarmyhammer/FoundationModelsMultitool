@@ -408,7 +408,7 @@ extension Execute {
             stream.finish()
             await pump.value
             if ShellRunner.isArgumentListTooLong(error) {
-                return corrected(Self.commandTooLongCorrection(measuring: request.command.utf8.count))
+                return corrected(Self.commandTooLongCorrection(for: request))
             }
             throw error
         }
@@ -760,12 +760,6 @@ extension Execute {
     static let blankCommandCorrection =
         "The command is empty, thus there is nothing to run. Give the command line to run."
 
-    /// The longest environment value this verb passes on, in UTF-8 BYTES.
-    ///
-    /// The number is the one the settings defaults of the sibling shell tool
-    /// state. The sibling counted characters, and this verb counts bytes.
-    static let maximumEnvironmentValueLengthBytes = 1024
-
     /// The byte a null is. No environment value may hold one.
     private static let nullByte = UInt8(ascii: "\0")
 
@@ -777,15 +771,18 @@ extension Execute {
 
     /// What a command that the system refuses for its length says to the model.
     ///
-    /// The message gives the limit of the system and the measured length,
-    /// because a model that reads "too long" alone cannot tell how much to cut.
+    /// The message gives the limit of the system and the two measured lengths,
+    /// because a model that reads "too long" alone cannot tell what to cut, and
+    /// how much.
     ///
-    /// - Parameter byteCount: How many UTF-8 bytes the command measures.
+    /// - Parameter request: The request that the system refused.
     /// - Returns: The correction.
-    static func commandTooLongCorrection(measuring byteCount: Int) -> String {
-        "The command is \(byteCount) UTF-8 bytes, and the system refused to start it: a command and its "
+    static func commandTooLongCorrection(for request: ShellRunner.Request) -> String {
+        let environmentByteCount = request.environment.reduce(0) { $0 + $1.key.utf8.count + $1.value.utf8.count }
+        return "The command is \(request.command.utf8.count) UTF-8 bytes and its extra environment is "
+            + "\(environmentByteCount) bytes, and the system refused to start it: a command and its whole "
             + "environment together must fit in \(ShellRunner.systemArgumentLimit) bytes. Nothing was run. "
-            + "Write the long part to a file and run that file instead."
+            + "Write the long part to a file and use that file instead."
     }
 
     /// The correction that names the one environment value this verb refuses,
@@ -803,30 +800,26 @@ extension Execute {
             guard let value = environment[name],
                 let defect = EnvironmentValueDefect.allCases.first(where: { $0.stands(in: value) })
             else { continue }
-            return defect.correction(forValueNamed: name, measuring: value.utf8.count)
+            return defect.correction(forValueNamed: name)
         }
         return nil
     }
 
     /// One way an environment value cannot go to a child process.
     ///
-    /// The three checks the sibling's policy made on a value, ported whole and
-    /// kept as data rather than as a chain of `if` statements: they differ in
-    /// what they look for and in what the message calls them, and in nothing
-    /// else. ``allCases`` is read in declaration order, which is the order the
-    /// sibling examined them in.
+    /// Two checks that the policy of the sibling made on a value, kept as data
+    /// rather than as a chain of `if` statements: they differ in what they look
+    /// for and in what the message calls them, and in nothing else.
+    /// ``allCases`` is read in declaration order. The length of a value has no
+    /// check here: the system counts it with the command.
     ///
-    /// The null case and the line-break case are the injection-relevant two,
-    /// and neither is decoration. `execve` takes each entry as one
+    /// The two checks prevent an injection. `execve` takes each entry as one
     /// NUL-terminated C string, so a null inside a value silently truncates it
     /// and everything after the null goes away. A carriage return or a line
     /// feed inside a value ends the line of every reader that takes the
     /// environment back as text, so one value can write what reads as a second
     /// variable.
     enum EnvironmentValueDefect: Sendable, Equatable, CaseIterable {
-
-        /// The value runs past ``Execute/maximumEnvironmentValueLengthBytes``.
-        case overLength
 
         /// The value holds a null byte.
         case embeddedNull
@@ -836,9 +829,8 @@ extension Execute {
 
         /// Whether `value` carries this defect.
         ///
-        /// Each test reads the UTF-8 bytes and never the characters. The
-        /// length is a byte count for the reason the cap states, and the line
-        /// break is a byte test because Swift reads a CR LF PAIR as ONE
+        /// Each test reads the UTF-8 bytes and never the characters, because
+        /// Swift reads a CR LF PAIR as ONE
         /// grapheme cluster, which equals neither `"\r"` nor `"\n"` — a search
         /// for either Character therefore passes a value holding that pair,
         /// which is exactly the value this check exists to stop.
@@ -847,8 +839,6 @@ extension Execute {
         /// - Returns: `true` when the value carries this defect.
         func stands(in value: String) -> Bool {
             switch self {
-            case .overLength:
-                return value.utf8.count > Execute.maximumEnvironmentValueLengthBytes
             case .embeddedNull:
                 return value.utf8.contains(Execute.nullByte)
             case .embeddedLineBreak:
@@ -859,25 +849,20 @@ extension Execute {
 
         /// What this defect says to the model.
         ///
-        /// One shape for all three cases, thus each message names the check
-        /// that failed, the cap, and the measured length in bytes, and the
-        /// model reads one sentence pattern however the value went wrong.
+        /// One shape for the two cases, thus each message names the check that
+        /// failed, and the model reads one sentence pattern however the value
+        /// went wrong.
         ///
-        /// - Parameters:
-        ///   - name: The name of the environment variable.
-        ///   - byteCount: How many UTF-8 bytes its value measures.
+        /// - Parameter name: The name of the environment variable.
         /// - Returns: The correction.
-        func correction(forValueNamed name: String, measuring byteCount: Int) -> String {
+        func correction(forValueNamed name: String) -> String {
             "The environment value for \(name) \(summary). A value must hold no null byte, no "
-                + "carriage return and no line feed, and must be within "
-                + "\(Execute.maximumEnvironmentValueLengthBytes) UTF-8 bytes; this one measures "
-                + "\(byteCount) bytes. Nothing was run."
+                + "carriage return and no line feed. Nothing was run."
         }
 
         /// What the correction calls this defect.
         private var summary: String {
             switch self {
-            case .overLength: return "is over the cap on the length of an environment value"
             case .embeddedNull: return "holds a null byte"
             case .embeddedLineBreak: return "holds a carriage return or a line feed"
             }
@@ -967,8 +952,8 @@ struct Execute: Tool {
         tools.shell.grepHistory to search it. Give timeout to bound the command, \
         workingDirectory to run it somewhere else, and environment as a JSON object of string \
         values to add variables. A command that is empty or too long for the system, an \
-        environment that is not a JSON object of strings, an environment value longer than 1024 \
-        UTF-8 bytes or holding a null byte, a carriage return or a line feed each come back as a \
+        environment that is not a JSON object of strings, an environment value \
+        holding a null byte, a carriage return or a line feed each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.
         """
 

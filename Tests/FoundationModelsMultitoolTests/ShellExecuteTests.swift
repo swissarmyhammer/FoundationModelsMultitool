@@ -96,10 +96,6 @@ struct ShellExecuteTests {
     /// of one child together.
     private static let systemArgumentLimit = sysconf(_SC_ARG_MAX)
 
-    /// The cap on the length of one environment value, in UTF-8 bytes, as the
-    /// settings defaults of the sibling shell tool state it.
-    private static let portedEnvironmentValueLengthCap = 1024
-
     /// The name of the environment variable the environment cases set.
     private static let environmentVariableName = "SAH_PROBE"
 
@@ -1165,42 +1161,45 @@ struct ShellExecuteTests {
         let state = try makeState()
         let verb = makeVerb(over: state)
         let byteCount = Self.systemArgumentLimit / 2
-        let value = String(repeating: "v", count: Execute.maximumEnvironmentValueLengthBytes)
-        let names = (0..<byteCount / value.utf8.count).map { "\(Self.environmentVariableName)_\($0)" }
-        let environment = try JSONEncoder().encode(
-            Dictionary(uniqueKeysWithValues: names.map { ($0, value) }))
+        let value = String(repeating: "v", count: byteCount)
         try await withOuterRunContext { context in
             let output = try await Self.call(
                 verb,
                 ExecuteArguments(
                     command: Self.command(ofByteCount: byteCount),
-                    environment: String(decoding: environment, as: UTF8.self)),
+                    environment: Self.environmentJSON(valueLiteral: value)),
                 under: context)
 
             let message = try #require(try Self.report(output)["correction"] as? String)
+            let environmentByteCount = Self.environmentVariableName.utf8.count + byteCount
+            #expect(
+                message.contains("its extra environment is \(environmentByteCount) bytes"),
+                "message was: \(message)")
             #expect(message.contains("fit in \(Self.systemArgumentLimit) bytes"), "message was: \(message)")
         }
     }
 
+    /// The verb has no limit of its own on the length of a value. The old limit
+    /// was 1024 bytes.
+    @Test("a long environment value goes to the command as it is")
+    func aLongEnvironmentValueGoesToTheCommand() async throws {
+        let state = try makeState()
+        let verb = makeVerb(over: state)
+        let byteCount = 5000
+        try await withOuterRunContext { context in
+            let output = try await Self.call(
+                verb,
+                ExecuteArguments(
+                    command: "echo ${#\(Self.environmentVariableName)}",
+                    environment: Self.environmentJSON(valueLiteral: String(repeating: "a", count: byteCount))),
+                under: context)
+
+            let lines = try #require(try Self.report(output)["output"] as? [String])
+            #expect(lines == ["1: \(byteCount)"])
+        }
+    }
+
     // MARK: - The environment values that the verb refuses
-
-    @Test("the environment-value cap is the ported number")
-    func theEnvironmentValueCapIsThePortedNumber() {
-        #expect(Execute.maximumEnvironmentValueLengthBytes == Self.portedEnvironmentValueLengthCap)
-    }
-
-    @Test("an environment value over the cap answers with a correction")
-    func anEnvironmentValueOverTheCapAnswersWithACorrection() async throws {
-        let byteCount = Execute.maximumEnvironmentValueLengthBytes + 1
-
-        let message = try await refusal(
-            forEnvironmentValueLiteral: String(repeating: "a", count: byteCount))
-
-        #expect(
-            message.contains("\(Execute.maximumEnvironmentValueLengthBytes)"),
-            "message was: \(message)")
-        #expect(message.contains("\(byteCount)"), "message was: \(message)")
-    }
 
     /// A null byte inside a value truncates it at the `execve` boundary, where
     /// each entry is a NUL-terminated C string.
