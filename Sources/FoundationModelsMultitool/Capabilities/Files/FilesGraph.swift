@@ -57,8 +57,9 @@ import GraphQL
 /// of the sessions that it owns or started.
 ///
 /// The name rewrite takes `tree` and `fileTree` for `files`, `changedFiles`
-/// for `diffs`, `fileChanges` for `changes`, `id` for the `path` of `file`,
-/// and the general query verbs, for example `listFiles` for `files`. A
+/// for `diffs`, `globFiles` and `matchFiles` for `glob`, `grepFiles` and
+/// `searchFiles` for `grep`, `fileChanges` for `changes`, `id` for the `path`
+/// of `file`, and the general query verbs, for example `listFiles` for `files`. A
 /// mutation takes the names of its verb and of the catalog as aliases, for
 /// example `writeFile` and `write` for `addFile`. The parameters of a mutation
 /// and of a search query take the aliases that the verb takes, for example
@@ -81,7 +82,10 @@ public struct FilesGraph: GraphQLEndpoint {
         aliases: GraphQLAliasTable(
             inEachInput: verbParameterAliases,
             byType: [
-                "Query": ["files": ["tree", "fileTree"], "diffs": ["changedFiles"]],
+                "Query": [
+                    "files": ["tree", "fileTree"], "diffs": ["changedFiles"], "glob": ["globFiles", "matchFiles"],
+                    "grep": ["grepFiles", "searchFiles"],
+                ],
                 "Mutation": [
                     "addFile": ["createFile", "writeFile", "write"], "updateFile": ["editFile", "edit"],
                     "removeFile": ["deleteFile", "delete"], "patchFiles": ["patch"],
