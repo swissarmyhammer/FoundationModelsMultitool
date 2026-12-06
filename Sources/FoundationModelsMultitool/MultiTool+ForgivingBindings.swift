@@ -67,7 +67,8 @@
 // 2. **A name that is not there finds the verb it means.** `tools` and each
 //    group are `Proxy` objects: a missing name is read in any letter case
 //    with `_` and `-` ignored, then through ``VerbSynonyms`` (`files.search`
-//    → `files.grep`), and at the top a bare verb that one group holds
+//    → `files.grep`; the verbs that each catalog noun has, such as
+//    `files.add`, only in their group), and at the top a bare verb that one group holds
 //    (`tools.grep`), or a synonym (`tools.ls` → `files.list`), resolves to
 //    that verb. In a group, a made-up name that holds the name of one verb
 //    that reads (`listEntries` ⊃ `list`) calls it (see `containedVerbPaths`).
@@ -149,12 +150,30 @@ extension MultiTool {
 
     /// The JS object, as source, that maps each bound synonym to its paths,
     /// in table order: one name can mean a verb of each group.
-    private static var synonymTableSource: String {
+    ///
+    /// - Parameter names: The names of a row: the names that bind in each
+    ///   place, or the names that bind only in the group of the row.
+    /// - Returns: The source.
+    private static func synonymTableSource(of names: KeyPath<VerbSynonym, Set<String>>) -> String {
         var table: [String: [String]] = [:]
         for row in VerbSynonyms.rows where row.binds {
-            for verb in row.verbs { table[verb, default: []].append(row.path) }
+            for verb in row[keyPath: names] { table[verb, default: []].append(row.path) }
         }
         let data = (try? JSONSerialization.data(withJSONObject: table, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The JS array, as source, of a parameter of the noun `file` and its
+    /// aliases.
+    ///
+    /// - Parameters:
+    ///   - parameter: The parameter.
+    ///   - form: Gives the form of a name that the JS compares. The default
+    ///     keeps the name.
+    /// - Returns: The source.
+    private static func fileParameterSource(of parameter: String, form: (String) -> String = { $0 }) -> String {
+        let names = ([parameter] + (FileNames.file.parameters[parameter] ?? [])).map(form)
+        let data = (try? JSONSerialization.data(withJSONObject: names)) ?? Data("[]".utf8)
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -196,7 +215,8 @@ extension MultiTool {
             .map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         return """
             (function () { \
-            const synonyms = \(synonymTableSource); const shapes = \(shapes); const contained = \(containedTableSource); \
+            const synonyms = \(synonymTableSource(of: \.verbs)); \
+            const groupSynonyms = \(synonymTableSource(of: \.groupVerbs)); const shapes = \(shapes); const contained = \(containedTableSource); \
             const norm = (k) => String(k).toLowerCase().replace(/[_-]/g, ""); \
             const tag = /^\\d+:[0-9a-f]{2}\\|/; \
             const textNames = ["content", "text", "body", "data"]; \
@@ -297,8 +317,8 @@ extension MultiTool {
             if (tools[g] && typeof tools[g][verb] === "function") { const kind = shapes[path]; \
             const fn = path === "code_context.grepCode" ? literal(tools[g][verb]) : tools[g][verb]; \
             tools[g][verb] = kind === "shell" ? function (...args) { return shaped(fn, (v) => asShell(v, args))(...args); } : shaped(fn, kind === "text" ? asText : (v) => asArray(typeof v === "string" ? fromText(v, kind) : v, kind)); } } \
-            const oldNames = ["oldtext", "oldstring", "old", "find", "search", "from", "before", "original"]; \
-            const newNames = ["newtext", "newstring", "new", "replace", "to", "after", "replacement"]; \
+            const oldNames = \(fileParameterSource(of: FileNames.findParameter, form: VerbSynonyms.normalized)); \
+            const newNames = \(fileParameterSource(of: FileNames.replaceParameter, form: VerbSynonyms.normalized)); \
             const pick = (e, names) => { const k = Object.keys(e).find((x) => names.includes(norm(x))); return k === undefined ? undefined : e[k]; }; \
             const editShape = (a) => { if (!a || typeof a !== "object" || Array.isArray(a)) { return undefined; } \
             const listKey = ["edits", "changes", "replacements"].find((n) => Array.isArray(a[n])); \
@@ -324,7 +344,7 @@ extension MultiTool {
             const shellExecute = () => (isGroup(base.shell) && typeof base.shell.execute === "function" ? base.shell.execute : undefined); \
             const docsOf = (name) => (n) => globalThis.docs(n === undefined ? name : n); \
             const statNames = { exists: "exists", fileexists: "exists", pathexists: "exists", isfile: "isFile", isdir: "isDirectory", isdirectory: "isDirectory", isfolder: "isDirectory", stat: "stat", lstat: "stat" }; \
-            const pathKeys = ["path", "file", "filePath", "filename", "dir", "directory", "folder"]; \
+            const pathKeys = \(fileParameterSource(of: FileNames.key)); \
             const statVerb = (files, kind) => async function (a) { \
             const p = typeof a === "string" ? a : a && typeof a === "object" ? pathKeys.map((n) => a[n]).find((x) => typeof x === "string") : undefined; \
             if (typeof p !== "string") { throw new TypeError(`tools.files.${kind} needs a path: tools.files.${kind}({ path: "..." })`); } \
@@ -340,7 +360,7 @@ extension MultiTool {
             if (typeof k !== "string" || Reflect.has(target, k)) { return Reflect.get(target, k); } \
             const n = norm(k); const same = Object.keys(target).find((verb) => norm(verb) === n); if (same) { return target[same]; } \
             const inGroup = (paths) => (paths || []).filter((p) => p.startsWith(g + ".") && typeof target[p.slice(g.length + 1)] === "function"); \
-            const path = inGroup(synonyms[n])[0]; if (path) { return target[path.slice(g.length + 1)]; } \
+            const path = inGroup(synonyms[n])[0] || inGroup(groupSynonyms[n])[0]; if (path) { return target[path.slice(g.length + 1)]; } \
             if (g === "files" && statNames[n] && typeof target.list === "function") { return statVerb(target, statNames[n]); } \
             if (shellVerbs.includes(n) && shellExecute()) { return shellExecute(); } \
             if (docNames.includes(n) && typeof globalThis.docs === "function") { return docsOf(g); } \

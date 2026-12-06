@@ -59,14 +59,11 @@ import GraphQL
 /// the endpoint (EXTRAS-9 rule 4): an external client reads only the folders
 /// of the sessions that it owns or started.
 ///
-/// The name rewrite takes `tree` and `fileTree` for `files`, `changedFiles`
-/// for `diffs`, `globFiles` and `matchFiles` for `glob`, `grepFiles` and
-/// `searchFiles` for `grep`, `fileChanges` for `changes`, `id` for the `path`
-/// of `file`, and the general query verbs, for example `listFiles` for `files`. A
-/// mutation takes the names of its verb and of the catalog as aliases, for
-/// example `writeFile` and `write` for `addFile`. The parameters of a mutation
-/// and of a search query take the aliases that the verb takes, for example
-/// `file` for `path` (``ToolInvoker/argumentSynonyms``).
+/// The name rewrite takes the names of ``FileNames``, the one alias table of
+/// the noun `file`: for example `tree` and `listFiles` for `files`, `writeFile`
+/// for `addFile`, `since` for the `after` of `changes`, and `id` for a `path`.
+/// The verbs of `tools.files` read the same table, so a field and its verb take
+/// the same names for a parameter.
 public struct FilesGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "files"
@@ -75,32 +72,9 @@ public struct FilesGraph: GraphQLEndpoint {
     /// subscription resumes after a cursor at most this many changes old.
     static let changeLogCapacity = 1024
 
-    /// The aliases of the parameters of the verbs of `tools.files`, by the
-    /// canonical name: the table that the tool reads, so a field and its verb
-    /// take the same names.
-    static let verbParameterAliases = ToolInvoker.argumentSynonyms.mapValues { $0.sorted() }
-
-    /// The other names that a call can write for the names of the schema.
-    static let rules = GraphQLNameRules(
-        aliases: GraphQLAliasTable(
-            inEachInput: verbParameterAliases,
-            byType: [
-                "Query": [
-                    "files": ["tree", "fileTree"], "diffs": ["changedFiles"], "glob": ["globFiles", "matchFiles"],
-                    "grep": ["grepFiles", "searchFiles"],
-                ],
-                "Mutation": [
-                    "addFile": ["createFile", "writeFile", "write"], "updateFile": ["editFile", "edit"],
-                    "removeFile": ["deleteFile", "delete"], "patchFiles": ["patch"],
-                    "addFolder": ["makeDirectory"], "removeFolder": ["removeDirectory"],
-                ],
-                "Subscription": ["changes": ["fileChanges"]],
-            ],
-            byField: [
-                "Query.file": ["path": ["id"]], "Query.glob": verbParameterAliases,
-                "Query.grep": verbParameterAliases,
-            ])
-    )
+    /// The other names that a call can write for the names of the schema: the
+    /// table of the noun `file`, which the verbs of `tools.files` read too.
+    static let rules = GraphQLNameRules(nouns: [FileNames.file])
 
     /// The name of the endpoint.
     public let name = endpointName

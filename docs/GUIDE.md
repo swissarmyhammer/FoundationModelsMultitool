@@ -99,6 +99,9 @@ same path guard and the same change journal:
 
 | Field | The verb that does the work | Aliases |
 |---|---|---|
+| `Query.files` | none: the whole file tree | `listFiles`, `allFiles`, `tree`, `fileTree` |
+| `Query.file` | `read` | `getFile`, `showFile` |
+| `Query.diffs` | none | `changedFiles` |
 | `Mutation.addFile` | `write` | `createFile`, `writeFile`, `write` |
 | `Mutation.updateFile` | `write` or `edit` | `editFile`, `edit` |
 | `Mutation.removeFile` | `delete` | `deleteFile`, `delete` |
@@ -107,9 +110,20 @@ same path guard and the same change journal:
 | `Mutation.removeFolder` | `removeDirectory` | `removeDirectory` |
 | `Query.glob` | `glob` | `globFiles`, `matchFiles` |
 | `Query.grep` | `grep` | `grepFiles`, `searchFiles` |
+| `Subscription.changes` | none | `fileChanges`, `filesChanges`; `since` for `after` |
 
-- Each field takes the parameter names of its verb, with the same aliases
-  (for example `file` for `path`). `Query.file` takes `id` for `path`.
+- The verbs and the endpoint read one table of names (`FileNames`). Each field
+  takes the parameter names of its verb, with the same aliases:
+
+  | Parameter | Aliases |
+  |---|---|
+  | `path` | `id`, `fileId`, `fileID`, `filePath`, `file`, `filename`, `pathname`, `dir`, `directory`, `dirpath`, `folder` |
+  | `content` | `text` |
+  | `pattern` | `query`, `regex`, `regexp`, `search`, `expression` |
+  | `find` | `oldText`, `oldString`, `old`, `search`, `from`, `before`, `original` |
+  | `replace` | `newText`, `newString`, `new`, `to`, `after`, `replacement` |
+
+  `name` is not an alias of `path`.
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
   `excludePatterns` of the host, as their verbs do.
 - A mutation of an external client gives `EXTERNAL_CLIENT_READ_ONLY`, and a
@@ -156,9 +170,26 @@ same path guard and the same change journal:
   write to a path that `Query.files` does not give is no change there. But when
   that write also makes a parent folder that `Query.files` gives, the new parent
   folder is one change.
-- The model can call the verbs by the catalog names too: `tools.files.addFile`
-  runs `write`, `tools.files.editFile` runs `edit`, and
-  `tools.files.removeFile` runs `delete`.
+- The model can call the verbs by the catalog names too, and by the name and the
+  aliases of the field that does the same work:
+
+  | Verb | The catalog names |
+  |---|---|
+  | `read` | `show`, `get`, `getFile`, `showFile` |
+  | `write` | `add`, `create`, `new`, `addFile`, `createFile`, `writeFile` |
+  | `edit` | `update`, `change`, `updateFile`, `editFile` |
+  | `delete` | `remove`, `rm`, `del`, `removeFile`, `deleteFile` |
+  | `list` | `all` |
+  | `patch` | `patchFiles` |
+  | `makeDirectory` | `addFolder` |
+  | `removeDirectory` | `removeFolder` |
+  | `glob` | `globFiles`, `matchFiles` |
+  | `grep` | `grepFiles`, `searchFiles` |
+
+  `add`, `create`, `new`, `update`, `change` and `all` work only as
+  `tools.files.<name>`, because each catalog noun has these verbs.
+- `listFiles` and `findFiles` have two meanings. In `tools.files` they are `glob`.
+  In the endpoint they are `Query.files`.
 
 ### Web
 

@@ -210,7 +210,8 @@ public enum ToolInvoker {
         journalOp: String? = nil
     ) async throws -> (output: T.Output, notes: [String]) {
         let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
-        let renamed = renamingArgumentSynonyms(content, against: schema)
+        let renamed = renamingArgumentSynonyms(
+            content, against: schema, aliases: (tool as? any ArgumentAliasing)?.argumentAliases ?? [:])
         let (normalized, notes) = mappingEnumValueSynonyms(
             encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
             against: schema)
@@ -492,9 +493,10 @@ public enum ToolInvoker {
     /// SWE-bench run bench24-1023 is the evidence: the model called
     /// `tools.files.read({ file: "…" })` and got "missing its required
     /// argument \"path\"". Each name here is lowercase with no `_` or `-`,
-    /// the form ``normalizedArgumentName(_:)`` compares in. The `files`
-    /// GraphQL endpoint reads the same table for the aliases of the
-    /// parameters of its fields, so a field and its verb take the same names.
+    /// the form ``normalizedArgumentName(_:)`` compares in. Each tool takes
+    /// these names. The names that only some tools take are in their
+    /// ``ArgumentAliasing``. ``FileNames`` reads the names of `path` and
+    /// `pattern` from here, so the `files` GraphQL endpoint takes them too.
     static let argumentSynonyms: [String: Set<String>] = [
         "path": ["file", "filepath", "filename", "dir", "directory", "folder", "dirpath", "pathname"],
         "pattern": ["query", "regex", "regexp", "search", "expression"],
@@ -526,18 +528,22 @@ public enum ToolInvoker {
     /// A name stands for a property when the property is absent from
     /// `content` and the name is that property in another letter case or
     /// with `_` or `-` (`file_path` for `filePath`), or a name of
-    /// ``argumentSynonyms`` (`file` for `path`). A name that stands for two
+    /// ``argumentSynonyms`` (`file` for `path`), or a name of the aliases of
+    /// the tool (`id` for the `path` of a file). A name that stands for two
     /// properties, or a property that two names stand for, is not renamed:
     /// the meaning is not clear, and validation reports it as before.
     ///
     /// - Parameters:
     ///   - content: the marshaled call arguments.
     ///   - schema: the decoded argument schema of the tool.
+    ///   - aliases: the names that only this tool takes, by the name of the
+    ///     property.
     /// - Returns: `content` with each such name renamed, or `content`
     ///   unchanged.
     private static func renamingArgumentSynonyms(
         _ content: GeneratedContent,
-        against schema: ArgumentsSchema
+        against schema: ArgumentsSchema,
+        aliases: [String: Set<String>]
     ) -> GeneratedContent {
         guard let properties = schema.properties,
             case .structure(var contentProperties, let orderedKeys) = content.kind
@@ -549,6 +555,7 @@ public enum ToolInvoker {
             let name = normalizedArgumentName(key)
             let targets = absent.filter {
                 normalizedArgumentName($0) == name || argumentSynonyms[$0]?.contains(name) == true
+                    || aliases[$0]?.contains(name) == true
             }
             guard targets.count == 1, let target = targets.first else { continue }
             renames[key] = target
