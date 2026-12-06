@@ -1680,6 +1680,7 @@ public struct MultiTool: GraphQLEndpointTool {
         journalOp: String? = nil,
         path: String? = nil
     ) async throws -> InterpreterValue {
+        let tool = SnippetOutput.snippetForm(of: tool)
         var argumentObject = arguments.first ?? .object([:])
         // `tools.files.read("tox.ini")`: a single string is the main argument
         // of the verb (SWE-bench run bench24-1023b, `tools.ls(".")`), and an
