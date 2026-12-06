@@ -1,4 +1,26 @@
 ---
+comments:
+- actor: claude-code
+  id: 01m96p0xq9v8rgn10n6p6mc8md
+  text: |-
+    ### design — sent to the coordinator (2026-12-06)
+    1. Port: a new optional public protocol `SessionTranscriptMessageSource` with `messages(of session: ULID) async throws -> [SessionTranscriptMessage]` and `messages(ofExternal:)` that gives nil by default. `SessionTranscriptMessage` has number, entryID, kind (user, agent, message, tool, plan, thought, compaction), author, date, title and the full text. `SessionsTool.init` and `SessionsGraph.endpoint` get a last parameter `messageSource` with the default nil. The name `SessionTranscriptReader` is used in Extras, so do not use it. This package does the page, the thoughts filter and the cut, one time for the tool and the endpoint. With no port: a correction that names `export session` in the tool, and `MISSING_MESSAGE_SOURCE` in the endpoint. A host error gives `READ_FAILED`.
+    2. Endpoint: `Session.messages(offset: Int = 1, limit: Int = 20, thoughts: Boolean = false): TranscriptMessagePage!`, with the aliases `transcript` and `read`. The page has `messages`, `nextOffset` (null at the end) and `lastNumber`. `TranscriptMessage` has number, entryId, kind, author, at, title, text, isCut and textLength. `thoughts` has the alias `includeThoughts`. Do not add `first` to `limit`: a call with no op and only `first` must still run `list external sessions`.
+    3. Limits: 20 by default, 50 at most, a cut at 8192 characters with a mark. A call with `limit: 1` is never cut.
+    4. Number rule: the position, from 1, among the entries of the merge whose kind is not `.unknown`. The server has private records in the same list, so the raw position is not the same in the app. The thoughts option does not change the numbers. One public function of FoundationModelsACP must own the rule.
+    5. `read external session`: `offset` selects messages when the host can count them. `limit` with no `offset` continues to mean turns. `offset` together with `fromTurn` or `turns` gives a correction.
+    6. `SessionSearchHit` gets `messageNumber: Int?`, last, with the default nil.
+    - next: wait for the answer of the coordinator and for the merge of the branch session-catalog
+  timestamp: 2026-12-06T22:01:37.257403+00:00
+- actor: claude-code
+  id: 01m96p3xey0egptrgc737etx3c
+  text: |-
+    ### design — the answer of the coordinator (2026-12-06)
+    - Points 1, 2, 4, 5 and 6 of the design are accepted. FoundationModelsACP will own the number rule. Until it has the function, write the rule in one function here, with a test, so that it moves and is not copied.
+    - Point 3 is replaced. No limit, size or count without a named source. `limit` uses `SessionsToolInput.listLimit`, with `SessionsToolInput.maximumListLimit` and the default of the list of sessions. Write no new literal.
+    - No cut of a message. The package has no shared output budget for each tool (`ToolContentRenderer.defaultRenderBudget` is only for MCP results, and `ResultRendererLimits` is only for `runCode`). The tool and the endpoint give each message in full. Thus `isCut` and `textLength` are not necessary.
+    - next: implement after the merge of the branch session-catalog
+  timestamp: 2026-12-06T22:03:15.294686+00:00
 position_column: todo
 position_ordinal: '8780'
 title: 'Session catalog 7: read session, where a line is a message'
