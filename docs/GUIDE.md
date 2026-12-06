@@ -125,7 +125,10 @@ same path guard and the same change journal:
   | `find` | `oldText`, `oldString`, `old`, `search`, `from`, `before`, `original` |
   | `replace` | `newText`, `newString`, `new`, `to`, `after`, `replacement` |
 
-  `name` is not an alias of `path`.
+  `name` is not an alias of `path`. In `tools.files`, `id` and `fileId` are the
+  path only when the call gives no other name for it: `{ file: "a.txt", id: "7" }`
+  is the file `a.txt`. In `edit`, `text` is the content only when the call has no
+  `find`.
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
   `excludePatterns` of the host, as their verbs do.
 - An error of the endpoint has one of these codes:

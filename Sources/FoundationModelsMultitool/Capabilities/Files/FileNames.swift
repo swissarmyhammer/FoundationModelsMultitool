@@ -54,7 +54,7 @@ enum FileNames {
     static let operations = [
         Operation(
             verb: "show", toolVerb: "read", field: ("Query", "file"),
-            words: ["show", "get", "read", "cat", "view", "open", "readFile", "readText"]),
+            words: ["show", "get", "read", "cat", "view", "open", "readFile", "readText", "getFile"]),
         Operation(
             verb: "add", toolVerb: "write", field: ("Mutation", "addFile"), words: ["write", "save", "saveFile"]),
         Operation(verb: "edit", toolVerb: "edit", field: ("Mutation", "updateFile"), words: []),
@@ -66,7 +66,7 @@ enum FileNames {
             verb: "glob", toolVerb: "glob", field: ("Query", "glob"), words: ["find", "findFiles", "listFiles"]),
         Operation(
             verb: "grep", toolVerb: "grep", field: ("Query", "grep"),
-            words: ["search", "rg", "findText", "searchText"]),
+            words: ["search", "rg", "findText", "searchText", "searchFiles"]),
         Operation(verb: "patch", toolVerb: "patch", field: ("Mutation", "patchFiles"), words: []),
         Operation(
             verb: "makeDirectory", toolVerb: "makeDirectory", field: ("Mutation", "addFolder"),
@@ -89,6 +89,9 @@ enum FileNames {
 
     /// The parameter of the text that an edit finds.
     static let findParameter = "find"
+
+    /// The parameter of the full content of a file.
+    static let contentParameter = "content"
 
     /// The parameter of the text that an edit writes.
     static let replaceParameter = "replace"
@@ -145,11 +148,13 @@ enum FileNames {
     /// The rows of ``VerbSynonyms`` for the verbs of `tools.files`.
     static let verbSynonyms: [VerbSynonym] = operations.map { operation in
         let ownName = VerbSynonyms.normalized(operation.toolVerb)
-        let words = Set((operation.words + fieldNames(of: operation)).map(VerbSynonyms.normalized))
+        let ownWords = Set(operation.words.map(VerbSynonyms.normalized))
+        let words = ownWords.union(fieldNames(of: operation).map(VerbSynonyms.normalized))
         let operationNames = [operation.verb] + (file.verbs[operation.verb] ?? [])
         return VerbSynonym(
             path: "files.\(operation.toolVerb)", verbs: words.subtracting([ownName]), binds: true,
-            groupVerbs: Set(operationNames.map(VerbSynonyms.normalized)).subtracting(words.union([ownName])))
+            groupVerbs: Set(operationNames.map(VerbSynonyms.normalized)).subtracting(words.union([ownName])),
+            wholeVerbs: words.subtracting(ownWords.union([ownName])))
     }
 
     /// The names of the endpoint field of an operation. A query of the catalog
@@ -186,7 +191,20 @@ extension Write: FileVerb {}
 extension MakeDirectory: FileVerb {}
 extension RemoveDirectory: FileVerb {}
 extension Delete: FileVerb {}
-extension Edit: FileVerb {}
+extension Edit: FileVerb {
+    /// The aliases for a call. A call with `find` edits a part of the file, so
+    /// `text` is not the full content of the file there, and it stops no edit
+    /// (D86).
+    ///
+    /// - Parameter names: The arguments that the call gives.
+    /// - Returns: The aliases of each argument.
+    func argumentAliases(besides names: Set<String>) -> [String: Set<String>] {
+        guard names.contains(FileNames.findParameter) else {
+            return argumentAliases
+        }
+        return argumentAliases.filter { parameter, _ in parameter != FileNames.contentParameter }
+    }
+}
 extension Patch: FileVerb {}
 extension List: FileVerb {}
 extension Glob: FileVerb {}

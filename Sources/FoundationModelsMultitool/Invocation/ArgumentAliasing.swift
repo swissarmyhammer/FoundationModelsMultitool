@@ -12,4 +12,22 @@ protocol ArgumentAliasing: Tool {
     /// The other names of each argument, by the name in the schema. Each other
     /// name is in lowercase, with no `_` or `-`.
     var argumentAliases: [String: Set<String>] { get }
+
+    /// The other names that a call can use, with the arguments that the call
+    /// gives by a name that each tool takes. The default is each name of
+    /// ``argumentAliases``.
+    ///
+    /// - Parameter names: The arguments, by the name in the schema.
+    /// - Returns: The other names of each argument.
+    func argumentAliases(besides names: Set<String>) -> [String: Set<String>]
+}
+
+extension ArgumentAliasing {
+    /// Gives each name of ``argumentAliases``, for each call.
+    ///
+    /// - Parameter names: The arguments that the call gives.
+    /// - Returns: The other names of each argument.
+    func argumentAliases(besides names: Set<String>) -> [String: Set<String>] {
+        argumentAliases
+    }
 }

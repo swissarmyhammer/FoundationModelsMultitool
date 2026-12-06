@@ -120,11 +120,78 @@ struct FilesAliasTests {
         #expect(output.contains("undefined"), "output: \(output)")
     }
 
-    @Test("a made-up name that holds allFiles is the verb that its other word means")
-    func allFilesIsNotPartOfAnotherName() async throws {
-        let output = try await Self.run("return String(tools.files.findAllFiles === tools.files.glob);", in: Setup())
+    @Test(
+        "a made-up name that holds a name of the catalog is the verb that its other word means",
+        arguments: [("findAllFiles", "glob"), ("searchMatchFiles", "grep"), ("searchShowFile", "grep")])
+    func aCatalogNameIsNotPartOfAnotherName(name: String, verb: String) async throws {
+        let output = try await Self.run("return String(tools.files.\(name) === tools.files.\(verb));", in: Setup())
 
         #expect(output.contains("true"), "output: \(output)")
+    }
+
+    // MARK: - Two names in one call
+
+    /// One call that gives an old name and a new alias of the table, with a
+    /// text of the answer. Before the table, the call used the old name and
+    /// ignored the new one.
+    static let twoNameCalls = [
+        (#"read({ file: "a.txt", id: "7" })"#, "hello"),
+        (#"read({ filename: "a.txt", fileId: "7", fileID: "8" })"#, "hello"),
+        (#"list({ dir: "sub", id: "7" })"#, "inner.txt"),
+        (#"glob({ pattern: "*", folder: "sub", fileId: "7" })"#, "inner.txt"),
+        (#"grep({ pattern: "hello", file: "a.txt", id: "sub" })"#, "a.txt"),
+        (#"exists({ file: "a.txt", id: "7" })"#, "true"),
+        (#"exists({ file: "a.txt", filePath: "7" })"#, "true"),
+        (#"isFile({ filename: "a.txt", fileId: "7" })"#, "true"),
+        (#"isDirectory({ dir: "sub", id: "7" })"#, "true"),
+        (#"stat({ folder: "sub", fileID: "7" })"#, #""path":"sub""#),
+    ]
+
+    @Test("a new alias does not win against an old name, and does not block it", arguments: twoNameCalls)
+    func anOldNameWins(call: String, answer: String) async throws {
+        let setup = try Self.setupWithFile()
+        try setup.write("sub/inner.txt", text: "inner\n")
+
+        let output = try await Self.run("return JSON.stringify(await tools.files.\(call));", in: setup)
+
+        #expect(output.replacingOccurrences(of: "\\", with: "").contains(answer), "output: \(output)")
+    }
+
+    /// One write that gives an old name and a new alias, with the text of
+    /// `a.txt` after it.
+    static let twoNameWrites = [
+        (#"write({ file: "a.txt", id: "7", content: "new\n" })"#, "new\n"),
+        (#"write({ path: "a.txt", content: "new\n", text: "other" })"#, "new\n"),
+        (#"edit({ path: "a.txt", find: ["hello"], replace: ["bye"], text: "other" })"#, "bye\n"),
+        (#"edit({ path: "a.txt", find: "hello", replace: "bye", text: "other" })"#, "bye\n"),
+        (#"edit({ path: "a.txt", oldText: "hello", newText: "bye", text: "other" })"#, "bye\n"),
+        (#"edit({ file: "a.txt", id: "7", find: ["hello"], replace: ["bye"] })"#, "bye\n"),
+    ]
+
+    @Test("a write with an old name and a new alias uses the old name", arguments: twoNameWrites)
+    func anOldNameWinsInAWrite(call: String, text: String) async throws {
+        let setup = try Self.setupWithFile()
+
+        let output = try await Self.run("return await tools.files.\(call);", in: setup)
+
+        #expect(setup.text(of: "a.txt") == text, "output: \(output)")
+    }
+
+    @Test(
+        "the endpoint refuses two names of one parameter, and changes nothing",
+        arguments: [
+            #"removeFile(input: { file: "a.txt", id: "7" })"#,
+            #"updateFile(input: { path: "a.txt", content: "new", text: "other" })"#,
+            #"updateFile(input: { path: "a.txt", find: ["hello"], oldText: ["x"], replace: ["bye"] })"#,
+            #"updateFile(input: { path: "a.txt", find: ["hello"], replace: ["bye"], newText: ["x"] })"#,
+        ])
+    func theEndpointRefusesTwoNames(_ mutation: String) async throws {
+        let setup = try Self.setupWithFile()
+
+        let reply = try await setup.run("mutation { \(mutation) { id } }")
+
+        #expect(!reply.messages.isEmpty)
+        #expect(setup.text(of: "a.txt") == Self.text)
     }
 
     // MARK: - The parameters

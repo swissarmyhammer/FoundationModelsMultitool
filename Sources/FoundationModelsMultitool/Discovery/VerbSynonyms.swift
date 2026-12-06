@@ -30,6 +30,11 @@ struct VerbSynonym: Sendable {
     /// `all`. With no group, or in another group, such a name does not tell
     /// which noun the model means.
     var groupVerbs: Set<String> = []
+
+    /// The names of ``verbs`` that call the verb only as a whole name. Such a
+    /// name is not a part of a made-up name: `files.searchMatchFiles` is a
+    /// search, and not the `matchFiles` of the `files` endpoint.
+    var wholeVerbs: Set<String> = []
 }
 
 /// The table of ``VerbSynonym`` rows.
