@@ -63,13 +63,6 @@ public struct MCPServersTool: Tool, OperationDescribing {
         return answer.action == .accept
     }
 
-    /// The verb aliases of the tool over the defaults of the resolver: the
-    /// verbs of the tool stay, and the usual other words go to them.
-    static let verbAliases: [String: String] = [
-        "show": "show", "get": "show", "remove": "remove", "delete": "remove", "rm": "remove", "update": "edit",
-        "change": "edit", "create": "add", "new": "add",
-    ]
-
     /// The tool that resolves and dispatches each call.
     let operationTool: OperationTool<MCPServersToolContext>
 
@@ -101,7 +94,7 @@ public struct MCPServersTool: Tool, OperationDescribing {
                 AnyOperation(EnableMCPServer.self),
                 AnyOperation(DisableMCPServer.self),
             ],
-            resolver: OperationResolver(verbAliases: Self.verbAliases))
+            resolver: OperationResolver(nouns: MCPServerNames.tables))
     }
 
     /// The model-facing name of the tool: `mcpServers`.

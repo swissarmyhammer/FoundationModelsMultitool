@@ -1,0 +1,171 @@
+// `SessionNamesTests` — the alias tables of the `sessions` tool and of the
+// `sessions` GraphQL endpoint have each alias at each position (TestudoApp
+// D250), and no caller loses a name (D86).
+
+import FoundationModelsExtras
+import Testing
+
+@testable import FoundationModelsMultitool
+
+/// Tests for the content of ``SessionNames``.
+///
+/// The tool and the endpoint read the tables, so a comparison of the two does
+/// not find an alias that goes out of a table. Thus each full table is text
+/// here: an alias or a position that is only in the tables, or only in this
+/// file, is a failure.
+@Suite("SessionNamesTests")
+struct SessionNamesTests {
+
+    // MARK: - The expected tables
+
+    /// The parameters of the noun `session`, which the field `Session.export`
+    /// takes also.
+    private static let sessionParameters = [
+        "id": ["sessionId", "session"],
+        "agent": ["agentId"],
+        "agentId": ["agent"],
+        "parent": ["parentId"],
+        "parentId": ["parent"],
+        "startedBy": ["startedById"],
+        "startedById": ["startedBy"],
+        "thoughts": ["includeThoughts"],
+        "includeThoughts": ["thoughts"],
+        "toolOutput": ["includeToolOutput"],
+        "includeToolOutput": ["toolOutput"],
+        "title": ["name"],
+        "query": ["text", "q"],
+        "folder": ["cwd"],
+        "archived": ["includeArchived"],
+        "anyoneWithLink": ["anyone", "public"],
+        "path": ["file", "fileName"],
+        "replace": ["overwrite"],
+    ]
+
+    /// The table of the noun `session`.
+    private static let session = NounAliasTable(
+        singular: "session", plural: "sessions",
+        verbs: [
+            "check": ["show", "get"], "export": ["save"], "fork": ["branch"], "search": ["grep"],
+            "share": ["publish"],
+        ],
+        parameters: sessionParameters,
+        rootFields: [
+            "Query": [
+                "sessions": ["listSessions"],
+                "session": ["checkSession", "showSession", "getSession"],
+                "searchSessions": ["grepSessions"],
+                "sessionPage": ["sessionsPage", "pagedSessions"],
+            ],
+            "Mutation": [
+                "startSession": ["start"],
+                "tagSession": ["tag"],
+                "untagSession": ["untag"],
+                "renameSession": ["rename"],
+                "pinSession": ["pin"],
+                "unpinSession": ["unpin"],
+                "archiveSession": ["archive"],
+                "unarchiveSession": ["unarchive"],
+                "forkSession": ["fork", "branch", "branchSession"],
+                "shareSession": ["share", "publish", "publishSession"],
+            ],
+            "Subscription": ["changes": ["sessionChanges"]],
+        ],
+        arguments: [
+            "Query.sessionPage": ["after": ["cursor"]],
+            "Query.searchSessions": ["after": ["cursor"], "session": ["sessionId"], "first": ["limit"]],
+            "Session.export": sessionParameters,
+            "Mutation.startSession": ["cwd": ["folder"], "message": ["firstMessage", "prompt", "text"]],
+            "Mutation.forkSession": ["message": ["firstPrompt", "prompt", "text"]],
+        ])
+
+    /// The table of the noun `message`.
+    private static let message = NounAliasTable(
+        singular: "message", plural: "messages",
+        parameters: [
+            "to": ["address", "target", "recipient"],
+            "message": ["text", "content", "body"],
+            "inReplyTo": ["messageId", "replyTo", "id"],
+            "fromSession": ["fromSessionId", "from_session"],
+        ],
+        rootFields: ["Mutation": ["sendMessage": ["send"], "replyMessage": ["reply"]]])
+
+    /// The table of the noun `externalSession`.
+    private static let externalSession = NounAliasTable(
+        singular: "externalSession", plural: "externalSessions",
+        parameters: [
+            "source": ["agent", "from"],
+            "limit": ["first"],
+            "first": ["limit"],
+            "id": ["sourceId", "sourceID"],
+            "folder": ["cwd"],
+            "automated": ["includeAutomated"],
+            "name": ["title"],
+            "fromTurn": ["from_turn", "start"],
+            "turns": ["limit", "count"],
+        ],
+        rootFields: [
+            "Query": [
+                "externalSessions": ["listExternalSessions"],
+                "externalSessionCounts": ["countExternalSessions"],
+            ],
+            "Mutation": ["continueExternalSession": ["continue"]],
+            "Subscription": ["externalSessionChanges": [], "externalSessionUpdates": []],
+        ],
+        arguments: ["Query.externalSessions": ["after": ["cursor"]]])
+
+    /// Each table.
+    static let expectedTables = [
+        session,
+        message,
+        NounAliasTable(
+            singular: "inbox", plural: "inboxes", parameters: ["sessionId": ["id"]],
+            rootFields: ["Query": ["inbox": []]]),
+        NounAliasTable(
+            singular: "share", plural: "shares", verbs: ["update": ["refresh"]],
+            parameters: ["id": ["sessionId", "session"]],
+            rootFields: ["Mutation": ["updateSessionShare": ["update", "refresh", "updateShare", "refreshShare"]]]),
+        NounAliasTable(
+            singular: "sharing", plural: "sharing", parameters: ["id": ["sessionId", "session"]],
+            rootFields: ["Mutation": ["stopSharingSession": ["stop", "stopSharing"]]]),
+        externalSession,
+        NounAliasTable(
+            singular: "externalSessionIndex", plural: "externalSessionIndexes",
+            parameters: ["source": ["agent", "from"]],
+            rootFields: ["Mutation": ["rebuildExternalSessionIndex": ["rebuild"]]]),
+    ]
+
+    // MARK: - Tests
+
+    @Test("there is an expected table for each noun")
+    func thereIsAnExpectedTableForEachNoun() {
+        #expect(SessionNames.tables.map(\.singular) == Self.expectedTables.map(\.singular))
+    }
+
+    @Test("a table has each alias at each position, and no other alias", arguments: expectedTables)
+    func aTableHasEachAlias(_ expected: NounAliasTable) throws {
+        let table = try #require(SessionNames.tables.first { $0.singular == expected.singular })
+
+        #expect(table.plural == expected.plural)
+        #expect(table.verbs == expected.verbs)
+        #expect(table.nouns == expected.nouns)
+        #expect(table.parameters == expected.parameters)
+        #expect(table.rootFields == expected.rootFields)
+        #expect(table.arguments == expected.arguments)
+    }
+
+    @Test("the endpoint takes each alias of each root field", arguments: expectedTables)
+    func theEndpointTakesEachRootFieldAlias(_ expected: NounAliasTable) {
+        for (root, fields) in expected.rootFields {
+            for (field, aliases) in fields {
+                #expect(
+                    SessionsGraph.rules.aliases.aliases(of: field, in: .selection(type: root)) == aliases,
+                    "\(root).\(field)")
+            }
+        }
+    }
+
+    @Test("only the tool has the verb alias find")
+    func onlyTheToolHasFind() {
+        #expect(SessionNames.toolVerbAliases == ["find": "search"])
+    }
+}

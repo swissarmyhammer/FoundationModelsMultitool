@@ -21,18 +21,9 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// The most changes that the change log keeps.
     static let changeLogCapacity = 256
 
-    /// The name rules: the aliases of the endpoint.
-    static let rules = GraphQLNameRules(
-        aliases: GraphQLAliasTable(
-            byType: [
-                "Query": ["mcpServers": ["listMCPServers", "servers"], "mcpServer": ["getMCPServer", "server"]],
-                "Mutation": [
-                    "addMCPServer": ["createMCPServer"], "updateMCPServer": ["editMCPServer"],
-                    "removeMCPServer": ["deleteMCPServer"],
-                ],
-                "Subscription": ["changes": ["mcpServerChanges"]],
-            ],
-            byField: [:]))
+    /// The name rules: the aliases of ``MCPServerNames``, which the
+    /// `mcpServers` tool reads too.
+    static let rules = GraphQLNameRules(nouns: MCPServerNames.tables)
 
     /// The name of the endpoint.
     public let name = endpointName

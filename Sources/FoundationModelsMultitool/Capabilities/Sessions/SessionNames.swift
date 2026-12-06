@@ -1,0 +1,192 @@
+// `SessionNames` — the alias tables of the `sessions` tool and of the
+// `sessions` GraphQL endpoint (TestudoApp D250).
+
+import FoundationModelsExtras
+import Operations
+
+/// The names and the aliases of the `sessions` tool and of the `sessions`
+/// endpoint, one table for each noun.
+///
+/// The package writes each alias one time. The resolver of ``SessionsTool``
+/// and the name rules of ``SessionsGraph`` read the same tables, so the tool
+/// and the endpoint accept the same names.
+///
+/// The `parameters` of a table apply to each operation of its noun. An alias
+/// that only one operation may take is on that operation
+/// (`@OperationParam(aliases:)`), and its table reads it from there into
+/// `arguments`. For example, `firstMessage` is only on `start session`: a call
+/// with no `op` and only `firstMessage` then fits one operation, and runs it.
+///
+/// Some parameters have one name in the tool and another name in the
+/// endpoint, for example `agent` and `agentId`. Each of the two names is an
+/// alias of the other one, so each side accepts the two.
+///
+/// Each mutation also takes its bare verb, for example `fork` for
+/// `forkSession`.
+enum SessionNames {
+    /// Each table of the package, for the tool and for the endpoint.
+    static let tables = [session, message, inbox, share, sharing, externalSession, externalSessionIndex]
+
+    /// The verb aliases that only the tool has.
+    ///
+    /// `find sessions` is `search sessions` in the tool. In the endpoint,
+    /// `findSessions` is `sessions`, because `find` is a general query verb
+    /// of the toolkit. No caller may break (D86), so each side keeps its
+    /// meaning, and `find` is not in the table of the noun.
+    ///
+    /// This difference is a decision of the catalog contract. Do not make the
+    /// two sides the same: the contract wants the same parameters and the
+    /// same parameter aliases on the two sides, but the verb aliases of the
+    /// tool and the root field aliases of the endpoint can be different.
+    static let toolVerbAliases = ["find": SearchSessions.verb]
+
+    // MARK: - The tables
+
+    /// The table of the noun `session`.
+    static let session: NounAliasTable = {
+        let parameters = sessionKey
+            .merging(
+                swapping([
+                    "agent": "agentId", "parent": "parentId", "startedBy": "startedById",
+                    "thoughts": "includeThoughts", "toolOutput": "includeToolOutput",
+                ]), uniquingKeysWith: +)
+            .merging(
+                [
+                    "title": ["name"], "query": ["text", "q"], "folder": ["cwd"], "archived": ["includeArchived"],
+                    "anyoneWithLink": ["anyone", "public"], "path": ["file", "fileName"], "replace": ["overwrite"],
+                ], uniquingKeysWith: +)
+        var table = NounAliasTable(
+            singular: "session", plural: "sessions",
+            verbs: [
+                CheckSession.verb: ["show", "get"], ExportSession.verb: ["save"], ForkSession.verb: ["branch"],
+                SearchSessions.verb: ["grep"], ShareSession.verb: ["publish"],
+            ],
+            parameters: parameters,
+            arguments: [
+                "Query.sessionPage": pageArguments,
+                "Query.searchSessions": pageArguments.merging(["session": ["sessionId"]], uniquingKeysWith: +)
+                    .merging(
+                        NounAliasTable.argumentAliases(of: SearchSessions.self, renaming: ["limit": "first"]),
+                        uniquingKeysWith: +),
+                "Session.export": parameters,
+                "Mutation.\(SessionsGraphMutation.start.name)": NounAliasTable.argumentAliases(of: StartSession.self),
+                "Mutation.\(SessionsGraphMutation.fork.name)": NounAliasTable.argumentAliases(of: ForkSession.self),
+            ])
+        table.rootFields = [
+            "Query": [
+                "sessions": table.fieldAliases(of: "sessions", for: ListSessions.self),
+                "session": table.fieldAliases(of: "session", for: CheckSession.self),
+                "searchSessions": table.fieldAliases(of: "searchSessions", for: SearchSessions.self),
+                "sessionPage": ["sessionsPage", "pagedSessions"],
+            ],
+            "Mutation": mutationFields(of: table),
+            "Subscription": ["changes": ["sessionChanges"]],
+        ]
+        return table
+    }()
+
+    /// The table of the noun `message`.
+    static let message: NounAliasTable = {
+        var table = NounAliasTable(
+            singular: "message", plural: "messages",
+            parameters: [
+                "to": ["address", "target", "recipient"], "message": ["text", "content", "body"],
+                "inReplyTo": ["messageId", "replyTo", "id"], "fromSession": ["fromSessionId", "from_session"],
+            ])
+        table.rootFields = ["Mutation": mutationFields(of: table)]
+        return table
+    }()
+
+    /// The table of the noun `inbox`. Only the endpoint has the parameter
+    /// `sessionId`: the tool reads the inbox of the caller.
+    static let inbox = NounAliasTable(
+        singular: "inbox", plural: "inboxes", parameters: ["sessionId": ["id"]], rootFields: ["Query": ["inbox": []]])
+
+    /// The table of the noun `share`.
+    static let share: NounAliasTable = {
+        var table = NounAliasTable(
+            singular: "share", plural: "shares", verbs: [UpdateShare.verb: ["refresh"]], parameters: sessionKey)
+        table.rootFields = ["Mutation": mutationFields(of: table)]
+        return table
+    }()
+
+    /// The table of the noun `sharing`, which has no plural.
+    static let sharing: NounAliasTable = {
+        var table = NounAliasTable(singular: "sharing", plural: "sharing", parameters: sessionKey)
+        table.rootFields = ["Mutation": mutationFields(of: table)]
+        return table
+    }()
+
+    /// The table of the noun `externalSession`: a session of another agent
+    /// (D212).
+    static let externalSession: NounAliasTable = {
+        var table = NounAliasTable(
+            singular: "externalSession", plural: "externalSessions",
+            parameters: externalSource.merging(swapping(["limit": "first"]), uniquingKeysWith: +)
+                .merging(
+                    [
+                        "id": ["sourceId", "sourceID"], "folder": ["cwd"], "automated": ["includeAutomated"],
+                        "name": ["title"], "fromTurn": ["from_turn", "start"], "turns": ["limit", "count"],
+                    ], uniquingKeysWith: +),
+            arguments: ["Query.externalSessions": pageArguments])
+        table.rootFields = [
+            "Query": [
+                "externalSessions": table.fieldAliases(of: "externalSessions", for: ListExternalSessions.self),
+                "externalSessionCounts": table.fieldAliases(
+                    of: "externalSessionCounts", for: CountExternalSessions.self),
+            ],
+            "Mutation": mutationFields(of: table),
+            "Subscription": ["externalSessionChanges": [], "externalSessionUpdates": []],
+        ]
+        return table
+    }()
+
+    /// The table of the noun `externalSessionIndex` (D212).
+    static let externalSessionIndex: NounAliasTable = {
+        var table = NounAliasTable(
+            singular: "externalSessionIndex", plural: "externalSessionIndexes", parameters: externalSource)
+        table.rootFields = ["Mutation": mutationFields(of: table)]
+        return table
+    }()
+
+    // MARK: - The shared parameters
+
+    /// The key of a session.
+    private static let sessionKey = ["id": ["sessionId", "session"]]
+
+    /// The agent that an external session comes from.
+    private static let externalSource = ["source": ["agent", "from"]]
+
+    /// The cursor of a page of the endpoint. The tool has no pages.
+    private static let pageArguments = ["after": ["cursor"]]
+
+    /// The aliases of parameters that have one name in the tool and another
+    /// name in the endpoint: each name is an alias of the other one.
+    ///
+    /// - Parameter names: The one name of each parameter, with its other
+    ///   name.
+    /// - Returns: The aliases of each name.
+    private static func swapping(_ names: [String: String]) -> [String: [String]] {
+        Dictionary(
+            uniqueKeysWithValues: names.flatMap { name, otherName in [(name, [otherName]), (otherName, [name])] })
+    }
+
+    // MARK: - The mutations
+
+    /// The mutations of the operations of one noun, each with its aliases:
+    /// each verb of the operation alone, and with the noun.
+    ///
+    /// - Parameter table: The table of the noun, with its verbs.
+    /// - Returns: The aliases, by the name of the mutation.
+    private static func mutationFields(of table: NounAliasTable) -> [String: [String]] {
+        let mutations = SessionsGraphMutation.all.filter { mutation in
+            NameMatcher.hasSameWords(mutation.operation.noun, as: table.singular)
+        }
+        return Dictionary(
+            uniqueKeysWithValues: mutations.map { mutation in
+                let names = table.verbNames(of: mutation.operation)
+                    + table.fieldAliases(of: mutation.name, for: mutation.operation)
+                return (mutation.name, names)
+            })
+    }
+}

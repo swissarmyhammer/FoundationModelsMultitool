@@ -43,12 +43,10 @@ struct SendMessage {
             looks in the folder of your session first). @<agent name> with no session of that slug starts that \
             agent. #tag: each live session with the tag, but not yours.
             """)
-    @OperationParam(aliases: ["address", "target", "recipient"])
     var to: String
 
     /// The text of the message.
     @Guide(description: "The full text. The target sees only this text.")
-    @OperationParam(aliases: ["text", "content", "body"])
     var message: String
 }
 
@@ -79,12 +77,10 @@ extension SendMessage {
 struct ReplyMessage {
     /// The id of the message to answer.
     @Guide(description: "The id of a message that you got, from readInbox.")
-    @OperationParam(aliases: ["messageId", "replyTo", "id"])
     var inReplyTo: String
 
     /// The text of the reply.
     @Guide(description: "The full text of the reply. The sender sees only this text.")
-    @OperationParam(aliases: ["text", "content", "body"])
     var message: String
 }
 
