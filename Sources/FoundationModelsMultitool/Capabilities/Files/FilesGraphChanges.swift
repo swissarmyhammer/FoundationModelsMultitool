@@ -210,7 +210,8 @@ actor FilesGraphTreeState {
     ///
     /// - Returns: The items, by path.
     private func read() async -> [String: FilesGraphItem] {
-        let read = await FilesGraphTree.items(under: root, excluding: excludePatterns)
+        let read = await FilesGraphTree.items(
+            under: FilesGraphTreeRoot(root, sessionFolder: root, excluding: excludePatterns))
         // The paths come from the disk, so a path that is there two times must
         // not stop the process.
         return Dictionary(read.map { item in (item.path, item) }, uniquingKeysWith: { _, later in later })

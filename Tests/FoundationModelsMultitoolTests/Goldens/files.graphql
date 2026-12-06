@@ -26,7 +26,7 @@ type File {
   id: ID!
 
   """
-  The path, relative to the session folder; absolute for another folder of the session.
+  The path, relative to the session folder; absolute for another folder of the session. The path of the session folder is '.'.
   """
   path: String!
 
@@ -37,12 +37,12 @@ type File {
   kind: FileKind!
 
   """
-  The size in bytes: of the file, or of all the files of a package. Null for a folder. A Float, because a file can be larger than the largest Int; each size up to 2^53 is exact. A file or a package folder that cannot be read gives FILE_UNREADABLE.
+  The size in bytes: of the whole file, also when text gives a part of it, or of all the files of a package. Null for a folder. A Float, because a file can be larger than the largest Int; each size up to 2^53 is exact. A file or a package folder that cannot be read gives FILE_UNREADABLE.
   """
   size: Float
 
   """
-  The text of a file that is UTF-8 text. Null for a folder, a package and a file that is not UTF-8 text. Select size first for a large file.
+  The text of a file that is UTF-8 text. With offset or limit in the call of file, only the selected lines, each with its line end, and an empty text when offset is after the last line. Null for a folder, a package and a file that is not UTF-8 text. Select size first for a large file.
   """
   text: String
 }
@@ -265,7 +265,9 @@ type GlobResult {
 
 """One matched line or context line of grep."""
 type GrepLine {
-  """The path of the file, relative to the session folder."""
+  """
+  The path of the file, relative to the session folder; absolute for a file of another folder of the session.
+  """
   file: String!
 
   """The 1-based line number of the line in its file."""
@@ -284,7 +286,7 @@ type GrepResult {
   matches: [GrepLine!]
 
   """
-  The paths of the files with a match, relative to the session folder: filesWithMatches mode only.
+  The paths of the files with a match, relative to the session folder, or absolute for a file of another folder of the session: filesWithMatches mode only.
   """
   files: [String!]
 
@@ -300,23 +302,33 @@ type GrepResult {
 
 type Query {
   """
-  The file tree of the session folder, in path order: each file, folder and package that the ignore rules of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files are not in the tree. With a path, it gives the items of the tree below that folder, and none for a folder that the tree does not show. A path that is not a folder gives INVALID_FILE.
+  The file tree of the session folder, in path order: each file, folder and package that the ignore rules of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files are not in the tree. The exclude patterns are for the session folder only. With a path, it gives the items of the tree below that folder, and none for a folder that the tree does not show. A path that is not a folder gives INVALID_FILE.
   """
   files(
     """
-    The folder whose tree to give, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED. The paths of the result stay relative to the session folder; they are absolute for another folder of the session.
+    The folder whose tree to give, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED. The path of each item in the session folder stays relative to it; the path of each other item is absolute.
     """
     path: String
   ): [File!]!
 
   """
-  One file, folder or package, or null when nothing is at the path. A path whose attributes cannot be read gives FILE_UNREADABLE.
+  One file, folder or package, or null when nothing is at the path. A path whose attributes cannot be read gives FILE_UNREADABLE. offset and limit select the lines of text only; each other field is for the whole file. An offset or a limit out of its range gives INVALID_FILE.
   """
   file(
     """
     The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
     """
     path: String!
+
+    """
+    The 1-based number of the first line that text gives, in the range of tools.files.read. None: the first line of the file.
+    """
+    offset: Int
+
+    """
+    The maximum number of lines that text gives, in the range of tools.files.read. None: each line to the end of the file.
+    """
+    limit: Int
   ): File
 
   """

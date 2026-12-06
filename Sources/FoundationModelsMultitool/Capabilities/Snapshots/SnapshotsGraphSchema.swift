@@ -264,8 +264,8 @@ struct SnapshotsGraphResolver: Sendable {
                 return nil
             }
             return await object(of: checkpoint, sessionId: sessionId, sessionKey: key)
-        } catch let error as SnapshotError {
-            throw SnapshotsGraphError.coded(error, sessionId: sessionId)
+        } catch {
+            throw SnapshotsGraphError.codedFailure(error, sessionId: sessionId)
         }
     }
 
@@ -294,8 +294,8 @@ struct SnapshotsGraphResolver: Sendable {
             return objects
         } catch SnapshotError.noTimeline {
             return nil
-        } catch let error as SnapshotError {
-            throw SnapshotsGraphError.coded(error, sessionId: sessionId)
+        } catch {
+            throw SnapshotsGraphError.codedFailure(error, sessionId: sessionId)
         }
     }
 }

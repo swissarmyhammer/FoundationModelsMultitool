@@ -1,7 +1,7 @@
 ---
 depends_on:
 - 01M96KVH6RTJP9E5D9R811ZVKS
-position_column: todo
+position_column: review
 position_ordinal: '8380'
 title: 'Session catalog 4: remove session is archive session'
 ---

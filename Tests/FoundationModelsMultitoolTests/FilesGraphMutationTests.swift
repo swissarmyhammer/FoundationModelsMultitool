@@ -508,7 +508,8 @@ struct FilesGraphMutationTests {
         var code: String {
             switch self {
             case .pathOutsideTheRoot, .moveOutsideTheRoot: "PATH_REFUSED"
-            default: "INVALID_FILE"
+            case .findWithNoMatch, .addOfAFile, .deleteOfNothing, .updateOfNothing, .writeThatFails, .deleteThatFails:
+                "INVALID_FILE"
             }
         }
 
@@ -705,7 +706,12 @@ struct FilesGraphMutationTests {
             switch self {
             case .pathThroughTheParent, .filesThroughTheParent: "PATH_REFUSED"
             case .updateOfAnAbsentFile, .removeOfAnAbsentFile, .removeOfAnAbsentFolder: "NOT_FOUND"
-            default: "INVALID_FILE"
+            case .addFile, .addFileInAnAbsentFolder, .updateFileWithContent, .updateFileWithEdits,
+                .updateOfAReadOnlyFile, .updateOfABinaryFile, .removeFile, .removeFileOfAFolder, .patchFiles,
+                .addFolder, .addFolderOnAFile, .removeFolder, .removeFolderOfAFile, .removeFolderOfTheRoot, .glob,
+                .grep, .updateOfAReadOnlyFileWithContent, .updateOfAFolderWithContent, .updateWithContentAndEdits,
+                .updateWithNoChange, .files, .filesInAnAbsentFolder, .filesOfAFile:
+                "INVALID_FILE"
             }
         }
 

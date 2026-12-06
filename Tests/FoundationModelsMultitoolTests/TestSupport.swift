@@ -182,6 +182,17 @@ enum TestSupport {
         try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int
     }
 
+    /// Sets one flag of a file or a folder, or clears all its flags.
+    ///
+    /// - Parameters:
+    ///   - flag: the flag, for example `UF_IMMUTABLE`.
+    ///   - path: the path of the file or the folder.
+    ///   - isSet: `true` to set the flag, `false` to clear the flags.
+    /// - Returns: `true` when the flag change succeeded.
+    private static func setFlag(_ flag: Int32, on path: String, to isSet: Bool) -> Bool {
+        chflags(path, isSet ? UInt32(flag) : 0) == 0
+    }
+
     /// Set or clear the user-immutable (`UF_IMMUTABLE`) flag on a file.
     ///
     /// A file locked immutable makes a later `removeItem` — or a `rename`
@@ -200,7 +211,7 @@ enum TestSupport {
     // periphery:ignore
     @discardableResult
     static func setImmutable(_ path: String, to immutable: Bool) -> Bool {
-        chflags(path, immutable ? UInt32(UF_IMMUTABLE) : 0) == 0
+        setFlag(UF_IMMUTABLE, on: path, to: immutable)
     }
 
     /// Sets or clears the user append-only flag (`UF_APPEND`) of a folder.
@@ -215,7 +226,7 @@ enum TestSupport {
     /// - Returns: `true` when the flag change succeeded.
     @discardableResult
     static func setAppendOnly(_ directory: URL, to isAppendOnly: Bool) -> Bool {
-        chflags(directory.path, isAppendOnly ? UInt32(UF_APPEND) : 0) == 0
+        setFlag(UF_APPEND, on: directory.path, to: isAppendOnly)
     }
 
     /// Clears the flags of each leftover temporary file, thus the cleanup of a

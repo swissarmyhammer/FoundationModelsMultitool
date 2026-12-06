@@ -6,7 +6,8 @@
 // in the process, and outside a repository a plain walk is used. The walk
 // gives no hidden path, no symbolic link and no `.git` file. The tree then
 // drops each file that a host exclude pattern names, so a client sees no file
-// that the search verbs of the model skip. A package (for example an `.rtfd`
+// that the search verbs of the model skip. The patterns are relative to the
+// session folder, also when the tree is that of another root of the session. A package (for example an `.rtfd`
 // document or an `.app` bundle) is one leaf, as the Finder shows it. The tree
 // has each folder that holds a leaf, and each folder that the same rules do not
 // exclude, whatever it holds. Thus a new folder and the remove of a folder are
@@ -30,7 +31,7 @@ enum FilesGraphKind: String, Codable, CaseIterable, Sendable {
 
 /// One item of the file tree, and what a change of the item changes.
 struct FilesGraphItem: Equatable, Sendable {
-    /// The path of the item, relative to the session folder.
+    /// The path of the item, relative to the root of the tree.
     let path: String
 
     /// The kind of the item.
@@ -52,23 +53,130 @@ struct FilesGraphItem: Equatable, Sendable {
     let modifiedAt: Date?
 }
 
-/// Reads the file tree of a session folder.
-enum FilesGraphTree {
-    /// Reads the items of the tree under a session folder.
+/// The root of a file tree: the session folder, or another root of the session,
+/// which can hold the session folder.
+///
+/// The paths of the tree are relative to the root. The host exclude patterns
+/// are relative to the session folder, so they name no item outside it, the
+/// same as in the `list` verb.
+struct FilesGraphTreeRoot: Sendable {
+    /// The canonical root.
+    let url: URL
+
+    /// The host exclude patterns of the files capability.
+    private let excludePatterns: ExcludePatterns
+
+    /// The number of the folders from the root to the session folder, or `nil`
+    /// when the root does not hold the session folder.
+    private let sessionDepth: Int?
+
+    /// The name of the session folder in the root.
+    private let sessionFolder: FilesGraphFolderNames
+
+    /// Makes the root of a tree.
     ///
     /// - Parameters:
-    ///   - root: The session folder.
+    ///   - folder: The root.
+    ///   - sessionFolder: The session folder.
     ///   - excludePatterns: The host exclude patterns of the files capability.
+    init(_ folder: URL, sessionFolder: URL, excluding excludePatterns: ExcludePatterns) {
+        url = FileWalker.canonicalDirectory(folder)
+        self.excludePatterns = excludePatterns
+        let path = FileWalker.relativePath(
+            ofAbsolute: FileWalker.canonicalDirectory(sessionFolder).path, under: url.path)
+        sessionDepth = path.map { $0.split(separator: "/").count }
+        self.sessionFolder = FilesGraphFolderNames(path.map { [$0] } ?? [])
+    }
+
+    /// The path of an item relative to the session folder.
+    ///
+    /// The tree can give the session folder another letter case than the disk,
+    /// so the function uses the rule of ``FilesGraphFolderNames``.
+    ///
+    /// - Parameter path: The path of the item, relative to the root.
+    /// - Returns: The path, empty for the session folder, or `nil` for an item
+    ///   that is not in the session folder.
+    func sessionPath(of path: String) -> String? {
+        guard let sessionDepth, sessionDepth > 0 else {
+            return sessionDepth.map { _ in path }
+        }
+        let components = path.split(separator: "/")
+        let start = components.prefix(sessionDepth).joined(separator: "/")
+        let name = sessionFolder.name(of: start, expecting: start) { first, second in
+            FilesGraphTree.isSameFolder(first, second, under: url)
+        }
+        return name.map { _ in components.dropFirst(sessionDepth).joined(separator: "/") }
+    }
+
+    /// Tells if the host exclude patterns exclude a file.
+    ///
+    /// - Parameter path: The path of the file, relative to the root.
+    /// - Returns: `true` for an excluded file of the session folder.
+    func excludes(file path: String) -> Bool {
+        sessionPath(of: path).map(excludePatterns.excludes(relativePath:)) ?? false
+    }
+
+    /// Tells if the host exclude patterns exclude a folder.
+    ///
+    /// - Parameter path: The path of the folder, relative to the root.
+    /// - Returns: `true` for an excluded folder of the session folder.
+    func excludes(folder path: String) -> Bool {
+        sessionPath(of: path).map(excludePatterns.excludes(folderPath:)) ?? false
+    }
+}
+
+/// The names of some folders, with the one rule that finds a folder by another
+/// letter case of its name.
+struct FilesGraphFolderNames: Sendable {
+    /// The paths of the folders, by the path without its letter case.
+    private let byFoldedName: [String: [String]]
+
+    /// Makes the names.
+    ///
+    /// - Parameter paths: The paths of the folders. The first path that fits
+    ///   wins.
+    init(_ paths: [String]) {
+        byFoldedName = Dictionary(grouping: paths, by: Self.foldedName(of:))
+    }
+
+    /// Finds the name of a folder.
+    ///
+    /// - Parameters:
+    ///   - folder: The path of the folder on the disk.
+    ///   - expected: The path that wins when it is one of the names. It differs
+    ///     from `folder` at most in the letter case.
+    ///   - isSameFolder: Tells if two paths are one folder on the disk. The
+    ///     function asks only for two names that differ only in the letter
+    ///     case, because on some volumes they are two folders.
+    /// - Returns: The name, or `nil` when no name is the name of the folder.
+    func name(of folder: String, expecting expected: String, isSameFolder: (String, String) -> Bool) -> String? {
+        let names = byFoldedName[Self.foldedName(of: folder)] ?? []
+        return names.first { $0 == expected } ?? names.first { isSameFolder($0, folder) }
+    }
+
+    /// The name of a folder without its letter case.
+    ///
+    /// - Parameter path: The path of the folder.
+    /// - Returns: The path that is equal for two names that differ only in the
+    ///   letter case.
+    private static func foldedName(of path: String) -> String {
+        path.folding(options: .caseInsensitive, locale: nil)
+    }
+}
+
+/// Reads the file tree of a root.
+enum FilesGraphTree {
+    /// Reads the items of the tree under a root.
+    ///
+    /// - Parameter root: The root, with the host exclude patterns.
     /// - Returns: Each item, in path order. A folder that does not exist gives
     ///   no item.
-    static func items(under root: URL, excluding excludePatterns: ExcludePatterns) async -> [FilesGraphItem] {
-        let canonicalRoot = FileWalker.canonicalDirectory(root)
-        let files = await FolderFiles.list(in: canonicalRoot).filter { path in
-            !excludePatterns.excludes(relativePath: path)
-        }
+    static func items(under root: FilesGraphTreeRoot) async -> [FilesGraphItem] {
+        let canonicalRoot = root.url
+        let files = await FolderFiles.list(in: canonicalRoot).filter { path in !root.excludes(file: path) }
         var packages = PackageFinder(root: canonicalRoot)
         let fileLeaves = files.map { path in packages.leaf(of: path) }
-        let walkedFolders = FileWalker.folders(under: canonicalRoot, excluding: excludePatterns)
+        let walkedFolders = FileWalker.folders(under: canonicalRoot, isExcluded: root.excludes(folder:))
         let namedFolders = namedAsListed(walkedFolders, files: files) { first, second in
             isSameFolder(first, second, under: canonicalRoot)
         }
@@ -100,20 +208,17 @@ enum FilesGraphTree {
     /// - Parameters:
     ///   - folder: The path of the folder, relative to the root. An empty path
     ///     is the root.
-    ///   - root: The canonical root.
-    ///   - excludePatterns: The host exclude patterns of the files capability.
+    ///   - root: The root, with the host exclude patterns.
     /// - Returns: Each item, in path order, with its path relative to the root.
-    static func items(
-        below folder: String, under root: URL, excluding excludePatterns: ExcludePatterns
-    ) async -> [FilesGraphItem] {
-        let tree = await items(under: root, excluding: excludePatterns)
+    static func items(below folder: String, under root: FilesGraphTreeRoot) async -> [FilesGraphItem] {
+        let tree = await items(under: root)
         guard !folder.isEmpty else {
             return tree
         }
-        let shown = tree.filter { $0.kind == .folder }.map(\.path)
-        let name =
-            shown.first { $0 == folder }
-            ?? shown.first { foldedName(of: $0) == foldedName(of: folder) && isSameFolder($0, folder, under: root) }
+        let shown = FilesGraphFolderNames(tree.filter { $0.kind == .folder }.map(\.path))
+        let name = shown.name(of: folder, expecting: folder) { first, second in
+            isSameFolder(first, second, under: root.url)
+        }
         guard let name else {
             return []
         }
@@ -138,35 +243,21 @@ enum FilesGraphTree {
     ///   - walked: The paths of the folders that the walk gave, each folder
     ///     after the folder that holds it.
     ///   - files: The paths of the files that the list gave.
-    ///   - isSameFolder: Tells if two paths are one folder on the disk. The
-    ///     function asks only for two names that differ only in the letter
-    ///     case, because on some volumes they are two folders.
+    ///   - isSameFolder: Tells if two paths are one folder on the disk, for
+    ///     ``FilesGraphFolderNames/name(of:expecting:isSameFolder:)``.
     /// - Returns: The paths of the folders, in the order of the walk.
     static func namedAsListed(
         _ walked: [String], files: [String], isSameFolder: (String, String) -> Bool
     ) -> [String] {
-        let listed = Set(files.flatMap(folders(holding:)))
-        let listedByFoldedName = Dictionary(grouping: listed.sorted(), by: foldedName(of:))
+        let listed = FilesGraphFolderNames(Set(files.flatMap(folders(holding:))).sorted())
         let names = walked.reduce(into: [String: String]()) { names, folder in
             let parent = folders(holding: folder).last
             let diskName = parent.map { folder.dropFirst($0.count) } ?? folder[...]
             let candidate = (parent.map { names[$0] ?? $0 } ?? "") + diskName
-            let sameName = listed.firstIndex(of: candidate).map { listed[$0] }
             names[folder] =
-                sameName
-                ?? listedByFoldedName[foldedName(of: folder)]?.first { isSameFolder($0, folder) }
-                ?? candidate
+                listed.name(of: folder, expecting: candidate, isSameFolder: isSameFolder) ?? candidate
         }
         return walked.compactMap { folder in names[folder] }
-    }
-
-    /// The name of a folder without its letter case.
-    ///
-    /// - Parameter path: The path of the folder.
-    /// - Returns: The path that is equal for two names that differ only in the
-    ///   letter case.
-    private static func foldedName(of path: String) -> String {
-        path.folding(options: .caseInsensitive, locale: nil)
     }
 
     /// Tells if two paths are one folder on the disk: the same file number on
