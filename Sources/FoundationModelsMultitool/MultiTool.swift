@@ -593,7 +593,7 @@ public struct MultiTool: GraphQLEndpointTool {
         // context is gone. The value of the budget is live, thus the text
         // fits in the room that the context of the model has at the end.
         let context = ToolContext.current
-        return try await run(arguments) { answer, span in
+        return try await run(arguments) { answer in
             let rendered = try await answer.text(
                 in: context?.modelTextBudget, keepingFullTextsIn: holder.fullTexts)
             // The model still gets the text as the output of the call. The
@@ -601,7 +601,6 @@ public struct MultiTool: GraphQLEndpointTool {
             // run. A nested run does not come here: the snippet that started
             // it gets its failure as an exception that it can catch.
             if answer.isFailure { context?.reportFailure(value: .string(rendered)) }
-            span.attributes[MultitoolTelemetry.AttributeKey.outputCharacters.rawValue] = rendered.count
             return rendered
         }
     }
@@ -610,18 +609,18 @@ public struct MultiTool: GraphQLEndpointTool {
     /// the answer to its reader.
     ///
     /// The reader decides the form of the answer. The model reads a text that
-    /// fits in the budget of the host (``call(arguments:)``). A snippet that called `tools.runCode`
-    /// reads the value itself, with no limit (see
-    /// ``makeNestedRunCodeHostFunction(over:enclosedBy:)``).
+    /// fits in the budget of the host (``call(arguments:)``). A snippet that
+    /// called `tools.runCode` reads the value itself, with no limit (see
+    /// ``makeNestedRunCodeHostFunction(over:enclosedBy:)``). The span has the
+    /// size of the full text of the answer, for each reader.
     ///
     /// - Parameters:
     ///   - arguments: the snippet to run.
-    ///   - read: makes the form of the answer that the reader gets. It also
-    ///     gets the span of the call.
+    ///   - read: makes the form of the answer that the reader gets.
     /// - Returns: what `read` gives.
     /// - Throws: what ``call(arguments:)`` throws, and what `read` throws.
     private func run<Output>(
-        _ arguments: RunCodeArguments, reading read: (SnippetAnswer, any Span) async throws -> Output
+        _ arguments: RunCodeArguments, reading read: (SnippetAnswer) async throws -> Output
     ) async throws -> Output {
         // A `MultiTool` that is called directly, outside each session, has no
         // ambient `ToolContext`, thus no completion token.
@@ -632,11 +631,11 @@ public struct MultiTool: GraphQLEndpointTool {
             // A snippet that binds its own `tools` hides the namespace; its
             // namespace calls run on `globalThis.tools` (see `ShadowedTools`).
             let paths = holder.current.registry.surface.entries.map(\.path)
-            guard let rewritten = ShadowedTools.rewrite(arguments.code, paths: paths) else {
-                return try await read(try await runSnippet(arguments: arguments), span)
-            }
-            let answer = try await runSnippet(arguments: RunCodeArguments(code: rewritten))
-            return try await read(noting(ShadowedTools.note, in: answer), span)
+            let rewritten = ShadowedTools.rewrite(arguments.code, paths: paths)
+            var answer = try await runSnippet(arguments: rewritten.map { RunCodeArguments(code: $0) } ?? arguments)
+            if rewritten != nil { answer = noting(ShadowedTools.note, in: answer) }
+            span.attributes[MultitoolTelemetry.AttributeKey.outputCharacters.rawValue] = answer.wholeText.count
+            return try await read(answer)
         }
     }
 
@@ -764,8 +763,8 @@ public struct MultiTool: GraphQLEndpointTool {
             // A snippet that does not parse never ran, thus one small repair
             // that makes it parse can run with nothing counted twice (see
             // `SnippetRepair`). The repaired code parses, thus it is never
-            // repaired again. A nested run's result is decoded by a snippet,
-            // thus only a run the model started carries the note.
+            // repaired again. A snippet reads the value of a nested run, thus
+            // only a run the model started carries the note.
             if (try? interpreter.checkSyntax(of: arguments.code)) == nil,
                 let repaired = SnippetRepair.repair(
                     arguments.code,
@@ -1390,7 +1389,7 @@ public struct MultiTool: GraphQLEndpointTool {
             // result with console output — is thrown instead, so the snippet
             // sees a catchable exception carrying the nested run's own
             // diagnostics rather than a string it has to parse.
-            let answer = try await nested.run(RunCodeArguments(code: snippet)) { answer, _ in answer }
+            let answer = try await nested.run(RunCodeArguments(code: snippet)) { $0 }
             guard let value = answer.bareValue else {
                 throw NestedRunCodeFailed(rendered: answer.wholeText)
             }

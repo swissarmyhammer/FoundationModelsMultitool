@@ -488,21 +488,17 @@ the list).
   to the model.
 - `tokensLeft()` gives `nil` when the host does not know the free tokens. A
   session of FoundationModelsRouter calculates them from the size of the context
-  and the tokens in use. It gives `nil` when it does not know one of the two.
-  Some examples:
-  - A restored session whose record has no measured usage.
-  - A session whose usage is not known at that time.
-  - A transcript that the token counter cannot count.
-  - A model with no known context size, in a session with no hard ceiling.
-  - A session object that is gone while a background run of it continues.
+  and the tokens in use. It does not know them in these two cases:
+  - The profile of the model has a context size of 0 or less, and the session has
+    no hard ceiling. This is an error in the profile, and the doctor of Router
+    reports it.
+  - The session object is gone while a background run of it continues. No model
+    reads the result of that run, thus the result uses no tokens.
 
-A host can set `TokenBudget.toolOutputLimit` of FoundationModelsRouter. While the
-session object exists, `tokensLeft()` then always gives a value: the smaller of
-the free tokens and this limit, or this limit when the free tokens are not known.
-Thus the limit applies in each example but the last one. When the session object
-is gone, `tokensLeft()` gives `nil` also with this limit, and the result of the
-background run is not cut. No model reads that result, because only the session
-gives the result of its run to its model.
+A host can also set a limit for one result: `TokenBudget.toolOutputLimit` of
+FoundationModelsRouter. `tokensLeft()` then gives the smaller of the free tokens
+and this limit. In the first case above, it gives this limit. In the second case,
+it gives `nil` also with this limit, because the session object has the limit.
 
 `wait` is not a usable global. The sandbox `wait()` is removed, because a
 snippet that waits for a background run holds the model for every session on
