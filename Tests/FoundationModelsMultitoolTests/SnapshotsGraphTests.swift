@@ -117,6 +117,12 @@ struct SnapshotsGraphTests {
         (.fileNotInCheckpoint(path: "README.md"), "FILE_NOT_IN_CHECKPOINT"),
     ]
 
+    /// The mode of a file that no process can read.
+    private static let unreadableFileMode = 0o000
+
+    /// The mode of a file that the owner can read and write.
+    private static let openFileMode = 0o644
+
     /// The selection of each checkpoint that a test reads.
     private static let checkpointSelection = "{ id index trigger toolCallId files at }"
 
@@ -363,6 +369,44 @@ struct SnapshotsGraphTests {
     ) async throws -> GraphQLReply {
         let input: Map = ["sessionId": .string(id), "index": .number(Number(index))]
         return try await GraphQLReply.run(rollbackMutation, variables: ["input": input], viewer: viewer, on: graph)
+    }
+
+    /// Runs `call` while no process can read `file`.
+    ///
+    /// - Parameters:
+    ///   - file: The file. It is readable again after the call.
+    ///   - call: The call of the endpoint.
+    /// - Returns: The response.
+    /// - Throws: What the change of the mode or `call` throws.
+    private static func withUnreadable(
+        _ file: URL, _ call: () async throws -> GraphQLReply
+    ) async throws -> GraphQLReply {
+        try FileManager.default.setAttributes([.posixPermissions: unreadableFileMode], ofItemAtPath: file.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: openFileMode], ofItemAtPath: file.path)
+        }
+        return try await call()
+    }
+
+    /// Expects that a response has the code `INTERNAL` and no path of the
+    /// folders of `fixture`.
+    ///
+    /// - Parameters:
+    ///   - reply: The response.
+    ///   - fixture: The fixture of the call.
+    ///   - sourceLocation: The place of the test that expects it.
+    /// - Throws: An error when the response has no message.
+    private static func expectInternalWithNoPath(
+        _ reply: GraphQLReply, of fixture: Fixture, sourceLocation: Testing.SourceLocation = #_sourceLocation
+    ) throws {
+        #expect(reply.codes == [internalCode], sourceLocation: sourceLocation)
+        let message = try #require(reply.messages.first, sourceLocation: sourceLocation)
+        // The name of the folder is in each form of its path, for example with
+        // /var and with /private/var.
+        for folder in [fixture.repository.workDirectory, fixture.storeDirectory] {
+            #expect(
+                !message.contains(folder.lastPathComponent), "message: \(message)", sourceLocation: sourceLocation)
+        }
     }
 
     /// The text of `.toolUse` as the `trigger` field gives it.
@@ -679,6 +723,19 @@ struct SnapshotsGraphTests {
         #expect(!reply.messages.contains { $0.contains(path) }, "messages: \(reply.messages)")
     }
 
+    /// The timeline is a ref of a shadow repository in the store folder. The
+    /// text of libgit2 for a ref that cannot be read has the path.
+    @Test("checkpoints with a store that cannot be read gives INTERNAL and no path of the disk")
+    func anUnreadableStoreGivesNoPathOfTheDisk() async throws {
+        let fixture = try await Self.makeFixture()
+        try await Self.makeTwoCheckpoints(in: fixture)
+        let timeline = fixture.storeDirectory.appending(path: "\(Self.sessionKey)/refs/snapshots/timeline")
+
+        let reply = try await Self.withUnreadable(timeline) { try await Self.checkpoints(on: fixture.graph) }
+
+        try Self.expectInternalWithNoPath(reply, of: fixture)
+    }
+
     // MARK: - Mutation
 
     /// `rollbackTimeline` restores the work tree and gives the new rollback
@@ -710,6 +767,22 @@ struct SnapshotsGraphTests {
 
         #expect(reply.codes.isEmpty)
         #expect(reply.isNull("rollbackTimeline"))
+    }
+
+    /// A rollback first records the work tree. The text of libgit2 for a
+    /// file of it that cannot be read has the path.
+    @Test("rollbackTimeline with a file that cannot be read gives INTERNAL and no path of the disk")
+    func aRollbackWithAnUnreadableFileGivesNoPathOfTheDisk() async throws {
+        let fixture = try await Self.makeFixture()
+        try await Self.makeTwoCheckpoints(in: fixture)
+        try fixture.repository.write("three\n", to: Self.thirdFile)
+        let file = fixture.repository.workDirectory.appending(path: Self.thirdFile)
+
+        let reply = try await Self.withUnreadable(file) {
+            try await Self.rollback(to: Self.firstIndex, on: fixture.graph)
+        }
+
+        try Self.expectInternalWithNoPath(reply, of: fixture)
     }
 
     /// `rollback` is an alias of `rollbackTimeline`, and the response tells
