@@ -492,10 +492,17 @@ public struct StdioServerProcess: Sendable {
         apply(toEach: fds) { _ = fcntl($0, F_SETFD, FD_CLOEXEC) }
     }
 
-    /// Closes each fd of `fds` in this process.
+    /// Closes each fd of `fds` in this process, one time.
+    ///
+    /// This is the one per-list close of this file. `StdioServerTransport`
+    /// also calls it, thus it is `fileprivate`.
+    ///
+    /// An error of `close` is not retried: Darwin releases the number also
+    /// when `close` reports an error, and a second close could close a later
+    /// descriptor that took the same number.
     ///
     /// - Parameter fds: The fds to close.
-    private static func closeAll(_ fds: [Int32]) {
+    fileprivate static func closeAll(_ fds: [Int32]) {
         apply(toEach: fds) { close($0) }
     }
 
@@ -1075,20 +1082,7 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     private func closeDescriptorsWhenIdle() {
         guard descriptorLifecycle == .retired, descriptorUsers == 0 else { return }
         descriptorLifecycle = .closed
-        Self.close([requestDescriptor, responseDescriptor])
-    }
-
-    /// Closes each of `descriptors` one time.
-    ///
-    /// An error of `close` is not retried: Darwin releases the number also
-    /// when `close` reports an error, and a second close could close a later
-    /// descriptor that took the same number.
-    ///
-    /// - Parameter descriptors: The descriptors to close.
-    private static func close(_ descriptors: [FileDescriptor]) {
-        for descriptor in descriptors {
-            try? descriptor.close()
-        }
+        StdioServerProcess.closeAll([requestDescriptor.rawValue, responseDescriptor.rawValue])
     }
 
     /// Closes the two host descriptors when no teardown closed them.
@@ -1106,16 +1100,16 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// actor.
     deinit {
         guard descriptorLifecycle == .open else { return }
-        let descriptors = [requestDescriptor, responseDescriptor]
+        let descriptors = [requestDescriptor.rawValue, responseDescriptor.rawValue]
         guard innerConnected else {
-            Self.close(descriptors)
+            StdioServerProcess.closeAll(descriptors)
             return
         }
         let inner = inner
         state.keepDeferredClose(
             Task {
                 await inner.disconnect()
-                Self.close(descriptors)
+                StdioServerProcess.closeAll(descriptors)
             })
     }
 

@@ -20,6 +20,33 @@ comments:
     - tests: `releasingANeverConnectedTransportClosesBothHostDescriptors` (sync check after the release), `releasingAConnectedTransportClosesBothHostDescriptorsByShutdown` (check after `shutdown()`). Device+inode or EBADF check, no time wait.
     - next: review.
   timestamp: 2026-12-06T14:02:29.018214+00:00
+- actor: claude-code
+  id: 01m95tr9dvpqb3tfjn8y9139pd
+  text: |-
+    ### review — findings
+    - evidence: `review sha e677d6f5~1..e677d6f5`: 1 finding (1 confirmed, 1 refuted). Sources/FoundationModelsMultitool/Capabilities/MCP/StdioServerProcess.swift:1088 (reuse/reuse).
+    - next: implement the open item of `## Review Findings (2026-12-06 08:03)`. Remove the second close helper, and use `closeAll` for each per-list close in the file.
+  timestamp: 2026-12-06T14:05:02.779379+00:00
+- actor: claude-code
+  id: 01m95trr9dp0x92yf5k3q6y3nf
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — StdioServerProcess.swift, StdioServerProcessTests.swift
+    - test: green — swift test in the implement step, 3425 tests in 292 suites passed
+    - commit: e677d6f5
+    - review: findings — StdioServerProcess.swift:1088
+  timestamp: 2026-12-06T14:05:17.997175+00:00
+- actor: claude-code
+  id: 01m95tyk1azgp2f982fe0q5dk2
+  text: |-
+    ### implement — changed
+    - evidence: Sources/FoundationModelsMultitool/Capabilities/MCP/StdioServerProcess.swift. `swift test --filter 'StdioServerProcessTests|StdioCrashReapTests|MCPHandshakeDropTests'`: 36 tests in 3 suites passed. Full `swift test`: 3425 tests in 292 suites passed, exit 0, 0 compiler warnings (one SwiftPM build note "missing creator for mutated node" for the mlx bundle, not from this change).
+    - what: deleted `StdioServerTransport.close(_:)`. `StdioServerProcess.closeAll(_:)` is now `fileprivate` (a sibling type calls it; `private` does not compile there), and its doc carries the no-retry reason. `closeDescriptorsWhenIdle()` and `deinit` call `StdioServerProcess.closeAll` with the raw values. The close-once behaviour stays: the lifecycle state still goes to `.closed` before the close, and `close` is not retried. The error behaviour does not change: `FileDescriptor.close()` does not retry on EINTR, and `close($0)` also does not.
+    - whole file: the three spawn-error closes already use `closeAll`. The `posix_spawn_file_actions_addclose` loop registers a close in the child only; it is not a close in this process, thus it stays.
+    - tests: a refactor with no behaviour change. The tests `releasingANeverConnectedTransportClosesBothHostDescriptors`, `releasingAConnectedTransportClosesBothHostDescriptorsByShutdown`, `disconnectClosesBothHostDescriptorsOfTheSpawn` and `disposeClosesBothHostDescriptorsOfANeverConnectedSpawn` cover each changed call site.
+    - finding item flipped to `- [x]`.
+    - next: review.
+  timestamp: 2026-12-06T14:08:29.226805+00:00
 position_column: doing
 position_ordinal: '8180'
 title: StdioServerTransport released with no teardown keeps its two host fds
@@ -30,3 +57,12 @@ Found during ^bbteafx. The vended `StdioServerTransport` now closes its two host
 - [x] Close the two fds in the `deinit` of `StdioServerTransport` when no teardown closed them. The read loop of the inner `StdioTransport` can still run at that time, thus the close must come after `inner.disconnect()` returned. `deinit` cannot `await`: find a form that does not leak an unstructured task, and that a test can observe with no time wait.
 - [x] Add a test that shows the fds are closed after the last release of a transport that had no teardown.
 - [x] Run the StdioServerProcessTests filter once and one full `swift test` once.
+
+## Review Findings (2026-12-06 08:03)
+
+> Scope: `review sha e677d6f5~1..e677d6f5` — reviewed the diffs only — lines this change added or modified. 2 file(s) reviewed, 4 not reviewed.
+
+> 4 file(s) not reviewed — excluded by an ignore rule:
+> - `.kanban/ (from .reviewignore)` — 4 file(s)
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/MCP/StdioServerProcess.swift:1088` `reuse/reuse` — The new `private static func close(_ descriptors: [FileDescriptor])` repeats the job of the existing `closeAll(_ fds: [Int32])` at line 498, which already closes each descriptor of a list in this process. The new function only differs in its element type. Two parallel per-list close helpers in one file can diverge, and a later fix would need to be made in both. Extend `closeAll` instead of adding a second helper. For example, call `closeAll(descriptors.map(\.rawValue))` from `closeDescriptorsWhenIdle()` and from the `deinit` of `StdioServerTransport`, and delete the new `close(_:)`. If the typed `FileDescriptor` API is wanted, generalize `closeAll` over the element type, or add a thin overload that maps to raw values and calls `closeAll`.
