@@ -27,11 +27,11 @@ struct SearchArguments {
 
     /// The number of results, or `nil` for 10.
     ///
-    /// The guide carries ``countRange``, thus a guided generator cannot write
+    /// The guide carries ``minimumCount``, thus a guided generator cannot write
     /// a value that the verb refuses.
     @Guide(
-        description: "The number of results, 1 to 20. Omit it to get 10 results.",
-        .range(SearchArguments.countRange))
+        description: "The number of results, 1 or more. Omit it to get 10 results.",
+        .minimum(SearchArguments.minimumCount))
     var count: Int?
 
     /// The age limit name, or `nil` for no age limit.
@@ -45,11 +45,15 @@ struct SearchArguments {
 
 extension SearchArguments {
 
-    /// The accepted `count` values: a result count from 1 to 20.
+    /// The smallest accepted `count`. A search for no result has no use.
+    ///
+    /// There is no largest `count` here. Each provider has its own maximum, from
+    /// the documentation of its service (``SearchProviderAdapter/maximumCount``),
+    /// and the result has a note when that maximum applies.
     ///
     /// The generation schema and the verb's own bound check read this one
-    /// range, thus the two cannot disagree.
-    static let countRange = 1...20
+    /// constant, thus the two cannot disagree.
+    static let minimumCount = 1
 }
 
 /// The result of `tools.web.search`: the ranked hits, or the correction that
@@ -66,8 +70,9 @@ struct SearchResult {
     /// The hits, with rank 1 first. Empty on a correction.
     var results: [WebHit]
 
-    /// The providers that the search skipped and the arguments that the
-    /// provider ignored, or `nil` when there are none.
+    /// The providers that the search skipped, the arguments that the provider
+    /// ignored, and a `count` over the maximum of the provider, or `nil` when
+    /// there are none.
     var notes: [String]?
 
     /// Why the search gave no hits, or `nil` when the hits stand.
@@ -83,9 +88,9 @@ extension Search {
     /// The number of results of a search that omits `count`.
     private static let defaultCount = 10
 
-    /// The bound on `count`: a result count in ``SearchArguments/countRange``.
+    /// The bound on `count`: ``SearchArguments/minimumCount`` or more.
     private static let countBound = BoundParameter(
-        parameterName: "count", typeDescription: "result count", range: SearchArguments.countRange)
+        parameterName: "count", typeDescription: "result count", minimum: SearchArguments.minimumCount)
 
     /// The characters of a host name other than the ASCII letters and
     /// digits.
@@ -228,9 +233,10 @@ struct Search: Tool {
         never fetches a page. The normal pattern is tools.web.search then tools.web.fetch in one \
         snippet: search, keep the best hits, and fetch them. Promise.all fetches pages in parallel, \
         for example await Promise.all(found.results.map(hit => tools.web.fetch({ url: hit.url }))). \
-        query has 1 to 500 characters. count is 1 to 20 (default 10). freshness is day, week, month, \
+        query has 1 to 500 characters. count is 1 or more (default 10). freshness is day, week, month, \
         or year. site limits the hits to one host name, for example developer.apple.com. notes tell \
-        which providers were skipped and which arguments were ignored. A bad argument or a failed \
+        which providers were skipped, which arguments were ignored, and when count is more than the \
+        provider gives. A bad argument or a failed \
         search comes back as a correction rather than as an error — read it, correct the call, and \
         ask again.
         """

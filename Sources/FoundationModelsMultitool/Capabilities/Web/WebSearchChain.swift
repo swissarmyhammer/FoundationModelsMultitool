@@ -23,7 +23,8 @@ import Foundation
 enum SearchOutcome: Sendable, Equatable {
     /// The hits of the provider that won, and the notes: first one note for
     /// each provider that the chain skipped, then one note for each query
-    /// field that the winner ignored. Hits of a relaxed run have the relaxed
+    /// field that the winner ignored, then one note when the count is more than
+    /// the maximum of the winner. Hits of a relaxed run have the relaxed
     /// note before these notes.
     case hits(provider: String, hits: [WebHit], notes: [String])
 
@@ -228,15 +229,17 @@ struct WebSearchChain: Sendable {
     ///
     /// - Parameter query: The query.
     /// - Returns: The hits of the first provider that gives hits, with one
-    ///   note for each skipped provider and then one note for each ignored
-    ///   field; else each skipped provider, in order. The notes are not
+    ///   note for each skipped provider, then one note for each ignored
+    ///   field, then the note of ``countNotes(of:adapter:)``; else each skipped provider, in order. The notes are not
     ///   redacted.
     private func run(_ query: SearchQuery) async -> ChainRun {
         var skipped: [SkippedProvider] = []
         for (provider, adapter) in providers {
             switch await attempt(query, provider: provider, adapter: adapter) {
             case .success(let hits):
-                let notes = skipped.map(\.note) + Self.ignoredFieldNotes(of: query, adapter: adapter)
+                let notes =
+                    skipped.map(\.note) + Self.ignoredFieldNotes(of: query, adapter: adapter)
+                    + Self.countNotes(of: query, adapter: adapter)
                 return .hits(provider: adapter.name, hits: hits, notes: notes)
             case .failure(let skip):
                 skipped.append(SkippedProvider(name: adapter.name, skip: skip))
@@ -378,6 +381,21 @@ struct WebSearchChain: Sendable {
         query.requestedFeatures
             .filter { !adapter.supports.contains($0) }
             .map { "\($0.rawValue) is not supported by \(adapter.name) and was ignored." }
+    }
+
+    /// Makes the note that tells that the provider gets a smaller count than
+    /// the caller set, because its service has a maximum.
+    ///
+    /// - Parameters:
+    ///   - query: The query.
+    ///   - adapter: The adapter of the provider that won.
+    /// - Returns: One note, or no note when the provider gets the count of the
+    ///   query.
+    private static func countNotes(of query: SearchQuery, adapter: any SearchProviderAdapter) -> [String] {
+        guard let count = query.count, let sent = adapter.sentCount(of: query), sent < count else { return [] }
+        return [
+            "\(adapter.name) gives at most \(sent) results for one search, thus count \(count) was sent as \(sent)."
+        ]
     }
 }
 

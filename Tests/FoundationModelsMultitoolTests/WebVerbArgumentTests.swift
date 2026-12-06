@@ -17,8 +17,8 @@ struct WebVerbArgumentTests {
     /// The largest number of characters in a query.
     private static let maximumQueryLength = 500
 
-    /// The largest `count`.
-    private static let maximumCount = 20
+    /// A `count` that is more than the maximum of some providers.
+    private static let largeCount = 21
 
     /// The `count` of a search that omits it.
     private static let defaultCount = 10
@@ -35,7 +35,7 @@ struct WebVerbArgumentTests {
         "The `query` parameter must have 1 to 500 characters after the white space at each end is removed."
 
     /// The correction for a bad `count`.
-    private static let countCorrection = "The `count` parameter must be a result count between 1 and 20."
+    private static let countCorrection = "The `count` parameter must be a result count of 1 or more."
 
     /// The correction for a bad `freshness`.
     private static let freshnessCorrection = "The `freshness` parameter must be one of: day, month, week, year."
@@ -126,16 +126,16 @@ struct WebVerbArgumentTests {
         #expect(result.correction == nil)
     }
 
-    @Test("a count out of 1 to 20 gives the count correction", arguments: [0, maximumCount + 1])
+    @Test("a count of less than 1 gives the count correction", arguments: [0, -1])
     func badCountIsCorrected(count: Int) async throws {
         let result = try await WebVerbFixture().search(count: count)
         #expect(result.correction == Self.countCorrection)
     }
 
-    @Test("a count of 1 or 20 limits the results", arguments: [1, maximumCount])
+    @Test("each count of 1 or more limits the results", arguments: [1, largeCount])
     func boundCountIsAccepted(count: Int) async throws {
         let query = SearchQuery(text: WebVerbFixture.query, count: count)
-        let fixture = try Self.searchFixture(for: query, resultCount: Self.maximumCount + 1)
+        let fixture = try Self.searchFixture(for: query, resultCount: Self.largeCount + 1)
         let result = try await fixture.search(count: count)
         #expect(result.correction == nil)
         #expect(result.results.count == count)
@@ -420,10 +420,10 @@ extension WebVerbArgumentTests {
         try ToolAPIRenderer.render(tool).doc
     }
 
-    @Test("the search schema bounds count to the range the verb accepts")
+    @Test("the search schema bounds count to the minimum the verb accepts")
     func searchSchemaBoundsCount() throws {
         let doc = try Self.renderedDoc(of: Search(context: try WebVerbFixture().context))
-        #expect(doc.contains("(range \(Self.minimumCount)…\(Self.maximumCount))"), "doc was: \(doc)")
+        #expect(doc.contains("(minimum \(Self.minimumCount))"), "doc was: \(doc)")
     }
 
     @Test("the fetch schema bounds offset to the minimum the verb accepts")

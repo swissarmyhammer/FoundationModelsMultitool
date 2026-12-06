@@ -214,6 +214,13 @@ protocol SearchProviderAdapter: Sendable {
     /// The query fields that the provider sends to its service.
     var supports: Set<SearchFeature> { get }
 
+    /// The largest count that the service accepts for one request, from the
+    /// documentation of the service, or `nil` when the service documents none
+    /// or has no count field. A search that asks for more gets this number of
+    /// hits and a note. Each adapter declares the value, thus no adapter gets
+    /// `nil` by accident.
+    var maximumCount: Int? { get }
+
     /// `true` when the request URL is host configuration, for example the
     /// base URL of a SearXNG instance. The guard then does not check the
     /// request URL. Each adapter declares the value, thus no adapter gets
@@ -240,4 +247,17 @@ protocol SearchProviderAdapter: Sendable {
     ///   has not more than `limit` hits.
     /// - Throws: The failure when the response gives no hits.
     func parse(_ data: Data, response: HTTPURLResponse, limit: Int?) throws(ProviderFailure) -> [WebHit]
+}
+
+extension SearchProviderAdapter {
+    /// The count that the provider sends for a query: the count of the query,
+    /// and not more than ``maximumCount``.
+    ///
+    /// The chain adds a note when the sent count is not the count of the query.
+    ///
+    /// - Parameter query: The query.
+    /// - Returns: The count, or `nil` when the query has none.
+    func sentCount(of query: SearchQuery) -> Int? {
+        query.count.map { min($0, maximumCount ?? $0) }
+    }
 }

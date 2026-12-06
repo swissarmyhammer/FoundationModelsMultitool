@@ -47,6 +47,9 @@ struct QueryRoutedAdapter: SearchProviderAdapter {
     /// The query fields that the wrapped adapter supports.
     var supports: Set<SearchFeature> { wrapped.supports }
 
+    /// The largest count that the wrapped adapter accepts.
+    var maximumCount: Int? { wrapped.maximumCount }
+
     /// `true` when the endpoint of the wrapped adapter is host configuration.
     var isHostConfiguration: Bool { wrapped.isHostConfiguration }
 

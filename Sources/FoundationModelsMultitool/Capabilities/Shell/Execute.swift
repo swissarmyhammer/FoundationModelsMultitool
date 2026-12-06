@@ -58,19 +58,17 @@
 // `^6nnykct`).
 //
 // A request the verb cannot make stays IN BAND, as a `correction`. It is never
-// thrown: a blank command, a command over the length cap, an environment that
-// is not a JSON object of strings, and an environment value the verb refuses
-// are each a mistake the model corrects inside the same answer. A thrown error
-// would end the answer instead.
+// thrown: a blank command, a command that the system refuses for its length, an
+// environment that is not a JSON object of strings, and an environment value the
+// verb refuses are each a mistake the model corrects inside the same answer. A
+// thrown error would end the answer instead.
 //
-// **The cap on the length of a command and the cap on the length of an
-// environment value stand HERE.** `ShellRunner.run(_:)` states that they belong
-// to this verb and that the runner takes input this verb already examined. Each
-// is measured in UTF-8 BYTES rather than in characters, because what the caps
-// stand in front of is `E2BIG` from `posix_spawn`, and the kernel counts the
-// bytes of the argv and envp block. UTF-8 text runs up to four times longer in
-// bytes than in grapheme clusters, so a count of characters would let a command
-// through that the spawn then refuses.
+// **The system owns the limit on the length of a command.** It counts the bytes
+// of the arguments and of the environment together (`ARG_MAX`), and
+// `posix_spawn` fails with `E2BIG` when they do not fit. This verb has no limit
+// of its own in front of it: it starts the command, and it changes that one
+// failure into a correction. The checks of the environment values stand here,
+// and `ShellRunner.run(_:)` takes values this verb already examined.
 
 import Foundation
 import FoundationModels
@@ -199,35 +197,32 @@ extension Execute: BackgroundTool {
 
 // MARK: - The value a snippet gets
 
-extension Execute: SnippetOutputShaping {
+extension Execute: SnippetOutputShaping, SnippetFormTool {
+
+    /// This verb with no cut of the report.
+    var snippetForm: Execute {
+        var form = self
+        form.isSnippetForm = true
+        return form
+    }
 
     /// The value an inner `tools.shell.execute` call gives a snippet: the
     /// report as an object, or a correction as an object. An inner call runs
     /// to completion, so the report is the report of a command that ended
     /// (see `RunToCompletionInnerTool`).
     ///
-    /// The report text is capped by `ResultRenderer`, and a cut text is not
-    /// JSON. The sorted keys put `commandID` first, thus a cut keeps it, and
-    /// the fields are then read again from the store, where the whole run
-    /// lives. So a snippet gets an object for every run, however long its
-    /// output is.
+    /// A snippet calls ``snippetForm``, thus the text is the whole JSON of the
+    /// report, however long its lines are.
     ///
     /// - Parameter output: The text the call gave.
     /// - Returns: The value for the snippet.
     func snippetValue(ofOutput output: String) async -> InterpreterValue {
-        if let decoded = try? JSONDecoder().decode(InterpreterValue.self, from: Data(output.utf8)),
+        guard let decoded = try? JSONDecoder().decode(InterpreterValue.self, from: Data(output.utf8)),
             case .object(var fields) = decoded
-        {
-            if case .string(let commandID)? = fields[Self.commandIDField] {
-                fields[Self.wholeOutputField] = await Self.wholeOutput(of: commandID, in: runner.state)
-            }
-            return .object(fields)
+        else { return .string(output) }
+        if case .string(let commandID)? = fields[Self.commandIDField] {
+            await Self.addWholeOutput(of: commandID, in: runner.state, to: &fields)
         }
-        guard let commandID = Self.leadingCommandID(in: output) else {
-            return .string(output)
-        }
-        var fields = await Self.reportFields(of: commandID, in: runner.state)
-        fields[Self.wholeOutputField] = await Self.wholeOutput(of: commandID, in: runner.state)
         return .object(fields)
     }
 
@@ -240,37 +235,35 @@ extension Execute: SnippetOutputShaping {
     /// rendered and capped.
     static let wholeOutputField = "__wholeOutput"
 
-    /// The most lines ``wholeOutputField`` carries: the last ones, when a run
-    /// printed more.
-    static let maximumSnippetLines = 20_000
-
-    /// The texts of the last ``maximumSnippetLines`` stored lines of a run,
-    /// without line numbers.
+    /// Adds the texts of ALL stored lines of a run, without line numbers, as
+    /// ``wholeOutputField``.
+    ///
+    /// There is no limit on the number of lines here. The store is already
+    /// bounded (`ShellRunner.maxOutputSize`), and it marks its own cut with a
+    /// last line. The snippet can take all of a full store: a measurement on
+    /// 2026-12-06 gave 25 ms in JavaScriptCore for 10 MiB in lines of 80 bytes,
+    /// and 0.8 s for the worst case, 5.2 million lines of one character.
+    ///
+    /// When the store does not read, the field is absent, `r.output` is the tail
+    /// of the report, and ``outputNoteField`` tells it.
     ///
     /// - Parameters:
     ///   - completionToken: The completion token of the run.
     ///   - state: The store the run recorded into.
-    /// - Returns: The texts, as an array.
-    static func wholeOutput(of completionToken: String, in state: ShellState) async -> InterpreterValue {
-        let stored = (try? await state.getLines(commandID: completionToken)) ?? []
-        return .array(stored.suffix(maximumSnippetLines).map { .string($0.text) })
+    ///   - fields: The fields of the report, which get the output.
+    private static func addWholeOutput(
+        of completionToken: String, in state: ShellState, to fields: inout [String: InterpreterValue]
+    ) async {
+        do {
+            let stored = try await state.getLines(commandID: completionToken)
+            fields[wholeOutputField] = .array(stored.map { .string($0.text) })
+        } catch {
+            fields[outputNoteField] = .string(unreadableOutputNote(error))
+        }
     }
 
     /// The name of the field that holds the identifier of a run.
     static let commandIDField = "commandID"
-
-    /// The `commandID` at the start of a rendered report, or `nil`.
-    ///
-    /// - Parameter output: The rendered report, maybe cut.
-    /// - Returns: The identifier of the run.
-    private static func leadingCommandID(in output: String) -> String? {
-        let prefix = "{\"\(commandIDField)\":\""
-        guard output.hasPrefix(prefix) else { return nil }
-        let rest = output.dropFirst(prefix.count)
-        guard let end = rest.firstIndex(of: "\"") else { return nil }
-        let commandID = String(rest[..<end])
-        return commandID.isEmpty ? nil : commandID
-    }
 }
 
 // MARK: - Running one command
@@ -316,12 +309,7 @@ extension Execute {
         let commandID = context?.completionToken ?? RunPlane.makeCompletionToken()
 
         if arguments.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return Self.corrected(Self.blankCommandCorrection)
-        }
-
-        let commandByteCount = arguments.command.utf8.count
-        if commandByteCount > Self.maximumCommandLengthBytes {
-            return Self.corrected(Self.commandTooLongCorrection(measuring: commandByteCount))
+            return corrected(Self.blankCommandCorrection)
         }
 
         let environment: [String: String]
@@ -329,11 +317,11 @@ extension Execute {
         case .parsed(let parsed):
             environment = parsed
         case .invalid(let message):
-            return Self.corrected(message)
+            return corrected(message)
         }
 
         if let refusal = Self.environmentRefusal(in: environment) {
-            return Self.corrected(refusal)
+            return corrected(refusal)
         }
 
         // noqueue24 django__django-14534: `workingDirectory: "repo"` with the
@@ -395,8 +383,9 @@ extension Execute {
     ///   - context: The session context captured at the start of the call, or
     ///     `nil` on a bare session, where every post is a no-op.
     ///   - note: A note on how the call was read, or `nil` for none.
-    /// - Returns: The rendered report of the run.
-    /// - Throws: What `ShellRunner.run(_:)` throws.
+    /// - Returns: The rendered report of the run, or the correction for a
+    ///   command that the system refused for its length.
+    /// - Throws: What `ShellRunner.run(_:)` throws, other than that refusal.
     private func report(
         of request: ShellRunner.Request, in context: ToolContext?, note: String? = nil
     ) async throws -> String {
@@ -418,6 +407,9 @@ extension Execute {
             heartbeat.cancel()
             stream.finish()
             await pump.value
+            if ShellRunner.isArgumentListTooLong(error) {
+                return corrected(Self.commandTooLongCorrection(measuring: request.command.utf8.count))
+            }
             throw error
         }
         heartbeat.cancel()
@@ -426,14 +418,14 @@ extension Execute {
 
         var fields = await Self.reportFields(of: request.completionToken, in: runner.state)
         if let note { fields[Self.noteField] = .string(note) }
-        let rendered = Self.rendered(.object(fields))
+        let value = InterpreterValue.object(fields)
         let failure = Self.failureValue(of: ended)
         // The report goes before the terminal event and before the return, thus
         // the run ends as failed while the call still returns the report.
         if let failure { context?.reportFailure(value: failure) }
         await Self.postTerminal(
-            rendered, of: request.completionToken, in: runner.state, to: context, value: failure)
-        return rendered
+            Self.rendered(value), of: request.completionToken, in: runner.state, to: context, value: failure)
+        return answer(value)
     }
 
     /// The value of the failure of a run: the exit code of a command that
@@ -560,7 +552,8 @@ extension Execute {
     /// eventplan.md § "Consolidation of the siblings": "The `detail` of each
     /// terminal event carries the output tail plus the run's identifier. As a
     /// result, the model always knows how to get more." The detail is therefore
-    /// the same report the call answers with, and not a second rendering of it.
+    /// the report that a direct call answers with. A model can read it as mail,
+    /// thus it has the cut of ``rendered(_:)`` also when a snippet made the call.
     ///
     /// Exactly one terminal event reaches a session however this run ended. A
     /// mounted call posts through `RunEventFunnel`, which settles the run on
@@ -651,7 +644,8 @@ extension Execute {
     /// `exitCode` is absent while a run has none to report, `sessionID` — the
     /// session that ran the command — is absent when its capability names
     /// none, and `outputNote` is absent unless the stored output ran past the
-    /// tail. An absent field is
+    /// tail or does not read. When it does not read, the count of its lines is
+    /// not known, thus `lineCount` is absent. An absent field is
     /// left out of the object rather than written as null, which is what makes
     /// the rendered JSON read the way the sibling verbs' results read.
     ///
@@ -663,7 +657,13 @@ extension Execute {
         of completionToken: String, in state: ShellState
     ) async -> [String: InterpreterValue] {
         let record = await state.record(commandID: completionToken)
-        let stored = (try? await state.getLines(commandID: completionToken)) ?? []
+        var stored: [LogLine] = []
+        var readFailure: (any Error)?
+        do {
+            stored = try await state.getLines(commandID: completionToken)
+        } catch {
+            readFailure = error
+        }
         let tail = InterpreterValue.array(
             stored.suffix(tailLineCount).map { .string("\($0.lineNumber): \($0.text)") })
 
@@ -682,9 +682,26 @@ extension Execute {
             fields["sessionID"] = .string(owner)
         }
         if stored.count > tailLineCount {
-            fields["outputNote"] = .string(tailNote(shown: tailLineCount, of: stored.count))
+            fields[outputNoteField] = .string(tailNote(shown: tailLineCount, of: stored.count))
+        }
+        if let readFailure {
+            fields["lineCount"] = nil
+            fields[outputNoteField] = .string(unreadableOutputNote(readFailure))
         }
         return fields
+    }
+
+    /// The name of the report field that tells how the output of the answer is
+    /// not the whole output.
+    private static let outputNoteField = "outputNote"
+
+    /// What the answer says when the store does not give the output of the run.
+    ///
+    /// - Parameter error: Why the store does not read.
+    /// - Returns: The note.
+    private static func unreadableOutputNote(_ error: any Error) -> String {
+        "The stored output of this command could not be read, thus the output here is not the whole output: "
+            + "\(error.localizedDescription)"
     }
 
     /// What the answer says when it carries the tail of a longer output.
@@ -702,12 +719,21 @@ extension Execute {
     ///
     /// - Parameter message: Why nothing ran.
     /// - Returns: The rendered corrective answer.
-    private static func corrected(_ message: String) -> String {
-        rendered(.object(["correction": .string(message)]))
+    private func corrected(_ message: String) -> String {
+        answer(.object(["correction": .string(message)]))
     }
 
-    /// Renders one answer the way every other output of this package is
-    /// rendered.
+    /// The text of one answer: the whole JSON for a snippet, else the text that
+    /// a model reads.
+    ///
+    /// - Parameter value: The answer.
+    /// - Returns: The output text of the verb.
+    private func answer(_ value: InterpreterValue) -> String {
+        isSnippetForm ? ResultRenderer.serialize(value) : Self.rendered(value)
+    }
+
+    /// Renders one answer for a model, the way every other output of this
+    /// package is rendered.
     ///
     /// Through `ResultRenderer` rather than an encode of its own, so an
     /// `execute` answer is capped and shaped exactly as a `runCode` return
@@ -734,21 +760,10 @@ extension Execute {
     static let blankCommandCorrection =
         "The command is empty, thus there is nothing to run. Give the command line to run."
 
-    /// The longest command line this verb passes on, in UTF-8 BYTES: 256 KiB.
-    ///
-    /// The number is the one the sibling shell tool's settings defaults state
-    /// for the length of a command. The MEASURE is not: the sibling counted
-    /// grapheme clusters, and this verb counts bytes, because the cap stands
-    /// in front of `E2BIG` from `posix_spawn` and the kernel counts the bytes
-    /// of the argv block. One emoji is one cluster and four bytes, so a count
-    /// of characters passes a command four times over the real limit.
-    static let maximumCommandLengthBytes = 262_144
-
     /// The longest environment value this verb passes on, in UTF-8 BYTES.
     ///
-    /// The number the sibling states, measured the same way and for the same
-    /// reason as ``maximumCommandLengthBytes``: `envp` shares the block the
-    /// kernel caps.
+    /// The number is the one the settings defaults of the sibling shell tool
+    /// state. The sibling counted characters, and this verb counts bytes.
     static let maximumEnvironmentValueLengthBytes = 1024
 
     /// The byte a null is. No environment value may hold one.
@@ -760,17 +775,17 @@ extension Execute {
     /// The byte a carriage return is. No environment value may hold one.
     private static let carriageReturnByte = UInt8(ascii: "\r")
 
-    /// What a command over ``maximumCommandLengthBytes`` says to the model.
+    /// What a command that the system refuses for its length says to the model.
     ///
-    /// The message names the check, the cap and the measured length, because
-    /// a model that reads "too long" alone cannot tell how much to cut.
+    /// The message gives the limit of the system and the measured length,
+    /// because a model that reads "too long" alone cannot tell how much to cut.
     ///
     /// - Parameter byteCount: How many UTF-8 bytes the command measures.
     /// - Returns: The correction.
     static func commandTooLongCorrection(measuring byteCount: Int) -> String {
-        "The command is \(byteCount) UTF-8 bytes, over the limit of \(maximumCommandLengthBytes) "
-            + "bytes on the length of one command. Nothing was run. Write the long part to a file "
-            + "and run that file instead."
+        "The command is \(byteCount) UTF-8 bytes, and the system refused to start it: a command and its "
+            + "environment together must fit in \(ShellRunner.systemArgumentLimit) bytes. Nothing was run. "
+            + "Write the long part to a file and run that file instead."
     }
 
     /// The correction that names the one environment value this verb refuses,
@@ -951,7 +966,7 @@ struct Execute: Tool {
         pass it to tools.shell.getLines to read everything the command printed so far, and to \
         tools.shell.grepHistory to search it. Give timeout to bound the command, \
         workingDirectory to run it somewhere else, and environment as a JSON object of string \
-        values to add variables. A command that is empty or longer than 262144 UTF-8 bytes, an \
+        values to add variables. A command that is empty or too long for the system, an \
         environment that is not a JSON object of strings, an environment value longer than 1024 \
         UTF-8 bytes or holding a null byte, a carriage return or a line feed each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.
@@ -960,6 +975,10 @@ struct Execute: Tool {
     /// The runner this verb spawns each command through, which holds the store
     /// and the process-group registry of the capability.
     let runner: ShellRunner
+
+    /// `true` when a snippet calls the verb. The answer is then the whole
+    /// report, because a value in a snippet uses no tokens of the model.
+    private(set) var isSnippetForm = false
 
     /// Makes the verb over one runner.
     ///

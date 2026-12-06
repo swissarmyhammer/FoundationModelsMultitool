@@ -23,9 +23,6 @@ struct SerperProvider: SearchProviderAdapter {
     /// The header that holds the key.
     static let keyHeader = "X-API-KEY"
 
-    /// The counts that the service accepts.
-    private static let countRange = 1...100
-
     /// The value of the `tbs` field for each age limit.
     private static let timeFilters = SearchFreshnessValues(
         day: "qdr:d", week: "qdr:w", month: "qdr:m", year: "qdr:y")
@@ -37,6 +34,11 @@ struct SerperProvider: SearchProviderAdapter {
     /// The query fields that the provider sends: `tbs`, a `site:` term in
     /// `q`, and `num`.
     let supports: Set<SearchFeature> = [.freshness, .site, .count]
+
+    /// `nil`: no public page that states a maximum for `num` was found on
+    /// 2026-12-06 (the playground does not show its text to a fetch). The provider sends the count as it is. When the
+    /// service refuses it, the chain adds a note and goes to the next provider.
+    let maximumCount: Int? = nil
 
     /// `false`: the endpoint is fixed, thus the guard checks the search
     /// request.
@@ -56,7 +58,7 @@ struct SerperProvider: SearchProviderAdapter {
         let key = try SearchProviderSupport.requiredKey(key, provider: name)
         let body = SerperRequestBody(
             query: query.textWithSiteTerm,
-            num: SearchProviderSupport.clampedCount(query.count, to: Self.countRange),
+            num: sentCount(of: query),
             tbs: query.freshness.map(Self.timeFilters.value(for:)))
         var request = try SearchProviderSupport.jsonPostRequest(to: Self.endpoint, body: body)
         request.setValue(key, forHTTPHeaderField: Self.keyHeader)

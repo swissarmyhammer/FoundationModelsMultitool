@@ -522,6 +522,22 @@ struct ProviderFallbackTests {
                     notes: ["freshness is not supported by duckDuckGoHTML and was ignored."]))
     }
 
+    @Test("a count over the maximum of the winner adds one note with the two numbers")
+    func countOverTheMaximumAddsNote() async throws {
+        let stub = WebStub(routes: [Self.endpoint("braveHTML"): Self.hitsReply()])
+        let adapter = try FakeSearchAdapter(
+            name: "braveHTML", endpoint: Self.url(Self.endpoint("braveHTML")), supports: [.count],
+            maximumCount: Self.hitCount)
+        let chain = Self.chain([(.braveHTML, adapter)], stub: stub)
+
+        let over = await chain.search(SearchQuery(text: "swift", count: Self.hitCount + 1))
+        #expect(
+            over.hitNotes == ["braveHTML gives at most 3 results for one search, thus count 4 was sent as 3."])
+
+        let atMaximum = await chain.search(SearchQuery(text: "swift", count: Self.hitCount))
+        #expect(atMaximum.hitNotes == [])
+    }
+
     @Test("a query field that the caller did not set adds no note")
     func unsetFieldAddsNoNote() async throws {
         let stub = WebStub(routes: [Self.endpoint("duckDuckGoHTML"): Self.hitsReply()])

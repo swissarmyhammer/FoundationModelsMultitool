@@ -7,8 +7,10 @@ import FoundationModels
 // object, through `ArgumentMarshaler.renderOutput`, which also parses a text
 // that is one whole JSON object or array. What this file adds is the step for
 // a tool that knows more about its own text than a parse does:
-// `tools.shell.execute` reads its report again from its store when the cap
-// cut the text.
+// `tools.shell.execute` adds the whole stored output of the command.
+//
+// A value in a snippet uses no tokens of the model. Thus a tool that cuts its
+// text for a model gives its full text to a snippet (`SnippetFormTool`).
 //
 // An inner call never gives a snippet a pending object: each inner call runs
 // to completion, and only the outer `runCode` call goes to the background

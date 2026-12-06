@@ -403,11 +403,12 @@ struct ShellRunner {
     /// returns, thus after the task group of the output ended, thus the marker
     /// can never pass a chunk.
     ///
-    /// The limit on the length of the command and the limit on the length of an
-    /// environment value are **not** examined again here. They belong to the
-    /// `tools.shell.execute` verb, which examines each request before this
-    /// call. The runner takes input that is already examined, and the one cap
-    /// it owns itself is `maxOutputSize`.
+    /// The environment values are **not** examined again here. That check
+    /// belongs to the `tools.shell.execute` verb, which examines each request
+    /// before this call. The length of the command has no check before the
+    /// spawn: the system owns that limit, and it refuses the spawn. See
+    /// `isArgumentListTooLong(_:)`. The one cap the runner owns itself is
+    /// `maxOutputSize`.
     ///
     /// - Parameter request: The command to run.
     /// - Returns: The status and the exit code of the run.
@@ -467,6 +468,25 @@ struct ShellRunner {
                 commandID: commandID, status: .completed, exitCode: Self.absentExitCode)
             throw error
         }
+    }
+
+    // MARK: - The limit of the system on the arguments
+
+    /// The bytes that the system accepts for the arguments and the environment
+    /// of one child together (`ARG_MAX`).
+    static var systemArgumentLimit: Int { sysconf(_SC_ARG_MAX) }
+
+    /// Whether the system refused the spawn because the arguments and the
+    /// environment together are too long (`E2BIG`).
+    ///
+    /// The answer of the system is the check. A count before the spawn cannot
+    /// be exact: the system also counts the environment that this process gives
+    /// the child, the pointers and the path of the shell.
+    ///
+    /// - Parameter error: What `run(_:)` threw.
+    /// - Returns: `true` for that refusal. The child did not start then.
+    static func isArgumentListTooLong(_ error: any Error) -> Bool {
+        (error as? SubprocessError)?.underlyingError?.rawValue == E2BIG
     }
 
     // MARK: - The configuration of the spawn

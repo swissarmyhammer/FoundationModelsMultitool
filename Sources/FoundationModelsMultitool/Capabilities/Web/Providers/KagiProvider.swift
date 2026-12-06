@@ -27,15 +27,16 @@ struct KagiProvider: SearchProviderAdapter {
     /// The text before the key in ``keyHeader``.
     private static let bearerPrefix = "Bearer "
 
-    /// The counts that the service accepts.
-    private static let countRange = 1...1024
-
     /// The name of the provider: the name of the case `WebSearchProvider.kagi`.
     let name = "kagi"
 
     /// The query fields that the provider sends: `filters.after`,
     /// `lens.sites_included`, and `limit`.
     let supports: Set<SearchFeature> = [.freshness, .site, .count]
+
+    /// 1024. The OpenAPI specification gives `limit` the maximum 1024
+    /// (read on 2026-12-06).
+    let maximumCount: Int? = 1024
 
     /// `false`: the endpoint is fixed, thus the guard checks the search
     /// request.
@@ -67,7 +68,7 @@ struct KagiProvider: SearchProviderAdapter {
         let key = try SearchProviderSupport.requiredKey(key, provider: name)
         let body = KagiRequestBody(
             query: query.text,
-            limit: SearchProviderSupport.clampedCount(query.count, to: Self.countRange),
+            limit: sentCount(of: query),
             filters: try query.freshness.map { KagiRequestBody.Filters(after: try afterDate(for: $0)) },
             lens: query.site.map { KagiLens(sitesIncluded: [$0]) })
         var request = try SearchProviderSupport.jsonPostRequest(to: Self.endpoint, body: body)
