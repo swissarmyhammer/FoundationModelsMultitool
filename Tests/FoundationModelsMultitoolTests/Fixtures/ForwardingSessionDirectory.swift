@@ -1,6 +1,21 @@
 import Foundation
 import FoundationModelsExtras
+import Synchronization
 import ULID
+
+/// Counts the reads of a session directory.
+final class SessionDirectoryReads: Sendable {
+    /// The number of reads.
+    private let storedCount = Mutex(0)
+
+    /// The number of the calls of `sessions(matching:)` and `summary(of:)`.
+    var count: Int { storedCount.withLock { $0 } }
+
+    /// Counts one read.
+    func add() {
+        storedCount.withLock { $0 += 1 }
+    }
+}
 
 /// A session directory that is a value type: each call goes to a backing
 /// `InMemorySessionDirectory`. A test of the one endpoint of each directory
@@ -15,6 +30,9 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// `SessionDirectoryError.forkUnsupported`, as the default of the
     /// protocol does.
     var canFork = true
+
+    /// The counter of the reads, or `nil`.
+    var reads: SessionDirectoryReads? = nil
 
     /// The roots that ``unreadableRecordingRoots()`` gives.
     var unreadableRoots: [URL] = []
@@ -32,7 +50,8 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// - Returns: The summaries.
     /// - Throws: The error of the backing directory.
     func sessions(matching query: SessionQuery) async throws -> [SessionSummary] {
-        try await backing.sessions(matching: query)
+        reads?.add()
+        return try await backing.sessions(matching: query)
     }
 
     /// The summary of one session of the backing directory.
@@ -41,7 +60,8 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// - Returns: The summary, or `nil`.
     /// - Throws: The error of the backing directory.
     func summary(of id: ULID) async throws -> SessionSummary? {
-        try await backing.summary(of: id)
+        reads?.add()
+        return try await backing.summary(of: id)
     }
 
     /// Starts a session in the backing directory.

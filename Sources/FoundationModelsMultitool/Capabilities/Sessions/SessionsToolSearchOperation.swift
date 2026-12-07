@@ -28,6 +28,16 @@ struct SessionSearchMatch: Sendable {
     let summary: SessionSummary
 }
 
+/// One external result of a search, with its session as the viewer of the
+/// search can see it.
+struct ExternalSessionSearchMatch: Sendable {
+    /// The result of the searcher.
+    let result: ExternalSessionSearchResult
+
+    /// The session of ``result``.
+    let session: SessionsVisibleExternalSession
+}
+
 /// One page of a session search, as the viewer of the search sees it: the
 /// `search sessions` operation and the `searchSessions` field of the
 /// `sessions` endpoint both read it.
@@ -38,6 +48,9 @@ struct SessionSearchOutcome: Sendable {
     /// The results of ``page`` whose sessions the viewer can see, each with
     /// its facts from the directory, in the order of the page.
     let matches: [SessionSearchMatch]
+
+    /// The external results of ``page``, in its order.
+    let externalMatches: [ExternalSessionSearchMatch]
 }
 
 /// Searches the transcripts of the sessions of this server
@@ -146,13 +159,17 @@ extension SessionsToolContext {
     ///   - request: The request.
     ///   - searcher: The searcher of the host.
     /// - Returns: The page.
-    /// - Throws: ``SessionsRefusal`` with the code `SEARCH_FAILED` when the
-    ///   searcher fails.
+    /// - Throws: ``SessionsRefusal`` with the code `INVALID_CURSOR` when the
+    ///   searcher cannot use the cursor of the request, and with the code
+    ///   `SEARCH_FAILED` for each other error. A request with no cursor never
+    ///   gives `INVALID_CURSOR`, because the caller gave no cursor to correct.
     static func page(
         of request: SessionSearchRequest, from searcher: any SessionTranscriptSearcher
     ) async throws(SessionsRefusal) -> SessionSearchPage {
         do {
             return try await searcher.search(request)
+        } catch SessionSearchError.invalidCursor(let cursor) where request.cursor != nil {
+            throw SessionsRefusal(.invalidCursor, SessionsToolText.externalInvalidCursor(cursor))
         } catch {
             throw SessionsRefusal(.searchFailed, SessionsToolText.searchFailed(error))
         }
@@ -187,10 +204,13 @@ extension SessionsVisibility {
         let request = try await searchRequest(for: arguments)
         if let session = request.session, try await summary(of: session) == nil {
             let page = SessionSearchPage(sessions: [], nextCursor: nil, unavailableFolders: [])
-            return SessionSearchOutcome(page: page, matches: [])
+            return SessionSearchOutcome(page: page, matches: [], externalMatches: [])
         }
         let page = try await visiblePage(of: request, from: searcher)
-        return SessionSearchOutcome(page: page, matches: try await matches(in: page))
+        let externalSessions = try await hidingContinuations(of: page.externalSessions.map(\.session))
+        return SessionSearchOutcome(
+            page: page, matches: try await matches(in: page),
+            externalMatches: zip(page.externalSessions, externalSessions).map(ExternalSessionSearchMatch.init))
     }
 
     /// The page that the searcher gives for the sessions that the viewer can
@@ -220,11 +240,7 @@ extension SessionsVisibility {
         visibleRequest.sessions = Set(try await eachSession().map(\.id))
         var page = try await SessionsToolContext.page(of: visibleRequest, from: searcher)
         if request.cursor == nil {
-            let found = try await SessionsToolContext.page(of: request, from: searcher).externalSessions
-            let visible = try await hidingContinuations(of: found.map(\.session))
-            page.externalSessions = zip(found, visible).map { result, session in
-                ExternalSessionSearchResult(session: session, score: result.score, field: result.field)
-            }
+            page.externalSessions = try await SessionsToolContext.page(of: request, from: searcher).externalSessions
         }
         return page
     }

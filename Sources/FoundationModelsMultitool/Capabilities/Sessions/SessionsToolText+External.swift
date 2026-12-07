@@ -96,7 +96,7 @@ extension SessionsToolText {
     }
 
     /// The corrective of a cursor that is not a cursor of a page of the
-    /// list.
+    /// list, for the external sessions and for the results of a search.
     ///
     /// - Parameter cursor: The cursor of the request.
     /// - Returns: The text.

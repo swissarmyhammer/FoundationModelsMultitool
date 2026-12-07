@@ -24,7 +24,8 @@ struct SessionsRefusal: CodedError {
         /// An id argument is not a message id.
         case invalidMessageID = "INVALID_MESSAGE_ID"
 
-        /// A page cursor is not a cursor that the endpoint gave.
+        /// A page cursor is not a cursor that the endpoint gave, or it is too
+        /// old.
         case invalidCursor = "INVALID_CURSOR"
 
         /// A message address is in no form, or in a form that the client

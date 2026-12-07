@@ -253,14 +253,14 @@ struct SessionsGraphExternalSession: Sendable {
     let displayDate: DateTime
 
     /// The sessions of this server that a continue made from this session,
-    /// the oldest first. ``SessionsVisibility/hidingContinuations(of:)``
-    /// removed the sessions that the viewer cannot see.
+    /// the oldest first, and only the sessions that the viewer can see.
     let continuedSessions: [SessionsGraphExternalSessionContinuation]
 
     /// Makes the object of an entry of the index.
     ///
-    /// - Parameter summary: The entry.
-    init(_ summary: ExternalSessionSummary) {
+    /// - Parameter session: The entry, as the viewer can see it.
+    init(_ session: SessionsVisibleExternalSession) {
+        let summary = session.summary
         source = summary.source
         sourceId = summary.sourceID
         path = summary.path

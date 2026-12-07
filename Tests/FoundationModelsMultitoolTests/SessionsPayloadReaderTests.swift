@@ -126,6 +126,50 @@ struct SessionsPayloadReaderTests {
         }
     }
 
+    /// The blank values of an op, as JSON.
+    static let blankOps = ["null", #""""#, #"" ""#, #""\n\t""#]
+
+    /// The spellings of the op key.
+    static let opKeys = ["op", "OP", "Op", "_op", "o-p"]
+
+    /// The forms of a payload: the fields, and the fields in an `arguments`
+    /// key as an object and as a text.
+    ///
+    /// - Parameter fields: The fields as a JSON object.
+    /// - Returns: The payloads as JSON.
+    /// - Throws: When the fields do not encode as a JSON text.
+    private static func wrapperForms(of fields: String) throws -> [String] {
+        let text = String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
+        return [fields, #"{"arguments": \#(fields)}"#, #"{"arguments": \#(text)}"#]
+    }
+
+    @Test("a blank op hides no other spelling of the op", arguments: blankOps, opKeys)
+    func aBlankOpHidesNoOp(_ blank: String, _ blankKey: String) async throws {
+        let id = Self.targetID.ulidString
+        for givenKey in Self.opKeys where givenKey != blankKey {
+            let fields = """
+                {"\(blankKey)": \(blank), "\(givenKey)": "rename session", "id": "\(id)", "title": "\(Self.newTitle)"}
+                """
+            for json in try Self.wrapperForms(of: fields) {
+                let changed = try await Self.call(json)
+                #expect(changed.title == Self.newTitle, "payload: \(json), answer: \(changed.answer)")
+            }
+        }
+    }
+
+    @Test("a call with a blank op is a call with no op", arguments: blankOps, opKeys)
+    func aBlankOpIsNoOp(_ blank: String, _ key: String) async throws {
+        let id = Self.targetID.ulidString
+        for rest in [#""id": "\#(id)", "title": "\#(Self.newTitle)""#, #""unknown": "value""#] {
+            let expected = try await Self.call("{\(rest)}")
+            for json in try Self.wrapperForms(of: #"{"\#(key)": \#(blank), \#(rest)}"#) {
+                let changed = try await Self.call(json)
+                #expect(changed.title == expected.title, "payload: \(json), answer: \(changed.answer)")
+                #expect(changed.answer == expected.answer, "payload: \(json)")
+            }
+        }
+    }
+
     @Test("a list with a null includeRecorded and another spelling of it gives the recorded sessions")
     func aNullHidesNoOtherSpelling() async throws {
         let directory = InMemorySessionDirectory()
