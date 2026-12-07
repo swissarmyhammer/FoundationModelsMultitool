@@ -56,7 +56,7 @@ final class FolderTreeWatch: @unchecked Sendable {  // swiftlint:disable:this no
     let stream: FSEventStreamRef
 
     /// The serial queue on which FSEvents calls the callback.
-    private let queue = DispatchQueue(label: "FoundationModelsMultitool.FolderTreeWatch")
+    let queue = DispatchQueue(label: "FoundationModelsMultitool.FolderTreeWatch")
 
     /// The callback that the stream holds, retained until the stream stops.
     private let callback: Unmanaged<Callback>
