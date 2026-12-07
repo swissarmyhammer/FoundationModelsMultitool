@@ -133,12 +133,13 @@ struct SessionsToolTextLineTests {
                     ExternalSessionReading.Turn(
                         number: 1, lines: [SessionsToolText.externalEntryLine(entry)].compactMap(\.self))
                 ],
-                lastTurnOfSession: 1))
+                lastTurnOfSession: 1)
+        ).text
     }
 
     /// The answers that show a session of this server.
     static let sessionAnswers = [
-        Answer("list sessions") { SessionsToolText.listing(of: [summary($0)], callerID: nil) },
+        Answer("list sessions") { SessionsToolText.listing(of: [summary($0)], callerID: nil, next: nil).text },
         Answer("show session") { SessionsToolText.facts(of: summary($0), callerID: nil, unreadFromIt: nil) },
         Answer("read inbox, the sender") {
             let message = SessionMessage(
@@ -193,7 +194,8 @@ struct SessionsToolTextLineTests {
                 return "no page"
             }
             return SessionsToolText.transcript(
-                ExternalTranscriptReading(session: session, summary: externalSummary(text), page: page))
+                ExternalTranscriptReading(session: session, summary: externalSummary(text), page: page)
+            ).text
         },
         Answer("a session of another agent that the server cannot count") {
             SessionsToolText.noExternalMessages(ExternalSessionID(source: $0, sourceID: $0))
@@ -202,6 +204,9 @@ struct SessionsToolTextLineTests {
             SessionsToolText.unknownExternalSession(ExternalSessionID(source: $0, sourceID: $0))
         },
         Answer("a folder that is not available") { SessionsToolText.externalFolderUnavailable(folder($0)) },
+        Answer("list external sessions, the next page") { text in
+            SessionsToolText.moreSessions(op: "list external sessions", cursor: text)
+        },
         Answer("a cursor that is not valid") { SessionsToolText.externalInvalidCursor($0) },
         Answer("the rebuild of an index") { SessionsToolText.startedExternalIndexRebuild($0) },
         Answer("read external session, a plan") {
@@ -261,6 +266,8 @@ struct SessionsToolTextLineTests {
         Answer("a full session id") { SessionsToolText.notAFullSessionID($0, parameter: "parent") },
         Answer("a relative folder") { SessionsToolText.relativeFolder($0, parameter: "folder") },
         Answer("a value of a parameter") { SessionsToolText.unknownValue($0, parameter: "kind", allowed: ["root"]) },
+        Answer("an address that is no short id") { SessionsToolText.notAShortID($0) },
+        Answer("a source that the host cannot read") { SessionsToolText.unreadableExternalSource($0) },
         Answer("a message address") { SessionsToolText.notAnAddress($0) },
         Answer("a message id") { SessionsToolText.notAMessageID($0) },
         Answer("a name of no session and no agent") { SessionsToolText.noSessionOrAgent($0, nearNames: [$0]) },
@@ -316,7 +323,7 @@ struct SessionsToolTextLineTests {
         _ messages: [SessionTranscriptMessage], of summary: SessionSummary, entry: String? = nil
     ) -> String {
         page(of: messages, limit: messages.count, entry: entry)
-            .map { SessionsToolText.transcript($0, of: summary) } ?? "no page"
+            .map { SessionsToolText.transcript($0, of: summary).text } ?? "no page"
     }
 
     /// The parts of an answer, as a reader of JSON strings finds them.

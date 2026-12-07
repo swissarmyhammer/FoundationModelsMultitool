@@ -81,7 +81,7 @@ enum SessionNames {
                 ]), uniquingKeysWith: +)
             .merging(
                 [
-                    "title": ["name"], "query": ["text", "q"], "folder": ["cwd"],
+                    "title": ["name"], "query": ["text", "q"], "folder": ["cwd"], "cursor": pageCursorAliases,
                     "anyoneWithLink": ["anyone", "public"], "path": ["file", "fileName"], "replace": ["overwrite"],
                 ], uniquingKeysWith: +)
         var table = NounAliasTable(
@@ -166,6 +166,7 @@ enum SessionNames {
                     [
                         "id": ["sourceId", "sourceID"], "folder": ["cwd"], "automated": ["includeAutomated"],
                         "name": ["title"], "fromTurn": ["from_turn", "start"], "turns": ["count"],
+                        "cursor": pageCursorAliases,
                     ], uniquingKeysWith: +),
             arguments: ["Query.externalSessions": pageArguments])
         table.rootFields = [
@@ -212,8 +213,12 @@ enum SessionNames {
     /// The agent that an external session comes from.
     private static let externalSource = ["source": ["agent", "from"]]
 
-    /// The cursor of a page of the endpoint. The tool has no pages.
+    /// The cursor of a page of the endpoint.
     private static let pageArguments = ["after": ["cursor"]]
+
+    /// The aliases of the `cursor` of a list of the tool: its name in the
+    /// endpoint.
+    private static let pageCursorAliases = ["after"]
 
     /// The aliases of parameters that have one name in the tool and another
     /// name in the endpoint: each name is an alias of the other one.

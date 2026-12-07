@@ -438,7 +438,7 @@ struct SessionsToolMessageTests {
             try await Self.sendMessage(to: path, with: tool)
         }
 
-        #expect(output.contains(SessionsToolText.notAnAddress(path)), "output was: \(output)")
+        #expect(output.contains(SessionsToolText.notAShortID(path)), "output was: \(output)")
         #expect(try await Self.unread(to: target.id, in: directory).isEmpty)
     }
 

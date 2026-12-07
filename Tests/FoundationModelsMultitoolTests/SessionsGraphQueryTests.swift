@@ -41,14 +41,11 @@ struct SessionsGraphQueryTests {
     /// The last summary of the owned session of the tree.
     private static let lastSummary = "The parser handles empty input now."
 
-    /// The most sessions that `sessions` gives with no limit.
-    private static let defaultListLimit = 50
-
     /// A limit that the `sessions` cases name.
     private static let smallLimit = 2
 
-    /// More sessions than ``defaultListLimit``, newer than the owned session
-    /// of a case.
+    /// The number of sessions that are newer than the owned session of a
+    /// case.
     private static let crowdSize = 60
 
     /// The selection of each session that a case reads.
@@ -815,18 +812,6 @@ struct SessionsGraphQueryTests {
     }
 
     // MARK: - The filter
-
-    /// With no limit, `sessions` gives at most 50 sessions: the default of
-    /// the endpoint, not the default of `list sessions`.
-    @Test("sessions gives at most 50 sessions with no limit")
-    func sessionsHasADefaultLimitOf50() async throws {
-        let directory = InMemorySessionDirectory()
-        Self.registerSessions(Self.crowdSize, in: directory)
-
-        let ids = try Self.ids(of: await Self.sessions(on: SessionsGraph.endpoint(of: directory)))
-
-        #expect(ids.count == Self.defaultListLimit)
-    }
 
     /// The `limit` of the filter cuts the list.
     @Test("the limit of the filter cuts the list")

@@ -44,9 +44,9 @@ enum SessionsReferenceScope: Sendable {
     var query: SessionQuery {
         switch self {
         case .unarchived:
-            SessionQuery(includesRecorded: true, limit: SessionsVisibility.unboundedLimit)
+            SessionQuery(includesRecorded: true)
         case .archived:
-            SessionQuery(state: .archived, includesRecorded: true, limit: SessionsVisibility.unboundedLimit)
+            SessionQuery(state: .archived, includesRecorded: true)
         }
     }
 
@@ -364,7 +364,7 @@ extension SessionsVisibility {
         case .ambiguous(let matches):
             throw Self.ambiguity(of: shortID, among: matches, outcome: SessionsToolText.notSentSentence)
         case .none:
-            throw SessionsRefusal(.invalidAddress, SessionsToolText.notAnAddress(written))
+            throw SessionsRefusal(.invalidAddress, SessionsToolText.notAShortID(written))
         }
     }
 

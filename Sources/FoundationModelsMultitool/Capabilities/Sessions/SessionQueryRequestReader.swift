@@ -194,7 +194,7 @@ extension SessionsVisibility {
             visible: try await visibleSessionIDs(),
             preferredFolder: arguments.callerFolder,
             session: arguments.session,
-            limit: Self.limit(arguments.limit, defaultLimit: Self.defaultSearchLimit),
+            limit: SessionsToolInput.listLimit(arguments.limit) ?? Self.defaultSearchLimit,
             cursor: arguments.cursor,
             includesExternalSessions: arguments.session == nil && expression.canMatchExternalSession)
     }

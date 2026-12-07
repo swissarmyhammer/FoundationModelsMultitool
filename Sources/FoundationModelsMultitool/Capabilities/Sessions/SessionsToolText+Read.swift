@@ -11,6 +11,12 @@ import FoundationModelsExtras
 import ULID
 
 extension SessionsToolText {
+    /// What the mark of a cut tells for a message of `read session` that does
+    /// not fit alone.
+    static let restOfMessage = """
+        \(SessionsToolPageText.restOfItem) To read it, use \(ExportSession.opString), and read the file in parts.
+        """
+
     /// The `entry` guide of a read of messages.
     static let entryGuide = """
         Optional. The entry id of the first message to give, as a search hit gives it. The number of a message can \
@@ -100,7 +106,7 @@ extension SessionsToolText {
     ///   - page: The page of the transcript.
     ///   - summary: The session.
     /// - Returns: The answer.
-    static func transcript(_ page: TranscriptPage, of summary: SessionSummary) -> String {
+    static func transcript(_ page: TranscriptPage, of summary: SessionSummary) -> SessionsToolPageText {
         let thoughts: SessionsToolLine = page.request.includesThoughts ? " and thoughts true" : ""
         return transcript(
             page, named: sessionName(summary.id),
@@ -112,7 +118,7 @@ extension SessionsToolText {
     ///
     /// - Parameter reading: The page and the facts of the index.
     /// - Returns: The answer, with the facts of the index after the first line.
-    static func transcript(_ reading: ExternalTranscriptReading) -> String {
+    static func transcript(_ reading: ExternalTranscriptReading) -> SessionsToolPageText {
         let session = reading.session
         return transcript(
             reading.page, named: sessionName(session),
@@ -141,12 +147,12 @@ extension SessionsToolText {
     private static func transcript(
         _ page: TranscriptPage, named name: SessionsToolLine, facts: [String] = [], nextCall: SessionsToolLine,
         thoughtsAdvice: SessionsToolLine
-    ) -> String {
+    ) -> SessionsToolPageText {
         let factTexts = facts.isEmpty ? [] : [facts.joined(separator: "\n")]
         guard let first = page.messages.first, let last = page.messages.last else {
             let reason = emptyPageReason(page, thoughtsAdvice: thoughtsAdvice)
-            return ([singleLine("\(name) \(reason)\(movedEntrySentence(page))")] + factTexts)
-                .joined(separator: "\n\n")
+            let header = singleLine("\(name) \(reason)\(movedEntrySentence(page))")
+            return SessionsToolPageText(text: ([header] + factTexts).joined(separator: "\n\n"), next: nil)
         }
         let hidden: SessionsToolLine =
             page.hidesMessageAtStart
@@ -154,11 +160,13 @@ extension SessionsToolText {
             : ""
         let range: SessionsToolLine = "messages \(first.number) to \(last.number) of \(page.lastNumber)"
         let header = singleLine("\(name): \(range).\(hidden)\(movedEntrySentence(page))")
-        let tail =
-            page.nextOffset.map { singleLine("More messages follow. To read more, use \(nextCall), offset \($0).") }
-            ?? "This is the end of the transcript."
+        let next = page.nextOffset.map {
+            singleLine("More messages follow. To read more, use \(nextCall), offset \($0).")
+        }
+        let tail = next ?? "This is the end of the transcript."
         let notes = [unstableNumberSentence(page.messages)].compactMap(\.self)
-        return ([header] + factTexts + page.messages.map(block) + notes + [tail]).joined(separator: "\n\n")
+        let texts = [header] + factTexts + page.messages.map(block) + notes + [tail]
+        return SessionsToolPageText(text: texts.joined(separator: "\n\n"), next: next)
     }
 
     /// The sentence about the messages that have only a number.

@@ -25,8 +25,8 @@ import Synchronization
 /// (EXTRAS-9 rule 5):
 ///
 /// - `Query.sessions(filter:)` gives the sessions that match a filter, the
-///   newest first, at most 50 when the filter names no limit. The filter has
-///   the rules of the `list sessions` op of the tool.
+///   newest first, and each of them when the filter names no limit. The filter
+///   has the rules of the `list sessions` op of the tool.
 /// - `Query.sessionPage(filter:after:)` gives the sessions that match a filter
 ///   in pages, in the order of their ids, with no limit on the count of the
 ///   pages (D199). Each page gives `nextCursor`, which is `null` on the last
