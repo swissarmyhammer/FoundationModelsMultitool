@@ -340,6 +340,12 @@ enum SessionsToolInput {
         return trimmed.hasPrefix(prefix) ? String(trimmed.dropFirst(prefix.count)) : trimmed
     }
 
+    /// The number of sessions of a page of `list sessions`,
+    /// `list external sessions` and `search sessions` of the tool that names
+    /// no limit: the decision of the user of 2026-12-07 (card ^w21dqj, "pages
+    /// of 10 with a cursor").
+    static let defaultPageSize = 10
+
     /// The limit of one listing. A limit has no maximum.
     ///
     /// - Parameter requested: The limit of the call, or `nil`.

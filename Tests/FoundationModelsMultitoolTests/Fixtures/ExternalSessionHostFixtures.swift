@@ -119,6 +119,11 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// ``ExternalSessionError/invalidCursor(_:)``, or `nil`.
     let invalidCursor: String?
 
+    /// The number of queries that the fake answers before it refuses each
+    /// later query with ``ExternalSessionError/sourceUnreadable(source:)``, or
+    /// `nil` for no refusal.
+    let answeredQueries: Int?
+
     /// The calls and the streams of the fake.
     private let state = Mutex(State())
 
@@ -177,12 +182,15 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     ///     folder. The default is none.
     ///   - invalidCursor: The cursor that the fake refuses. The default is
     ///     none.
+    ///   - answeredQueries: The number of queries that the fake answers before
+    ///     it refuses each later query. The default is no refusal.
     init(
         sessions: [ExternalSessionSummary] = [typedSession, automatedSession],
         indexState: ExternalSessionIndexState = completeIndex, nextCursor: String? = nil,
         hostPageSize: Int = .max, unreadableSources: [String] = [], batches: [ExternalSessionUpdateBatch] = [], finishesUpdates: Bool = true,
         blocksCalls: Bool = false, unavailableFolders: [URL] = [],
-        folderIndexState: ExternalSessionIndexState? = nil, invalidCursor: String? = nil
+        folderIndexState: ExternalSessionIndexState? = nil, invalidCursor: String? = nil,
+        answeredQueries: Int? = nil
     ) {
         self.sessions = sessions
         self.indexState = indexState
@@ -195,6 +203,7 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         self.unavailableFolders = unavailableFolders
         self.folderIndexState = folderIndexState
         self.invalidCursor = invalidCursor
+        self.answeredQueries = answeredQueries
         (queryStarts, queryStart) = AsyncStream.makeStream()
         (queryCancellations, queryCancellation) = AsyncStream.makeStream()
         (continueStarts, continueStart) = AsyncStream.makeStream()
@@ -269,14 +278,17 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// The batches of a history of `count` turns, one batch for each turn:
     /// a user prompt, a thought, an answer, a tool call and its result.
     ///
-    /// - Parameter count: The number of turns.
+    /// - Parameters:
+    ///   - count: The number of turns.
+    ///   - answerText: The text of the answer of each turn, or `nil` for
+    ///     `answer` and the number of the turn.
     /// - Returns: The batches.
-    static func turns(_ count: Int) -> [ExternalSessionUpdateBatch] {
+    static func turns(_ count: Int, answerText: String? = nil) -> [ExternalSessionUpdateBatch] {
         (1...count).map { number in
             ExternalSessionUpdateBatch(entries: [
                 entry("user_message_chunk", text: "prompt \(number)"),
                 entry("agent_thought_chunk", text: "thought \(number)"),
-                entry("agent_message_chunk", text: "answer \(number)"),
+                entry("agent_message_chunk", text: answerText ?? "answer \(number)"),
                 entry("tool_call", title: "Read file\(number).swift"),
                 entry("tool_call_update", text: "contents \(number)", status: "completed"),
             ])
@@ -347,9 +359,15 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// - Throws: `CancellationError` after the cancellation of a waiting
     ///   call.
     func externalSessions(_ query: ExternalSessionQuery) async throws -> ExternalSessionPage {
-        state.withLock { $0.queries.append(query) }
+        let number = state.withLock { state in
+            state.queries.append(query)
+            return state.queries.count
+        }
         if blocksCalls {
             try await waitForCancellation(started: queryStart, cancelled: queryCancellation)
+        }
+        if let answeredQueries, number > answeredQueries {
+            throw ExternalSessionError.sourceUnreadable(source: query.source ?? Self.claudeCode)
         }
         if let cursor = query.cursor, cursor == invalidCursor {
             throw ExternalSessionError.invalidCursor(cursor)

@@ -58,11 +58,25 @@ extension SessionsToolText {
     /// The label of an entry that gives a plan.
     private static let planLabel = "plan"
 
+    /// What the mark of a cut tells for a turn of `read external session`
+    /// that does not fit alone.
+    static let restOfExternalTurn = """
+        \(SessionsToolPageText.restOfItem) To read its messages one by one, use \(ReadExternalSession.opString) with \
+        an offset and a limit.
+        """
+
+    /// What the mark of a cut tells for a message of `read external session`
+    /// that does not fit alone.
+    static let restOfExternalMessage = """
+        \(SessionsToolPageText.restOfItem) The full message is in the file of the session, and the file tools can \
+        read it in parts.
+        """
+
     /// The `limit` guide of `read external session`.
     static let externalReadLimit = """
-        Optional. With offset or entry, the most messages to give, 1 or more. With none of the two, another name of \
-        turns. An answer with a limit that does not fit in your context is cut. With no limit, the read gives what \
-        fits, and the next call for the rest.
+        Optional. With offset or entry, the most messages to give, and 0 or less gives 1. With none of the two, \
+        another name of turns. With no limit, the read gives what fits in your context, and the next call for the \
+        rest.
         """
 
     /// The corrective of an external session operation on a server whose

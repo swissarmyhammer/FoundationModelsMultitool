@@ -575,11 +575,17 @@ The parameters have these aliases, in the tool and in the endpoint:
 | an external session | `turns` | `count` |
 | an external session | `entry` | `entryId`, `entryID` |
 | a page of the endpoint | `first`, `after` | `limit`, `cursor` |
+| a page of `list sessions` and `list external sessions` of the tool | `cursor` | `after` |
 | `Subscription.changes` | `after` | `since` |
 
 - The `id` of a session accepts the id, the short id, or `@` and the slug.
 - The filters of `list sessions` are parameters of the tool. The endpoint has them
   in the `filter` object of `Query.sessions`.
+- `list sessions`, `list external sessions` and `search sessions` of the tool give
+  pages of 10 when the call gives no `limit`. When more sessions match, the answer
+  gives the next call with its `cursor`. A page that does not fit in the context of
+  the model gives its first sessions that fit, and the cursor starts at the first
+  session that it does not give.
 - An external client sees only the sessions that it owns or that its connection
   started, their subagents and the sessions that they started. It archives and
   unarchives the sessions that it can see. It changes, forks and shares only the

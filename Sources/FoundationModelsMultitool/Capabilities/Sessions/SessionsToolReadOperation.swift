@@ -226,7 +226,7 @@ extension ReadSession {
             let summary = try await context.existingSummary(of: try await target(in: context))
             let page = try await SessionsToolContext.transcriptPage(of: summary.id, from: source, for: request)
             return try await SessionsToolPageText.fitted(
-                count: page.messages.count, hasLimit: limit != nil, restOfItem: SessionsToolText.restOfMessage,
+                count: page.messages.count, restOfItem: SessionsToolText.restOfMessage,
                 whole: SessionsToolText.transcript(page, of: summary)
             ) { SessionsToolText.transcript(page.prefix($0), of: summary) }
         } catch {

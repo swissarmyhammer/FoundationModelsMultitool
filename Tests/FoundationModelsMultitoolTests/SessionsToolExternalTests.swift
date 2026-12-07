@@ -159,13 +159,13 @@ struct SessionsToolExternalTests {
                 """)
     }
 
-    @Test("list external sessions with no argument asks the host for each typed session of each source and folder")
+    @Test("list external sessions with no argument asks the host for a page of 10 typed sessions of each source and folder")
     func theListWithNoArgumentAsksForTheDefaults() async throws {
         let host = Host()
 
         _ = try await Self.callAsCaller(Self.listOp, host: host)
 
-        #expect(host.queries == [ExternalSessionQuery()])
+        #expect(host.queries == [ExternalSessionQuery(limit: SessionsToolInput.defaultPageSize)])
     }
 
     @Test("list external sessions with folder . asks for the sessions of the folder of the caller")
