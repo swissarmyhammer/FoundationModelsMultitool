@@ -143,4 +143,29 @@ struct ConnectionHookWaitTests {
         }
         withExtendedLifetime(scripted) {}
     }
+
+    /// The wait starts during the connect, thus only the end of that connect can
+    /// end it.
+    @Test("a cancel of the connect ends a wait for a count of tools/list_changed notifications")
+    func aCancelledConnectEndsTheGenerationWait() async throws {
+        let scripted = ScriptedServer()
+        let transport = try await MCPTestSupport.clientTransport(serving: scripted, over: .inMemory)
+        let gated = GatedConnectTransport(wrapping: transport)
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
+        try await MCPTestSupport.withConnection(of: server) {
+            let connecting = try await EventRace.watch(
+                { try await server.connect(via: gated) }, untilOpen: gated.connectArrival,
+                orFail: "the connect ended before its transport was in flight")
+            let wait = try await Self.startRecordedWait(on: server) {
+                try await server.waitUntilToolListChangedGeneration(reaches: Self.unreachedGeneration)
+            }
+
+            connecting.task.cancel()
+            await gated.release()
+            _ = await connecting.task.result
+
+            await Self.expectEndedOnConnectionEnd(wait)
+        }
+        withExtendedLifetime(scripted) {}
+    }
 }
