@@ -435,9 +435,6 @@ struct ShellRunner {
                 request.command, commandID: commandID, owner: context?.sessionID.ulidString ?? sessionID(),
                 holdingRunToken: context?.holdingRunToken, hostFolder: context?.toolOutputFolder,
                 maxOutputSize: maxOutputSize)
-            for live in outputChunkStreams {
-                live.follow(output)
-            }
 
             runWillSpawn(request)
 
@@ -445,6 +442,11 @@ struct ShellRunner {
                 configuration(for: request), input: .none, output: .sequence, error: .sequence
             ) { execution in
                 didStart.withLock { $0 = true }
+                // Only here: a live view keeps the output for its full life, and
+                // an output that no child writes to never closes its files.
+                for live in outputChunkStreams {
+                    live.follow(output)
+                }
                 let pid = execution.processIdentifier.value
                 let group = ProcessGroupKill(pid: pid, signal: signalProcessGroup)
                 await state.registerProcess(commandID: commandID, group: group)
@@ -822,8 +824,9 @@ struct ShellRunner {
     /// bytes go on untouched: no cap, no marker of truncation and no placeholder
     /// of binary content reach a live view.
     ///
-    /// A write that fails kills the process group, and the task ends. The
-    /// readers still drain the pipes until the dead group closes them.
+    /// A write that fails kills the process group. The task goes on until the
+    /// dead group closes the pipes: the files get nothing more, but each chunk
+    /// that arrived still goes to the live views.
     ///
     /// - Parameters:
     ///   - stream: The shared queue of chunks.
@@ -833,20 +836,22 @@ struct ShellRunner {
         _ stream: AsyncStream<StreamChunk>, into output: ShellCommandOutput, stopping processGroup: ProcessGroupKill
     ) async {
         let liveViews = outputChunkStreams
-        do {
-            for await chunk in stream {
-                try output.append(chunk.bytes, from: chunk.stream)
-                await state.outputGrew(commandID: output.commandID)
-                for live in liveViews {
-                    live.send(commandID: output.commandID, from: chunk.stream, bytes: chunk.bytes)
-                }
+        func store(_ write: () throws -> Void) async {
+            do {
+                try write()
+            } catch {
+                // `output.writeFailure` keeps the reason for the record.
+                processGroup.kill()
             }
-            try output.finish()
             await state.outputGrew(commandID: output.commandID)
-        } catch {
-            // `output.writeFailure` keeps the reason for the record.
-            processGroup.kill()
         }
+        for await chunk in stream {
+            await store { try output.append(chunk.bytes, from: chunk.stream) }
+            for live in liveViews {
+                live.send(commandID: output.commandID, from: chunk.stream, bytes: chunk.bytes)
+            }
+        }
+        await store { try output.finish() }
     }
 
     // MARK: - The end of a run
@@ -854,8 +859,10 @@ struct ShellRunner {
     /// Turns the two flags and the termination status of a child into the
     /// outcome that `run` records and gives back.
     ///
-    /// A failed write of the output comes first: the output is not complete,
-    /// whatever way the process ended.
+    /// A failed write of the output gives the status: the output is not
+    /// complete, whatever way the process ended. The exit code stays the true
+    /// one. A short command can end by itself before the write fails, and a
+    /// caller must not run a completed command again.
     ///
     /// A time limit always reports `.timedOut` with `absentExitCode`, whatever
     /// way the process truly died — the `SIGKILL` of this runner killed it. A
@@ -870,17 +877,15 @@ struct ShellRunner {
     private func finalizeResult(
         timedOut: Bool, outputFailed: Bool, terminationStatus: TerminationStatus
     ) -> Outcome {
-        if outputFailed {
-            return Outcome(status: .outputFailed, exitCode: Self.absentExitCode)
-        }
-        if timedOut {
+        if timedOut, !outputFailed {
             return Outcome(status: .timedOut, exitCode: Self.absentExitCode)
         }
+        let status: CommandStatus = outputFailed ? .outputFailed : .completed
         switch terminationStatus {
         case .exited(let code):
-            return Outcome(status: .completed, exitCode: Int(code))
+            return Outcome(status: status, exitCode: Int(code))
         case .signaled:
-            return Outcome(status: .completed, exitCode: Self.absentExitCode)
+            return Outcome(status: status, exitCode: Self.absentExitCode)
         }
     }
 }

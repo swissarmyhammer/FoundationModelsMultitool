@@ -469,7 +469,7 @@ extension Execute {
     /// - Returns: The exit code as an integer value, or `nil` when the run has
     ///   no exit code to report or the exit code is zero.
     static func failureValue(of ended: ShellRunner.Outcome) -> OperationValue? {
-        guard ended.status == .completed,
+        guard ended.status == .completed || ended.status == .outputFailed,
             ended.exitCode != successExitCode,
             ended.exitCode != ShellRunner.absentExitCode
         else { return nil }
@@ -628,6 +628,10 @@ extension Execute {
     /// `completeIfRunning` kept it there, so the record is what reports that
     /// cancel faithfully.
     ///
+    /// An `.outputFailed` record has the outcome of its exit code: a command
+    /// that ended with success is not a failure because a part of its output is
+    /// lost. The note of the report tells about the loss.
+    ///
     /// A `.killed` record is `.stopped` and never `.cancelled`, because a
     /// process group that took `killpg(SIGKILL)` is certainly dead — the
     /// authority distinction `OperationOutcome` makes mandatory. A record that
@@ -639,17 +643,15 @@ extension Execute {
     ///   - completionToken: The completion token of the run.
     ///   - state: The store the run recorded into.
     /// - Returns: The outcome the terminal event carries.
-    private static func outcome(
+    static func outcome(
         of completionToken: String, in state: ShellState
     ) async -> OperationOutcome {
         guard let record = await state.record(commandID: completionToken) else { return .lost }
         switch record.status {
-        case .completed:
+        case .completed, .outputFailed:
             return record.exitCode == successExitCode ? .succeeded : .failed
         case .timedOut:
             return .timedOut
-        case .outputFailed:
-            return .failed
         case .killed:
             return .stopped
         case .running:
@@ -708,7 +710,10 @@ extension Execute {
             let lineCount = record?.lineCount ?? 0
             let tail = try await state.getLines(
                 commandID: completionToken, start: max(1, lineCount - tailLineCount + 1), end: lineCount)
-            setOutput(tail: tail[...], of: lineCount, failure: record?.output.writeFailure, in: &fields)
+            let failure = record?.output.writeFailure.map { reason in
+                failedOutputNote(reason, endedByItself: record?.exitCode != ShellRunner.absentExitCode)
+            }
+            setOutput(tail: tail[...], of: lineCount, failure: failure, in: &fields)
         } catch {
             fields["output"] = .array([])
             fields["lines"] = .array([])
@@ -724,7 +729,7 @@ extension Execute {
     /// - Parameters:
     ///   - tail: The last lines of the run, at most ``tailLineCount``.
     ///   - lineCount: The count of all stored lines of the run.
-    ///   - failure: Why a write stopped the output, or `nil`.
+    ///   - failure: The note on a failed write of the output, or `nil`.
     ///   - fields: The fields of the report. The old output fields go away.
     private static func setOutput(
         tail: ArraySlice<LogLine>, of lineCount: Int, failure: String?, in fields: inout [String: InterpreterValue]
@@ -734,19 +739,26 @@ extension Execute {
         fields["lines"] = shown
         fields["lineCount"] = .number(Double(lineCount))
         let notes = [
-            failure.map(failedOutputNote),
+            failure,
             lineCount > tailLineCount ? tailNote(shown: tailLineCount, of: lineCount) : nil,
         ].compactMap { $0 }
         fields[outputNoteField] = notes.isEmpty ? nil : .string(notes.joined(separator: " "))
     }
 
-    /// What the answer says when a write of the output stopped the command.
+    /// What the answer says when a write of the output failed.
     ///
-    /// - Parameter reason: The error of the write.
+    /// - Parameters:
+    ///   - reason: The error of the write.
+    ///   - endedByItself: Whether the command ended with an exit code before the
+    ///     runner stopped it.
     /// - Returns: The note.
-    private static func failedOutputNote(_ reason: String) -> String {
-        "The command was stopped, because its output could not be written: \(reason) "
-            + "The lines before that point are stored."
+    private static func failedOutputNote(_ reason: String, endedByItself: Bool) -> String {
+        let start =
+            endedByItself
+            ? "The command ended by itself, and exitCode is its exit code. But a part of its output is lost, "
+                + "because it could not be written: "
+            : "The command was stopped, because its output could not be written: "
+        return start + reason + " The lines before that point are stored."
     }
 
     /// The name of the report field that tells how the output of the answer is

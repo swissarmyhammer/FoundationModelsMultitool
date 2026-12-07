@@ -36,9 +36,12 @@ enum ShellOutputFolder {
     /// - Returns: The process, or `nil` when the name is not from
     ///   ``name(sessionID:owner:)`` or has no owner.
     static func owner(ofName name: String) -> ProcessIdentity? {
-        let parts = name.split(separator: separator, maxSplits: ownerPartCount, omittingEmptySubsequences: false)
-        guard parts.count == ownerPartCount + 1, let pid = Int32(parts[0]), let seconds = Int64(parts[1]),
-            let microseconds = Int64(parts[2]), UUID(uuidString: String(parts[3])) != nil
+        var parts = name.split(
+            separator: separator, maxSplits: ownerPartCount, omittingEmptySubsequences: false)[...]
+        guard let pid = parts.popFirst().flatMap({ Int32($0) }),
+            let seconds = parts.popFirst().flatMap({ Int64($0) }),
+            let microseconds = parts.popFirst().flatMap({ Int64($0) }),
+            let session = parts.popFirst(), UUID(uuidString: String(session)) != nil
         else { return nil }
         return ProcessIdentity(pid: pid, startSeconds: seconds, startMicroseconds: microseconds)
     }

@@ -101,25 +101,36 @@ final class ShellCommandOutput: Sendable {
     /// completes.
     ///
     /// A binary capture gets no record after its first null byte, because it
-    /// has no lines that a person can read. ``finish()`` gives it one line.
+    /// has no lines that a person can read. ``finish()`` gives it one line. The
+    /// lines before the null byte get their records, also when they are in the
+    /// same chunk.
+    ///
+    /// After a failed write, the output only counts the bytes that arrive.
     ///
     /// - Parameters:
     ///   - bytes: The bytes, exactly as the child wrote them.
     ///   - stream: The stream that they came from.
-    /// - Throws: The error of the write. The output is then at its end: the
-    ///   stored lines stay readable, and ``writeFailure`` has the reason.
+    /// - Throws: The error of the write, one time. The output is then at its
+    ///   end: the stored lines stay readable, and ``writeFailure`` has the
+    ///   reason.
     func append(_ bytes: [UInt8], from stream: ShellOutputStream) throws {
-        try write { state, handles in
+        let isWritable = state.withLock { state in
             state.streams[stream].arrived += bytes.count
+            return state.writeFailure == nil
+        }
+        guard isWritable else { return }
+        try write { state, handles in
+            let wasBinary = state.cap.binaryDetected
             let admitted = bytes.prefix(state.cap.admit(bytes))
             guard !admitted.isEmpty else { return [] }
             try handles.streams[stream].write(contentsOf: Data(admitted))
 
             let start = state.streams[stream].stored
             state.streams[stream].stored += admitted.count
-            guard !state.cap.binaryDetected else { return [] }
+            guard !wasBinary else { return [] }
             var records: [LineRecord] = []
-            for (index, byte) in admitted.enumerated() where byte == Self.newlineByte {
+            let text = admitted.prefix { $0 != OutputCap.nullByte }
+            for (index, byte) in text.enumerated() where byte == Self.newlineByte {
                 records.append(state.endLine(of: stream, at: start + index))
             }
             return records
@@ -177,10 +188,15 @@ final class ShellCommandOutput: Sendable {
 
     /// Makes each later write fail, as a full disk does.
     ///
-    /// This is an internal hook for the tests. It closes the file of the
-    /// standard output, thus the system refuses the next write to it.
-    func failWrites() throws {
-        try state.withLock { try $0.handles?.streams.stdout.close() }
+    /// This is an internal hook for the tests. It closes one file, thus the
+    /// system refuses the next write to it.
+    ///
+    /// - Parameter isIndex: `true` to close the index of the lines, and `false`
+    ///   to close the file of the standard output.
+    func failWrites(ofIndex isIndex: Bool = false) throws {
+        try state.withLock { state in
+            try (isIndex ? state.handles?.lines : state.handles?.streams.stdout)?.close()
+        }
     }
 
     // MARK: - Reading the state
@@ -392,8 +408,11 @@ extension ShellCommandOutput {
 
         /// The size of one word.
         private static let wordByteCount = MemoryLayout<UInt64>.size
-        /// The size of one record: two words.
-        static let byteCount = 2 * wordByteCount
+        /// The count of the words of one record: the offset, and the kind with
+        /// the length.
+        private static let wordCount = 2
+        /// The size of one record.
+        static let byteCount = wordCount * wordByteCount
         /// The position of the kind in the second word.
         private static let kindShift = UInt64(UInt64.bitWidth - UInt8.bitWidth)
 
@@ -469,8 +488,8 @@ extension ShellCommandOutput {
         func read(count: Int, at offset: Int) throws -> [UInt8] {
             try [UInt8](unsafeUninitializedCapacity: count) { buffer, filled in
                 while filled < count {
-                    let got = pread(
-                        descriptor, buffer.baseAddress! + filled, count - filled, off_t(offset + filled))
+                    let rest = UnsafeMutableBufferPointer(rebasing: buffer[filled..<count])
+                    let got = pread(descriptor, rest.baseAddress, rest.count, off_t(offset + filled))
                     if got < 0, errno == EINTR { continue }
                     guard got > 0 else {
                         throw POSIXError(got < 0 ? POSIXErrorCode(rawValue: errno) ?? .EIO : .EIO)

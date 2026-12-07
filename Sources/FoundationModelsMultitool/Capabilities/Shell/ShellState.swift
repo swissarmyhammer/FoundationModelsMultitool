@@ -39,9 +39,10 @@ enum CommandStatus: String, Sendable {
     case killed
     /// The command went past its time limit (on the wire: "timed_out").
     case timedOut = "timed_out"
-    /// The runner stopped the command, because its output could not be written,
-    /// for example on a full disk (on the wire: "output_failed"). The lines
-    /// before the failure stay readable.
+    /// The output of the command could not be written, for example on a full
+    /// disk (on the wire: "output_failed"). The lines before the failure stay
+    /// readable. The record has the exit code when the command ended by itself.
+    /// When it has none, the runner stopped the command.
     case outputFailed = "output_failed"
 }
 
@@ -215,9 +216,11 @@ actor ShellState {
     /// resumes it with the group the moment the child registers, and
     /// `completeCommand(commandID:status:exitCode:)` resumes it with `nil`
     /// on every exit path that ends the command without ever registering
-    /// one — a spawn that throws before it, above all — so a cancel this
-    /// store can never satisfy is never left waiting forever. Both
-    /// resumptions are one hop of this actor, with no `await` between the
+    /// one — a spawn that throws before it, above all. `callEnded(commandID:)`
+    /// resumes it with `nil` at the end of the call, and it is the only one
+    /// that does so for a refused call, which starts no command. So a cancel
+    /// this store can never satisfy is never left waiting forever. Each
+    /// resumption is one hop of this actor, with no `await` between the
     /// check that finds no pid and the continuation that waits for one, so
     /// no third call can land in the gap and leave a continuation orphaned.
     ///
@@ -262,10 +265,10 @@ actor ShellState {
     /// Resumes every continuation `pidWaiters` holds for `commandID` with
     /// `result`, and forgets them.
     ///
-    /// The one place either resumption path — `registerProcess` with a group,
-    /// `completeCommand` with `nil` — actually settles a waiter, so the two
-    /// callers cannot drift into resuming a continuation twice or leaving one
-    /// unresumed.
+    /// The one place each resumption path — `registerProcess` with a group,
+    /// `completeCommand` and `callEnded` with `nil` — actually settles a waiter,
+    /// so the three callers cannot drift into resuming a continuation twice or
+    /// leaving one unresumed.
     ///
     /// - Parameters:
     ///   - commandID: The completion token whose waiters to resume.

@@ -183,14 +183,27 @@ struct ShellCommandOutputTests {
         #expect(try stored(.stdout, of: output) == bytes("text\npart") + [0] + bytes("bin\n"))
     }
 
-    @Test("only a null byte in the sample window of a chunk means binary", arguments: [0, 1])
-    func theSampleWindowDecides(past: Int) throws {
-        let output = try makeOutput()
-        var chunk = [UInt8](repeating: UInt8(ascii: "a"), count: OutputCap.binaryDetectionSampleBytes)
-        chunk.insert(0, at: OutputCap.binaryDetectionSampleBytes - 1 + past)
-        try output.append(chunk, from: .stdout)
+    /// The pipe can divide the same output at each place.
+    @Test("the lines of binary content do not depend on how the output is divided")
+    func theDivisionDoesNotChangeBinaryContent() throws {
+        let content = bytes("one\ntwo") + [0] + bytes("x\nthree\n")
+        for place in 0...content.count {
+            let output = try makeOutput()
+            try output.append(Array(content[..<place]), from: .stdout)
+            try output.append(Array(content[place...]), from: .stdout)
+            try output.finish()
 
-        #expect(output.info.binaryDetected == (past == 0))
+            #expect(output.info.binaryDetected)
+            #expect(try texts(of: output) == ["one", "[Binary content: \(content.count) bytes]"], "place: \(place)")
+        }
+    }
+
+    @Test("a null byte at the end of a long chunk means binary")
+    func aLateNullByteMeansBinary() throws {
+        let output = try makeOutput()
+        try output.append([UInt8](repeating: UInt8(ascii: "a"), count: 100_000) + [0], from: .stdout)
+
+        #expect(output.info.binaryDetected)
     }
 
     // MARK: - Failures
@@ -203,8 +216,11 @@ struct ShellCommandOutputTests {
         try output.failWrites()
 
         #expect(throws: (any Error).self) { try output.append(bytes("lost\n"), from: .stdout) }
-        #expect(throws: POSIXError.self) { try output.append(bytes("late\n"), from: .stderr) }
+        // The count goes on, and nothing more is written.
+        try output.append(bytes("late\n"), from: .stderr)
         try output.finish()
+        #expect(output.info.stdout == .init(storedByteCount: 7, arrivedByteCount: 12))
+        #expect(output.info.stderr == .init(storedByteCount: 0, arrivedByteCount: 5))
 
         #expect(output.writeFailure != nil)
         #expect(try texts(of: output) == ["before"])

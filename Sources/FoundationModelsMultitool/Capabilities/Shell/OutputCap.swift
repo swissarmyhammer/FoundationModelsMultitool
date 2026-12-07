@@ -7,8 +7,9 @@
 //   - A cut prefers a line boundary: the last `\n` inside the part that fits,
 //     or else the last start of a UTF-8 code point. Thus the stored bytes never
 //     cut through the middle of a code point.
-//   - A null byte inside the first bytes of any chunk marks the whole capture
-//     binary.
+//   - A null byte in the stored bytes marks the capture binary. The place of the
+//     null byte in a chunk has no effect, because the pipe decides how it
+//     divides the output.
 //
 // This type keeps counts and flags only, and it keeps no byte of the output.
 // `ShellCommandOutput` writes the bytes that it admits.
@@ -19,10 +20,8 @@ import Foundation
 /// the capture.
 struct OutputCap: Sendable {
 
-    /// The number of bytes of a chunk that the binary scan reads: 8 KiB.
-    ///
-    /// A null byte after this many bytes does not mark the capture binary.
-    static let binaryDetectionSampleBytes = 8_192
+    /// The byte that text does not have.
+    static let nullByte = UInt8(ascii: "\0")
 
     /// The bit that a byte of one-byte (ASCII) UTF-8 does not carry.
     private static let utf8SingleByteMask: UInt8 = 0x80
@@ -37,7 +36,7 @@ struct OutputCap: Sendable {
     /// Tells if output was dropped to stay under `maxSize`.
     private(set) var truncated = false
 
-    /// Tells if a chunk carried binary content (a null byte).
+    /// Tells if the stored bytes have binary content (a null byte).
     private(set) var binaryDetected = false
 
     /// The number of admitted bytes of the two streams together.
@@ -60,14 +59,12 @@ struct OutputCap: Sendable {
     /// - Parameter chunk: The bytes that arrived on one stream.
     /// - Returns: The count of bytes to store, from the start of the chunk.
     mutating func admit(_ chunk: [UInt8]) -> Int {
-        if !binaryDetected {
-            binaryDetected = chunk.prefix(Self.binaryDetectionSampleBytes).contains(0)
-        }
         let available = maxSize - storedByteCount
         let overflows = chunk.count > available
         if overflows { truncated = true }
         let admitted = overflows ? Self.safeCut(of: chunk, upTo: available) : chunk.count
         storedByteCount += admitted
+        if !binaryDetected { binaryDetected = chunk.prefix(admitted).contains(Self.nullByte) }
         return admitted
     }
 
