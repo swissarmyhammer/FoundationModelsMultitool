@@ -49,6 +49,10 @@ struct SessionsPageSizeTests {
     /// The number of sessions before the cursor of the cursor cases.
     private static let sessionsBeforeCursor = 3
 
+    /// The page of a list with no limit (the decision of the user of
+    /// 2026-12-07).
+    private static let defaultPage = 10
+
     /// A limit that is much larger than each list.
     private static let hugeLimit = Int(Int32.max)
 
@@ -82,9 +86,10 @@ struct SessionsPageSizeTests {
         ///   - count: The number of items of each list.
         ///   - hostPageSize: The most sessions of one page of the host. The
         ///     default is each session.
-        ///   - messageText: The text of each message.
+        ///   - messageText: The text of each message and of the answer of each
+        ///     turn, or `nil` for a short text.
         /// - Throws: What the initializer of the tool throws.
-        init(_ count: Int, hostPageSize: Int = .max, messageText: String = "answer") throws {
+        init(_ count: Int, hostPageSize: Int = .max, messageText: String? = nil) throws {
             let oldestFirst = (1...count).map { number in
                 let time = Fixtures.fixedDate.addingTimeInterval(TimeInterval(number))
                 return Fixtures.summary(id: ULID(timestamp: time), lastUsedAt: time)
@@ -99,8 +104,8 @@ struct SessionsPageSizeTests {
                     session.sourceID = "external-\(number)"
                     return session
                 },
-                hostPageSize: hostPageSize, batches: Host.turns(count))
-            let messages = (1...count).map { Source.message($0, .agent, messageText) }
+                hostPageSize: hostPageSize, batches: Host.turns(count, answerText: messageText))
+            let messages = (1...count).map { Source.message($0, .agent, messageText ?? "answer") }
             let source = Source(messages: messages, externalMessages: messages)
             tool = try SessionsTool(directory: directory, externalSessionHost: host, messageSource: source)
             graph = SessionsGraph.endpoint(of: directory, externalSessionHost: host, messageSource: source)
@@ -136,15 +141,6 @@ struct SessionsPageSizeTests {
             }
         }
 
-        /// The field that the next call has.
-        private var nextField: String {
-            switch self {
-            case .sessions, .externalSessions: "cursor"
-            case .messages, .externalMessages: "offset"
-            case .turns: "fromTurn"
-            }
-        }
-
         /// The ids of the items in an answer.
         ///
         /// - Parameter answer: The answer.
@@ -165,11 +161,7 @@ struct SessionsPageSizeTests {
         /// - Parameter answer: The answer.
         /// - Returns: The field, or `nil` when the answer names none.
         func next(in answer: String) -> (String, any ConvertibleToGeneratedContent)? {
-            guard let match = answer.firstMatch(of: #/\b(cursor|offset|fromTurn) (\w+)\./#) else {
-                return nil
-            }
-            let value = String(match.output.2)
-            return (nextField, Int(value).flatMap { nextField == "cursor" ? nil : $0 } ?? value)
+            answer.firstMatch(of: #/\bcursor (\w+)\./#).map { ("cursor", String($0.output.1)) }
         }
     }
 
@@ -222,14 +214,18 @@ struct SessionsPageSizeTests {
         }
     }
 
-    @Test("the tool with no limit and no budget gives each item", arguments: ToolList.allCases)
-    func theToolWithNoBudgetGivesEachItem(_ list: ToolList) async throws {
+    @Test(
+        "a list of the tool with no limit gives a page of 10 and the cursor of the next page",
+        arguments: ToolList.allCases)
+    func aListWithNoLimitGivesAPageOfTen(_ list: ToolList) async throws {
         let world = try World(Self.manyItems)
 
         let answer = try await Self.call(list, in: world)
+        let next = try await Self.call(list, in: world, [try #require(list.next(in: answer), "answer: \(answer)")])
 
-        #expect(list.items(in: answer) == Self.expected(of: list, in: world))
-        #expect(list.next(in: answer) == nil)
+        let expected = Self.expected(of: list, in: world)
+        #expect(list.items(in: answer) == Array(expected.prefix(Self.defaultPage)))
+        #expect(list.items(in: next) == Array(expected.dropFirst(Self.defaultPage).prefix(Self.defaultPage)))
     }
 
     @Test("a limit of the tool over the old maximum gives that count, then the rest", arguments: ToolList.allCases)
@@ -294,17 +290,21 @@ struct SessionsPageSizeTests {
         #expect(list.items(in: second) == [Self.expected(of: list, in: world)[1]])
     }
 
-    @Test("a count that does not fit is cut, and the mark tells to give no limit", arguments: ToolList.allCases)
-    func aCountThatDoesNotFitIsCut(_ list: ToolList) async throws {
+    @Test(
+        "a count that does not fit gives its first items that fit, and the next call starts at the first one cut",
+        arguments: ToolList.allCases)
+    func aCountThatDoesNotFitGivesTheFirstItems(_ list: ToolList) async throws {
         let world = try World(Self.fewItems)
-        let whole = try await Self.call(list, in: world)
+        let count: Fields = [("limit", Self.fewItems)]
+        let whole = try await Self.call(list, in: world, count)
 
-        let answer = try await Self.call(
-            list, in: world, [("limit", Self.fewItems)], budget: whole.utf16.count - 1)
+        let answer = try await Self.call(list, in: world, count, budget: whole.utf16.count - 1)
+        let cursor = try #require(list.next(in: answer), "answer: \(answer)")
+        let next = try await Self.call(list, in: world, count + [cursor])
 
-        #expect(shownPart(of: answer) != nil, "answer: \(answer)")
-        #expect(answer.hasSuffix("\(SessionsToolPageText.restOfCount)]"), "answer: \(answer)")
-        #expect(answer.utf16.count < whole.utf16.count)
+        let given = list.items(in: answer)
+        #expect(given == Array(Self.expected(of: list, in: world).prefix(given.count)))
+        #expect(list.items(in: next).first == Self.expected(of: list, in: world)[given.count])
     }
 
     // MARK: - The cursors of the tool
@@ -325,6 +325,17 @@ struct SessionsPageSizeTests {
 
         #expect(ToolList.sessions.items(in: afterArchive) == expected)
         #expect(ToolList.sessions.items(in: afterUnknown) == expected)
+    }
+
+    @Test(
+        "a cursor of a read that is not a cursor of the read gives INVALID_CURSOR",
+        arguments: [(ToolList.messages, "t2"), (.messages, "page two"), (.turns, "m0"), (.externalMessages, "x1")])
+    func aWrongCursorOfAReadGivesInvalidCursor(_ list: ToolList, _ cursor: String) async throws {
+        let world = try World(Self.fewItems)
+
+        let answer = try await Self.call(list, in: world, [("cursor", cursor)])
+
+        #expect(answer.hasPrefix("INVALID_CURSOR"), "answer: \(answer)")
     }
 
     @Test("a cursor of list sessions that is not an id gives INVALID_CURSOR")
