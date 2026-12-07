@@ -21,7 +21,8 @@ extension SessionsToolText {
     /// The `entry` guide of a read of messages.
     static let entryGuide = """
         Optional. The entry id of the first message to give, as a search hit gives it. The number of a message can \
-        change later, so it wins over offset. When the session has no such entry, the read gives no message.
+        change later, so it wins over offset. When the session has no such entry, the read gives no message. Do \
+        not give it with fromTurn or turns.
         """
 
     /// The corrective of a read of a transcript on a server whose host gives
@@ -71,19 +72,17 @@ extension SessionsToolText {
             """)
     }
 
-    /// The corrective of an `entry` that the session does not have, with the
-    /// code `NOT_FOUND`.
+    /// The corrective of an `entry` that the session does not have.
     ///
     /// - Parameter unknown: The entry and the session.
     /// - Returns: The corrective.
     static func unknownEntry(_ unknown: SessionsUnknownEntry) -> String {
-        notFound(
-            singleLine(
-                """
-                \(unknown.sessionName) has no entry \(word: unknown.entry), so this read gives no message. The history \
-                can have new entry ids. Use \(own: SearchSessions.opString) to find the message again, or give only an \
-                offset.
-                """))
+        singleLine(
+            """
+            \(unknown.sessionName) has no entry \(word: unknown.entry), so this read gives no message. The history \
+            can have new entry ids. Use \(own: SearchSessions.opString) to find the message again, or give only an \
+            offset.
+            """)
     }
 
     /// A session of this server, as the start of a sentence.

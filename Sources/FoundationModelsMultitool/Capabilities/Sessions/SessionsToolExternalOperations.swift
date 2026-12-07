@@ -174,12 +174,16 @@ struct ExternalSessionReading: Sendable {
     verb: "list", noun: "external sessions",
     description: """
         List the sessions of other agents, such as Claude Code or Codex, from the index of this server, the newest \
-        first. Gives for each session its source, its id, its text, its folder and its date. It never reads a \
+        first. Gives for each session its source, its id, its date, its folder and its text. It never reads a \
         session file. To read a session, use read external session. To continue one, use continue external session.
         """)
 struct ListExternalSessions {
     /// The source agent.
-    @Guide(description: "Optional. The source agent: claude-code or codex. The default is each source.")
+    @Guide(
+        description: """
+            The source agent: claude-code or codex. Only `list external sessions` and `count external sessions` can \
+            have no source, and then they use each source.
+            """)
     var source: String?
 
     /// The working folder of the sessions.

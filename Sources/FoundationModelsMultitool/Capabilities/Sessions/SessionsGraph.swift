@@ -99,8 +99,9 @@ import Synchronization
 /// the host when the client stops the subscription.
 ///
 /// An id argument reads a session id in any letter case, as the tool does,
-/// and a text that is not a session id gives `INVALID_SESSION_ID` with the
-/// corrective of the tool. Each refusal is a ``SessionsRefusal``.
+/// and a text that is not a session id gives `INVALID_SESSION` with the
+/// corrective of the tool. A reference that names no session that the viewer
+/// can see gives `NOT_FOUND`. Each refusal is a ``SessionsRefusal``.
 ///
 /// The visibility rule of session.md section 11.3 (EXTRAS-9 rule 4) applies
 /// to each result through ``SessionsVisibility``, the rule that the `sessions`
@@ -170,7 +171,21 @@ public final class SessionsGraph: GraphQLEndpoint {
     public let name = endpointName
 
     /// The version of the schema.
-    public let version = "1"
+    ///
+    /// Version 2 has the error codes of the catalog contract (TestudoApp
+    /// D250) in place of these codes of version 1:
+    ///
+    /// - `INVALID_SESSION_ID` is `NOT_FOUND` for a reference that names no
+    ///   session, and `INVALID_SESSION` for an argument that takes only a full
+    ///   id.
+    /// - `INVALID_VALUE`, `INVALID_TAG`, `MISSING_TAGS` and `INVALID_FOLDER`
+    ///   are `INVALID_SESSION`.
+    /// - `BLANK_TEXT` is `INVALID_QUERY` for the query of a search, and
+    ///   `INVALID_SESSION` for each other text.
+    /// - `UNTRUSTED_CLIENT` is `EXTERNAL_CLIENT_READ_ONLY`.
+    ///
+    /// The message of an `INVALID_SESSION` names the argument and its rule.
+    public let version = "2"
 
     /// The scope of the endpoint: the server.
     public let scope = GraphQLEndpointScope.server
@@ -387,10 +402,11 @@ public final class SessionsGraph: GraphQLEndpoint {
             formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
-    /// Starts one GraphQL subscription: `changes(after:)`, or its alias
-    /// `sessionChanges`. The stream gives one response for each change that
-    /// the viewer can see, and ends with one `RESYNC_REQUIRED` response when
-    /// a change after the cursor is lost.
+    /// Starts one GraphQL subscription: `changes(after:)`, or its aliases
+    /// `sessionChanges` and `sessionsChanges`. `since` is an alias of `after`.
+    /// The stream gives one response for each change that the viewer can see,
+    /// and ends with one `RESYNC_REQUIRED` response when a change after the
+    /// cursor is lost.
     ///
     /// - Parameters:
     ///   - query: The subscription document.

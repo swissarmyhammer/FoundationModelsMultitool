@@ -454,7 +454,7 @@ struct SessionsGraphSearchTests {
         #expect(request.limit == Self.firstLimit)
     }
 
-    @Test("searchSessions(session:) with a text that is not a session id gives INVALID_SESSION_ID")
+    @Test("searchSessions(session:) with a text that is not a session id gives INVALID_SESSION")
     func searchSessionsWithAWrongSessionIDGivesTheRefusal() async throws {
         let setup = Setup()
 
@@ -462,7 +462,7 @@ struct SessionsGraphSearchTests {
             Self.oneSessionQuery,
             variables: ["session": .string("not-an-id"), "first": .number(Number(Self.firstLimit))])
 
-        #expect(reply.codes == ["INVALID_SESSION_ID"])
+        #expect(reply.codes == ["INVALID_SESSION"])
     }
 
     @Test("searchSessions(folder:) makes the folder of the tab the preferred folder")

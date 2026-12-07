@@ -47,8 +47,8 @@ struct SessionsGraphSearchArguments: Codable, Sendable {
     func searchArguments() throws(SessionsRefusal) -> SessionSearchArguments {
         SessionSearchArguments(
             text: query, includeArchived: archived ?? false, limit: first,
-            callerFolder: try SessionsToolInput.folder(folder),
-            session: try session.map { id throws(SessionsRefusal) in try SessionsGraphInput.sessionID(id) },
+            callerFolder: try SessionsToolInput.folder(folder, parameter: SessionsToolText.folderParameter),
+            session: try SessionsToolInput.sessionID(session?.text, parameter: "session"),
             cursor: after)
     }
 }
@@ -335,7 +335,13 @@ extension SessionsGraphAPI {
     static func searchHitType() -> SchemaType {
         Type(SessionsGraphSearchHit.self, as: "SessionSearchHit") {
             Field("entryId", at: \.entryId)
-                .description("The entry id of the message that holds it, the same text as entryId of the message.")
+                .description(
+                    """
+                    The entry id of the message that holds it, the same text as entryId of the message. An \
+                    empty text is no entry id: the hit is in the facts of the session and in no message, or the \
+                    message has no entry id. Then do not give the empty text as the entry. Use messageNumber as the \
+                    offset of messages when it is not null.
+                    """)
             Field("kind", at: \.kind).description("The kind of the matched chunk.")
             Field("author", at: \.author).description("The author of the chunk, or null.")
             Field("at", at: \.at).description("The time of the chunk, or null.")

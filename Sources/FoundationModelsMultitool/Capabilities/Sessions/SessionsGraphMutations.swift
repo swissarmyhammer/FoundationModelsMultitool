@@ -255,7 +255,7 @@ extension SessionsGraphContext {
     ///   `NOT_FOUND` of the toolkit for a session that the directory does not
     ///   hold or that the viewer cannot see, and each error of the directory.
     func visibleSession(_ id: ToolkitID) async throws -> ULID {
-        let sessionID = try SessionsGraphInput.sessionID(id)
+        let sessionID = try SessionsToolInput.requiredSessionID(id.text, parameter: SessionsToolText.sessionIDParameter)
         try await requireVisible(sessionID)
         return sessionID
     }
@@ -328,7 +328,7 @@ extension SessionsGraphContext {
         guard let id else {
             return nil
         }
-        let sourceID = try SessionsGraphInput.sessionID(id)
+        let sourceID = try SessionsToolInput.requiredSessionID(id.text, parameter: "fromSession")
         switch sender {
         case .session(let caller):
             guard sourceID == caller else {
@@ -455,7 +455,7 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphSession {
         try await coding {
             guard !context.viewerIsExternal else {
-                throw SessionsRefusal(.untrustedClient, SessionsGraphText.externalStart)
+                throw SessionsRefusal(.externalClientReadOnly, SessionsGraphText.externalStart)
             }
             let starter = try context.actor(of: mutation)
             return SessionsGraphSession(try await context.actions.start(with: arguments, by: starter))
@@ -799,14 +799,12 @@ extension SessionsGraphResolver {
             nil
         case .unknownAgent:
             .unknownAgent
-        case .notADirectory:
-            .invalidFolder
+        case .notADirectory, .invalidTag:
+            .invalidSession
         case .chainTooDeep:
             .deepChain
         case .messageTooLong:
             .longMessage
-        case .invalidTag:
-            .invalidTag
         case .noLauncher:
             .missingLauncher
         case .archivedSession:

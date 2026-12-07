@@ -47,9 +47,9 @@ struct SessionSearchOutcome: Sendable {
     verb: "search", noun: "sessions",
     description: """
         Search the transcripts of the sessions on this server by their words or by their meaning. Gives for each \
-        session its @<short id>, its name, its folder, the date and the number of hits, and at most three snippets. \
-        To read more, export the session with export session and read the file. Then gives the sessions of other \
-        agents, such as Claude Code or Codex, whose title, prompts, folder or branch match.
+        session its @<short id>, the date, the number of hits, its folder and its name, and at most three snippets. \
+        To read more, use read session with the entry id of a snippet. Then gives the sessions of other agents, such \
+        as Claude Code or Codex, whose title, prompts, folder or branch match.
         """)
 struct SearchSessions {
     /// The text of the query.
@@ -213,10 +213,18 @@ extension SessionsVisibility {
             return try await SessionsToolContext.page(of: request, from: searcher)
         }
         var visibleRequest = request
+        if let session = request.session {
+            visibleRequest.sessions = [session]
+            return try await SessionsToolContext.page(of: visibleRequest, from: searcher)
+        }
         visibleRequest.sessions = Set(try await eachSession().map(\.id))
         var page = try await SessionsToolContext.page(of: visibleRequest, from: searcher)
-        if request.session == nil, request.cursor == nil {
-            page.externalSessions = try await SessionsToolContext.page(of: request, from: searcher).externalSessions
+        if request.cursor == nil {
+            let found = try await SessionsToolContext.page(of: request, from: searcher).externalSessions
+            let visible = try await hidingContinuations(of: found.map(\.session))
+            page.externalSessions = zip(found, visible).map { result, session in
+                ExternalSessionSearchResult(session: session, score: result.score, field: result.field)
+            }
         }
         return page
     }
@@ -229,13 +237,12 @@ extension SessionsVisibility {
     /// - Returns: The matches, in the order of the page.
     /// - Throws: Each error of the directory.
     private func matches(in page: SessionSearchPage) async throws -> [SessionSearchMatch] {
-        var matches: [SessionSearchMatch] = []
-        // A loop and not a `compactMap`: each lookup awaits the directory.
-        for result in page.sessions {
-            if let summary = try await summary(of: result.session) {
-                matches.append(SessionSearchMatch(result: result, summary: summary))
-            }
+        guard !page.sessions.isEmpty else {
+            return []
         }
-        return matches
+        let summaries = Dictionary(try await eachSession().map { ($0.id, $0) }) { first, _ in first }
+        return page.sessions.compactMap { result in
+            summaries[result.session].map { SessionSearchMatch(result: result, summary: $0) }
+        }
     }
 }

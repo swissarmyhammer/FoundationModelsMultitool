@@ -89,7 +89,7 @@ struct SessionsGraphResolver: Sendable {
     ) async throws -> SessionsGraphSession? {
         do {
             return try await SessionsGraphSession.visible(context.referencedSession(arguments.id), in: context)
-        } catch let refusal as SessionsRefusal where refusal.kind == .invalidSessionID {
+        } catch let refusal as SessionsRefusal where refusal.kind == .notFound {
             return nil
         }
     }
@@ -109,7 +109,8 @@ struct SessionsGraphResolver: Sendable {
     func inbox(
         context: SessionsGraphContext, arguments: SessionsGraphInboxArguments
     ) async throws -> [SessionsGraphMessage] {
-        let id = try SessionsGraphInput.sessionID(arguments.sessionId)
+        let id = try SessionsToolInput.requiredSessionID(
+            arguments.sessionId.text, parameter: SessionsToolText.sessionIDParameter)
         guard let target = try await SessionsGraphSession.visible(id, in: context) else {
             return []
         }
@@ -264,31 +265,17 @@ extension SessionsGraphFilter {
     ///   is not a session id.
     func query() throws(SessionsRefusal) -> SessionQuery {
         let filter = SessionQuery(
-            workingDirectory: try SessionsToolInput.folder(cwd),
+            workingDirectory: try SessionsToolInput.folder(cwd, parameter: SessionsToolText.cwdParameter),
             agentID: agentId,
             tag: tag,
             kind: kind?.kind,
             state: state?.state,
-            parentID: try parentId.map(SessionsGraphInput.sessionID),
-            startedBy: try startedById.map(SessionsGraphInput.sessionID))
+            parentID: try SessionsToolInput.sessionID(parentId?.text, parameter: SessionsToolText.parentParameter),
+            startedBy: try SessionsToolInput.sessionID(
+                startedById?.text, parameter: SessionsToolText.startedByParameter))
         return SessionsToolInput.listQuery(
             filter, includeRecorded: includeRecorded, limit: limit,
             defaultingTo: SessionsGraphResolver.defaultListLimit)
-    }
-}
-
-/// The readers of the arguments of the `sessions` endpoint: the readers of
-/// the `sessions` tool, whose refusals are the coded errors of the endpoint.
-enum SessionsGraphInput {
-    /// The session id of an id argument, in any letter case, as the
-    /// `sessions` tool reads it.
-    ///
-    /// - Parameter id: The id argument.
-    /// - Returns: The session id.
-    /// - Throws: ``SessionsRefusal`` with the code `INVALID_SESSION_ID` when
-    ///   the id is not a session id.
-    static func sessionID(_ id: ToolkitID) throws(SessionsRefusal) -> ULID {
-        try SessionsToolInput.sessionID(id.text)
     }
 }
 

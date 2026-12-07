@@ -645,7 +645,7 @@ struct SessionsToolExternalTests {
         let output = try await Self.callAsCaller(
             Self.continueOp, [("source", Host.claudeCode), ("id", "  ")], host: host)
 
-        #expect(output == SessionsToolText.blankText(SessionsToolText.externalIDParameter))
+        #expect(output == "INVALID_SESSION: \(SessionsToolText.blankText(SessionsToolText.externalIDParameter))")
         #expect(host.continueRequests.isEmpty)
     }
 
@@ -693,7 +693,7 @@ struct SessionsToolExternalTests {
 
         let output = try await Self.callAsCaller(Self.rebuildOp, [("source", "  ")], host: host)
 
-        #expect(output == SessionsToolText.blankText(SessionsToolText.externalSourceParameter))
+        #expect(output == "INVALID_SESSION: \(SessionsToolText.blankText(SessionsToolText.externalSourceParameter))")
         #expect(host.rebuildSources.isEmpty)
     }
 

@@ -428,7 +428,7 @@ type TextRange {
 """One hit in the transcript of a session."""
 type SessionSearchHit {
   """
-  The entry id of the message that holds it, the same text as entryId of the message.
+  The entry id of the message that holds it, the same text as entryId of the message. An empty text is no entry id: the hit is in the facts of the session and in no message, or the message has no entry id. Then do not give the empty text as the entry. Use messageNumber as the offset of messages when it is not null.
   """
   entryId: String!
 
@@ -1047,7 +1047,7 @@ input ContinueExternalSessionInput {
   id: String!
 
   """
-  The absolute path of the folder of the new session. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_FOLDER. None: the working folder of the source session.
+  The absolute path of the folder of the new session. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_SESSION. None: the working folder of the source session.
   """
   folder: String
 
@@ -1164,7 +1164,7 @@ type Query {
     source: String
 
     """
-    The absolute path of the working folder of the sessions. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_FOLDER. None: each folder.
+    The absolute path of the working folder of the sessions. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_SESSION. None: each folder.
     """
     folder: String
 
@@ -1188,7 +1188,7 @@ type Query {
     source: String
 
     """
-    The absolute path of the working folder of the sessions. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_FOLDER. None: each folder.
+    The absolute path of the working folder of the sessions. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_SESSION. None: each folder.
     """
     folder: String
   ): ExternalSessionCounts!
@@ -1360,7 +1360,7 @@ type Subscription {
   """
   externalSessionChanges(
     """
-    The absolute path of the working folder to follow. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_FOLDER. None: each folder.
+    The absolute path of the working folder to follow. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_SESSION. None: each folder.
     """
     folder: String
   ): ExternalSessionChange!

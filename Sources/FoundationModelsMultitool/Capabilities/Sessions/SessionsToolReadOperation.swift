@@ -167,7 +167,11 @@ struct ReadSession {
     var id: String?
 
     /// The number of the first message.
-    @Guide(description: "Optional. The number of the first message to give, from 1. The default is 1.")
+    @Guide(
+        description: """
+            Optional. The number of the first message to give, from 1. `read session`: the default is 1. \
+            `read external session`: an offset gives messages in place of turns. Do not give it with fromTurn or turns.
+            """)
     var offset: Int?
 
     /// The entry id of the first message.
@@ -181,8 +185,8 @@ struct ReadSession {
     /// True to include the thoughts of the agent.
     @Guide(
         description: """
-            Optional. True to include the thoughts of the agent. The default is false. The numbers of the messages \
-            are the same.
+            Optional. True to include the thoughts of the agent. The default is false for `read session` and \
+            `export session`, and true for `share session`. The numbers of the messages are the same.
             """)
     var thoughts: Bool?
 }
@@ -202,8 +206,6 @@ extension ReadSession {
             let summary = try await context.existingSummary(of: try await target(in: context))
             return SessionsToolText.transcript(
                 try await SessionsToolContext.transcriptPage(of: summary.id, from: source, for: request), of: summary)
-        } catch let refusal as SessionsRefusal where refusal.kind == .invalidSessionID {
-            return SessionsToolText.notFound(refusal.message)
         } catch {
             return SessionsToolText.corrective(for: error)
         }
