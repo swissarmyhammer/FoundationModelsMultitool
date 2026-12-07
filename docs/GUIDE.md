@@ -770,6 +770,14 @@ function gives `nil` also for an output whose files do not read;
 `storedSnapshot(for:)` gives `nil` only for a token with no output, and throws
 for an output that does not read.
 
+The output of each command stays in files, and no code removes them: not at the
+end of a session, not after a crash. The user removes them by hand. They are in
+`<store>/output/<pid>-<start>-<session>/`, where `<store>` is the
+`storeDirectory` of `withShell` (the default is `.shell` in the temporary folder
+of the user), or in the folder that the host gave to the call
+(`ToolContext.toolOutputFolder`). A host can show their size from these
+folders. The file `log` of an earlier version stays too.
+
 A stored output that cannot be read (its files were removed, or the system
 refuses the read) is never an empty result. `tools.shell.getLines` and
 `tools.shell.grepHistory` throw an error. They also throw for a token that no

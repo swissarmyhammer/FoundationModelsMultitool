@@ -499,12 +499,10 @@ struct ShellStateTests {
             : try ShellState(preferredDirectory: nil, defaultDirectory: directory)
     }
 
-    /// The host can need the output later, for example for a session that it
-    /// resumes. The file `log` is from an earlier version.
-    @Test(
-        "The end of a state removes its output only in the default directory, and keeps an old log",
-        arguments: [false, true])
-    func theEndOfAStateRemovesItsOutput(ofHost: Bool) async throws {
+    /// The user removes the files by hand. The file `log` is from an earlier
+    /// version.
+    @Test("The end of a state keeps its output in each directory, and keeps an old log", arguments: [false, true])
+    func theEndOfAStateKeepsItsOutput(ofHost: Bool) async throws {
         let directory = try makeTempDirectory().appendingPathComponent(Self.shellStoreDirectoryName)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let oldLog = directory.appendingPathComponent("log")
@@ -515,7 +513,7 @@ struct ShellStateTests {
 
         state = nil
 
-        #expect(outputFolders(of: directory).count == (ofHost ? 1 : 0))
+        #expect(outputFolders(of: directory).count == 1)
         #expect(try Data(contentsOf: oldLog) == Data("old".utf8))
     }
 
@@ -532,10 +530,9 @@ struct ShellStateTests {
         }
     }
 
-    @Test(
-        "The sweep removes the output of a process that is not alive, only in the default directory",
-        arguments: [false, true])
-    func theSweepRemovesTheOutputOfADeadProcess(ofHost: Bool) async throws {
+    /// The user removes the files by hand.
+    @Test("A new store keeps the output of a process that is not alive, in each directory", arguments: [false, true])
+    func aNewStoreKeepsTheOutputOfADeadProcess(ofHost: Bool) async throws {
         let directory = try makeTempDirectory().appendingPathComponent(Self.shellStoreDirectoryName)
         let alive = try makeState(in: directory, ofHost: ofHost)
         try await alive.startCommand("echo", commandID: ToolContext.makeCompletionToken())
@@ -548,7 +545,7 @@ struct ShellStateTests {
 
         try makeState(in: directory, ofHost: ofHost).reapLeftovers()
 
-        let kept = [alive.outputFolderName, noOwner, "notes"] + (ofHost ? [dead] : [])
+        let kept = [alive.outputFolderName, dead, noOwner, "notes"]
         #expect(outputFolders(of: directory) == kept.sorted())
     }
 

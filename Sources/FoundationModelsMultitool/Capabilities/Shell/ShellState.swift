@@ -8,9 +8,7 @@
 // hold the actor.
 //
 // The output of each command is in files. `ShellCommandOutput` says what makes
-// them, where they are and what removes them. In short: this state removes its
-// output only in the default directory, and the host removes the output in each
-// directory that it gives.
+// them and where they are. No code removes them: the user removes them by hand.
 //
 // eventplan.md § "Consolidation of the siblings" states the identity rule of a
 // run: the `commandID` of a shell run is its `correlationID` is its
@@ -238,10 +236,6 @@ actor ShellState {
     /// `ProcessLedger`.
     nonisolated let processLedger: ProcessLedger
 
-    /// Tells if the store uses its own default directory. Only there does this
-    /// state remove output. In a directory of the host, the host removes it.
-    private nonisolated let ownsDirectory: Bool
-
     private var commands: [CommandRecord] = []
     /// The commands that run now: the completion token of each one, and the
     /// right to kill its process group.
@@ -350,20 +344,11 @@ actor ShellState {
     init(preferredDirectory: URL?, defaultDirectory: URL = ShellState.defaultDirectory) throws {
         let session = UUID().uuidString
         self.sessionID = session
-        (self.directory, self.ownsDirectory) = try Self.resolveDirectory(
+        self.directory = try Self.resolveDirectory(
             preferred: preferredDirectory, default: defaultDirectory)
         self.outputFolderName = ShellOutputFolder.name(sessionID: session, owner: ProcessIdentity.own)
         self.processLedger = ProcessLedger(
             directory: directory.appendingPathComponent(Self.processRecordsDirectoryName, isDirectory: true))
-    }
-
-    /// Removes the folder of this state in the default directory, with the
-    /// output of its commands. The last reference to the state went, so no
-    /// command of this state writes to it now. All output in a directory of the
-    /// host stays, and the host removes it.
-    deinit {
-        guard ownsDirectory else { return }
-        try? FileManager.default.removeItem(at: outputFolder(in: nil))
     }
 
     /// The folder for the output of a command.
@@ -376,25 +361,25 @@ actor ShellState {
         (hostFolder ?? allOutputDirectory).appendingPathComponent(outputFolderName, isDirectory: true)
     }
 
-    /// The directory in the store that holds one output folder for each state.
-    private nonisolated var allOutputDirectory: URL {
+    /// The directory in the store that holds one output folder for each state:
+    /// `<store>/output`. The output stays there until the user removes it, thus
+    /// a host can show its size.
+    nonisolated var allOutputDirectory: URL {
         directory.appendingPathComponent(Self.outputDirectoryName, isDirectory: true)
     }
 
     /// Kills the leftover children of hosts that crashed, and removes the
-    /// process records of these children. In the default directory, it also
-    /// removes the output of each process that is not alive. All output in a
-    /// directory of the host stays.
+    /// process records of these children. A record is not output. Each output
+    /// stays, in each directory.
     ///
-    /// This reads directories, removes files and sends signals, thus it is slow
+    /// This reads directories, removes records and sends signals, thus it is slow
     /// work, and the initializer does not do it. The owner of the store calls
     /// this one time, after the initializer.
     ///
     /// - Returns: How many process groups it killed.
     @discardableResult
     nonisolated func reapLeftovers() -> Int {
-        if ownsDirectory { ShellOutputFolder.removeLeftovers(in: allOutputDirectory) }
-        return processLedger.reapLeftovers()
+        processLedger.reapLeftovers()
     }
 
     // MARK: - The life of a command
@@ -872,23 +857,22 @@ actor ShellState {
     ///   - preferred: The directory to try first, or `nil` to go directly to
     ///     the default directory.
     ///   - defaultDirectory: The default directory.
-    /// - Returns: The prepared store directory, and `true` when it is the
-    ///   default directory.
+    /// - Returns: The prepared store directory.
     /// - Throws: When the default directory does not prepare either.
     private static func resolveDirectory(
         preferred: URL?, default defaultDirectory: URL
-    ) throws -> (directory: URL, isDefault: Bool) {
+    ) throws -> URL {
         if let preferred {
             do {
                 try prepareDirectory(preferred)
-                return (preferred, false)
+                return preferred
             } catch {
                 // The preferred location is not usable — a read-only working
                 // directory, for example. Take the default.
             }
         }
         try prepareDirectory(defaultDirectory)
-        return (defaultDirectory, true)
+        return defaultDirectory
     }
 
     /// Makes `directory`, and seeds its `.gitignore` when that file is absent.
@@ -912,6 +896,8 @@ actor ShellState {
                 try gitignoreContent.write(to: gitignore, atomically: true, encoding: .utf8)
             }
         } catch {
+            // This folder is not output: this call made it, it is empty but for a
+            // failed seed, and the store takes another directory.
             if !existedBeforehand {
                 try? fileManager.removeItem(at: directory)
             }

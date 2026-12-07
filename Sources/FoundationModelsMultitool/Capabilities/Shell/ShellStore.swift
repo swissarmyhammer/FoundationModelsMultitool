@@ -47,12 +47,11 @@ public final class ShellStore: Sendable {
     /// process records of these children, in each directory, because a record is
     /// not output: it only tells a later store which child it must end.
     ///
-    /// **Who removes the output.** In a directory that the caller gives, the
-    /// store removes no output: not at its end, and not after a crash. The
-    /// caller removes it. In the default directory, the store removes its own
-    /// output at its end, and the next store removes the output of each process
-    /// that is not alive. This is also the case when the given directory did not
-    /// prepare and the store took the default.
+    /// **No code removes the output.** The output of each command stays in
+    /// `<store>/output/<folder of the state>`, or in the folder that the host
+    /// gave to the call, in each directory: not at the end of the store, and not
+    /// after a crash. The user removes the files by hand. A host can show their
+    /// size from these folders.
     ///
     /// The file `log` of an earlier version can be in the directory. Nothing
     /// reads it now, and no code removes it.

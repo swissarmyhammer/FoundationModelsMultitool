@@ -19,15 +19,11 @@
 // gives one, and in `<store>/output/` in each other case. One command keeps the
 // folder that its start used.
 //
-// WHAT REMOVES THEM: the owner of the place.
-//
-//   - The host owns the folder of a call and the store directory that it gives.
-//     This package removes no output there, also not at the end of a state and
-//     not after a crash. A session of the host can need the output later.
-//   - This package owns the default store directory, `.shell` in the temporary
-//     folder. `ShellState` removes its folder there at its end. After a crash,
-//     the next `ShellStore` on the default directory removes each folder whose
-//     process is not alive. See `ShellOutputFolder`.
+// WHAT REMOVES THEM: nothing. The output has no lifetime. No code removes it: not
+// at the end of a state, not after a crash, and not in the default store
+// directory (`.shell` in the temporary folder). The user removes the files by
+// hand. A host that shows the size of the output reads the folder of each call
+// that it gave and `<store>/output` (`ShellState.allOutputDirectory`).
 //
 // The file `log` in a store directory is from an earlier version of this
 // package. Nothing reads it now, and no code removes it.

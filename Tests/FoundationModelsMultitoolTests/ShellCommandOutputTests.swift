@@ -263,17 +263,4 @@ struct ShellCommandOutputTests {
         #expect(throws: ShellStateError.self) { try output.lines() }
         #expect(throws: ShellStateError.self) { try output.bytes(of: .stdout, from: 0, count: 1) }
     }
-
-    // MARK: - The folder name
-
-    @Test("a folder name gives its process back, and another name gives none")
-    func aFolderNameGivesItsProcess() {
-        let owner = ProcessIdentity(pid: 7, startSeconds: 8, startMicroseconds: 9)
-        let session = UUID().uuidString
-
-        #expect(ShellOutputFolder.owner(ofName: ShellOutputFolder.name(sessionID: session, owner: owner)) == owner)
-        #expect(ShellOutputFolder.owner(ofName: ShellOutputFolder.name(sessionID: session, owner: nil)) == nil)
-        #expect(ShellOutputFolder.owner(ofName: "7-8-9-notes") == nil)
-        #expect(ShellOutputFolder.owner(ofName: "log") == nil)
-    }
 }
