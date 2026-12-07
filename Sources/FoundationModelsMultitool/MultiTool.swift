@@ -427,10 +427,6 @@ public struct MultiTool: GraphQLEndpointTool {
     /// touching callers").
     private let interpreter: any Interpreter
 
-    /// The size caps `ResultRenderer` enforces on this tool's rendered
-    /// output.
-    private let limits: ResultRendererLimits
-
     /// Creates a `runCode` tool over `registry`, in a holder of its own.
     ///
     /// A tool made here swaps alone: `stage(_:)` and `submissionWillBegin()` reach
@@ -441,22 +437,20 @@ public struct MultiTool: GraphQLEndpointTool {
     /// - Parameters:
     ///   - registry: the catalog + live tool instances to expose as
     ///     `tools.*`.
-    ///   - configuration: see ``init(holder:configuration:interpreter:limits:searchTools:depth:enclosingRun:)``.
-    ///   - interpreter: see ``init(holder:configuration:interpreter:limits:searchTools:depth:)``.
+    ///   - configuration: see ``init(holder:configuration:interpreter:searchTools:depth:enclosingRun:)``.
+    ///   - interpreter: see ``init(holder:configuration:interpreter:searchTools:depth:)``.
     ///     This interpreter runs the outer snippet and also each nested
     ///     `tools.runCode` snippet. Thus it can get two runs at the same time:
     ///     a nested run starts while the outer run waits for it. Each run must
     ///     get a new sandbox. `JSCInterpreter` keeps no state between runs,
     ///     and it runs each run on its own job queue.
-    ///   - limits: see ``init(holder:configuration:interpreter:limits:searchTools:depth:)``.
     ///   - searchTools: the mounted discovery tool a snippet reaches as
     ///     `tools.searchTools`. Defaults to `nil`, which binds no such path.
-    ///   - depth: see ``init(holder:configuration:interpreter:limits:searchTools:depth:)``.
+    ///   - depth: see ``init(holder:configuration:interpreter:searchTools:depth:)``.
     public init(
         registry: Registry,
         configuration: MultiToolConfiguration = .default,
         interpreter: (any Interpreter)? = nil,
-        limits: ResultRendererLimits? = nil,
         searchTools: (any Tool)? = nil,
         depth: Int = 0
     ) {
@@ -468,7 +462,6 @@ public struct MultiTool: GraphQLEndpointTool {
                         bindsSearchTools: searchTools != nil, discovery: .none, embedder: nil))),
             configuration: configuration,
             interpreter: interpreter,
-            limits: limits,
             searchTools: searchTools,
             depth: depth
         )
@@ -482,15 +475,12 @@ public struct MultiTool: GraphQLEndpointTool {
     ///     expose as `tools.*`, and everything precomputed from them. Shared
     ///     with the `searchTools` mounted beside this tool, when there is one.
     ///   - configuration: the hardening knobs — the work clock's ceiling, the
-    ///     inline settle grace, the return and console caps — this tool
-    ///     enforces. Defaults to `MultiToolConfiguration.default`. An
-    ///     explicitly supplied `limits` wins over the value derived from it.
+    ///     inline settle grace — this tool enforces. Defaults to
+    ///     `MultiToolConfiguration.default`.
     ///   - interpreter: the sandbox to run every snippet in. Defaults to a
     ///     fresh `JSCInterpreter`. This tool runs the sandbox as it is. An
     ///     interpreter has no clock: the one outer timeout of a call is the
     ///     tool-level timeout (``timeout(from:)``), and it cancels the run.
-    ///   - limits: the size caps `ResultRenderer` enforces on this tool's
-    ///     rendered output. Defaults to `configuration.resultLimits`.
     ///   - searchTools: the mounted discovery tool a snippet reaches as
     ///     `tools.searchTools`. Defaults to `nil`, which binds no such path —
     ///     `Registry.makeSessionTools(selection:embedder:sampleModel:)` passes the
@@ -500,23 +490,30 @@ public struct MultiTool: GraphQLEndpointTool {
     ///     ``maxRunCodeDepth`` is where nesting stops.
     ///   - enclosingRun: the run whose `tools.runCode` call this tool serves,
     ///     or `nil` for a tool the model calls. Defaults to `nil`.
+    ///   - fullTexts: the store of the full texts. Defaults to a new store. A
+    ///     nested run gets the store of the outer run.
     init(
         holder: RegistryHolder,
         configuration: MultiToolConfiguration = .default,
         interpreter: (any Interpreter)? = nil,
-        limits: ResultRendererLimits? = nil,
         searchTools: (any Tool)? = nil,
         depth: Int = 0,
-        enclosingRun: EnclosingRun? = nil
+        enclosingRun: EnclosingRun? = nil,
+        fullTexts: FullTextStore = FullTextStore()
     ) {
         self.holder = holder
+        self.fullTexts = fullTexts
         self.configuration = configuration
         self.interpreter = interpreter ?? JSCInterpreter()
-        self.limits = limits ?? configuration.resultLimits
         self.searchTools = searchTools
         self.depth = depth
         self.enclosingRun = enclosingRun
     }
+
+    /// The full text of each result that the budget of the model cut. Each copy
+    /// of this tool shares the store, and a fork gets a store of its own (see
+    /// ``forked()``).
+    var fullTexts: FullTextStore
 
     /// The mounted discovery tool a snippet reaches as `tools.searchTools`, or
     /// `nil` when this registry mounts none.
@@ -590,7 +587,9 @@ public struct MultiTool: GraphQLEndpointTool {
     /// - Parameter arguments: the snippet to run.
     /// - Returns: the rendered `runCode` result — the snippet's return
     ///   value (plus any captured console output) on success, or a
-    ///   repairable error description on failure.
+    ///   repairable error description on failure. The text fits in the budget
+    ///   of the host (`ToolContext.modelTextBudget`), and it is the full text
+    ///   when the host gives none.
     /// - Throws: `CancellationError` if the calling `Task` is cancelled
     ///   before or during the run; the `LostRunError` an inner `tools.*` call
     ///   threw, once the snippet has finished; otherwise only a failure this
@@ -599,6 +598,39 @@ public struct MultiTool: GraphQLEndpointTool {
     ///   reachable through `JSCInterpreter`, kept as a defensive passthrough
     ///   for any other `Interpreter` conformer).
     public func call(arguments: RunCodeArguments) async throws -> String {
+        // Read at the start: a background run can end after the ambient
+        // context is gone. The value of the budget is live, thus the text
+        // fits in the room that the context of the model has at the end.
+        let context = ToolContext.current
+        return try await run(arguments) { answer in
+            let rendered = try await answer.text(
+                in: context?.modelTextBudget, keepingFullTextsIn: fullTexts)
+            // The model still gets the text as the output of the call. The
+            // report only changes the outcome of the terminal event of the
+            // run. A nested run does not come here: the snippet that started
+            // it gets its failure as an exception that it can catch.
+            if answer.isFailure { context?.reportFailure(value: .string(rendered)) }
+            return rendered
+        }
+    }
+
+    /// Runs `arguments.code` inside the span of one `runCode` call, and gives
+    /// the answer to its reader.
+    ///
+    /// The reader decides the form of the answer. The model reads a text that
+    /// fits in the budget of the host (``call(arguments:)``). A snippet that
+    /// called `tools.runCode` reads the value itself, with no limit (see
+    /// ``makeNestedRunCodeHostFunction(over:enclosedBy:)``). The span has the
+    /// size of the full text of the answer, for each reader.
+    ///
+    /// - Parameters:
+    ///   - arguments: the snippet to run.
+    ///   - read: makes the form of the answer that the reader gets.
+    /// - Returns: what `read` gives.
+    /// - Throws: what ``call(arguments:)`` throws, and what `read` throws.
+    private func run<Output>(
+        _ arguments: RunCodeArguments, reading read: (SnippetAnswer) async throws -> Output
+    ) async throws -> Output {
         // A `MultiTool` that is called directly, outside each session, has no
         // ambient `ToolContext`, thus no completion token.
         let completionToken = ToolContext.current?.completionToken
@@ -608,26 +640,38 @@ public struct MultiTool: GraphQLEndpointTool {
             // A snippet that binds its own `tools` hides the namespace; its
             // namespace calls run on `globalThis.tools` (see `ShadowedTools`).
             let paths = holder.current.registry.surface.entries.map(\.path)
-            let rendered: String
-            if let rewritten = ShadowedTools.rewrite(arguments.code, paths: paths) {
-                let output = try await runSnippet(arguments: RunCodeArguments(code: rewritten))
-                rendered = enclosingRun == nil ? output + "\n\n" + ShadowedTools.note : output
-            } else {
-                rendered = try await runSnippet(arguments: arguments)
-            }
-            span.attributes[MultitoolTelemetry.AttributeKey.outputCharacters.rawValue] = rendered.count
-            return rendered
+            let rewritten = ShadowedTools.rewrite(arguments.code, paths: paths)
+            var answer = try await runSnippet(arguments: rewritten.map { RunCodeArguments(code: $0) } ?? arguments)
+            if rewritten != nil { answer = noting(ShadowedTools.note, in: answer) }
+            span.attributes[MultitoolTelemetry.AttributeKey.outputCharacters.rawValue] = answer.wholeText.count
+            return try await read(answer)
         }
     }
 
-    /// Runs one `runCode` call, inside the span ``call(arguments:)`` opened.
+    /// Adds a note about the snippet text to the answer of a run that the
+    /// model started.
+    ///
+    /// A nested run gets no note: its reader is a snippet, and not the model
+    /// that can write its next snippet in a better form.
+    ///
+    /// - Parameters:
+    ///   - note: the note.
+    ///   - answer: the answer of the run.
+    /// - Returns: the answer, with the note when the model reads it.
+    private func noting(_ note: String, in answer: SnippetAnswer) -> SnippetAnswer {
+        enclosingRun == nil ? answer.adding(note: note) : answer
+    }
+
+    /// Runs one `runCode` call, inside the span that
+    /// ``run(_:reading:)`` opened.
     ///
     /// Split out so the span wraps the *whole* call: a call cancelled before
     /// it ever reaches the sandbox has to be as visible as one that reaches
     /// the interpreter.
     ///
-    /// Returns and throws what ``call(arguments:)`` does.
-    private func runSnippet(arguments: RunCodeArguments) async throws -> String {
+    /// Gives the answer before a reader gets it, and throws what
+    /// ``call(arguments:)`` throws.
+    private func runSnippet(arguments: RunCodeArguments) async throws -> SnippetAnswer {
         try Task.checkCancellation()
         // Read one time, here, and kept to the end of this run: a registry
         // staged on the holder is applied at the next submission boundary, and
@@ -653,7 +697,7 @@ public struct MultiTool: GraphQLEndpointTool {
         // `standbyAnswer(for:)`).
         if let binding, enclosingRun == nil, Self.isStandbySnippet(arguments.code) {
             let open = await Self.otherBackgroundCalls(in: binding.context)
-            if !open.isEmpty { return Self.standbyAnswer(for: open) }
+            if !open.isEmpty { return SnippetAnswer(.text(Self.standbyAnswer(for: open))) }
         }
         // One notice chain per invocation, for the same reason: `notify()`
         // and `progress()` post through the captured context, never an
@@ -697,6 +741,7 @@ public struct MultiTool: GraphQLEndpointTool {
             code: Self.wrappingSnippet(arguments.code, after: bundle.preamble),
             installing: Self.makeHelpDocsHostFunctions(for: bundle.registry, asksUser: asksUser)
                 + Self.makeNoticeHostFunctions(outbox: notices)
+                + Self.makeFullTextHostFunctions(reading: fullTexts)
                 + Self.makeRemovedGlobalHostFunctions() + [Self.makeSnippetEndHostFunction(marking: inFlight)],
             installingAsync: makeAsyncHostFunctions(over: bundle, binding: binding, reportingTo: records)
                 + Self.makeBackgroundRunHostFunctions(binding: binding, asksUser: asksUser),
@@ -717,11 +762,8 @@ public struct MultiTool: GraphQLEndpointTool {
         }
         switch outcome {
         case .success(let result):
-            return ResultRenderer.render(
-                result,
-                limits: limits,
-                notice: runNotice(from: ledger, naming: pendingCalls, for: result.returnValue)
-            )
+            return SnippetAnswer(
+                .result(result, notice: runNotice(from: ledger, naming: pendingCalls, for: result.returnValue)))
         case .failure(let wrappedError as InterpreterError):
             // The line counts the lines of the model's own snippet.
             let interpreterError = InterpreterError(
@@ -730,8 +772,8 @@ public struct MultiTool: GraphQLEndpointTool {
             // A snippet that does not parse never ran, thus one small repair
             // that makes it parse can run with nothing counted twice (see
             // `SnippetRepair`). The repaired code parses, thus it is never
-            // repaired again. A nested run's result is decoded by a snippet,
-            // thus only a run the model started carries the note.
+            // repaired again. A snippet reads the value of a nested run, thus
+            // only a run the model started carries the note.
             if (try? interpreter.checkSyntax(of: arguments.code)) == nil,
                 let repaired = SnippetRepair.repair(
                     arguments.code,
@@ -744,8 +786,8 @@ public struct MultiTool: GraphQLEndpointTool {
                         }
                     })
             {
-                let rendered = try await runSnippet(arguments: RunCodeArguments(code: repaired.code))
-                return enclosingRun == nil ? rendered + "\n\n" + SnippetRepair.note(for: repaired) : rendered
+                let answer = try await runSnippet(arguments: RunCodeArguments(code: repaired.code))
+                return noting(SnippetRepair.note(for: repaired), in: answer)
             }
             // A snippet that does not parse and is plainly Python runs with
             // python3, through the shell verb of this surface (see
@@ -754,9 +796,9 @@ public struct MultiTool: GraphQLEndpointTool {
                 PythonSnippet.looksLikePython(arguments.code),
                 (try? interpreter.checkSyntax(of: arguments.code)) == nil
             {
-                let rendered = try await runSnippet(
+                let answer = try await runSnippet(
                     arguments: RunCodeArguments(code: PythonSnippet.javaScript(running: arguments.code)))
-                return enclosingRun == nil ? rendered + "\n\n" + PythonSnippet.note : rendered
+                return noting(PythonSnippet.note, in: answer)
             }
             let resolution = await UnknownToolHint.hint(
                 message: interpreterError.message,
@@ -781,44 +823,19 @@ public struct MultiTool: GraphQLEndpointTool {
                 ?? Self.headlessElicitHint(message: interpreterError.message, asksUser: asksUser)
                 ?? UnavailableGlobalHint.hint(message: interpreterError.message)
                 ?? EmptyListHint.hint(message: interpreterError.message, snippet: arguments.code)
-            // The errors the tool calls returned come first: they are most
-            // often the cause of the JS error (planner24 django__django-14411).
-            let hints = [toolErrors.section, hint].compactMap { $0 }
-            let rendered = ResultRenderer.render(
-                interpreterError,
-                hint: hints.isEmpty ? nil : hints.joined(separator: "\n\n"),
-                directive: resolution?.directive ?? .repairSnippet
-            )
+            let repair = ResultRenderer.closing(hint: hint, directive: resolution?.directive ?? .repairSnippet)
             // A snippet that failed can still have started a call that it did
             // not await, and the run waited for that call to end. The notice
             // comes last, after the repair directive, so the model repairs the
             // snippet and does not run that call again.
-            let errorText = [rendered, pendingNotice(naming: pendingCalls)].compactMap { $0 }.joined(separator: "\n\n")
-            reportFailure(ofRun: errorText)
-            return errorText
+            let closing = [repair, pendingNotice(naming: pendingCalls)].compactMap { $0 }.joined(separator: "\n\n")
+            // The errors the tool calls returned come before the hint: they
+            // are most often the cause of the JS error (planner24
+            // django__django-14411).
+            return SnippetAnswer(.failure(interpreterError, toolErrors: toolErrors.sentenceText, closing: closing))
         case .failure(let error):
             throw error
         }
-    }
-
-    /// Ends the run of the model as failed, with the error text as the value.
-    ///
-    /// The model still gets `errorText` as the output of the call. This only
-    /// changes the outcome that the terminal event of the run carries. The
-    /// call comes after the repair and the Python paths of ``runSnippet``,
-    /// thus a snippet that one of them fixes reports the outcome of its second
-    /// run and not of the first.
-    ///
-    /// A nested run does not report. The snippet that started it gets the
-    /// failure as a value or as an exception that it can catch, and the outer
-    /// run ends as failed only if the outer snippet fails. A nested run also
-    /// holds the binding of the outer run, thus a report here would end the
-    /// outer run as failed for an error that the outer snippet handled.
-    ///
-    /// - Parameter errorText: The repairable error text that the call returns.
-    private func reportFailure(ofRun errorText: String) {
-        guard enclosingRun == nil else { return }
-        ToolContext.current?.reportFailure(value: .string(errorText))
     }
 
     /// The captured session binding of this run, or `nil` when it has none.
@@ -838,10 +855,8 @@ public struct MultiTool: GraphQLEndpointTool {
     /// when it closes with the value alone.
     ///
     /// Only a run the model started carries one. A nested `tools.runCode`
-    /// result is read by a *snippet* — `makeNestedRunCodeHostFunction` decodes
-    /// the rendered text back into a value — so a sentence appended there
-    /// would reach JavaScript rather than the model, where the teaching has no
-    /// reader and the decode has one more thing to fail on. A nested run
+    /// result is read by a *snippet*, as a value, thus a sentence beside it has
+    /// no reader. A nested run
     /// records its unawaited inner calls into `pendingCalls` of the outer
     /// run, thus the outer result names them (see ``EnclosingRun``).
     ///
@@ -1309,8 +1324,12 @@ public struct MultiTool: GraphQLEndpointTool {
     /// plain value.
     ///
     /// Carries the nested run's own rendered text, so whatever it says — a
-    /// repairable error, a truncation note — reaches the snippet that asked
+    /// repairable error, console output — reaches the snippet that asked
     /// for it rather than being flattened into "something went wrong".
+    ///
+    /// The text is complete. When the outer snippet does not catch this error,
+    /// its text is the error text of the outer run, and the answer of the outer
+    /// run fits in the budget of the model.
     struct NestedRunCodeFailed: Error, CustomStringConvertible {
         /// The nested run's rendered output.
         let rendered: String
@@ -1341,6 +1360,11 @@ public struct MultiTool: GraphQLEndpointTool {
     /// `JSCInterpreter`. A test that gives this tool an interpreter of its
     /// own thus also sees the nested snippets.
     ///
+    /// The outer snippet gets the value that the nested snippet returned, with
+    /// no text between them and no limit. Only the result of the outermost
+    /// run goes to the model, thus only that result has a limit (task
+    /// `^f06gyk4`).
+    ///
     /// - Parameters:
     ///   - bundle: the bundle this run read at its start.
     ///   - enclosingRun: what the nested run gets from this run.
@@ -1352,10 +1376,10 @@ public struct MultiTool: GraphQLEndpointTool {
             holder: RegistryHolder(current: bundle),
             configuration: configuration,
             interpreter: interpreter,
-            limits: limits,
             searchTools: searchTools,
             depth: depth + 1,
-            enclosingRun: enclosingRun
+            enclosingRun: enclosingRun,
+            fullTexts: fullTexts
         )
         return AsyncHostFunction(name: Self.runCodeHostName) { arguments in
             guard depth + 1 < Self.maxRunCodeDepth else {
@@ -1369,16 +1393,15 @@ public struct MultiTool: GraphQLEndpointTool {
                         + "`tools.runCode(\"return 1;\")`, or as `tools.runCode({ code: \"return 1;\" })`."
                 )
             }
-            let rendered = try await nested.call(arguments: RunCodeArguments(code: snippet))
             // A nested run hands back a *value*, not the text an outer caller
             // would read: `await tools.runCode("return 1 + 1;")` is 2, not
-            // "2". `call` renders, so decode the render back. Anything that is
-            // not a bare JSON value — a repairable error, or a render carrying
-            // a console section — cannot decode, and is thrown instead so the
-            // snippet sees a catchable exception carrying the nested run's own
+            // "2". An answer with no bare value — a repairable error, or a
+            // result with console output — is thrown instead, so the snippet
+            // sees a catchable exception carrying the nested run's own
             // diagnostics rather than a string it has to parse.
-            guard let value = try? JSONDecoder().decode(InterpreterValue.self, from: Data(rendered.utf8)) else {
-                throw NestedRunCodeFailed(rendered: rendered)
+            let answer = try await nested.run(RunCodeArguments(code: snippet)) { $0 }
+            guard let value = answer.bareValue else {
+                throw NestedRunCodeFailed(rendered: answer.wholeText)
             }
             return value
         }
@@ -1891,8 +1914,7 @@ public struct MultiTool: GraphQLEndpointTool {
     /// A standard two-row dynamic-programming implementation. It operates
     /// over `Character`s — extended grapheme clusters — rather than raw
     /// UTF-8/UTF-16 units, matching this package's established posture toward
-    /// user- and schema-derived text; `ResultRendererLimits` gives the same
-    /// reasoning for its truncation caps.
+    /// user- and schema-derived text.
     ///
     /// Two rows rather than the textbook's full
     /// `(a.count + 1) x (b.count + 1)` matrix, because row `i` only ever

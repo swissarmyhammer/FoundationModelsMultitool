@@ -276,8 +276,152 @@ comments:
     - review: findings — the parts snippet and limits are corrected in 1bfd0520, bb48ec56 and 5e19dfc3. The part text budget (f40ce150..a6ef13dc) has ten open findings, in the review comment before this one. The correction goes on the branch budget-corrections.
     - next: correct the ten findings, then one engine run on the complete state
   timestamp: 2026-12-06T23:57:15.370862+00:00
-position_column: doing
-position_ordinal: '9380'
+- actor: claude-code
+  id: 01m96y81zwzh4s9739q81se0w8
+  text: |-
+    ### implement — changed (the ten findings of the text budget, branch budget-corrections, head 658fdba0)
+    - evidence: e0bc9c21 (the corrections), 658fdba0 (merge of origin/main fbfebf7b). The branch starts from limits-corrections b3c464b5. One full `swift test` on 658fdba0 with Extras d66db41d, Router f5c836e1 and the registry 6514a953: 3718 tests in 308 suites, all passed, exit code 0. The new tests of the items 6 to 9 failed before the correction.
+    - corrected items, in the order of the review comment:
+      1. ToolErrorRecord: `list` is now `sentenceText`.
+      2. GitDiffTests: the direct call with no budget compares the two full contents.
+      3. RunCodeBudgetTests: the mail of a failed run has the value, and the mail of a run that returns has none. Each case has its own expected value.
+      4. SiblingToolPathTests: the budget is now larger than a mark, and the test checks the size and the shown part.
+      5. ModelTextRoom: the number in the binary search has a name.
+      6. Diff and Fetch: the count has each key of the result. The tests use many rows, and the size of the complete JSON text.
+      7. ModelTextRoom: a text that is smaller than its mark is never cut, also with 0 free tokens. The same rule is in `fit(_:in:readingRest:)`.
+      8. SnippetAnswer: a string with no quotes comes after the line "[The return value is a string. It follows with no quotes.]". The line counts in the budget. There is a test for the cut form and for the form with no mark.
+      9. FullTextStore: `MultiTool.forked()` gives the fork its own store, with a copy of the texts of that moment. The error and the docs name the true causes.
+      10. ModelTextBudgetFixtures: the comment is true now.
+    - known limit: for a fork of a fork with no `surface`, Router makes the tools from the tools of the first session. The second fork can then also read texts that the first session made after the first fork, and it cannot read the texts of the first fork. docs/SECURITY.md and the comment of the store say this. The correction is in Router.
+    - next: one engine run of the review on the complete state.
+  timestamp: 2026-12-07T00:25:19.612539+00:00
+- actor: claude-code
+  id: 01m96yhqc4pkntyn77dmx982bx
+  text: |-
+    ### review — findings (second review, the part by hand, state 658fdba0)
+    - evidence: 3 findings — Sources/FoundationModelsMultitool/Rendering/SnippetAnswer.swift:113, Sources/FoundationModelsMultitool/MultiTool+SandboxGlobals.swift:808, Tests/FoundationModelsMultitoolTests/HostAndEmitterTests.swift:26. The read covers 1bfd0520, bb48ec56, 5e19dfc3 and e0bc9c21. No build and no test ran in a checkout.
+    - The engine part is open. The result goes in a second comment.
+
+    ## Review Findings (2026-12-06, by hand, 1bfd0520, bb48ec56, 5e19dfc3, e0bc9c21)
+
+    - [ ] `Sources/FoundationModelsMultitool/Rendering/SnippetAnswer.swift:113` `card/no-loss` — A returned string that is smaller than its cut form is still cut, and the cut form can be larger than the budget that the mark alone fits in. This has the same cause as the earlier finding at ModelTextRoom.swift:149: the comparison does not have all the text of the cut form. `ModelTextRoom.fitting` compares the text with the mark only. The new line `stringLead` (59 units) comes before the mark, and it is not in the comparison. Evidence: the real files ModelTextRoom, SnippetAnswer, FullTextStore and ModelText (Extras d66db41d) in a small program outside the repository, with one token for each UTF-16 unit. (a) A string of 150 characters with 0 free tokens: the full JSON text has 152 units, and the model gets 193 units with no character of the value. The result is the same for 170 characters with 0 or 171 free tokens. (b) A string of 1000 characters with 150 free tokens: the model gets 194 units, and the mark alone has about 134 units and fits. docs/GUIDE.md says that a text that is smaller than its mark is never cut. Give the full JSON text when it is not larger than the smallest string form with its line. When the line and the mark do not fit together, but the mark of the JSON form fits, give a form that fits. Add a test for a string with a size between the mark and the line plus the mark, with 0 tokens, and a test for a room between these two sizes.
+    - [ ] `Sources/FoundationModelsMultitool/MultiTool+SandboxGlobals.swift:808` `card/true-comments` — The error of `fullText(id)` does not name one true cause, and it then gives two false causes. This has the same cause as the earlier finding at FullTextStore.swift:9, part (b). The text says "The process started again, or another session made the result". A third case is real: the host closes the session and opens the same session again in the same process. Evidence in FoundationModelsACPAgent origin/main: `resumeSession` in Agent/SessionResume.swift calls `restoreColdRoot` for a session that is not live, and that function releases the old surface and composes a new one. The new `runCode` tool has an empty store, and the restored transcript has the old marks. The process did not start again, and the same session made the result. The same statement is in the text for the model at line 408. The list of cases in Rendering/FullTextStore.swift (lines 15 to 30) and the text about the life of the texts in docs/GUIDE.md do not have this case. Say that the session got new tools, for example because it was opened again, and correct the four places together.
+    - [ ] `Tests/FoundationModelsMultitoolTests/HostAndEmitterTests.swift:26` `card/true-comments` — The comment of the suite says that `MultiTool` "forks by identity". This is false since e0bc9c21: `forked()` gives a copy with its own store. The same commit corrected the lines 36 to 41 of the same comment and not this line. Correct the sentence.
+
+    ## The earlier findings
+    - Snippet part (4): corrected. The new tests compare the full error text and the size in the span of each depth.
+    - Limits part (10): corrected. The record, the one end event, the host marker, the late cancel, the environment text, the count note, HTTP 414 for the 8 providers and the names of the numbers are correct, and each behaviour has a test that fails without the correction. The path guard needed only the true reason in its comment.
+    - Text budget part (10): 8 are corrected. The finding about a short text is corrected for JSON texts and for MCP and shell results, and not for a string with the new line (first finding above). The finding about the store is corrected for a fork, and the error text does not have all true causes (second finding above).
+
+    ## Checked, with no finding
+    - Budget: 0 tokens, an unknown budget, an empty text, and a text with the same size as its mark (it stays whole).
+    - JSON size: the escapes of `GeneratedContent.jsonString` and of the count were measured for quotes, backslashes, line ends, control characters, accents and emoji. The count is never smaller. A slash counts one unit more, thus the cut can come a little early. Each key is in the count for many rows and for `nextOffset`.
+    - `forked()`: the copy is made in one lock, each text is shared memory, two forks get separate stores, and a run that is active during the fork keeps its text in the source. docs/SECURITY.md agrees with `makeFork` of Router f5c836e1, also for the fork of a fork. An agent run of ACPAgent gets its own `runCode`, thus its own store.
+    - The line about a string: it is in the count of the fixed text. A snippet cannot make it at the start of a result that is not a string, because such a result starts with JSON or with the failure summary. A snippet can write the same line in its console output or inside a string, and it then comes after the real start.
+    - Merges: `git show --remerge-diff` is empty for fea63070, b3c464b5 and 658fdba0. No merge has a change by hand or a lost part.
+    - Removed API: no Swift file on origin/main of a sibling repository uses `ResultRendererLimits`, `RenderBudget`, `renderBudget`, the two character limits or `resultLimits`. Each origin was fetched first.
+    - The five tool rules, on the 78 Swift files of fbfebf7b..658fdba0: three reports, each on a line that the range did not change (ShellState.swift:584, Execute.swift:517, ShellRunner.swift:546). Thus no finding.
+
+    ## State for the push
+    - origin/main is now 605de58b, and 658fdba0 does not contain it. The merge has no text conflict (`git merge-tree`). The merged state has no test run.
+    - next: correct the three findings, merge 605de58b, then one full test run. The card stays in review.
+  timestamp: 2026-12-07T00:30:36.420037+00:00
+- actor: wballard
+  id: 01m96yt60amxk5827nfdhsb91k
+  text: |-
+    ### implement — changed
+    - evidence: 4c9629bf on the branch session-catalog. `pageLimit` and the search use one step for the default and the minimum of 1. There is no upper bound for the search. swift test: 3717 tests in 310 suites passed.
+    - next: review
+  timestamp: 2026-12-07T00:35:13.546248+00:00
+- actor: claude-code
+  id: 01m970d11xfss48bqhvm78808w
+  text: |-
+    ### review — findings (second review, the engine part, state 658fdba0)
+    - evidence: `review sha fbfebf7b..658fdba0`, run one time: 3 findings, 3 confirmed, 15 refuted, 70 tasks attempted, 0 failed, 0 skipped, 81 files reviewed. No validator matches docs/GUIDE.md and docs/SECURITY.md; the part by hand read the changed text about the budget and the fork in them. The tool rules of the engine read the main checkout and found no file for 6 new files. The five scripts by hand read all 78 Swift files of the state 658fdba0.
+    - next: correct these 3 findings and the 3 findings of the part by hand (the comment before this one). The card stays in review.
+
+    ## Review Findings (2026-12-06 18:30)
+
+    From the engine, word for word:
+
+    - [ ] `Sources/FoundationModelsMultitool/Capabilities/Shell/Execute.swift:215` `swift/preconditions` — `snippetValue` returns the raw string with no assertion and no log when the output does not decode as a JSON object. The verb always writes its own output as JSON, so this branch is an unexpected condition that the code handles silently. If the decode failure is truly unexpected, add `assertionFailure(...)` and a production log that names the failure before `return .string(output)`. If a raw string is a valid input, state that in the doc comment and drop the guard into a plain branch with no surprise.
+    - [ ] `Tests/FoundationModelsMultitoolTests/HardeningTests.swift:18` `test-integrity/no-test-cheating` — The test title says it checks the default settle period, but the body only asserts that executionTimeLimit is nil. The settle-period assertion is gone, so the test can pass while the default settle period is wrong. This is a weakened assertion: the replaced test checked more defaults than this one does. Add an assertion for the default settle period, using the constant the engine defines, so the body matches the title. Or shorten the title to state only what the body asserts. If the renderer defaults were dropped on purpose, say so in the title.
+    - [ ] `Tests/FoundationModelsMultitoolTests/SnippetWholeOutputTests.swift:133` `reuse/reuse` — The new test aSecondReadThatSucceedsRemovesTheNote repeats the same state and verb setup again. This is the third copy in this file of a pattern that ShellExecuteTests already keeps in private helpers. Use the same shared construction helper as for line 89.
+  timestamp: 2026-12-07T01:02:59.645536+00:00
+- actor: claude-code
+  id: 01m970dw8yh8vbvnx52v22h7wr
+  text: |-
+    ### implement — changed (the three findings of the second review)
+    - evidence: branch budget-corrections, the fix is bcab64ff, with origin/main 73c22ce3 merged. Extras e19286f, Router e678ef3d, registry 6514a953. swift test on the merged state: 3747 tests in 313 suites passed.
+    - SnippetAnswer: the answer compares the complete texts, with the line about a string and the mark. The first form that fits wins. When no form fits, the smallest complete form wins. SnippetAnswerBorderTests has a table: the sizes around 0, the line, the mark, the line with the mark and 1000, for a character with and without a JSON escape, with and without console output, and for each of them the rooms around each form. The table found one more case: a string with many quotes fits with the line, and its JSON text does not fit. This is corrected too.
+    - fullText: the error and the text for the model name no cause. They say that the session does not have the text now, and that the model must run the snippet again. FullTextStore, docs/GUIDE.md and docs/SECURITY.md name the close and the open of a session.
+    - The exception for a fork of a fork is out of FullTextStore and docs/SECURITY.md, because Router e678ef3d corrects it.
+    - HostAndEmitterTests: the comment is true.
+    - merge: ShellState had two sets for a command that never starts. One set stays, unstartedCommandIDs. The cancel test of main uses the argument limit of the system, because maximumCommandLengthBytes is gone.
+    - next: review, then push
+  timestamp: 2026-12-07T01:03:27.518374+00:00
+- actor: claude-code
+  id: 01m970dyerwr93n628jp2sasj0
+  text: |-
+    ### finish iteration 2 — findings
+    - implement: changed — the corrections up to 658fdba0
+    - test: green — swift test on 658fdba0, 3718 tests passed
+    - commit: 658fdba0 (budget-corrections), not pushed
+    - review: findings — by hand: SnippetAnswer.swift:113, MultiTool+SandboxGlobals.swift:808, HostAndEmitterTests.swift:26; engine (fbfebf7b..658fdba0, 3 confirmed, 15 refuted, 0 failed, 0 skipped): Execute.swift:215, HardeningTests.swift:18, SnippetWholeOutputTests.swift:133; 22 of the 24 earlier findings are corrected
+    - open question: which items of "Done when" about the sessions capability are still open
+  timestamp: 2026-12-07T01:03:29.752379+00:00
+- actor: claude-code
+  id: 01m970m7sdcphaepd3q8n0n1at
+  text: |-
+    ### implement — changed (the three findings of the engine)
+    - evidence: branch budget-corrections, the newest commit after 68526bc8. swift test: 3747 tests in 313 suites passed, with origin/main 73c22ce3, Extras e19286f, Router e678ef3d, registry 6514a953.
+    - Execute.snippetValue: a report that is not a JSON object is an assertion failure and a log entry (shellReportDecodeFailed, level error). A release build gives the text to the snippet.
+    - HardeningTests: the test checks the default settle period against ToolMount.defaultInlineSettleGrace.
+    - SnippetWholeOutputTests: makeRoot, makeVerb and run have the setup for each test of the file.
+    - Open items of "Done when": only the numbers of the sessions capability (16000, 300, and the page sizes). They are not in this branch. The shell, the paths, the web, MCP and the renderer have no number of the list.
+    - next: review, then push
+  timestamp: 2026-12-07T01:06:55.917213+00:00
+- actor: claude-code
+  id: 01m971mpzk5x2m27ahv6tmcyzw
+  text: |-
+    ### review — clean (the engine part of 4c9629bf)
+    - the engine part of 4c9629bf is complete, 0 findings
+    - evidence: `review sha 605de58b..73c22ce3`, run one time: 35 tasks attempted, 0 failed, 0 skipped. 3 findings confirmed and 7 refuted in the full range. None of the 10 is on a line of 4c9629bf. 48 files reviewed.
+    - not checked: this result is only for 4c9629bf. It does not change the open findings of the other commits of this card. This pass did not read 4c9629bf by hand.
+    - next: the open findings of this card stay open.
+  timestamp: 2026-12-07T01:24:40.051980+00:00
+- actor: claude-code
+  id: 01m971x8ay9j0a1vkqst00pszq
+  text: |-
+    ### review — findings (third review, the part by hand, 658fdba0..8d1faa94)
+    - evidence: 2 findings — Sources/FoundationModelsMultitool/Rendering/SnippetAnswer.swift:177, Sources/FoundationModelsMultitool/Rendering/ModelTextRoom.swift:144. They are in the description. The answer to the coordinator was "push": no text is lost, and main 73c22ce3 gives each string as JSON, cuts it at 4000 characters, and has no way to read the rest.
+    - The six findings of the second review:
+      1. SnippetAnswer: corrected for a counter with one token for each unit. The table of SnippetAnswerBorderTests on the code of 658fdba0: 135 of 192 cases fail. On 8d1faa94: 0 fail. The two new findings have the same cause, with a counter that is not a sum of its parts.
+      2. fullText: corrected in all places. The text names no cause, and it is true for a session that is opened again, a fork, a fork of a fork and a new process. For an id that never existed, "no full text has the id" is true, but there is no snippet to run again. The test compares the two sentences of the error.
+      3. HostAndEmitterTests: corrected (a comment).
+      4. Execute.snippetValue: corrected. Each return of `call` is a JSON object: the report, or a correction. A cancelled command gives a report or throws. An inner call has no budget and never gets the pending envelope. Output with control characters, a null character, emoji and U+FFFF decodes. Thus no normal, background, cancelled or refused command reaches the assertion. No test covers the assertion or the log entry.
+      5. HardeningTests: corrected.
+      6. SnippetWholeOutputTests: corrected.
+    - Fork of a fork: the removal of the text is true. Router e678ef3d gives `originalTools: forkedTools` to the fork, thus the next fork copies the store of that fork. ForkOfForkToolStateTests in Router covers it. The commit is on origin/main of Router.
+    - Merges: `git show --remerge-diff` has changes by hand only in f8ce7ee4 (ShellState, FullTextStore, ShellExecuteTests, SECURITY.md). `unstartedCommandIDs` has the two uses, and `callEnded` and the cancel test of d458c96b stay. Each other file that main changed is equal to main, the session codes and the shared parameter texts too.
+    - Removed API: no Swift file on origin/main of a sibling repository uses a removed name. The fetch of mlx-swift failed; its local origin/main does not import Multitool.
+    - The five scripts on the 13 Swift files: two reports, each on an old line (Execute.swift:548 from 52372c8b, ShellState.swift:584 from d2f6446c). Thus no finding.
+    - Not checked: the engine part of the new commits is open. No build and no test ran in a checkout. The new heads of Extras (cbc4509) and of the registry were not tested with this state. The long-string measurement with a real tokenizer used gemma-3-270m; the Qwen3 run with the real notice did not end in its time.
+    - next: correct the two findings, then the engine part. The card stays in review. The items of "Done when" about the sessions capability are in the cards ^qbw78vh and 01M96RTSA310CA972S1P0JA6SB.
+  timestamp: 2026-12-07T01:29:19.966980+00:00
+- actor: claude-code
+  id: 01m971xymmbrdt721wcrq8mcwc
+  text: |-
+    ### finish iteration 3 — findings
+    - implement: changed — the six findings of iteration 2
+    - test: green — swift test on 8d1faa94, 3747 tests in 313 suites passed
+    - commit: bcab64ff, 8d1faa94 (budget-corrections), in the branch integration (14ae7dbe)
+    - review: findings — by hand, SnippetAnswer.swift:177 and ModelTextRoom.swift:144; the answer is push, because main is better with this state; the engine part of the new commits is open
+    - the cause "the count does not use the complete text" is there for the third time. The next correction uses one rule: each size comes from the complete answer in its real order, and one function makes this text. If the cause comes back in the next review, the card is stuck.
+    - open items of "Done when": the page sizes of the sessions, on the card 01M96RTSA310CA972S1P0JA6SB
+  timestamp: 2026-12-07T01:29:42.804463+00:00
+position_column: review
+position_ordinal: '8e80'
 title: Limits with no source that cut what a model reads or refuse a correct call
 ---
 ## Why
@@ -295,3 +439,8 @@ Rule of the user (2026-12-06): no limit, size, count or timeout without a named 
 ## Done when
 
 - No number of the list is in the code without a named source, and no cut or loss is silent; a test proves each case. #no-made-up-limits
+
+## Review Findings (2026-12-06 19:30, third review, by hand, 658fdba0..8d1faa94)
+
+- [ ] `Sources/FoundationModelsMultitool/Rendering/SnippetAnswer.swift:177` `card/complete-text` — The cut counts a text that is not the complete answer. `form(of:in:using:)` joins each fixed text (the line about a string, the console heading, the notice) and `ModelTextRoom.fitting` counts that join before the cut text (ModelTextRoom.swift:153 and 165). The answer has another order: line, value, console heading, console, notice. A real tokenizer does not give the same count for the two orders. `choice` (SnippetAnswer.swift:151) then counts the correct order, and refuses a string form that is 1 token too large. The model gets the cut JSON form, or no form fits. Evidence: the real files of 8d1faa94 and ModelText of Extras e19286f in a small program outside the repository, with the tokenizer of gemma-3-270m, and 40 rooms from 300 to 885 tokens. (a) A long string with one console line: the JSON form with its escapes in 37 of 40 rooms for a log, and in 40 of 40 for prose. The same program with the files of 658fdba0 gives 0 of 40. (b) A long string with `uncarriedReturnNotice`: the answer is 1 token larger than the room in 36 and 38 of 40. (c) With the console line and the notice: 1 token too large in 40 of 40. A string alone is correct in each room. No text is lost. Same cause as the SnippetAnswer.swift:113 finding of iteration 2 and the ModelTextRoom.swift:149 finding of iteration 1: the count does not have the complete text. Count the complete answer, in its real order, for each candidate. Add a test with a counter that is not a sum of its parts, for a long string with console output and with a notice: the answer fits, and it has the string form.
+- [ ] `Sources/FoundationModelsMultitool/Rendering/ModelTextRoom.swift:144` `card/complete-text` — The choice between the full text and the mark counts each part alone, and not the complete answer. Thus "the smallest complete text wins" is not true for a counter that puts characters into groups. Evidence: the same program, with one token for each 4 bytes, rounded up. An error message of 136 characters with the closing text "Fix." and 40 free tokens: the model gets 41 tokens. The form with the mark has 40 tokens and fits. The message alone and its mark alone have the same count, thus the code keeps the message. The comment of `choice` (SnippetAnswer.swift:136) and docs/GUIDE.md say that the complete texts decide. With one token for each UTF-16 unit, and with one token for each UTF-8 byte, the rule is true in all 74035 checks. Same cause as the two earlier findings of iterations 1 and 2. Compare the complete answers with the full part and with its mark. Add this case to SnippetAnswerBorderTests, which has only a counter of UTF-16 units.

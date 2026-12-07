@@ -92,29 +92,12 @@ struct ShellExecuteTests {
     /// the byte limit and at least one more closes when the command ends.
     private static let byteLimitMinimumEventCount = 2
 
-    /// The cap on the length of one command, in UTF-8 bytes, as the sibling
-    /// shell tool's settings defaults state it: 256 KiB.
-    ///
-    /// Written out here rather than read off ``Execute``, thus a port that
-    /// carried the wrong number fails in this file rather than at a command
-    /// the kernel refuses.
-    private static let portedCommandLengthCap = 262_144
-
-    /// The cap on the length of one environment value, in UTF-8 bytes, from
-    /// the same defaults.
-    private static let portedEnvironmentValueLengthCap = 1024
+    /// The bytes that the system accepts for the arguments and the environment
+    /// of one child together.
+    private static let systemArgumentLimit = sysconf(_SC_ARG_MAX)
 
     /// The name of the environment variable the environment cases set.
     private static let environmentVariableName = "SAH_PROBE"
-
-    /// One character that is four UTF-8 bytes, thus a command written out of
-    /// it measures four times as many bytes as it holds characters.
-    private static let fourByteCharacter = "😀"
-
-    /// How many of ``fourByteCharacter`` the multi-byte command holds: half
-    /// the byte cap, thus that command stands far under the cap in characters
-    /// and at twice the cap in bytes.
-    private static let multiByteCommandCharacterCount = Execute.maximumCommandLengthBytes / 2
 
     /// The command that prints the directory it runs in.
     ///
@@ -978,44 +961,36 @@ struct ShellExecuteTests {
         }
     }
 
-    /// How many times the cap on the report the overlong command writes.
-    private static let overflowFactor = 10
+    /// The free tokens of the overlong run.
+    private static let budgetTokens = 2_000
 
     /// How many lines the overlong command writes. It is the number of lines
     /// the tail of a report holds, thus every line of the output goes into
-    /// the report before the cap cuts it.
+    /// the report before the budget cuts it.
     private static let overlongLineCount = 32
 
     /// The length of one line of the overlong command. The lines together are
-    /// ``overflowFactor`` times the cap on the report.
-    private static let overlongLineLength =
-        ResultRendererLimits.default.returnValueCharacterLimit * overflowFactor / overlongLineCount
+    /// longer than ``budgetTokens``.
+    private static let overlongLineLength = 100
 
     /// Router commit f3b72f5 removed its tail cut of a run's `detail`, and the
     /// detail comes back to the model as mail. The tail of the report holds a
-    /// fixed count of lines, but a line has no length limit. Thus the cap of
-    /// `ResultRenderer` on the rendered report is the bound on the detail, and
-    /// the `commandID` stays in the kept part, so the model can still read the
-    /// rest with `tools.shell.getLines`.
-    @Test("the detail of a background run with ten times too much output stays within the report cap and keeps the commandID")
-    func anOverlongBackgroundRunGivesADetailWithinTheCap() async throws {
-        let state = try makeState()
-        try await withOuterRunContext { context in
-            // A settle period of 0 sends the call to the background at once, so that
-            // the report comes back as the detail of the terminal event.
-            let engine = ShellRunPlane.mounted(makeVerb(over: state), inheriting: context.settling(within: 0))
-            let command =
-                "for i in $(seq \(Self.overlongLineCount)); do printf '%0\(Self.overlongLineLength)d\\n' 0; done"
+    /// fixed count of lines, but a line has no length limit. Thus the report
+    /// fits in the budget of the host, and the `commandID` stays, so the model
+    /// can still read the rest with `getLines`.
+    @Test("the mail of a background run with too much output fits in the budget and keeps the commandID")
+    func anOverlongBackgroundRunGivesAMailWithinTheBudget() async throws {
+        let command =
+            "for i in $(seq \(Self.overlongLineCount)); do printf '%0\(Self.overlongLineLength)d\\n' 0; done"
 
-            let output = try await engine.call(arguments: ExecuteArguments(command: command))
-            let envelope = try JSONDecoder().decode(PendingRunEnvelope.self, from: Data(output.utf8))
-            let terminal = try await TerminalDetail.settledEvent(
-                of: envelope.completionToken, in: context)
+        let terminal = try await settledMail(
+            of: makeVerb(over: try makeState()), calledWith: ExecuteArguments(command: command),
+            budget: .units(Self.budgetTokens))
 
-            let kept = try #require(TerminalDetail.keptText(of: terminal.detail))
-            #expect(kept.count <= ResultRendererLimits.default.returnValueCharacterLimit)
-            #expect(kept.contains(envelope.completionToken), "kept part was: \(kept.prefix(Self.overlongLineLength))")
-        }
+        let shown = try #require(shownPart(of: terminal.detail), "the mail was: \(terminal.detail)")
+        #expect(shown.contains(terminal.correlationID))
+        #expect(terminal.detail.contains("Call getLines with the commandID \(terminal.correlationID)"))
+        #expect(terminal.detail.utf16.count <= Self.budgetTokens)
     }
 
     // MARK: - The corrective answers
@@ -1134,24 +1109,18 @@ struct ShellExecuteTests {
             lines.contains { $0.hasSuffix(expected) }, "pwd printed \(lines); expected \(expected)")
     }
 
-    // MARK: - The caps that stand in front of E2BIG
+    // MARK: - The limit of the system on the arguments and the environment
 
-    /// The caps are the sibling's own numbers, thus a port that carried the
-    /// wrong one fails here rather than at a command the kernel refuses.
-    @Test("the command cap and the environment-value cap are the ported numbers")
-    func theCapsAreThePortedNumbers() {
-        #expect(Execute.maximumCommandLengthBytes == Self.portedCommandLengthCap)
-        #expect(Execute.maximumEnvironmentValueLengthBytes == Self.portedEnvironmentValueLengthCap)
-    }
-
-    @Test("a command of exactly the cap runs")
-    func aCommandOfExactlyTheCapRuns() async throws {
+    /// The verb has no limit of its own on the length of a command: the system
+    /// owns that limit.
+    @Test("a command of half the limit of the system runs")
+    func aCommandOfHalfTheLimitOfTheSystemRuns() async throws {
         let state = try makeState()
         let verb = makeVerb(over: state)
         try await withOuterRunContext { context in
             let output = try await Self.call(
                 verb,
-                ExecuteArguments(command: Self.command(ofByteCount: Execute.maximumCommandLengthBytes)),
+                ExecuteArguments(command: Self.command(ofByteCount: Self.systemArgumentLimit / 2)),
                 under: context)
             let report = try Self.report(output)
 
@@ -1161,56 +1130,144 @@ struct ShellExecuteTests {
         }
     }
 
-    @Test("a command one byte over the cap answers with a correction and runs nothing")
-    func aCommandOneByteOverTheCapAnswersWithACorrection() async throws {
+    @Test("a command that the system refuses for its length answers with a correction")
+    func aCommandThatTheSystemRefusesForItsLengthAnswersWithACorrection() async throws {
         let state = try makeState()
         let verb = makeVerb(over: state)
-        let byteCount = Execute.maximumCommandLengthBytes + 1
+        let byteCount = Self.systemArgumentLimit
         try await withOuterRunContext { context in
             let output = try await Self.call(
                 verb, ExecuteArguments(command: Self.command(ofByteCount: byteCount)), under: context)
 
             let message = try #require(try Self.report(output)["correction"] as? String)
-            #expect(
-                message.contains("\(Execute.maximumCommandLengthBytes)"), "message was: \(message)")
-            #expect(message.contains("\(byteCount)"), "message was: \(message)")
+            #expect(message.contains("The command is \(byteCount) UTF-8 bytes"), "message was: \(message)")
+            #expect(message.contains("fit in \(Self.systemArgumentLimit) bytes"), "message was: \(message)")
             #expect(await state.listCommands().isEmpty)
         }
     }
 
-    /// The cap counts UTF-8 BYTES and never characters, because `E2BIG` from
-    /// `posix_spawn` counts the bytes of the argv block. This is the command a
-    /// count of grapheme clusters lets through.
-    @Test("a command under the cap in characters and over it in bytes answers with a correction")
-    func aMultiByteCommandOverTheByteCapAnswersWithACorrection() async throws {
+    /// The call had no event before the refusal, thus no reader waits for an
+    /// end.
+    @Test("a refused command under a bound context posts no event")
+    func aRefusedCommandPostsNoEvent() async throws {
+        let verb = makeVerb(over: try makeState())
+        try await withStubRun { run in
+            _ = try await Self.call(
+                verb, ExecuteArguments(command: Self.command(ofByteCount: Self.systemArgumentLimit)),
+                under: run.context)
+
+            #expect(await recordedOperationEvents(of: run).isEmpty)
+        }
+    }
+
+    /// The pending envelope told the session that the run started, thus the
+    /// session must see its end.
+    @Test("a refused command of a background run ends the run one time, with the correction")
+    func aRefusedBackgroundCommandEndsItsRunOneTime() async throws {
+        let state = try makeState()
+        try await withStubRun { run in
+            let engine = ShellRunPlane.mounted(makeVerb(over: state), inheriting: run.context.settling(within: 0))
+
+            let output = try await engine.call(
+                arguments: ExecuteArguments(command: Self.command(ofByteCount: Self.systemArgumentLimit)))
+
+            let token = try JSONDecoder().decode(PendingRunEnvelope.self, from: Data(output.utf8)).completionToken
+            let terminal = try await TerminalDetail.settledEvent(of: token, in: run.context)
+            #expect(try Self.report(terminal.detail)["correction"] as? String != nil)
+            let ends = await recordedOperationEvents(
+                of: run, ofKind: .completed, correlatedTo: [token], awaiting: Self.terminalEventCount)
+            #expect(ends.count == Self.terminalEventCount)
+            #expect(await state.listCommands().isEmpty)
+        }
+    }
+
+    /// A host that learned the token of the run from the session waits for the
+    /// marker.
+    @Test("a host stream gets the one marker of a refused command")
+    func aHostStreamGetsTheMarkerOfARefusedCommand() async throws {
+        let stream = ShellOutputChunkStream()
+        let verb = try makeVerb(teeing: stream)
+        try await withOuterRunContext { context in
+            _ = try await Self.call(
+                verb, ExecuteArguments(command: Self.command(ofByteCount: Self.systemArgumentLimit)), under: context)
+
+            let events = await Self.events(of: stream)
+            #expect(events.map(\.commandID) == [context.completionToken])
+            #expect(events.map(\.kind) == [.completed])
+        }
+    }
+
+    /// The environment alone is too long here, thus a shorter command corrects
+    /// nothing.
+    @Test("a short command with an environment that is too long names the environment in the correction")
+    func aShortCommandWithALargeEnvironmentNamesTheEnvironment() async throws {
         let state = try makeState()
         let verb = makeVerb(over: state)
-        let command = String(
-            repeating: Self.fourByteCharacter, count: Self.multiByteCommandCharacterCount)
-
-        #expect(command.count < Execute.maximumCommandLengthBytes)
-        #expect(command.utf8.count > Execute.maximumCommandLengthBytes)
-
+        let command = "echo hi"
+        let value = String(repeating: "v", count: Self.systemArgumentLimit)
         try await withOuterRunContext { context in
-            let output = try await Self.call(verb, ExecuteArguments(command: command), under: context)
+            let output = try await Self.call(
+                verb,
+                ExecuteArguments(command: command, environment: Self.environmentJSON(valueLiteral: value)),
+                under: context)
 
-            #expect(try Self.report(output)["correction"] as? String != nil, "answer was: \(output)")
+            let message = try #require(try Self.report(output)["correction"] as? String)
+            let environmentByteCount = Self.environmentVariableName.utf8.count + value.utf8.count
+            #expect(
+                message.contains(
+                    "The command is \(command.utf8.count) UTF-8 bytes and its extra environment is "
+                        + "\(environmentByteCount) bytes"))
+            #expect(message.contains("give a smaller environment"))
             #expect(await state.listCommands().isEmpty)
         }
     }
 
-    @Test("an environment value over the cap answers with a correction")
-    func anEnvironmentValueOverTheCapAnswersWithACorrection() async throws {
-        let byteCount = Execute.maximumEnvironmentValueLengthBytes + 1
+    /// The limit is for the arguments AND the environment together. Each of the
+    /// two fits alone here, and the two together do not fit.
+    @Test("a command that fits only with no extra environment answers with a correction")
+    func aCommandThatDoesNotFitWithItsEnvironmentAnswersWithACorrection() async throws {
+        let state = try makeState()
+        let verb = makeVerb(over: state)
+        let byteCount = Self.systemArgumentLimit / 2
+        let value = String(repeating: "v", count: byteCount)
+        try await withOuterRunContext { context in
+            let output = try await Self.call(
+                verb,
+                ExecuteArguments(
+                    command: Self.command(ofByteCount: byteCount),
+                    environment: Self.environmentJSON(valueLiteral: value)),
+                under: context)
 
-        let message = try await refusal(
-            forEnvironmentValueLiteral: String(repeating: "a", count: byteCount))
-
-        #expect(
-            message.contains("\(Execute.maximumEnvironmentValueLengthBytes)"),
-            "message was: \(message)")
-        #expect(message.contains("\(byteCount)"), "message was: \(message)")
+            let message = try #require(try Self.report(output)["correction"] as? String)
+            let environmentByteCount = Self.environmentVariableName.utf8.count + byteCount
+            #expect(
+                message.contains("its extra environment is \(environmentByteCount) bytes"),
+                "message was: \(message)")
+            #expect(message.contains("fit in \(Self.systemArgumentLimit) bytes"), "message was: \(message)")
+        }
     }
+
+    /// The verb has no limit of its own on the length of a value. The old limit
+    /// was 1024 bytes.
+    @Test("a long environment value goes to the command as it is")
+    func aLongEnvironmentValueGoesToTheCommand() async throws {
+        let state = try makeState()
+        let verb = makeVerb(over: state)
+        let byteCount = 5000
+        try await withOuterRunContext { context in
+            let output = try await Self.call(
+                verb,
+                ExecuteArguments(
+                    command: "echo ${#\(Self.environmentVariableName)}",
+                    environment: Self.environmentJSON(valueLiteral: String(repeating: "a", count: byteCount))),
+                under: context)
+
+            let lines = try #require(try Self.report(output)["output"] as? [String])
+            #expect(lines == ["1: \(byteCount)"])
+        }
+    }
+
+    // MARK: - The environment values that the verb refuses
 
     /// A null byte inside a value truncates it at the `execve` boundary, where
     /// each entry is a NUL-terminated C string.
@@ -1246,5 +1303,54 @@ struct ShellExecuteTests {
 
         #expect(
             message.contains("holds a carriage return or a line feed"), "message was: \(message)")
+    }
+
+    // MARK: - A cancel of a call that starts no command
+
+    /// Calls that start no command: each refusal of the verb, and a spawn that
+    /// throws.
+    static let callsWithNoCommand = [
+        ExecuteArguments(command: " "),
+        ExecuteArguments(command: String(repeating: "a", count: systemArgumentLimit + 1)),
+        ExecuteArguments(command: "true", environment: "not an object"),
+        ExecuteArguments(command: "true", environment: #"{"NAME": "a\nb"}"#),
+        ExecuteArguments(command: "true", workingDirectory: "/absent-\(UUID().uuidString)"),
+    ]
+
+    /// A cancel waits for the process of its run, thus the store must know the
+    /// end of each call that starts no process.
+    ///
+    /// The order is fixed, and no run can hang. The cancel waits before the
+    /// call, or it starts after the call. Then the test registers a group that
+    /// sends nothing. A cancel that still waits gets that group, and the check
+    /// fails.
+    @Test("a cancel of a call that starts no command ends, before and after the call",
+        arguments: callsWithNoCommand.indices, [true, false])
+    func aCancelOfACallWithNoCommandEnds(index: Int, cancelsFirst: Bool) async throws {
+        let state = try makeState()
+        let verb = makeVerb(over: state)
+        try await withStubRun { run in
+            let token = run.context.completionToken
+            var cancel = cancelsFirst ? await state.waitingCancel(of: token) : nil
+
+            _ = try? await Self.call(verb, Self.callsWithNoCommand[index], under: run.context)
+            if cancel == nil { cancel = await state.waitingCancel(of: token) }
+            await state.registerProcess(
+                commandID: token, group: ProcessGroupKill(pid: getpid(), signal: { _ in }))
+
+            let group = await cancel?.value
+            #expect(group == nil, "the cancel waited for a process that never comes")
+        }
+    }
+}
+
+extension ShellState {
+    /// Starts the wait of a cancel for the process of a run. When the function
+    /// returns, the wait is in the store, or the cancel has its answer.
+    ///
+    /// - Parameter commandID: The completion token of the run.
+    /// - Returns: The task of the wait, with the process group to kill.
+    fileprivate func waitingCancel(of commandID: String) -> Task<ProcessGroupKill?, Never> {
+        Task.immediate { await self.groupToCancel(commandID: commandID) }
     }
 }

@@ -46,6 +46,13 @@ struct SearXNGProvider: SearchProviderAdapter {
     /// `site:` term in `q`, and the limit of the parse.
     let supports: Set<SearchFeature> = [.freshness, .site, .count]
 
+    /// `nil`: the request has no count field. The count is only the limit of the
+    /// parse of one results page.
+    let maximumCount: Int? = nil
+
+    /// `false`: the provider reads one results page.
+    let sendsCount = false
+
     /// `true`: the base URL of the instance is host configuration, thus the
     /// guard does not check the search request.
     let isHostConfiguration = true

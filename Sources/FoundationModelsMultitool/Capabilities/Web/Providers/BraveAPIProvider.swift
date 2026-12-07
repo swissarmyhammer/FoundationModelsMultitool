@@ -35,8 +35,17 @@ struct BraveAPIProvider: SearchProviderAdapter {
     private static let freshnessValues = SearchFreshnessValues(
         day: "pd", week: "pw", month: "pm", year: "py")
 
-    /// The counts that the service accepts.
-    private static let countRange = 1...20
+    /// The most characters of a query. The documentation states: "Maximum of
+    /// 600 characters and 75 words in the query." (read on 2026-12-06).
+    private static let maximumQueryCharacters = 600
+
+    /// The most words of a query. The documentation states: "Maximum of 600
+    /// characters and 75 words in the query." (read on 2026-12-06).
+    private static let maximumQueryWords = 75
+
+    /// The largest query.
+    private static let maximumQuerySize = SearchQueryTooLong.Size(
+        characters: maximumQueryCharacters, words: maximumQueryWords)
 
     /// The HTTP status of the answer to a token that is not valid. The live
     /// service gave this status on 2026-09-26.
@@ -53,6 +62,13 @@ struct BraveAPIProvider: SearchProviderAdapter {
     /// `site:` term in the query, and the `count` item.
     let supports: Set<SearchFeature> = [.freshness, .site, .count]
 
+    /// 20. The documentation states: "The maximum is 20." (read on
+    /// 2026-12-06).
+    let maximumCount: Int? = 20
+
+    /// `true`: the request has the `count` field.
+    let sendsCount = true
+
     /// `false`: the endpoint is fixed, thus the guard checks the search
     /// request.
     let isHostConfiguration = false
@@ -64,11 +80,14 @@ struct BraveAPIProvider: SearchProviderAdapter {
     ///   - query: The query. A site adds a `site:<host>` term to the text.
     ///   - key: The key value.
     /// - Returns: The request.
-    /// - Throws: ``MissingProviderKey`` when `key` is `nil` or empty, and
-    ///   ``InvalidProviderEndpoint`` when the URL cannot be made.
+    /// - Throws: ``MissingProviderKey`` when `key` is `nil` or empty,
+    ///   ``SearchQueryTooLong`` when the text with its `site:` term is over
+    ///   ``maximumQuerySize``, and ``InvalidProviderEndpoint`` when the URL
+    ///   cannot be made.
     func request(for query: SearchQuery, key: String?) throws -> URLRequest {
         let key = try SearchProviderSupport.requiredKey(key, provider: name)
-        var request = try SearchProviderSupport.jsonGetRequest(to: Self.endpoint, items: Self.queryItems(of: query))
+        if let tooLong = SearchQueryTooLong(query.textWithSiteTerm, maximum: Self.maximumQuerySize) { throw tooLong }
+        var request = try SearchProviderSupport.jsonGetRequest(to: Self.endpoint, items: queryItems(of: query))
         request.setValue(key, forHTTPHeaderField: Self.keyHeader)
         return request
     }
@@ -102,13 +121,13 @@ struct BraveAPIProvider: SearchProviderAdapter {
     /// - Parameter query: The query.
     /// - Returns: The `q` item, then the `count` item and the `freshness`
     ///   item when the query sets them.
-    private static func queryItems(of query: SearchQuery) -> [(name: String, value: String)] {
-        let count = SearchProviderSupport.clampedCount(query.count, to: countRange)
-        let countItems = count.map { [(name: countItem, value: String($0))] } ?? []
+    private func queryItems(of query: SearchQuery) -> [(name: String, value: String)] {
+        let count = sentCount(of: query)
+        let countItems = count.map { [(name: Self.countItem, value: String($0))] } ?? []
         let freshnessItems = query.freshness.map { freshness in
-            [(name: freshnessItem, value: freshnessValues.value(for: freshness))]
+            [(name: Self.freshnessItem, value: Self.freshnessValues.value(for: freshness))]
         } ?? []
-        return [(name: queryItem, value: query.textWithSiteTerm)] + countItems + freshnessItems
+        return [(name: Self.queryItem, value: query.textWithSiteTerm)] + countItems + freshnessItems
     }
 
     /// Tells if a response is the answer of the service to a token that is

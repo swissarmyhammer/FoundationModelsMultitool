@@ -113,15 +113,15 @@ actor WebPageReader {
     ///   - format: The form of the content.
     ///   - offset: The character offset of the window. It must not be
     ///     negative. An offset at or past the end gives empty content.
-    ///   - maxCharacters: The maximum number of characters in the window. It
-    ///     must be more than zero.
+    ///   - maxCharacters: The maximum number of characters in the window, or
+    ///     `nil` to read to the end of the page. It must be more than zero.
     /// - Returns: The window, or the failure of the load. A non-2xx status is
     ///   a window, not a failure.
     func read(
-        url: URL, format: WebPageFormat, offset: Int, maxCharacters: Int
+        url: URL, format: WebPageFormat, offset: Int, maxCharacters: Int?
     ) async -> Result<PageWindow, WebFetchFailure> {
         precondition(offset >= 0, "the window offset must not be negative")
-        precondition(maxCharacters > 0, "the window size must be more than zero")
+        precondition(maxCharacters.map { $0 > 0 } ?? true, "the window size must be more than zero")
         let key = WebPageCacheKey(url: url, format: format)
         if let page = cache.page(for: key) {
             return .success(page.window(offset: offset, maxCharacters: maxCharacters))
@@ -216,19 +216,35 @@ private struct ConvertedWebPage: Sendable {
     ///
     /// - Parameters:
     ///   - offset: The character offset of the window, zero or more.
-    ///   - maxCharacters: The maximum number of characters in the window.
+    ///   - maxCharacters: The maximum number of characters in the window, or
+    ///     `nil` to read to the end of the page.
     /// - Returns: The window. An offset at or past the end gives empty
     ///   content and no next offset.
-    func window(offset: Int, maxCharacters: Int) -> PageWindow {
+    func window(offset: Int, maxCharacters: Int?) -> PageWindow {
         let start = min(offset, totalCharacters)
-        let length = min(maxCharacters, totalCharacters - start)
-        let lower = text.index(text.startIndex, offsetBy: start)
-        let upper = text.index(lower, offsetBy: length)
+        let rest = totalCharacters - start
+        let length = maxCharacters.map { min($0, rest) } ?? rest
         let end = start + length
         return PageWindow(
-            url: url, status: status, contentType: contentType, title: title, content: String(text[lower..<upper]),
+            url: url, status: status, contentType: contentType, title: title, content: characters(from: start, count: length),
             totalCharacters: totalCharacters, nextOffset: end < totalCharacters ? end : nil, truncated: truncated
         )
+    }
+
+    /// A part of the text.
+    ///
+    /// The full text needs no copy: the result then shares its storage with
+    /// the page in the cache.
+    ///
+    /// - Parameters:
+    ///   - start: The offset of the first character.
+    ///   - count: The number of characters. The part must not go past the end
+    ///     of the text.
+    /// - Returns: The part.
+    private func characters(from start: Int, count: Int) -> String {
+        guard count < totalCharacters else { return text }
+        let lower = text.index(text.startIndex, offsetBy: start)
+        return String(text[lower..<text.index(lower, offsetBy: count)])
     }
 }
 

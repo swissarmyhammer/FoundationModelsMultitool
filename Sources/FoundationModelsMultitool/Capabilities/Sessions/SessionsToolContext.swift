@@ -30,6 +30,10 @@ struct SessionsToolContext: Sendable {
     /// external session operations then give a corrective (D212).
     let externalSessionHost: (any ExternalSessionHost)?
 
+    /// The source of the messages of the transcripts, or `nil` when the host
+    /// gave none: `read session` then gives a corrective.
+    let messageSource: (any SessionTranscriptMessageSource)?
+
     /// Makes the context.
     ///
     /// - Parameters:
@@ -46,16 +50,21 @@ struct SessionsToolContext: Sendable {
     ///   - externalSessionHost: The host of the external sessions, or `nil`
     ///     for none. The mutations of the `sessions` endpoint that continue
     ///     no external session give none.
+    ///   - messageSource: The source of the messages of the transcripts, or
+    ///     `nil` for none. The mutations of the `sessions` endpoint read no
+    ///     message through this context, and give none.
     init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
         searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
-        externalSessionHost: (any ExternalSessionHost)? = nil
+        externalSessionHost: (any ExternalSessionHost)? = nil,
+        messageSource: (any SessionTranscriptMessageSource)? = nil
     ) {
         self.directory = directory
         self.exporter = exporter
         self.searcher = searcher
         self.sharer = sharer
         self.externalSessionHost = externalSessionHost
+        self.messageSource = messageSource
     }
 
     /// The sessions of the directory as the tool sees them: through the

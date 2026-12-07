@@ -180,11 +180,11 @@ struct SessionsToolSearchTests {
         let output = try await Self.callAsCaller([("query", Self.queryText)], searcher: searcher, in: directory)
 
         let expected = """
-            @\(found.shortID) \(Self.foundTitle) (\(Fixtures.workingFolder.path)) \(Self.day(of: Fixtures.fixedDate)) \
-            – \(Self.hitCount) hits
-              user: the retry budget is 3
-              agent: raise the budget
-              user: keep it
+            @\(found.shortID) \(Self.day(of: Fixtures.fixedDate)) – \(Self.hitCount) hits \
+            (\(Fixtures.workingFolder.path)) "\(Self.foundTitle)"
+              entry "the retry budget is 3", "user": "the retry budget is 3"
+              entry "raise the budget", "agent": "raise the budget"
+              entry "keep it", "user": "keep it"
             \(Self.limitLine)
             """
         #expect(output == expected)
@@ -205,10 +205,10 @@ struct SessionsToolSearchTests {
         let output = try await Self.callAsCaller([("query", Self.queryText)], searcher: searcher, in: directory)
 
         let expected = """
-            @\(found.shortID) \(Self.foundTitle) (\(Fixtures.workingFolder.path)) \(Self.day(of: found.updatedAt)) \
-            – \(Self.hitCount) hits
-            codex \(Self.externalSession.sourceID) "Retry budget in Codex" (/work/codex) \
-            \(Fixtures.fixedDate.formatted(.iso8601))
+            @\(found.shortID) \(Self.day(of: found.updatedAt)) – \(Self.hitCount) hits \
+            (\(Fixtures.workingFolder.path)) "\(Self.foundTitle)"
+            codex \(Self.externalSession.sourceID) \(Fixtures.fixedDate.formatted(.iso8601)) (/work/codex) \
+            "Retry budget in Codex"
             \(Self.externalAdviceLine)
             \(Self.limitLine)
             """
@@ -251,8 +251,8 @@ struct SessionsToolSearchTests {
         #expect(decoded == page)
     }
 
-    @Test("a hit with no author gives the kind of its entry in place of the author")
-    func aHitWithNoAuthorGivesItsKind() async throws {
+    @Test("a hit with no message number gives its entry id, so a read can start there")
+    func aHitWithNoNumberGivesItsEntry() async throws {
         let directory = InMemorySessionDirectory()
         let found = Fixtures.summary(title: Self.foundTitle)
         directory.register(found)
@@ -263,7 +263,41 @@ struct SessionsToolSearchTests {
 
         let output = try await Self.callAsCaller([("query", Self.queryText)], searcher: searcher, in: directory)
 
-        #expect(output.contains("\n  tool: swift test\n"), "output was: \(output)")
+        #expect(output.contains("\n  entry tool-1, tool: \"swift test\"\n"), "output was: \(output)")
+    }
+
+    @Test("a hit with a message number gives the number and the entry id, so a read can start there")
+    func aHitGivesItsMessageNumber() async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let found = Fixtures.summary()
+        directory.register(found)
+        let hit = SessionSearchHit(
+            entryID: "tool-1", kind: .tool, author: nil, date: Fixtures.fixedDate, snippet: "swift test", ranges: [],
+            terms: [], messageNumber: 12)
+        let searcher = RecordingTranscriptSearcher(page: Self.page(of: found.id, hits: [hit]))
+        let tool = try SessionsTool(directory: directory, searcher: searcher)
+
+        let answer = try await tool.call(
+            arguments: Fixtures.payload("search sessions", [("query", "swift test")]))
+
+        #expect(answer.contains("\n  message 12, entry tool-1, tool: \"swift test\"\n"), "answer: \(answer)")
+    }
+
+    @Test("a hit of the session item and a hit with an empty entry id give no entry id")
+    func aHitWithNoEntryGivesNone() async throws {
+        let directory = InMemorySessionDirectory()
+        let found = Fixtures.summary(title: Self.foundTitle)
+        directory.register(found)
+        let hits = [("01ABC", SessionSearchHit.Kind.session), ("", .tool)].map { entryID, kind in
+            SessionSearchHit(
+                entryID: entryID, kind: kind, author: nil, date: nil, snippet: "swift test", ranges: [], terms: [])
+        }
+        let searcher = RecordingTranscriptSearcher(page: Self.page(of: found.id, hits: hits))
+
+        let output = try await Self.callAsCaller([("query", Self.queryText)], searcher: searcher, in: directory)
+
+        #expect(
+            output.contains("\n  session: \"swift test\"\n  tool: \"swift test\"\n"), "output was: \(output)")
     }
 
     @Test("search sessions with no hit gives the query and the limit line")

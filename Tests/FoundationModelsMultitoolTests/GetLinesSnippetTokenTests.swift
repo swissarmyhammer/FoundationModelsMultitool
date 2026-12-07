@@ -58,6 +58,21 @@ import Testing
         #expect(note.contains("echo one") && note.contains("echo two"), "note was: \(note)")
     }
 
+    @Test("the token of a snippet whose last command was refused for its length reads the command that ran")
+    func aSnippetTokenSkipsARefusedCommand() async throws {
+        let (getLines, token) = try await Self.runSnippet(
+            """
+            await tools.shell.execute({ command: "echo one" });
+            const r = await tools.shell.execute({ command: "#" + "a".repeat(\(ShellRunner.systemArgumentLimit)) });
+            return r.correction;
+            """)
+
+        let read = try await getLines.call(arguments: GetLinesArguments(commandID: token))
+
+        #expect(read.lines == ["1: one"])
+        #expect(read.note == "\(token) is the token of a runCode snippet; these are the lines of the command it ran.")
+    }
+
     @Test("a token no command and no snippet ran under still gets the correction")
     func anUnknownTokenStillGetsTheCorrection() async throws {
         let (getLines, _) = try await Self.runSnippet(#"return 1;"#)

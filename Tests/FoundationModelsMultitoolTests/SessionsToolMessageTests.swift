@@ -429,7 +429,8 @@ struct SessionsToolMessageTests {
         arguments: [otherFolder.path, "~/\(homeRelativePath)"])
     func sendMessageToAFolderPathIsACorrective(_ path: String) async throws {
         let directory = InMemorySessionDirectory()
-        let target = Fixtures.summary(folder: try SessionsToolInput.absoluteFolder(path))
+        let target = Fixtures.summary(
+            folder: try SessionsToolInput.absoluteFolder(path, parameter: SessionsToolText.folderParameter))
         directory.register(target)
         let tool = try SessionsTool(directory: directory)
 
@@ -737,7 +738,7 @@ struct SessionsToolMessageTests {
 
         let output = SessionsToolText.receipts([receipt])
 
-        #expect(output.split(separator: "\n").last == "- Refused by session \(target.ulidString): archived")
+        #expect(output.split(separator: "\n").last == "- Refused by session \(target.ulidString): \"archived\"")
     }
 
     @Test("the SendOutcome enum maps the outcome sent of the directory to SENT")

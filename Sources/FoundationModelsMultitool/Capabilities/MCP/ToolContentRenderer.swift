@@ -1,22 +1,16 @@
-// `ToolContentRenderer` — a `tools/call` result becomes the one string the
-// model reads.
+// `ToolContentRenderer` — a `tools/call` result becomes one string.
 //
 // A behavioral port of `../FoundationModelsMCP/Sources/FoundationModelsMCP/
 // ToolContentRenderer.swift`. eventplan.md § "Consolidation of the siblings"
-// moves "`ToolContentRenderer` with its `RenderBudget`" into this folder. The
+// moves "`ToolContentRenderer` with its `RenderBudget`" into this folder; the
+// budget did not stay (see below). The
 // renderer turns a `CallTool.Result` — its `content` items, its
 // `structuredContent`, and its `isError` flag — into the `String` an MCP verb
-// hands back as its output. The trim rules and the budget cases are the
-// sibling's, unchanged.
+// hands back as its output.
 //
-// **This is not `ResultRenderer`, and the two do not merge.** The two are
-// different layers. `ResultRenderer` (`Rendering/ResultRenderer.swift`) bounds
-// the result of one `runCode` snippet: the serialized `return` value and the
-// captured console output, each under its own `ResultRendererLimits` cap. This
-// renderer bounds the output of one MCP verb, which a snippet may call many
-// times inside one run. A verb's output reaches the snippet, and the snippet's
-// return reaches the model, so each layer trims its own text and neither one
-// knows the other's cap.
+// **The renderer has no limit.** The text is always complete. The session of
+// the call owns the limit of the text that a model reads, and `MCPTool` makes
+// the text fit in it (`ModelTextRoom`). A snippet reads the full text.
 //
 // **An error result is in-band.** `isError == true` prepends an `"Error:"`
 // paragraph and renders the content in full. Nothing is thrown. This agrees
@@ -45,60 +39,22 @@ import MCP
 /// link is never fetched to learn more about it.
 enum ToolContentRenderer {
 
-    /// The maximum character count for any single rendered text unit before trimming.
-    ///
-    /// A `.text`/`.resource` content item's text, or `structuredContent`'s
-    /// JSON, is elided by `trimmed(text:budget:)` once it exceeds this
-    /// default render budget.
-    ///
-    /// Tool results are the context-window cost, not the model's own output,
-    /// so a single oversized result must not be allowed to dominate a
-    /// transcript. 8,192 characters (roughly 2,000 tokens) is a conservative
-    /// slice of a typical context window, chosen so several tool calls can
-    /// still fit alongside the rest of a session — see Apple's
-    /// [managing-the-context-window](https://developer.apple.com/documentation/foundationmodels/managing-the-context-window)
-    /// guidance, which this renderer's *output*-side budget complements from
-    /// the *input* side.
-    static let defaultRenderBudget = 8_192
-
-    /// The number of parts an oversized text is kept in — the head and the
-    /// tail — which is what `trimmed(text:budget:)` divides the kept count by.
-    private static let keptPartCount = 2
-
-    /// Renders a `tools/call` result for the model under a ``RenderBudget``.
-    ///
-    /// This is the surface a host configures: `budget` is the case the host
-    /// chose, and it maps to the character count of
-    /// ``render(result:outputSchema:budget:)-(CallTool.Result,Value?,Int)``
-    /// through ``RenderBudget/characterLimit``.
-    ///
-    /// - Parameters:
-    ///   - result: The `tools/call` result to render.
-    ///   - outputSchema: The tool's declared `outputSchema`, or `nil` to skip
-    ///     validation of `result.structuredContent`.
-    ///   - budget: The render budget the host chose.
-    /// - Returns: The rendered text.
-    static func render(result: CallTool.Result, outputSchema: Value? = nil, budget: RenderBudget) -> String {
-        render(result: result, outputSchema: outputSchema, budget: budget.characterLimit)
-    }
-
     /// Renders a `tools/call` result for the model.
     ///
     /// Output shape: each `content` item is rendered (see the per-case rules
     /// below) and the results are joined with newlines; a `structuredContent`
-    /// section (see `renderStructuredContent(_:outputSchema:budget:)`) is
+    /// section (see `renderStructuredContent(_:outputSchema:)`) is
     /// appended after a blank line, if present. If `isError == true`, an
     /// `"Error:"` paragraph is prepended — the failure is marked, never
     /// hidden, and the content/structuredContent that accompanies it is
     /// still rendered in full.
     ///
     /// Per-content-case rendering:
-    /// - `.text`: the text, trimmed to `budget` — see `trimmed(text:budget:)`.
+    /// - `.text`: the text.
     /// - `.image` / `.audio`: a `"[image: <mimeType>]"` / `"[audio:
-    ///   <mimeType>]"` placeholder — the base64 payload is never rendered,
-    ///   regardless of `budget`.
-    /// - `.resource`: the embedded `text`, prefixed with its `uri` and
-    ///   trimmed to `budget`, when the resource carries text; otherwise a
+    ///   <mimeType>]"` placeholder — the base64 payload is never rendered.
+    /// - `.resource`: the embedded `text`, prefixed with its `uri`, when the
+    ///   resource carries text; otherwise a
     ///   placeholder naming the `uri` and `mimeType` — a binary `blob` is
     ///   never decoded or rendered.
     /// - `.resourceLink`: a `"[resource link: <title-or-name> <uri>]"`
@@ -106,37 +62,25 @@ enum ToolContentRenderer {
     ///   `title`, `mimeType`) — the link is never dereferenced, so its
     ///   `description` (which describes the *target*, not the link itself)
     ///   and any other information that would require fetching it are not
-    ///   part of the rendered output. Like `.image`/`.audio`'s placeholder,
-    ///   this descriptor is declared metadata, not a text payload, so it is
-    ///   not subject to `budget`.
-    ///
-    /// A `result` whose rendered text units all fall at or under `budget` is
-    /// returned exactly as it would be with trimming absent — untouched,
-    /// character for character.
+    ///   part of the rendered output.
     ///
     /// - Parameters:
     ///   - result: The `tools/call` result to render.
     ///   - outputSchema: The tool's declared `outputSchema` (`Tool.outputSchema`),
     ///     used to validate `result.structuredContent` against the pinned
-    ///     subset in `renderStructuredContent(_:outputSchema:budget:)`.
+    ///     subset in `renderStructuredContent(_:outputSchema:)`.
     ///     `nil` skips validation entirely.
-    ///   - budget: The maximum character count for any single rendered text
-    ///     unit before it is trimmed; see ``defaultRenderBudget`` for the
-    ///     default and `trimmed(text:budget:)` for the trimming rule.
     /// - Returns: The rendered text.
-    static func render(
-        result: CallTool.Result, outputSchema: Value? = nil, budget: Int = defaultRenderBudget
-    ) -> String {
+    static func render(result: CallTool.Result, outputSchema: Value? = nil) -> String {
         var sections: [String] = []
 
-        let body = result.content.map { render(content: $0, budget: budget) }.joined(separator: "\n")
+        let body = result.content.map(render(content:)).joined(separator: "\n")
         if !body.isEmpty {
             sections.append(body)
         }
 
         if let structuredContent = result.structuredContent {
-            sections.append(
-                renderStructuredContent(structuredContent, outputSchema: outputSchema, budget: budget))
+            sections.append(renderStructuredContent(structuredContent, outputSchema: outputSchema))
         }
 
         if result.isError == true {
@@ -150,24 +94,21 @@ enum ToolContentRenderer {
 
     /// Renders one `Tool.Content` item.
     ///
-    /// See ``render(result:outputSchema:budget:)-(CallTool.Result,Value?,Int)``
+    /// See ``render(result:outputSchema:)``
     /// for the documented per-case format.
     ///
-    /// - Parameters:
-    ///   - content: The content item to render.
-    ///   - budget: The maximum character count before text-bearing cases are
-    ///     trimmed; see `trimmed(text:budget:)`.
+    /// - Parameter content: The content item to render.
     /// - Returns: The rendered text for `content`.
-    private static func render(content: Tool.Content, budget: Int) -> String {
+    private static func render(content: Tool.Content) -> String {
         switch content {
         case .text(let text, _, _):
-            return trimmed(text: text, budget: budget)
+            return text
         case .image(_, let mimeType, _, _):
             return "[image: \(mimeType)]"
         case .audio(_, let mimeType, _, _):
             return "[audio: \(mimeType)]"
         case .resource(let resource, _, _):
-            return renderResource(resource: resource, budget: budget)
+            return renderResource(resource: resource)
         case .resourceLink(let uri, let name, let title, _, let mimeType, _):
             return renderResourceLink(uri: uri, name: name, title: title, mimeType: mimeType)
         }
@@ -175,18 +116,14 @@ enum ToolContentRenderer {
 
     /// Renders an embedded resource (`EmbeddedResource`).
     ///
-    /// Text resources are rendered in full, trimmed to `budget`; binary
-    /// resources (only a `blob`) are described, not decoded — see
-    /// ``render(result:outputSchema:budget:)-(CallTool.Result,Value?,Int)``.
+    /// Text resources are rendered in full; binary resources (only a `blob`) are described, not decoded — see
+    /// ``render(result:outputSchema:)``.
     ///
-    /// - Parameters:
-    ///   - resource: The embedded resource to render.
-    ///   - budget: The maximum character count before the resource's `text`
-    ///     is trimmed; see `trimmed(text:budget:)`.
+    /// - Parameter resource: The embedded resource to render.
     /// - Returns: The rendered text for `resource`.
-    private static func renderResource(resource: Resource.Content, budget: Int) -> String {
+    private static func renderResource(resource: Resource.Content) -> String {
         if let text = resource.text {
-            return "[resource: \(resource.uri)]\n\(trimmed(text: text, budget: budget))"
+            return "[resource: \(resource.uri)]\n\(text)"
         }
         let mimeType = resource.mimeType ?? "application/octet-stream"
         return "[resource: \(resource.uri) (\(mimeType))]"
@@ -195,7 +132,7 @@ enum ToolContentRenderer {
     /// Renders a `.resourceLink` from its own declared fields only.
     ///
     /// Never fetches `uri` — see
-    /// ``render(result:outputSchema:budget:)-(CallTool.Result,Value?,Int)``.
+    /// ``render(result:outputSchema:)``.
     ///
     /// - Parameters:
     ///   - uri: The link's own `uri`, rendered inside angle brackets.
@@ -213,80 +150,15 @@ enum ToolContentRenderer {
         return "[resource link: \(label) <\(uri)>]"
     }
 
-    // MARK: - Bounded output / render budget
-
-    /// Trims text to a budget by replacing the middle with an elision marker.
-    ///
-    /// The marker names exactly how many characters were removed.
-    ///
-    /// `text` at or under `budget` characters is returned unchanged, byte
-    /// for byte — trimming never touches an already-in-budget result. An
-    /// oversized `text` is split into a head and a tail kept from either end
-    /// (as close to evenly as `budget` allows once the marker's own length
-    /// is accounted for) with the elided middle described in between; the
-    /// split point depends only on `text` and `budget`, so the same input
-    /// and budget always produce the identical output.
-    ///
-    /// The elided count can never exceed `totalCount`, and decimal digit
-    /// count is monotonic non-decreasing in value — so a marker sized for
-    /// `totalCount` itself is always at least as long as the marker actually
-    /// rendered below, once the real elided count is known. Reserving space
-    /// for that worst case up front, rather than an approximation of the
-    /// elided count, guarantees `head + marker + tail` never exceeds
-    /// `budget` — the earlier approach (sizing the reservation off
-    /// `totalCount - budget` before the split) could under-reserve when the
-    /// approximate and actual elided counts had different digit widths
-    /// (e.g. 9,999 vs. 10,000), silently overshooting `budget` by exactly
-    /// the extra digit.
-    ///
-    /// - Parameters:
-    ///   - text: The candidate text to trim.
-    ///   - budget: The maximum character count `text` may occupy before it
-    ///     is trimmed. When `budget` is smaller than the marker's own
-    ///     minimum length — which must be long enough to name the full
-    ///     elided count — the result is the marker alone, and it may itself
-    ///     exceed `budget`: a marker cannot state how much was elided in
-    ///     fewer characters than that statement requires.
-    /// - Returns: `text` unchanged if it is at or under `budget` characters;
-    ///   otherwise a `head + marker + tail` excerpt whose marker states
-    ///   exactly how many characters of `text` are not shown.
-    private static func trimmed(text: String, budget: Int) -> String {
-        let totalCount = text.count
-        guard totalCount > budget else { return text }
-
-        let worstCaseMarker = elisionMarker(elidedCount: totalCount)
-        let keptCount = max(budget - worstCaseMarker.count, 0)
-        let headCount = keptCount / keptPartCount
-        let tailCount = keptCount - headCount
-
-        let head = text.prefix(headCount)
-        let tail = text.suffix(tailCount)
-        let marker = elisionMarker(elidedCount: totalCount - headCount - tailCount)
-        return head + marker + tail
-    }
-
-    /// The elision marker naming `elidedCount`, used by `trimmed(text:budget:)`.
-    ///
-    /// - Parameter elidedCount: The number of characters the marker reports
-    ///   as removed.
-    /// - Returns: A standalone `"[elided <elidedCount> characters]"` line.
-    private static func elisionMarker(elidedCount: Int) -> String {
-        "\n[elided \(elidedCount) characters]\n"
-    }
-
     // MARK: - structuredContent + outputSchema validation
 
     /// Renders and validates structured content as sorted-key JSON.
     ///
-    /// Renders `structuredContent` as sorted-key JSON, trimmed to `budget`,
-    /// under a `"Structured result:"` header, then — when `outputSchema` is
-    /// supplied — validates the **untrimmed** value against the **pinned
-    /// shallow-validation subset** documented on ``validate(value:against:)``
-    /// and appends any failures as a `"Note:"` list.
-    ///
-    /// Validation runs against the original `value`, not the trimmed JSON
-    /// text, so trimming a large payload never changes which validation
-    /// issues are reported. A validation failure never hides
+    /// Renders `structuredContent` as sorted-key JSON under a
+    /// `"Structured result:"` header, then — when `outputSchema` is supplied —
+    /// validates the value against the **pinned shallow-validation subset**
+    /// documented on ``validate(value:against:)`` and appends any failures as a
+    /// `"Note:"` list. A validation failure never hides
     /// `structuredContent`; it is always appended alongside the content it
     /// describes.
     ///
@@ -294,11 +166,9 @@ enum ToolContentRenderer {
     ///   - value: The `structuredContent` value to render.
     ///   - outputSchema: The tool's declared `outputSchema`, or `nil` to skip
     ///     validation.
-    ///   - budget: The maximum character count before the rendered JSON is
-    ///     trimmed; see `trimmed(text:budget:)`.
     /// - Returns: The rendered `"Structured result:"` section.
-    private static func renderStructuredContent(_ value: Value, outputSchema: Value?, budget: Int) -> String {
-        var lines = ["Structured result:", trimmed(text: jsonString(for: value), budget: budget)]
+    private static func renderStructuredContent(_ value: Value, outputSchema: Value?) -> String {
+        var lines = ["Structured result:", jsonString(for: value)]
 
         if let outputSchema {
             let issues = validate(value: value, against: outputSchema)

@@ -93,25 +93,16 @@ extension SessionsVisibility {
     ///   directory.
     func searchRequest(for arguments: SessionSearchArguments) async throws -> SessionSearchRequest {
         let query = try SessionSearchQuery(parsing: arguments.text, timeZone: arguments.timeZone)
+        let filter = try await sessionFilter(of: query, arguments: arguments)
         return SessionSearchRequest(
             query: query,
-            sessions: try await sessionFilter(of: query, arguments: arguments),
+            sessions: filter,
             includeArchived: arguments.includeArchived || query.includesArchived,
             preferredFolder: arguments.callerFolder,
             session: arguments.session,
-            limit: Self.searchLimit(arguments.limit),
-            cursor: arguments.cursor)
-    }
-
-    /// The limit of one search: `requested`, at least 1, or
-    /// ``defaultSearchLimit`` for no limit. A search has no largest limit: the
-    /// searcher ranks each session in any case (D207 (c)), and the limit cuts
-    /// only the list of the answer.
-    ///
-    /// - Parameter requested: The limit of the call, or `nil`.
-    /// - Returns: The limit.
-    static func searchLimit(_ requested: Int?) -> Int {
-        max(requested ?? defaultSearchLimit, 1)
+            limit: Self.limit(arguments.limit, defaultLimit: Self.defaultSearchLimit),
+            cursor: arguments.cursor,
+            includesExternalSessions: filter == nil && arguments.session == nil)
     }
 
     /// The limit of one page: `requested` brought into `1...maximumLimit`,
@@ -123,7 +114,20 @@ extension SessionsVisibility {
     ///   - maximumLimit: The most items of one page.
     /// - Returns: The limit.
     static func pageLimit(_ requested: Int?, defaultLimit: Int, maximumLimit: Int) -> Int {
-        min(max(requested ?? defaultLimit, 1), maximumLimit)
+        min(limit(requested, defaultLimit: defaultLimit), maximumLimit)
+    }
+
+    /// The limit of a call with no largest limit: `requested`, at least 1, or
+    /// `defaultLimit` for no limit. A search has no largest limit: the
+    /// searcher ranks each session in any case (D207 (c)), and the limit cuts
+    /// only the list of the answer.
+    ///
+    /// - Parameters:
+    ///   - requested: The limit of the call, or `nil`.
+    ///   - defaultLimit: The limit of a call with no limit.
+    /// - Returns: The limit.
+    private static func limit(_ requested: Int?, defaultLimit: Int) -> Int {
+        max(requested ?? defaultLimit, 1)
     }
 
     /// The sessions that the tokens of a query keep, among the sessions that
@@ -138,27 +142,24 @@ extension SessionsVisibility {
     private func sessionFilter(
         of query: SessionSearchQuery, arguments: SessionSearchArguments
     ) async throws -> Set<ULID>? {
-        let folderPaths = query.folders + [arguments.folder].compactMap { $0 }
+        let tokenFolders = try query.folders.map { path throws(SessionsRefusal) in
+            try Self.requestFolder(
+                path, callerFolder: arguments.callerFolder, outcome: SessionsToolText.searchNotRunSentence,
+                parameter: SessionsToolText.folderToken, kind: .invalidQuery)
+        }
+        let argumentFolder = try arguments.folder.map { path throws(SessionsRefusal) in
+            try Self.requestFolder(
+                path, callerFolder: arguments.callerFolder, outcome: SessionsToolText.searchNotRunSentence)
+        }
         let filter = SessionSearchFilter(
             sessions: try await sessionIDs(referencedBy: query.sessionReferences, lookupFolder: arguments.callerFolder),
             tags: query.tags,
             agents: query.agents,
-            folders: try folderPaths.map { path throws(SessionsRefusal) in
-                try Self.requestFolder(
-                    path, callerFolder: arguments.callerFolder, outcome: SessionsToolText.searchNotRunSentence)
-            })
+            folders: tokenFolders + [argumentFolder].compactMap(\.self))
         guard !filter.keepsEachSession else {
             return nil
         }
         return Set(try await eachSession().filter(filter.admits).map(\.id))
-    }
-
-    /// Each session that the viewer can see, also the recorded ones.
-    ///
-    /// - Returns: The sessions.
-    /// - Throws: Each error of the directory.
-    func eachSession() async throws -> [SessionSummary] {
-        try await sessions(matching: SessionQuery(includesRecorded: true, limit: Self.unboundedLimit))
     }
 
     /// The session that each `@<session>` token names, through the one
@@ -192,15 +193,21 @@ extension SessionsVisibility {
     ///   - callerFolder: The folder of the caller, or `nil`.
     ///   - outcome: The sentence of the corrective that tells what the call
     ///     did not do.
+    ///   - parameter: The name of the argument or of the token. The default is
+    ///     the `folder` argument.
+    ///   - kind: The kind of the refusal. The default is `invalidSession`.
     /// - Returns: The folder.
     /// - Throws: ``SessionsRefusal`` for ``callerFolderPath`` in a call with
     ///   no caller folder, and for a relative path.
-    static func requestFolder(_ path: String, callerFolder: URL?, outcome: String) throws(SessionsRefusal) -> URL {
+    static func requestFolder(
+        _ path: String, callerFolder: URL?, outcome: String, parameter: String = SessionsToolText.folderParameter,
+        kind: SessionsRefusal.Kind = .invalidSession
+    ) throws(SessionsRefusal) -> URL {
         guard path.trimmingCharacters(in: .whitespacesAndNewlines) == callerFolderPath else {
-            return try SessionsToolInput.absoluteFolder(path)
+            return try SessionsToolInput.absoluteFolder(path, parameter: parameter, kind: kind)
         }
         guard let callerFolder else {
-            throw SessionsRefusal(.invalidFolder, SessionsToolText.noCallerFolder(outcome))
+            throw SessionsRefusal(kind, SessionsToolText.noCallerFolder(outcome, parameter: parameter))
         }
         return callerFolder
     }

@@ -4,8 +4,8 @@ import Testing
 
 /// M5 coverage for `ResultRenderer`: turning an `InterpreterResult` (or a
 /// thrown `InterpreterError`) into the text handed back to the model —
-/// return-value cap/truncation, independent console-output cap, and
-/// repairable-error rendering that preserves a `ToolInvoker` validation
+/// the return value, the console output, and repairable-error rendering
+/// that preserves a `ToolInvoker` validation
 /// error's field/constraint text. No model is needed for any of this;
 /// `JSCInterpreter` (M1) supplies real `InterpreterResult`/`InterpreterError`
 /// values so the exception-fidelity test is a genuine round trip, not a
@@ -26,64 +26,20 @@ struct ResultRendererTests {
         #expect(!rendered.lowercased().contains("retry"))
     }
 
-    // MARK: - Return-value cap: under / at / over
+    // MARK: - No limit
 
-    @Test("a return value strictly under the cap is not truncated")
-    func returnValueUnderCapIsNotTruncated() {
-        let result = InterpreterResult(returnValue: .string("hi"), consoleLines: [])
-        let limits = ResultRendererLimits(returnValueCharacterLimit: 10, consoleCharacterLimit: 10)
+    /// The host owns the limit of the text that a model reads, and
+    /// `RunCodeBudgetTests` covers it.
+    @Test("the renderer gives a long return value and a long console output in full")
+    func longTextsAreWhole() {
+        let long = String(repeating: "a", count: 10_000)
 
-        let rendered = ResultRenderer.render(result, limits: limits)
+        let rendered = ResultRenderer.render(InterpreterResult(returnValue: .string(long), consoleLines: [long]))
 
-        #expect(rendered == "\"hi\"")
-        #expect(!rendered.contains(ResultRenderer.truncationMarker))
+        #expect(rendered == "\"\(long)\"" + ResultRenderer.consoleSectionSeparator + long)
     }
 
-    @Test("a return value exactly at the cap is not truncated")
-    func returnValueAtCapIsNotTruncated() {
-        // Serializes to `"aaaa"` — six characters, including the quotes.
-        let result = InterpreterResult(returnValue: .string("aaaa"), consoleLines: [])
-        let limits = ResultRendererLimits(returnValueCharacterLimit: 6, consoleCharacterLimit: 6)
-
-        let rendered = ResultRenderer.render(result, limits: limits)
-
-        #expect(rendered == "\"aaaa\"")
-        #expect(!rendered.contains(ResultRenderer.truncationMarker))
-    }
-
-    @Test("a return value over the cap is truncated and carries a visible truncation note")
-    func returnValueOverCapIsTruncatedWithNote() {
-        // Serializes to `"aaaaaaaaaa"` (12 characters); cap it at 6.
-        let result = InterpreterResult(returnValue: .string("aaaaaaaaaa"), consoleLines: [])
-        let limits = ResultRendererLimits(returnValueCharacterLimit: 6, consoleCharacterLimit: 100)
-
-        let rendered = ResultRenderer.render(result, limits: limits)
-
-        #expect(rendered.hasPrefix("\"aaaaa"))
-        #expect(rendered.contains(ResultRenderer.truncationMarker))
-        #expect(rendered.contains("6"))
-    }
-
-    @Test("truncation never splits a multi-byte character")
-    func truncationDoesNotSplitMultiByteCharacters() {
-        // Each "🎉" is a single `Character` (one extended grapheme cluster)
-        // but multiple UTF-8 bytes/UTF-16 code units — a byte-oriented cap
-        // could slice through the middle of one and produce an invalid
-        // string. Character-based truncation never can.
-        let emojiString = String(repeating: "🎉", count: 20)
-        let result = InterpreterResult(returnValue: .string(emojiString), consoleLines: [])
-        let limits = ResultRendererLimits(returnValueCharacterLimit: 10, consoleCharacterLimit: 100)
-
-        let rendered = ResultRenderer.render(result, limits: limits)
-
-        // The serialized JSON is a leading quote followed by the emoji
-        // characters, so the first 10 characters are the quote plus the
-        // first 9 emoji — never a torn one.
-        #expect(rendered.prefix(10) == "\"" + String(repeating: "🎉", count: 9))
-        #expect(rendered.contains(ResultRenderer.truncationMarker))
-    }
-
-    // MARK: - Console output: included, capped independently
+    // MARK: - Console output
 
     @Test("console output is appended after the return value")
     func consoleOutputIsAppendedAfterReturnValue() {
@@ -101,76 +57,6 @@ struct ResultRendererTests {
         if let returnRange, let consoleRange {
             #expect(returnRange.lowerBound < consoleRange.lowerBound)
         }
-    }
-
-    @Test("console output over its cap is truncated independently of the return-value cap")
-    func consoleOutputOverCapIsTruncatedIndependently() {
-        let result = InterpreterResult(
-            returnValue: .string("ok"),
-            consoleLines: ["aaaaaaaaaa"] // 10 characters
-        )
-        let limits = ResultRendererLimits(returnValueCharacterLimit: 1_000, consoleCharacterLimit: 4)
-
-        let rendered = ResultRenderer.render(result, limits: limits)
-
-        // The return value (well under its generous cap) is untouched...
-        #expect(rendered.contains("\"ok\""))
-        // ...but the console section is cut down to its own small cap.
-        #expect(rendered.contains("aaaa"))
-        #expect(!rendered.contains("aaaaaaaaaa"))
-        #expect(rendered.contains(ResultRenderer.truncationMarker))
-    }
-
-    @Test("console output at its cap is not truncated")
-    func consoleOutputAtCapIsNotTruncated() {
-        let result = InterpreterResult(returnValue: .null, consoleLines: ["abcd"])
-        let limits = ResultRendererLimits(returnValueCharacterLimit: 1_000, consoleCharacterLimit: 4)
-
-        let rendered = ResultRenderer.render(result, limits: limits)
-
-        #expect(rendered.contains("abcd"))
-        #expect(!rendered.contains(ResultRenderer.truncationMarker))
-    }
-
-    // MARK: - Default limits, exercised at their real boundary
-
-    @Test("the default return-value limit truncates a value over 4,000 characters")
-    func defaultReturnValueLimitTruncatesOverFourThousandCharacters() {
-        let result = InterpreterResult(returnValue: .string(String(repeating: "a", count: 4_100)), consoleLines: [])
-
-        let rendered = ResultRenderer.render(result)
-
-        #expect(rendered.contains(ResultRenderer.truncationMarker))
-        #expect(rendered.contains("\(ResultRendererLimits.defaultReturnValueCharacterLimit)"))
-    }
-
-    @Test("the default console limit truncates output over 2,000 characters")
-    func defaultConsoleLimitTruncatesOverTwoThousandCharacters() {
-        let result = InterpreterResult(returnValue: .null, consoleLines: [String(repeating: "a", count: 2_100)])
-
-        let rendered = ResultRenderer.render(result)
-
-        #expect(rendered.contains(ResultRenderer.truncationMarker))
-        #expect(rendered.contains("\(ResultRendererLimits.defaultConsoleCharacterLimit)"))
-    }
-
-    // MARK: - Negative limits are clamped, never crash
-
-    @Test("a negative limit is clamped to zero rather than trapping in String.prefix")
-    func negativeLimitIsClampedToZero() {
-        let limits = ResultRendererLimits(returnValueCharacterLimit: -5, consoleCharacterLimit: -1)
-
-        #expect(limits.returnValueCharacterLimit == 0)
-        #expect(limits.consoleCharacterLimit == 0)
-
-        // Exercise the clamped limit through the real render path (not just
-        // the stored property) so a regression that clamps the property but
-        // not the enforced cap would still be caught.
-        let result = InterpreterResult(returnValue: .string("hi"), consoleLines: ["log"])
-        let rendered = ResultRenderer.render(result, limits: limits)
-
-        #expect(rendered.contains(ResultRenderer.truncationMarker))
-        #expect(!rendered.contains("\"hi\""))
     }
 
     // MARK: - Repairable errors

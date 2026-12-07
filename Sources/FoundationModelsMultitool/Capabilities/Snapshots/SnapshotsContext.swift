@@ -3,7 +3,7 @@
 //
 // The capability does NOT get a session key when it is built. The registry is
 // built before the session exists, and `MultiTool.forked()` gives the same
-// tool to a fork. Thus each verb reads `HookSession.current` when it runs: its
+// registry to a fork. Thus each verb reads `HookSession.current` when it runs: its
 // `sessionKey` names the timeline, and its `sessionID` is the owner that the
 // store checks. Router binds `HookSession.current` for each model call, and a
 // fork in a different working directory has its own key. A session that did

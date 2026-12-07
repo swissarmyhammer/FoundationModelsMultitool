@@ -25,6 +25,9 @@ struct ProviderFallbackTests {
     /// The other status of a refused key.
     private static let forbiddenStatus = 403
 
+    /// The HTTP status of a URL that is too long for the service.
+    private static let uriTooLongStatus = 414
+
     /// The status of a rate limit.
     private static let rateLimitStatus = 429
 
@@ -392,6 +395,31 @@ struct ProviderFallbackTests {
                         nextStep: WebSearchChain.correctionWaitStep)))
     }
 
+    /// Each provider, with its real adapter in the test.
+    private static let realProviders: [WebSearchProvider] = [
+        .braveHTML, .duckDuckGoHTML, .braveAPI(.literal(keyValue)), .tavily(.literal(keyValue)),
+        .exa(.literal(keyValue)), .serper(.literal(keyValue)), .kagi(.literal(keyValue))
+    ] + [URL(string: KeyedProviderCase.searxngBase)].compactMap { $0 }.map(WebSearchProvider.searxng)
+
+    /// The same query fails each time, thus a wait does not help.
+    @Test(
+        "a service that refuses the length of the query gives the step to search with fewer words",
+        arguments: realProviders)
+    func uriTooLongEndsWithFewerWordsStep(provider: WebSearchProvider) async throws {
+        let endpoint = Self.endpoint(provider.name)
+        let adapter = try QueryRoutedAdapter(wrapping: provider.searchAdapter, routes: ["swift": Self.url(endpoint)])
+        let stub = WebStub(routes: [endpoint: Self.textReply("too long", status: Self.uriTooLongStatus)])
+
+        let outcome = await Self.chain([(provider, adapter)], stub: stub).search(SearchQuery(text: "swift"))
+
+        #expect(
+            outcome
+                == .correction(
+                    Self.correctionText(
+                        "\(provider.name): the service refused the length of the query (HTTP 414).",
+                        nextStep: WebSearchChain.correctionNextStep)))
+    }
+
     @Test("a correction where no provider gave no results ends with the step to wait")
     func correctionWithoutNoResultsEndsWithWaitStep() async throws {
         let stub = WebStub(routes: [
@@ -520,6 +548,48 @@ struct ProviderFallbackTests {
                 == .hits(
                     provider: "duckDuckGoHTML", hits: Self.expectedHits(),
                     notes: ["freshness is not supported by duckDuckGoHTML and was ignored."]))
+    }
+
+    @Test("a count over the maximum of the winner adds one note with the two numbers")
+    func countOverTheMaximumAddsNote() async throws {
+        let stub = WebStub(routes: [Self.endpoint("braveHTML"): Self.hitsReply()])
+        let adapter = try FakeSearchAdapter(
+            name: "braveHTML", endpoint: Self.url(Self.endpoint("braveHTML")), supports: [.count],
+            maximumCount: Self.hitCount)
+        let chain = Self.chain([(.braveHTML, adapter)], stub: stub)
+
+        let over = await chain.search(SearchQuery(text: "swift", count: Self.hitCount + 1))
+        #expect(
+            over.hitNotes == ["braveHTML gives at most 3 results for one search, thus count 4 was sent as 3."])
+
+        let atMaximum = await chain.search(SearchQuery(text: "swift", count: Self.hitCount))
+        #expect(atMaximum.hitNotes == [])
+    }
+
+    @Test("a results page with fewer hits than the count adds one note with the two numbers")
+    func pageWithFewerHitsThanTheCountAddsNote() async throws {
+        let stub = WebStub(routes: [Self.endpoint("braveHTML"): Self.hitsReply()])
+        let adapter = try FakeSearchAdapter(
+            name: "braveHTML", endpoint: Self.url(Self.endpoint("braveHTML")), supports: [.count], sendsCount: false)
+        let chain = Self.chain([(.braveHTML, adapter)], stub: stub)
+
+        let over = await chain.search(SearchQuery(text: "swift", count: Self.hitCount + 1))
+        #expect(over.hitNotes == ["braveHTML reads one results page, and that page gave 3 results, not count 4."])
+
+        let whole = await chain.search(SearchQuery(text: "swift", count: Self.hitCount))
+        #expect(whole.hitNotes == [])
+        let noCount = await chain.search(SearchQuery(text: "swift"))
+        #expect(noCount.hitNotes == [])
+    }
+
+    @Test("a service that gets the count and has fewer hits adds no note")
+    func serviceWithFewerHitsThanTheCountAddsNoNote() async throws {
+        let stub = WebStub(routes: [Self.endpoint("braveAPI"): Self.hitsReply()])
+        let adapter = try FakeSearchAdapter(
+            name: "braveAPI", endpoint: Self.url(Self.endpoint("braveAPI")), supports: [.count])
+        let outcome = await Self.chain([(.braveAPI(.literal(Self.keyValue)), adapter)], stub: stub)
+            .search(SearchQuery(text: "swift", count: Self.hitCount + 1))
+        #expect(outcome.hitNotes == [])
     }
 
     @Test("a query field that the caller did not set adds no note")

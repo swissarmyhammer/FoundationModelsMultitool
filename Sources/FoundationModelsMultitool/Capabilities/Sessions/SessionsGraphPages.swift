@@ -67,7 +67,8 @@ extension SessionsGraphResolver {
 
 // MARK: - The cursor
 
-extension SessionsGraphInput {
+/// The readers of the arguments that only the `sessions` endpoint has.
+enum SessionsGraphInput {
     /// The session id of a page cursor, in any letter case.
     ///
     /// - Parameter text: The cursor, or `nil` for the first page.

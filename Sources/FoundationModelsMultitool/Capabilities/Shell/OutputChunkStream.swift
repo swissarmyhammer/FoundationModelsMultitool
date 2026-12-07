@@ -99,7 +99,8 @@ public struct ShellOutputEvent: Sendable, Equatable {
         /// `CommandRecord` of `ShellState`. In practice the two agree: the run
         /// body finalizes the record on each path out of it, an error included.
         /// Thus a host reads the marker as its cue to read the record back for
-        /// the authoritative status.
+        /// the authoritative status. A command that the system refused to start
+        /// for its length has the marker and no record.
         case completed
     }
 

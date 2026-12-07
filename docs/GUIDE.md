@@ -246,7 +246,10 @@ capability adds two verbs:
 - `tools.web.search` searches the web. It gives ranked hits (title, URL,
   snippet). It never fetches a page.
 - `tools.web.fetch` fetches one URL. It gives the page as markdown, text, or
-  raw content, in windows.
+  raw content. A snippet that omits `maxCharacters` gets the full page. A
+  snippet that gives it (1 or more, with no maximum) gets one window, and
+  `nextOffset` tells where the next window starts. `WebFetchPolicy.maxBytes`
+  bounds the download, and `notes` tells when the download stopped there.
 
 A snippet searches, and then fetches the pages that it selects, in parallel:
 
@@ -462,6 +465,52 @@ a fresh `runCode` sandbox can reach:
 - `elicit`
 - `notify`
 - `progress`
+- `fullText`
+
+`fullText(id)` gives the full text of a `runCode` result that did not fit in the
+context of the model. The host gives the limit (`ToolContext.modelTextBudget`),
+and with no limit there is no cut. The mark at the end of a cut result gives the
+call that reads the rest, for example `return fullText("01K…").slice(5120);`. The
+offset counts UTF-16 units, the same as a JavaScript string.
+
+When the JSON text of a returned string does not fit, the model gets the string with
+no quotes, after a line that says that it is a string. The limit counts this line and
+the mark too. When the string form does not fit and the JSON form fits, the model gets
+the cut JSON text. `fullText(id)` gives the text in the form that the model got: the
+string, or the JSON text. Each other value is always kept as its JSON text. When no
+form of the result fits, the model gets the smallest one, thus a text that is smaller
+than its cut form is never cut.
+
+The texts are in the memory of the `runCode` tool of the session. A new `runCode` tool
+has none of them: the host makes one after a restart of the process, and when it closes
+a session and opens it again. A fork starts with a copy of the texts of that moment, and
+then has its own texts. When the host gives new tools to the fork, the fork has none of
+the old texts. `fullText(id)` throws an error for a text that the session does not have
+now. The model then runs the snippet again.
+
+A tool cuts a text only when it knows the free tokens of the context. When
+`ToolContext.modelTextBudget` is `nil`, or when its `tokensLeft()` gives `nil`,
+the model gets the full text, with no cut and no mark. No number of this package
+replaces a value that is not known. This is true for `runCode`, and for each
+other tool with this limit that a host mounts directly (`docs/SECURITY.md` has
+the list).
+
+- `modelTextBudget` is `nil` when the host gives no budget, and for each
+  `tools.*` call in a snippet. The value of such a call goes to the snippet, not
+  to the model.
+- `tokensLeft()` gives `nil` when the host does not know the free tokens. A
+  session of FoundationModelsRouter calculates them from the size of the context
+  and the tokens in use. It does not know them in these two cases:
+  - The profile of the model has a context size of 0 or less, and the session has
+    no hard ceiling. This is an error in the profile, and the doctor of Router
+    reports it.
+  - The session object is gone while a background run of it continues. No model
+    reads the result of that run, thus the result uses no tokens.
+
+A host can also set a limit for one result: `TokenBudget.toolOutputLimit` of
+FoundationModelsRouter. `tokensLeft()` then gives the smaller of the free tokens
+and this limit. In the first case above, it gives this limit. In the second case,
+it gives `nil` also with this limit, because the session object has the limit.
 
 `wait` is not a usable global. The sandbox `wait()` is removed, because a
 snippet that waits for a background run holds the model for every session on
