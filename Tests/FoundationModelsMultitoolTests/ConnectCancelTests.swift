@@ -67,6 +67,19 @@ struct ConnectCancelTests {
         return (scripted, try await MCPTestSupport.clientTransport(serving: scripted, over: .inMemory))
     }
 
+    /// Waits until each replaced attempt of `server` closed its transport. The
+    /// test fails at once when the server did not start the close.
+    ///
+    /// - Parameter server: The server.
+    /// - Throws: When the server did not start the close of an attempt.
+    private static func waitForReplacedAttempts(of server: MCPServer) async throws {
+        let generation = await server.connectGeneration
+        for open in await server.openTransports.values where open.generation < generation {
+            let ending = try #require(open.ending, "the server keeps the transport of a replaced connect open")
+            await ending.value
+        }
+    }
+
     @Test("a connect in a task that is cancelled before the call changes nothing", arguments: ConnectForm.allCases)
     func aCancelBeforeTheFirstTry(_ form: ConnectForm) async throws {
         let (scripted, transport) = try await Self.makeScriptedPair()
@@ -254,6 +267,7 @@ struct ConnectCancelTests {
             connecting.cancel()
             await gated.release()
             let outcome = await connecting.result
+            try await Self.waitForReplacedAttempts(of: server)
 
             #expect(throws: CancellationError.self) { try outcome.get() }
             #expect(await gated.isClosed)
@@ -351,8 +365,9 @@ struct ConnectCancelTests {
     }
 
     /// The first attempt failed, and the delay before the second attempt holds
-    /// at its clock. The replacement comes during that delay. A loop that
-    /// continues calls the factory again.
+    /// at its clock. The clock opens only after the test, thus the replacement
+    /// ends the delay. A delay that the replacement cannot end is not in
+    /// `connectRaces`, and the test then fails before it waits.
     @Test("a disconnect and a newer connect between two tries stop the older connect", arguments: Replacement.allCases)
     func aReplacementBetweenTwoTries(_ replacement: Replacement) async throws {
         let (scripted, transport) = try await Self.makeScriptedPair()
@@ -361,35 +376,38 @@ struct ConnectCancelTests {
         let server = MCPTestSupport.makeServer(name: Self.serverName, clock: backoffClock)
 
         try await MCPTestSupport.withConnection(of: server) {
-            let connecting = EventRace.watch {
-                try await server.connect(
-                    via: {
-                        calls.increment()
-                        throw MCPError.connectionClosed
-                    }, backoffPolicy: Self.twoAttempts)
-            }
-            try await EventRace.firstOf(
-                { try? await backoffClock.waitForRecordedSleeps(atLeast: 1) }, or: { await connecting.waitForEnd() })
-            try #require(backoffClock.recordedSleeps == [Self.backoffDelay])
-            switch replacement {
-            case .disconnect: await server.disconnect()
-            case .newerConnect: try await server.connect(via: transport)
-            }
-            backoffClock.open()
-            let outcome = await connecting.task.result
+            try await ensuring({ backoffClock.open() }) {
+                let connecting = EventRace.watch {
+                    try await server.connect(
+                        via: {
+                            calls.increment()
+                            throw MCPError.connectionClosed
+                        }, backoffPolicy: Self.twoAttempts)
+                }
+                try await EventRace.firstOf(
+                    { try? await backoffClock.waitForRecordedSleeps(atLeast: 1) },
+                    or: { await connecting.waitForEnd() })
+                try #require(backoffClock.recordedSleeps == [Self.backoffDelay])
+                try #require(await server.connectRaces.count == 1, "a replacement cannot end the delay")
+                switch replacement {
+                case .disconnect: await server.disconnect()
+                case .newerConnect: try await server.connect(via: transport)
+                }
+                let outcome = await connecting.task.result
 
-            #expect(throws: CancellationError.self) { try outcome.get() }
-            #expect(calls.count == 1)
-            #expect(await server.state == (replacement == .disconnect ? .disconnected : .ready))
-            #expect(await (server.client != nil) == (replacement == .newerConnect))
+                #expect(throws: CancellationError.self) { try outcome.get() }
+                #expect(calls.count == 1)
+                #expect(await server.state == (replacement == .disconnect ? .disconnected : .ready))
+                #expect(await (server.client != nil) == (replacement == .newerConnect))
+            }
         }
         withExtendedLifetime(scripted) {}
     }
 
     /// The only attempt of the older connect holds at its gate. The newer
-    /// connect is in flight too when the time limit ends the older connect. An
+    /// connect is in flight too when the clock of the time limit opens. An
     /// older connect that moves the generation on discards the newer one.
-    @Test("an older connect that ends on its time limit does not discard a newer connect in flight")
+    @Test("the time limit of an older connect does not discard a newer connect in flight")
     func anOlderConnectThatTimesOutKeepsTheNewerOne() async throws {
         let (olderScripted, olderTransport) = try await Self.makeScriptedPair()
         let (newerScripted, newerTransport) = try await Self.makeScriptedPair()
@@ -419,29 +437,83 @@ struct ConnectCancelTests {
         withExtendedLifetime((olderScripted, newerScripted)) {}
     }
 
-    /// The transport of the older connect holds at its gate until the newer
-    /// connect is ready. Then the attempt of the older connect does not fail,
-    /// but the server is connected through the newer transport.
-    @Test("an older connect whose try succeeds after a newer connect throws", arguments: ConnectForm.allCases)
-    func aLateSuccessOfAnOlderConnectThrows(_ form: ConnectForm) async throws {
-        let (olderScripted, olderTransport) = try await Self.makeScriptedPair()
-        let (newerScripted, newerTransport) = try await Self.makeScriptedPair()
-        let older = GatedConnectTransport(wrapping: olderTransport)
+    /// The server of the older connect never answers `initialize`, and the clock
+    /// of the time limit never opens. Thus only the newer connect can end the
+    /// older one. An older connect that still waits is in `connectRaces`, and
+    /// the test then fails before it waits.
+    @Test("a newer connect ends an older one whose server is silent", arguments: ConnectForm.allCases)
+    func aNewerConnectEndsASilentOlderOne(_ form: ConnectForm) async throws {
+        let (scripted, newerTransport) = try await Self.makeScriptedPair()
+        let silent = AnsweringTransport(answer: .silence)
+        let server = MCPTestSupport.makeServer(name: Self.serverName, connectAttemptClock: GatedClock())
+
+        try await MCPTestSupport.withConnection(of: server) {
+            let older = try await EventRace.watch(
+                { try await form.connect(server) { silent } }, untilOpen: silent.requestArrival,
+                orFail: "the older connect ended before it sent its first request")
+            try await server.connect(via: newerTransport)
+            try #require(await server.connectRaces.isEmpty, "the older connect waits for its silent server")
+            let outcome = await older.task.result
+            try await Self.waitForReplacedAttempts(of: server)
+
+            #expect(throws: CancellationError.self) { try outcome.get() }
+            #expect(await silent.isClosed)
+            #expect(await server.state == .ready)
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
+    /// What ends the wait of a connect for the close of the old transport.
+    enum EndOfWait: CaseIterable, Sendable {
+        /// A cancel of the task of the connect.
+        case cancel
+
+        /// A `disconnect()`.
+        case disconnect
+    }
+
+    /// The close of the old transport holds at its gate until the connect ended.
+    /// A wait that only the close can end is not in `connectRaces`, and the test
+    /// then fails before it waits.
+    @Test("a connect that waits for the close of the old transport ends at once", arguments: EndOfWait.allCases)
+    func aConnectThatWaitsForTheOldTransportEndsAtOnce(_ end: EndOfWait) async throws {
+        let (scripted, transport) = try await Self.makeScriptedPair()
+        let closing = GatedDisconnectTransport(wrapping: transport)
+        let calls = CallCounter()
         let server = MCPTestSupport.makeServer(name: Self.serverName)
 
         try await MCPTestSupport.withConnection(of: server) {
-            let olderConnect = try await EventRace.watch(
-                { try await form.connect(server) { older } }, untilOpen: older.connectArrival,
-                orFail: "the older connect ended before its transport was in flight")
-            try await server.connect(via: newerTransport)
-            await older.release()
-            let outcome = await olderConnect.task.result
+            try await ensuring({ await closing.release() }) {
+                try await server.connect(via: closing)
+                let connecting = try await EventRace.watch(
+                    {
+                        try await server.connect(via: {
+                            calls.increment()
+                            throw MCPError.connectionClosed
+                        })
+                    }, untilOpen: closing.disconnectArrival,
+                    orFail: "the connect ended before it closed the old transport")
+                #expect(await server.state == .connecting)
+                try #require(await server.connectRaces.count == 1, "only the close can end the wait of the connect")
+                let disconnecting: Task<Void, Never>?
+                switch end {
+                case .cancel:
+                    connecting.task.cancel()
+                    disconnecting = nil
+                case .disconnect:
+                    disconnecting = Task { await server.disconnect() }
+                }
+                let outcome = await connecting.task.result
 
-            #expect(throws: CancellationError.self) { try outcome.get() }
-            #expect(await older.connectEndedByClose == false, "the older try must not fail in this test")
-            #expect(await server.state == .ready)
+                #expect(throws: CancellationError.self) { try outcome.get() }
+                #expect(await server.state == .disconnected)
+                await closing.release()
+                await disconnecting?.value
+                await server.disconnect()
+                #expect(calls.count == 0, "the stale connect must not start its transport")
+            }
         }
-        withExtendedLifetime((olderScripted, newerScripted)) {}
+        withExtendedLifetime(scripted) {}
     }
 
     /// The close of the transport ends the attempt. A loop that continues calls
@@ -469,5 +541,126 @@ struct ConnectCancelTests {
             #expect(await server.state == .disconnected)
         }
         withExtendedLifetime(scripted) {}
+    }
+
+    // MARK: - The time limit and the success
+
+    /// The state that the time limit of the last attempt leaves.
+    private static let timedOutState = MCPServerState.faulted(String(describing: MCPServerError.connectAttemptTimedOut))
+
+    /// The first attempt passes its time limit. The server then answers during
+    /// the delay, which holds at its clock. A late success that is not discarded
+    /// writes the record of a ready server, and that is the failure event.
+    @Test("a success during the delay after a time limit is discarded")
+    func aLateSuccessDuringTheDelayIsDiscarded() async throws {
+        let (lateScripted, lateTransport) = try await Self.makeScriptedPair()
+        let (scripted, transport) = try await Self.makeScriptedPair()
+        let late = GatedConnectTransport(wrapping: lateTransport)
+        let backoffClock = GatedClock()
+        let attemptClock = GatedClock()
+        let calls = CallCounter()
+        let ready = TestGate()
+        let discarded = TestGate()
+        let logger = RecordHookLogHandler.makeLogger(label: "connect-cancel-test") { message in
+            switch message {
+            case MultitoolTelemetry.LogMessage.mcpServerInitialized.rawValue: ready.open()
+            case MultitoolTelemetry.LogMessage.mcpStaleFailureDiscarded.rawValue,
+                MultitoolTelemetry.LogMessage.mcpStaleSuccessDiscarded.rawValue:
+                discarded.open()
+            default: break
+            }
+        }
+        let server = MCPTestSupport.makeServer(
+            name: Self.serverName, clock: backoffClock, connectAttemptClock: attemptClock, logger: logger)
+
+        try await MCPTestSupport.withConnection(of: server) {
+            try await ensuring({
+                await late.release()
+                backoffClock.open()
+            }) {
+                let connecting = try await EventRace.watch(
+                    {
+                        try await server.connect(
+                            via: { calls.increment() == 1 ? late : transport }, backoffPolicy: Self.twoAttempts)
+                    }, awaiting: {
+                        try? await late.connectArrival.wait()
+                        try? await attemptClock.waitForRecordedSleeps(atLeast: 1)
+                    }, requiring: { late.connectArrival.isOpen && attemptClock.recordedSleeps.count == 1 },
+                    orFail: "the connect ended before its first attempt was in flight")
+                attemptClock.openRecordedSleeps()
+                try await EventRace.firstOf(
+                    { try? await backoffClock.waitForRecordedSleeps(atLeast: 1) },
+                    or: { await connecting.waitForEnd() })
+                try #require(backoffClock.recordedSleeps == [Self.backoffDelay])
+                await late.release()
+                try await EventRace.requireOpen(
+                    discarded, orFirstOf: { try? await ready.wait() },
+                    orFail: "the attempt that passed its time limit made the server ready")
+
+                #expect(await server.state == .connecting)
+                #expect(await late.isClosed)
+                backoffClock.open()
+                try await connecting.task.value
+                #expect(calls.count == 2)
+                #expect(await server.state == .ready)
+            }
+        }
+        withExtendedLifetime((lateScripted, scripted)) {}
+    }
+
+    /// The record of the ready server opens the clock of the time limit. Thus the
+    /// limit ends after the success, and before or after the connect returns.
+    /// The success owns the result in each of the two orders.
+    @Test("a time limit that ends after the success changes nothing")
+    func aTimeLimitAfterTheSuccessChangesNothing() async throws {
+        let (scripted, transport) = try await Self.makeScriptedPair()
+        let attemptClock = GatedClock()
+        let logger = RecordHookLogHandler.makeLogger(label: "connect-cancel-test") { message in
+            guard message == MultitoolTelemetry.LogMessage.mcpServerInitialized.rawValue else { return }
+            attemptClock.open()
+        }
+        let server = MCPTestSupport.makeServer(
+            name: Self.serverName, connectAttemptClock: attemptClock, logger: logger)
+
+        try await MCPTestSupport.withConnection(of: server) {
+            try await server.connect(via: transport, backoffPolicy: Self.twoAttempts)
+            try await attemptClock.sleepEnd.wait()
+
+            #expect(await server.state == .ready)
+            #expect(await server.client != nil)
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
+    /// The server never answers. A wait for the ready server starts before the
+    /// time limit ends. The test reads the state before it waits for the end of
+    /// that wait, thus a server that stays `.connecting` fails the test and does
+    /// not hang it.
+    @Test("the time limit of the last try ends each wait for the ready server")
+    func theLastTimeLimitEndsTheWaitForReady() async throws {
+        let silent = AnsweringTransport(answer: .silence)
+        let attemptClock = GatedClock()
+        let server = MCPTestSupport.makeServer(name: Self.serverName, connectAttemptClock: attemptClock)
+
+        try await MCPTestSupport.withConnection(of: server) {
+            let connecting = try await EventRace.watch(
+                { try await server.connect(via: silent, backoffPolicy: BackoffPolicy(maxAttempts: 1)) },
+                untilOpen: silent.requestArrival, orFail: "the connect ended before it sent its first request")
+            let waiting = Task { try await server.waitUntilReady() }
+            attemptClock.open()
+            let outcome = await connecting.task.result
+            let isClosed = await silent.isClosed
+            let state = await server.state
+
+            #expect(throws: MCPServerError.self) { try outcome.get() }
+            #expect(isClosed, "the connect threw before its transport closed")
+            guard state == Self.timedOutState else {
+                waiting.cancel()
+                Issue.record("expected \(Self.timedOutState), got \(state)")
+                return
+            }
+            await #expect(throws: MCPServerError.notReady(Self.timedOutState)) { try await waiting.value }
+            await #expect(throws: MCPServerError.notReady(Self.timedOutState)) { try await server.waitUntilReady() }
+        }
     }
 }
