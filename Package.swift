@@ -127,19 +127,23 @@ private let shellProducts: [Target.Dependency] = [
 /// Upstream writes the module and each type above. The fork adds no module and
 /// changes no name, thus each ported file stays the same.
 ///
-/// The fork exists for two corrections. Upstream does not carry them yet:
+/// The fork exists for corrections that upstream does not carry. Two examples:
 ///
 /// - Card `^qba8j6x`: the upstream `HTTPClientTransport` keeps one
 ///   `lastEventID` for all of its SSE streams together. Thus a stream that
-///   connects again asks the server for the events of a different stream.
+///   connects again asks the server for the events of a different stream. No
+///   test of this package protects this correction.
 /// - Card `^m9d5xdd`: the upstream `StatefulHTTPServerTransport` loses a
 ///   message that the server sends before the client opened its event stream,
-///   also a question of a call. Thus the call waits with no end.
+///   also a question of a call. Thus the call waits with no end. Two tests
+///   fail with that transport:
+///   `LoopbackHTTPServerTests.aMessageBeforeTheEventStreamReachesTheClient`
+///   and `MCPElicitationTests.aQuestionBeforeTheEventStreamReachesTheClient`.
 ///
-/// The dependency goes back to `modelcontextprotocol` when a released version
-/// there carries the two corrections, and not before. `MCPConsolidationTests`
-/// reads this URL and fails on a change back to upstream, thus a commit that
-/// goes back must change that suite too.
+/// The log of the fork is the full list. Before the dependency goes back to
+/// `modelcontextprotocol`, compare the fork with upstream: run
+/// `git log upstream/main..main` in the fork. Upstream must carry the change
+/// of each commit there. No test reads the URL of this dependency.
 ///
 /// The helper above does not fit it. `swissArmyHammerPackage(name:)`
 /// builds the `git@github.com:` URL of the five packages this organization
@@ -564,13 +568,13 @@ let package = Package(
         // promise, and a floor would let one package move alone.
         .package(url: "https://github.com/swiftlang/\(subprocessPackage).git", exact: "1.0.0-beta.1"),
         // The package of `mcpProducts` — see its documentation above for the
-        // fork and the defect behind it.
+        // fork and the defects behind it.
         //
-        // The `main` branch of the fork, and not a version tag. The correction
-        // of card `^qba8j6x` lands on that branch, and this package follows it
+        // The `main` branch of the fork, and not a version tag. The corrections
+        // of the fork land on that branch, and this package follows them
         // there. A tag cannot do that. Upstream releases this package, and a
-        // tag of the fork would be one more release to cut for each change to
-        // the correction.
+        // tag of the fork would be one more release to cut for each
+        // correction.
         //
         // The cost is that a branch carries no compatible-range promise, thus
         // `swift package update` moves this dependency to whatever the branch

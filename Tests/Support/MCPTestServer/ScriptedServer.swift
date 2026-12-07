@@ -679,12 +679,35 @@ public actor ScriptedServer {
             inputSchema: JSONSchemaBuilder.emptySchema
         ) { [weak self] params in
             try await Self.withResolvedSelf(self) { instance in
-                let result = try await instance.server.requestElicitation(
-                    message: message, requestedSchema: requestedSchema, _meta: elicitationMeta(params))
-                await instance.recordElicitationResult(result)
+                let result = try await instance.ask(
+                    message, requestedSchema: requestedSchema, meta: elicitationMeta(params))
                 return Self.buildElicitationResult(from: result)
             }
         }
+    }
+
+    /// Asks the client one form-mode question, and records the answer in
+    /// ``receivedElicitationResults`` — the step of each tool that asks a
+    /// form-mode question, also of a tool that a test writes itself.
+    ///
+    /// In a handler, the question belongs to the call of that handler. Thus
+    /// it goes on the stream of the messages that the handler sent before it,
+    /// and after them.
+    ///
+    /// - Parameters:
+    ///   - message: The message shown to the user in the prompt.
+    ///   - requestedSchema: The schema of the elicited response.
+    ///   - meta: The `_meta` of the `elicitation/create`. The default sends no
+    ///     `_meta`.
+    /// - Returns: The answer of the client.
+    /// - Throws: What `MCP.Server.requestElicitation` throws.
+    public func ask(
+        _ message: String, requestedSchema: Elicitation.RequestSchema, meta: Metadata? = nil
+    ) async throws -> CreateElicitation.Result {
+        let result = try await server.requestElicitation(
+            message: message, requestedSchema: requestedSchema, _meta: meta)
+        recordElicitationResult(result)
+        return result
     }
 
     /// Registers a tool that asks two questions in one call: it asks the
@@ -712,12 +735,9 @@ public actor ScriptedServer {
             inputSchema: JSONSchemaBuilder.emptySchema
         ) { [weak self] _ in
             try await Self.withResolvedSelf(self) { instance in
-                let server = instance.server
-                let first = Task {
-                    try await server.requestElicitation(message: messages.first, requestedSchema: requestedSchema)
-                }
+                let first = Task { try await instance.ask(messages.first, requestedSchema: requestedSchema) }
                 await beforeSecond()
-                _ = try await server.requestElicitation(message: messages.second, requestedSchema: requestedSchema)
+                _ = try await instance.ask(messages.second, requestedSchema: requestedSchema)
                 return Self.buildElicitationResult(from: try await first.value)
             }
         }
