@@ -95,21 +95,25 @@ struct ToolParameterDescriptionTests {
         #expect(undescribed.sorted() == [])
     }
 
-    @Test("each tool type of the sources is in the check of the descriptions")
+    @Test("each tool type of the module is in the check of the descriptions")
     func eachToolTypeIsInTheCheck() throws {
-        let sources = RepositoryFile.root.appendingPathComponent("Sources")
-        let declaration = /(?:struct|class|actor)\s+(\w+)(?:<[^>]*>)?\s*:[^{]*\b(?:Tool|GraphQLEndpointTool)\b[^{]*\{/
-        let files = try FileManager.default.subpathsOfDirectory(atPath: sources.path).filter { $0.hasSuffix(".swift") }
-        let declared = try files.flatMap { file in
-            try String(contentsOf: sources.appendingPathComponent(file), encoding: .utf8)
-                .split(separator: "\n")
-                .filter { !$0.drop(while: \.isWhitespace).hasPrefix("//") }
-                .compactMap { $0.firstMatch(of: declaration).map { String($0.1) } }
+        let declared = ToolConformances.typeNames(in: "FoundationModelsMultitool")
+        let checked = try Self.tools().map { tool in
+            String(String(describing: type(of: tool)).prefix { $0 != "<" })
         }
-        let checked = try Self.tools().map { String(describing: type(of: $0)) }
 
         #expect(declared.contains("SessionsTool"))
-        #expect(Set(declared).subtracting(checked).subtracting(Self.forwardingTypes) == [])
+        #expect(declared.subtracting(checked).subtracting(Self.forwardingTypes) == [])
+    }
+
+    /// A type that gets its conformance from an extension.
+    fileprivate struct ExtendedTool<Value: Sendable>: Sendable {}
+
+    @Test("the search of the tool types finds a type that names only a refined protocol, and a generic type with an extension")
+    func theSearchFindsEachForm() {
+        let found = ToolConformances.typeNames(in: "FoundationModelsMultitoolTests")
+
+        #expect(found.isSuperset(of: ["NotesOperationTool", "ExtendedTool"]), "found: \(found.sorted())")
     }
 
     @Test("a description that is a constant is in the schema")
@@ -118,4 +122,12 @@ struct ToolParameterDescriptionTests {
 
         #expect(operation.description == SessionsToolText.optionalSessionReference)
     }
+}
+
+extension ToolParameterDescriptionTests.ExtendedTool: Tool {
+    var name: String { "extended" }
+    var description: String { "A tool of a test." }
+    var parameters: GenerationSchema { GeneratedContent.generationSchema }
+
+    func call(arguments: GeneratedContent) async throws -> String { "" }
 }

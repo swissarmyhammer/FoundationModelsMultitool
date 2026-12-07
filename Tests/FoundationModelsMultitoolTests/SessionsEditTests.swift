@@ -279,10 +279,9 @@ struct SessionsEditTests {
         #expect(!called.answer.codes.isEmpty)
     }
 
-    @Test("an edit that must remove a stored tag outside the tag rule changes no field")
-    func aStoredTagOutsideTheRuleChangesNothing() async throws {
+    @Test("an edit of the tags removes a stored tag outside the tag rule")
+    func aStoredTagOutsideTheRuleGoesAway() async throws {
         let storedTags: Set<String> = ["my tag"]
-        let start = try await Self.session(tags: storedTags) { _ in }
         let byTool = try await Self.session(tags: storedTags) { directory in
             try await Self.call(Self.editOp, [("title", Self.newTitle), ("tags", ["new"])], on: directory)
         }
@@ -291,10 +290,73 @@ struct SessionsEditTests {
                 "updateSession(input: {id: $id, title: \"\(Self.newTitle)\", tags: [\"new\"]})", on: directory)
         }
 
-        #expect(byTool.answer.contains("\"my tag\" in tags is not a valid tag"), "answer: \(byTool.answer)")
-        #expect(byGraph.answer.toolAnswers == [byTool.answer])
-        #expect(byTool.session == start.session)
-        #expect(byGraph.session == start.session)
+        #expect(byTool.session.tags == ["new"], "answer: \(byTool.answer)")
+        #expect(byTool.session.title == Self.newTitle)
+        #expect(byGraph.session.tags == ["new"], "errors: \(byGraph.answer.messages)")
+        #expect(byGraph.session.title == Self.newTitle)
+    }
+
+    @Test("untag session removes a stored tag outside the rule, and ignores a tag that the session does not have")
+    func anUntagHasNoTagRule() async throws {
+        let storedTags: Set<String> = ["my tag", "kept"]
+        let byTool = try await Self.session(tags: storedTags) { directory in
+            try await Self.call("untag session", [("tags", ["my tag", "not here"])], on: directory)
+        }
+        let byGraph = try await Self.session(tags: storedTags) { directory in
+            try await Self.mutate("untagSession(input: {id: $id, tags: [\"my tag\", \"not here\"]})", on: directory)
+        }
+
+        #expect(byTool.session.tags == ["kept"], "answer: \(byTool.answer)")
+        #expect(byGraph.session.tags == ["kept"], "errors: \(byGraph.answer.messages)")
+        #expect(byGraph.answer.codes.isEmpty)
+    }
+
+    /// Stored tags that the normal read of a text changes.
+    static let unusualTags = ["#urgent", "#my tag", "my tag ", " urgent"]
+
+    /// Runs a change of the tags in the tool and in the endpoint.
+    ///
+    /// - Parameters:
+    ///   - operation: The op string and the mutation.
+    ///   - tags: The tags of the call.
+    ///   - stored: The tags of the session before the call.
+    /// - Returns: The tags after the call of the tool, and after the mutation.
+    /// - Throws: What the tool or the endpoint throws.
+    private static func tags(
+        after operation: (op: String, mutation: String), _ tags: [String], of stored: Set<String>
+    ) async throws -> [Set<String>] {
+        let byTool = try await session(tags: stored) { directory in
+            try await call(operation.op, [("tags", tags)], on: directory)
+        }
+        let list = String(decoding: try JSONEncoder().encode(tags), as: UTF8.self)
+        let byGraph = try await session(tags: stored) { directory in
+            try await mutate("\(operation.mutation)(input: {id: $id, tags: \(list)})", on: directory)
+        }
+        return [byTool.session.tags, byGraph.session.tags]
+    }
+
+    @Test("the exact text of a stored tag removes it, keeps it and adds it again", arguments: unusualTags)
+    func theExactTextIsTheStoredTag(_ tag: String) async throws {
+        let edit = (op: Self.editOp, mutation: "updateSession")
+        let untagged = try await Self.tags(after: ("untag session", "untagSession"), [tag], of: [tag, "kept"])
+        let kept = try await Self.tags(after: edit, [tag, "new"], of: [tag, "old"])
+        let added = try await Self.tags(after: ("tag session", "tagSession"), [tag, "new"], of: [tag])
+
+        #expect(untagged == [["kept"], ["kept"]])
+        #expect(kept == [[tag, "new"], [tag, "new"]])
+        #expect(added == [[tag, "new"], [tag, "new"]])
+    }
+
+    @Test(
+        "with urgent and #urgent stored, the exact text decides; a text that is no stored tag has the normal read",
+        arguments: [
+            (["urgent", "#urgent"], "urgent", ["#urgent"]), (["urgent", "#urgent"], "#urgent", ["urgent"]),
+            (["urgent"], "#urgent", []), (["urgent"], " urgent ", []), (["#urgent"], "urgent", ["#urgent"]),
+        ] as [(Set<String>, String, Set<String>)])
+    func theExactTextDecides(_ stored: Set<String>, _ given: String, _ expected: Set<String>) async throws {
+        let tags = try await Self.tags(after: ("untag session", "untagSession"), [given], of: stored)
+
+        #expect(tags == [expected, expected])
     }
 
     /// The blank values of a key, as JSON.
