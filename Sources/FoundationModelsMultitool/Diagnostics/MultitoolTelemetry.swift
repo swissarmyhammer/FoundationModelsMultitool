@@ -419,6 +419,11 @@ enum MultitoolTelemetry {
         /// change of it. Level: `error`.
         case sessionAnchorChainReadFailed = "session anchor chain read failed"
 
+        /// The report of a `shell` `execute` call is not a JSON object. The
+        /// snippet then gets the text of the report and no fields. Level:
+        /// `error`.
+        case shellReportDecodeFailed = "shell report decode failed"
+
         /// A rebuild of the surface after a change of an MCP server failed,
         /// and the old surface stays. Level: `warning`.
         case surfaceRebuildFailed = "surfaceRebuildFailed"

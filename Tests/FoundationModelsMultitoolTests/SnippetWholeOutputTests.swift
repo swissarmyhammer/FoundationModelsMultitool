@@ -22,12 +22,39 @@ struct SnippetWholeOutputTests {
     private static let hundredLines =
         #"i=1; while [ $i -le 100 ]; do if [ $i = 10 ]; then echo "FAIL: test_x"; else echo "line $i"; fi; i=$((i+1)); done"#
 
-    private static func run(_ code: String) async throws -> String {
-        let root = TestSupport.makeTemporaryDirectory(named: "SnippetWholeOutputTests")
+    /// Runs a snippet with the shell capability in a new root folder.
+    ///
+    /// - Parameter code: Gives the snippet for the root folder.
+    /// - Returns: The answer of `runCode`.
+    private static func run(_ code: (URL) -> String) async throws -> String {
+        let root = makeRoot()
         let registry = try MultiTool.Builder(mode: .open)
             .withShell(storeDirectory: root.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
             .buildRegistry()
-        return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
+        return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code(root)))
+    }
+
+    /// Runs a snippet that does not use the root folder.
+    ///
+    /// - Parameter code: The snippet.
+    /// - Returns: The answer of `runCode`.
+    private static func run(_ code: String) async throws -> String {
+        try await run { _ in code }
+    }
+
+    /// Makes a root folder that the suite removes.
+    private static func makeRoot() -> URL {
+        TestSupport.makeTemporaryDirectory(named: "SnippetWholeOutputTests")
+    }
+
+    /// Makes the verb with no capability around it, over a new store.
+    ///
+    /// - Returns: The verb, its store, and the root folder of the store.
+    /// - Throws: When the store does not open.
+    private static func makeVerb() throws -> (verb: Execute, state: ShellState, root: URL) {
+        let root = makeRoot()
+        let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
+        return (Execute(runner: ShellRunner(state: state)), state, root)
     }
 
     @Test("checked24 13710: filtering r.output for a header finds a line before the tail")
@@ -67,16 +94,11 @@ struct SnippetWholeOutputTests {
     /// lost with no mark.
     @Test("a snippet gets each field of a report that is too long for a model")
     func aLongReportKeepsItsNote() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: "SnippetWholeOutputTests")
-        let registry = try MultiTool.Builder(mode: .open)
-            .withShell(storeDirectory: root.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
-            .buildRegistry()
-        let code =
+        let output = try await Self.run { root in
             "const r = await tools.shell.execute({ command: \(Self.jsString(Self.longLine)), "
-            + "workingDirectory: \(Self.jsString(root.lastPathComponent)) }); "
-            + "return [r.exitCode, r.output[0].length, typeof r.note];"
-
-        let output = try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
+                + "workingDirectory: \(Self.jsString(root.lastPathComponent)) }); "
+                + "return [r.exitCode, r.output[0].length, typeof r.note];"
+        }
 
         #expect(output.hasPrefix(#"[0,5000,"string"]"#), "output was: \(output)")
     }
@@ -85,10 +107,7 @@ struct SnippetWholeOutputTests {
     /// the report, thus the report fits in the budget of the host.
     @Test("the report of a direct call fits in the budget of the host, and is whole with no budget")
     func aDirectCallFitsInTheBudget() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: "SnippetWholeOutputTests")
-        let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
-
-        let verb = Execute(runner: ShellRunner(state: state))
+        let (verb, _, _) = try Self.makeVerb()
 
         let cut = try await withModelTextBudget(.units(1_000)) {
             try await verb.call(arguments: ExecuteArguments(command: Self.longLine))
@@ -104,9 +123,7 @@ struct SnippetWholeOutputTests {
     /// nothing.
     @Test("a report tells when the stored output cannot be read")
     func anUnreadableStoreIsTold() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: "SnippetWholeOutputTests")
-        let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
-        let verb = Execute(runner: ShellRunner(state: state))
+        let (verb, state, _) = try Self.makeVerb()
         let report = try await verb.call(arguments: ExecuteArguments(command: "echo hi"))
         let records = await state.listCommands()
         let commandID = try #require(records.first).id
@@ -129,9 +146,7 @@ struct SnippetWholeOutputTests {
     /// the store again, and then it has the whole output.
     @Test("a snippet that reads the store after the report could not gets the output with no note")
     func aSecondReadThatSucceedsRemovesTheNote() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: "SnippetWholeOutputTests")
-        let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
-        let verb = Execute(runner: ShellRunner(state: state))
+        let (verb, state, root) = try Self.makeVerb()
         _ = try await verb.call(arguments: ExecuteArguments(command: "echo hi"))
         let records = await state.listCommands()
         let commandID = try #require(records.first).id

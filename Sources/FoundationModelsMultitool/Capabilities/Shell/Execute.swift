@@ -205,14 +205,22 @@ extension Execute: SnippetOutputShaping {
     /// (see `RunToCompletionInnerTool`).
     ///
     /// An inner call has no budget of the model, thus the text is the whole
-    /// JSON of the report, however long its lines are.
+    /// JSON of the report, however long its lines are. A text that is not a JSON
+    /// object is a fault of this verb: a debug build stops, and a release build
+    /// writes the fault to the log and gives the text to the snippet.
     ///
     /// - Parameter output: The text the call gave.
     /// - Returns: The value for the snippet.
     func snippetValue(ofOutput output: String) async -> InterpreterValue {
-        guard let decoded = try? JSONDecoder().decode(InterpreterValue.self, from: Data(output.utf8)),
-            case .object(var fields) = decoded
-        else { return .string(output) }
+        var fields: [String: InterpreterValue]
+        do {
+            fields = try JSONDecoder().decode([String: InterpreterValue].self, from: Data(output.utf8))
+        } catch {
+            assertionFailure("The report of a command is not a JSON object: \(error)")
+            MultitoolTelemetry.logger.log(
+                .shellReportDecodeFailed, level: .error, metadata: MultitoolTelemetry.errorMetadata(of: error))
+            return .string(output)
+        }
         if case .string(let commandID)? = fields[Self.commandIDField] {
             await Self.addWholeOutput(of: commandID, in: runner.state, to: &fields)
         }
