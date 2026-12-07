@@ -191,7 +191,11 @@ struct RunCodeBudgetTests {
             "return await tools.runCode(\(ToolAPIRenderer.jsStringLiteral(code)));", on: runCode, in: nil)
         #expect(nested.hasPrefix("900"), "the text was: \(nested)")
         let other = try await Self.run(code, on: try Self.makeRunCode(), in: nil)
-        #expect(other.contains("or another session made the result"), "the text was: \(other)")
+        #expect(
+            other.contains(
+                "no full text has the id \"\(rest.id)\" in this session now. "
+                    + "Run the snippet that made the result again."),
+            "the text was: \(other)")
     }
 
     @Test("a fork reads the full texts from before the fork, and no session reads the later texts of the other")

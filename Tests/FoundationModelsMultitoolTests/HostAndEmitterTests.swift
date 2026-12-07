@@ -23,7 +23,8 @@ private let renderedRecorderResult = "\"\(recorderResult)\""
 
 /// Phase-1 coverage for eventplan.md § "MultiTool is a host and an emitter".
 ///
-/// `MultiTool` wires no emitter protocol, and it forks by identity.
+/// `MultiTool` wires no emitter protocol, and its fork is a copy with the same
+/// registry and its own store of full texts.
 ///
 /// The emitter half is the ambient route. A registered tool posts through
 /// `ToolContext.current` and the event arrives at whichever sink the host bound

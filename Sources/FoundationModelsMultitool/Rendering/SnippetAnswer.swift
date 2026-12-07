@@ -102,21 +102,58 @@ struct SnippetAnswer {
         let whole = wholeText
         return try await ModelTextRoom.fit(whole, in: budget) { room in
             guard !sections.isEmpty, try await !room.holds(whole) else { return whole }
-            let cut = try await fitting(sections, in: room, using: store)
-            guard cut[0].text.isCut, case .result(let result, _) = content, case .string(let string) = result.returnValue
-            else { return keeping(cut, of: sections, in: store) }
-            // A string that does not fit goes to the model as itself, and not
-            // as JSON. The model reads a long text in parts, and each part is
-            // the return value of a snippet. With JSON, each part would add
-            // one more level of escapes. The lead tells the model that it
-            // reads a string.
-            let plain = [Section(lead: Self.stringLead, text: string)] + sections.dropFirst()
-            return keeping(try await fitting(plain, in: room, using: store), of: plain, in: store)
+            var forms = [try await form(of: sections, in: room, using: store)]
+            if case .result(let result, _) = content, case .string(let string) = result.returnValue {
+                // A cut string goes to the model as itself, and not as JSON. The
+                // model reads a long text in parts, and each part is the return
+                // value of a snippet. With JSON, each part would add one more
+                // level of escapes. The lead tells the model that it reads a
+                // string.
+                let plain = [Section(lead: Self.stringLead, text: string)] + sections.dropFirst()
+                let isCut = forms[0].texts[0].isCut
+                forms.insert(try await form(of: plain, in: room, using: store), at: isCut ? 0 : 1)
+            }
+            guard let form = try await choice(of: forms, whole: whole, in: room) else { return whole }
+            for (source, text) in zip(form.sources, form.texts) where text.isCut { store.keep(source) }
+            return form.answer
         }
     }
 
-    /// One text of the answer in the room of the model, and its source.
-    private typealias FittedSection = (source: FullTextStore.Source, text: ModelText.Fitted)
+    /// One form of the answer for the room of the model.
+    private struct Form {
+        /// The source of the text of each section.
+        let sources: [FullTextStore.Source]
+
+        /// The text of each section for the model.
+        let texts: [ModelText.Fitted]
+
+        /// The complete text that the model reads, with each fixed text.
+        let answer: String
+    }
+
+    /// Chooses the form that the model reads.
+    ///
+    /// The comparison uses only complete texts, with each fixed text. The line
+    /// about a string and the mark of a cut also use tokens, thus a form with a
+    /// small part of the value can be larger than a form with all of it.
+    ///
+    /// - Parameters:
+    ///   - forms: The forms, the best one first.
+    ///   - whole: The full text of the answer, which does not fit.
+    ///   - room: The room.
+    /// - Returns: The first form that fits. When none fits, the smallest form,
+    ///   or `nil` when the full text is not larger than that form.
+    /// - Throws: The error of the token counter of the host.
+    private func choice(of forms: [Form], whole: String, in room: ModelTextRoom) async throws -> Form? {
+        var smallest: Form?
+        var smallestSize = try await room.countTokens(whole)
+        for form in forms {
+            if try await room.holds(form.answer) { return form }
+            let size = try await room.countTokens(form.answer)
+            if size < smallestSize { (smallest, smallestSize) = (form, size) }
+        }
+        return smallest
+    }
 
     /// Makes the texts of the sections fit in a room, beside the fixed text of
     /// the answer.
@@ -125,11 +162,11 @@ struct SnippetAnswer {
     ///   - sections: The sections.
     ///   - room: The room.
     ///   - store: The store that gives the id of each text.
-    /// - Returns: The text of each section for the model.
+    /// - Returns: The form of the answer. The store does not keep its texts yet.
     /// - Throws: The error of the token counter of the host.
-    private func fitting(
-        _ sections: [Section], in room: ModelTextRoom, using store: FullTextStore
-    ) async throws -> [FittedSection] {
+    private func form(
+        of sections: [Section], in room: ModelTextRoom, using store: FullTextStore
+    ) async throws -> Form {
         let sources = sections.map { store.source(of: $0.text) }
         let parts = sources.map { source in
             ModelTextRoom.Part(text: source.text, offset: source.offset) {
@@ -137,20 +174,9 @@ struct SnippetAnswer {
                     + "return \(MultiTool.fullTextGlobalName)(\"\(source.id)\").slice(\($0));"
             }
         }
-        let fitted = try await room.fitting(parts, beside: sections.map(\.lead).joined() + closing)
-        return Array(zip(sources, fitted))
-    }
-
-    /// Keeps the full form of each cut text, and gives the text of the model.
-    ///
-    /// - Parameters:
-    ///   - texts: The text of each section for the model.
-    ///   - sections: The sections.
-    ///   - store: The store.
-    /// - Returns: The text of the model.
-    private func keeping(_ texts: [FittedSection], of sections: [Section], in store: FullTextStore) -> String {
-        for (source, text) in texts where text.isCut { store.keep(source) }
-        return zip(sections, texts).map { $0.lead + $1.text.text }.joined() + closing
+        let texts = try await room.fitting(parts, beside: sections.map(\.lead).joined() + closing)
+        return Form(
+            sources: sources, texts: texts, answer: zip(sections, texts).map { $0.lead + $1.text }.joined() + closing)
     }
 
     /// The texts that the budget can cut, the most important text first.

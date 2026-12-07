@@ -270,7 +270,7 @@ has no guard. A host that mounts the shell must accept these rights, or use
 - **Memory of `fullText`** — the session keeps the full form of each cut
   `runCode` result until it releases its tools. There is no limit on the count
   or on the size. A text is in memory only, thus it is gone when the process
-  starts again.
+  starts again, and when the host closes the session and opens it again.
 - **Live snippets** — no number limits how many `runCode` snippets run or
   wait at the same time. A snippet executes JS only in short jobs, and a
   snippet that waits for a `tools.*` call holds no thread, only its

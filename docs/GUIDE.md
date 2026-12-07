@@ -471,16 +471,22 @@ a fresh `runCode` sandbox can reach:
 context of the model. The host gives the limit (`ToolContext.modelTextBudget`),
 and with no limit there is no cut. The mark at the end of a cut result gives the
 call that reads the rest, for example `return fullText("01K…").slice(5120);`. The
-offset counts UTF-16 units, the same as a JavaScript string. A returned string is
-kept as it is, and each other value is kept as its JSON text. When the JSON text of
-a returned string does not fit, the model gets the string with no quotes, after a
-line that says that it is a string. A text that is smaller than its mark is never
-cut, also when the context is full.
+offset counts UTF-16 units, the same as a JavaScript string.
 
-The texts belong to the session, and they are gone when the process starts again. A
-fork starts with a copy of the texts of that moment, and then has its own texts. When
-the host gives new tools to the fork, the fork has none of the old texts. `fullText(id)`
-throws an error for a text that the session does not have.
+When the JSON text of a returned string does not fit, the model gets the string with
+no quotes, after a line that says that it is a string. The limit counts this line and
+the mark too. When the string form does not fit and the JSON form fits, the model gets
+the cut JSON text. `fullText(id)` gives the text in the form that the model got: the
+string, or the JSON text. Each other value is always kept as its JSON text. When no
+form of the result fits, the model gets the smallest one, thus a text that is smaller
+than its cut form is never cut.
+
+The texts are in the memory of the `runCode` tool of the session. A new `runCode` tool
+has none of them: the host makes one after a restart of the process, and when it closes
+a session and opens it again. A fork starts with a copy of the texts of that moment, and
+then has its own texts. When the host gives new tools to the fork, the fork has none of
+the old texts. `fullText(id)` throws an error for a text that the session does not have
+now. The model then runs the snippet again.
 
 A tool cuts a text only when it knows the free tokens of the context. When
 `ToolContext.modelTextBudget` is `nil`, or when its `tokensLeft()` gives `nil`,

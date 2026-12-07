@@ -108,7 +108,16 @@ struct ModelTextRoom: Sendable {
     /// - Throws: The error of the token counter of the host.
     func holds(_ text: String) async throws -> Bool {
         guard let room = await budget.tokensForOneResult() else { return true }
-        return try await budget.countTokens(text) <= room
+        return try await countTokens(text) <= room
+    }
+
+    /// Counts the tokens of a text.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The tokens.
+    /// - Throws: The error of the token counter of the host.
+    func countTokens(_ text: String) async throws -> Int {
+        try await budget.countTokens(text)
     }
 
     /// Makes the texts of one result fit in the room together.

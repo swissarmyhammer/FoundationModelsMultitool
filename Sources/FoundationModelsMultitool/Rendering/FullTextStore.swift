@@ -25,9 +25,11 @@ import ULID
 ///   first session has at that moment, also a text from after the first fork. It
 ///   cannot read the texts that the first fork made.
 ///
-/// **After a restart of the process** the store is empty. An id is a ULID, thus
-/// an old id never finds another text, and `fullText(id)` throws an error that
-/// names the possible causes.
+/// **A new `runCode` tool** has an empty store, also when the session and its
+/// transcript are not new. The host makes one after a restart of the process, and
+/// when it closes a session and opens it again in the same process. An id is a
+/// ULID, thus an old id never finds another text. `fullText(id)` then throws an
+/// error that names no cause, because the store cannot know the cause.
 final class FullTextStore: Sendable {
     /// A text of one result, and where it is in a text of the store.
     struct Source: Sendable {
