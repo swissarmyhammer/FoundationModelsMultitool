@@ -473,7 +473,7 @@ These are the operations that a session has as each catalog noun has them:
 
 - `remove session` archives the session. It deletes nothing, and
   `unarchive session` puts the session back. No operation deletes a session.
-- `show session` with no `id` gives the list.
+- `show session` with no `id` gives the list. `Query.session` needs the `id`.
 - `edit session` changes each field that the call gives. Its `tags` replace the
   full list.
 - `findSessions` of the endpoint is `Query.sessions`, and not a search.
@@ -565,29 +565,31 @@ The parameters have these aliases, in the tool and in the endpoint:
 - The `id` of a session accepts the id, the short id, or `@` and the slug.
 - The filters of `list sessions` are parameters of the tool. The endpoint has them
   in the `filter` object of `Query.sessions`.
-- An external client sees only the sessions that it owns, their subagents and the
-  sessions that they started. It archives the sessions that it can see, and it
-  changes only the sessions that it owns. It cannot start a session.
+- An external client sees only the sessions that it owns or that its connection
+  started, their subagents and the sessions that they started. It archives and
+  unarchives the sessions that it can see. It changes, forks and shares only the
+  sessions that it owns, and it sends only to them. It cannot start a session,
+  continue an external session or rebuild an index.
 
 An error of the endpoint has one of these codes. The text of the tool starts with
 the code for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`:
 
 | Code | The cause |
 |---|---|
-| `NOT_FOUND` | No session that the caller can see has the reference. |
+| `NOT_FOUND` | No session that the caller can see has the reference, or an external client does not own the session that it changes. Also: the caller did not get the message of a reply, or the transcript has no such entry. |
 | `AMBIGUOUS_REFERENCE` | The reference names more than one session. |
-| `INVALID_SESSION` | A value is not valid. The message names the argument and its rule. |
+| `INVALID_SESSION` | A value is not valid, or a change has no field. The message names the argument and its rule. |
 | `INVALID_QUERY` | The query of a search has no text, or a wrong token. |
 | `INVALID_CURSOR` | The cursor is not a cursor of this list, or it is too old. |
-| `INVALID_ADDRESS` | The address of a message has no correct form. |
+| `INVALID_ADDRESS` | The address of a message has no correct form, or a form that the client cannot use. |
 | `INVALID_MESSAGE_ID` | The argument is not the id of a message. |
 | `INVALID_PATH` | The path of an export is absolute, or it goes out of the session folder. |
 | `EXTERNAL_CLIENT_READ_ONLY` | Only a device of the user can make this change. |
-| `ARCHIVED_SESSION` | The session is archived already. |
+| `ARCHIVED_SESSION` | The session of an archive or of a fork is archived. |
 | `NOT_ARCHIVED` | The session of an unarchive is not archived. |
 | `MISSING_CALLER` | The call acts for its own session, and it runs in no session. |
 | `SOURCE_NOT_CALLER` | The agent sends a message for a session that is not its own. |
-| `UNKNOWN_AGENT` | No agent has the id. |
+| `UNKNOWN_AGENT` | No agent has the id, or no session and no agent has the name of an address. |
 | `MISSING_LAUNCHER` | The host cannot start a session. |
 | `LONG_MESSAGE` | The message is longer than the limit. |
 | `DEEP_CHAIN` | The message is too deep in a chain of messages. |
