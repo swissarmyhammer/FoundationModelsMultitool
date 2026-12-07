@@ -9,6 +9,9 @@
 // call it. This package parses the query (``SessionSearchQuery``), so that
 // the tool and the endpoint have one rule.
 //
+// A searcher that also conforms to ``SessionQuerySearcher`` gets the one query
+// of the metadata registry, and the search never calls the port of this file.
+//
 // The searcher also finds the sessions of other agents, such as Claude Code
 // or Codex, in the index of the host (D212, design section 5.2). It matches
 // only the index fields of these sessions, not the text of their turns, and

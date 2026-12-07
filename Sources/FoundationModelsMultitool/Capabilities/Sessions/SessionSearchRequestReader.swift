@@ -126,7 +126,7 @@ extension SessionsVisibility {
     ///   - requested: The limit of the call, or `nil`.
     ///   - defaultLimit: The limit of a call with no limit.
     /// - Returns: The limit.
-    private static func limit(_ requested: Int?, defaultLimit: Int) -> Int {
+    static func limit(_ requested: Int?, defaultLimit: Int) -> Int {
         max(requested ?? defaultLimit, 1)
     }
 
