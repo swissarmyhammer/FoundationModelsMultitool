@@ -486,8 +486,9 @@ These are the operations that a session has as each catalog noun has them:
   `changes(after:)` with that cursor. One request with both is not safe, because
   the fields of one query are resolved at the same time. A change can come that
   the state already has, thus the client reads the session of each change again.
-- `remove session` archives the session. It deletes nothing, and
-  `unarchive session` puts the session back. No operation deletes a session.
+- `remove session` archives the session: it stops all its work, also its
+  background runs. It deletes nothing, and `unarchive session` puts the session
+  back. No operation deletes a session.
 - `show session` with no `id` gives the list. `Query.session` needs the `id`.
 - `edit session` changes each field that the call gives. Its `tags` replace the
   full list.
@@ -587,14 +588,15 @@ The parameters have these aliases, in the tool and in the endpoint:
   continue an external session or rebuild an index.
 
 An error of the endpoint has one of these codes, or a code of the GraphQL toolkit,
-for example `INTERNAL` for an error of the host that has no code. The message of
-the error tells the cause. A read of a session that the caller cannot see can also
+for example `INTERNAL` for an error of the host that has no code. After `INTERNAL`
+from a mutation, a part of the work can be done: read the state before a new try. The
+message of the error tells the cause. A read of a session that the caller cannot see can also
 give null or an empty list, with no error. The text of the tool starts with the code
 for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 
 | Code | What it means | What a client does |
 |---|---|---|
-| `NOT_FOUND` | The reference names nothing that the caller can use. | The request is wrong: read the state again, and give a reference from it. |
+| `NOT_FOUND` | The reference names nothing that the caller can use. | The request is wrong: do what the message tells, and read the state again before a new reference. |
 | `AMBIGUOUS_REFERENCE` | The reference names more than one session. | The request is wrong: give the id of one session of the message. |
 | `INVALID_SESSION` | An argument or a set of arguments is not valid. | The request is wrong: correct the argument that the message names. |
 | `INVALID_QUERY` | The text of the search query is not valid. | The request is wrong: correct the part that the message names. |
@@ -606,7 +608,7 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `NOT_ARCHIVED` | The call cannot unarchive the session, because it is not archived. | The request is wrong: the session has the necessary state already. |
 | `MISSING_CALLER` | The call acts for its own session, and it runs in no session. | The request is wrong: call it from a session. |
 | `SOURCE_NOT_CALLER` | An agent sends only from its own session. | The request is wrong: remove `fromSession`. |
-| `UNKNOWN_AGENT` | The server has no agent with the name. | The request is wrong: give the id of an agent of the server. |
+| `UNKNOWN_AGENT` | The server has no agent with the name. | The request is wrong: give the address of a session or the id of an agent that exists. |
 | `MISSING_LAUNCHER` | The host cannot start a session. | A retry does not help: use a session that exists. |
 | `LONG_MESSAGE` | The message is longer than the limit. | The request is wrong: send a shorter message. |
 | `DEEP_CHAIN` | The message is too deep in a chain of messages. | A retry does not help: answer in the turn, and send no message. |
@@ -622,12 +624,12 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `SEARCH_FAILED` | The host failed to search the transcripts. | A retry can help, or the user can search in the app. |
 | `SHARING_UNAVAILABLE` | The host cannot share a session. | A retry does not help: the user can share it in the app. |
 | `NOT_SHARED` | The session has no share. | The request is wrong: share the session first, if it must have a share. |
-| `SHARE_FAILED` | The host failed to do the work on the share. | A retry can help, or the user can share it in the app. |
+| `SHARE_FAILED` | The host failed to do the work on the share. | After a failed new share, the user must act: look at the shares in the app before a new try, because a retry can make a second link. After a failed read, update or stop, a retry can help. |
 | `EXTERNAL_SESSIONS_UNAVAILABLE` | The host cannot read the sessions of other agents. | A retry does not help: the user can see them in the app. |
 | `UNKNOWN_EXTERNAL_SESSION` | The index has no session with the source and the id. | The request is wrong: list the external sessions again, and give a source and an id from the list. |
 | `NO_SOURCE_ACCESS` | The host cannot read the sessions of the source. | Check the source first. If it is correct, the user must give access in the app. Then a retry can help. |
 | `FOLDER_UNAVAILABLE` | The host cannot use the folder for the new session. | Give a different folder, or the user must open the folder in the app. Then a retry can help. |
-| `EXTERNAL_SESSION_FAILED` | The host failed to do the work on the external sessions. | A retry can help. |
+| `EXTERNAL_SESSION_FAILED` | The host failed to do the work on the external sessions. | Correct the argument that the message names. If it names none, a retry can help. Before a new continue, look if the new session exists. |
 | `RESYNC_REQUIRED` | The subscription cannot continue after the cursor. | Do the three steps of a client that follows the sessions again. A retry with the old cursor does not help. |
 
 Only `export session` of the tool writes a file. Thus the endpoint never gives these
