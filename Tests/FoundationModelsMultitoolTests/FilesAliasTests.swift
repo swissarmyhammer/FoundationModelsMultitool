@@ -206,8 +206,7 @@ struct FilesAliasTests {
 
         #expect(read.contains("hello"), "read: \(read)")
         #expect(try query.object("file")["path"] as? String == "a.txt")
-        // The input of removeFile has its own `directory`.
-        #expect((mutation.data?["removeFile"] as? [String: Any] != nil) == (alias != "directory"))
+        #expect(mutation.data?["removeFile"] as? [String: Any] != nil, "errors: \(mutation.messages)")
     }
 
     @Test("name is not an alias of the path")

@@ -24,12 +24,6 @@ struct DeleteArguments {
     /// The path of the file to delete.
     @Guide(description: "The path of the file to delete, absolute or relative to the session root.")
     var path: String
-
-    /// Whether the path may name an empty directory; `nil` deletes only a file.
-    @Guide(
-        description:
-            "Whether the path may name an empty directory, which is then deleted. Omit it to delete only a file.")
-    var directory: Bool?
 }
 
 /// The result of `tools.files.delete`: the deleted path and whether this
@@ -64,10 +58,11 @@ extension Delete {
     /// The description of a path with nothing at it, before the `: path` suffix.
     private static let missingDescription = "Nothing is at the path, so there is nothing to delete"
 
-    /// The description of a directory without the `directory` flag, before the `: path` suffix.
+    /// The description of a directory, before the `: path` suffix. The verb
+    /// deletes only a file.
     private static let directoryDescription =
-        "The path is a directory. To delete an empty directory, give directory: true; "
-        + "to delete a directory with what it holds, use tools.files.removeDirectory with recursive: true"
+        "The path is a directory, and delete deletes only a file. To delete a directory, use "
+        + "tools.files.removeDirectory, with recursive: true for a directory that is not empty"
 
     /// The description of a path inside a `.git` folder, before the `: path` suffix.
     private static let gitInternalDescription =
@@ -156,11 +151,9 @@ extension Delete {
     ///
     /// Rejects a read-only session, then bounds the path through the
     /// context's ``PathGuard`` (a symlink at its own location, as
-    /// `removeDirectory` does). A missing path, a directory without
-    /// `directory: true`, an entry inside `.git`, and an entry the host
-    /// exclude patterns name each come back as a correction. An empty
-    /// directory with `directory: true` goes to `removeDirectory`, which
-    /// refuses one that is not empty.
+    /// `removeDirectory` does). A missing path, a directory, an entry inside
+    /// `.git`, and an entry the host exclude patterns name each come back as a
+    /// correction. A directory goes to `removeDirectory`.
     ///
     /// The ambient context is read one time, at the start, for the reason
     /// `RemoveDirectory.call(arguments:)` gives.
@@ -188,11 +181,7 @@ extension Delete {
             return corrective(Self.missingDescription, path: path)
         }
         if FileWalker.isDirectory(url.path) {
-            guard arguments.directory == true else { return corrective(Self.directoryDescription, path: path) }
-            if let refusal = refusal(of: url, isFolder: true, path: path) { return refusal }
-            let removed = try await RemoveDirectory(context: context)
-                .call(arguments: RemoveDirectoryArguments(path: path, recursive: false))
-            return DeleteResult(path: removed.path, deleted: removed.removed, correction: removed.correction)
+            return corrective(Self.directoryDescription, path: path)
         }
         if let refusal = refusal(of: url, isFolder: false, path: path) { return refusal }
         if case .failure(let violation) = context.pathGuard.checkPermission(url, for: .delete) {
@@ -202,8 +191,8 @@ extension Delete {
     }
 }
 
-/// Deletes one file under the session root, or, with `directory: true`, an
-/// empty directory.
+/// Deletes one file under the session root. A directory goes to
+/// `removeDirectory`.
 ///
 /// ```swift
 /// // In a snippet the model writes:
@@ -214,8 +203,7 @@ extension Delete {
 /// symlink is deleted as a link, and its target stays. When the session's
 /// ``FileChangeJournal`` records, the verb records one
 /// ``FileChangeKind/delete`` change with the old text. A read-only session,
-/// a missing path, a directory without `directory: true` (or one that is not
-/// empty), a path outside the root, an entry inside `.git`, an entry the
+/// a missing path, a directory, a path outside the root, an entry inside `.git`, an entry the
 /// host exclude patterns name, and a failed delete each come back as a
 /// `correction` rather than as an error.
 ///
@@ -230,9 +218,8 @@ struct Delete: Tool {
     /// The usage instructions, as the model reads them.
     let description = """
         delete deletes one file: use it in place of tools.shell.execute to remove a file, for \
-        example a scratch test you made. With directory: true the path may also name an empty \
-        directory; to delete a directory with what it holds, use tools.files.removeDirectory with \
-        recursive: true. A symlink is deleted as a link only. The result carries the absolute path \
+        example a scratch test you made. It never deletes a directory: to delete a directory, use \
+        tools.files.removeDirectory, with recursive: true for a directory that is not empty. A symlink is deleted as a link only. The result carries the absolute path \
         and deleted. A missing path, a path outside the session root, a path inside .git, a path \
         the host keeps for itself, a read-only session, and a failed delete each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.
