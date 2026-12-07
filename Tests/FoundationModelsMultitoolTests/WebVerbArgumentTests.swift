@@ -83,7 +83,7 @@ struct WebVerbArgumentTests {
     ///   - count: The number of results in the reply.
     /// - Returns: The fixture.
     private static func searchFixture(
-        for query: SearchQuery = SearchQuery(text: WebVerbFixture.query), resultCount count: Int = manyResults
+        for query: WebSearchQuery = WebSearchQuery(text: WebVerbFixture.query), resultCount count: Int = manyResults
     ) throws -> WebVerbFixture {
         try WebVerbFixture(routes: [
             WebVerbFixture.searxngSearchURL(for: query): WebVerbFixture.searxngReply(resultCount: count)
@@ -112,7 +112,7 @@ struct WebVerbArgumentTests {
     @Test("a long query goes to a provider that documents no maximum")
     func longQueryIsAccepted() async throws {
         let query = String(repeating: "q", count: Self.longQueryLength)
-        let result = try await Self.searchFixture(for: SearchQuery(text: query), resultCount: 1).search(query)
+        let result = try await Self.searchFixture(for: WebSearchQuery(text: query), resultCount: 1).search(query)
         #expect(result.correction == nil)
         #expect(result.results.count == 1)
     }
@@ -131,7 +131,7 @@ struct WebVerbArgumentTests {
 
     @Test("each count of 1 or more limits the results", arguments: [1, largeCount])
     func boundCountIsAccepted(count: Int) async throws {
-        let query = SearchQuery(text: WebVerbFixture.query, count: count)
+        let query = WebSearchQuery(text: WebVerbFixture.query, count: count)
         let fixture = try Self.searchFixture(for: query, resultCount: Self.largeCount + 1)
         let result = try await fixture.search(count: count)
         #expect(result.correction == nil)
@@ -151,7 +151,7 @@ struct WebVerbArgumentTests {
             ("Week", .week)
         ])
     func freshnessIsAccepted(name: String, freshness: SearchFreshness) async throws {
-        let query = SearchQuery(text: WebVerbFixture.query, freshness: freshness)
+        let query = WebSearchQuery(text: WebVerbFixture.query, freshness: freshness)
         let result = try await Self.searchFixture(for: query, resultCount: 1).search(freshness: name)
         #expect(result.correction == nil)
         #expect(result.results.count == 1)
@@ -160,7 +160,7 @@ struct WebVerbArgumentTests {
     @Test("an upper-case freshness gives the same result as the lower-case name")
     func upperCaseFreshnessMatchesLowerCase() async throws {
         let freshness = SearchFreshness.day
-        let query = SearchQuery(text: WebVerbFixture.query, freshness: freshness)
+        let query = WebSearchQuery(text: WebVerbFixture.query, freshness: freshness)
         let fixture = try Self.searchFixture(for: query, resultCount: 1)
         let lowerCase = try await fixture.search(freshness: freshness.rawValue)
         let upperCase = try await fixture.search(freshness: freshness.rawValue.uppercased())
@@ -187,7 +187,7 @@ struct WebVerbArgumentTests {
 
     @Test("a host name site goes to the provider as a site term")
     func hostNameSiteIsAccepted() async throws {
-        let query = SearchQuery(text: WebVerbFixture.query, site: Self.hostSite)
+        let query = WebSearchQuery(text: WebVerbFixture.query, site: Self.hostSite)
         let result = try await Self.searchFixture(for: query, resultCount: 1).search(site: Self.hostSite)
         #expect(result.correction == nil)
         #expect(result.results.count == 1)

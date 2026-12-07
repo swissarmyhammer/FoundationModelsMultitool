@@ -161,6 +161,14 @@ comments:
     - commit: 70bcccf9 (other-root-search), not pushed
     - review: 0 findings by hand; the card stays in review until the engine part is clean
   timestamp: 2026-12-07T00:53:44.158297+00:00
+- actor: claude-code
+  id: 01m98q96ze9wqtfwkheeg3qq5e
+  text: |-
+    ### review — 2026-12-07 (move of the session)
+    - The fix of FilesGraphFolderTests.swift:211 was in 70bcccf9 (branch other-root-search), not on main. Its test part is on main as af33527d: the guard is `.enabled(if: try !Setup.hasCaseSensitiveNames())`, and the volume check reads the test run folder. The grep part of 70bcccf9 (comments of GrepEngine and GlobEngine about other roots) needs the other-root code; it goes with card 01M96RS7X5DPXZJSSFCP0JMSGX. Full run 4077 green. No box is open.
+    - Engine: `review sha b0b3384d..6c541dcc` (has af33527d): 0 findings; the tool rule dead-code-swift failed in its fresh build of main (Extras unknownMessage), which the pin step corrects.
+    - next: the engine again after the pin step, then done.
+  timestamp: 2026-12-07T17:02:06.318178+00:00
 depends_on:
 - 01M95X0Z42H40G2Z9ZXDJMZV41
 - 01M95X10B89E0APB4TX7CWG7PE

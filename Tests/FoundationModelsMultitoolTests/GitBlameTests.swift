@@ -160,23 +160,91 @@ struct GitBlameTests {
         #expect(result.lines.map(\.text) == Self.secondLines)
     }
 
-    // MARK: - The line cap
+    // MARK: - The window
 
-    /// A file longer than the cap gives the first ``Blame/lineCap`` lines of
-    /// the range, and `isCapped` says that the cap cut the result.
-    @Test("a file longer than the cap gives the cap and says so")
-    func aFileLongerThanTheCapGivesTheCapAndSaysSo() async throws {
-        let repository = try TemporaryGitRepository()
-        let lines = (1...(Blame.lineCap + 1)).map { "line \($0)" }
-        try repository.write(Self.text(of: lines), to: Self.filePath)
-        try repository.commit(message: "long")
+    /// A file longer than the default count gives the first
+    /// ``Blame/defaultLineCount`` rows, and `isCapped` and `nextStartLine`
+    /// say where the rest starts.
+    @Test("a file longer than the default count gives the first rows and the next start line")
+    func aFileLongerThanTheDefaultCountGivesTheFirstRowsAndTheNextStartLine() async throws {
+        let repository = try Self.repository(withLineCount: Blame.defaultLineCount + 1)
 
         let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory))
 
         #expect(result.correction == nil)
         #expect(result.isCapped)
-        #expect(result.lines.count == Blame.lineCap)
-        #expect(result.lines.last?.line == Blame.lineCap)
+        #expect(result.lines.count == Blame.defaultLineCount)
+        #expect(result.lines.last?.line == Blame.defaultLineCount)
+        #expect(result.nextStartLine == Blame.defaultLineCount + 1)
+    }
+
+    /// A limit gives that count of rows from the start line.
+    @Test("a limit gives that count of rows and the next start line")
+    func aLimitGivesThatCountOfRowsAndTheNextStartLine() async throws {
+        let repository = try TemporaryGitRepository()
+        try Self.commitTwice(in: repository)
+
+        let result = try await Self.blame(
+            Self.filePath, in: GitContext(root: repository.workDirectory), startLine: 1, limit: 2)
+
+        #expect(result.lines.map(\.line) == [1, 2])
+        #expect(result.isCapped)
+        #expect(result.nextStartLine == 3)
+    }
+
+    /// A range with an end line gives each row of the range, also a range
+    /// that is longer than the default count.
+    @Test("a range with an end line gives each row of the range")
+    func aRangeWithAnEndLineGivesEachRowOfTheRange() async throws {
+        let lineCount = Blame.defaultLineCount + 1
+        let repository = try Self.repository(withLineCount: lineCount)
+
+        let result = try await Self.blame(
+            Self.filePath, in: GitContext(root: repository.workDirectory), startLine: 1, endLine: lineCount)
+
+        #expect(result.lines.count == lineCount)
+        #expect(!result.isCapped)
+        #expect(result.nextStartLine == nil)
+    }
+
+    /// A given limit has no maximum: the largest integer gives each row.
+    @Test("the largest integer as limit gives each row")
+    func theLargestIntegerAsLimitGivesEachRow() async throws {
+        let lineCount = Blame.defaultLineCount + 1
+        let repository = try Self.repository(withLineCount: lineCount)
+
+        let result = try await Self.blame(
+            Self.filePath, in: GitContext(root: repository.workDirectory), limit: Int.max)
+
+        #expect(result.lines.count == lineCount)
+        #expect(!result.isCapped)
+    }
+
+    /// A call in the form of `tools.files.read`, with `offset` and `limit`,
+    /// blames that window: `offset` is a name of `startLine`.
+    @Test("offset is a name of startLine")
+    func offsetIsANameOfStartLine() async throws {
+        let repository = try TemporaryGitRepository()
+        try Self.commitTwice(in: repository)
+        let registry = try MultiTool.Builder(mode: .open).withGit(root: repository.workDirectory).buildRegistry()
+
+        let output = try await MultiTool(registry: registry).call(
+            arguments: RunCodeArguments(
+                code: #"return await tools.git.blame({ path: "\#(Self.filePath)", offset: 2, limit: 1 });"#))
+
+        let value = try RunOutput.decoded(BlameValue.self, from: output)
+        #expect(value.lines.map(\.line) == [2], "output was: \(output)")
+    }
+
+    /// A limit below 1 is a correction, the same rule as `tools.files.read`.
+    @Test("a limit below 1 is a correction")
+    func aLimitBelowOneIsACorrection() async throws {
+        let repository = try TemporaryGitRepository()
+        try Self.commitTwice(in: repository)
+
+        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory), limit: 0)
+
+        try Self.expectCorrection(result, contains: "`limit` parameter must be a line count of 1 or more")
     }
 
     // MARK: - Corrections
@@ -381,6 +449,7 @@ struct GitBlameTests {
     ///   - context: The context of the verb.
     ///   - startLine: The first line, or `nil`.
     ///   - endLine: The last line, or `nil`.
+    ///   - limit: The row count, or `nil`.
     ///   - rev: The rev to blame the file at, or `nil` for the work folder.
     /// - Returns: The result of the verb.
     private static func blame(
@@ -388,10 +457,35 @@ struct GitBlameTests {
         in context: GitContext,
         startLine: Int? = nil,
         endLine: Int? = nil,
+        limit: Int? = nil,
         rev: String? = nil
     ) async throws -> BlameResult {
-        try await Blame(context: context)
-            .call(arguments: BlameArguments(path: path, startLine: startLine, endLine: endLine, rev: rev))
+        try await Blame(context: context).call(
+            arguments: BlameArguments(path: path, startLine: startLine, endLine: endLine, limit: limit, rev: rev))
+    }
+
+    /// The part of a blame result that the snippet tests read.
+    private struct BlameValue: Decodable {
+        /// One row of the result.
+        struct Row: Decodable {
+            /// The 1-based line number.
+            let line: Int
+        }
+
+        /// The rows.
+        let lines: [Row]
+    }
+
+    /// A repository with one commit of ``filePath`` with `lineCount` lines.
+    ///
+    /// - Parameter lineCount: The number of lines.
+    /// - Returns: The repository.
+    /// - Throws: When the write or the commit fails.
+    private static func repository(withLineCount lineCount: Int) throws -> TemporaryGitRepository {
+        let repository = try TemporaryGitRepository()
+        try repository.write(text(of: (1...lineCount).map { "line \($0)" }), to: filePath)
+        try repository.commit(message: "long")
+        return repository
     }
 
     /// Commits ``firstLines``, then ``secondLines``, then ``thirdLines`` to
@@ -442,5 +536,6 @@ struct GitBlameTests {
         #expect(correction.contains(fragment), "correction was: \(correction)")
         #expect(result.lines.isEmpty)
         #expect(!result.isCapped)
+        #expect(result.nextStartLine == nil)
     }
 }

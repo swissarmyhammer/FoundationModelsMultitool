@@ -143,9 +143,8 @@ private func measure(
     limit: Int
 ) async throws -> DiscoveryGroupGrade {
     let grades = try await noDescriptionQueries.mappedInOrder { query in
-        let matches = try await searcher.search(
-            intent: query.task, limit: limit)
-        let grade = DiscoveryGrade(query: query, matchedPaths: matches.map(\.id))
+        let entries = try await searcher.entries(forPlainText: query.task, limit: limit)
+        let grade = DiscoveryGrade(query: query, matchedPaths: entries.map(\.path))
         reportGatedResult(
             scenario: noDescriptionScenarioName,
             line: "matches=\(grade.matchedPaths.count) correct=\(grade.correctCount) "

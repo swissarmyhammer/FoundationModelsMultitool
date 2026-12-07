@@ -28,100 +28,65 @@ private let retrievalTextFirstPlace = 1
 /// print noise, because the ranks behind the mean are whole numbers.
 private let meanBestRankPlacesAfterThePoint = 2
 
-/// Which text each half of the retrieval tier reads.
+/// Which texts of an entry the retrieval tier reads.
 ///
-/// The suite presents each setting to the registry through
-/// ``RetrievalTextEntry`` and ``SubstitutingEmbedding``, and never
-/// through the conformance of `APISurface.Entry`. Thus every setting reads
-/// the same way whatever the package ships. Card `^kvefc5z` names these
-/// three and no others.
+/// Each setting has the path, the verb name and the description. The suite
+/// presents it to the registry through ``RetrievalTextEntry``, so it reads the
+/// same way whatever the package ships.
 private enum RetrievalTextSetting: String, CaseIterable, Sendable {
 
-    /// The full block for keyword ranking and for the embedder. What the
-    /// package shipped before card `^a9ketxt`, and what the protocol defaults
-    /// give.
-    case blockBoth = "block/block"
+    /// Nothing more than the description.
+    case description
 
-    /// The banner and the description alone for both halves.
-    case descriptionBoth = "description/description"
+    /// The full block too, with the signature in it.
+    case descriptionAndBlock = "description+block"
 
-    /// The full block for keyword ranking, the description for the embedder.
-    /// What the package ships since card `^a9ketxt`.
-    case blockThenDescription = "block/description"
+    /// The other names of the verb too.
+    case descriptionAndNames = "description+names"
 
-    /// The text this setting gives the keyword half for `entry`.
-    ///
-    /// - Parameter entry: the catalog entry to render.
-    /// - Returns: the text BM25 and the trigram index read.
-    func keywordText(of entry: APISurface.Entry) -> String {
-        switch self {
-        case .blockBoth, .blockThenDescription:
-            entry.block
-        case .descriptionBoth:
-            entry.summaryBlock
-        }
-    }
+    /// The other names and the full block. What the package ships.
+    case descriptionNamesAndBlock = "description+names+block"
 
-    /// The text this setting gives the embedder for `entry`.
-    ///
-    /// - Parameter entry: the catalog entry to render.
-    /// - Returns: the text the embedder reads.
-    func embeddingText(of entry: APISurface.Entry) -> String {
-        switch self {
-        case .blockBoth:
-            entry.block
-        case .descriptionBoth, .blockThenDescription:
-            entry.summaryBlock
-        }
-    }
+    /// Whether the keyword ranking and the embedder read the full block.
+    var hasBlock: Bool { self == .descriptionAndBlock || self == .descriptionNamesAndBlock }
+
+    /// Whether the trigram ranking reads the other names of the verb.
+    var hasOtherNames: Bool { self == .descriptionAndNames || self == .descriptionNamesAndBlock }
 }
 
-/// One catalog entry presented to the registry with the text one setting
-/// gives the keyword half.
-///
-/// This wrapper overrides `renderBlock()` alone, so the protocol defaults
-/// make the registry index and embed that same text. Thus the conformance of
-/// `APISurface.Entry` has no effect on what a setting measures.
+/// One catalog entry presented to the registry with the texts of one setting.
 private struct RetrievalTextEntry: SearchableMetadata {
 
     /// The catalog entry behind this item.
     let entry: APISurface.Entry
 
-    /// The text this item hands the keyword half.
-    let keywordText: String
+    /// The setting that chooses the texts.
+    let setting: RetrievalTextSetting
 
     /// The entry's fully-qualified `tools.*` call path.
     var id: String { entry.path }
 
-    /// The text the keyword half reads.
+    /// The block of the entry.
     ///
-    /// - Returns: ``keywordText``.
-    func renderBlock() -> String { keywordText }
-}
+    /// - Returns: the block.
+    func renderBlock() -> String { entry.block }
 
-/// An embedder that swaps one text for another before it embeds.
-///
-/// This is the measurement instrument of the `block/description` setting.
-/// ``RetrievalTextEntry`` makes the registry embed the same text it indexes,
-/// so this instrument swaps the text on the way in. The package itself
-/// ships this setting through `renderEmbeddedText(from:)`, not through this
-/// type. A text with no entry in ``substitutions`` — every query is one —
-/// travels unchanged.
-private struct SubstitutingEmbedding: PooledEmbedding {
-
-    /// The embedder every call travels to.
-    let base: any PooledEmbedding
-
-    /// What to embed instead, keyed by the text the registry hands over.
-    let substitutions: [String: String]
-
-    /// Embeds `texts`, with every substituted text swapped first.
+    /// The text that the keyword ranking and the embedder read with the
+    /// description.
     ///
-    /// - Parameter texts: the texts the registry asks for.
-    /// - Returns: one vector for each text, in the same order.
-    /// - Throws: whatever ``base`` throws.
-    func embed(texts: [String]) async throws -> [[Float]] {
-        try await base.embed(texts: texts.map { substitutions[$0] ?? $0 })
+    /// - Parameter block: the block of the entry.
+    /// - Returns: the block, or `nil` when the setting does not read it.
+    func renderBody(from block: String) -> String? { setting.hasBlock ? block : nil }
+
+    /// The metadata of the entry, with no other names when the setting does not
+    /// read them.
+    var searchMetadata: SearchMetadata {
+        setting.hasOtherNames
+            ? entry.searchMetadata
+            : SearchMetadata([
+                SearchMetadata.Key.name: .text(entry.descriptor.name),
+                SearchMetadata.Key.description: .text(entry.searchDescription),
+            ])
     }
 }
 
@@ -256,16 +221,14 @@ private let retrievalTextGroups = [
 
 /// The gated measurement that decides which text the retrieval tier reads.
 ///
-/// **The question.** Card `^0z0te3n` made the selection prompt hold the
-/// description of each tool alone. It changed one half of the path. The
-/// keyword index and the embedder still read the full block, with every
-/// `@param` line and the `declare function` line in it. Nobody decided
-/// that; it is what the default of `SearchableMetadata` gives when a
-/// consumer overrides `renderSummaryBlock()` and not `renderBlock()`.
+/// **The question.** The registry reads the metadata and the body of an entry.
+/// Which of them help a search of the tools? Card `^kvefc5z` asked it for the
+/// old registry, and card `^ze55bj7` asked it again for the one that divides
+/// the short texts from the long text.
 ///
-/// **How it is answered.** Three settings, named by ``RetrievalTextSetting``,
-/// over the same nine-entry files-and-shell surface, the same embedder and
-/// the same twenty queries. The selection tier is switched off in every
+/// **How it is answered.** Four settings, named by ``RetrievalTextSetting``,
+/// over the same files-and-shell surface, the same embedder and the same
+/// twenty queries. The selection tier is switched off in every
 /// one of them — each searcher runs in `.retrieval` mode with no
 /// `SelectionConfig` — so the ranking is the retrieval tier's alone and no
 /// model picks anything. Each query asks for the whole catalog, so a
@@ -318,6 +281,8 @@ struct RetrievalTextSurfaceDiscoveryTests {
 
             for setting in RetrievalTextSetting.allCases {
                 let searcher = makeRetrievalSearcher(for: setting, over: entries, embedder: embedder)
+                // No search waits for the embeddings, and this one measures them.
+                await searcher.waitForEmbeddings()
                 for group in retrievalTextGroups {
                     let readings = try await measure(
                         group: group, through: searcher, over: check.limit, in: setting)
@@ -337,7 +302,7 @@ struct RetrievalTextSurfaceDiscoveryTests {
 /// and nothing else.
 ///
 /// - Parameters:
-///   - setting: which text each half reads.
+///   - setting: which texts the retrieval tier reads.
 ///   - entries: the catalog entries to index.
 ///   - embedder: the profile's embedding handle, presented to the registry.
 /// - Returns: the searcher of that setting.
@@ -346,19 +311,8 @@ private func makeRetrievalSearcher(
     over entries: [APISurface.Entry],
     embedder: any PooledEmbedding
 ) -> MetadataSearcher<RetrievalTextEntry> {
-    let items = entries.map {
-        RetrievalTextEntry(entry: $0, keywordText: setting.keywordText(of: $0))
-    }
-    let swapped = entries
-        .filter { setting.keywordText(of: $0) != setting.embeddingText(of: $0) }
-        .map { (setting.keywordText(of: $0), setting.embeddingText(of: $0)) }
-    let indexEmbedder: any PooledEmbedding =
-        swapped.isEmpty
-        ? embedder
-        : SubstitutingEmbedding(
-            base: embedder, substitutions: Dictionary(uniqueKeysWithValues: swapped))
-    return MetadataSearcher(
-        index: MetadataIndex(items: items), mode: .retrieval, embedder: indexEmbedder, selection: nil)
+    MetadataSearcher(
+        items: entries.map { RetrievalTextEntry(entry: $0, setting: setting) }, mode: .retrieval, embedder: embedder)
 }
 
 /// Drives one group through one setting's searcher and prints one line for
@@ -384,8 +338,10 @@ private func measure(
 ) async throws -> [RetrievalRankReading] {
     var readings: [RetrievalRankReading] = []
     for (index, query) in group.queries.enumerated() {
-        let matches = try await searcher.search(intent: query.task, limit: catalogCount)
-        let reading = rankReading(of: query, in: matches.map(\.id))
+        // One plain word term, as `searchTools` searches a task.
+        let plainText = SearchQuery(expression: .term(.init(text: query.task, test: .word)), timeZone: .current)
+        let page = try await searcher.search(query: plainText, limit: catalogCount, snippetLength: nil)
+        let reading = rankReading(of: query, in: page.hits.map(\.id))
         readings.append(reading)
         reportGatedResult(
             scenario: retrievalTextScenarioName,
@@ -487,18 +443,15 @@ private func renderedMean(of value: Double?) -> String {
 
 /// Prints how long the two texts of each entry are, over the whole surface.
 ///
-/// The block total is the size of the one embed batch a first search pays
-/// when the embedder reads the full block, and the summary total is the size
-/// it pays when the embedder reads the description, as the package ships
-/// since card `^a9ketxt`. That is the cost half of the question card
-/// `^kvefc5z` asks.
+/// The block total is the size of the text that the embedder reads when a
+/// setting has the block, and the description total is the size with no block.
 ///
 /// - Parameter entries: the catalog entries of the mounted surface.
 private func reportTextSizes(of entries: [APISurface.Entry]) {
     let blockTotal = entries.reduce(0) { $0 + $1.block.count }
-    let summaryTotal = entries.reduce(0) { $0 + $1.summaryBlock.count }
+    let descriptionTotal = entries.reduce(0) { $0 + $1.searchDescription.count }
     reportGatedResult(
         scenario: retrievalTextScenarioName,
-        line: "entries=\(entries.count) blockCharacters=\(blockTotal) summaryCharacters=\(summaryTotal)"
+        line: "entries=\(entries.count) blockCharacters=\(blockTotal) descriptionCharacters=\(descriptionTotal)"
     )
 }

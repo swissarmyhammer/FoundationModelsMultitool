@@ -200,14 +200,23 @@ public enum ToolInvoker {
     /// argument values were read as another value (see
     /// `mappingEnumValueSynonyms(_:against:)`).
     ///
-    /// - Parameters: As `invoke(_:content:binding:journalOp:)`.
+    /// - Parameters:
+    ///   - tool: As `invoke(_:content:binding:journalOp:)`.
+    ///   - content: As `invoke(_:content:binding:journalOp:)`.
+    ///   - binding: As `invoke(_:content:binding:journalOp:)`.
+    ///   - journalOp: As `invoke(_:content:binding:journalOp:)`.
+    ///   - beforeCall: The check of the host, which gets the arguments that
+    ///     the tool runs with, after their validation and before the call, or
+    ///     `nil` for no check. When it throws, the tool does not run.
     /// - Returns: `tool`'s `Output`, and one note for each mapped value.
-    /// - Throws: As `invoke(_:content:binding:journalOp:)`.
+    /// - Throws: As `invoke(_:content:binding:journalOp:)`, and what
+    ///   `beforeCall` throws.
     static func invokeNoting<T: Tool>(
         _ tool: T,
         content: GeneratedContent,
         binding: RunBinding?,
-        journalOp: String? = nil
+        journalOp: String? = nil,
+        beforeCall: (@Sendable (GeneratedContent) async throws -> Void)? = nil
     ) async throws -> (output: T.Output, notes: [String]) {
         let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
         let renamed = renamingArgumentSynonyms(
@@ -217,6 +226,9 @@ public enum ToolInvoker {
             encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
             against: schema)
         try validate(normalized, against: schema, toolName: tool.name)
+        // The check of the host gets the arguments that the tool runs with: after the merge, the renames and the
+        // joins (card ^drzap7y).
+        try await beforeCall?(normalized)
         let arguments: T.Arguments
         do {
             arguments = try T.Arguments(normalized)

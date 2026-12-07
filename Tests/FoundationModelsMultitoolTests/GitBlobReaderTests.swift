@@ -24,7 +24,7 @@ struct GitBlobReaderTests {
     @Test("the reader gives the whole text and the root path")
     func theReaderGivesTheWholeTextAndTheRootPath() throws {
         let repository = try TemporaryGitRepository()
-        let text = (1...(Show.lineCap + 1)).map { "line \($0)\n" }.joined()
+        let text = (1...(Show.defaultLineCount + 1)).map { "line \($0)\n" }.joined()
         try repository.write(text, to: "src/a.txt")
         try repository.commit(message: "first")
         let root = repository.workDirectory.appendingPathComponent("src", isDirectory: true)

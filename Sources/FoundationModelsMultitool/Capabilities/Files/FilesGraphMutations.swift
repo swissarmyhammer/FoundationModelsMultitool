@@ -76,9 +76,6 @@ struct FilesGraphUpdateFileInput: Codable, Sendable {
 struct FilesGraphRemoveFileInput: Codable, Sendable {
     /// The path of the file to delete.
     let path: String
-
-    /// Whether the path can be an empty folder, or `nil` for a file only.
-    let directory: Bool?
 }
 
 /// The `PatchFilesInput` input object: the parameter of the `patch` verb.
@@ -258,7 +255,7 @@ extension FilesGraphResolver {
         let input = arguments.input
         let (path, _) = try await removeItem(in: context, path: input.path, correction: \.correction) {
             try await Delete(context: self.context)
-                .call(arguments: DeleteArguments(path: input.path, directory: input.directory))
+                .call(arguments: DeleteArguments(path: input.path))
         }
         return FilesGraphRemoveFilePayload(id: ToolkitID(path), path: path, file: nil)
     }
@@ -540,10 +537,8 @@ extension FilesGraphAPI {
     static func removeFileInput() -> SchemaType {
         Input(FilesGraphRemoveFileInput.self, as: "RemoveFileInput") {
             InputField("path", at: \.path).description(pathDescription)
-            InputField("directory", at: \.directory)
-                .description("Whether the path can be an empty folder, which is then deleted. None: a file only.")
         }
-        .description("The file to delete: the parameters of tools.files.delete.")
+        .description("The file to delete: the parameters of tools.files.delete. A folder is removeFolder.")
     }
 
     /// The `PatchFilesInput` input object.

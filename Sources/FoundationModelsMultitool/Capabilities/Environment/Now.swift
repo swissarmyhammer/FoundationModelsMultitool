@@ -219,8 +219,12 @@ struct Now: Tool {
     let name = "now"
 
     /// The usage instructions, as the model reads them.
+    ///
+    /// The first sentence has the words that a person asks with, because the
+    /// search finds a verb only by the words of its text (registry, 2026-12-07).
     let description = """
-        now gives the date and the time now. With no argument it uses the time zone of the session; \
+        now gives the current date and the current time: what time is it, and what day is it. \
+        With no argument it uses the time zone of the session; \
         timeZone gives an IANA time zone identifier to use instead, for example Europe/Paris. iso8601 is \
         the local time with its offset, for example 2026-10-08T14:03:27-07:00. utc is the same instant in \
         UTC, for example 2026-10-08T21:03:27Z. date is yyyy-MM-dd, and time is HH:mm:ss on a 24-hour \

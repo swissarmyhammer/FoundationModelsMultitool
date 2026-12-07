@@ -81,36 +81,38 @@ struct SessionsToolReferenceTests {
 
     // MARK: - The forms of a reference
 
-    @Test("rename session with a short id renames that session")
-    func renameSessionWithAShortIDRenamesTheSession() async throws {
+    @Test("edit session with a title and a short id renames that session")
+    func editSessionWithAShortIDRenamesTheSession() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(folder: Self.otherFolder)
         directory.register(target)
 
         _ = try await Self.callAsCaller(
-            "rename session", [("id", target.shortID), ("title", Self.newTitle)], in: directory)
+            "edit session", [("id", target.shortID), ("title", Self.newTitle)], in: directory)
 
         #expect(try await SessionsToolFixtures.summary(of: target.id, in: directory).title == Self.newTitle)
     }
 
-    @Test("pin session with @<slug> pins that session")
-    func pinSessionWithASlugPinsTheSession() async throws {
+    @Test("edit session with pinned true and @<slug> pins that session")
+    func editSessionWithASlugPinsTheSession() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(title: Self.apiTitle, folder: Self.otherFolder)
         directory.register(target)
 
-        _ = try await Self.callAsCaller("pin session", [("id", "@\(Self.apiSlug)")], in: directory)
+        _ = try await Self.callAsCaller(
+            "edit session", [("id", "@\(Self.apiSlug)"), ("pinned", true)], in: directory)
 
         #expect(try await SessionsToolFixtures.summary(of: target.id, in: directory).isPinned)
     }
 
-    @Test("archive session with @<short id> archives that session")
-    func archiveSessionWithAnAtShortIDArchivesTheSession() async throws {
+    @Test("edit session with archived true and @<short id> archives that session")
+    func editSessionWithAnAtShortIDArchivesTheSession() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(folder: Self.otherFolder)
         directory.register(target)
 
-        _ = try await Self.callAsCaller("archive session", [("id", "@\(target.shortID)")], in: directory)
+        _ = try await Self.callAsCaller(
+            "edit session", [("id", "@\(target.shortID)"), ("archived", true)], in: directory)
 
         #expect(try await SessionsToolFixtures.summary(of: target.id, in: directory).state == .archived)
     }
@@ -161,8 +163,8 @@ struct SessionsToolReferenceTests {
 
     // MARK: - Refusals
 
-    @Test("rename session with an ambiguous slug gives the corrective with each match and changes nothing")
-    func renameSessionWithAnAmbiguousSlugListsEachMatch() async throws {
+    @Test("edit session with a title and an ambiguous slug gives the corrective with each match and changes nothing")
+    func editSessionWithAnAmbiguousSlugListsEachMatch() async throws {
         let directory = InMemorySessionDirectory()
         let first = Fixtures.summary(title: Self.apiTitle, folder: Self.otherFolder)
         let second = Fixtures.summary(title: Self.apiTitle, folder: Self.thirdFolder)
@@ -170,7 +172,7 @@ struct SessionsToolReferenceTests {
         directory.register(second)
 
         let output = try await Self.callAsCaller(
-            "rename session", [("id", "@\(Self.apiSlug)"), ("title", Self.newTitle)], in: directory)
+            "edit session", [("id", "@\(Self.apiSlug)"), ("title", Self.newTitle)], in: directory)
 
         #expect(output.contains(Self.ambiguousWords), "output was: \(output)")
         #expect(output.contains(Self.notChangedWords), "output was: \(output)")
@@ -182,13 +184,12 @@ struct SessionsToolReferenceTests {
         }
     }
 
-    @Test(
-        "pin session with a slug that names no session gives the corrective that names listSessions, and starts no agent"
-    )
-    func pinSessionWithAnUnknownSlugNamesListSessions() async throws {
+    @Test("a pin with a slug that names no session gives the corrective that names listSessions, and starts no agent")
+    func editSessionWithAnUnknownSlugNamesListSessions() async throws {
         let directory = Fixtures.directoryWithLauncher(agentIDs: [Self.travelName])
 
-        let output = try await Self.callAsCaller("pin session", [("id", "@\(Self.travelName)")], in: directory)
+        let output = try await Self.callAsCaller(
+            "edit session", [("id", "@\(Self.travelName)"), ("pinned", true)], in: directory)
 
         let sessions = try await directory.sessions(matching: SessionQuery(includesRecorded: true))
         #expect(output.contains(Self.listSessionsVerb), "output was: \(output)")

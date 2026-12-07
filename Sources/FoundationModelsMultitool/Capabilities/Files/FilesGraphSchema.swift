@@ -222,7 +222,9 @@ struct FilesGraphResolver: Sendable {
     ///   path is the path that ``clientPath(of:)`` gives for the item.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
     ///   guard refuses, and ``FilesGraphError/invalidFile(correction:)`` for
-    ///   another path that the `list` verb refuses.
+    ///   another path that the `list` verb refuses; `CancellationError` when
+    ///   the task of the call is cancelled, because a cancel stops the listing
+    ///   of the files (the toolkit gives it the code `INTERNAL`).
     func files(context _: FilesGraphContext, arguments: FilesGraphFilesArguments) async throws -> [FilesGraphFile] {
         let sessionRoot = root
         let (base, folder) = try arguments.path.map(listedFolder(at:)) ?? (sessionRoot, "")
@@ -233,6 +235,7 @@ struct FilesGraphResolver: Sendable {
             let path = sessionPath.map { $0.isEmpty ? clientPath(of: sessionRoot) : $0 } ?? url.path
             return FilesGraphFile(path: path, kind: item.kind, url: url)
         }
+        try Task.checkCancellation()
         return files.sorted { $0.path < $1.path }
     }
 
@@ -329,7 +332,8 @@ struct FilesGraphResolver: Sendable {
     /// - Returns: The diffs, in path order, or none for a folder in no
     ///   repository.
     /// - Throws: ``FilesGraphError/gitFailed(reason:)`` when libgit2 cannot
-    ///   read the repository.
+    ///   read the repository; `CancellationError` when the task of the call
+    ///   is cancelled (the toolkit gives it the code `INTERNAL`).
     func diffs(context _: FilesGraphContext, arguments _: NoArguments) throws -> [FilesGraphDiff] {
         try FilesGraphDiffReader(root: root).diffs()
     }
@@ -342,7 +346,8 @@ struct FilesGraphResolver: Sendable {
     /// - Returns: The diff, or `nil` when the file does not differ from HEAD.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
     ///   guard refuses; ``FilesGraphError/gitFailed(reason:)`` when libgit2
-    ///   cannot read the repository.
+    ///   cannot read the repository; `CancellationError` when the task of the
+    ///   call is cancelled (the toolkit gives it the code `INTERNAL`).
     func diff(context _: FilesGraphContext, arguments: FilesGraphPathArguments) throws -> FilesGraphDiff? {
         let path = clientPath(of: try guardedURL(of: arguments.path))
         return try FilesGraphDiffReader(root: root).diffs().first { $0.path == path }

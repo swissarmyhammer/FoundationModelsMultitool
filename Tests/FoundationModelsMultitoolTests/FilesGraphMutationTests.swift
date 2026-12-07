@@ -312,15 +312,16 @@ struct FilesGraphMutationTests {
         #expect(reply.codes == ["NOT_FOUND"])
     }
 
-    @Test("removeFile of an empty folder with directory true deletes the folder")
-    func removeFileDeletesAnEmptyFolder() async throws {
+    @Test("removeFile of a folder deletes nothing: removeFolder deletes a folder")
+    func removeFileKeepsAFolder() async throws {
         let setup = Setup()
         try FileManager.default.createDirectory(
             at: setup.root.appendingPathComponent("Empty"), withIntermediateDirectories: true)
 
-        _ = try await setup.run(#"mutation { removeFile(input: { path: "Empty", directory: true }) { id } }"#)
+        let reply = try await setup.run(#"mutation { removeFile(input: { path: "Empty" }) { id } }"#)
 
-        #expect(!FileManager.default.fileExists(atPath: setup.root.appendingPathComponent("Empty").path))
+        #expect(!reply.codes.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: setup.root.appendingPathComponent("Empty").path))
     }
 
     @Test("removeFile of a symlink gives the id and the path of the link, as the delete verb removes the link")
@@ -939,13 +940,9 @@ struct FilesGraphMutationTests {
         #expect(try await Self.changes(of: setup, after: cursor).count == 1)
     }
 
-    @Test(
-        "the remove of an empty folder gives one change",
-        arguments: [
-            #"mutation { removeFolder(input: { path: "Empty" }) { path } }"#,
-            #"mutation { removeFile(input: { path: "Empty", directory: true }) { id } }"#,
-        ])
-    func theRemoveOfAnEmptyFolderGivesOneChange(document: String) async throws {
+    @Test("the remove of an empty folder gives one change")
+    func theRemoveOfAnEmptyFolderGivesOneChange() async throws {
+        let document = #"mutation { removeFolder(input: { path: "Empty" }) { path } }"#
         let setup = Setup()
         try setup.makeFolder("Empty")
         let cursor = try await GraphQLReply.cursor(of: setup.graph)

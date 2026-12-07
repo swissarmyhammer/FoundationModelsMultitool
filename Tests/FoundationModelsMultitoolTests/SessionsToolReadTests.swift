@@ -338,9 +338,13 @@ struct SessionsToolReadTests {
         let directory = InMemorySessionDirectory()
         let tool = try SessionsTool(directory: directory)
 
-        for op in ["archive session", "pin session"] {
+        let calls: [(String, [(String, any ConvertibleToGeneratedContent)])] = [
+            ("remove session", [("id", Self.absentID.ulidString)]),
+            ("edit session", [("id", Self.absentID.ulidString), ("pinned", true)]),
+        ]
+        for (op, fields) in calls {
             let output = try await Fixtures.asCaller(in: directory) { _ in
-                try await tool.call(arguments: Fixtures.payload(op, [("id", Self.absentID.ulidString)]))
+                try await tool.call(arguments: Fixtures.payload(op, fields))
             }
             #expect(output.hasPrefix(Self.notFoundPrefix), "output was: \(output)")
         }

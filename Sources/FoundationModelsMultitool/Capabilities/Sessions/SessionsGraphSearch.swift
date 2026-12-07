@@ -1,6 +1,6 @@
 // The session search of the `sessions` GraphQL endpoint (D207 (d), (h)): the
 // `searchSessions` query, which gives the sessions whose transcripts match a
-// query, each with its score and its hits.
+// query, each with its hits.
 //
 // The field and the `search sessions` operation of the `sessions` tool share
 // one search, `SessionsVisibility.search(_:with:)`: one request builder, one
@@ -113,8 +113,8 @@ struct SessionsGraphTextRange: Sendable {
 
 /// The `SessionSearchHit` type: one hit in the transcript of a session.
 struct SessionsGraphSearchHit: Sendable {
-    /// The wire id of the entry that holds the snippet.
-    let entryId: String
+    /// The wire id of the entry that holds the snippet, or `nil` for none.
+    let entryId: String?
 
     /// The kind of the matched chunk.
     let kind: SessionsGraphSearchHitKind
@@ -158,8 +158,9 @@ struct SessionsGraphSearchResult: Sendable {
     /// The session, with its facts from the directory.
     let session: SessionsGraphSession
 
-    /// The score in `[0, 1]` of the first match of the session.
-    let score: Double
+    /// The score in `[0, 1]` of the first match of the session, or `nil` from a
+    /// searcher that gives only an order.
+    let score: Double?
 
     /// The number of hits of the session.
     let hitCount: Int
@@ -172,7 +173,7 @@ struct SessionsGraphSearchResult: Sendable {
     /// - Parameter match: The result and the facts of its session.
     init(_ match: SessionSearchMatch) {
         session = SessionsGraphSession(match.summary)
-        score = match.result.score
+        score = match.score
         hitCount = match.result.hitCount
         hits = match.result.hits.map(SessionsGraphSearchHit.init)
     }
@@ -184,8 +185,9 @@ struct SessionsGraphExternalSearchResult: Sendable {
     /// The session, as the index of the host gives it.
     let session: SessionsGraphExternalSession
 
-    /// The score in `[0, 1]` of the match.
-    let score: Double
+    /// The score in `[0, 1]` of the match, or `nil` from a searcher that gives
+    /// only an order.
+    let score: Double?
 
     /// The index field of the best match, or `nil`.
     let field: String?
@@ -196,7 +198,7 @@ struct SessionsGraphExternalSearchResult: Sendable {
     ///   it.
     init(_ match: ExternalSessionSearchMatch) {
         session = SessionsGraphExternalSession(match.session)
-        score = match.result.score
+        score = match.score
         field = match.result.field
     }
 }
@@ -214,9 +216,13 @@ struct SessionsGraphSearchConnection: Sendable {
     /// now.
     let unavailableFolders: [String]
 
-    /// The sessions of other agents whose index fields match, the best score
-    /// first. Only the first page gives them.
+    /// The sessions of other agents whose index fields match, the best one
+    /// first.
     let externalSessions: [SessionsGraphExternalSearchResult]
+
+    /// The metadata keys of the query that no item has which the viewer can
+    /// see.
+    let unknownKeys: [String]
 
     /// Makes the page of one search.
     ///
@@ -231,6 +237,7 @@ struct SessionsGraphSearchConnection: Sendable {
         nextCursor = outcome.page.nextCursor
         unavailableFolders = outcome.page.unavailableFolders.map(Self.path(of:)).filter(visibleFolders.contains)
         externalSessions = outcome.externalMatches.map(SessionsGraphExternalSearchResult.init)
+        unknownKeys = outcome.page.unknownKeys
     }
 
     /// The path of a folder, in one form for each spelling of the folder.
@@ -246,8 +253,7 @@ struct SessionsGraphSearchConnection: Sendable {
 
 extension SessionsGraphResolver {
     /// Resolves `Query.searchSessions`: the sessions whose transcripts match
-    /// the query and that the viewer can see, each with its score and its
-    /// hits.
+    /// the query and that the viewer can see, each with its hits.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the visibility and
@@ -281,8 +287,9 @@ extension SessionsGraphAPI {
                         + "before:YYYY-MM-DD and is:archived.")
             Argument("folder", at: \.folder)
                 .description(
-                    "The absolute path of the folder of your tab. Its sessions come first, and folder:. names it. "
-                        + "~ expands.")
+                    "The absolute path of the folder of your tab. Each of its sessions comes before the sessions of "
+                        + "the other folders, over all the pages, and folder:. names it. A cursor is only for the "
+                        + "folder of its first page. ~ expands.")
             Argument("session", at: \.session)
                 .description("One session id. The field then gives each hit of that session, up to first.")
             Argument("archived", at: \.archived)
@@ -296,7 +303,7 @@ extension SessionsGraphAPI {
         }
         .description(
             "The sessions on this server whose transcripts match the query by their words or by their meaning, "
-                + "each with its score and its hits. The sessions of the folder argument come first. The search "
+                + "each with its hits. The sessions of the folder argument come first. The search "
                 + "covers only the sessions that this server records. An external client sees only the sessions "
                 + "that it can see, as in sessions. MISSING_SEARCHER when this server cannot search. "
                 + "INVALID_CURSOR for a wrong after. SEARCH_FAILED when the search fails.")
@@ -339,10 +346,9 @@ extension SessionsGraphAPI {
             Field("entryId", at: \.entryId)
                 .description(
                     """
-                    The entry id of the message that holds it, the same text as entryId of the message. An \
-                    empty text is no entry id: the hit is in the facts of the session and in no message, or the \
-                    message has no entry id. Then do not give the empty text as the entry. Use messageNumber as the \
-                    offset of messages when it is not null.
+                    The entry id of the message that holds it, the same text as entryId of the message, or null. \
+                    Null is no entry id: the hit is in the facts of the session and in no message, or the message \
+                    has no entry id. Then use messageNumber as the offset of messages when it is not null.
                     """)
             Field("kind", at: \.kind).description("The kind of the matched chunk.")
             Field("author", at: \.author).description("The author of the chunk, or null.")
@@ -372,7 +378,9 @@ extension SessionsGraphAPI {
                 .description(
                     "The session, with its facts from this server now: the name, the folder, the state and the recap.")
             Field("score", at: \.score)
-                .description("The score from 0 to 1 of the first match of the session. A client fuses lists with it.")
+                .description(
+                    "The score from 0 to 1 of the first match of the session, or null when the search of this server "
+                        + "gives only an order. The results are always in their order.")
             Field("hitCount", at: \.hitCount).description("The number of hits. It can be more than the hits given.")
             Field("hits", at: \.hits).description("The hits of the session, the best hit first.")
         }
@@ -386,7 +394,9 @@ extension SessionsGraphAPI {
         Type(SessionsGraphExternalSearchResult.self, as: "ExternalSessionSearchResult") {
             Field("session", at: \.session).description("The session of the other agent, as the index gives it.")
             Field("score", at: \.score)
-                .description("The score from 0 to 1 of the match, on the scale of the score of SessionSearchResult.")
+                .description(
+                    "The score from 0 to 1 of the match, on the scale of the score of SessionSearchResult, or null "
+                        + "when the search of this server gives only an order.")
             Field("field", at: \.field)
                 .description(
                     "The index field of the best match: title, firstPrompt, lastPrompt, cwd or gitBranch. Null for "
@@ -404,17 +414,24 @@ extension SessionsGraphAPI {
     static func searchConnectionType() -> SchemaType {
         Type(SessionsGraphSearchConnection.self, as: "SessionSearchConnection") {
             Field("results", at: \.results)
-                .description("The sessions that match: first the sessions of the folder argument, then the others.")
+                .description(
+                    "The sessions that match: first each session of the folder argument, over all the pages, then the "
+                        + "others, the best one of each group first.")
             Field("nextCursor", at: \.nextCursor)
                 .description("The cursor of the next page, or null when this page is the last.")
             Field("unavailableFolders", at: \.unavailableFolders)
                 .description("The paths of the folders of the results that this server cannot read now.")
             Field("externalSessions", at: \.externalSessions)
                 .description(
-                    "The sessions of other agents whose title, prompts, folder or branch match, the best score "
-                        + "first. Only the first page gives them, at most \(ExternalSessionSearchResult.maximumCount). "
-                        + "A query with a @<session>, #<tag>, agent: or folder: token, or with the session argument, "
+                    "The sessions of other agents whose title, prompts, folder or branch match: first each session "
+                        + "of the folder argument, over all the pages, then the others, the best one of each group "
+                        + "first. A query with a @<session>, #<tag>, agent: or folder: token, or with the session argument, "
                         + "gives none.")
+            Field("unknownKeys", at: \.unknownKeys)
+                .description(
+                    "The keys of the query, as in key:value, that no session has which you can see. A term "
+                        + "key:value with such a key matches no session, and not:key matches each session. "
+                        + "To search for the text, write the term in quotes.")
         }
         .description("One page of the sessions that match a search.")
     }

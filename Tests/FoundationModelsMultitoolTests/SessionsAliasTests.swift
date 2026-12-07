@@ -129,7 +129,6 @@ struct SessionsAliasTests {
     /// tool, by the name of the mutation, then by the name in the tool.
     private static let renamedInputFields = [
         "startSession": ["agent": "agentId", "folder": "cwd"],
-        "shareSession": ["thoughts": "includeThoughts", "toolOutput": "includeToolOutput"],
     ]
 
     /// The operations that a mutation does, each with the input object of the
@@ -176,21 +175,20 @@ struct SessionsAliasTests {
         ],
         "tag session": ["id": ["sessionId", "sessionID", "session"]],
         "untag session": ["id": ["sessionId", "sessionID", "session"]],
-        "rename session": ["id": ["sessionId", "sessionID", "session"], "title": ["name"]],
-        "pin session": ["id": ["sessionId", "sessionID", "session"]],
-        "unpin session": ["id": ["sessionId", "sessionID", "session"]],
         "remove session": ["id": ["sessionId", "sessionID", "session"]],
-        "archive session": ["id": ["sessionId", "sessionID", "session"]],
-        "unarchive session": ["id": ["sessionId", "sessionID", "session"]],
         "fork session": ["id": ["sessionId", "sessionID", "session"], "message": ["firstPrompt", "prompt", "text"]],
         "send message": ["to": ["address", "target", "recipient"], "message": ["text", "content", "body"]],
         "reply message": ["inReplyTo": ["messageId", "replyTo", "id"], "message": ["text", "content", "body"]],
-        "share session": [
+        "show share": ["id": ["sessionId", "sessionID", "session"]],
+        "add share": [
             "id": ["sessionId", "sessionID", "session"], "thoughts": ["includeThoughts"], "toolOutput": ["includeToolOutput"],
             "anyoneWithLink": ["anyone", "public"],
         ],
-        "update share": ["id": ["sessionId", "sessionID", "session"]],
-        "stop sharing": ["id": ["sessionId", "sessionID", "session"]],
+        "edit share": [
+            "id": ["sessionId", "sessionID", "session"], "thoughts": ["includeThoughts"], "toolOutput": ["includeToolOutput"],
+            "anyoneWithLink": ["anyone", "public"],
+        ],
+        "remove share": ["id": ["sessionId", "sessionID", "session"]],
         "list external sessions": [
             "source": ["agent", "from"], "folder": ["cwd"], "automated": ["includeAutomated"], "limit": ["first"],
             "cursor": ["after"],
@@ -278,11 +276,11 @@ struct SessionsAliasTests {
         let answer = try await setup.call("show session", [(alias, setup.id)])
         let query = try await setup.run("{ session(\(alias): \(Self.idPlaceholder)) { id } }")
         let mutation = try await setup.run(
-            "mutation { pinSession(input: {\(alias): \(Self.idPlaceholder)}) { id } }")
+            "mutation { updateSession(input: {\(alias): \(Self.idPlaceholder), pinned: true}) { id } }")
 
         #expect(answer == expected)
         #expect(try query.object("session")["id"] as? String == setup.id)
-        #expect(try mutation.object("pinSession")["id"] as? String == setup.id)
+        #expect(try mutation.object("updateSession")["id"] as? String == setup.id)
     }
 
     @Test("the filter of the sessions takes the names of the endpoint in the tool")
@@ -461,21 +459,20 @@ struct SessionsAliasTests {
             alias: "branchSession", field: "forkSession",
             document: "mutation { branchSession(input: {id: \(idPlaceholder)}) { id } }"),
         FieldCase(
-            alias: "publish", field: "shareSession",
-            document: "mutation { publish(input: {id: \(idPlaceholder)}) { id } }",
+            alias: "createShare", field: "addShare",
+            document: "mutation { createShare(input: {id: \(idPlaceholder)}) { id } }",
             codes: ["SHARING_UNAVAILABLE"]),
         FieldCase(
-            alias: "publishSession", field: "shareSession",
-            document: "mutation { publishSession(input: {id: \(idPlaceholder)}) { id } }",
-            codes: ["SHARING_UNAVAILABLE"]),
-        FieldCase(
-            alias: "refresh", field: "updateSessionShare",
+            alias: "refresh", field: "updateShare",
             document: "mutation { refresh(input: {id: \(idPlaceholder)}) { id } }",
             codes: ["SHARING_UNAVAILABLE"]),
         FieldCase(
-            alias: "refreshShare", field: "updateSessionShare",
+            alias: "refreshShare", field: "updateShare",
             document: "mutation { refreshShare(input: {id: \(idPlaceholder)}) { id } }",
             codes: ["SHARING_UNAVAILABLE"]),
+        FieldCase(
+            alias: "renameSession", field: "updateSession",
+            document: "mutation { renameSession(input: {id: \(idPlaceholder), title: \"new\"}) { id } }"),
     ]
 
     @Test("the endpoint takes each verb alias of the tool", arguments: fieldCases)
@@ -497,18 +494,17 @@ struct SessionsAliasTests {
         #expect(reply.rewrote(name, to: "sessionPage"), "rewrites: \(reply.rewrites)")
     }
 
-    /// `find` has two older meanings, and no caller may break (D86): the tool
-    /// searches the transcripts, and the general query verb `find` of the
-    /// toolkit lists the sessions.
-    @Test("find keeps its meaning in the tool and in the endpoint")
+    /// `find` is the universal alias of a search (catalog contract): the tool
+    /// and the endpoint search the transcripts.
+    @Test("find is the search in the tool and in the endpoint")
     func findKeepsItsTwoMeanings() async throws {
         let setup = try Setup()
 
         let search = try await setup.call("search sessions", [("query", "parser")])
         let find = try await setup.call("find sessions", [("query", "parser")])
-        let reply = try await setup.run("{ findSessions { id } }")
+        let reply = try await setup.run("{ findSessions(query: \"parser\") { nextCursor } }")
 
         #expect(find == search)
-        #expect(reply.rewrote("findSessions", to: "sessions"), "rewrites: \(reply.rewrites)")
+        #expect(reply.rewrote("findSessions", to: "searchSessions"), "rewrites: \(reply.rewrites)")
     }
 }

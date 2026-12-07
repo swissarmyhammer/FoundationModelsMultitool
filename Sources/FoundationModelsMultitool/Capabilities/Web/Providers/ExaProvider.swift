@@ -63,7 +63,7 @@ struct ExaProvider: SearchProviderAdapter {
     ///   ``InvalidStartDate`` when the start date cannot be made,
     ///   ``InvalidProviderEndpoint`` when ``endpoint`` is not a URL, or the
     ///   error of the encoder.
-    func request(for query: SearchQuery, key: String?) throws -> URLRequest {
+    func request(for query: WebSearchQuery, key: String?) throws -> URLRequest {
         let key = try SearchProviderSupport.requiredKey(key, provider: name)
         let body = ExaRequestBody(
             query: query.text,

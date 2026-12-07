@@ -148,10 +148,10 @@ struct SessionsToolTextLineTests {
         },
         Answer("export session") { SessionsToolText.exported(summary($0), to: folder($0), text: "text") },
         Answer("add session") { SessionsToolText.started(summary($0)) },
-        Answer("rename session") { SessionsToolText.renamed(summary($0)) },
+        Answer("edit session, a title") { SessionsToolText.renamed(summary($0)) },
         Answer("tag session") { SessionsToolText.tags(of: summary($0)) },
-        Answer("archive session") { SessionsToolText.archived(summary($0)) },
-        Answer("unarchive session") { SessionsToolText.unarchived(summary($0)) },
+        Answer("edit session, archived true") { SessionsToolText.archived(summary($0)) },
+        Answer("edit session, archived false") { SessionsToolText.unarchived(summary($0)) },
         Answer("a reference with two sessions") {
             SessionsToolText.ambiguousReference($0, matches: [summary($0)], outcome: "Nothing changed.")
         },
@@ -171,7 +171,7 @@ struct SessionsToolTextLineTests {
             return transcriptAnswer([Source.message(1, .user, "Fix"), message], of: summary(text), entry: "a \(text)")
         },
         Answer("search sessions, no match") {
-            SessionsToolText.searchAnswer([], externalSessions: [], query: $0, timeZone: .gmt)
+            SessionsToolText.searchAnswer([], externalSessions: [], unknownKeys: [$0], query: $0, timeZone: .gmt)
         },
     ]
 
@@ -290,8 +290,9 @@ struct SessionsToolTextLineTests {
             entryID: text, kind: .agent, author: "a \(text)", date: Fixtures.fixedDate, snippet: text, ranges: [],
             terms: [], messageNumber: messageNumber)
         let match = SessionSearchMatch(
-            result: SessionSearchResult(session: id, score: 1, hitCount: 1, hits: [hit]), summary: summary(text))
-        return SessionsToolText.searchAnswer([match], externalSessions: [], query: "parser", timeZone: .gmt)
+            result: SessionQueryResult(session: id, hitCount: 1, hits: [hit]), score: nil, summary: summary(text))
+        return SessionsToolText.searchAnswer(
+            [match], externalSessions: [], unknownKeys: [], query: "parser", timeZone: .gmt)
     }
 
     /// A page of messages.

@@ -82,12 +82,17 @@ extension LibGit2Repository {
     ///
     /// - Returns: The paths relative to the work folder, in the order of the
     ///   index.
-    /// - Throws: ``LibGit2Error`` when the index cannot be read.
+    /// - Throws: ``LibGit2Error`` when the index cannot be read;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
     private func indexPaths() throws(LibGit2Error) -> [String] {
-        try withIndex { index in
-            (0..<git_index_entrycount(index)).compactMap { position in
-                git_index_get_byindex(index, position).flatMap { entry in entry.pointee.path.map { String(cString: $0) } }
+        try withIndex { index throws(LibGit2Error) in
+            try (0..<git_index_entrycount(index)).map { position throws(LibGit2Error) in
+                try LibGit2.checkCancellation()
+                return git_index_get_byindex(index, position).flatMap { entry in
+                    entry.pointee.path.map { String(cString: $0) }
+                }
             }
+            .compactMap(\.self)
         }
     }
 

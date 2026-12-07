@@ -549,7 +549,7 @@ struct Edit: Tool {
     /// The usage instructions, as the model reads them.
     let description = """
         edit changes part of a file that already exists, and leaves the rest of it as it stands. \
-        To put a whole new contents in place instead, use write. It rewrites a file by a batch \
+        To replace all of a file instead, use write. It changes a file by a batch \
         of find/replace pairs, committed in one atomic write that preserves the file's encoding, \
         line endings, and permission bits. Each find is a literal text, one N:HH|text hashline \
         anchor from a prior read or write, or a run of tagged lines pasted back as one find, \

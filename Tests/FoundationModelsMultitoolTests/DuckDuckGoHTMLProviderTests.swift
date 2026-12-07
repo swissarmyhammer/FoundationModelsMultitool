@@ -119,7 +119,7 @@ struct DuckDuckGoHTMLProviderTests {
 
     @Test("the request is a form POST of the query to the HTML endpoint")
     func requestIsFormPost() throws {
-        let request = try Self.provider.request(for: SearchQuery(text: "swift concurrency"), key: nil)
+        let request = try Self.provider.request(for: WebSearchQuery(text: "swift concurrency"), key: nil)
         #expect(request.httpMethod == "POST")
         #expect(request.url?.absoluteString == "https://html.duckduckgo.com/html/")
         #expect(request.value(forHTTPHeaderField: "Content-Type") == Self.formContentType)
@@ -128,13 +128,13 @@ struct DuckDuckGoHTMLProviderTests {
 
     @Test("the form body encodes each reserved character of the query")
     func requestEncodesReservedCharacters() throws {
-        let request = try Self.provider.request(for: SearchQuery(text: "c++ & go=fast"), key: nil)
+        let request = try Self.provider.request(for: WebSearchQuery(text: "c++ & go=fast"), key: nil)
         #expect(request.httpBody == Data("q=c%2B%2B%20%26%20go%3Dfast".utf8))
     }
 
     @Test("a site adds a site: term to the query")
     func siteAddsTerm() throws {
-        let request = try Self.provider.request(for: SearchQuery(text: "swift", site: "swift.org"), key: nil)
+        let request = try Self.provider.request(for: WebSearchQuery(text: "swift", site: "swift.org"), key: nil)
         #expect(try Self.formFields(of: request) == ["q": "swift site:swift.org"])
     }
 
@@ -142,7 +142,7 @@ struct DuckDuckGoHTMLProviderTests {
         "a freshness is the df field of the form",
         arguments: [(SearchFreshness.day, "d"), (.week, "w"), (.month, "m"), (.year, "y")])
     func freshnessIsDateField(freshness: SearchFreshness, field: String) throws {
-        let request = try Self.provider.request(for: SearchQuery(text: "swift", freshness: freshness), key: nil)
+        let request = try Self.provider.request(for: WebSearchQuery(text: "swift", freshness: freshness), key: nil)
         #expect(try Self.formFields(of: request) == ["q": "swift", "df": field])
     }
 

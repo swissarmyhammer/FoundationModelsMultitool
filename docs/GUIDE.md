@@ -129,6 +129,7 @@ same path guard and the same change journal:
   | `pattern` | `query`, `regex`, `regexp`, `search`, `expression` |
   | `find` | `oldText`, `oldString`, `old`, `search`, `from`, `before`, `original` |
   | `replace` | `newText`, `newString`, `new`, `to`, `after`, `replacement` |
+  | `limit` | `first`, for a page of a list or a search (the standard name of the catalog) |
 
   `name` is not an alias of `path`. In `tools.files`, `id` and `fileId` are the
   path only when the call gives no other name for it: `{ file: "a.txt", id: "7" }`
@@ -238,9 +239,11 @@ same path guard and the same change journal:
 
   `add`, `create`, `new`, `update`, `change`, `all` and `allFiles` work only as
   `tools.files.<name>`.
-- `allFiles`, `listFiles` and `findFiles` have two meanings. In the endpoint they
-  are `Query.files`. In `tools.files`, `allFiles` is `list`, and `listFiles` and
-  `findFiles` are `glob`.
+- `allFiles` and `listFiles` have two meanings. In the endpoint they are
+  `Query.files`. In `tools.files`, `allFiles` is `list`, and `listFiles` and
+  `findFiles` are `glob`. In the endpoint, `find` names a search and never a
+  list, so `findFiles` is not `Query.files`; it becomes the search of the files
+  with card 01M98A8VK8FJCHQJPRNJDXGEKT.
 
 ### Web
 
@@ -298,10 +301,10 @@ mount it. The capability adds eight verbs under `tools.git`:
 | `tools.git.status` | none | `staged`, `unstaged`, `untracked`, and `renamed` paths, `isClean`, and the current `branch` (null for a detached HEAD, for a repository with no commit, and for a HEAD that could not be read) |
 | `tools.git.branches` | none | the local `branches`, the `current` branch, and the `main` branch |
 | `tools.git.changes` | `branch?`, `range?` | `branch` (`HEAD` for a detached HEAD), `parentBranch`, `range`, and the changed `files` |
-| `tools.git.show` | `path`, `ref?` | the `content` of the file at the ref (HEAD when you omit it) |
-| `tools.git.log` | `ref?`, `path?`, `limit?` | `commits`, newest first: `sha`, `shortSha`, `author`, `date`, and `subject` |
-| `tools.git.commit` | `ref?` | one commit (HEAD when you omit `ref`): `sha`, `shortSha`, `author`, `date`, the full `message`, the `parents`, and the changed `files`, each with `status`, `additions`, and `deletions` |
-| `tools.git.blame` | `path`, `startLine?`, `endLine?`, `rev?` | one row for each line: `line`, `text`, `state`, and the `sha`, `author`, and `date` of the commit (the work folder when you omit `rev`) |
+| `tools.git.show` | `path?`, `ref?`, `offset?`, `limit?` | the `content` of the file at the ref (HEAD when you omit it), or of the whole commit when you omit `path`; `isCapped` and `nextOffset` when more lines follow |
+| `tools.git.log` | `ref?`, `path?`, `skip?`, `limit?`, `cursor?` | one page of `commits`, newest first: `sha`, `shortSha`, `author`, `date`, and `subject`; `isCapped` and `nextCursor` when more commits follow |
+| `tools.git.commit` | `ref?`, `limit?`, `cursor?` | one commit (HEAD when you omit `ref`): `sha`, `shortSha`, `author`, `date`, the full `message`, the `parents`, and one page of the changed `files`, each with `status`, `additions`, and `deletions`; `isCapped` and `nextCursor` when more files follow |
+| `tools.git.blame` | `path`, `startLine?`, `endLine?`, `limit?`, `rev?` | one row for each line: `line`, `text`, `state`, and the `sha`, `author`, and `date` of the commit (the work folder when you omit `rev`); `isCapped` and `nextStartLine` when more rows follow |
 | `tools.git.diff` | `left?`, `right?`, `leftText?`, `rightText?`, `language?` | a semantic diff: a `summary` of the counts and the `changes`, one for each entity and one for each changed run of lines that no entity holds |
 
 A snippet reads the changed files, and then diffs each file against HEAD, in
@@ -316,6 +319,29 @@ return { branch: changes.branch, parent: changes.parentBranch, diffs };
 
 These are the rules of the capability:
 
+- A list gives pages of 10 items with a cursor: the commits of `log` and the
+  files of `commit` (the decision of the user of 2026-12-07). `limit` gives
+  another count, with no maximum, and a value below 1 is a correction. When
+  more items follow, the result has `nextCursor`: give it as `cursor` to read
+  the next page, with the same other arguments and with no `ref` and no
+  `skip`. The cursor holds
+  the commit that the ref named at the first call, thus a new commit between
+  two calls does not move a page. `log` also takes `skip`: it leaves out that
+  number of commits from the start of the log, in its order (each commit
+  before its parents, then by time) and after its path filter (the first
+  parent of a merge). That is not always `git log --skip`, which orders and
+  simplifies a merge history in another way. A call that a host mounts directly has a text budget: a
+  page that does not fit in it has the first items that fit, and `nextCursor`
+  names the first item that was cut.
+- `show` and `blame` give the lines of one text, not a list. `show` takes
+  `offset` (the 1-based first line) and `limit` (the number of lines), the same
+  as `tools.files.read`, and gives at most 1000 lines when you omit `limit`. `blame`
+  takes `startLine`, `endLine`, and `limit`, and `offset` is a name of
+  `startLine`. A range with `endLine` gives each of its rows; with neither
+  `endLine` nor `limit`, `blame` gives at most 1000 rows. A given `limit` has no
+  maximum. `nextOffset` and `nextStartLine` name the rest.
+- A call of `runCode` that ends cancels each inner call, and each loop of the
+  capability over commits, files, lines, or diffs stops at that cancel.
 - The capability is read-only. No verb changes the repository. To change a
   file, use `tools.files.*`. To run a different git command, use
   `tools.shell.*`, when the host mounts those capabilities.
@@ -404,6 +430,10 @@ endpoint to the clients of the host. The two read one table of names
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `mcpServerChanges` |
 
+The table of names (`MCPServerNames`) also has the standard names of the catalog
+that the noun does not use yet: `find` is the alias of the verb `search`, for
+`search mcp servers` of card 01M98AB8EBB3R9A58NEGV0WEKM.
+
 - A client that follows the servers does three steps. First it queries `cursor`,
   then it queries the servers in a second request, then it subscribes to
   `changes(after:)` with that cursor. One request with both is not safe, because
@@ -475,9 +505,9 @@ These are the operations that a session has as each catalog noun has them:
 | `list sessions` | `all` | `Query.sessions` | `listSessions`, `allSessions` |
 | `show session` | `get`, `check` | `Query.session` | `showSession`, `getSession`, `checkSession` |
 | `add session` | `create`, `new`, `start` | `Mutation.addSession` | `add`, `create`, `new`, `createSession`, `newSession` |
-| `edit session` | `update`, `change` | `Mutation.updateSession` | `edit`, `change`, `editSession`, `changeSession` |
-| `remove session` | `delete`, `rm`, `del`, `archive` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `deleteSession`, `rmSession`, `delSession` |
-| `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions` |
+| `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` | `edit`, `update`, `change`, `rename`, `editSession`, `changeSession`, `renameSession` |
+| `remove session` | `delete`, `rm`, `del`, `archive` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `archive`, `deleteSession`, `rmSession`, `delSession`, `archiveSession` |
+| `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions`, `findSessions` |
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `sessionChanges`, `sessionsChanges` |
 
@@ -487,12 +517,21 @@ These are the operations that a session has as each catalog noun has them:
   the fields of one query are resolved at the same time. A change can come that
   the state already has, thus the client reads the session of each change again.
 - `remove session` archives the session: it stops all its work, also its
-  background runs. It deletes nothing, and `unarchive session` puts the session
-  back. No operation deletes a session.
+  background runs, and hides it from the lists. It deletes nothing, and
+  `edit session` with `archived` false puts the session back in the lists. No
+  operation deletes a session.
+- `edit session` has the work of the old operations `rename session`,
+  `pin session`, `unpin session`, `archive session` and `unarchive session`.
+  `rename` is an alias of `edit`, and `archive` is an alias of `remove`. A call
+  of `pin session`, `unpin session` or `unarchive session` gives a corrective
+  that names `edit session` with `pinned` or `archived`.
 - `show session` with no `id` gives the list. `Query.session` needs the `id`.
-- `edit session` changes each field that the call gives. Its `tags` replace the
-  full list.
-- `findSessions` of the endpoint is `Query.sessions`, and not a search.
+- `edit session` changes each field that the call gives. `addTags` adds tags and
+  `removeTags` removes tags; the other tags stay. A tag in the two lists is
+  refused. So two callers
+  do not lose a change.
+- `find` is the universal alias of a search: `find sessions` and `findSessions`
+  search the transcripts, as `search sessions` and `searchSessions` do.
 - `Mutation.startSession`, with the alias `start`, is the old form of
   `addSession`. Its input has `agentId` and `cwd`.
 
@@ -501,18 +540,14 @@ These are the operations that only a session has:
 | Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
 |---|---|---|---|
 | `read session` | none | `Session.messages` | `readSession`, `transcript`, `read` |
-| `rename session` | none | `Mutation.renameSession` | `rename` |
 | `tag session` | none | `Mutation.tagSession` | `tag` |
 | `untag session` | none | `Mutation.untagSession` | `untag` |
-| `pin session` | none | `Mutation.pinSession` | `pin` |
-| `unpin session` | none | `Mutation.unpinSession` | `unpin` |
-| `archive session` | none | `Mutation.archiveSession` | `archive` |
-| `unarchive session` | none | `Mutation.unarchiveSession` | `unarchive` |
 | `fork session` | `branch` | `Mutation.forkSession` | `fork`, `branch`, `branchSession` |
 | `export session` | `save` | `Session.export` | `exportSession`, `saveSession` |
-| `share session` | `publish` | `Mutation.shareSession` | `share`, `publish`, `publishSession` |
-| `update share` | `refresh` | `Mutation.updateSessionShare` | `update`, `refresh`, `updateShare`, `refreshShare` |
-| `stop sharing` | none | `Mutation.stopSharingSession` | `stop`, `stopSharing` |
+| `show share` | `get` | `Query.share` | `showShare`, `getShare` |
+| `add share` | `create`, `new` | `Mutation.addShare` | `createShare`, `newShare` |
+| `edit share` | `update`, `change`, `refresh` | `Mutation.updateShare` | `refresh`, `editShare`, `changeShare`, `refreshShare` |
+| `remove share` | `delete`, `rm`, `del` | `Mutation.removeShare` | `deleteShare`, `rmShare`, `delShare`, `unshareSession` |
 | `send message` | none | `Mutation.sendMessage` | `send` |
 | `reply message` | none | `Mutation.replyMessage` | `reply` |
 | `read inbox` | none | `Query.inbox` | none |
@@ -521,8 +556,13 @@ These are the operations that only a session has:
 | none | none | `Query.recentSessions` | none |
 | none | none | `Query.unreadableFolders` | none |
 
-- `rename`, `tag`, `untag`, `pin`, `unpin`, `archive` and `unarchive` each do a
-  part of the work of `edit session`.
+- `tag` and `untag` each do a part of the work of `edit session`.
+- The share is a noun whose key is the id of its session. `add share` of a
+  session that has a share gives `SHARE_EXISTS` with its link. `edit share`
+  changes the options that it gives and takes a new snapshot; with only the
+  `id` it takes a new snapshot. `unshare session` is an alias of `remove share`.
+  `share session`, `update share` and `stop sharing`, and the mutations
+  `shareSession`, `updateSessionShare` and `stopSharingSession`, are gone.
 - `read session` counts the messages of a transcript, as a read of a file counts
   the lines. `offset` is the number of the first message, and `entry` is the id of
   the entry of a search hit.
@@ -542,7 +582,7 @@ reads them from its index:
 | none | `Subscription.externalSessionChanges` | none |
 
 The nouns of the tables are `session` (`sessions`), `message` (`messages`),
-`inbox` (`inboxes`), `share` (`shares`), `sharing`, `externalSession`
+`inbox` (`inboxes`), `share` (`shares`), `externalSession`
 (`externalSessions`) and `externalSessionIndex` (`externalSessionIndexes`).
 
 The parameters have these aliases, in the tool and in the endpoint:
@@ -631,6 +671,7 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `SEARCH_FAILED` | The host failed to search the transcripts. | A retry can help, or the user can search in the app. |
 | `SHARING_UNAVAILABLE` | The host cannot share a session. | A retry does not help: the user can share it in the app. |
 | `NOT_SHARED` | The session has no share. | The request is wrong: share the session first, if it must have a share. |
+| `SHARE_EXISTS` | The session has a share already. | The request is wrong: use `edit share` to change the share. |
 | `SHARE_FAILED` | The host failed to do the work on the share. | After a failed new share, the user must act: look at the shares in the app before a new try, because a retry can make a second link. After a failed read, update or stop, a retry can help. |
 | `EXTERNAL_SESSIONS_UNAVAILABLE` | The host cannot read the sessions of other agents. | A retry does not help: the user can see them in the app. |
 | `UNKNOWN_EXTERNAL_SESSION` | The index has no session with the source and the id. | The request is wrong: list the external sessions again, and give a source and an id from the list. |
@@ -647,6 +688,41 @@ codes, and the text of the tool gives only the message.
 | `INVALID_PATH` | The path names no file in the session folder. | The request is wrong: give a file name or a relative path in the folder. |
 | `FILE_EXISTS` | The file exists, and the call does not replace it. | The request is wrong: give a different path, or `replace` with true if the old file can go away. |
 | `WRITE_FAILED` | The server failed to write the file. | Give a different path. A retry with the same path can help when the disk had the fault. |
+
+### The check of each call in a snippet
+
+A host gives a check that runs before each call inside a `runCode` snippet,
+with `MultiTool.Builder.withInnerCallCheck(_:)`. The host checks the whole
+snippet first, and then each call with this check, for example with
+`RuleGate.check(_:inside:)` of FoundationModelsRules and the verdict of the
+whole snippet. With no check, each call runs as before.
+
+- Each path that a snippet can reach passes the check: each verb of a
+  capability, each verb of an operation tool, each tool of an MCP server,
+  `searchTools` and the nested `runCode`. A test calls each path of the
+  registry, so a new capability cannot go round it.
+- The check gets an `InnerCall`: the `path` (for example `shell.execute`), the
+  `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
+  Extras) and `isReadOnly`. For a tool, the arguments are the object that the
+  tool runs with: after the merge of positional values, the renames (`cmd` is
+  `command`) and the joins, and after the validation. A call with arguments
+  that are not valid stops before the check and does not run. For the nested
+  `runCode`, the arguments are the code.
+- The facts: a built-in verb has its own (`files.delete` has `delete`,
+  `web.fetch` has `network`, and `shell.execute` has each fact); an operation
+  verb has the facts of its `@Operation` (`send message` has `send` and
+  `delegate`, `add session` and `fork session` have `delegate`, `remove share`
+  has `delete`, `add share` has `send`); an MCP tool has the facts of its hints,
+  with the defaults of the MCP specification (no hint means `delete` and
+  `network`); a GraphQL document with only queries reads; each other call has
+  `change`. `isReadOnly` is true only for facts that are `read` or `network`; a
+  host that must stop each network call reads `facts`.
+- Give the check before you read `registrySource`: a copy that you read before
+  it, for example for a refresher of the MCP servers, has no check.
+- A denied call does not run. Its promise rejects with `InnerCallDenied`, whose
+  text is the code, the message, and the sentence that a retry of the same call
+  gives the same result. The log has one `tools invocation denied` record with
+  the tool name and the code, and no argument.
 
 ### Injected globals
 

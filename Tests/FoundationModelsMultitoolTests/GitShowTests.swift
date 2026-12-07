@@ -121,22 +121,89 @@ struct GitShowTests {
         #expect(result.content == Self.secondText)
     }
 
-    // MARK: - The cap
+    // MARK: - The window
 
-    /// A file longer than the cap gives its first ``Show/lineCap`` lines, and
-    /// `isCapped` says that the cap cut the content.
-    @Test("a file longer than the cap gives the cap and says so")
-    func aFileLongerThanTheCapGivesTheCapAndSaysSo() async throws {
-        let repository = try TemporaryGitRepository()
-        let lines = (1...(Show.lineCap + 1)).map { "line \($0)\n" }
-        try repository.write(lines.joined(), to: Self.filePath)
-        try repository.commit(message: "long")
+    /// A file longer than the default count gives its first
+    /// ``Show/defaultLineCount`` lines, and `isCapped` and `nextOffset` say
+    /// where the rest starts.
+    @Test("a file longer than the default count gives the first lines and the next offset")
+    func aFileLongerThanTheDefaultCountGivesTheFirstLinesAndTheNextOffset() async throws {
+        let lines = Self.numberedLines(Show.defaultLineCount + 1)
+        let repository = try Self.repository(holding: lines)
 
         let result = try await Self.show(Self.filePath, in: GitContext(root: repository.workDirectory))
 
         #expect(result.correction == nil)
         #expect(result.isCapped)
-        #expect(result.content == lines.prefix(Show.lineCap).joined())
+        #expect(result.content == lines.prefix(Show.defaultLineCount).joined())
+        #expect(result.nextOffset == Show.defaultLineCount + 1)
+    }
+
+    /// `offset` and `limit` give a window of lines, with the rules of
+    /// `tools.files.read`: `offset` is the 1-based first line.
+    @Test("offset and limit give a window of lines and the next offset")
+    func offsetAndLimitGiveAWindowOfLinesAndTheNextOffset() async throws {
+        let lines = Self.numberedLines(5)
+        let repository = try Self.repository(holding: lines)
+
+        let result = try await Self.show(
+            Self.filePath, in: GitContext(root: repository.workDirectory), offset: 2, limit: 2)
+
+        #expect(result.content == lines[1...2].joined())
+        #expect(result.isCapped)
+        #expect(result.nextOffset == 4)
+    }
+
+    /// The window that reaches the end of the file has no next offset.
+    @Test("the last window has no next offset")
+    func theLastWindowHasNoNextOffset() async throws {
+        let lines = Self.numberedLines(5)
+        let repository = try Self.repository(holding: lines)
+
+        let result = try await Self.show(Self.filePath, in: GitContext(root: repository.workDirectory), offset: 4)
+
+        #expect(result.content == lines[3...].joined())
+        #expect(!result.isCapped)
+        #expect(result.nextOffset == nil)
+    }
+
+    /// A given limit has no maximum: the largest integer gives each line of a
+    /// file that is longer than the default count.
+    @Test("the largest integer as limit gives each line")
+    func theLargestIntegerAsLimitGivesEachLine() async throws {
+        let lines = Self.numberedLines(Show.defaultLineCount + 1)
+        let repository = try Self.repository(holding: lines)
+
+        let result = try await Self.show(
+            Self.filePath, in: GitContext(root: repository.workDirectory), limit: Int.max)
+
+        #expect(result.content == lines.joined())
+        #expect(!result.isCapped)
+    }
+
+    /// An offset after the last line is a correction that names the number of
+    /// lines.
+    @Test("an offset after the last line is a correction")
+    func anOffsetAfterTheLastLineIsACorrection() async throws {
+        let repository = try Self.repository(holding: Self.numberedLines(3))
+
+        let result = try await Self.show(Self.filePath, in: GitContext(root: repository.workDirectory), offset: 5)
+
+        try Self.expectCorrection(result, contains: "which has 3 lines")
+    }
+
+    /// An offset or a limit below 1 is a correction, the same rule as
+    /// `tools.files.read`.
+    @Test("an offset or a limit below 1 is a correction")
+    func anOffsetOrALimitBelowOneIsACorrection() async throws {
+        let repository = try Self.repository(holding: Self.numberedLines(3))
+        let context = GitContext(root: repository.workDirectory)
+
+        let offset = try await Self.show(Self.filePath, in: context, offset: 0)
+        let limit = try await Self.show(Self.filePath, in: context, limit: 0)
+
+        try Self.expectCorrection(offset, contains: "`offset` parameter must be a 1-based line number of 1 or more")
+        try Self.expectCorrection(limit, contains: "`limit` parameter must be a line count of 1 or more")
     }
 
     // MARK: - Corrections
@@ -253,9 +320,34 @@ struct GitShowTests {
     ///   - path: The path to show.
     ///   - context: The context of the verb.
     ///   - ref: The ref, or `nil` for the default.
+    ///   - offset: The 1-based first line, or `nil`.
+    ///   - limit: The line count, or `nil` for the default.
     /// - Returns: The result of the verb.
-    private static func show(_ path: String, in context: GitContext, ref: String? = nil) async throws -> ShowResult {
-        try await Show(context: context).call(arguments: ShowArguments(path: path, ref: ref))
+    private static func show(
+        _ path: String, in context: GitContext, ref: String? = nil, offset: Int? = nil, limit: Int? = nil
+    ) async throws -> ShowResult {
+        try await Show(context: context)
+            .call(arguments: ShowArguments(path: path, ref: ref, offset: offset, limit: limit))
+    }
+
+    /// The lines `line 1` to `line <count>`, each with a newline.
+    ///
+    /// - Parameter count: The number of lines.
+    /// - Returns: The lines.
+    private static func numberedLines(_ count: Int) -> [String] {
+        (1...count).map { "line \($0)\n" }
+    }
+
+    /// A repository with one commit of ``filePath`` that holds `lines`.
+    ///
+    /// - Parameter lines: The lines, each with its newline.
+    /// - Returns: The repository.
+    /// - Throws: When the write or the commit fails.
+    private static func repository(holding lines: [String]) throws -> TemporaryGitRepository {
+        let repository = try TemporaryGitRepository()
+        try repository.write(lines.joined(), to: filePath)
+        try repository.commit(message: "lines")
+        return repository
     }
 
     /// A repository with ``firstText`` and then ``secondText`` committed to
@@ -280,5 +372,6 @@ struct GitShowTests {
         #expect(correction.contains(fragment), "correction was: \(correction)")
         #expect(result.content == nil)
         #expect(!result.isCapped)
+        #expect(result.nextOffset == nil)
     }
 }

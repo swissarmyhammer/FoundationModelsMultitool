@@ -52,6 +52,46 @@ enum GitTestHistory {
         return (repository, [first, second, third])
     }
 
+    /// The branch of ``makeMergeHistory()`` that the merge brings in.
+    static let sideBranch = "side"
+
+    /// Makes a repository with a merge on the branch of HEAD:
+    ///
+    /// 1. `base` writes `a.txt`. ``sideBranch`` starts here.
+    /// 2. `main 1` and `main 2` change `a.txt` on the branch of HEAD.
+    /// 3. `side 1` and `side 2` write `side.txt` on ``sideBranch``. They do
+    ///    not change `a.txt`.
+    /// 4. `merge` merges ``sideBranch`` into the branch of HEAD. It keeps
+    ///    `a.txt` of `main 2`.
+    ///
+    /// A page of the log that ends on one branch has the commits of the
+    /// other branch after it. Thus a walk that starts again at the last
+    /// commit of a page loses those commits.
+    ///
+    /// - Returns: The repository, and the sha of each commit in the order of
+    ///   the steps.
+    /// - Throws: When a write, a commit, a branch, or the merge fails.
+    static func makeMergeHistory() throws -> (repository: TemporaryGitRepository, shas: [String]) {
+        let repository = try TemporaryGitRepository()
+        try repository.write("base\n", to: "a.txt")
+        let base = try repository.commit(message: "base")
+        try repository.createBranch(named: sideBranch)
+        try repository.write("main 1\n", to: "a.txt")
+        let main1 = try repository.commit(message: "main 1")
+        try repository.write("main 2\n", to: "a.txt")
+        let main2 = try repository.commit(message: "main 2")
+        try repository.pointHead(atBranch: sideBranch)
+        try repository.write("base\n", to: "a.txt")
+        try repository.write("side 1\n", to: "side.txt")
+        let side1 = try repository.commit(message: "side 1")
+        try repository.write("side 2\n", to: "side.txt")
+        let side2 = try repository.commit(message: "side 2")
+        try repository.pointHead(atBranch: TemporaryGitRepository.defaultBranch)
+        try repository.write("main 2\n", to: "a.txt")
+        let merge = try repository.commitMerge(ofBranch: sideBranch, message: "merge")
+        return (repository, [base, main1, main2, side1, side2, merge])
+    }
+
     /// Makes a repository with two versions of one file: the commit `first`
     /// writes `firstText`, ``featureBranch`` stops there, and the commit
     /// `second` writes `secondText`.

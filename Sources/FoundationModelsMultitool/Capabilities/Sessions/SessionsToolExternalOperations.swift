@@ -456,7 +456,7 @@ extension ReadExternalSession {
         Make a new session of this server from a copy of a session of another agent, which does not change. The \
         other agent is for example Claude Code or Codex. The new session gets the full history. Each call makes a \
         new session, also when the session was continued before.
-        """)
+        """, facts: [.change, .delegate])
 struct ContinueExternalSession {
     /// The source agent.
     @Guide(description: SessionsToolText.requiredSource)
@@ -510,7 +510,7 @@ extension ContinueExternalSession {
         Delete the index of the sessions of one other agent and build it again, so that lists and searches miss \
         sessions until it is complete. No session file changes. The call returns when the new find starts, not when \
         the read ends. Use it when the user asks, or when the index gives sessions that are wrong or old.
-        """)
+        """, facts: [.change, .delete])
 struct RebuildExternalSessionIndex {
     /// The source agent.
     @Guide(description: SessionsToolText.requiredSource)

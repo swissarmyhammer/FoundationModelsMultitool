@@ -192,6 +192,17 @@ struct ForwardingSessionDirectory: SessionDirectory {
         try await backing.inbox(of: id, markRead: markRead)
     }
 
+    /// Marks messages of the backing directory read.
+    ///
+    /// - Parameters:
+    ///   - mark: The message, or the message and each unread message before it.
+    ///   - id: The session that has the messages.
+    /// - Returns: What the backing directory gives.
+    /// - Throws: What the backing directory throws.
+    func markRead(_ mark: SessionMessageMark, of id: ULID) async throws -> [SessionMessage] {
+        try await backing.markRead(mark, of: id)
+    }
+
     /// One message of the backing directory.
     ///
     /// - Parameters:

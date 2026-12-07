@@ -60,8 +60,8 @@ struct SessionsErrorCodeTests {
     static let codeCases = [
         CodeCase(
             oldCode: "INVALID_SESSION_ID", code: "NOT_FOUND", words: ["names no session", "@no-session"],
-            payload: #"{"op": "pin session", "id": "@no-session"}"#,
-            document: #"mutation { pinSession(input: {id: "@no-session"}) { id } }"#),
+            payload: #"{"op": "edit session", "id": "@no-session", "pinned": true}"#,
+            document: #"mutation { updateSession(input: {id: "@no-session", pinned: true}) { id } }"#),
         CodeCase(
             oldCode: "INVALID_SESSION_ID", code: "INVALID_SESSION", words: ["parent", "ULID of 26 characters"],
             payload: #"{"op": "list sessions", "parent": "wrong"}"#,
@@ -101,8 +101,8 @@ struct SessionsErrorCodeTests {
             document: #"{ sessions(filter: {cwd: "wrong"}) { id } }"#),
         CodeCase(
             oldCode: "BLANK_TEXT", code: "INVALID_SESSION", words: ["title", "with text"],
-            payload: #"{"op": "rename session", "id": "\#(targetID.ulidString)", "title": " "}"#,
-            document: #"mutation { renameSession(input: {id: "\#(targetID.ulidString)", title: " "}) { id } }"#),
+            payload: #"{"op": "edit session", "id": "\#(targetID.ulidString)", "title": " "}"#,
+            document: #"mutation { updateSession(input: {id: "\#(targetID.ulidString)", title: " "}) { id } }"#),
         CodeCase(
             oldCode: "BLANK_TEXT", code: "INVALID_SESSION", words: ["message", "with text"],
             payload: #"{"op": "send message", "to": "\#(targetID.ulidString)", "message": " "}"#,
@@ -283,6 +283,16 @@ struct SessionsErrorCodeTests {
 
     // MARK: - The hidden sessions
 
+    /// The mutation calls of the hidden session case, with `$id` for the
+    /// reference: a pin, a remove, an archive and an unarchive.
+    static let hiddenSessionCalls = [
+        "updateSession(input: {id: $id, pinned: true})", "removeSession(input: {id: $id})",
+        "updateSession(input: {id: $id, archived: true})", "updateSession(input: {id: $id, archived: false})",
+    ]
+
+    /// The text of a call of ``hiddenSessionCalls`` that unarchives.
+    private static let unarchiveField = "archived: false"
+
     /// The forms of a reference to a session.
     static let referenceForms: [@Sendable (SessionSummary) -> String] = [
         { $0.id.ulidString }, { $0.shortID }, { "@\($0.shortID)" }, { _ in "@hidden-work" },
@@ -290,18 +300,19 @@ struct SessionsErrorCodeTests {
 
     @Test(
         "an external client gets one answer for a hidden session and for a session that does not exist",
-        arguments: referenceForms.indices, ["pinSession", "removeSession", "archiveSession", "unarchiveSession"])
-    func aHiddenSessionIsAMissingSession(_ form: Int, _ mutation: String) async throws {
+        arguments: referenceForms.indices, hiddenSessionCalls)
+    func aHiddenSessionIsAMissingSession(_ form: Int, _ call: String) async throws {
         let owned = Fixtures.summary()
         let hidden = Fixtures.summary(title: "hidden work")
         let viewer = GraphQLViewer.external(owning: [owned.id.ulidString])
-        let document = "mutation { \(mutation)(input: {id: \"\(Self.referenceForms[form](hidden))\"}) { id } }"
+        let reference = "\"\(Self.referenceForms[form](hidden))\""
+        let document = "mutation { \(call.replacingOccurrences(of: "$id", with: reference)) { id } }"
         let empty = Fixtures.directoryWithLauncher()
         empty.register(owned)
         let full = Fixtures.directoryWithLauncher()
         full.register(owned)
         full.register(hidden)
-        if mutation == "unarchiveSession" {
+        if call.contains(Self.unarchiveField) {
             _ = try await empty.archive(owned.id, by: .user(clientID: "test"))
             _ = try await full.archive(owned.id, by: .user(clientID: "test"))
             _ = try await full.archive(hidden.id, by: .user(clientID: "test"))

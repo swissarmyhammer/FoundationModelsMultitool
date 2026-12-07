@@ -73,12 +73,13 @@ extension LibGit2Repository {
     ///   no target: it is not a local branch, it is an orphan, or it is the
     ///   main branch with no other branch.
     /// - Throws: ``LibGit2Error`` when the branch or the list of branches
-    ///   cannot be read.
+    ///   cannot be read; ``LibGit2/cancelled`` when the task of the call is
+    ///   cancelled.
     func mergeTarget(forBranch branch: String) throws(LibGit2Error) -> String? {
         guard let branchID = try branchCommitID(named: branch) else { return nil }
         let names = try localBranchNames()
         let candidates = Self.candidates(among: names, forBranch: branch)
-        if let best = bestCandidate(among: candidates, forCommit: branchID) { return best }
+        if let best = try bestCandidate(among: candidates, forCommit: branchID) { return best }
         guard candidates.isEmpty, let main = Self.mainBranchName(among: names), main != branch else { return nil }
         return main
     }
@@ -103,15 +104,26 @@ extension LibGit2Repository {
 
     /// The candidate with the highest score (rules 2 to 4).
     ///
+    /// The loop reads the cancel at each candidate, and a cancel during a
+    /// score ends the choice with the cancel too
+    /// (``score(ofCandidate:forCommit:)``). Thus a cancel gives no choice.
+    ///
+    /// Internal, not private, thus a gate test calls it in a cancelled task.
+    ///
     /// - Parameters:
     ///   - candidates: The candidates, in the order of libgit2.
     ///   - branchID: The id of the commit at the tip of the branch.
     /// - Returns: The first candidate with the highest score above 0, or
     ///   `nil` when no candidate has such a score.
-    private func bestCandidate(among candidates: [String], forCommit branchID: git_oid) -> String? {
+    /// - Throws: ``LibGit2/cancelled`` when the task of the call is
+    ///   cancelled.
+    func bestCandidate(
+        among candidates: [String], forCommit branchID: git_oid
+    ) throws(LibGit2Error) -> String? {
         var best: (name: String, score: Int64)?
         for name in candidates {
-            guard let score = score(ofCandidate: name, forCommit: branchID), score > best?.score ?? 0 else {
+            try LibGit2.checkCancellation()
+            guard let score = try score(ofCandidate: name, forCommit: branchID), score > best?.score ?? 0 else {
                 continue
             }
             best = (name, score)
@@ -123,7 +135,10 @@ extension LibGit2Repository {
     ///
     /// The source reads the commit of the candidate and the merge-base
     /// leniently: a candidate that it cannot read gets no score. This step
-    /// does the same, thus a failed read of the candidate gives `nil`.
+    /// does the same, thus a failed read of the candidate gives `nil`. A
+    /// cancel is not a failed read: it ends the score with the cancel. Else
+    /// the count of rule 3 would be unknown, and the score of a cancel would
+    /// be above 0.
     ///
     /// - Parameters:
     ///   - candidate: The name of the candidate branch.
@@ -131,7 +146,9 @@ extension LibGit2Repository {
     /// - Returns: The score, or `nil` when the candidate or the merge-base
     ///   cannot be read, or when the candidate has no merge-base with the
     ///   branch.
-    private func score(ofCandidate candidate: String, forCommit branchID: git_oid) -> Int64? {
+    /// - Throws: ``LibGit2/cancelled`` when the task of the call is
+    ///   cancelled.
+    private func score(ofCandidate candidate: String, forCommit branchID: git_oid) throws(LibGit2Error) -> Int64? {
         guard var targetID = try? branchCommitID(named: candidate) else { return nil }
         var branchID = branchID
         var mergeBase = git_oid()
@@ -140,8 +157,16 @@ extension LibGit2Repository {
         else {
             return nil
         }
+        let distance: Int?
+        do {
+            distance = try commitCount(from: mergeBase, to: branchID)
+        } catch where error.isCancelled {
+            throw error
+        } catch {
+            distance = nil
+        }
         return Self.mergeScore(
-            distance: try? commitCount(from: mergeBase, to: branchID),
+            distance: distance,
             isPerfectMatch: git_oid_equal(&mergeBase, &targetID) == LibGit2.trueValue,
             mergeBaseTime: mergeBaseTime)
     }
@@ -163,18 +188,66 @@ extension LibGit2Repository {
 
     /// The number of commits that `tip` reaches and `base` does not.
     ///
+    /// After the walk, the function reads the cancel, thus an empty walk of a
+    /// cancel is not a count of 0 (``withCountingWalk(from:to:_:)`` tells why
+    /// the walk is then empty).
+    ///
+    /// Internal, not private, thus a gate test calls it in a cancelled task.
+    ///
     /// - Parameters:
     ///   - base: The id of the older commit, which the walk hides.
     ///   - tip: The id of the newer commit, which the walk starts at.
     /// - Returns: The number of commits.
-    /// - Throws: ``LibGit2Error`` when the walk fails.
-    private func commitCount(from base: git_oid, to tip: git_oid) throws(LibGit2Error) -> Int {
+    /// - Throws: ``LibGit2Error`` when the walk fails;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
+    func commitCount(from base: git_oid, to tip: git_oid) throws(LibGit2Error) -> Int {
+        let count = try withCountingWalk(from: base, to: tip) { walk throws(LibGit2Error) in try Self.count(of: walk) }
+        try LibGit2.checkCancellation()
+        return count
+    }
+
+    /// Makes the walk from `tip` that hides `base`, runs `body` with it, and
+    /// frees it.
+    ///
+    /// `git_revwalk_hide` makes the first step of the walk read each commit
+    /// from the tip to the base (`limit_list` in `revwalk.c`). The hide
+    /// callback of the layer hides each commit after a cancel, thus that read
+    /// ends early, and the walk then has no commit.
+    ///
+    /// Internal, not private, thus a gate test counts a walk that it makes in
+    /// a cancelled task.
+    ///
+    /// - Parameters:
+    ///   - base: The id of the older commit, which the walk hides.
+    ///   - tip: The id of the newer commit, which the walk starts at.
+    ///   - body: The work to do with the walk. The walk is valid only while
+    ///     `body` runs.
+    /// - Returns: The value of `body`.
+    /// - Throws: ``LibGit2Error`` when the walk cannot be made, or the error
+    ///   of `body`.
+    func withCountingWalk<Value>(
+        from base: git_oid, to tip: git_oid, _ body: (_ walk: OpaquePointer) throws(LibGit2Error) -> Value
+    ) throws(LibGit2Error) -> Value {
         var base = base
         var tip = tip
         let walk = try LibGit2.makeHandle { walk in git_revwalk_new(&walk, handle) }
         defer { git_revwalk_free(walk) }
+        try LibGit2.check(git_revwalk_add_hide_cb(walk, Self.hidingAfterCancel, nil))
         try LibGit2.check(git_revwalk_push(walk, &tip))
         try LibGit2.check(git_revwalk_hide(walk, &base))
+        return try body(walk)
+    }
+
+    /// The number of the commits of a walk.
+    ///
+    /// The steps of the loop only take the next commit of the sorted list,
+    /// thus the loop itself reads no cancel: the hide callback of the walk
+    /// ends its first step.
+    ///
+    /// - Parameter walk: The walk, pushed and hidden.
+    /// - Returns: The number of commits.
+    /// - Throws: ``LibGit2Error`` when a step of the walk fails.
+    static func count(of walk: OpaquePointer) throws(LibGit2Error) -> Int {
         var count = 0
         var id = git_oid()
         var status = git_revwalk_next(&id, walk)

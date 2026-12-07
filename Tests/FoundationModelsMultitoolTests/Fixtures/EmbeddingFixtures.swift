@@ -4,8 +4,8 @@ import os
 /// A `PooledEmbedding` double that records every batch it is asked to embed
 /// and answers one constant vector per text.
 ///
-/// The batches are the reading: the registry's first-search catch-up embeds
-/// a catalog as ONE batch of the embedded text of each entry, and a search
+/// The batches are the reading: the registry embeds a small catalog as ONE
+/// batch of the long text of each entry, and a search
 /// embeds the query as a batch of one. So the recorded batches say what was
 /// embedded, in what grouping, and how many times — which is what a test of
 /// the embed catch-up asserts on.
@@ -31,13 +31,20 @@ final class RecordingEmbedder: PooledEmbedding, Sendable {
     /// Whether `embed(texts:)` records its batch and then throws ``Failure``.
     private let alwaysFails: Bool
 
+    /// The identity with which the registry shares the vectors, or `nil` to
+    /// share nothing.
+    let embeddingIdentity: EmbeddingIdentity?
+
     /// Creates an embedder that has embedded nothing yet.
     ///
-    /// - Parameter alwaysFails: `true` to record each batch and then throw
-    ///   ``Failure`` instead of answering vectors. Defaults to `false`, the
-    ///   embedder that always answers.
-    init(alwaysFails: Bool = false) {
+    /// - Parameters:
+    ///   - alwaysFails: `true` to record each batch and then throw
+    ///     ``Failure`` instead of answering vectors. Defaults to `false`, the
+    ///     embedder that always answers.
+    ///   - identity: the identity of the embedder. Defaults to `nil`.
+    init(alwaysFails: Bool = false, identity: EmbeddingIdentity? = nil) {
         self.alwaysFails = alwaysFails
+        self.embeddingIdentity = identity
     }
 
     /// Every batch `embed(texts:)` was handed, in call order.

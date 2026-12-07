@@ -22,7 +22,11 @@ import ULID
 /// One session of the page of a search, with its facts from the directory.
 struct SessionSearchMatch: Sendable {
     /// The result of the searcher.
-    let result: SessionSearchResult
+    let result: SessionQueryResult
+
+    /// The score of ``SessionTranscriptSearcher``, or `nil` from a
+    /// ``SessionQuerySearcher``, which gives only an order.
+    let score: Double?
 
     /// The facts of the session, as the directory gives them now.
     let summary: SessionSummary
@@ -32,7 +36,11 @@ struct SessionSearchMatch: Sendable {
 /// search can see it.
 struct ExternalSessionSearchMatch: Sendable {
     /// The result of the searcher.
-    let result: ExternalSessionSearchResult
+    let result: ExternalSessionQueryResult
+
+    /// The score of ``SessionTranscriptSearcher``, or `nil` from a
+    /// ``SessionQuerySearcher``, which gives only an order.
+    let score: Double?
 
     /// The session of ``result``.
     let session: SessionsVisibleExternalSession
@@ -43,7 +51,7 @@ struct ExternalSessionSearchMatch: Sendable {
 /// `sessions` endpoint both read it.
 struct SessionSearchOutcome: Sendable {
     /// The page of the searcher.
-    let page: SessionSearchPage
+    let page: SessionQueryPage
 
     /// The results of ``page`` whose sessions the viewer can see, each with
     /// its facts from the directory, in the order of the page.
@@ -51,6 +59,48 @@ struct SessionSearchOutcome: Sendable {
 
     /// The external results of ``page``, in its order.
     let externalMatches: [ExternalSessionSearchMatch]
+}
+
+/// The page of one of the two ports of a searcher.
+private struct SessionSearcherPage: Sendable {
+    /// The page, in the form of a ``SessionQuerySearcher``.
+    let page: SessionQueryPage
+
+    /// The score of each session of ``page``, or `nil` for a page with no
+    /// scores.
+    var scores: [ULID: Double]?
+
+    /// The score of each external session of ``page``, in its order, or `nil`
+    /// for a page with no scores.
+    var externalScores: [Double]?
+
+    /// Makes the page of a ``SessionQuerySearcher``.
+    ///
+    /// - Parameter page: The page.
+    init(_ page: SessionQueryPage) {
+        self.page = page
+    }
+
+    /// Makes the page of a searcher with only the first port.
+    ///
+    /// - Parameter page: The page.
+    init(_ page: SessionSearchPage) {
+        self.page = SessionQueryPage(
+            sessions: page.sessions.map {
+                SessionQueryResult(session: $0.session, hitCount: $0.hitCount, hits: $0.hits)
+            },
+            externalSessions: page.externalSessions.map {
+                ExternalSessionQueryResult(session: $0.session, field: $0.field)
+            },
+            nextCursor: page.nextCursor, unavailableFolders: page.unavailableFolders, unknownKeys: [])
+        scores = Dictionary(page.sessions.map { ($0.session, $0.score) }) { first, _ in first }
+        externalScores = page.externalSessions.map(\.score)
+    }
+
+    /// The page of a search that finds nothing.
+    static let empty = Self(
+        SessionQueryPage(
+            sessions: [], externalSessions: [], nextCursor: nil, unavailableFolders: [], unknownKeys: []))
 }
 
 /// Searches the transcripts of the sessions of this server
@@ -176,26 +226,39 @@ extension SessionsToolContext {
         return searcher
     }
 
-    /// The page that the searcher gives for a request.
+    /// The page that a search of the host gives.
     ///
     /// - Parameters:
-    ///   - request: The request.
-    ///   - searcher: The searcher of the host.
+    ///   - cursor: The cursor of the request, or `nil` for the first page.
+    ///   - search: The call of the searcher.
     /// - Returns: The page.
     /// - Throws: ``SessionsRefusal`` with the code `INVALID_CURSOR` when the
     ///   searcher cannot use the cursor of the request, and with the code
     ///   `SEARCH_FAILED` for each other error. A request with no cursor never
     ///   gives `INVALID_CURSOR`, because the caller gave no cursor to correct.
-    static func page(
-        of request: SessionSearchRequest, from searcher: any SessionTranscriptSearcher
-    ) async throws(SessionsRefusal) -> SessionSearchPage {
+    static func page<Page>(
+        after cursor: String?, of search: () async throws -> Page
+    ) async throws(SessionsRefusal) -> Page {
         do {
-            return try await searcher.search(request)
-        } catch SessionSearchError.invalidCursor(let cursor) where request.cursor != nil {
-            throw SessionsRefusal(.invalidCursor, SessionsToolText.externalInvalidCursor(cursor))
+            return try await search()
+        } catch SessionSearchError.invalidCursor(let wrong) where cursor != nil {
+            throw SessionsRefusal(.invalidCursor, SessionsToolText.externalInvalidCursor(wrong))
         } catch {
             throw SessionsRefusal(.searchFailed, SessionsToolText.searchFailed(error))
         }
+    }
+
+    /// The page that a searcher with only the first port gives for a request.
+    ///
+    /// - Parameters:
+    ///   - request: The request.
+    ///   - searcher: The searcher of the host.
+    /// - Returns: The page.
+    /// - Throws: What ``page(after:of:)`` throws.
+    static func page(
+        of request: SessionSearchRequest, from searcher: any SessionTranscriptSearcher
+    ) async throws(SessionsRefusal) -> SessionSearchPage {
+        try await page(after: request.cursor) { try await searcher.search(request) }
     }
 }
 
@@ -217,23 +280,69 @@ extension SessionsVisibility {
     ///     none.
     /// - Returns: The page of the searcher and its visible results.
     /// - Throws: ``SessionsRefusal`` for a server with no searcher, each error
-    ///   of ``searchRequest(for:)`` and of
-    ///   ``SessionsToolContext/page(of:from:)``, and each error of the
+    ///   of ``query(of:callerFolder:timeZone:)``,
+    ///   ``queryRequest(for:query:)`` or ``searchRequest(for:)`` and of
+    ///   ``SessionsToolContext/page(after:of:)``, and each error of the
     ///   directory.
     func search(
         _ arguments: SessionSearchArguments, with searcher: (any SessionTranscriptSearcher)?
     ) async throws -> SessionSearchOutcome {
         let searcher = try SessionsToolContext.requiredSearcher(searcher)
-        let request = try await searchRequest(for: arguments)
-        if let session = request.session, try await summary(of: session) == nil {
-            let page = SessionSearchPage(sessions: [], nextCursor: nil, unavailableFolders: [])
-            return SessionSearchOutcome(page: page, matches: [], externalMatches: [])
-        }
-        let page = try await visiblePage(of: request, from: searcher)
-        let externalSessions = try await hidingContinuations(of: page.externalSessions.map(\.session))
+        let found = try await page(for: arguments, from: searcher)
+        let externalSessions = try await hidingContinuations(of: found.page.externalSessions.map(\.session))
         return SessionSearchOutcome(
-            page: page, matches: try await matches(in: page),
-            externalMatches: zip(page.externalSessions, externalSessions).map(ExternalSessionSearchMatch.init))
+            page: found.page, matches: try await matches(in: found),
+            externalMatches: zip(found.page.externalSessions, externalSessions).enumerated().map { index, pair in
+                ExternalSessionSearchMatch(
+                    result: pair.0, score: found.externalScores?[index], session: pair.1)
+            })
+    }
+
+    /// The page of the searcher: with the query of the metadata registry when
+    /// the searcher takes it (``SessionQuerySearcher``), else with
+    /// ``SessionSearchQuery``.
+    ///
+    /// - Parameters:
+    ///   - arguments: What the search asks for.
+    ///   - searcher: The searcher of the host.
+    /// - Returns: The page.
+    /// - Throws: What ``search(_:with:)`` throws, but the refusal of a server
+    ///   with no searcher.
+    private func page(
+        for arguments: SessionSearchArguments, from searcher: any SessionTranscriptSearcher
+    ) async throws -> SessionSearcherPage {
+        if let querySearcher = searcher as? any SessionQuerySearcher {
+            let query = try await query(
+                of: arguments.text, callerFolder: arguments.callerFolder, timeZone: arguments.timeZone)
+            let request = try await queryRequest(for: arguments, query: query)
+            guard try await canSearch(request.session) else {
+                return .empty
+            }
+            var page = try await SessionsToolContext.page(after: request.cursor) {
+                try await querySearcher.search(request)
+            }
+            // The request also has the keys of the folder and the archived
+            // arguments, which the caller did not write in the query.
+            page.unknownKeys.removeAll { !query.names(key: $0) }
+            return SessionSearcherPage(page)
+        }
+        let request = try await searchRequest(for: arguments)
+        guard try await canSearch(request.session) else {
+            return .empty
+        }
+        return SessionSearcherPage(try await visiblePage(of: request, from: searcher))
+    }
+
+    /// Whether the viewer can search the hits of a session.
+    ///
+    /// - Parameter session: The one session of a search, or `nil` for none.
+    /// - Returns: False for a session that the viewer cannot see.
+    /// - Throws: Each error of the directory.
+    private func canSearch(_ session: ULID?) async throws -> Bool {
+        guard let session else {
+            return true
+        }
+        return try await summary(of: session) != nil
     }
 
     /// The page that the searcher gives for the sessions that the viewer can
@@ -249,7 +358,7 @@ extension SessionsVisibility {
     ///   - request: The request, with the filter of the query.
     ///   - searcher: The searcher of the host.
     /// - Returns: The page.
-    /// - Throws: What ``SessionsToolContext/page(of:from:)`` throws, and each
+    /// - Throws: What ``SessionsToolContext/page(after:of:)`` throws, and each
     ///   error of the directory.
     private func visiblePage(
         of request: SessionSearchRequest, from searcher: any SessionTranscriptSearcher
@@ -274,16 +383,18 @@ extension SessionsVisibility {
     /// session the viewer cannot see now, for example a session that was
     /// deleted after the searcher indexed it, is not in the answer.
     ///
-    /// - Parameter page: The page of the searcher.
+    /// - Parameter found: The page of the searcher.
     /// - Returns: The matches, in the order of the page.
     /// - Throws: Each error of the directory.
-    private func matches(in page: SessionSearchPage) async throws -> [SessionSearchMatch] {
-        guard !page.sessions.isEmpty else {
+    private func matches(in found: SessionSearcherPage) async throws -> [SessionSearchMatch] {
+        guard !found.page.sessions.isEmpty else {
             return []
         }
         let summaries = Dictionary(try await eachSession().map { ($0.id, $0) }) { first, _ in first }
-        return page.sessions.compactMap { result in
-            summaries[result.session].map { SessionSearchMatch(result: result, summary: $0) }
+        return found.page.sessions.compactMap { result in
+            summaries[result.session].map {
+                SessionSearchMatch(result: result, score: found.scores?[result.session], summary: $0)
+            }
         }
     }
 }

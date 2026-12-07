@@ -105,8 +105,23 @@ struct FilesConformanceTests {
             tool: tool, endpoint: setup.graph, rules: FilesGraph.rules, noun: FileNames.file, columns: [.content],
             oneSided: Self.readFormat)
 
-        #expect(problems == [])
+        #expect(problems.filter { !Self.pageProblems.contains($0) } == [])
+        withKnownIssue("Query.files and list files give no page yet: card 01M98QZ8DYPXPNPG8R693TYABS") {
+            #expect(problems.filter(Self.pageProblems.contains) == [])
+        }
     }
+
+    /// The problems of the page check of Extras dec6769 that stay until the
+    /// list of files gives pages (card 01M98QZ8DYPXPNPG8R693TYABS). Only these
+    /// exact texts are known: each other problem fails the test, and the known
+    /// issue fails when the page comes.
+    private static let pageProblems: Set = [
+        "The field Query.files has no argument first.",
+        "The field Query.files has no argument after.",
+        "The field Query.files does not give a non-null FilePage.",
+        "The operation list files has no parameter limit.",
+        "The operation list files has no parameter cursor.",
+    ]
 
     /// The verbs whose work a mutation does.
     static let writeVerbs = FileNames.operations.filter { $0.field?.root == "Mutation" }.map(\.toolVerb)

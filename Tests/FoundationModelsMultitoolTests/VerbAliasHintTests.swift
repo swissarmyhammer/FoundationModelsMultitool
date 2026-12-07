@@ -9,8 +9,8 @@ import Testing
 ///
 /// **Why this suite exists.** In a SWE-bench run the model called
 /// `tools.code_context.listFiles`, `tools.files.find` and `tools.shell.run`.
-/// Tier 1 compares the whole dotted path, so the shared group prefix gives
-/// each verb of the group trigrams in common with the guess. Thus tier 1
+/// A ranking compares the whole dotted path, so the shared group prefix gives
+/// each verb of the group trigrams in common with the guess. Thus the ranking
 /// answered `code_context.listFiles` with `code_context.listSymbols`, and
 /// `files.find` with `files.read`. The alias table names the verb that does
 /// the work. See the type documentation of ``UnknownToolHint`` for the
@@ -48,7 +48,7 @@ struct VerbAliasHintTests {
 
     /// The code-intelligence verbs of the SWE-bench agent, in a short form.
     ///
-    /// `listSymbols` is the verb that tier 1 named for `listFiles`, because the
+    /// `listSymbols` is the verb that a ranking named for `listFiles`, because the
     /// two share the `code_context.list` prefix.
     ///
     /// - Returns: the tools to add under ``codeContextGroup``.

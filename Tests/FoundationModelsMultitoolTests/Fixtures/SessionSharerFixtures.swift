@@ -44,6 +44,10 @@ actor RecordingSessionSharer: SessionSharer {
     /// Each call that changed a share, the oldest first.
     private(set) var calls: [SessionSharerCall] = []
 
+    /// The session of each read of a share, in order. A read is not a
+    /// change, so it is not in ``calls``.
+    private(set) var reads: [ULID] = []
+
     /// The stream of ``shareChanges()``.
     private let changes: AsyncStream<ULID>
 
@@ -131,7 +135,8 @@ actor RecordingSessionSharer: SessionSharer {
     /// - Parameter session: The session.
     /// - Returns: The share, or `nil` when the session has none.
     func share(of session: ULID) async throws -> SessionShare? {
-        shares[session]
+        reads.append(session)
+        return shares[session]
     }
 
     /// The ids that ``yieldChange(of:)`` gives, and one more call in

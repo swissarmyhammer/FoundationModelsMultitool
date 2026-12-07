@@ -140,7 +140,7 @@ struct WebSearchChain: Sendable {
     ///   exact query, and then gives ``correctionNextStep`` or
     ///   ``correctionWaitStep``. No note and no correction holds a key value
     ///   of this call.
-    func search(_ query: SearchQuery) async -> SearchOutcome {
+    func search(_ query: WebSearchQuery) async -> SearchOutcome {
         let keys = providers.compactMap { provider, _ in provider.apiKey?.resolve(in: environment) }
         switch await run(query) {
         case .hits(let provider, let hits, let notes):
@@ -215,7 +215,7 @@ struct WebSearchChain: Sendable {
     ///   results, when the relaxed text is empty or the same as the text, or
     ///   when the relaxed run fails too.
     private func relaxedSearch(
-        _ query: SearchQuery, after skipped: [SkippedProvider], keys: [String]
+        _ query: WebSearchQuery, after skipped: [SkippedProvider], keys: [String]
     ) async -> SearchOutcome? {
         guard skipped.contains(where: \.gaveNoResults) else { return nil }
         let relaxed = Self.relaxedText(of: query.text)
@@ -234,7 +234,7 @@ struct WebSearchChain: Sendable {
     ///   note for each skipped provider, then one note for each ignored
     ///   field, then the note of ``countNotes(of:adapter:hitCount:)``; else
     ///   each skipped provider, in order. The notes are not redacted.
-    private func run(_ query: SearchQuery) async -> ChainRun {
+    private func run(_ query: WebSearchQuery) async -> ChainRun {
         var skipped: [SkippedProvider] = []
         for (provider, adapter) in providers {
             switch await attempt(query, provider: provider, adapter: adapter) {
@@ -275,7 +275,7 @@ struct WebSearchChain: Sendable {
     ///   - adapter: The adapter of the provider.
     /// - Returns: The hits, or why the chain skips the provider.
     private func attempt(
-        _ query: SearchQuery, provider: WebSearchProvider, adapter: any SearchProviderAdapter
+        _ query: WebSearchQuery, provider: WebSearchProvider, adapter: any SearchProviderAdapter
     ) async -> Result<[WebHit], ProviderSkip> {
         if let remaining = cooldowns.remainingCooldown(of: adapter.name) {
             return .failure(.coolingDown(remaining: remaining))
@@ -313,7 +313,7 @@ struct WebSearchChain: Sendable {
     ///   ``ProviderSkip/requestFailed(_:)`` when the adapter cannot make the
     ///   request.
     private func makeRequest(
-        for query: SearchQuery, provider: WebSearchProvider, adapter: any SearchProviderAdapter
+        for query: WebSearchQuery, provider: WebSearchProvider, adapter: any SearchProviderAdapter
     ) throws(ProviderSkip) -> URLRequest {
         var key: String?
         if let apiKey = provider.apiKey {
@@ -384,7 +384,7 @@ struct WebSearchChain: Sendable {
     ///   - query: The query.
     ///   - adapter: The adapter of the provider that won.
     /// - Returns: The notes, in the order of ``SearchFeature``.
-    private static func ignoredFieldNotes(of query: SearchQuery, adapter: any SearchProviderAdapter) -> [String] {
+    private static func ignoredFieldNotes(of query: WebSearchQuery, adapter: any SearchProviderAdapter) -> [String] {
         query.requestedFeatures
             .filter { !adapter.supports.contains($0) }
             .map { "\($0.rawValue) is not supported by \(adapter.name) and was ignored." }
@@ -404,7 +404,7 @@ struct WebSearchChain: Sendable {
     /// - Returns: One note, or no note when the service got the count of the
     ///   query, or when the page has that number of hits.
     private static func countNotes(
-        of query: SearchQuery, adapter: any SearchProviderAdapter, hitCount: Int
+        of query: WebSearchQuery, adapter: any SearchProviderAdapter, hitCount: Int
     ) -> [String] {
         guard let count = query.count else { return [] }
         guard adapter.sendsCount else {
@@ -530,14 +530,14 @@ private extension ProviderFailure {
     }
 }
 
-private extension SearchQuery {
+private extension WebSearchQuery {
     /// A copy of the query with another text. The count, the freshness, and
     /// the site do not change.
     ///
     /// - Parameter text: The text of the copy.
     /// - Returns: The copy.
-    func replacingText(with text: String) -> SearchQuery {
-        SearchQuery(text: text, count: count, freshness: freshness, site: site)
+    func replacingText(with text: String) -> WebSearchQuery {
+        WebSearchQuery(text: text, count: count, freshness: freshness, site: site)
     }
 }
 

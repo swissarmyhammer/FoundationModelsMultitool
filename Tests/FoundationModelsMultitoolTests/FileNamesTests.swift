@@ -20,6 +20,7 @@ struct FileNamesTests {
         singular: "file", plural: "files",
         verbs: [
             "list": ["all", "ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder", "allFiles"],
+            "search": ["find"],
             "show": ["get", "read", "cat", "view", "open", "readFile", "readText", "getFile"],
             "add": ["create", "new", "write", "save", "saveFile"],
             "edit": ["update", "change"],
@@ -39,6 +40,7 @@ struct FileNamesTests {
             "find": ["oldText", "oldString", "old", "search", "from", "before", "original"],
             "replace": ["newText", "newString", "new", "to", "after", "replacement"],
         ],
+        operationParameters: ["list": ["limit": ["first"], "cursor": ["after"]]],
         rootFields: [
             "Query": [
                 "files": ["listFiles", "allFiles", "tree", "fileTree"],
@@ -59,7 +61,11 @@ struct FileNamesTests {
             ],
             "Subscription": ["changes": ["fileChanges", "filesChanges"]],
         ],
-        arguments: ["Subscription.changes": ["after": ["since"]]])
+        arguments: [
+            "Subscription.changes": ["after": ["since"]],
+            "Query.files": ["first": ["limit"], "after": ["cursor"]],
+            "Query.diagnostics": ["first": ["limit"], "after": ["cursor"]],
+        ])
 
     @Test("the table has each alias at each position, and no other alias")
     func theTableHasEachAlias() {
@@ -69,6 +75,7 @@ struct FileNamesTests {
         #expect(table.parameters == Self.expectedTable.parameters)
         #expect(table.rootFields == Self.expectedTable.rootFields)
         #expect(table.arguments == Self.expectedTable.arguments)
+        #expect(table.operationParameters == Self.expectedTable.operationParameters)
         #expect(table == Self.expectedTable)
     }
 

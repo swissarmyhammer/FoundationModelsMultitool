@@ -13,7 +13,7 @@ import Testing
 @Suite("KeyedProviders")
 struct KeyedProviderTests {
     /// The query of the request tests.
-    private static let query = SearchQuery(text: "swift programming language")
+    private static let query = WebSearchQuery(text: "swift programming language")
 
     /// The `Accept` header of each request.
     private static let acceptHeader = "Accept"
