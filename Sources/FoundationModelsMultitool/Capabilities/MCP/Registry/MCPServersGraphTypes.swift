@@ -38,38 +38,78 @@ struct MCPServersGraphSetting: Codable, Sendable {
     }
 }
 
+/// One live connection of a server in one session.
+struct MCPServersGraphConnection: Codable, Sendable {
+    /// The session that has the connection.
+    let sessionId: ToolkitID
+
+    /// The state of the connection.
+    let state: MCPServerConnectionState
+
+    /// The reason of a fault, or `nil` for another state.
+    let reason: String?
+
+    /// The connection of a live connection of Multitool.
+    ///
+    /// - Parameter connection: The connection.
+    init(_ connection: MCPServerConnection) {
+        sessionId = ToolkitID(connection.sessionID.ulidString)
+        state = MCPServerConnectionState(connection.state)
+        reason = MCPServerConnectionState.reason(of: connection.state)
+    }
+}
+
 /// The `MCPServer` type: one MCP server of the host.
-struct MCPServersGraphServer: Codable, Sendable {
-    /// The name: the id of the server and the noun of its tools.
+struct MCPServersGraphServer: Sendable {
+    /// The id: the name of the server.
+    let id: ToolkitID
+
+    /// The name: the same text as the id.
     let name: String
 
     /// True when the host connects the server.
     let enabled: Bool
 
-    /// The transport.
+    /// How the host reaches the server.
     let transport: MCPServersGraphTransport
 
-    /// The stdio command, or `nil` for an http server.
+    /// The command of a stdio server.
     let command: String?
 
-    /// The stdio arguments; none for an http server.
+    /// The arguments of a stdio server.
     let args: [String]
 
-    /// The stdio env, sorted by name; none for an http server.
+    /// The env of a stdio server, sorted by name.
     let env: [MCPServersGraphSetting]
 
-    /// The http url, or `nil` for a stdio server.
+    /// The url of an http server.
     let url: String?
 
-    /// The http headers, sorted by name; none for a stdio server.
+    /// The headers of an http server, sorted by name.
     let headers: [MCPServersGraphSetting]
 
-    /// Makes the object of an entry.
+    /// The tags of the server, sorted.
+    let tags: [String]
+
+    /// The live connections of the server, one for each session.
+    let connections: [MCPServersGraphConnection]
+
+    /// The findings of the server.
+    let diagnostics: [CatalogDiagnostic]
+
+    /// The server of an entry, with its connections and its findings.
     ///
-    /// - Parameter entry: The entry.
-    init(_ entry: MCPServerEntry) {
+    /// - Parameters:
+    ///   - entry: The entry.
+    ///   - connections: The live connections of the server.
+    ///   - diagnostics: The findings of the server.
+    init(_ entry: MCPServerEntry, connections: [MCPServerConnection] = [], diagnostics: [CatalogDiagnostic] = []) {
+        id = ToolkitID(entry.name)
         name = entry.name
         enabled = entry.enabled
+        tags = entry.tags
+        self.connections = connections.map(MCPServersGraphConnection.init)
+        self.diagnostics = diagnostics
         switch entry.transport {
         case .stdio(let command, let args, let env):
             transport = .stdio
@@ -87,84 +127,87 @@ struct MCPServersGraphServer: Codable, Sendable {
             self.headers = MCPServersGraphSetting.sorted(headers)
         }
     }
-}
 
-/// The `MCPServerChangeKind` enum.
-enum MCPServersGraphChangeKind: String, Codable, CaseIterable, Sendable {
-    /// A new server.
-    case added = "ADDED"
-
-    /// A changed server.
-    case updated = "UPDATED"
-
-    /// A removed server.
-    case removed = "REMOVED"
-}
-
-/// The `MCPServerChange` type: one change of one server, with the whole
-/// server after the change, so a client updates one row with no new read.
-struct MCPServersGraphChange: Sendable {
-    /// The cursor that resumes the subscription after this change.
-    let cursor: String
-
-    /// The time of the change.
-    let at: DateTime
-
-    /// The kind of the change.
-    let kind: MCPServersGraphChangeKind
-
-    /// The name of the server after the change.
-    let name: String
-
-    /// The name of the server before the change: it differs after a rename.
-    let previousName: String
-
-    /// The server after the change, or before a remove.
-    let server: MCPServersGraphServer
-
-    /// The name of the server that the change added, or none (rule 9).
-    var added: [ToolkitID] {
-        kind == .added ? [ToolkitID(name)] : []
-    }
-
-    /// The name of the server that the change changed, or none (rule 9).
-    var changed: [ToolkitID] {
-        kind == .updated ? [ToolkitID(name)] : []
-    }
-
-    /// The name of the server that the change removed, or none (rule 9).
-    var removed: [ToolkitID] {
-        kind == .removed ? [ToolkitID(name)] : []
-    }
-
-    /// Makes the change of one entry of the change log.
+    /// The servers of some entries, each with its connections and its
+    /// findings.
     ///
-    /// - Parameter entry: The entry.
-    init(_ entry: ChangeLogEntry<MCPServerChange>) {
-        cursor = entry.cursor
-        at = DateTime(entry.at)
-        server = MCPServersGraphServer(entry.event.entry)
-        name = entry.event.entry.name
-        switch entry.event {
-        case .added(let added):
-            kind = .added
-            previousName = added.name
-        case .updated(_, let previous):
-            kind = .updated
-            previousName = previous
-        case .removed(let removed):
-            kind = .removed
-            previousName = removed.name
+    /// - Parameters:
+    ///   - entries: The entries.
+    ///   - registry: The registry, which gives the connections and the
+    ///     findings.
+    /// - Returns: The servers.
+    /// - Throws: An error of the storage.
+    static func servers(of entries: [MCPServerEntry], in registry: MCPServerRegistry) async throws -> [Self] {
+        let findings = try await registry.diagnostics()
+        var servers: [Self] = []
+        for entry in entries {
+            servers.append(
+                Self(
+                    entry, connections: await registry.connections(of: entry.name),
+                    diagnostics: findings.filter { $0.id?.text == entry.name }))
         }
+        return servers
     }
+}
+
+/// One page of servers: the answer of `mcpServers`.
+struct MCPServersGraphPage: Sendable {
+    /// The servers of the page.
+    let items: [MCPServersGraphServer]
+
+    /// The cursor of the next page, or `nil` on the last page.
+    let nextCursor: String?
+}
+
+/// One server of a search, with its snippets.
+struct MCPServersGraphSearchItem: Sendable {
+    /// The server.
+    let item: MCPServersGraphServer
+
+    /// The parts of the text that match. A server has a short text, so it
+    /// has none.
+    let snippets: [String]
+}
+
+/// One page of a search: the answer of `searchMCPServers`.
+struct MCPServersGraphSearchPage: Sendable {
+    /// The servers of the page, the best match first.
+    let items: [MCPServersGraphSearchItem]
+
+    /// The cursor of the next page, or `nil` on the last page.
+    let nextCursor: String?
+
+    /// The metadata keys of the query that no server has.
+    let unknownKeys: [String]
 }
 
 // MARK: - Arguments and input objects
 
 /// The arguments of `Query.mcpServer`.
-struct MCPServersGraphNameArguments: Codable, Sendable {
-    /// The name of the server.
-    let name: String
+struct MCPServersGraphIDArguments: Codable, Sendable {
+    /// The id of the server: its name.
+    let id: String
+}
+
+/// The arguments of `Query.mcpServers`: a page.
+struct MCPServersGraphListArguments: Codable, Sendable {
+    /// The most servers of the page, or `nil` for 10.
+    let first: Int?
+
+    /// The cursor of the page before, or `nil` for the first page.
+    let after: String?
+}
+
+/// The arguments of `Query.searchMCPServers`.
+struct MCPServersGraphSearchArguments: Codable, Sendable {
+    /// The query.
+    let query: String
+
+    /// The most servers of the page, or `nil` for 10.
+    let first: Int?
+
+    /// The cursor of the page before, or `nil` for the first page.
+    let after: String?
 }
 
 /// The arguments of `Subscription.changes`.
@@ -212,8 +255,8 @@ func mcpServersGraphSecrets(
 
 /// The `AddMCPServerInput` input object.
 struct MCPServersGraphAddInput: Codable, Sendable {
-    /// The name.
-    let name: String
+    /// The id: the name of the new server.
+    let id: String
 
     /// The stdio command, or `nil` for an http server.
     let command: String?
@@ -239,6 +282,9 @@ struct MCPServersGraphAddInput: Codable, Sendable {
     /// True to connect the server. The default is true.
     let enabled: Bool?
 
+    /// The tags of the new server.
+    let tags: [String]?
+
     /// The entry of this input.
     ///
     /// - Returns: The entry.
@@ -248,24 +294,24 @@ struct MCPServersGraphAddInput: Codable, Sendable {
         switch (command, url) {
         case (let command?, nil):
             return MCPServerEntry(
-                name: name,
+                name: id,
                 transport: .stdio(
                     command: command, args: args ?? [], env: MCPServersGraphSettingInput.map(env) ?? [:]),
-                enabled: enabled ?? true)
+                enabled: enabled ?? true, tags: tags ?? [])
         case (nil, let url?) where args == nil && env == nil:
             return MCPServerEntry(
-                name: name, transport: .http(url: url, headers: MCPServersGraphSettingInput.map(headers) ?? [:]),
-                enabled: enabled ?? true)
+                name: id, transport: .http(url: url, headers: MCPServersGraphSettingInput.map(headers) ?? [:]),
+                enabled: enabled ?? true, tags: tags ?? [])
         default:
-            throw .conflictingTransport(server: name)
+            throw .conflictingTransport(server: id)
         }
     }
 }
 
 /// The `UpdateMCPServerInput` input object.
 struct MCPServersGraphUpdateInput: Codable, Sendable {
-    /// The name of the server.
-    let name: String
+    /// The id of the server: its name.
+    let id: String
 
     /// The new name.
     let newName: String?
@@ -294,27 +340,37 @@ struct MCPServersGraphUpdateInput: Codable, Sendable {
     /// The new switch.
     let enabled: Bool?
 
+    /// The tags to add.
+    let addTags: [String]?
+
+    /// The tags to remove.
+    let removeTags: [String]?
+
     /// The change of this input.
     var update: MCPServerUpdate {
         MCPServerUpdate(
             name: newName, command: command, args: args, env: MCPServersGraphSettingInput.map(env), url: url,
-            headers: MCPServersGraphSettingInput.map(headers), enabled: enabled)
+            headers: MCPServersGraphSettingInput.map(headers), enabled: enabled, addTags: addTags,
+            removeTags: removeTags)
     }
 }
 
 /// The `RemoveMCPServerInput` input object.
 struct MCPServersGraphRemoveInput: Codable, Sendable {
-    /// The name of the server.
-    let name: String
+    /// The id of the server: its name.
+    let id: String
 }
 
-/// The `SetMCPServerEnabledInput` input object.
-struct MCPServersGraphEnableInput: Codable, Sendable {
-    /// The name of the server.
-    let name: String
+/// The `RemoveMCPServerPayload` of `Mutation.removeMCPServer`: the id, and
+/// the item that applies after the remove (the catalog contract, section "The
+/// item"). A server has one list and no layer, so no item applies after its
+/// remove: `item` is always null.
+struct MCPServersGraphRemovePayload: Sendable {
+    /// The id of the removed server: its name.
+    let id: String
 
-    /// True to turn the server on.
-    let enabled: Bool
+    /// The server that applies after the remove: always `nil`.
+    let item: MCPServersGraphServer? = nil
 }
 
 // MARK: - Coded errors
@@ -324,14 +380,12 @@ struct MCPServersGraphEnableInput: Codable, Sendable {
 struct MCPServersRefusal: CodedError {
     /// The code of each refusal.
     enum Kind: String, CaseIterable, Sendable {
-        /// A server has the name already.
-        case duplicateName = "DUPLICATE_NAME"
+        /// A server has the id already.
+        case exists = "MCP_SERVER_EXISTS"
 
-        /// The name is not valid or is reserved.
-        case invalidName = "INVALID_NAME"
-
-        /// A field of the input breaks a rule.
-        case invalidInput = "INVALID_INPUT"
+        /// The id is not valid or is reserved, or a field of the input breaks
+        /// a rule.
+        case invalid = "INVALID_MCP_SERVER"
 
         /// The user gave no secret.
         case secretDeclined = "SECRET_DECLINED"
@@ -339,7 +393,8 @@ struct MCPServersRefusal: CodedError {
         /// The host cannot store a secret.
         case noSecretStore = "NO_SECRET_STORE"
 
-        /// An external client reads and changes no MCP server.
+        /// An external client reads no MCP server. Each mutation refuses it
+        /// with `EXTERNAL_CLIENT_READ_ONLY` of the toolkit.
         case untrustedClient = "UNTRUSTED_CLIENT"
     }
 
@@ -348,7 +403,7 @@ struct MCPServersRefusal: CodedError {
 
     /// The text of the refusal of an external client.
     static let untrustedText =
-        "An external client cannot read or change the MCP servers: an MCP server runs a program on this Mac."
+        "An external client cannot read the MCP servers: an env value, an argument or a url can hold a token."
 
     /// The kind.
     let kind: Kind
@@ -372,11 +427,10 @@ struct MCPServersRefusal: CodedError {
         case .unknownServer(let name):
             return GraphQLToolkitError.notFound(kind: "mcpServer", id: name)
         case .duplicateName:
-            kind = .duplicateName
-        case .invalidName, .reservedName:
-            kind = .invalidName
-        case .relativeCommand, .invalidURL, .literalSecret, .conflictingTransport:
-            kind = .invalidInput
+            kind = .exists
+        case .invalidName, .reservedName, .relativeCommand, .invalidURL, .literalSecret, .conflictingTransport,
+            .tagsInBothLists:
+            kind = .invalid
         case .secretDeclined:
             kind = .secretDeclined
         case .noSecretStore:

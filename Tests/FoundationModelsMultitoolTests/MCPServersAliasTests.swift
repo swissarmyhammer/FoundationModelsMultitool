@@ -52,6 +52,9 @@ struct MCPServersAliasTests {
 
         /// The arguments of the field, in GraphQL, with the parentheses.
         var arguments = ""
+
+        /// The selection of the field.
+        var selection = "name"
     }
 
     /// One verb of an operation.
@@ -68,7 +71,9 @@ struct MCPServersAliasTests {
 
     /// Each operation that has a field in the endpoint.
     private static let operationCases = [
-        OperationCase(verbs: ["list", "all"], nounSuffix: "s", answer: "- github", field: "mcpServers"),
+        OperationCase(
+            verbs: ["list", "all"], nounSuffix: "s", answer: "- github", field: "mcpServers",
+            selection: "items { name }"),
         OperationCase(
             verbs: ["show", "get"], fields: ["name": "github"], answer: "- github", field: "mcpServer",
             arguments: "(name: \"github\")"),
@@ -82,7 +87,8 @@ struct MCPServersAliasTests {
             arguments: "(input: {name: \"github\", newName: \"gh\"})"),
         OperationCase(
             verbs: ["remove", "delete", "rm", "del"], fields: ["name": "github"], answer: "Removed MCP server",
-            field: "removeMCPServer", documentKind: "mutation", arguments: "(input: {name: \"github\"})"),
+            field: "removeMCPServer", documentKind: "mutation", arguments: "(input: {name: \"github\"})",
+            selection: "id item { name }"),
     ]
 
     /// Each verb of each operation.
@@ -101,22 +107,37 @@ struct MCPServersAliasTests {
             "remove": ["delete", "rm", "del"], "search": ["find"],
         ],
         nouns: ["server"],
+        parameters: ["id": ["name", "mcpServerName", "mcpServerId", "mcpServerID", "server"]],
+        operationParameters: [
+            "search": ["query": ["text", "q"], "limit": ["first"], "cursor": ["after"]],
+            "list": ["limit": ["first"], "cursor": ["after"]],
+        ],
         rootFields: [
             "Query": [
-                "mcpServers": ["servers", "listMcpServers", "listServers", "allMcpServers", "allServers"],
-                "mcpServer": ["server", "showMcpServer", "showServer", "getMcpServer", "getServer"],
+                "mcpServers": ["listMcpServers", "allMcpServers", "servers", "listServers", "allServers"],
+                "mcpServer": ["getMcpServer", "showMcpServer", "server", "showServer", "getServer"],
+                "searchMCPServers": ["findMcpServers", "searchServers", "findServers"],
+                "diagnostics": ["listDiagnostics"],
+                "cursor": [],
             ],
             "Mutation": [
-                "addMCPServer": ["addServer", "createMcpServer", "createServer", "newMcpServer", "newServer"],
+                "addMCPServer": ["createMcpServer", "addServer", "createServer", "newMcpServer", "newServer"],
                 "updateMCPServer": [
                     "editMcpServer", "editServer", "updateServer", "changeMcpServer", "changeServer",
                 ],
                 "removeMCPServer": [
-                    "removeServer", "deleteMcpServer", "deleteServer", "rmMcpServer", "rmServer", "delMcpServer",
+                    "deleteMcpServer", "removeServer", "deleteServer", "rmMcpServer", "rmServer", "delMcpServer",
                     "delServer",
                 ],
             ],
-            "Subscription": ["changes": ["mcpServerChanges"]],
+            "Subscription": ["changes": ["mcpServerChanges", "mcpServersChanges"]],
+        ],
+        arguments: [
+            "Query.diagnostics": ["first": ["limit"], "after": ["cursor"]],
+            "Query.mcpServers": ["first": ["limit"], "after": ["cursor"]],
+            "Mutation.updateMCPServer": ["newName": ["newId"]],
+            "Query.searchMCPServers": ["query": ["text", "q"], "first": ["limit"], "after": ["cursor"]],
+            "Subscription.changes": ["after": ["since"]],
         ])
 
     @Test("the table has each alias at each position, and no other alias")
@@ -144,7 +165,7 @@ struct MCPServersAliasTests {
         let name = "\(verbCase.verb)\(noun)\(operation.nounSuffix)"
 
         let reply = try await GraphQLReply.run(
-            "\(operation.documentKind) { \(name)\(operation.arguments) { name } }",
+            "\(operation.documentKind) { \(name)\(operation.arguments) { \(operation.selection) } }",
             on: MCPServersGraph.endpoint(of: Self.makeRegistry()))
 
         #expect(reply.codes.isEmpty, "\(name): \(reply.messages)")
@@ -164,7 +185,7 @@ struct MCPServersAliasTests {
     @Test("the endpoint takes servers and server for its two queries")
     func theEndpointTakesTheShortNoun() async throws {
         let reply = try await GraphQLReply.run(
-            "{ servers { name } server(name: \"github\") { name } }",
+            "{ servers { items { name } } server(name: \"github\") { name } }",
             on: MCPServersGraph.endpoint(of: Self.makeRegistry()))
 
         #expect(reply.rewrote("servers", to: "mcpServers"), "rewrites: \(reply.rewrites)")

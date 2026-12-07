@@ -74,6 +74,10 @@ struct GuideNamesTests {
             .union(Self.rootFields(of: MCPServersGraph.endpoint(of: registry).schema))
             .union(MCPServersRefusal.codes)
             .union(Self.toolkitCodes)
+            .union([
+                MCPServersPageError.invalidCursorCode, MCPServersPageError.invalidQueryCode,
+                "EXTERNAL_CLIENT_READ_ONLY",
+            ])
 
         let missing = try expected.subtracting(Self.codeTexts(ofSection: "The MCP server registry")).sorted()
         #expect(missing == [], "the guide does not name: \(missing)")

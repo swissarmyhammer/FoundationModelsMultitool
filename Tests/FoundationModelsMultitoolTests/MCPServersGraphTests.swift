@@ -41,6 +41,10 @@ struct MCPServersGraphTests {
     /// The external client of a case.
     private static let externalViewer = GraphQLViewer.external()
 
+    /// The codes of the endpoint: the refusals and the codes of a page.
+    private static let codes =
+        MCPServersRefusal.codes + [MCPServersPageError.invalidCursorCode, MCPServersPageError.invalidQueryCode]
+
     /// The registry, its storage and its endpoint, for one case.
     private struct Setup {
         /// The storage.
@@ -68,12 +72,12 @@ struct MCPServersGraphTests {
 
     // MARK: - The endpoint contract
 
-    @Test("the endpoint is mcpServers, version 1, with the server scope, one endpoint for each registry")
+    @Test("the endpoint is mcpServers, version 2, with the server scope, one endpoint for each registry")
     func theEndpointFacts() {
         let setup = Setup()
 
         #expect(setup.graph.name == "mcpServers")
-        #expect(setup.graph.version == "1")
+        #expect(setup.graph.version == "2")
         #expect(setup.graph.scope == .server)
         #expect(MCPServersGraph.endpoint(of: setup.registry) === setup.graph)
     }
@@ -84,14 +88,14 @@ struct MCPServersGraphTests {
         let cursor = try await GraphQLReply.cursor(of: setup.graph)
         try await setup.registry.setEnabled(true, named: "linear")
         let probes = [
-            GraphQLAliasProbe(query: "{ listMCPServers { name } }", from: "listMCPServers", to: "mcpServers"),
+            GraphQLAliasProbe(query: "{ listMCPServers { items { name } } }", from: "listMCPServers", to: "mcpServers"),
             GraphQLAliasProbe(
-                query: "subscription($after: String) { mcpServerChanges(after: $after) { name } }",
+                query: "subscription($after: String) { mcpServerChanges(after: $after) { changed } }",
                 variables: ["after": .string(cursor)], from: "mcpServerChanges", to: "changes", kind: .subscription),
         ]
 
         let problems = await GraphQLEndpointConformance.problems(
-            of: setup.graph, scope: .server, probes: probes, codes: MCPServersRefusal.codes, clock: ManualRunClock())
+            of: setup.graph, scope: .server, probes: probes, codes: Self.codes, clock: ManualRunClock())
 
         #expect(problems.isEmpty, "problems: \(problems)")
     }
@@ -113,7 +117,9 @@ struct MCPServersGraphTests {
     func mcpServersGivesEachServer() async throws {
         let setup = Setup()
 
-        let servers = try await GraphQLReply.run("{ mcpServers \(Self.selection) }", on: setup.graph).list("mcpServers")
+        let page = try await GraphQLReply.run("{ mcpServers { items \(Self.selection) } }", on: setup.graph)
+            .object("mcpServers")
+        let servers = try #require(page["items"] as? [[String: Any]])
 
         #expect(servers.compactMap { $0["name"] as? String } == ["github", "linear"])
         #expect(servers[0]["transport"] as? String == "STDIO")
@@ -157,7 +163,7 @@ struct MCPServersGraphTests {
         #expect(!stored.contains(Self.token))
     }
 
-    @Test("updateMCPServer renames and changes the args in place; setMCPServerEnabled and removeMCPServer change one")
+    @Test("updateMCPServer renames, changes the args in place and turns one on; removeMCPServer removes one")
     func updateEnableAndRemove() async throws {
         let setup = Setup()
 
@@ -165,13 +171,14 @@ struct MCPServersGraphTests {
             "mutation { updateMCPServer(input: {name: \"github\", newName: \"gh\", args: [\"--verbose\"]}) "
                 + "{ name args } }", on: setup.graph)
         let enable = try await GraphQLReply.run(
-            "mutation { setMCPServerEnabled(input: {name: \"linear\", enabled: true}) { enabled } }", on: setup.graph)
+            "mutation { updateMCPServer(input: {id: \"linear\", enabled: true}) { enabled } }", on: setup.graph)
         let remove = try await GraphQLReply.run(
-            "mutation { removeMCPServer(input: {name: \"gh\"}) { name } }", on: setup.graph)
+            "mutation { removeMCPServer(input: {name: \"gh\"}) { id item { name } } }", on: setup.graph)
 
         #expect(try update.object("updateMCPServer")["args"] as? [String] == ["--verbose"])
-        #expect(try enable.object("setMCPServerEnabled")["enabled"] as? Bool == true)
-        #expect(try remove.object("removeMCPServer")["name"] as? String == "gh")
+        #expect(try enable.object("updateMCPServer")["enabled"] as? Bool == true)
+        #expect(try remove.object("removeMCPServer")["id"] as? String == "gh")
+        #expect(try remove.object("removeMCPServer")["item"] is NSNull)
         #expect(try await setup.storage.loadServers().map(\.name) == ["linear"])
     }
 
@@ -192,28 +199,28 @@ struct MCPServersGraphTests {
         RefusalCase(
             testDescription: "a duplicate name",
             document: "mutation { addMCPServer(input: {name: \"github\", command: \"/bin/x\"}) { name } }",
-            code: "DUPLICATE_NAME"),
+            code: "MCP_SERVER_EXISTS"),
         RefusalCase(
             testDescription: "a reserved name",
             document: "mutation { addMCPServer(input: {name: \"files\", command: \"/bin/x\"}) { name } }",
-            code: "INVALID_NAME"),
+            code: "INVALID_MCP_SERVER"),
         RefusalCase(
             testDescription: "a relative command",
             document: "mutation { addMCPServer(input: {name: \"local\", command: \"npx\"}) { name } }",
-            code: "INVALID_INPUT"),
+            code: "INVALID_MCP_SERVER"),
         RefusalCase(
             testDescription: "a command and a url",
             document: "mutation { addMCPServer(input: {name: \"x\", command: \"/bin/x\", url: \"https://a.b\"}) "
                 + "{ name } }",
-            code: "INVALID_INPUT"),
+            code: "INVALID_MCP_SERVER"),
         RefusalCase(
             testDescription: "a literal header",
             document: "mutation { addMCPServer(input: {name: \"x\", url: \"https://a.b\", "
                 + "headers: [{name: \"Authorization\", value: \"abc\"}]}) { name } }",
-            code: "INVALID_INPUT"),
+            code: "INVALID_MCP_SERVER"),
         RefusalCase(
             testDescription: "an unknown server",
-            document: "mutation { removeMCPServer(input: {name: \"absent\"}) { name } }",
+            document: "mutation { removeMCPServer(input: {name: \"absent\"}) { id } }",
             code: "NOT_FOUND"),
     ]
 
@@ -227,46 +234,45 @@ struct MCPServersGraphTests {
         #expect(try await setup.storage.loadServers() == [Self.github, Self.linear])
     }
 
-    @Test("an external client can read and change no MCP server")
+    @Test("an external client reads no MCP server, and each mutation refuses it")
     func anExternalClientIsRefused() async throws {
         let setup = Setup()
 
-        let list = try await GraphQLReply.run("{ mcpServers { name } }", viewer: Self.externalViewer, on: setup.graph)
+        let list = try await GraphQLReply.run(
+            "{ mcpServers { nextCursor } }", viewer: Self.externalViewer, on: setup.graph)
         let remove = try await GraphQLReply.run(
-            "mutation { removeMCPServer(input: {name: \"github\"}) { name } }", viewer: Self.externalViewer,
+            "mutation { removeMCPServer(input: {name: \"github\"}) { id } }", viewer: Self.externalViewer,
             on: setup.graph)
 
         #expect(list.codes == ["UNTRUSTED_CLIENT"])
-        #expect(remove.codes == ["UNTRUSTED_CLIENT"])
+        #expect(remove.codes == ["EXTERNAL_CLIENT_READ_ONLY"])
         #expect(try await setup.storage.loadServers().count == 2)
     }
 
     // MARK: - Changes
 
-    @Test("each change gives one row: the kind, the name, the name before a rename, and the server")
-    func eachChangeGivesOneRow() async throws {
+    @Test("each change names the ids to read again: a rename removes the old id, a switch changes the id")
+    func eachChangeNamesTheIDs() async throws {
         let setup = Setup()
         let cursor = try await GraphQLReply.cursor(of: setup.graph)
         var responses = try await setup.graph.subscribe(
-            query: "subscription($after: String) { changes(after: $after) { cursor kind name previousName "
-                + "server { name enabled transport } } }",
+            query: "subscription($after: String) { changes(after: $after) { cursor added changed removed } }",
             variables: ["after": .string(cursor)], operationName: nil, viewer: nil
         ).makeAsyncIterator()
 
         _ = try await GraphQLReply.run(
-            "mutation { updateMCPServer(input: {name: \"github\", newName: \"gh\"}) { name } }", on: setup.graph)
+            "mutation { updateMCPServer(input: {id: \"github\", newName: \"gh\"}) { id } }", on: setup.graph)
         _ = try await GraphQLReply.run(
-            "mutation { setMCPServerEnabled(input: {name: \"gh\", enabled: false}) { name } }", on: setup.graph)
+            "mutation { updateMCPServer(input: {id: \"gh\", enabled: false}) { id } }", on: setup.graph)
         _ = try await GraphQLReply.run(
-            "mutation { removeMCPServer(input: {name: \"linear\"}) { name } }", on: setup.graph)
+            "mutation { removeMCPServer(input: {id: \"linear\"}) { id } }", on: setup.graph)
         var changes: [[String: Any]] = []
         for _ in 0..<3 {
             changes.append(try GraphQLReply(json: try #require(try await responses.next())).object("changes"))
         }
 
-        #expect(changes.map { $0["kind"] as? String } == ["UPDATED", "UPDATED", "REMOVED"])
-        #expect(changes.map { $0["name"] as? String } == ["gh", "gh", "linear"])
-        #expect(changes.map { $0["previousName"] as? String } == ["github", "gh", "linear"])
-        #expect((changes[1]["server"] as? [String: Any])?["enabled"] as? Bool == false)
+        #expect(changes.map { $0["changed"] as? [String] } == [["gh"], ["gh"], []])
+        #expect(changes.map { $0["removed"] as? [String] } == [["github"], [], ["linear"]])
+        #expect(changes.allSatisfy { ($0["added"] as? [String])?.isEmpty == true })
     }
 }

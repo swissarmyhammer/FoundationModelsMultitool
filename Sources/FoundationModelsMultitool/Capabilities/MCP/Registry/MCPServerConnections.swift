@@ -1,0 +1,75 @@
+// `MCPServerConnections` — the port through which the `mcpServers` tool and
+// endpoint read the live connections of a server in the sessions of the host,
+// and start a new connect. The host supplies it: each session of ACPAgent
+// connects its own servers. `NoMCPServerConnections` is the port of a host
+// with no live session, for example a test or a host that gives no port.
+
+import Foundation
+import ULID
+
+/// One live connection of an MCP server in one session of the host.
+public struct MCPServerConnection: Equatable, Sendable {
+    /// The session that has the connection.
+    public let sessionID: ULID
+
+    /// The state of the connection.
+    public let state: MCPServerState
+
+    /// Makes a connection.
+    ///
+    /// - Parameters:
+    ///   - sessionID: The session that has the connection.
+    ///   - state: The state of the connection.
+    public init(sessionID: ULID, state: MCPServerState) {
+        self.sessionID = sessionID
+        self.state = state
+    }
+}
+
+/// The live connections of the MCP servers in the sessions of the host.
+public protocol MCPServerConnections: Sendable {
+    /// The connections of one server, one for each live session that has it.
+    ///
+    /// - Parameter server: The name of the server.
+    /// - Returns: The connections.
+    func connections(of server: String) async -> [MCPServerConnection]
+
+    /// The names of the servers whose connections change: a new state, a new
+    /// session that connects the server, or a session that ends.
+    ///
+    /// - Returns: A stream of server names.
+    func changes() -> AsyncStream<String>
+
+    /// Starts a new connect of one server in each live session where its
+    /// connection is faulted or disconnected. The call does not wait for the
+    /// connect.
+    ///
+    /// - Parameter server: The name of the server.
+    func reconnect(_ server: String) async
+}
+
+/// The port of a host with no live session: no connection, no change.
+public struct NoMCPServerConnections: MCPServerConnections {
+    /// Makes the port.
+    public init() {}
+
+    /// Gives no connection.
+    ///
+    /// - Parameter server: The name of the server.
+    /// - Returns: An empty list.
+    public func connections(of server: String) async -> [MCPServerConnection] {
+        []
+    }
+
+    /// Gives a stream that ends at once.
+    ///
+    /// - Returns: An empty stream.
+    public func changes() -> AsyncStream<String> {
+        AsyncStream { $0.finish() }
+    }
+
+    /// Does nothing: no session has a connection.
+    ///
+    /// - Parameter server: The name of the server.
+    public func reconnect(_ server: String) async {}
+}

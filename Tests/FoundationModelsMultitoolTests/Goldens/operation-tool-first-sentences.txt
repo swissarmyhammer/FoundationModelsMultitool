@@ -1,5 +1,5 @@
 mcpServers: add mcp server
-  Add an MCP server, whose program runs or whose url connects in later sessions, after the user approves it.
+  Add an MCP server, whose program runs or whose url connects in the sessions, after the user approves it.
 mcpServers: edit mcp server
   Change the given fields of one MCP server, where a given env replaces the whole old env, and a change between command and url removes the old settings, each with its secrets and with no undo.
 mcpServers: remove mcp server
@@ -7,7 +7,11 @@ mcpServers: remove mcp server
 mcpServers: enable mcp server
   Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval.
 mcpServers: disable mcp server
-  Turn off one MCP server and keep its settings, so that later sessions do not have its tools.
+  Turn off and disconnect one MCP server and keep its settings, so that sessions do not have its tools.
+mcpServers: tag mcp server
+  Add tags to one MCP server.
+mcpServers: untag mcp server
+  Remove only the named tags from one MCP server.
 sessions: read inbox
   Read the unread messages to your session and mark them read, after which they never start a turn.
 sessions: send message

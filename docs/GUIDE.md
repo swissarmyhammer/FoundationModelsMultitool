@@ -416,46 +416,82 @@ These are the rules of the capability:
 
 `MCPServersTool(registry:)` gives a model the `mcpServers` tool over the
 `MCPServerRegistry` of the host. The tool also gives the `mcpServers` GraphQL
-endpoint to the clients of the host. The two read one table of names
-(`MCPServerNames`):
+endpoint to the clients of the host. An MCP server is a noun of the catalog
+contract, and the two read one table of names (`MCPServerNames`):
 
 | Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
 |---|---|---|---|
 | `list mcp servers` | `all` | `Query.mcpServers` | `servers`, `listMcpServers`, `listServers`, `allMcpServers`, `allServers` |
 | `show mcp server` | `get` | `Query.mcpServer` | `server`, `showMcpServer`, `showServer`, `getMcpServer`, `getServer` |
+| `search mcp servers` | `find` | `Query.searchMCPServers` | `searchServers`, `findMcpServers`, `findServers` |
 | `add mcp server` | `create`, `new` | `Mutation.addMCPServer` | `addServer`, `createMcpServer`, `createServer`, `newMcpServer`, `newServer` |
 | `edit mcp server` | `update`, `change` | `Mutation.updateMCPServer` | `editMcpServer`, `editServer`, `updateServer`, `changeMcpServer`, `changeServer` |
 | `remove mcp server` | `delete`, `rm`, `del` | `Mutation.removeMCPServer` | `removeServer`, `deleteMcpServer`, `deleteServer`, `rmMcpServer`, `rmServer`, `delMcpServer`, `delServer` |
-| `enable mcp server`, `disable mcp server` | none | `Mutation.setMCPServerEnabled` | none |
+| `enable mcp server`, `disable mcp server` | none | `Mutation.updateMCPServer` with `enabled` | none |
+| `tag mcp server`, `untag mcp server` | none | none yet | none |
+| `list diagnostics` | `all` | `Query.diagnostics` | `listDiagnostics` |
 | none | none | `Query.cursor` | none |
-| none | none | `Subscription.changes` | `mcpServerChanges` |
+| none | none | `Subscription.changes` | `mcpServerChanges`, `mcpServersChanges` |
 
-The table of names (`MCPServerNames`) also has the standard names of the catalog
-that the noun does not use yet: `find` is the alias of the verb `search`, for
-`search mcp servers` of card 01M98AB8EBB3R9A58NEGV0WEKM.
-
+- The key of a server is `id`, with the aliases `name`, `mcpServerName`,
+  `mcpServerId`, `mcpServerID` and `server`. Its value is the name of the server,
+  and the item gives it also as `name`. `server` is another name of the noun:
+  `add server` is `add mcp server`.
+- A rename is `edit mcp server` or `updateMCPServer` with `newName`, which has the
+  alias `newId` on the two sides.
+- A list and a search give pages of 10. The tool takes `limit` and `cursor`, and
+  the endpoint takes `first` and `after`. `mcpServers` gives an `MCPServerPage`
+  with `items` and `nextCursor`, and `searchMCPServers` gives an
+  `MCPServerSearchPage` with `items`, `nextCursor` and `unknownKeys`. The search
+  takes `query`, with the aliases `text` and `q`; `limit` and `first`, and
+  `cursor` and `after`, are aliases of each other. `changes(after:)` takes `since`
+  for `after`.
+- `enabled` applies to the sessions that start after the change: a session that
+  runs now keeps its connections. `enable mcp server` and `disable mcp server` are
+  this edit. A host that gives the live connections through the
+  `MCPServerConnections` port of the registry can also start a new connect where
+  a connection faulted, when `enabled` true comes on a server that is on; with no
+  port, a server has no connection here and the edit writes nothing.
+- Each item has `connections`: one row for each live session that has the server,
+  with `sessionId`, `state` (`CONNECTING`, `READY`, `DISCONNECTED` or `FAULTED`)
+  and the `reason` of a fault.
+- Each item has `tags`. `tag mcp server` adds tags, and `untag mcp server` removes
+  only the tags that it names. `edit mcp server` and `updateMCPServer` take
+  `addTags` and `removeTags`; a tag in the two lists is `INVALID_MCP_SERVER`. The
+  endpoint takes the full list in the add.
+- `diagnostics` gives each rule that a stored server breaks, because a person can
+  edit the settings file: `INVALID_NAME`, `RESERVED_NAME`, `RELATIVE_COMMAND`,
+  `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).
+- A model never gives a secret value. The tool takes the NAMES of the secrets in
+  `secretHeaderNames` and `secretEnvNames`, and the host asks the user for the
+  values. The endpoint takes the VALUES from a device of the user in `headerSecrets` and
+  `envSecrets`, and its `headers` hold only `keychain:` references. The tool takes
+  `env` as a list of `NAME=value` texts, because the operation macro takes no list
+  of objects; the endpoint takes a list of `{name value}`.
 - A client that follows the servers does three steps. First it queries `cursor`,
   then it queries the servers in a second request, then it subscribes to
   `changes(after:)` with that cursor. One request with both is not safe, because
-  the fields of one query are resolved at the same time. A change can come that
-  the state already has, thus the client reads the server of each change again.
-- `server` is another name of the noun: `add server` is `add mcp server`.
-- The key of a server is `name`. No parameter has an alias.
-- A model never gives a secret value. The tool takes the names of the secrets in
-  `secretHeaders` and `secretEnv`, and the host asks the user for the values. The
-  endpoint takes the values in `headerSecrets` and `envSecrets`.
+  the fields of one query are resolved at the same time. A change means "read the
+  server again": `added`, `changed` and `removed` hold ids. A rename gives the old
+  id in `removed` and the new id in `changed`. A change of a connection gives the
+  id in `changed`.
 
-An error of the endpoint has one of these codes:
+An external client reads no server, because an env value, an argument or a url
+can hold a token. Each mutation refuses it with `EXTERNAL_CLIENT_READ_ONLY`, as
+each mutation of a catalog noun does. An error of the endpoint has one of these
+codes:
 
 | Code | The cause |
 |---|---|
-| `NOT_FOUND` | No server has the name. |
-| `DUPLICATE_NAME` | A server has the name already. |
-| `INVALID_NAME` | The name is not valid, or it is reserved. |
-| `INVALID_INPUT` | A field of the input breaks a rule. |
+| `NOT_FOUND` | No server has the id. |
+| `MCP_SERVER_EXISTS` | A server has the id already. |
+| `INVALID_MCP_SERVER` | The id is not valid or reserved, a field of the input breaks a rule, or a page has a limit below 1. |
+| `INVALID_QUERY` | The query of a search does not parse. |
+| `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query. |
 | `SECRET_DECLINED` | The user gave no secret. |
 | `NO_SECRET_STORE` | The host cannot store a secret. |
-| `UNTRUSTED_CLIENT` | An external client reads or changes the servers. |
+| `UNTRUSTED_CLIENT` | An external client reads the servers. |
+| `EXTERNAL_CLIENT_READ_ONLY` | An external client sends a mutation. |
 | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the servers again. |
 
 ### Questions from an MCP server
