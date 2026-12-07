@@ -57,10 +57,12 @@
 //   never connects it. Thus no transport and no stdio subprocess of an
 //   earlier attempt can stay or appear after `disconnect()` returned.
 //
-// - A connect whose task is cancelled ends each attempt of its own generation
-//   and of an earlier generation in the same way, with one difference: it does
-//   not wait for an attempt whose factory did not return. Such an attempt is
-//   stale, and it releases its transport itself when the factory returns.
+// - Each move of the generation starts the same end for each older attempt that
+//   has a transport (`startEndingStaleAttempts()`): after a time limit, after a
+//   cancel, and at the start of a newer connect. A connect that passed a time
+//   limit or was cancelled waits for the end of its own attempt. An attempt whose
+//   factory did not return has nothing to close. It is stale, and it releases
+//   its transport itself when the factory returns.
 //
 // No clock decides these waits. A transport whose `disconnect()` never
 // returns makes its waiter wait, and so does a factory that never returns,
@@ -99,6 +101,10 @@ extension MCPServer {
         /// The teardown of ``client``: its own `disconnect()`, started one
         /// time. `nil` while no teardown started.
         var clientTeardown: Task<Void, Never>?
+
+        /// The end of a stale attempt, or `nil` while it did not start — see
+        /// `startEndingStaleAttempts()`.
+        var ending: Task<Void, Never>?
 
         /// Each caller that waits for the close of the transport.
         var closeWaiters: [CheckedContinuation<Void, Never>] = []
@@ -240,42 +246,39 @@ extension MCPServer {
     /// URL-mode question of a bound context of an older generation, takes the
     /// current client out, tears it down, and waits until its transport
     /// closed. Each connect attempt moves the generation and then calls this
-    /// before it starts, thus a new connect ends the URL flows of the
+    /// before its factory, thus a new connect ends the URL flows of the
     /// connection that it replaces — see `endHeldHostElicitations()` and
     /// `endOldContextElicitations()`. For the same reason, a new connect ends
     /// each wait of the test hook `waitUntilTransportDropped()`: the drop of
     /// the connection that it replaces can no longer come. Returns after the
     /// end of the URL flows when there is no current client.
-    func retireCurrentClient() async {
+    ///
+    /// A newer connect can make its own current client before this call or
+    /// during its suspension. Thus a stale attempt does not touch the current
+    /// client.
+    ///
+    /// - Parameter generation: The generation of the attempt that calls this.
+    func retireCurrentClient(forGeneration generation: Int) async {
+        guard generation == connectGeneration else { return }
         transportDropWaiters.resumeAll(with: .connectionEnded)
         endHeldHostElicitations()
         await endOldContextElicitations()
-        guard let retired = currentClient else { return }
+        guard generation == connectGeneration, let retired = currentClient else { return }
         dropAttemptClient(retired)
         await waitUntilTransportClosed(retired.transportID)
     }
 
     /// Ends the handshake of the attempt `transportID`, whose transport
-    /// dropped before the attempt connected: records the drop, and tears
-    /// down the client of the attempt. The teardown fails each request that
-    /// waits for an answer, also `initialize`, thus the attempt throws — see
-    /// `applyConnect(via:generation:)`. A no-op for an attempt with no
-    /// client.
+    /// dropped before the attempt connected: tears down the client of the
+    /// attempt. The teardown fails each request that waits for an answer, also
+    /// `initialize`, thus the attempt throws. The transport recorded the drop
+    /// before — see `ConnectFailureReason.swift`. A no-op for an attempt with
+    /// no client.
     ///
     /// - Parameter transportID: The id of the attempt in ``openTransports``.
     func endHandshake(ofAttempt transportID: Int) {
         guard let client = openTransports[transportID]?.client else { return }
-        handshakeDroppedAttempts.insert(transportID)
         tearDownClient(client, transportID: transportID)
-    }
-
-    /// Whether the transport of the attempt `transportID` dropped during its
-    /// handshake, and forgets that record.
-    ///
-    /// - Parameter transportID: The id of the attempt in ``openTransports``.
-    /// - Returns: `true` when ``endHandshake(ofAttempt:)`` ended the attempt.
-    func takeHandshakeDrop(ofAttempt transportID: Int) -> Bool {
-        handshakeDroppedAttempts.remove(transportID) != nil
     }
 
     // MARK: - The open attempts
@@ -311,33 +314,62 @@ extension MCPServer {
     /// Ends each attempt of a generation before `generation`, and returns
     /// when none stays in ``openTransports``.
     ///
-    /// For an attempt with a transport, this first stops the message loop of
-    /// the client of the attempt — see `stopClientLoop(ofAttempt:)` — thus no
-    /// loop reads the receive stream when the transport closes under it. Then
-    /// this calls the `disconnect()` of that transport itself — also when its
-    /// `connect()` did not return — and that call returns once the transport
-    /// closed. For an attempt whose factory did not return, this waits: that
-    /// attempt is stale, and it releases its transport at once when the
-    /// factory returns. An attempt of such a generation that starts during
-    /// the wait is ended too.
+    /// For an attempt whose factory did not return, this waits: that attempt is
+    /// stale, and it releases its transport at once when the factory returns.
+    /// An attempt of such a generation that starts during the wait is ended
+    /// too.
     ///
-    /// - Parameters:
-    ///   - generation: The first generation whose attempts this call leaves
-    ///     alone: the attempts of a connect that started later.
-    ///   - waitsForFactories: False to not wait for an attempt whose factory
-    ///     did not return. The default is true.
-    func endAttempts(before generation: Int, waitingForFactories waitsForFactories: Bool = true) async {
-        while let (transportID, open) = openTransports.first(where: {
-            $0.value.generation < generation && (waitsForFactories || $0.value.transport != nil)
-        }) {
+    /// - Parameter generation: The first generation whose attempts this call
+    ///   leaves alone: the attempts of a connect that started later.
+    func endAttempts(before generation: Int) async {
+        while let (transportID, open) = openTransports.first(where: { $0.value.generation < generation }) {
             if let transport = open.transport {
-                await stopClientLoop(ofAttempt: transportID)
-                await transport.disconnect()
-                closeOpenTransport(transportID)
+                await endAttempt(transportID, over: transport)
             } else {
                 await waitUntilTransportClosed(transportID)
             }
         }
+    }
+
+    /// Ends the attempt `transportID`, and returns when its transport closed.
+    ///
+    /// This first stops the message loop of the client of the attempt — see
+    /// `stopClientLoop(ofAttempt:)` — thus no loop reads the receive stream
+    /// when the transport closes under it. Then this calls the `disconnect()`
+    /// of the transport itself — also when its `connect()` did not return — and
+    /// that call returns once the transport closed.
+    ///
+    /// - Parameters:
+    ///   - transportID: The id of the attempt in ``openTransports``.
+    ///   - transport: The transport of the attempt.
+    private func endAttempt(_ transportID: Int, over transport: DropObservingTransport) async {
+        await stopClientLoop(ofAttempt: transportID)
+        await transport.disconnect()
+        closeOpenTransport(transportID)
+    }
+
+    /// Starts the end of each stale attempt that has a transport, one time for
+    /// each attempt. The current client is not touched: its connect or the
+    /// `disconnect()` takes it out first.
+    ///
+    /// Each end runs in its own task. Thus a transport that does not close
+    /// holds no other end.
+    func startEndingStaleAttempts() {
+        for (transportID, open) in openTransports
+        where open.generation < connectGeneration && open.ending == nil
+            && transportID != currentClient?.transportID
+        {
+            guard let transport = open.transport else { continue }
+            openTransports[transportID]?.ending = Task { await self.endAttempt(transportID, over: transport) }
+        }
+    }
+
+    /// Waits until the stale attempt of `generation` ended. Returns at once
+    /// when the attempt has no transport, or when its end did not start.
+    ///
+    /// - Parameter generation: The generation of the attempt.
+    func waitForEnding(ofGeneration generation: Int) async {
+        await openTransports.values.first { $0.generation == generation }?.ending?.value
     }
 
     /// Waits until a caller waits for the close of an open attempt — the

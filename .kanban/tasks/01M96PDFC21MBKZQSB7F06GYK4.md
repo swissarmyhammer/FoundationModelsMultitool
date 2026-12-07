@@ -555,6 +555,23 @@ comments:
     evidence: 2 findings — Tests/FoundationModelsMultitoolTests/Fixtures/GroupingCounter.swift:18, :37
     task: ^f06gyk4
   timestamp: 2026-12-07T03:26:02.575658+00:00
+- actor: claude-code
+  id: 01m989mjpzrvkpkr6b55wcq7gn
+  text: |-
+    ### review — findings (engine part of 53d4538e and 7c2c6843)
+    - range: `review sha 6cfe1ca5..498be0c5`, all validators, run one time
+    - tasks: 42 attempted, 0 failed, 0 skipped. Full range: 3 findings confirmed, 4 refuted.
+    - findings of this card: 1, on a line of 53d4538e: `Tests/FoundationModelsMultitoolTests/GitDiffBudgetTests.swift:45` `completeness/invariant-propagation`. It is in the code at 498be0c5: the oracle `forms(of:)` sets `isContentCapped = mark.isCut` for each side, and `Diff.swift:415` sets the flag from all cut texts. The complete text is in the description, in the section of 2026-12-07 06:34. origin/main (80cbc5be) has no later commit that changes this file.
+    - 7c2c6843: the engine part is complete, 0 findings.
+    - not read by the engine, because no validator matches: `docs/SECURITY.md`, which 53d4538e and 7c2c6843 change.
+    - The card stays in review: it has open boxes (the sections of 2026-12-06 20:55 and 20:49, and the new one).
+    - next: correct the finding, then review again.
+
+    step: review
+    outcome: findings
+    evidence: 1 finding — Tests/FoundationModelsMultitoolTests/GitDiffBudgetTests.swift:45; 42 tasks attempted, 0 failed, 0 skipped
+    task: ^f06gyk4
+  timestamp: 2026-12-07T13:03:38.719525+00:00
 position_column: review
 position_ordinal: '8e80'
 title: Limits with no source that cut what a model reads or refuse a correct call
@@ -597,3 +614,9 @@ Rule of the user (2026-12-06): no limit, size, count or timeout without a named 
 
 - [ ] `Tests/FoundationModelsMultitoolTests/Fixtures/GroupingCounter.swift:18` `code-hygiene/magic-numbers-swift` — Magic numbers should be replaced by named constants.
 - [ ] `Tests/FoundationModelsMultitoolTests/Fixtures/GroupingCounter.swift:37` `code-hygiene/magic-numbers-swift` — Magic numbers should be replaced by named constants.
+
+## Review Findings (2026-12-07 06:34)
+
+> Scope: the engine part, `review sha 6cfe1ca5..498be0c5`, run one time: 42 tasks attempted, 0 failed, 0 skipped. The engine reviewed only the lines that the range added or modified. The commits of this card in the range are 53d4538e and 7c2c6843. The lines are those of 498be0c5. The line of the finding is from 53d4538e. The engine gave no finding on 7c2c6843. Check in the code: the oracle `forms(of:)` sets `isContentCapped = mark.isCut` for each side, and `Diff.swift:415` sets the flag from all cut texts with `contains(where:)`.
+
+- [ ] `Tests/FoundationModelsMultitoolTests/GitDiffBudgetTests.swift:45` `completeness/invariant-propagation` — The `forms` helper sets `isContentCapped = mark.isCut` for each side in turn. When the left text is cut and the right text is whole, the right-side pass overwrites the flag with `false`, so the form reports no cut even though the left text was cut. The same flag must cover both sides of a change, so the oracle should combine them (for example, `||` with the existing value). The wrong flag changes the JSON text (`true` vs `false` differ in length), so the `smallest` value and the oracle's minimum can be wrong, and the budget tests can pass or fail for the wrong reason. Set the flag as the union of all cut sides, for example `form.changes[index].isContentCapped = form.changes[index].isContentCapped || mark.isCut`, or compute it once per change from the two marks before building the form. Add a check that a form with a cut left text and a whole right text has `isContentCapped == true`.

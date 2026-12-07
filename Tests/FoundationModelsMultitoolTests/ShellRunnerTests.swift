@@ -643,7 +643,7 @@ struct ShellRunnerTests {
         let state = try ShellState(
             preferredDirectory: directory.appendingPathComponent(Self.shellStoreDirectoryName))
         // A small cap that still stands above the marker line, thus a few dozen
-        // short lines go past it. `OutputBufferTests` covers the logic of the
+        // short lines go past it. `ShellCommandOutputTests` covers the logic of the
         // cap itself; this test proves the runner carries truncation and the
         // marker through to the log.
         let runner = ShellRunner(
@@ -981,10 +981,11 @@ struct ShellRunnerTests {
     // MARK: - The record is finalized when the body throws
 
     /// The child never spawns — the working directory does not exist — thus the
-    /// spawn throws before the body of the run ever starts. The record that
-    /// `startCommand` made must not stay `running` for ever.
-    @Test("a working directory that is absent finalizes the record instead of leaving it running")
-    func nonExistentWorkingDirectoryFinalizesTheRecordInsteadOfLeavingItRunning() async throws {
+    /// spawn throws before the body of the run ever starts. The command did not
+    /// run, thus the history must not count it as a run, and a cancel must not
+    /// wait for a process that never comes.
+    @Test("a working directory that is absent leaves no record, and a later cancel ends")
+    func anAbsentWorkingDirectoryLeavesNoRecord() async throws {
         let (runner, state, directory) = try makeRunner()
         let token = ToolContext.makeCompletionToken()
         let missing = directory.appendingPathComponent("does-not-exist", isDirectory: true)
@@ -994,9 +995,20 @@ struct ShellRunnerTests {
                 .init(command: "echo hi", completionToken: token, workingDirectory: missing.path))
         }
 
-        let record = try #require(await state.record(commandID: token))
-        #expect(record.status != .running)
-        #expect(record.completedAt != nil)
+        #expect(await state.listCommands().isEmpty)
+        #expect(await runner.canceler(completionToken: token)() == .stopped)
+    }
+
+    /// A blank line is a line that the command wrote, thus it has a number.
+    @Test("a blank line of the output is stored")
+    func aBlankLineIsStored() async throws {
+        let (runner, state, _) = try makeRunner()
+        let token = ToolContext.makeCompletionToken()
+
+        _ = try await runner.run(.init(command: #"printf 'a\n\nb\n'"#, completionToken: token))
+
+        let lines = try await state.getLines(commandID: token)
+        #expect(lines.map(\.text) == ["a", "", "b"])
     }
 
     /// The refused command has no record. A cancel that comes after the refusal
@@ -1015,27 +1027,153 @@ struct ShellRunnerTests {
         #expect(await runner.canceler(completionToken: token)() == .stopped)
     }
 
-    /// The child spawns and writes output, but the output pipeline itself throws
-    /// while the run goes on — here `state.appendLines` fails, because the log
-    /// file it writes to is gone. That is the "died after a failed log write"
-    /// path, which differs from a failed spawn and needs the same finalize
-    /// before the rethrow.
-    @Test("a failed log write finalizes the record instead of leaving it running")
-    func appendLinesFailureMidRunFinalizesTheRecordInsteadOfLeavingItRunning() async throws {
+    /// The text of a report about the loss of output.
+    ///
+    /// - Parameters:
+    ///   - token: The completion token of the run.
+    ///   - state: The store of the run.
+    /// - Returns: The text, or an empty text when the report has none.
+    private static func lossNote(of token: String, in state: ShellState) async -> String {
+        guard case .string(let note)? = await Execute.reportFields(of: token, in: state)[Execute.lossField] else {
+            return ""
+        }
+        return note
+    }
+
+    /// Runs a command that stores one line and waits on `gate`, makes the next
+    /// write of its output fail, and then opens the gate.
+    ///
+    /// - Parameters:
+    ///   - command: What the command does after the gate.
+    ///   - gate: The gate. Each run needs a new one.
+    ///   - token: The completion token of the run.
+    ///   - runner: The runner.
+    ///   - isIndex: `true` when the write of the index must fail, and `false`
+    ///     for the write of the standard output.
+    /// - Returns: How the run ended.
+    private static func runWithAFailedWrite(
+        _ command: String, after gate: ShellCommandGate, as token: String, on runner: ShellRunner, ofIndex isIndex: Bool
+    ) async throws -> ShellRunner.Outcome {
+        let state = runner.state
+        let run = Task {
+            try await runner.run(
+                .init(command: "echo first; \(gate.waitCommand); \(command)", completionToken: token))
+        }
+        await state.waitForStoredLines(commandID: token, atLeast: 1)
+        let pid = try #require(await state.runningProcess(commandID: token))
+        try #require(await state.record(commandID: token)).output.failWrites(ofIndex: isIndex)
+        try #require(try await gate.release(whileAlive: pid) == .reached)
+        return try await run.value
+    }
+
+    /// A write of the output that fails, as on a full disk, stops the command.
+    /// The command waits on a gate that the test never opens, thus the run ends
+    /// only because the runner kills it.
+    @Test("a failed write of the output stops the command, and the stored lines stay readable")
+    func aFailedWriteOfTheOutputStopsTheCommand() async throws {
+        let (runner, state, _) = try makeRunner()
+        let token = ToolContext.makeCompletionToken()
+        let closed = try ShellCommandGate()
+
+        let outcome = try await Self.runWithAFailedWrite(
+            "echo more; \(closed.waitCommand)", after: ShellCommandGate(), as: token, on: runner, ofIndex: false)
+
+        #expect(outcome.status == .outputFailed)
+        #expect(outcome.exitCode == ShellRunner.absentExitCode)
+        let record = try #require(await state.record(commandID: token))
+        #expect(record.status.rawValue == "output_failed")
+        #expect(record.completedAt != nil)
+        #expect(try await state.getLines(commandID: token).map(\.text) == ["first"])
+        #expect(await Self.lossNote(of: token, in: state).contains("was stopped"))
+        #expect(await Execute.outcome(of: token, in: state) == .failed)
+    }
+
+    /// The last line has no line end, thus its record is written after the two
+    /// streams ended: the command ended by itself before the write fails.
+    @Test("a command that ended before a failed write keeps its exit code", arguments: [0, 3])
+    func anEndedCommandKeepsItsExitCode(code: Int) async throws {
         let (runner, state, _) = try makeRunner()
         let token = ToolContext.makeCompletionToken()
 
-        // `ShellState.init` makes the log file. Removing it makes the next
-        // `FileHandle(forWritingTo:)` of `appendLines` throw.
-        try FileManager.default.removeItem(at: state.logURL)
+        let outcome = try await Self.runWithAFailedWrite(
+            "printf last; exit \(code)", after: ShellCommandGate(), as: token, on: runner, ofIndex: true)
+
+        #expect(outcome.status == .outputFailed)
+        #expect(outcome.exitCode == code)
+        #expect(await state.record(commandID: token)?.exitCode == code)
+        let note = await Self.lossNote(of: token, in: state)
+        #expect(note.contains("is lost") && !note.contains("stopped"), "note: \(note)")
+        #expect(await Execute.outcome(of: token, in: state) == (code == 0 ? .succeeded : .failed))
+        #expect(Execute.failureValue(of: outcome) == (code == 0 ? nil : .int(code)))
+    }
+
+    /// The live view needs no disk, thus it also gets the output that the files
+    /// do not have.
+    @Test("the live view gets each byte that arrived, also after a failed write")
+    func theLiveViewGetsTheOutputAfterAFailedWrite() async throws {
+        let live = ShellOutputChunkStream()
+        let (runner, _, _) = try makeRunner(outputChunkStream: live)
+        let token = ToolContext.makeCompletionToken()
+
+        _ = try await Self.runWithAFailedWrite(
+            "echo lost; echo error >&2", after: ShellCommandGate(), as: token, on: runner, ofIndex: false)
+
+        live.finish()
+        var delivered: [ShellOutputStream: [UInt8]] = [:]
+        for await event in live {
+            if case .output(let stream, let bytes) = event.kind { delivered[stream, default: []] += bytes }
+        }
+        let info = try #require(live.outputInfo(for: token))
+        #expect(delivered[.stdout] == Array("first\nlost\n".utf8))
+        #expect(delivered[.stdout]?.count == info.stdout.arrivedByteCount)
+        #expect(delivered[.stderr, default: []].count == info.stderr.arrivedByteCount)
+    }
+
+    /// The open files of this process below a folder.
+    ///
+    /// - Parameter folder: The folder.
+    /// - Returns: The path of each open file.
+    private static func openFiles(below folder: URL) throws -> [String] {
+        let root = TestSupport.canonicalDirectory(folder).path + "/"
+        return try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").compactMap(Int32.init).compactMap { file in
+            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            guard fcntl(file, F_GETPATH, &path) == 0 else { return nil }
+            return String(decoding: path.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+        }.filter { $0.hasPrefix(root) }
+    }
+
+    /// A host keeps one live view for a session, thus a file that stays open
+    /// for each failed start uses all the descriptors of the process.
+    @Test("a command that does not start keeps no file open, and the live view does not keep its output")
+    func anUnstartedCommandKeepsNoFileOpen() async throws {
+        let live = ShellOutputChunkStream()
+        let (runner, state, directory) = try makeRunner(outputChunkStream: live)
+        let token = ToolContext.makeCompletionToken()
+        let missing = directory.appendingPathComponent("does-not-exist", isDirectory: true)
 
         await #expect(throws: (any Error).self) {
+            _ = try await runner.run(
+                .init(command: "echo hi", completionToken: token, workingDirectory: missing.path))
+        }
+
+        #expect(try Self.openFiles(below: state.directory).isEmpty)
+        #expect(live.outputInfo(for: token) == nil)
+    }
+
+    /// The files of the output have no place, thus no command starts.
+    @Test("a command whose output has no place does not start, and no record stays")
+    func anOutputWithNoPlaceStartsNothing() async throws {
+        let (runner, state, _) = try makeRunner()
+        // A file where the folder must be.
+        try Data().write(to: state.directory.appendingPathComponent("output"))
+        let token = ToolContext.makeCompletionToken()
+
+        await #expect(throws: ShellStateError.self) {
             _ = try await runner.run(.init(command: "echo hi", completionToken: token))
         }
 
-        let record = try #require(await state.record(commandID: token))
-        #expect(record.status != .running)
-        #expect(record.completedAt != nil)
+        #expect(await state.listCommands().isEmpty)
+        #expect(await runner.canceler(completionToken: token)() == .stopped)
     }
 
     // MARK: - The spawn is `/bin/sh -c`, with no wrapper process

@@ -31,8 +31,9 @@
 /// There is no "idle" case: a freshly-constructed `MCPServer` starts
 /// ``connecting`` (it exists to become connected), and its connect resets to
 /// ``connecting`` at the start of every attempt, including a reconnect after
-/// ``faulted(_:)`` or after an explicit disconnect. ``disconnected`` is the one
-/// state a host reaches on purpose, through `MCPServer.disconnect()`.
+/// ``faulted(_:)`` or after ``disconnected``. ``disconnected`` is the one state
+/// a host reaches on purpose: through `MCPServer.disconnect()`, or through a
+/// cancel of the task that connects.
 public enum MCPServerState: Sendable, Equatable {
     /// The `initialize` handshake has not yet completed successfully.
     case connecting
@@ -40,12 +41,14 @@ public enum MCPServerState: Sendable, Equatable {
     /// `initialize` succeeded — the connection is up.
     case ready
 
-    /// The host called `MCPServer.disconnect()`, and no connect ran after it.
+    /// The host called `MCPServer.disconnect()`, or cancelled the task of the
+    /// last connect, and no connect ran after it.
     case disconnected
 
-    /// The most recent connection attempt failed — either the transport
-    /// handshake or paginated discovery — carrying a human-readable
-    /// description of the failure for diagnostics.
+    /// The last connect failed, with a description of the failure for a person.
+    /// The transport factory, the transport handshake or the paginated
+    /// discovery failed, or the last attempt passed its time limit. The time
+    /// limit also ends an attempt whose factory did not return.
     ///
     /// Holds a `String` rather than the originating `Error` because
     /// arbitrary `Error` values are neither `Sendable` nor `Equatable`, and

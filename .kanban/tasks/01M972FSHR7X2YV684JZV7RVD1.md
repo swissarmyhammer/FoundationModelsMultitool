@@ -93,10 +93,27 @@ comments:
     - review: clean by hand, 0 open items
     - next: the engine part for 53edc8af and 3003d416, then done.
   timestamp: 2026-12-07T03:25:31.631132+00:00
+- actor: claude-code
+  id: 01m989nzhcdpzn0v3fgadvhejx
+  text: |-
+    ### review — clean (engine part of 402911ef, 53edc8af and 3003d416), card moved to done
+    - range: `review sha 6cfe1ca5..498be0c5`, all validators, run one time
+    - tasks: 42 attempted, 0 failed, 0 skipped. Full range: 3 findings confirmed, 4 refuted. None is on this card.
+    - 402911ef, 53edc8af and 3003d416: 0 engine findings. These are all the commits of the card on main (b7357741 is the merge).
+    - not read by the engine, because no validator matches: the goldens `operation-tool-shared-parameters.txt`, `sessions-shared-parameters.txt` and `operation-tool-first-sentences.txt`, and the sessions `SKILL.md`.
+    - open boxes: 0.
+    - branches outside main: no commit for this card. The branch first-sentences-2 has newer commits for the card ^qjhcx8k only. The card ^qjhcx8k has an open box from the review by hand on 3003d416 (`SessionsToolForkOperation.swift:29`); it is not on this card.
+    - The card moved from review to done.
+
+    step: review
+    outcome: clean
+    evidence: 0 findings on this card; 42 tasks attempted, 0 failed, 0 skipped
+    task: ^zv7rvd1
+  timestamp: 2026-12-07T13:04:24.620360+00:00
 depends_on:
 - 01M96VDBJGFGNR04G9EF0WXG25
-position_column: review
-position_ordinal: '9380'
+position_column: done
+position_ordinal: ffffffffc180
 title: A shared parameter of mcpServers and sessions has one text where one sentence is true for each operation
 ---
 ## Why

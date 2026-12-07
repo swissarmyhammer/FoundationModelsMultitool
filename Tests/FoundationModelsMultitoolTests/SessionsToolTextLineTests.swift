@@ -245,7 +245,7 @@ struct SessionsToolTextLineTests {
         Answer("the file of an export") {
             SessionsToolText.exportWriteFailed(folder($0), error: HostFailure(description: $0))
         },
-        Answer("the sharer") { SessionsToolText.shareFailed(id, error: HostFailure(description: $0)) },
+        Answer("the sharer") { SessionsToolText.shareFailed(id, step: .share, error: HostFailure(description: $0)) },
         Answer("the external session host") {
             SessionsToolText.externalReadFailed(
                 ExternalSessionID(source: $0, sourceID: $0), HostFailure(description: $0))

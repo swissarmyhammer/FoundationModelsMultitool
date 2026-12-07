@@ -1,7 +1,7 @@
 mcpServers: add mcp server
   Add an MCP server, whose program runs or whose url connects in later sessions, after the user approves it.
 mcpServers: edit mcp server
-  Change the given fields of one MCP server, where a given env removes the whole old env, also its secrets, and a change between command and url removes the old settings.
+  Change the given fields of one MCP server, where a given env replaces the whole old env, and a change between command and url removes the old settings, each with its secrets and with no undo.
 mcpServers: remove mcp server
   Delete one MCP server with all its settings from this Mac, with no undo.
 mcpServers: enable mcp server
@@ -17,9 +17,9 @@ sessions: reply message
 sessions: add session
   Start a new session of an agent, which does the work of your first message in the background and can change files.
 sessions: edit session
-  Change the given fields of a session, where tags replaces all its tags and archived true stops its turn and hides it.
+  Change the given fields of a session, where tags replaces all its tags and archived true stops all its work and hides it.
 sessions: tag session
-  Add tags to a session, so that a message to one of these tags reaches it.
+  Add tags to a session, so that a message to one of these tags can reach it.
 sessions: untag session
   Remove tags from a session, so that a message to one of these tags does not reach it.
 sessions: rename session
@@ -29,13 +29,13 @@ sessions: pin session
 sessions: unpin session
   Unpin a session: it loses its place in the Pinned list of the user on this Mac.
 sessions: remove session
-  Archive a session and delete nothing: stop its turn and hide it from the lists until `unarchive session`.
+  Archive a session: stop all its work, also its background runs, and hide it from the lists until `unarchive session`.
 sessions: archive session
-  Archive a session and delete nothing: stop its turn and hide it from the lists until `unarchive session`.
+  Archive a session: stop all its work, also its background runs, and hide it from the lists until `unarchive session`.
 sessions: unarchive session
-  Show an archived session again in the lists, with no new start of the turn that the archive stopped.
+  Show an archived session again in the lists, after which the messages that wait can start a turn.
 sessions: fork session
-  Make a new session from a copy of the history of a session, which does not change, to work alone in the same folder.
+  Copy the history of a session to a new session in the same folder, which starts work at once when you give a message and can change files.
 sessions: export session
   Write the transcript of a session to a Markdown file in the session folder, over an existing file only with replace true.
 sessions: share session
@@ -43,7 +43,7 @@ sessions: share session
 sessions: update share
   Replace the content of the share of a session with the session now, for each person who can open the link.
 sessions: stop sharing
-  Stop the share of a session: its link then opens nothing.
+  Stop the share of a session with no undo: its link opens nothing, and a new share has a new link.
 sessions: continue external session
   Make a new session of this server from a copy of a session of another agent, which does not change.
 sessions: rebuild external session index

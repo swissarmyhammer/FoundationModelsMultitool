@@ -102,6 +102,28 @@ comments:
     evidence: 1 finding — Tests/FoundationModelsMultitoolTests/SessionsEditTests.swift:300
     task: ^6g9brb2
   timestamp: 2026-12-07T03:25:53.832343+00:00
+- actor: wballard
+  id: 01m988cjacj809qyqgfp37erx4
+  text: 'On branch first-sentences-2 (commit a78986db): anUntagHasNoTagRule calls tags(after:_:of:). The helper now also checks that the endpoint gives no error code, at the place of the caller (sourceLocation). aStoredTagOutsideTheRuleGoesAway stays: it also changes and checks the title, which the helper does not do.'
+  timestamp: 2026-12-07T12:41:47.596181+00:00
+- actor: wballard
+  id: 01m988kvpxykpdbjxqdd52dkp7
+  text: |-
+    ### implement — changed
+    - evidence: first-sentences-2 8587145c (merge of origin/main 498be0c5); swift test: 3874 tests in 324 suites passed, with Extras ef3ec29
+    - next: review
+  timestamp: 2026-12-07T12:45:46.589914+00:00
+- actor: claude-code
+  id: 01m9892akjyq215z5tdr0m443y
+  text: |-
+    ### review — clean by hand (a78986db on first-sentences-2 8587145c); the engine part is open
+    - evidence: 0 findings in a78986db~1..a78986db. The five rule scripts gave no result on the 14 changed Swift files.
+    - earlier finding of 2026-12-06 20:49 (SessionsEditTests.swift:300): corrected. anUntagHasNoTagRule calls tags(after:_:of:) and expects the tags of the tool and of the endpoint. Its box stays checked.
+    - verified, the helper: it expects that the endpoint gives no error code, with the messages in the text of the failure. It gives sourceLocation, whose default is the line of the caller, so a failure points to the test that calls it. No caller of the helper expects an error of the endpoint. aStoredTagOutsideTheRuleGoesAway stays, because it also changes the title, which the helper does not do.
+    - safe to push: yes.
+    - not checked: the engine part. No build and no test ran.
+    - next: run the engine review. The card stays in review.
+  timestamp: 2026-12-07T12:53:40.594325+00:00
 depends_on:
 - 01M96VDBJGFGNR04G9EF0WXG25
 position_column: review
@@ -146,4 +168,4 @@ Part by hand, ranges d8f8d119~1..d8f8d119 and 77152f41~1..77152f41. The lines ar
 
 > Scope: the engine part, `review sha aefae278..6cfe1ca5`, run one time: 42 tasks attempted, 0 failed, 0 skipped. The engine reviewed only the lines that the range added or modified. The commits of this card in the range are d8f8d119, 77152f41 and f9350158. The lines are those of 6cfe1ca5.
 
-- [ ] `Tests/FoundationModelsMultitoolTests/SessionsEditTests.swift:300` `reuse/reuse` — The new test `anUntagHasNoTagRule` repeats by hand the tool call and the endpoint mutation that the `tags(after:_:of:)` helper, added in this same change, already performs. Two copies of the same run-tool-then-run-mutation sequence will drift apart when one of them is fixed. Rewrite `anUntagHasNoTagRule` to call `Self.tags(after: ("untag session", "untagSession"), ["my tag", "not here"], of: ["my tag", "kept"])`, then assert the returned sets and the endpoint error codes. Consider the same change for `aStoredTagOutsideTheRuleGoesAway`, if its shape fits the helper.
+- [x] `Tests/FoundationModelsMultitoolTests/SessionsEditTests.swift:300` `reuse/reuse` — The new test `anUntagHasNoTagRule` repeats by hand the tool call and the endpoint mutation that the `tags(after:_:of:)` helper, added in this same change, already performs. Two copies of the same run-tool-then-run-mutation sequence will drift apart when one of them is fixed. Rewrite `anUntagHasNoTagRule` to call `Self.tags(after: ("untag session", "untagSession"), ["my tag", "not here"], of: ["my tag", "kept"])`, then assert the returned sets and the endpoint error codes. Consider the same change for `aStoredTagOutsideTheRuleGoesAway`, if its shape fits the helper.

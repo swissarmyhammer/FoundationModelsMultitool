@@ -20,10 +20,14 @@
 // matches come back, and `total` always reports every match, thus the model
 // knows to raise `limit` when it was cut short.
 //
-// A search the store cannot make stays IN BAND, as a `correction` beside no
-// match. It is never thrown: a pattern that does not compile, and a token no
-// command ran under, are each a mistake the model corrects inside the same
-// answer. A thrown error would end the answer instead.
+// A search has two outcomes: the matches, or a thrown error. A pattern that does
+// not compile, a token no command ran under, and a search where not one output
+// reads each throw, with a text that tells the repair. Thus a `total` of 0 always
+// means that the search found no match.
+//
+// A search over more commands continues after an output that does not read.
+// `unreadCommands` names each such command for a direct caller, and the answer of
+// `runCode` names it for the model (`OutputLossRecord`).
 
 import FoundationModels
 
@@ -79,15 +83,33 @@ struct GrepHistoryMatch {
     var sessionID: String?
 }
 
-/// The result of `tools.shell.grepHistory`: the matches the search found, or
-/// the correction that says why it found none.
+/// One command whose output a search of `tools.shell.grepHistory` could not read.
+@Generable(description: "one command whose output the search could not read.")
+struct GrepHistoryUnreadCommand {
+
+    /// The completion token of the command.
+    var commandID: String
+
+    /// Why its output did not read.
+    var reason: String
+}
+
+/// The result of `tools.shell.grepHistory`: the matches the search found.
 ///
-/// `correction` and the matches are exclusive. A search that answers matches
-/// carries no correction, and a correction carries no match and no count.
-@Generable(
-    description: "the matching lines of the captured output, or the correction that says why "
-        + "there are none.")
+/// It has no state for a search that failed. Such a search throws. At least one
+/// output was read, or the history has no command.
+@Generable(description: "the matching lines of the captured output.")
 struct GrepHistoryResult {
+
+    /// Which of the searched commands have output that the search did not see,
+    /// because it is not in the stored lines, or `nil` when there is none. A
+    /// match can be in that part, thus the text is also there when the search
+    /// found no match. See ``Execute/lossField``.
+    var incompleteOutput: String?
+
+    /// The commands that the search could not read, or `nil` when it read each
+    /// one. A match can be in their output.
+    var unreadCommands: [GrepHistoryUnreadCommand]?
 
     /// The matching lines, capped at the limit the caller gave.
     var matches: [GrepHistoryMatch]
@@ -99,77 +121,67 @@ struct GrepHistoryResult {
     /// `total` over `shown` says the answer was cut short, thus a higher
     /// `limit` shows more.
     var total: Int
-
-    /// Why the search found no match, or `nil` when the search was made.
-    var correction: String?
 }
 
 extension GrepHistory {
 
-    /// The count each corrective answer carries, because it found no match.
-    private static let noMatchCount = 0
-
     /// Searches the captured output of this session.
     ///
-    /// The token is examined before the scan. `ShellState.grep` reads a token
-    /// that names no run as a filter that keeps nothing, thus a mistyped token
-    /// would answer "no match" and say nothing about the mistake.
-    ///
     /// - Parameter arguments: What to search for, and how far.
-    /// - Returns: The matches the search found, or the correction that says why
-    ///   it found none.
-    /// - Throws: What `ShellState.grep` throws for a log file that does not
-    ///   read. A pattern that does not compile does not reach the caller.
+    /// - Returns: The matches the search found.
+    /// - Throws: `ShellStateError` for a token no command ran under, for a pattern
+    ///   that does not compile, and when not one of the searched outputs reads.
     func call(arguments: GrepHistoryArguments) async throws -> GrepHistoryResult {
-        if let commandID = arguments.commandID,
-            await state.record(commandID: commandID) == nil
-        {
-            return Self.corrected(Self.unknownTokenCorrection(commandID))
+        let found = try await state.grep(
+            pattern: arguments.pattern,
+            literal: arguments.literal ?? false,
+            commandID: arguments.commandID,
+            limit: arguments.limit
+        )
+        for command in found.commands {
+            OutputLossRecord.current?.add(
+                command, in: state, readFailure: found.readErrors[command.id]?.readFailureReason)
         }
+        if let error = Self.error(ofUnreadSearch: found) { throw error }
 
-        do {
-            let found = try await state.grep(
-                pattern: arguments.pattern,
-                literal: arguments.literal ?? false,
-                commandID: arguments.commandID,
-                limit: arguments.limit
-            )
-            // The session that ran each command, read in one hop of the store.
-            let owners = Dictionary(
-                await state.listCommands().map { ($0.id, $0.owner) }, uniquingKeysWith: { first, _ in first })
-            let matches = found.results.map {
-                GrepHistoryMatch(
-                    commandID: $0.commandID, lineNumber: $0.lineNumber, text: $0.text,
-                    sessionID: owners[$0.commandID] ?? nil)
+        let owners = Dictionary(found.commands.map { ($0.id, $0.owner) }, uniquingKeysWith: { first, _ in first })
+        let matches = found.results.map {
+            GrepHistoryMatch(
+                commandID: $0.commandID, lineNumber: $0.lineNumber, text: $0.text,
+                sessionID: owners[$0.commandID] ?? nil)
+        }
+        let unread = found.commands.compactMap { command in
+            found.readErrors[command.id].map {
+                GrepHistoryUnreadCommand(commandID: command.id, reason: $0.readFailureReason)
             }
-            return GrepHistoryResult(
-                matches: matches, shown: matches.count, total: found.total, correction: nil)
-        } catch ShellStateError.invalidRegex(let pattern, let underlyingMessage) {
-            // The pattern is the model's own text, thus it can rephrase it
-            // inside the same answer. The correction carries the message of the
-            // compiler exactly as `ShellState` took it.
-            return Self.corrected(
-                ShellStateError.invalidRegex(pattern: pattern, underlyingMessage: underlyingMessage)
-                    .description)
         }
+        return GrepHistoryResult(
+            incompleteOutput: Self.lossNote(of: found.commands), unreadCommands: unread.isEmpty ? nil : unread,
+            matches: matches, shown: matches.count, total: found.total)
     }
 
-    /// What a token no command of this session ran under says to the model.
+    /// The error of a search that read not one output.
     ///
-    /// - Parameter commandID: The token the search named.
-    /// - Returns: The correction.
-    private static func unknownTokenCorrection(_ commandID: String) -> String {
-        "No command of this session ran under the completion token \(commandID). Omit commandID "
-            + "to search every run of this session."
+    /// - Parameter found: What the store found.
+    /// - Returns: The error, or `nil` when an output was read, and for a history
+    ///   with no command.
+    private static func error(ofUnreadSearch found: GrepResults) -> ShellStateError? {
+        guard let first = found.commands.first, let error = found.readErrors[first.id],
+            found.readErrors.count == found.commands.count
+        else { return nil }
+        return found.commands.count == 1
+            ? error : .noOutputReadable(found.commands.map(\.id), firstReason: error.readFailureReason)
     }
 
-    /// The empty answer one correction stands in place of.
+    /// What the answer says about the searched commands that lost output.
     ///
-    /// - Parameter message: Why the search found no match.
-    /// - Returns: The corrective result.
-    private static func corrected(_ message: String) -> GrepHistoryResult {
-        GrepHistoryResult(
-            matches: [], shown: noMatchCount, total: noMatchCount, correction: message)
+    /// - Parameter commands: The searched commands.
+    /// - Returns: The text, or `nil` when there is none.
+    private static func lossNote(of commands: [CommandRecord]) -> String? {
+        let notes = commands.compactMap { command in
+            command.output.loss.map { OutputLossRecord.note($0.note, ofCommands: [command.id]) }
+        }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 }
 
@@ -196,8 +208,11 @@ struct GrepHistory: Tool {
         regular expression — or with exact text when literal is true. Give commandID to search \
         inside one command, and omit it to search every command. shown is how many matches came \
         back and total is how many there are, thus a total over shown means a higher limit shows \
-        more. A pattern that does not compile, and a token no command of this session ran under, \
-        each come back as a correction rather than as an error — read it, correct the call, and \
+        more. When incompleteOutput is there, a part of the output of a searched command was not \
+        searched, because it is not stored as lines, and a match can be in that part. \
+        unreadCommands names each command whose output could not be read, with the reason. A pattern \
+        that does not compile, a token no command of this session ran under, and a search where \
+        not one output could be read each give an error — read it, correct the call, and \
         ask again.
         """
 

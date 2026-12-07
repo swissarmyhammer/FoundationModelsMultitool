@@ -48,6 +48,10 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// protocol does.
     var canFork = true
 
+    /// Makes a read of the sessions fail, or `nil` for a directory that
+    /// always reads.
+    var readFailure: SessionReadFailure?
+
     /// The counter of the reads, or `nil`.
     var reads: SessionDirectoryReads? = nil
 
@@ -68,8 +72,10 @@ struct ForwardingSessionDirectory: SessionDirectory {
     ///
     /// - Parameter query: The filter.
     /// - Returns: The summaries.
-    /// - Throws: The error of the backing directory.
+    /// - Throws: The error of ``readFailure``, else the error of the backing
+    ///   directory.
     func sessions(matching query: SessionQuery) async throws -> [SessionSummary] {
+        try readFailure?.throwOnce()
         reads?.add()
         return try await backing.sessions(matching: query)
     }
@@ -78,8 +84,10 @@ struct ForwardingSessionDirectory: SessionDirectory {
     ///
     /// - Parameter id: The session id.
     /// - Returns: The summary, or `nil`.
-    /// - Throws: The error of the backing directory.
+    /// - Throws: The error of ``readFailure``, else the error of the backing
+    ///   directory.
     func summary(of id: ULID) async throws -> SessionSummary? {
+        try readFailure?.throwOnce()
         reads?.add()
         return try await backing.summary(of: id)
     }
@@ -224,5 +232,37 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// - Returns: A new stream of the events.
     func events() -> AsyncStream<SessionDirectoryEvent> {
         backing.events()
+    }
+}
+
+/// Makes the next read of a ``ForwardingSessionDirectory`` fail, one time.
+final class SessionReadFailure: Sendable {
+    /// The error of the failed read.
+    struct ReadError: Error {}
+
+    /// True when the next read fails.
+    private let isArmed = Mutex(false)
+
+    /// Makes the next read fail.
+    func arm() {
+        isArmed.withLock { $0 = true }
+    }
+
+    /// True until the read that fails.
+    var isWaiting: Bool {
+        isArmed.withLock { $0 }
+    }
+
+    /// Throws when the next read must fail. The reads after that succeed.
+    ///
+    /// - Throws: ``ReadError``.
+    func throwOnce() throws {
+        let fails = isArmed.withLock { armed in
+            defer { armed = false }
+            return armed
+        }
+        if fails {
+            throw ReadError()
+        }
     }
 }

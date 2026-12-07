@@ -94,7 +94,10 @@ enum PythonSnippet {
     ///
     /// Its value is the value the Python returned; each other line the
     /// Python printed goes to the console. When the Python fails, its value
-    /// is the output, traceback included.
+    /// is the output, traceback included. It is also the output when the store
+    /// does not have the whole value line. When the output does not read, its
+    /// value is the report, which tells why. The answer of `runCode` tells the
+    /// missing output on each path (see ``OutputLossRecord``).
     ///
     /// - Parameter code: the Python snippet of the model.
     /// - Returns: the JavaScript snippet.
@@ -108,11 +111,14 @@ enum PythonSnippet {
         return """
             const r = await tools.shell.execute({ command: \(commandLiteral)[0] });
             if (r.pending) { return r; }
-            const lines = (r.output || []).map((l) => String(l).replace(/^\\d+: /, ""));
+            if (!r.output) { return r; }
+            const lines = r.output.map((l) => String(l).replace(/^\\d+: /, ""));
             const at = lines.map((l) => l.startsWith("\(valueMark)")).lastIndexOf(true);
             if (r.exitCode !== 0 || at < 0) { return lines.join("\\n"); }
+            let value;
+            try { value = JSON.parse(lines[at].slice(\(valueMark.count))); } catch (e) { return lines.join("\\n"); }
             lines.forEach((l, i) => { if (i !== at) { console.log(l); } });
-            return JSON.parse(lines[at].slice(\(valueMark.count)));
+            return value;
             """
     }
 }

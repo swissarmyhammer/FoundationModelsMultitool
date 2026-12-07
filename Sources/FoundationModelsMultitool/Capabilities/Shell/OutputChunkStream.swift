@@ -2,8 +2,8 @@
 // host outside this module.
 //
 // Each other read-back path of the shell capability answers after the fact: the
-// `.shell/log` store, `tools.shell.getLines`, `tools.shell.grepHistory`, the
-// tail of the execute operation. A host that must show a build log while the
+// files of `ShellCommandOutput`, `tools.shell.getLines`,
+// `tools.shell.grepHistory`, the tail of the execute operation. A host that must show a build log while the
 // child writes it needs the bytes now. This file is that one path, and it is
 // the one place of the shell capability that carries raw bytes across the
 // module boundary.
@@ -16,15 +16,15 @@
 // run: the `commandID` of a shell run is its `correlationID` is its
 // `completionToken` — one string. Thus each event here carries that string, and
 // this file mints no identifier of a kind of its own. `ShellState` keys its
-// records on the same string, and `OutputBuffer` keys its captures on it.
+// records on the same string.
 //
 // Where the bytes come from: the runner reads one raw `(stream, bytes)` chunk
 // at a time from its child, in arrival order, and it gives that chunk to `send`
-// before it gives it to the line buffer. Nothing here reads the child, splits a
+// after it wrote it to the files of the command. Nothing here reads the child, splits a
 // line, or puts a chunk in a new order. Thus the order of this stream is the
 // order the runner read the chunks in.
 //
-// This is not an `OutputBuffer`. The line path caps what it takes, because it
+// This path has no cap. The stored path caps what it takes, because it
 // STORES what it takes. The live path stores nothing: the bytes go through to a
 // consumer that holds its own scrollback. A cap here would make the live path
 // lossy for a second reason, and it would break the one promise the live path
@@ -49,12 +49,15 @@
 // bytes it will never see. `snapshot(for:)` REPLACES: it gives back everything
 // this stream took into storage for a run, as of the call. Thus a host that
 // lost bytes to a gap throws its own view away and takes this one instead. The
-// same `send` calls feed both, but the store behind the snapshot is a second
-// `OutputBuffer` for each run, and the budget never touches it: a chunk that
-// goes away from the live queue stays in the store. The two answer different
-// questions — "what got through" against "what is stored" — thus they must not
-// share a fate. The store has an honest limit of its own, which `send` takes as
-// `maxSize` and `ShellRawOutput.truncated` reports.
+// snapshot reads the files of the command (`ShellCommandOutput`), and the budget
+// never touches them: a chunk that goes away from the live queue stays in the
+// files. The two answer different questions — "what got through" against "what
+// is stored" — thus they must not share a fate. The files have an honest limit
+// of their own, the captured-output cap of the runner, which
+// `ShellRawOutput.truncated` reports.
+//
+// A snapshot loads the full stored output. `outputInfo(for:)` gives the counts
+// with no read, and `readOutput(for:stream:from:count:)` reads only a part.
 
 import Foundation
 import Synchronization
@@ -99,8 +102,8 @@ public struct ShellOutputEvent: Sendable, Equatable {
         /// `CommandRecord` of `ShellState`. In practice the two agree: the run
         /// body finalizes the record on each path out of it, an error included.
         /// Thus a host reads the marker as its cue to read the record back for
-        /// the authoritative status. A command that the system refused to start
-        /// for its length has the marker and no record.
+        /// the authoritative status. A command whose child never started has the
+        /// marker and no record.
         case completed
     }
 
@@ -129,10 +132,7 @@ public struct ShellOutputEvent: Sendable, Equatable {
 /// The stored bytes of one stream, exactly as the child wrote them, with the
 /// state of the capture that says how to read them.
 ///
-/// This is the public form of `OutputBuffer.RawOutput`, which
-/// `ShellOutputChunkStream.snapshot(for:)` gives back. `OutputBuffer` is
-/// internal, thus the snapshot cannot hand its type out and this type stands in
-/// place of it, field for field.
+/// `ShellOutputChunkStream.snapshot(for:)` gives it back.
 public struct ShellRawOutput: Sendable, Equatable {
     /// The bytes of the stream, exactly as the child wrote them. No UTF-8
     /// decode, no split into lines, and no binary placeholder touches them.
@@ -143,28 +143,30 @@ public struct ShellRawOutput: Sendable, Equatable {
     /// Information only: the bytes continue to come back after the flag is set.
     public let binaryDetected: Bool
 
-    /// Tells if the store dropped output to stay under its own cap.
+    /// Tells if output is not stored: the store dropped it to stay under its own
+    /// cap, or a write failed, for example on a full disk.
+    /// `ShellOutputSnapshot.outputLoss` tells the cause.
     ///
     /// After it is `true`, `bytes` holds a part of what the child wrote, and
-    /// that part is **not necessarily the first part**. See
-    /// `OutputBuffer.RawOutput.truncated` for why the promise is this weak.
+    /// that part is **not necessarily the first part**: a cut can store fewer
+    /// bytes than the cap had room for, and a later chunk can then fit.
     public let truncated: Bool
 
     /// The cumulative bytes this capture took into storage for the two streams
-    /// together — the same counter as `OutputBuffer.storedByteCount`. Thus it
+    /// together. Thus it
     /// can be larger than `bytes.count` after the other stream stored anything.
     public let storedByteCount: Int
 
-    /// The count of each byte of THIS stream that `send` gave to the store,
-    /// stored or not.
+    /// The count of each byte of THIS stream that arrived, stored or not.
     ///
     /// It is the byte offset in this stream of the run where `bytes` ends in
     /// the output of the child, also when `truncated` is `true` and `bytes`
     /// has a hole. The contract with the live view: for each stream,
     /// `arrivedByteCount` equals the sum of the byte counts of the `.output`
     /// events plus the `droppedByteCount` of the `.gap` events of that stream,
-    /// for each byte that `send` gave to the store before the snapshot. Each
-    /// such byte is in exactly one `.output` event or one `.gap` event. A gap
+    /// for each byte that arrived before the snapshot. Each such byte is in
+    /// exactly one `.output` event or one `.gap` event, and that event can come
+    /// after the snapshot, because the runner stores a chunk first. A gap
     /// for bytes that went away before the snapshot can arrive after the
     /// snapshot, because a gap stands before the next delivered event of its
     /// stream. Thus a host that counts the offset of each event can drop each
@@ -177,7 +179,7 @@ public struct ShellRawOutput: Sendable, Equatable {
     /// - Parameters:
     ///   - bytes: The bytes of the stream, exactly as the child wrote them.
     ///   - binaryDetected: Tells if this capture saw binary content.
-    ///   - truncated: Tells if the store hit its own cap.
+    ///   - truncated: Tells if output is not stored. See ``truncated``.
     ///   - storedByteCount: The cumulative stored bytes of the two streams.
     ///   - arrivedByteCount: The bytes of this stream that arrived, the
     ///     dropped bytes included.
@@ -202,7 +204,7 @@ public struct ShellRawOutput: Sendable, Equatable {
     /// - Parameters:
     ///   - bytes: The bytes of the stream, exactly as the child wrote them.
     ///   - binaryDetected: Tells if this capture saw binary content.
-    ///   - truncated: Tells if the store hit its own cap.
+    ///   - truncated: Tells if output is not stored. See ``truncated``.
     ///   - storedByteCount: The cumulative stored bytes of the two streams.
     public init(bytes: [UInt8], binaryDetected: Bool, truncated: Bool, storedByteCount: Int) {
         self.init(
@@ -220,14 +222,88 @@ public struct ShellOutputSnapshot: Sendable, Equatable {
     /// The stored bytes of the standard error, with the state of the capture.
     public let stderr: ShellRawOutput
 
+    /// The part of this output that is not in its stored lines, or `nil` when
+    /// each line is there. For binary content, the bytes here are complete, and
+    /// `unstoredByteCount` is 0. A host that replaces its live text with this snapshot must tell it: the
+    /// live text can have more than the snapshot.
+    public let outputLoss: ShellOutputLoss?
+
     /// Puts the two streams of one run into one snapshot.
     ///
     /// - Parameters:
     ///   - stdout: The stored bytes and state of the standard output.
     ///   - stderr: The stored bytes and state of the standard error.
-    public init(stdout: ShellRawOutput, stderr: ShellRawOutput) {
+    ///   - outputLoss: The part that is not in the stored lines. The default is
+    ///     `nil`: each line is there.
+    public init(stdout: ShellRawOutput, stderr: ShellRawOutput, outputLoss: ShellOutputLoss? = nil) {
         self.stdout = stdout
         self.stderr = stderr
+        self.outputLoss = outputLoss
+    }
+}
+
+/// The byte counts and the flags of the stored output of one run, which
+/// `ShellOutputChunkStream.outputInfo(for:)` gives back with no read of the
+/// output.
+public struct ShellOutputInfo: Sendable, Equatable {
+    /// The counts of one stream.
+    public struct Stream: Sendable, Equatable {
+        /// The bytes of this stream that are stored, thus the end of what
+        /// `readOutput(for:stream:from:count:)` can read.
+        public let storedByteCount: Int
+
+        /// The bytes of this stream that arrived, stored or not. See
+        /// `ShellRawOutput.arrivedByteCount`.
+        public let arrivedByteCount: Int
+
+        /// Puts the counts of one stream together.
+        ///
+        /// - Parameters:
+        ///   - storedByteCount: The bytes that are stored.
+        ///   - arrivedByteCount: The bytes that arrived, stored or not.
+        public init(storedByteCount: Int, arrivedByteCount: Int) {
+            self.storedByteCount = storedByteCount
+            self.arrivedByteCount = arrivedByteCount
+        }
+    }
+
+    /// The counts of the standard output.
+    public let stdout: Stream
+
+    /// The counts of the standard error.
+    public let stderr: Stream
+
+    /// Tells if a chunk of this output carried binary content (a null byte).
+    public let binaryDetected: Bool
+
+    /// Tells if output is not stored, because of the cap of the store or because
+    /// of a failed write. See `ShellRawOutput.truncated`.
+    public let truncated: Bool
+
+    /// The part of this output that is not in its stored lines, or `nil` when
+    /// each line is there.
+    public let outputLoss: ShellOutputLoss?
+
+    /// Puts the counts and the flags of one run together.
+    ///
+    /// The shell makes this value. This initializer is for a test of a host that
+    /// shows it.
+    ///
+    /// - Parameters:
+    ///   - stdout: The counts of the standard output.
+    ///   - stderr: The counts of the standard error.
+    ///   - binaryDetected: Tells if the output has binary content.
+    ///   - truncated: Tells if output is not stored.
+    ///   - outputLoss: The part that is not in the stored lines. The default is
+    ///     `nil`: each line is there.
+    public init(
+        stdout: Stream, stderr: Stream, binaryDetected: Bool, truncated: Bool, outputLoss: ShellOutputLoss? = nil
+    ) {
+        self.stdout = stdout
+        self.stderr = stderr
+        self.binaryDetected = binaryDetected
+        self.truncated = truncated
+        self.outputLoss = outputLoss
     }
 }
 
@@ -371,35 +447,87 @@ public final class ShellOutputChunkStream: AsyncSequence, Sendable {
     /// when this stream saw no output under that token.
     ///
     /// This is the "replace" half of the contract the header of this file
-    /// states. It answers with everything the stream took into storage for the
-    /// run, up to the cap of that store (see `ShellRawOutput.truncated`), and
-    /// it pays no attention to what the live view let go under backpressure.
-    /// Call it at any point in the life of a run — while the child still runs,
-    /// after a gap, or long after the completion marker. A read of a snapshot
-    /// takes nothing out of the store, thus a second call answers the same way.
+    /// states. It answers with everything that is stored for the run, up to the
+    /// cap of the store (see `ShellRawOutput.truncated`) or to a failed write
+    /// (see `ShellOutputSnapshot.outputLoss`), and it pays no
+    /// attention to what the live view let go under backpressure. Call it at any
+    /// point in the life of a run — while the child still runs, after a gap, or
+    /// after the completion marker.
+    ///
+    /// It loads the full stored output. To read a part, use
+    /// `outputInfo(for:)` and `readOutput(for:stream:from:count:)`.
     ///
     /// - Parameter commandID: The completion token of the run to read back.
-    /// - Returns: The stored raw output of that run, or `nil` for a token this
-    ///   stream never saw.
+    /// - Returns: The stored raw output of that run, or `nil`. `nil` has two
+    ///   meanings here: a token this stream never saw, and an output whose files
+    ///   do not read. The files go away with the shell store, or with the folder
+    ///   of the host. ``storedSnapshot(for:)`` tells the two apart.
     public func snapshot(for commandID: String) -> ShellOutputSnapshot? {
-        state.withLock { pending in
-            guard let buffer = pending.rawBuffers[commandID] else { return nil }
-            return ShellOutputSnapshot(
-                stdout: Self.rawOutput(from: buffer.rawStdout),
-                stderr: Self.rawOutput(from: buffer.rawStderr))
-        }
+        (try? storedSnapshot(for: commandID)) ?? nil
     }
 
-    /// The public `ShellRawOutput` form of an internal
-    /// `OutputBuffer.RawOutput`, field for field.
+    /// The stored raw stdout and stderr of the run with `commandID`, as
+    /// ``snapshot(for:)`` gives them, but an output that does not read is an
+    /// error and not `nil`.
     ///
-    /// - Parameter raw: The internal record to convert.
-    /// - Returns: The public form of that record.
-    private static func rawOutput(from raw: OutputBuffer.RawOutput) -> ShellRawOutput {
-        ShellRawOutput(
-            bytes: raw.bytes, binaryDetected: raw.binaryDetected,
-            truncated: raw.truncated, storedByteCount: raw.storedByteCount,
-            arrivedByteCount: raw.arrivedByteCount)
+    /// - Parameter commandID: The completion token of the run to read back.
+    /// - Returns: The stored raw output of that run, or `nil` only for a token
+    ///   this stream never saw.
+    /// - Throws: An error with a clear text and no path when the files of the
+    ///   output do not exist now or do not read.
+    public func storedSnapshot(for commandID: String) throws -> ShellOutputSnapshot? {
+        guard let output = followedOutput(for: commandID) else { return nil }
+        let info = output.info
+        func raw(_ stream: ShellOutputStream, _ counts: ShellOutputInfo.Stream) throws -> ShellRawOutput {
+            ShellRawOutput(
+                bytes: try output.bytes(of: stream, from: 0, count: counts.storedByteCount),
+                binaryDetected: info.binaryDetected, truncated: info.truncated,
+                storedByteCount: info.stdout.storedByteCount + info.stderr.storedByteCount,
+                arrivedByteCount: counts.arrivedByteCount)
+        }
+        return ShellOutputSnapshot(
+            stdout: try raw(.stdout, info.stdout), stderr: try raw(.stderr, info.stderr),
+            outputLoss: info.outputLoss)
+    }
+
+    /// The byte counts and the flags of the stored output of the run with
+    /// `commandID` now. It reads no output.
+    ///
+    /// - Parameter commandID: The completion token of the run.
+    /// - Returns: The counts, or `nil` when this stream saw no output under that
+    ///   token.
+    public func outputInfo(for commandID: String) -> ShellOutputInfo? {
+        followedOutput(for: commandID)?.info
+    }
+
+    /// Reads a part of the stored output of the run with `commandID`, with no
+    /// load of the other parts.
+    ///
+    /// - Parameters:
+    ///   - commandID: The completion token of the run.
+    ///   - stream: The stream to read.
+    ///   - offset: The first byte to read, as an offset in the stored bytes of
+    ///     that stream.
+    ///   - count: The most bytes to read.
+    /// - Returns: The bytes, exactly as the child wrote them. There are fewer
+    ///   than `count` bytes at the end of the stored bytes, and none after it.
+    ///   `nil` when this stream saw no output under that token.
+    /// - Throws: An error with a clear text when the files of the output do not
+    ///   exist now or do not read.
+    public func readOutput(
+        for commandID: String, stream: ShellOutputStream, from offset: Int, count: Int
+    ) throws -> [UInt8]? {
+        try followedOutput(for: commandID)?.bytes(of: stream, from: offset, count: count)
+    }
+
+    /// The files of the run with `commandID`.
+    ///
+    /// - Parameter commandID: The completion token of the run.
+    /// - Returns: The files, or `nil` when no output arrived under that token.
+    private func followedOutput(for commandID: String) -> ShellCommandOutput? {
+        guard let output = state.withLock({ $0.outputs[commandID] }) else { return nil }
+        let info = output.info
+        return info.stdout.arrivedByteCount + info.stderr.arrivedByteCount > 0 ? output : nil
     }
 
     /// Starts to read the events of this stream.
@@ -443,6 +571,21 @@ public final class ShellOutputChunkStream: AsyncSequence, Sendable {
 
     // MARK: - The producer side
 
+    /// Makes the stored output of a run readable from this stream. After
+    /// `finish()` it does nothing.
+    ///
+    /// The runner calls this only after the child started, and before it reads
+    /// the first chunk. This stream keeps the output for its full life, thus the
+    /// output of a command that did not start would keep its files open.
+    ///
+    /// - Parameter output: The files of the run.
+    func follow(_ output: ShellCommandOutput) {
+        state.withLock { pending in
+            guard !pending.isFinished else { return }
+            pending.outputs[output.commandID] = output
+        }
+    }
+
     /// Offers one raw chunk to the consumer. The chunk goes away when the
     /// budget of pending bytes is spent.
     ///
@@ -460,27 +603,11 @@ public final class ShellOutputChunkStream: AsyncSequence, Sendable {
     ///   - commandID: The completion token of the run that wrote the bytes.
     ///   - stream: Which of the two streams of that run the bytes came from.
     ///   - bytes: The bytes, exactly as the child wrote them.
-    ///   - maxSize: The cap of the store behind `snapshot(for:)` for this run,
-    ///     which is the captured-output cap of the runner. The stream reads it
-    ///     the first time it sees this run, and each later call uses the store
-    ///     it already made. There is no default: the runner owns that cap, and
-    ///     a default here would make a second home for it.
-    func send(commandID: String, from stream: ShellOutputStream, bytes: [UInt8], maxSize: Int) {
+    func send(commandID: String, from stream: ShellOutputStream, bytes: [UInt8]) {
         guard !bytes.isEmpty else { return }
         let key = GapKey(commandID: commandID, stream: stream)
         let events = state.withLock { pending -> [ShellOutputEvent] in
             guard !pending.isFinished else { return [] }
-
-            // The store behind the snapshot. It takes each chunk, before the
-            // budget test below, thus a chunk that goes away from the live
-            // queue stays here — see the header of this file. The write goes
-            // through the `default:` subscript of the dictionary, and not
-            // through a read, a change and a write back. Thus an append stays
-            // amortized O(1), and it does not copy the whole capture for each
-            // chunk.
-            Self.append(
-                bytes, from: stream,
-                to: &pending.rawBuffers[commandID, default: OutputBuffer(maxSize: maxSize)])
 
             guard pending.byteCount < maxPendingBytes else {
                 pending.droppedBytes[key, default: 0] += bytes.count
@@ -513,26 +640,6 @@ public final class ShellOutputChunkStream: AsyncSequence, Sendable {
         deliver(events)
     }
 
-    /// Writes `bytes` into the stream of `buffer` that `stream` names.
-    ///
-    /// `OutputBuffer` gives one write method for each of its two streams, thus
-    /// this is where the stream of an event becomes a choice of method. It
-    /// takes the buffer as `inout`, thus the caller writes the subscript of the
-    /// dictionary one time and the write stays in place.
-    ///
-    /// - Parameters:
-    ///   - bytes: The bytes to store.
-    ///   - stream: Which of the two streams of the run wrote them.
-    ///   - buffer: The capture of that run.
-    private static func append(
-        _ bytes: [UInt8], from stream: ShellOutputStream, to buffer: inout OutputBuffer
-    ) {
-        switch stream {
-        case .stdout: buffer.appendStdout(bytes)
-        case .stderr: buffer.appendStderr(bytes)
-        }
-    }
-
     // MARK: - Storage
 
     /// The key of the drop accounting: one pair of a run and a stream. A gap
@@ -547,7 +654,7 @@ public final class ShellOutputChunkStream: AsyncSequence, Sendable {
     /// Everything the producer and the consumer share, under one lock.
     ///
     /// How many bytes stand in the queue and unread, what went away and is not
-    /// reported yet, whether the host stopped listening, and the store behind
+    /// reported yet, whether the host stopped listening, and the files behind
     /// the snapshot.
     private struct PendingState: Sendable {
         /// The bytes that went into the queue and that no consumer took yet.
@@ -560,20 +667,9 @@ public final class ShellOutputChunkStream: AsyncSequence, Sendable {
         /// Tells if `finish()` ran. Each later send does nothing.
         var isFinished = false
 
-        /// The raw capture of each run, which `send` fills without regard for
-        /// the budget of the live delivery. This is the store behind
-        /// `snapshot(for:)`. See the header of this file.
-        ///
-        /// It stays for the life of this stream: nothing here removes the entry
-        /// of a run. `complete(commandID:)` does not remove it, and only
-        /// `finish()` stops the store from growing, by refusing each later run
-        /// as well. Thus a host that runs many commands through one long-lived
-        /// stream keeps each of their captures (each one up to its own
-        /// `maxSize`) in memory for as long as the stream lives. `ShellState`
-        /// is different: it holds small records only, and it leaves the output
-        /// on disk. A host that cares must finish and replace the stream from
-        /// time to time, or keep `maxSize` small.
-        var rawBuffers: [String: OutputBuffer] = [:]
+        /// The files of each run, which the snapshot reads. An entry holds no
+        /// output in memory, and it stays for the life of this stream.
+        var outputs: [String: ShellCommandOutput] = [:]
     }
 
     private let base: AsyncStream<ShellOutputEvent>

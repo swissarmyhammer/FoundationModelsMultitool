@@ -150,7 +150,7 @@ struct ShellCommandLeaseTests {
             in: session)
         _ = try await TerminalDetail.settledEvent(of: token, in: session.context)
 
-        #expect(await state.record(commandID: token)?.exitCode == ShellRunner.absentExitCode)
+        #expect(await state.record(commandID: token) == nil)
         #expect(session.registry.openWork.isEmpty)
         #expect(await recorder.close() == [.workStarted, .noWork])
     }

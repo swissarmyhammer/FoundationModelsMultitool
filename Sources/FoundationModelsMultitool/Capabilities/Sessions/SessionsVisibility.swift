@@ -29,8 +29,41 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     /// The session directory.
     let directory: any SessionDirectory
 
-    /// The client that reads the directory, or `nil` for the agent.
-    let viewer: GraphQLViewer?
+    /// The client of the call or the subscription.
+    private let client: GraphQLClient
+
+    /// The client that reads the directory, or `nil` for the agent. In a
+    /// subscription, each read can give different sessions of the client.
+    var viewer: GraphQLViewer? {
+        client.viewer
+    }
+
+    /// Makes the view of one client, with the sessions that it has now.
+    ///
+    /// - Parameters:
+    ///   - directory: The session directory.
+    ///   - viewer: The client, or `nil` for the agent.
+    init(directory: any SessionDirectory, viewer: GraphQLViewer?) {
+        self.init(directory: directory, client: GraphQLClient(start: viewer))
+    }
+
+    /// Makes the view of a client whose sessions can change, for a
+    /// subscription.
+    ///
+    /// - Parameters:
+    ///   - directory: The session directory.
+    ///   - client: The client.
+    init(directory: any SessionDirectory, client: GraphQLClient) {
+        self.directory = directory
+        self.client = client
+    }
+
+    /// This view with the sessions that the client has now. An event of a
+    /// subscription that asks more than one question uses it, so that each
+    /// answer is for the same sessions of the client.
+    var now: SessionsVisibility {
+        SessionsVisibility(directory: directory, viewer: viewer)
+    }
 
     /// The summaries of the sessions that match `query` and that the viewer
     /// can see, at most ``SessionQuery/limit`` of them, the newest first.
@@ -45,6 +78,9 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     func sessions(matching query: SessionQuery) async throws -> [SessionSummary] {
         guard externalViewer != nil else {
             return try await directory.sessions(matching: query)
+        }
+        guard try await seesLinks(of: query) else {
+            return []
         }
         return try await visible(among: directory.sessions(matching: Self.unbounded(query)), limit: query.limit)
     }
@@ -73,6 +109,9 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
         matching query: SessionQuery, after cursor: ULID?, size: Int?, newestFirst: Bool = false,
         where accepts: (SessionSummary) -> Bool
     ) async throws -> (summaries: [SessionSummary], nextCursor: ULID?) {
+        guard try await seesLinks(of: query) else {
+            return ([], nil)
+        }
         let comesBefore: (ULID, ULID) -> Bool = newestFirst ? { $0 > $1 } : { $0 < $1 }
         let candidates = try await directory.sessions(matching: Self.unbounded(query))
             .filter { summary in accepts(summary) && cursor.map { comesBefore($0, summary.id) } ?? true }
@@ -84,6 +123,29 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
         let found = try await visible(among: candidates, limit: size + 1)
         let summaries = Array(found.prefix(size))
         return (summaries, found.count > size ? summaries.last?.id : nil)
+    }
+
+    /// Tells if an external client can see the parent and the starter that
+    /// `query` names.
+    ///
+    /// A visible fork can have a hidden original, and a visible session can
+    /// have a hidden starter. `Session.parent` and `Session.startedBy` then
+    /// give no session, and a filter on the hidden id finds no session. Thus
+    /// a hidden id gives the same answer as an id that no session has.
+    ///
+    /// - Parameter query: The filter.
+    /// - Returns: `false` when the viewer is an external client, and it
+    ///   cannot see a session that the filter names.
+    /// - Throws: The error of the directory.
+    private func seesLinks(of query: SessionQuery) async throws -> Bool {
+        guard externalViewer != nil else {
+            return true
+        }
+        // A loop and not an `allSatisfy`: each check awaits the directory.
+        for id in [query.parentID, query.startedBy].compactMap(\.self) where try await summary(of: id) == nil {
+            return false
+        }
+        return true
     }
 
     /// The query with no limit, so the directory gives each match: a list for
@@ -180,7 +242,68 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     ///   ``anchorChain(of:)`` gives them.
     /// - Returns: `true` when the viewer can see the session.
     func sees(anchorChain chain: [ULID]) -> Bool {
-        admits { client in chain.contains { client.isOwnerOrStarter(of: $0.ulidString) } }
+        sees(anchorChain: chain.map(\.ulidString))
+    }
+
+    /// Tells if the viewer can see a session, from the texts of its chain of
+    /// anchors. This is the one place of the rule, for each endpoint.
+    ///
+    /// - Parameter chain: The texts of the ids of the chain, as
+    ///   ``anchorChain(ofSessionText:)`` gives them.
+    /// - Returns: `true` when the viewer can see the session.
+    func sees(anchorChain chain: [String]) -> Bool {
+        admits { client in chain.contains(where: client.isOwnerOrStarter(of:)) }
+    }
+
+    /// Tells if the viewer can see the session that a text names, for an
+    /// endpoint that has the ids of the host. For the agent and a device of the
+    /// user, the call does not read the directory.
+    ///
+    /// - Parameter text: The session id.
+    /// - Returns: `true` when the viewer can see the session.
+    func sees(sessionText text: String) async -> Bool {
+        guard externalViewer != nil else {
+            return true
+        }
+        return sees(anchorChain: await anchorChain(ofSessionText: text))
+    }
+
+    /// The chain of anchors of the session that a text names, as texts.
+    ///
+    /// - Parameter text: The session id. A text that is not a ULID has a chain
+    ///   of the text alone.
+    /// - Returns: The ids of the chain, the session first.
+    func anchorChain(ofSessionText text: String) async -> [String] {
+        guard let id = ULID(ulidString: text) else {
+            return [text]
+        }
+        return [text] + (await anchorChain(ofSession: id)).dropFirst().map(\.ulidString)
+    }
+
+    /// The chain of anchors of a session, for a reader that goes on when the
+    /// directory cannot give it.
+    ///
+    /// A session that the directory does not hold has a chain of the session
+    /// alone. When the directory fails to read the chain, the chain is also the
+    /// session alone. An external client then sees the session only when it owns
+    /// or started it, and an error record tells of the failure.
+    ///
+    /// - Parameter id: The session id.
+    /// - Returns: The session and its anchors, the session first.
+    func anchorChain(ofSession id: ULID) async -> [ULID] {
+        do {
+            guard let summary = try await directory.summary(of: id) else {
+                return [id]
+            }
+            return try await anchorChain(of: summary)
+        } catch  where Task.isCancelled {
+            // The reader is gone, and no client reads this answer.
+            return [id]
+        } catch {
+            MultitoolTelemetry.logger.log(
+                .sessionAnchorChainReadFailed, level: .error, metadata: MultitoolTelemetry.errorMetadata(of: error))
+            return [id]
+        }
     }
 
     /// The chain of anchors of a session: the session first, then its
@@ -243,7 +366,7 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     // MARK: - The external sessions
 
     /// External sessions with only the continued sessions that the viewer can
-    /// see. One read of the directory is sufficient for all of them.
+    /// see.
     ///
     /// - Parameter sessions: The external sessions, as the host gives them.
     /// - Returns: The sessions, in their order.

@@ -38,7 +38,6 @@ import Testing
 
         let read = try await getLines.call(arguments: GetLinesArguments(commandID: token))
 
-        #expect(read.correction == nil, "correction was: \(read.correction ?? "")")
         #expect(read.lines == ["1: one"])
         #expect(read.commandID != token)
     }
@@ -73,13 +72,12 @@ import Testing
         #expect(read.note == "\(token) is the token of a runCode snippet; these are the lines of the command it ran.")
     }
 
-    @Test("a token no command and no snippet ran under still gets the correction")
-    func anUnknownTokenStillGetsTheCorrection() async throws {
+    @Test("a token no command and no snippet ran under throws")
+    func anUnknownTokenThrows() async throws {
         let (getLines, _) = try await Self.runSnippet(#"return 1;"#)
 
-        let read = try await getLines.call(arguments: GetLinesArguments(commandID: "nope"))
-
-        #expect(read.correction != nil)
-        #expect(read.note == nil)
+        await #expect(throws: ShellStateError.self) {
+            _ = try await getLines.call(arguments: GetLinesArguments(commandID: "nope"))
+        }
     }
 }
