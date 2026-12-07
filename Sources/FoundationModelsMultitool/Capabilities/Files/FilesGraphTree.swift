@@ -73,12 +73,11 @@ struct FilesGraphTreeRoot: Sendable {
     /// folder itself.
     private let pathInSession: String?
 
-    /// The number of the folders from the root to the session folder, or `nil`
-    /// when the root does not hold the session folder.
-    private let sessionDepth: Int?
+    /// The canonical session folder.
+    private let session: URL
 
-    /// The name of the session folder in the root.
-    private let sessionFolder: FilesGraphFolderNames
+    /// The session folder in the root, or `nil` when the root does not hold it.
+    private let heldSession: FilesGraphHeldFolder?
 
     /// Makes the root of a tree.
     ///
@@ -89,17 +88,26 @@ struct FilesGraphTreeRoot: Sendable {
     init(_ folder: URL, sessionFolder: URL, excluding excludePatterns: ExcludePatterns) {
         url = FileWalker.canonicalDirectory(folder)
         self.excludePatterns = excludePatterns
-        let session = FileWalker.canonicalDirectory(sessionFolder).path
-        pathInSession = FileWalker.relativePath(ofAbsolute: url.path, under: session)
-        let path = FileWalker.relativePath(ofAbsolute: session, under: url.path)
-        sessionDepth = path.map { $0.split(separator: "/").count }
-        self.sessionFolder = FilesGraphFolderNames(path.map { [$0] } ?? [])
+        session = FileWalker.canonicalDirectory(sessionFolder)
+        pathInSession = FileWalker.relativePath(ofAbsolute: url.path, under: session.path)
+        heldSession = FileWalker.relativePath(ofAbsolute: session.path, under: url.path)
+            .map { [url] path in FilesGraphHeldFolder(path, under: url) }
+    }
+
+    /// The root for a folder of this root, with the same session folder and the
+    /// same host patterns.
+    ///
+    /// - Parameter path: The path of the folder, relative to this root.
+    /// - Returns: The root.
+    func root(at path: String) -> FilesGraphTreeRoot {
+        FilesGraphTreeRoot(
+            url.appendingPathComponent(path, isDirectory: true), sessionFolder: session, excluding: excludePatterns)
     }
 
     /// The path of an item relative to the session folder.
     ///
     /// The tree can give the session folder another letter case than the disk,
-    /// so the function uses the rule of ``FilesGraphFolderNames``.
+    /// so the function uses the rule of ``FilesGraphHeldFolder``.
     ///
     /// - Parameter path: The path of the item, relative to the root.
     /// - Returns: The path, empty for the session folder, or `nil` for an item
@@ -108,15 +116,7 @@ struct FilesGraphTreeRoot: Sendable {
         if let pathInSession {
             return pathInSession.isEmpty ? path : pathInSession + "/" + path
         }
-        guard let sessionDepth else {
-            return nil
-        }
-        let components = path.split(separator: "/")
-        let start = components.prefix(sessionDepth).joined(separator: "/")
-        let name = sessionFolder.name(of: start, expecting: start) { first, second in
-            FilesGraphTree.isSameFolder(first, second, under: url)
-        }
-        return name.map { _ in components.dropFirst(sessionDepth).joined(separator: "/") }
+        return heldSession?.relativePath(of: path)
     }
 
     /// The path of an item that the caller of a search or of the tree sees.
@@ -185,6 +185,45 @@ struct FilesGraphFolderNames: Sendable {
     }
 }
 
+/// A folder below a root, which finds its items in a list of paths also when
+/// the list has another letter case of the folder than the disk.
+struct FilesGraphHeldFolder: Sendable {
+    /// The canonical root.
+    private let root: URL
+
+    /// The number of the folders from the root to the folder.
+    private let depth: Int
+
+    /// The name of the folder.
+    private let names: FilesGraphFolderNames
+
+    /// Makes the folder.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the folder on the disk, relative to the root. It
+    ///     is empty for the root itself.
+    ///   - root: The canonical root.
+    init(_ path: String, under root: URL) {
+        self.root = root
+        depth = path.split(separator: "/").count
+        names = FilesGraphFolderNames([path])
+    }
+
+    /// The path of an item relative to the folder.
+    ///
+    /// - Parameter path: The path of the item, relative to the root.
+    /// - Returns: The path, empty for the folder itself, or `nil` for an item
+    ///   that is not in the folder.
+    func relativePath(of path: String) -> String? {
+        let components = path.split(separator: "/")
+        let start = components.prefix(depth).joined(separator: "/")
+        let name = names.name(of: start, expecting: start) { first, second in
+            FilesGraphTree.isSameFolder(first, second, under: root)
+        }
+        return name.map { _ in components.dropFirst(depth).joined(separator: "/") }
+    }
+}
+
 /// Reads the file tree of a root.
 enum FilesGraphTree {
     /// Reads the items of the tree under a root.
@@ -218,10 +257,14 @@ enum FilesGraphTree {
 
     /// Reads the items of the tree below one folder.
     ///
-    /// The function reads the tree of the root and keeps the items that the
-    /// folder holds. Thus a folder that the tree does not show, for example a
+    /// The nearest repository that contains the folder gives the list of the
+    /// files and the ignore rules, the same as for the search verbs. When its
+    /// work folder is below the root, the function reads the tree of that work
+    /// folder, and else the tree of the root. It then keeps the items that the
+    /// folder holds. Thus a folder that this tree does not show, for example a
     /// hidden folder, an ignored folder or a package, gives the items that the
-    /// whole tree has below it, and that is no item for most of them.
+    /// tree has below it, and that is no item for most of them. A work folder in
+    /// a hidden folder, in a package or in an excluded folder gives no item.
     ///
     /// The tree can give the folder another name than the disk: see
     /// ``namedAsListed(_:files:isSameFolder:)``. The name of the tree stays.
@@ -232,6 +275,10 @@ enum FilesGraphTree {
     ///   - root: The root, with the host exclude patterns.
     /// - Returns: Each item, in path order, with its path relative to the root.
     static func items(below folder: String, under root: FilesGraphTreeRoot) async -> [FilesGraphItem] {
+        let repository = folder.isEmpty ? "" : FileWalker.innerRepository(containing: folder, under: root.url)
+        guard repository.isEmpty else {
+            return await items(below: folder, inRepository: repository, under: root)
+        }
         let tree = await items(under: root)
         guard !folder.isEmpty else {
             return tree
@@ -244,6 +291,30 @@ enum FilesGraphTree {
             return []
         }
         return tree.filter { item in folders(holding: item.path).contains(name) }
+    }
+
+    /// Reads the items below one folder of another repository below the root.
+    ///
+    /// - Parameters:
+    ///   - folder: The path of the folder, relative to the root.
+    ///   - repository: The path of the work folder that holds the folder, or
+    ///     that is the folder, relative to the root.
+    ///   - root: The root, with the host exclude patterns.
+    /// - Returns: Each item, in path order, with its path relative to the root.
+    private static func items(
+        below folder: String, inRepository repository: String, under root: FilesGraphTreeRoot
+    ) async -> [FilesGraphItem] {
+        var packages = PackageFinder(root: root.url)
+        guard !FileWalker.isHidden(repository), !root.excludes(folder: repository),
+            packages.package(at: repository) == nil
+        else {
+            return []
+        }
+        let inner = String(folder.dropFirst(repository.count + 1))
+        return await items(below: inner, under: root.root(at: repository)).map { item in
+            FilesGraphItem(
+                path: repository + "/" + item.path, kind: item.kind, size: item.size, modifiedAt: item.modifiedAt)
+        }
     }
 
     /// Gives each folder of the walk the name that the list of the files gives

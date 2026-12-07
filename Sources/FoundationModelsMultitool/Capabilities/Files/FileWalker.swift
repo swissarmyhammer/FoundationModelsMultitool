@@ -110,7 +110,8 @@ enum FileWalker {
     ///
     /// - Parameters:
     ///   - walkRoot: the canonical directory to enumerate.
-    ///   - sessionRoot: the canonical session root that the shown paths are relative to.
+    ///   - sessionRoot: the canonical session root. The shown path of a file in it
+    ///     is relative to it, and the shown path of each other file is absolute.
     ///   - respectGitIgnore: whether a present repository's ignore rules are
     ///     honored. It does not turn off `excludePatterns`: the model sets
     ///     `respectGitIgnore` in a call, but the host patterns are the rule
@@ -152,7 +153,9 @@ enum FileWalker {
     /// files that the file listing of the git command line gives with
     /// `--cached --others --exclude-standard`. This
     /// function keeps the files below the directory, and makes each path
-    /// relative to it.
+    /// relative to it. The index can have another letter case of the directory
+    /// than the disk: ``FilesGraphHeldFolder`` has the rule. The index can then
+    /// also have one file with two names, and the result has the file one time.
     ///
     /// The function also keeps only the paths that are regular files of the
     /// work folder now (``isRegularFile(_:)``), the same as the plain walk.
@@ -172,12 +175,15 @@ enum FileWalker {
     ///   caller must walk the directory.
     private static func gitListedFiles(in directory: URL) -> [String]? {
         guard let repository = openRepository(containing: directory),
+            let workDirectory = repository.workDirectory,
             let prefix = workFolderPrefix(of: directory, in: repository),
             let listed = readListing(of: repository)
         else {
             return nil
         }
-        let paths = listed.compactMap { path in relativePath(ofAbsolute: path, under: prefix) }
+        let folder = FilesGraphHeldFolder(prefix, under: workDirectory)
+        var known: Set<String> = []
+        let paths = listed.compactMap(folder.relativePath(of:)).filter { path in known.insert(path).inserted }
         let links = Set(paths.flatMap(FilesGraphTree.folders(holding:)))
             .filter { folder in isSymbolicLink(directory.appendingPathComponent(folder, isDirectory: false)) }
         return paths.filter { path in
@@ -266,6 +272,26 @@ enum FileWalker {
         return relativePath(ofAbsolute: resolvedDirectory, under: resolvedPath(workDirectory.path))
     }
 
+    /// The work folder of the nearest repository that contains a folder, when
+    /// that work folder is below a root.
+    ///
+    /// - Parameters:
+    ///   - folder: the path of the folder, relative to `root`.
+    ///   - root: the canonical root.
+    /// - Returns: the path of the work folder, relative to `root`. It is empty
+    ///   when the nearest repository contains the root also, and when no
+    ///   repository contains the folder.
+    static func innerRepository(containing folder: String, under root: URL) -> String {
+        let directory = root.appendingPathComponent(folder, isDirectory: true)
+        guard let repository = openRepository(containing: directory),
+            let prefix = workFolderPrefix(of: directory, in: repository)
+        else {
+            return ""
+        }
+        let components = pathComponents(folder)
+        return components.prefix(max(components.count - pathComponents(prefix).count, 0)).joined(separator: "/")
+    }
+
     /// The absolute paths of the regular files under a directory, walked recursively.
     ///
     /// Directories are traversed but only regular files are returned
@@ -299,6 +325,14 @@ enum FileWalker {
 
     /// The character that starts the name of a hidden entry.
     private static let hiddenPrefix = "."
+
+    /// Whether a path has a hidden component.
+    ///
+    /// - Parameter path: the relative path to test.
+    /// - Returns: `true` when a component starts with a dot.
+    static func isHidden(_ path: String) -> Bool {
+        pathComponents(path).contains { $0.hasPrefix(hiddenPrefix) }
+    }
 
     /// The folders under a directory, as paths relative to it.
     ///

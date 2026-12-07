@@ -160,18 +160,108 @@ struct FilesOtherRootSearchTests {
         #expect(result.matches?.map(\.file) == Self.absolute(["src/a.txt"], in: other))
     }
 
+    /// A folder of the other root that has also another repository, `nested`.
+    enum Folder: String, CaseIterable {
+        /// The other root.
+        case root = ""
+
+        /// A folder that is in no other repository.
+        case inner = "/src"
+
+        /// The work folder of the other repository.
+        case repository = "/nested"
+
+        /// A folder in the other repository.
+        case innerOfRepository = "/nested/src"
+
+        /// The names that `list` gives for the folder, and maybe more names.
+        var entries: Set<String> {
+            switch self {
+            case .root: ["key.txt", "private/", "src/", "nested/"]
+            case .inner: ["a.txt"]
+            case .repository: ["a.txt", "src/"]
+            case .innerOfRepository: ["b.txt"]
+            }
+        }
+
+        /// The files that the other verbs give for the folder, relative to the
+        /// other root, or `nil` when they depend on the place of the root.
+        var files: [String]? {
+            switch self {
+            case .root: nil
+            case .inner: ["src/a.txt"]
+            case .repository: ["nested/a.txt", "nested/src/b.txt"]
+            case .innerOfRepository: ["nested/src/b.txt"]
+            }
+        }
+    }
+
     @Test("glob, grep and files(path:) give the same files of another root, and list gives each name",
-        arguments: Place.allCases)
-    func theVerbsAgree(place: Place) async throws {
+        arguments: Place.allCases, Folder.allCases)
+    func theVerbsAgree(place: Place, folder: Folder) async throws {
         let (setup, other) = try Self.session(place)
+        let nested = other.appendingPathComponent("nested", isDirectory: true)
+        for name in ["a.txt", "src/b.txt", "build/o.txt"] {
+            try Self.write(name, in: nested)
+        }
+        try Self.write(".gitignore", in: nested, text: "build/\n")
+        try GitFixture.initRepository(at: nested)
+        let path = other.path + folder.rawValue
 
-        let tree = try await Self.treeFiles(below: other, in: setup)
-        let glob = try await Search.glob.files(at: other.path, in: setup.context).files
-        let grep = try await Search.grep.files(at: other.path, in: setup.context).files
-        let listed = try await List(context: setup.context).call(arguments: ListArguments(path: other.path)).entries
+        let tree = try await Self.treeFiles(below: URL(fileURLWithPath: path), in: setup)
+        let glob = try await Search.glob.files(at: path, in: setup.context).files
+        let grep = try await Search.grep.files(at: path, in: setup.context).files
+        let listed = try await List(context: setup.context).call(arguments: ListArguments(path: path)).entries
 
-        #expect(glob == tree && grep == tree)
-        #expect(Set(listed).isSuperset(of: ["key.txt", "private/", "src/"]))
+        #expect(!tree.isEmpty && glob == tree && grep == tree)
+        #expect(folder.files.map { Self.absolute($0, in: other) == tree } ?? true, "files: \(tree)")
+        #expect(Set(listed).isSuperset(of: folder.entries))
+    }
+
+    // MARK: - The letter case of the git index
+
+    /// Makes a folder `Docs` with one file, where the git index has `docs`.
+    ///
+    /// - Returns: The work folder of the repository.
+    private static func renamedFolder() throws -> URL {
+        let repository = makeFolder()
+        try write("docs/inner/a.txt", in: repository)
+        try GitFixture.initRepository(at: repository)
+        try GitFixture.stageAll(in: repository)
+        try Setup(folder: repository).renameFolder("docs", to: "Docs")
+        return repository
+    }
+
+    /// The path of a file starts with the folder of the call, as the disk
+    /// names it.
+    @Test("a search of a folder gives its tracked files when the git index has another letter case of the folder",
+        .enabled(if: try !Setup.hasCaseSensitiveNames()), arguments: Search.allCases)
+    func aSearchFindsTheFolderInTheIndex(search: Search) async throws {
+        let repository = try Self.renamedFolder()
+        let beside = Setup(additionalRoots: [repository], folder: Self.makeFolder())
+        let session = Setup(folder: repository)
+
+        for folder in ["Docs", "Docs/inner"] {
+            let files = try await search.files(at: repository.path + "/" + folder, in: beside.context).files
+            let sessionFiles = try await search.files(at: folder, in: session.context).files
+            #expect(files == [repository.path + "/Docs/inner/a.txt"], "folder: \(folder)")
+            #expect(sessionFiles == ["Docs/inner/a.txt"], "folder: \(folder)")
+        }
+    }
+
+    @Test("a root in a repository gives its tracked files when the git index has another letter case of the root",
+        .enabled(if: try !Setup.hasCaseSensitiveNames()))
+    func aRootIsFoundInTheIndex() async throws {
+        let root = try Self.renamedFolder().appendingPathComponent("Docs", isDirectory: true)
+        let beside = Setup(additionalRoots: [root], folder: Self.makeFolder())
+        let session = Setup(folder: root)
+
+        for search in Search.allCases {
+            #expect(try await search.files(at: root.path, in: beside.context).files == [root.path + "/inner/a.txt"])
+            #expect(try await search.files(at: nil, in: session.context).files == ["inner/a.txt"])
+        }
+        #expect(try await Self.treeFiles(below: root, in: beside) == [root.path + "/inner/a.txt"])
+        #expect(try await session.treePaths() == ["inner", "inner/a.txt"])
     }
 
     @Test("the patterns apply when the git index has another letter case of the session folder",

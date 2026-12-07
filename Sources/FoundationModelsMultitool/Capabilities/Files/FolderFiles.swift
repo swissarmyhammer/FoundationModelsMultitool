@@ -38,8 +38,7 @@ public enum FolderFiles {
         return await FileWalker.collectFiles(walkRoot: root, respectGitIgnore: true)
             .compactMap { FileWalker.relativePath(ofAbsolute: $0, under: root.path) }
             .filter { path in
-                let components = path.split(separator: "/")
-                return !components.contains(".git") && (includeHidden || !components.contains { $0.hasPrefix(".") })
+                !path.split(separator: "/").contains(".git") && (includeHidden || !FileWalker.isHidden(path))
             }
             .sorted()
     }

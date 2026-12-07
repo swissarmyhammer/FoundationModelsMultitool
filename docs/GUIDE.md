@@ -197,7 +197,14 @@ same path guard and the same change journal:
   `excludePatterns` of the host are relative to the session folder for each
   `path`, and they exclude no item outside it. A
   folder that the whole tree does not show, for example a hidden folder or a
-  package, gives no item. The field refuses the same paths as the verb `list`: a
+  package, gives no item. There is one exception: the nearest repository that
+  contains the folder of the call gives the files and the ignore rules, the same
+  as for `glob` and `grep`. Thus a call for the folder of another repository, or
+  for a folder in it, gives the files of that repository, also when the
+  repository of the session ignores it. The `changes` subscription tells only
+  about the tree that `Query.files` with no `path` gives. Thus, when the session
+  folder is in a repository, it does not tell about a file of an inner
+  repository. The field refuses the same paths as the verb `list`: a
   path outside the session gives `PATH_REFUSED`, and a path with no folder, or with
   a file, gives `INVALID_FILE`. `Query.glob` gives the same codes.
 - `Query.file` takes `offset` and `limit`, with the rules and the ranges of the
