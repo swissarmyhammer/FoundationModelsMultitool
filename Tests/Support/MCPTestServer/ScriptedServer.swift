@@ -679,10 +679,66 @@ public actor ScriptedServer {
             inputSchema: JSONSchemaBuilder.emptySchema
         ) { [weak self] params in
             try await Self.withResolvedSelf(self) { instance in
-                let result = try await instance.server.requestElicitation(
-                    message: message, requestedSchema: requestedSchema, _meta: elicitationMeta(params))
-                await instance.recordElicitationResult(result)
+                let result = try await instance.ask(
+                    message, requestedSchema: requestedSchema, meta: elicitationMeta(params))
                 return Self.buildElicitationResult(from: result)
+            }
+        }
+    }
+
+    /// Asks the client one form-mode question, and records the answer in
+    /// ``receivedElicitationResults`` — the step of each tool that asks a
+    /// form-mode question, also of a tool that a test writes itself.
+    ///
+    /// In a handler, the question belongs to the call of that handler. Thus
+    /// it goes on the stream of the messages that the handler sent before it,
+    /// and after them.
+    ///
+    /// - Parameters:
+    ///   - message: The message shown to the user in the prompt.
+    ///   - requestedSchema: The schema of the elicited response.
+    ///   - meta: The `_meta` of the `elicitation/create`. The default sends no
+    ///     `_meta`.
+    /// - Returns: The answer of the client.
+    /// - Throws: What `MCP.Server.requestElicitation` throws.
+    public func ask(
+        _ message: String, requestedSchema: Elicitation.RequestSchema, meta: Metadata? = nil
+    ) async throws -> CreateElicitation.Result {
+        let result = try await server.requestElicitation(
+            message: message, requestedSchema: requestedSchema, _meta: meta)
+        recordElicitationResult(result)
+        return result
+    }
+
+    /// Registers a tool that asks two questions in one call: it asks the
+    /// first one, awaits `beforeSecond` while the first one is open, and asks
+    /// the second one. The call answers with the result of the first question
+    /// when the client answered both.
+    ///
+    /// The two questions belong to one call, thus they go to the client on
+    /// the same stream, in their order.
+    ///
+    /// - Parameters:
+    ///   - name: The tool name.
+    ///   - messages: The message of each question.
+    ///   - requestedSchema: The schema of the response of each question.
+    ///   - beforeSecond: Awaited before the tool asks the second question.
+    public func addTwiceElicitingTool(
+        named name: String,
+        messages: (first: String, second: String),
+        requestedSchema: Elicitation.RequestSchema,
+        beforeSecond: @escaping @Sendable () async -> Void
+    ) {
+        addScriptedTool(
+            name: name,
+            description: "Elicits user input two times in one call.",
+            inputSchema: JSONSchemaBuilder.emptySchema
+        ) { [weak self] _ in
+            try await Self.withResolvedSelf(self) { instance in
+                let first = Task { try await instance.ask(messages.first, requestedSchema: requestedSchema) }
+                await beforeSecond()
+                _ = try await instance.ask(messages.second, requestedSchema: requestedSchema)
+                return Self.buildElicitationResult(from: try await first.value)
             }
         }
     }

@@ -82,12 +82,22 @@ enum MCPTestSupport {
         case .inMemory:
             return try await scripted.startOnInMemoryPair()
         case .http:
-            let loopback = LoopbackHTTPServer(serving: scripted)
-            let (endpoint, configuration) = try await loopback.start()
-            return LoopbackClosingTransport(
-                wrapping: HTTPClientTransport(endpoint: endpoint, configuration: configuration),
-                stopping: loopback)
+            return try await clientTransport(over: LoopbackHTTPServer(serving: scripted))
         }
+    }
+
+    /// Starts `loopback`, and returns the client end of it, ready for a
+    /// connect — the one `.http` transport of the suites.
+    ///
+    /// - Parameter loopback: The loopback to start. The `disconnect()` of the
+    ///   returned transport stops it.
+    /// - Returns: The client end of `loopback`.
+    /// - Throws: What `LoopbackHTTPServer.start()` throws.
+    static func clientTransport(over loopback: LoopbackHTTPServer) async throws -> LoopbackClosingTransport {
+        let (endpoint, configuration) = try await loopback.start()
+        return LoopbackClosingTransport(
+            wrapping: HTTPClientTransport(endpoint: endpoint, configuration: configuration),
+            stopping: loopback)
     }
 
     /// Starts `scripted` on the server end of a transport of `kind`, and
