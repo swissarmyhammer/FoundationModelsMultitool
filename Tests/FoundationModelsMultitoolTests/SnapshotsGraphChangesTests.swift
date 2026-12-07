@@ -238,14 +238,16 @@ struct SnapshotsGraphChangesTests {
     ///     default maps none.
     ///   - storeOwners: The live owner of the store of each host session.
     ///     The default maps none.
+    ///   - accessSource: The access source of the host. The default is none.
     /// - Returns: The endpoint.
     private static func graph(
         of fixture: Fixture, capacity: Int = SnapshotsGraph.changeLogCapacity, keys: [String: String] = stubKeys,
-        hostSessions: [String: String] = [:], storeOwners: [String: String] = [:]
+        hostSessions: [String: String] = [:], storeOwners: [String: String] = [:],
+        accessSource: (any SessionAccessSource)? = nil
     ) -> SnapshotsGraph {
         SnapshotsGraph(
             store: fixture.store, sessionKey: { keys[$0] }, hostSession: { hostSessions[$0] },
-            storeOwner: { storeOwners[$0] }, changeLogCapacity: capacity)
+            storeOwner: { storeOwners[$0] }, accessSource: accessSource, changeLogCapacity: capacity)
     }
 
     /// The `id` of one checkpoint, from the query `checkpoint`.
@@ -566,6 +568,28 @@ struct SnapshotsGraphChangesTests {
         let externalChange = try await external.nextChange()
 
         #expect(externalChange.sessionId == Self.secondSessionId)
+    }
+
+    /// The client gets the change before a different client takes the
+    /// session, and no change of the session after that. Its other changes
+    /// continue.
+    @Test("an external client that loses a session receives no later change of it")
+    func aLostSessionGivesNoLaterChange() async throws {
+        let fixture = try await Fixture()
+        let access = ChangingSessionAccess([Self.firstSessionId, Self.secondSessionId])
+        let graph = Self.graph(of: fixture, accessSource: access)
+        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
+        var external = try await Self.subscribe(to: graph, after: before, viewer: access.viewer)
+
+        try await fixture.takeFirst()
+        let first = try await external.nextChange()
+        access.set([Self.secondSessionId])
+        try await fixture.takeFirst()
+        try await fixture.takeSecond()
+        let next = try await external.nextChange()
+
+        #expect(first.sessionId == Self.firstSessionId)
+        #expect(next.sessionId == Self.secondSessionId)
     }
 
     // MARK: - Sessions that share one key

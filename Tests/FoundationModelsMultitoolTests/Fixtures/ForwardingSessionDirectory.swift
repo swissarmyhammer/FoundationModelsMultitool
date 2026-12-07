@@ -1,5 +1,6 @@
 import Foundation
 import FoundationModelsExtras
+import Synchronization
 import ULID
 
 /// A session directory that is a value type: each call goes to a backing
@@ -16,6 +17,10 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// protocol does.
     var canFork = true
 
+    /// Makes a read of the sessions fail, or `nil` for a directory that
+    /// always reads.
+    var readFailure: SessionReadFailure?
+
     /// The roots that ``unreadableRecordingRoots()`` gives.
     var unreadableRoots: [URL] = []
 
@@ -30,9 +35,11 @@ struct ForwardingSessionDirectory: SessionDirectory {
     ///
     /// - Parameter query: The filter.
     /// - Returns: The summaries.
-    /// - Throws: The error of the backing directory.
+    /// - Throws: The error of ``readFailure``, else the error of the backing
+    ///   directory.
     func sessions(matching query: SessionQuery) async throws -> [SessionSummary] {
-        try await backing.sessions(matching: query)
+        try readFailure?.throwOnce()
+        return try await backing.sessions(matching: query)
     }
 
     /// The summary of one session of the backing directory.
@@ -177,5 +184,37 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// - Returns: A new stream of the events.
     func events() -> AsyncStream<SessionDirectoryEvent> {
         backing.events()
+    }
+}
+
+/// Makes the next read of a ``ForwardingSessionDirectory`` fail, one time.
+final class SessionReadFailure: Sendable {
+    /// The error of the failed read.
+    struct ReadError: Error {}
+
+    /// True when the next read fails.
+    private let isArmed = Mutex(false)
+
+    /// Makes the next read fail.
+    func arm() {
+        isArmed.withLock { $0 = true }
+    }
+
+    /// True until the read that fails.
+    var isWaiting: Bool {
+        isArmed.withLock { $0 }
+    }
+
+    /// Throws when the next read must fail. The reads after that succeed.
+    ///
+    /// - Throws: ``ReadError``.
+    func throwOnce() throws {
+        let fails = isArmed.withLock { armed in
+            defer { armed = false }
+            return armed
+        }
+        if fails {
+            throw ReadError()
+        }
     }
 }

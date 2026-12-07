@@ -53,9 +53,9 @@ import Operations
 /// the top-level tools of a session, to the registry of `runCode`, and to a
 /// forked session. Each copy shares the directory, the exporter, the
 /// searcher, the sharer and the external session host that
-/// ``init(directory:exporter:searcher:sharer:externalSessionHost:)``
+/// ``init(directory:exporter:searcher:sharer:externalSessionHost:accessSource:)``
 /// gets, and the record of the messages that `read inbox` gave, which
-/// ``init(directory:exporter:searcher:sharer:externalSessionHost:)`` makes one time and `reply message`
+/// ``init(directory:exporter:searcher:sharer:externalSessionHost:accessSource:)`` makes one time and `reply message`
 /// reads.
 ///
 /// The tool is also a `GraphQLEndpointTool`: its `graphQLEndpoints` is one
@@ -118,12 +118,14 @@ public struct SessionsTool: Tool, OperationDescribing {
 
     /// Makes the `sessions` tool over `directory`.
     ///
-    /// The tool keeps `exporter`, `searcher`, `sharer` and
-    /// `externalSessionHost` with the one endpoint of the directory
-    /// (``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:)``).
+    /// The tool keeps `exporter`, `searcher`, `sharer`,
+    /// `externalSessionHost` and `accessSource` with the one endpoint of the directory
+    /// (``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:accessSource:)``).
     /// With no exporter, the tool uses the exporter that an earlier tool over
     /// the same directory gave, if the endpoint is still alive. The searcher,
-    /// the sharer and the external session host follow the same rule.
+    /// the sharer, the external session host and the access source follow the
+    /// same rule. The endpoint lives only while a tool or a different caller
+    /// holds it, so a host gives each value to each tool.
     ///
     /// - Parameters:
     ///   - directory: The session directory that each operation reads. The
@@ -140,16 +142,19 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///     its index, for `list external sessions`, `read external session`
     ///     and `continue external session`, or `nil` when the host has no
     ///     index (D212).
+    ///   - accessSource: Gives the sessions of an external client at each
+    ///     event of a subscription of the endpoint, or `nil` when a
+    ///     subscription keeps the sessions of its start.
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     public init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
         searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
-        externalSessionHost: (any ExternalSessionHost)? = nil
+        externalSessionHost: (any ExternalSessionHost)? = nil, accessSource: (any SessionAccessSource)? = nil
     ) throws {
         endpoint = SessionsGraph.endpoint(
             of: directory, exporter: exporter, searcher: searcher, sharer: sharer,
-            externalSessionHost: externalSessionHost)
+            externalSessionHost: externalSessionHost, accessSource: accessSource)
         operationTool = try OperationTool(
             name: Self.toolName,
             description: SessionsToolText.toolDescription,

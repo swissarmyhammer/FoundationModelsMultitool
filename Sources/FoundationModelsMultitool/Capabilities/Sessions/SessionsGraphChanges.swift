@@ -8,7 +8,7 @@
 // anchors of the session. The visibility rule reads only that chain, so a
 // subscription filters each change for its viewer at once, with no read of
 // the directory, and a change that the viewer cannot see is never sent. With
-// the `SessionViewerSource` of the host, the filter reads the sessions of an
+// the `SessionAccessSource` of the host, the filter reads the sessions of an
 // external client again for each change, thus a session that a different
 // client took gives no later change.
 //

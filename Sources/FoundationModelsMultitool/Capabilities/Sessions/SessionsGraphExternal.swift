@@ -376,12 +376,11 @@ struct SessionsGraphExternalSessionChange: Sendable {
 
     /// Makes the object of a change of the host.
     ///
-    /// - Parameters:
-    ///   - change: The change.
-    ///   - visibility: The sessions that the viewer can see.
-    /// - Throws: The error of the directory.
-    init(_ change: ExternalSessionChange, visibleTo visibility: SessionsVisibility) async throws {
-        changed = try await visibility.hidingContinuations(of: change.changed).map(SessionsGraphExternalSession.init)
+    /// - Parameter change: The change, as ``SessionsGraphExternalChanges``
+    ///   gives it: each row has only the continued sessions that the client
+    ///   can see.
+    init(_ change: ExternalSessionChange) {
+        changed = change.changed.map(SessionsGraphExternalSession.init)
         removed = change.removed.map(SessionsGraphExternalSessionKey.init)
         indexState = SessionsGraphExternalIndexState(change.indexState)
         folderIndexState = change.folderIndexState.map(SessionsGraphExternalIndexState.init)
@@ -502,8 +501,8 @@ extension SessionsGraphResolver {
     /// - Parameters:
     ///   - context: The context of the call, which gives the host.
     ///   - arguments: The folder.
-    /// - Returns: The changes of the host. An external client gets no row
-    ///   where only a session that it cannot see is different
+    /// - Returns: The changes of the host. An external client gets only the
+    ///   events where it sees something different
     ///   (``SessionsGraphExternalChangeFilter``). The stream of the host stops
     ///   when the client stops the subscription.
     /// - Throws: ``SessionsRefusal`` with the code
@@ -519,11 +518,14 @@ extension SessionsGraphResolver {
             let (host, folder) = try SessionsToolContext.followedExternalSessions(
                 folder: arguments.folder, callerFolder: try await context.callerFolderOfDot(),
                 with: context.externalSessionHost)
+            // The stream starts before the filter reads the rows of the index,
+            // so that no change is between the two.
+            let changes = host.externalSessionChanges(folder: folder)
             let filter =
                 context.viewerIsExternal
                 ? try await SessionsGraphExternalChangeFilter(host: host, folder: folder, sessions: context.sessions)
                 : nil
-            return SessionsGraphExternalChanges(base: host.externalSessionChanges(folder: folder), filter: filter)
+            return SessionsGraphExternalChanges(base: changes, filter: filter)
         }
     }
 
@@ -674,9 +676,9 @@ extension SessionsGraphAPI {
         SubscriptionField(
             "externalSessionChanges",
             at: { (change: ExternalSessionChange) in
-                { (context: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
+                { (_: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
                     -> SessionsGraphExternalSessionChange in
-                    try await SessionsGraphExternalSessionChange(change, visibleTo: context.sessions.now)
+                    SessionsGraphExternalSessionChange(change)
                 }
             },
             atSub: SessionsGraphResolver.externalSessionChanges

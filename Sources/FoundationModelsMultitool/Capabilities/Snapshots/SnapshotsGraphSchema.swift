@@ -134,8 +134,13 @@ struct SnapshotsGraphContext: GraphQLRunContext, GraphQLViewerScoping {
     /// The warnings of the call.
     let warnings = ResponseWarnings()
 
-    /// The client of the call, or `nil` for the agent.
-    let viewer: GraphQLViewer?
+    /// The client of the call or the subscription.
+    let client: GraphQLClient
+
+    /// The client with the sessions that it has now, or `nil` for the agent.
+    var viewer: GraphQLViewer? {
+        client.viewer
+    }
 
     /// The change feed of the store, for the `cursor` query and the
     /// `changes` subscription. A subscription holds it through its context.

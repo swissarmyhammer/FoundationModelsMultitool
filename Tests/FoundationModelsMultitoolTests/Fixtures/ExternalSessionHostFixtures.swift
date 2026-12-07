@@ -31,6 +31,12 @@ struct ExternalSessionHostFailure: Error, CustomStringConvertible {
 final class FakeExternalSessionHost: ExternalSessionHost {
     /// The recorded calls and the open streams of the fake.
     private struct State {
+        /// The sessions of the index now.
+        var sessions: [ExternalSessionSummary]
+
+        /// The change that the next query sends, or `nil`.
+        var changeOfNextQuery: ExternalSessionChange?
+
         /// Each query, the oldest first.
         var queries: [ExternalSessionQuery] = []
 
@@ -82,8 +88,10 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// The progress of a complete index.
     static let completeIndex = ExternalSessionIndexState(filesFound: 3, filesRead: 3, isComplete: true)
 
-    /// The sessions of the index.
-    let sessions: [ExternalSessionSummary]
+    /// The sessions of the index now.
+    var sessions: [ExternalSessionSummary] {
+        state.withLock { $0.sessions }
+    }
 
     /// The progress of the index that each page gives.
     let indexState: ExternalSessionIndexState
@@ -116,7 +124,7 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     let invalidCursor: String?
 
     /// The calls and the streams of the fake.
-    private let state = Mutex(State())
+    private let state: Mutex<State>
 
     /// A signal for each start of a query.
     let queryStarts: AsyncStream<Void>
@@ -177,7 +185,7 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         blocksCalls: Bool = false, unavailableFolders: [URL] = [],
         folderIndexState: ExternalSessionIndexState? = nil, invalidCursor: String? = nil
     ) {
-        self.sessions = sessions
+        state = Mutex(State(sessions: sessions))
         self.indexState = indexState
         self.nextCursor = nextCursor
         self.unreadableSources = unreadableSources
@@ -334,6 +342,20 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         }
     }
 
+    /// Puts new sessions in the index, and sends no change.
+    ///
+    /// - Parameter sessions: The sessions of the index after the call.
+    func replaceSessions(with sessions: [ExternalSessionSummary]) {
+        state.withLock { $0.sessions = sessions }
+    }
+
+    /// Sends a change during the next query, after the query read its rows.
+    ///
+    /// - Parameter change: The change.
+    func sendDuringNextQuery(_ change: ExternalSessionChange) {
+        state.withLock { $0.changeOfNextQuery = change }
+    }
+
     // MARK: - ExternalSessionHost
 
     /// Records the query, and gives the sessions of its source, its folder
@@ -355,6 +377,9 @@ final class FakeExternalSessionHost: ExternalSessionHost {
             (query.source ?? session.source) == session.source
                 && (query.folder.map { $0.path == session.cwd?.path } ?? true)
                 && (query.automated || !session.isAutomated)
+        }
+        if let change = state.withLock({ $0.changeOfNextQuery.take() }) {
+            send(change)
         }
         return ExternalSessionPage(
             sessions: Array(matching.prefix(query.limit)), indexState: indexState, nextCursor: nextCursor,

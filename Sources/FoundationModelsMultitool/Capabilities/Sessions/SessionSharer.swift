@@ -13,8 +13,8 @@ import ULID
 /// Shares a session as a read-only link, updates the snapshot of the share,
 /// and stops the share.
 ///
-/// A host gives one to ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:)``
-/// and to ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:)``. With no
+/// A host gives one to ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:accessSource:)``
+/// and to ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:accessSource:)``. With no
 /// sharer, the share operations give the corrective of the code
 /// `SHARING_UNAVAILABLE`.
 ///

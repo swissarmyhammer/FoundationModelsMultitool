@@ -120,14 +120,19 @@ public struct SnapshotsCapability: Capability {
     ///     `nil` — the default — to keep the owner.
     ///   - storeOwner: Gives the live owner of the store of a host session,
     ///     or `nil` — the default — to use the host session as the owner.
+    ///   - accessSource: Gives the sessions of an external client at each
+    ///     event of a subscription, or `nil` — the default — to keep the
+    ///     sessions of the start of the subscription.
     public init(
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
         hostSession: @escaping @Sendable (String) async -> String? = { _ in nil },
-        storeOwner: @escaping @Sendable (String) async -> String? = { _ in nil }
+        storeOwner: @escaping @Sendable (String) async -> String? = { _ in nil },
+        accessSource: (any SessionAccessSource)? = nil
     ) {
         let context = SnapshotsContext(store: store, hostSession: hostSession)
         tools = [ListSnapshots(context: context), TakeSnapshot(context: context), RollbackSnapshot(context: context)]
         graph = SnapshotsGraph(
-            store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner)
+            store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner,
+            accessSource: accessSource)
     }
 }

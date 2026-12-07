@@ -33,13 +33,13 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     /// The session directory.
     let directory: any SessionDirectory
 
-    /// Reads the client of ``viewer``.
-    private let currentViewer: @Sendable () -> GraphQLViewer?
+    /// The client of the call or the subscription.
+    private let client: GraphQLClient
 
     /// The client that reads the directory, or `nil` for the agent. In a
     /// subscription, each read can give different sessions of the client.
     var viewer: GraphQLViewer? {
-        currentViewer()
+        client.viewer
     }
 
     /// Makes the view of one client, with the sessions that it has now.
@@ -48,7 +48,7 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     ///   - directory: The session directory.
     ///   - viewer: The client, or `nil` for the agent.
     init(directory: any SessionDirectory, viewer: GraphQLViewer?) {
-        self.init(directory: directory) { viewer }
+        self.init(directory: directory, client: GraphQLClient(start: viewer))
     }
 
     /// Makes the view of a client whose sessions can change, for a
@@ -56,11 +56,10 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     ///
     /// - Parameters:
     ///   - directory: The session directory.
-    ///   - currentViewer: Gives the client with its sessions at the time of
-    ///     the call, or `nil` for the agent.
-    init(directory: any SessionDirectory, currentViewer: @escaping @Sendable () -> GraphQLViewer?) {
+    ///   - client: The client.
+    init(directory: any SessionDirectory, client: GraphQLClient) {
         self.directory = directory
-        self.currentViewer = currentViewer
+        self.client = client
     }
 
     /// This view with the sessions that the client has now. An event of a
@@ -306,26 +305,6 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     // MARK: - The external sessions
 
     /// External sessions with only the continued sessions that the viewer can
-    /// see. One read of the directory is sufficient for all of them.
-    ///
-    /// - Parameter sessions: The external sessions, as the host gives them.
-    /// - Returns: The sessions, in their order.
-    /// - Throws: The error of the directory.
-    func hidingContinuations(of sessions: [ExternalSessionSummary]) async throws -> [ExternalSessionSummary] {
-        guard externalViewer != nil, sessions.contains(where: { !$0.continuedSessions.isEmpty }) else {
-            return sessions
-        }
-        let visible = Set(try await eachSession().map(\.id))
-        return sessions.map { session in
-            var session = session
-            session.continuedSessions.removeAll { !visible.contains($0.sessionID) }
-            return session
-        }
-    }
-
-    // MARK: - The external sessions
-
-    /// External sessions with only the continued sessions that the viewer can
     /// see.
     ///
     /// - Parameter sessions: The external sessions, as the host gives them.
@@ -336,10 +315,6 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
             return sessions
         }
         let visible = Set(try await eachSession().map(\.id))
-        return sessions.map { session in
-            var session = session
-            session.continuedSessions.removeAll { !visible.contains($0.sessionID) }
-            return session
-        }
+        return sessions.map { $0.showingContinuations(in: visible) }
     }
 }

@@ -414,6 +414,12 @@ enum MultitoolTelemetry {
         /// change of it. Level: `error`.
         case sessionAnchorChainReadFailed = "session anchor chain read failed"
 
+        /// The filter of `externalSessionChanges` could not read the
+        /// directory, or the index after a removal. The subscription goes on:
+        /// the rows that need the directory wait for the next change, and the
+        /// last rows of the removed id stay. Level: `error`.
+        case externalChangeReadFailed = "external session change read failed"
+
         /// A rebuild of the surface after a change of an MCP server failed,
         /// and the old surface stays. Level: `warning`.
         case surfaceRebuildFailed = "surfaceRebuildFailed"
