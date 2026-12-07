@@ -159,13 +159,13 @@ struct SessionsToolExternalTests {
                 """)
     }
 
-    @Test("list external sessions with no argument asks the host for each typed session of each source and folder")
+    @Test("list external sessions with no argument asks the host for a page of 10 typed sessions of each source and folder")
     func theListWithNoArgumentAsksForTheDefaults() async throws {
         let host = Host()
 
         _ = try await Self.callAsCaller(Self.listOp, host: host)
 
-        #expect(host.queries == [ExternalSessionQuery()])
+        #expect(host.queries == [ExternalSessionQuery(limit: SessionsToolInput.defaultPageSize)])
     }
 
     @Test("list external sessions with folder . asks for the sessions of the folder of the caller")
@@ -297,7 +297,7 @@ struct SessionsToolExternalTests {
         #expect(
             output
                 == (["The session a1b2c3 of claude-code: turns 1 to 10."] + (1...10).map(Self.turnText) + [
-                    "More turns follow. To read more, use read external session with fromTurn 11."
+                    "More turns follow. To read more, use read external session with cursor t11."
                 ]).joined(separator: "\n\n"))
         #expect(stoppedByTheRead == true)
         #expect(host.updateSessions == [Host.typedSession.id])
@@ -404,7 +404,7 @@ struct SessionsToolExternalTests {
             output
                 == [
                     "The session a1b2c3 of claude-code: turns 1 to 1.", "Turn 1",
-                    "More turns follow. To read more, use read external session with fromTurn 2.",
+                    "More turns follow. To read more, use read external session with cursor t2.",
                 ].joined(separator: "\n\n"))
     }
 
@@ -492,7 +492,7 @@ struct SessionsToolExternalTests {
                 I run the tests.
                 ```
 
-                More messages follow. To read more, use \(Self.readOp) with source claude-code and id a1b2c3, offset 4.
+                More messages follow. To read more, use \(Self.readOp) with source claude-code and id a1b2c3, cursor m4.
                 """)
         #expect(await source.externalSessions == [Host.filedSession.id])
     }

@@ -56,9 +56,11 @@ sessions.archived
     search sessions: Optional. True to also search the archived sessions. The default is false.
 
 sessions.cursor
-  operations: list sessions, list external sessions
+  operations: list sessions, read session, list external sessions, read external session
+  reason: A list starts at the newest session, and a read can also start at an offset.
   text:
-    Optional. The cursor that the answer before gives when more sessions match. Give the same filters with it. Each other text is refused. With no cursor, the list starts at the newest session.
+    list sessions, list external sessions: Optional. The cursor that the answer before gives when more sessions match. Give the same filters with it. Give only a cursor of an answer: another value can start the list at another place. With no cursor, the list starts at the newest session.
+    read session, read external session: Optional. The cursor that the answer before gives when more follow. It wins over offset, entry and fromTurn. Another text is refused.
 
 sessions.entry
   operations: read session, read external session
@@ -87,11 +89,12 @@ sessions.id
 
 sessions.limit
   operations: list sessions, read session, search sessions, list external sessions, read external session
-  reason: The search has a default, and one operation counts messages or turns.
+  reason: The items are sessions, messages or turns, and the search counts only its own sessions.
   text:
-    list sessions, read session, list external sessions: Optional. The most items to give, 1 or more. An answer with a limit that does not fit in your context is cut. With no limit, the answer has the items that fit, and the next call for the rest.
-    search sessions: Optional. The most sessions of this server to give, 1 or more. The default is 20. The sessions of other agents do not count.
-    read external session: Optional. With offset or entry, the most messages to give, 1 or more. With none of the two, another name of turns. An answer with a limit that does not fit in your context is cut. With no limit, the read gives what fits, and the next call for the rest.
+    list sessions, list external sessions: Optional. The most sessions to give. 0 or less gives 1. The default is 10. When the sessions do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
+    read session: Optional. The most messages to give. 0 or less gives 1. The default is 10. When the messages do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
+    search sessions: Optional. The most sessions of this server to give. 0 or less gives 1. The default is 10. The sessions of other agents do not count.
+    read external session: Optional. With offset or entry, the most messages to give, and 0 or less gives 1. With none of the two, another name of turns. The default is 10. When the items do not all fit in your context, the read gives the first ones that fit, and the next call for the rest.
 
 sessions.message
   operations: send message, reply message, add session, fork session

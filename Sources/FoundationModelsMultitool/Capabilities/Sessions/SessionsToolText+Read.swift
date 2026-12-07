@@ -160,8 +160,9 @@ extension SessionsToolText {
             : ""
         let range: SessionsToolLine = "messages \(first.number) to \(last.number) of \(page.lastNumber)"
         let header = singleLine("\(name): \(range).\(hidden)\(movedEntrySentence(page))")
-        let next = page.nextOffset.map {
-            singleLine("More messages follow. To read more, use \(nextCall), offset \($0).")
+        let next = page.nextOffset.map { (number: Int) -> String in
+            let cursor = TranscriptCursor.message(number).text
+            return singleLine("More messages follow. To read more, use \(nextCall), cursor \(word: cursor).")
         }
         let tail = next ?? "This is the end of the transcript."
         let notes = [unstableNumberSentence(page.messages)].compactMap(\.self)

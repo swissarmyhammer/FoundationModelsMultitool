@@ -11,16 +11,31 @@
 // parameter, and not only in the description of the operation.
 
 extension SessionsToolText {
-    /// The `limit` guide of each list of sessions and of `read session`.
+    /// The `limit` guide of `list sessions` and `list external sessions`.
+    static let pageLimit = """
+        Optional. The most sessions to give. 0 or less gives 1. The default is \(SessionsToolInput.defaultPageSize). \
+        When the sessions do not all fit in your context, the answer has the first ones that fit, and the next call \
+        for the rest.
+        """
+
+    /// The `limit` guide of `read session`.
     static let itemLimit = """
-        Optional. The most items to give, 1 or more. An answer with a limit that does not fit in your context is cut. \
-        With no limit, the answer has the items that fit, and the next call for the rest.
+        Optional. The most messages to give. 0 or less gives 1. The default is \(SessionsToolInput.defaultPageSize). \
+        When the messages do not all fit in your context, the answer has the first ones that fit, and the next call \
+        for the rest.
         """
 
     /// The `cursor` guide of each list of sessions.
     static let pageCursor = """
         Optional. The cursor that the answer before gives when more sessions match. Give the same filters with it. \
-        Each other text is refused. With no cursor, the list starts at the newest session.
+        Give only a cursor of an answer: another value can start the list at another place. With no cursor, the list \
+        starts at the newest session.
+        """
+
+    /// The `cursor` guide of `read session` and `read external session`.
+    static let readCursor = """
+        Optional. The cursor that the answer before gives when more follow. It wins over offset, entry and fromTurn. \
+        Another text is refused.
         """
 
     /// The `thoughts` guide of a read and of an export.

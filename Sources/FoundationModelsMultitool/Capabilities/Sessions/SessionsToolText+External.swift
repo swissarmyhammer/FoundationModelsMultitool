@@ -62,11 +62,25 @@ extension SessionsToolText {
     /// The label of an entry that gives a plan.
     private static let planLabel = "plan"
 
+    /// What the mark of a cut tells for a turn of `read external session`
+    /// that does not fit alone.
+    static let restOfExternalTurn = """
+        \(SessionsToolPageText.restOfItem) To read its messages one by one, use \(ReadExternalSession.opString) with \
+        an offset and a limit.
+        """
+
+    /// What the mark of a cut tells for a message of `read external session`
+    /// that does not fit alone.
+    static let restOfExternalMessage = """
+        \(SessionsToolPageText.restOfItem) The full message is in the file of the session, and the file tools can \
+        read it in parts.
+        """
+
     /// The `limit` guide of `read external session`.
     static let externalReadLimit = """
-        Optional. With offset or entry, the most messages to give, 1 or more. With none of the two, another name of \
-        turns. An answer with a limit that does not fit in your context is cut. With no limit, the read gives what \
-        fits, and the next call for the rest.
+        Optional. With offset or entry, the most messages to give, and 0 or less gives 1. With none of the two, \
+        another name of turns. The default is \(SessionsToolInput.defaultPageSize). When the items do not all fit in \
+        your context, the read gives the first ones that fit, and the next call for the rest.
         """
 
     /// The corrective of an external session operation on a server whose
@@ -92,6 +106,19 @@ extension SessionsToolText {
     static func allowAccessCommand(_ source: String) -> SessionsToolLine {
         let name: SessionsToolLine = sourceNames[source].map { "\(own: $0)" } ?? "\(word: source)"
         return "Allow Access to \(name) Sessions…"
+    }
+
+    /// The corrective of a cursor that is not a cursor of a read of a
+    /// transcript.
+    ///
+    /// - Parameter cursor: The cursor of the request.
+    /// - Returns: The text.
+    static func transcriptInvalidCursor(_ cursor: String) -> String {
+        singleLine(
+            """
+            The cursor \(word: cursor) is not a cursor of this read. Use the cursor that the answer before gives, or \
+            no cursor.
+            """)
     }
 
     /// The corrective of a cursor that is not a cursor of a page of the
@@ -339,8 +366,9 @@ extension SessionsToolText {
         let turnTexts = reading.turns.map { turn in
             (["Turn \(turn.number)"] + turn.lines).joined(separator: "\n")
         }
-        let next = reading.nextTurn.map {
-            "More turns follow. To read more, use \(ReadExternalSession.opString) with fromTurn \($0)."
+        let next = reading.nextTurn.map { (number: Int) -> String in
+            let cursor = TranscriptCursor.turn(number).text
+            return "More turns follow. To read more, use \(ReadExternalSession.opString) with cursor \(cursor)."
         }
         let tail = next ?? "This is the last turn of the session."
         return SessionsToolPageText(
