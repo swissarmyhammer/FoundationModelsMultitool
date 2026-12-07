@@ -571,56 +571,58 @@ The parameters have these aliases, in the tool and in the endpoint:
   sessions that it owns, and it sends only to them. It cannot start a session,
   continue an external session or rebuild an index.
 
-An error of the endpoint has one of these codes, or a code of the GraphQL toolkit
-for a wrong document. The text of the tool starts with the code for `NOT_FOUND`,
-`INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`:
+An error of the endpoint has one of these codes, or a code of the GraphQL toolkit,
+for example `INTERNAL` for an error of the host that has no code. The message of
+the error tells the cause. A read of a session that the caller cannot see can also
+give null or an empty list, with no error. The text of the tool starts with the code
+for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 
-| Code | The cause |
-|---|---|
-| `NOT_FOUND` | The reference names no session that the caller can see, also an `@<session>` token of a query and the full id in an address. For an unarchive, the short id or the slug names no archived session. An external client does not own the session that it changes, forks, shares or gives as `fromSession`. The session of a reply got no message with the id, or the caller cannot see the sender of that message. The transcript has no such entry. `Query.session` gives null, and not this code. |
-| `AMBIGUOUS_REFERENCE` | A short id or a slug names more than one session, also in an address and in a query. |
-| `INVALID_SESSION` | A value is not valid, a necessary value is blank, or a change has no field. For example: the folder of a new session does not exist, a folder is relative, or a tag breaks the tag rule. The message names the argument and its rule. |
-| `INVALID_QUERY` | The query of a search has no text, or a token has a wrong value. |
-| `INVALID_CURSOR` | The cursor is not a cursor of this list or of this search, or it is too old. |
-| `INVALID_ADDRESS` | The address of a message has no correct form, or it is a text with no `@` that is not the short id of a session. An archived session has only its full id in an address. An external client gives a tag, or a name after `@` that is not the short id or the slug of a session that it can see. |
-| `INVALID_MESSAGE_ID` | The argument is not the id of a message. |
-| `EXTERNAL_CLIENT_READ_ONLY` | An external client starts a session, continues an external session or rebuilds an index. |
-| `ARCHIVED_SESSION` | The session of an archive or of a fork is archived. |
-| `NOT_ARCHIVED` | The session of an unarchive is not archived. |
-| `MISSING_CALLER` | The call acts for its own session, and it runs in no session. |
-| `SOURCE_NOT_CALLER` | The agent gives a `fromSession` that is not its own session. |
-| `UNKNOWN_AGENT` | No agent has the id, or no session and no agent has the name of an address. |
-| `MISSING_LAUNCHER` | The host cannot start a session, also for a message to an agent. |
-| `LONG_MESSAGE` | The message is longer than the limit. |
-| `DEEP_CHAIN` | The message is too deep in a chain of messages. |
-| `USER_MESSAGE` | The reply answers a message of the user, and not of a session. |
-| `MISSING_MESSAGE_SOURCE` | The host cannot read the messages of the session, or count the messages of the external session. |
-| `READ_FAILED` | The host failed to read the messages of a session of this server. |
-| `MISSING_EXPORTER` | The host cannot export a session. |
-| `EXPORT_FAILED` | The export failed. |
-| `FORK_CUT_OUT_OF_RANGE` | The cut of the fork is not in the history of the session. |
-| `FORK_UNSUPPORTED` | The host cannot fork a session. |
-| `IMPORT_UNSUPPORTED` | The session directory of the host cannot import a session. No operation of today asks it for an import. |
-| `MISSING_SEARCHER` | The host cannot search the transcripts. |
-| `SEARCH_FAILED` | The search failed for a different cause than a wrong cursor. |
-| `SHARING_UNAVAILABLE` | The host cannot share a session. |
-| `NOT_SHARED` | The session of an update or of a stop has no share. |
-| `SHARE_FAILED` | The work on the share failed. |
-| `EXTERNAL_SESSIONS_UNAVAILABLE` | The host has no index of the sessions of other agents. |
-| `UNKNOWN_EXTERNAL_SESSION` | The index has no session with the source and the id. |
-| `NO_SOURCE_ACCESS` | The user gave no access to the sessions of the source. |
-| `FOLDER_UNAVAILABLE` | Only for `continue external session`: the folder of the new session does not exist, or the host cannot write it. |
-| `EXTERNAL_SESSION_FAILED` | The host failed to list, count, read or continue an external session, or to rebuild the index, for a cause that no other code names. |
-| `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Read the sessions and the cursor again. |
+| Code | What it means | What a client does |
+|---|---|---|
+| `NOT_FOUND` | The reference names nothing that the caller can use. | The request is wrong: read the state again, and give a reference from it. |
+| `AMBIGUOUS_REFERENCE` | The reference names more than one session. | The request is wrong: give the id of one session of the message. |
+| `INVALID_SESSION` | An argument or a set of arguments is not valid. | The request is wrong: correct the argument that the message names. |
+| `INVALID_QUERY` | The text of the search query is not valid. | The request is wrong: correct the part that the message names. |
+| `INVALID_CURSOR` | The server cannot continue a list or a search from the cursor. | The request is wrong: start again with no cursor. |
+| `INVALID_ADDRESS` | The address of a message names no target that the caller can use. | The request is wrong: give an address in a form of the message. |
+| `INVALID_MESSAGE_ID` | The text is not the id of a message. | The request is wrong: give an id from the inbox. |
+| `EXTERNAL_CLIENT_READ_ONLY` | An external client cannot do this operation. | The user must act: only a device of the user can do it. A retry does not help. |
+| `ARCHIVED_SESSION` | The call cannot use the session, because it is archived. | The request is wrong: unarchive the session first, if it must not stay archived. |
+| `NOT_ARCHIVED` | The call cannot unarchive the session, because it is not archived. | The request is wrong: the session has the necessary state already. |
+| `MISSING_CALLER` | The call acts for its own session, and it runs in no session. | The request is wrong: call it from a session. |
+| `SOURCE_NOT_CALLER` | An agent sends only from its own session. | The request is wrong: remove `fromSession`. |
+| `UNKNOWN_AGENT` | The server has no agent with the name. | The request is wrong: give the id of an agent of the server. |
+| `MISSING_LAUNCHER` | The host cannot start a session. | A retry does not help: use a session that exists. |
+| `LONG_MESSAGE` | The message is longer than the limit. | The request is wrong: send a shorter message. |
+| `DEEP_CHAIN` | The message is too deep in a chain of messages. | A retry does not help: answer in the turn, and send no message. |
+| `USER_MESSAGE` | A reply cannot answer a message of the user. | The request is wrong: answer in the turn, or send a message to a session. |
+| `MISSING_MESSAGE_SOURCE` | The host cannot give the transcript as messages. | A retry does not help: use the other read that the message names. |
+| `READ_FAILED` | The host failed to read the transcript. | A retry can help. |
+| `MISSING_EXPORTER` | The host cannot export a session. | A retry does not help: the user can export it in the app. |
+| `EXPORT_FAILED` | The host failed to make the text of the export. | A retry can help, or the user can export it in the app. |
+| `FORK_CUT_OUT_OF_RANGE` | The cut of the fork is not in the history of the session. | The request is wrong: fork at the last completed turn. |
+| `FORK_UNSUPPORTED` | The host cannot fork a session. | A retry does not help: start a new session. |
+| `IMPORT_UNSUPPORTED` | The host cannot import a session. | A retry does not help: start a new session. |
+| `MISSING_SEARCHER` | The host cannot search the transcripts. | A retry does not help: the user can search in the app. |
+| `SEARCH_FAILED` | The host failed to search the transcripts. | A retry can help, or the user can search in the app. |
+| `SHARING_UNAVAILABLE` | The host cannot share a session. | A retry does not help: the user can share it in the app. |
+| `NOT_SHARED` | The session has no share. | The request is wrong: share the session first, if it must have a share. |
+| `SHARE_FAILED` | The host failed to do the work on the share. | A retry can help, or the user can share it in the app. |
+| `EXTERNAL_SESSIONS_UNAVAILABLE` | The host cannot read the sessions of other agents. | A retry does not help: the user can see them in the app. |
+| `UNKNOWN_EXTERNAL_SESSION` | The index has no session with the source and the id. | The request is wrong: list the external sessions again, and give a source and an id from the list. |
+| `NO_SOURCE_ACCESS` | The host cannot read the sessions of the source. | Check the source first. If it is correct, the user must give access in the app. Then a retry can help. |
+| `FOLDER_UNAVAILABLE` | The host cannot use the folder for the new session. | Give a different folder, or the user must open the folder in the app. Then a retry can help. |
+| `EXTERNAL_SESSION_FAILED` | The host failed to do the work on the external sessions. | A retry can help. |
+| `RESYNC_REQUIRED` | The subscription cannot continue after the cursor. | Read the state and the cursor again, and subscribe with the new cursor. A retry with the old cursor does not help. |
 
-Only `export session` of the tool writes a file, so the endpoint never gives these
-codes, and the text of the tool does not show them:
+Only `export session` of the tool writes a file. Thus the endpoint never gives these
+codes, and the text of the tool gives only the message.
 
-| Code | The cause |
-|---|---|
-| `INVALID_PATH` | The path is absolute, starts with `~`, goes out of the session folder, or is that folder. |
-| `FILE_EXISTS` | The file exists, and the call does not replace it. |
-| `WRITE_FAILED` | The file cannot be written. |
+| Code | What it means | What a client does |
+|---|---|---|
+| `INVALID_PATH` | The path names no file in the session folder. | The request is wrong: give a file name or a relative path in the folder. |
+| `FILE_EXISTS` | The file exists, and the call does not replace it. | The request is wrong: give a different path, or `replace` with true if the old file can go away. |
+| `WRITE_FAILED` | The server failed to write the file. | Give a different path. A retry with the same path can help when the disk had the fault. |
 
 ### Injected globals
 

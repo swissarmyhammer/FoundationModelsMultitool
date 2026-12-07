@@ -586,7 +586,7 @@ struct SessionsToolExternalTests {
         let output = try await Self.callAsCaller(
             Self.readOp, Self.readFields(), host: Host(unreadableSources: [Host.claudeCode]))
 
-        #expect(output == SessionsToolText.noExternalSourceAccess(Host.claudeCode))
+        #expect(output == SessionsToolText.unreadableExternalSource(Host.claudeCode))
         #expect(output.contains(Self.allowAccessWords))
     }
 
@@ -634,7 +634,7 @@ struct SessionsToolExternalTests {
         let output = try await Self.callAsCaller(
             Self.continueOp, Self.typedSessionFields, host: Host(unreadableSources: [Host.claudeCode]))
 
-        #expect(output == SessionsToolText.noExternalSourceAccess(Host.claudeCode))
+        #expect(output == SessionsToolText.unreadableExternalSource(Host.claudeCode))
         #expect(output.contains(Self.allowAccessWords))
     }
 
@@ -676,7 +676,7 @@ struct SessionsToolExternalTests {
         let output = try await Self.callAsCaller(
             Self.rebuildOp, [("source", Host.claudeCode)], host: Host(unreadableSources: [Host.claudeCode]))
 
-        #expect(output == SessionsToolText.noExternalSourceAccess(Host.claudeCode))
+        #expect(output == SessionsToolText.unreadableExternalSource(Host.claudeCode))
         #expect(output.contains(Self.allowAccessWords))
     }
 
@@ -684,7 +684,7 @@ struct SessionsToolExternalTests {
     func theRebuildOfAnUnknownSourceGivesTheCorrective() async throws {
         let output = try await Self.callAsCaller(Self.rebuildOp, [("source", "gemini")], host: Host())
 
-        #expect(output == SessionsToolText.noExternalSourceAccess("gemini"))
+        #expect(output == SessionsToolText.unreadableExternalSource("gemini"))
     }
 
     @Test("rebuild external session index with a blank source gives the corrective and calls the host no time")
