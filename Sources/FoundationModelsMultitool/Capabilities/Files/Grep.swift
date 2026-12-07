@@ -85,7 +85,8 @@ struct GrepArguments {
 @Generable(description: "one matched or context line of the searched files.")
 struct GrepLine {
 
-    /// The matching file's path relative to the session root.
+    /// The path of the matching file: relative to the session root, and
+    /// absolute for one explicit file in another root of the session.
     var file: String
 
     /// The 1-based physical line number of this line within its file.
@@ -113,8 +114,8 @@ struct GrepResult {
     /// The matched and context lines, present only in the `content` mode.
     var matches: [GrepLine]?
 
-    /// The relative paths of the files with at least one match, present only
-    /// in the `filesWithMatches` mode.
+    /// The paths of the files with at least one match, present only in the
+    /// `filesWithMatches` mode. Each path has the form of ``GrepLine/file``.
     var files: [String]?
 
     /// The total number of matched lines across all files; context lines

@@ -31,7 +31,8 @@ import Foundation
 /// address can be fed straight back to `tools.files.read` and
 /// `tools.files.edit`.
 struct GrepMatch: Encodable, Sendable {
-    /// The matching file's path relative to the session root.
+    /// The path of the matching file: relative to the session root, and
+    /// absolute for one explicit file in another root of the session.
     let file: String
 
     /// The 1-based physical line number of this line within its file.
@@ -58,7 +59,8 @@ struct GrepMatches: Encodable, Sendable {
     /// The matched and context lines, present only in the `content` mode.
     let matches: [GrepMatch]?
 
-    /// The relative paths of the files with at least one match, present only in the `filesWithMatches` mode.
+    /// The paths of the files with at least one match, present only in the
+    /// `filesWithMatches` mode. Each path has the form of ``GrepMatch/file``.
     let files: [String]?
 
     /// The total number of matched lines across all files; context lines never count.
@@ -164,7 +166,7 @@ struct GrepEngine: Sendable {
     private enum OutputMode {
         /// Matched lines and their surrounding context.
         case content
-        /// Only the relative paths of the matching files.
+        /// Only the paths of the matching files.
         case filesWithMatches
         /// Only the match and file totals.
         case count
@@ -363,7 +365,7 @@ struct GrepEngine: Sendable {
     /// count toward ``GrepMatches/matchCount``; context lines never do.
     ///
     /// - Parameters:
-    ///   - candidates: the files to scan, each with its session-relative path.
+    ///   - candidates: the files to scan, each with its path in the result.
     ///   - regex: the compiled pattern.
     ///   - contextLines: the number of context lines on each side of a match.
     ///   - mode: the resolved output mode selecting the result shape.
@@ -383,12 +385,12 @@ struct GrepEngine: Sendable {
             guard let scan = scanFile(path: candidate.absolutePath, regex: regex), !scan.matchLines.isEmpty else {
                 continue
             }
-            matchedFiles.append(candidate.relativePath)
+            matchedFiles.append(candidate.resultPath)
             matchCount += scan.matchLines.count
             if resultFields(for: mode).includesMatches {
                 allMatches.append(
                     contentsOf: buildMatches(
-                        file: candidate.relativePath,
+                        file: candidate.resultPath,
                         lines: scan.lines,
                         matchLines: scan.matchLines,
                         contextLines: contextLines
@@ -411,7 +413,7 @@ struct GrepEngine: Sendable {
     /// - Parameters:
     ///   - mode: the resolved output mode.
     ///   - matches: the assembled matched and context lines.
-    ///   - files: the relative paths of the matching files.
+    ///   - files: the paths of the matching files in the result.
     ///   - matchCount: the total number of matched lines.
     ///   - elapsedMilliseconds: the wall-clock duration of the search.
     /// - Returns: the mode-shaped ``GrepMatches``.
@@ -487,7 +489,7 @@ struct GrepEngine: Sendable {
     /// one of the matched lines.
     ///
     /// - Parameters:
-    ///   - file: the file's session-relative path.
+    ///   - file: the path of the file in the result.
     ///   - lines: the file's line texts.
     ///   - matchLines: the 1-based numbers of the matched lines, ascending.
     ///   - contextLines: the number of context lines on each side of a match.
@@ -558,7 +560,7 @@ struct GrepEngine: Sendable {
     /// root. A path that does not exist is refused; an existing directory is
     /// refused when it is the filesystem root and otherwise walked; an existing
     /// file short-circuits the walk. All paths are canonicalized so the walk and
-    /// the session-relative paths share one prefix model.
+    /// the paths of the result share one prefix model.
     ///
     /// - Parameters:
     ///   - path: the requested file or directory, or `nil` for the session root.
@@ -582,14 +584,13 @@ struct GrepEngine: Sendable {
 
     // MARK: Candidate gathering
 
-    /// A candidate file to scan: its absolute path and its session-relative path.
+    /// A candidate file to scan: its absolute path and its path in the result.
     private struct Candidate {
         /// The candidate's absolute path on disk.
         let absolutePath: String
 
-        /// The candidate's path relative to the session root, used in the result. It is absolute
-        /// for one explicit file in another root of the session.
-        let relativePath: String
+        /// The candidate's path in the result, in the form of ``GrepMatch/file``.
+        let resultPath: String
     }
 
     /// Gathers the candidate files for a target, applying the filename and type filters.
@@ -597,12 +598,12 @@ struct GrepEngine: Sendable {
     /// A single-file target short-circuits to that one file (no filtering — the
     /// caller named it explicitly). A directory target is enumerated through the
     /// shared git-aware ``FileWalker`` and then filtered by the `glob` filename
-    /// filter and the file-type filter, sorted by session-relative path so the
+    /// filter and the file-type filter, sorted by their path in the result so the
     /// result is deterministic.
     ///
     /// - Parameters:
     ///   - target: the resolved search target.
-    ///   - sessionRoot: the canonical session root the relative paths are formed against.
+    ///   - sessionRoot: the canonical session root that the paths of the result are relative to.
     ///   - excludePatterns: the host exclude patterns, which apply to a
     ///     directory walk only.
     ///   - glob: the optional compiled filename filter.
@@ -617,9 +618,9 @@ struct GrepEngine: Sendable {
     ) async -> [Candidate] {
         switch target {
         case .singleFile(let file):
-            let relativePath =
+            let resultPath =
                 FileWalker.relativePath(ofAbsolute: file.path, under: sessionRoot.path) ?? file.path
-            return [Candidate(absolutePath: file.path, relativePath: relativePath)]
+            return [Candidate(absolutePath: file.path, resultPath: resultPath)]
         case .directory(let walkRoot):
             return await directoryCandidates(
                 walkRoot: walkRoot, sessionRoot: sessionRoot, excludePatterns: excludePatterns, glob: glob,
@@ -631,12 +632,12 @@ struct GrepEngine: Sendable {
     ///
     /// - Parameters:
     ///   - walkRoot: the canonical directory to enumerate.
-    ///   - sessionRoot: the canonical session root the relative paths are formed against.
+    ///   - sessionRoot: the canonical session root that the paths of the result are relative to.
     ///   - excludePatterns: the host exclude patterns; a file they match is
     ///     not a candidate.
     ///   - glob: the optional compiled filename filter, matched against the walk-relative path.
     ///   - typeExtensions: the optional set of extensions the file-type filter selects.
-    /// - Returns: the filtered candidate files, sorted by session-relative path.
+    /// - Returns: the filtered candidate files, sorted by their path in the result.
     private static func directoryCandidates(
         walkRoot: URL,
         sessionRoot: URL,
@@ -655,10 +656,10 @@ struct GrepEngine: Sendable {
                 return true
             },
             build: { absolute, relativeToSession -> Candidate? in
-                Candidate(absolutePath: absolute, relativePath: relativeToSession)
+                Candidate(absolutePath: absolute, resultPath: relativeToSession)
             }
         )
-        return candidates.sorted { $0.relativePath < $1.relativePath }
+        return candidates.sorted { $0.resultPath < $1.resultPath }
     }
 
     /// The lowercased filename extension of a path, or the empty string when there is none.
