@@ -602,6 +602,17 @@ struct SessionsGraphExternalTests {
         #expect((sessions.last?["continuedSessions"] as? [Any])?.isEmpty == true)
     }
 
+    @Test("continuedSessions gives an external client only the sessions that it can see")
+    func continuedSessionsHidesTheHiddenSessions() async throws {
+        let setup = Setup(host: FakeExternalSessionHost(sessions: [Host.continuedSession]))
+
+        let reply = try await setup.run(
+            "{ externalSessions(automated: true) { sessions { continuedSessions { id } } } }", viewer: .external())
+
+        let sessions = try #require(try reply.object("externalSessions")["sessions"] as? [[String: Any]])
+        #expect(sessions.map { ($0["continuedSessions"] as? [Any])?.count } == [0], "errors: \(reply.messages)")
+    }
+
     @Test("continuedSessions takes the aliases continuations and sessionId")
     func theContinuedSessionsTakeTheirAliases() async throws {
         let setup = Setup(host: FakeExternalSessionHost(sessions: [Host.continuedSession]))
