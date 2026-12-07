@@ -10,12 +10,41 @@ enum GroupingCounter: Sendable, CustomTestStringConvertible {
     /// One token for each group of so many UTF-16 units.
     case groups(Int)
 
+    /// One token for each group of so many UTF-8 bytes.
+    case bytes(Int)
+
+    /// One token for each group of so many characters.
+    case characters(Int)
+
     /// One token for each group of at most so many characters of one kind: the
     /// letters and the digits, or the others.
     case runs(Int)
 
+    /// The characters of a token of English text, as a usual estimate. The
+    /// other sizes are the ones near it, and a size that has no common divisor
+    /// with them.
+    static let usualSize = 4
+
+    /// A group that is smaller than ``usualSize``.
+    static let smallSize = usualSize - 1
+
+    /// A group that is larger than ``usualSize``.
+    static let largeSize = usualSize + 1
+
+    /// A group that is larger than a short word.
+    static let wordSize = smallSize + usualSize
+
     /// One counter of each kind, with more than one size of a group.
-    static let all: [GroupingCounter] = [.units, .groups(3), .groups(4), .groups(7), .runs(4), .runs(5)]
+    static let all: [GroupingCounter] = [
+        .units, .groups(smallSize), .groups(usualSize), .groups(wordSize), .runs(usualSize), .runs(largeSize),
+        .bytes(usualSize), .characters(usualSize),
+    ]
+
+    /// The bytes of the letters and the digits.
+    private static let wordRanges = [
+        UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
+        UInt8(ascii: "a")...UInt8(ascii: "z"),
+    ]
 
     var testDescription: String { "\(self)" }
 
@@ -28,13 +57,17 @@ enum GroupingCounter: Sendable, CustomTestStringConvertible {
         case .units:
             return text.utf16.count
         case .groups(let size):
-            return (text.utf16.count + size - 1) / size
+            return Self.groups(of: size, in: text.utf16.count)
+        case .bytes(let size):
+            return Self.groups(of: size, in: text.utf8.count)
+        case .characters(let size):
+            return Self.groups(of: size, in: text.count)
         case .runs(let size):
             var tokens = 0
             var length = 0
             var lastIsWord: Bool?
             for unit in text.utf8 {
-                let isWord = (48...57).contains(unit) || (65...90).contains(unit) || (97...122).contains(unit)
+                let isWord = Self.wordRanges.contains { $0.contains(unit) }
                 if isWord != lastIsWord || length == size {
                     (tokens, length) = (tokens + 1, 0)
                 }
@@ -42,6 +75,11 @@ enum GroupingCounter: Sendable, CustomTestStringConvertible {
             }
             return tokens
         }
+    }
+
+    /// The number of groups in a length. The last group can be smaller.
+    private static func groups(of size: Int, in length: Int) -> Int {
+        (length + size - 1) / size
     }
 
     /// A budget with this counter.

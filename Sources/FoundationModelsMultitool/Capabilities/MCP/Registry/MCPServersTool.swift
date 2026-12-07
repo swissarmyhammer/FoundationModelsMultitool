@@ -94,7 +94,10 @@ public struct MCPServersTool: Tool, OperationDescribing {
                 AnyOperation(EnableMCPServer.self),
                 AnyOperation(DisableMCPServer.self),
             ],
-            resolver: OperationResolver(nouns: MCPServerNames.tables))
+            resolver: OperationResolver(nouns: MCPServerNames.tables),
+            // Only Extras 8571cd8 and later has this argument: an older Extras, whose schema has false texts, does not
+            // compile.
+            namesOperationsInTexts: true)
     }
 
     /// The model-facing name of the tool: `mcpServers`.

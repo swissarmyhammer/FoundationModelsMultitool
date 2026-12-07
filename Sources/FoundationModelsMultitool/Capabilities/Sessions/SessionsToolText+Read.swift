@@ -11,13 +11,6 @@ import FoundationModelsExtras
 import ULID
 
 extension SessionsToolText {
-    /// The `limit` guide of a read of messages: the limit of the list of
-    /// sessions.
-    static let messageLimit = """
-        Optional. The most messages to give: 1 to \(SessionsToolInput.maximumListLimit). The default is \
-        \(SessionQuery.defaultLimit).
-        """
-
     /// The `entry` guide of a read of messages.
     static let entryGuide = """
         Optional. The entry id of the first message to give, as a search hit gives it. The number of a message can \
