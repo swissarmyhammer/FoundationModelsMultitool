@@ -111,8 +111,10 @@ struct SessionsPageCostTests {
         var terminations = host.updateTerminations.makeAsyncIterator()
         _ = await terminations.next()
 
+        // The count is each turn, so only the check of the room stops the read.
         let answer = try await Self.call(
-            tool, "read external session", Self.externalSession, budget: .units(fitting.utf16.count))
+            tool, "read external session", Self.externalSession + [("turns", Self.manyItems)],
+            budget: .units(fitting.utf16.count))
         let stoppedByTheRead = await terminations.next()
 
         #expect(answer.contains("cursor t\(Self.fittingTurns + 1)."), "answer: \(answer)")

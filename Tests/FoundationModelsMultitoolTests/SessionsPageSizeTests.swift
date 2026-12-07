@@ -46,6 +46,12 @@ struct SessionsPageSizeTests {
     /// The units between two budgets of the cases that read a list in parts.
     private static let budgetStep = 41
 
+    /// The number of items of the first page of the cursor cases.
+    private static let firstPage = 3
+
+    /// The number of items that a transcript gets between two calls.
+    private static let addedItems = 2
+
     /// The number of sessions before the cursor of the cursor cases.
     private static let sessionsBeforeCursor = 3
 
@@ -110,6 +116,36 @@ struct SessionsPageSizeTests {
             tool = try SessionsTool(directory: directory, externalSessionHost: host, messageSource: source)
             graph = SessionsGraph.endpoint(of: directory, externalSessionHost: host, messageSource: source)
         }
+
+        /// A tool over the same sessions, with another transcript of each
+        /// session.
+        ///
+        /// - Parameters:
+        ///   - count: The number of messages and of turns.
+        ///   - inserted: True when the transcript has one more message and one
+        ///     more turn at its start, as after a resume that wrote the history
+        ///     again.
+        /// - Returns: The tool.
+        /// - Throws: What the initializer of the tool throws.
+        func tool(count: Int, inserted: Bool = false) throws -> SessionsTool {
+            let first = Source.message(1, .user, "inserted")
+            let messages = (1...count).map { Source.message($0, .agent, "answer") }
+            let shifted =
+                inserted
+                ? [first] + messages.map { message in
+                    var moved = message
+                    moved.number += 1
+                    return moved
+                } : messages
+            let insertedTurn = ExternalSessionUpdateBatch(entries: [
+                Host.entry("user_message_chunk", text: "inserted"), Host.entry("agent_message_chunk", text: "inserted"),
+            ])
+            let turns = (inserted ? [insertedTurn] : []) + Host.turns(count)
+            let host = Host(sessions: host.sessions, batches: turns)
+            return try SessionsTool(
+                directory: directory, externalSessionHost: host,
+                messageSource: Source(messages: shifted, externalMessages: shifted))
+        }
     }
 
     // MARK: - The lists of the tool
@@ -161,7 +197,7 @@ struct SessionsPageSizeTests {
         /// - Parameter answer: The answer.
         /// - Returns: The field, or `nil` when the answer names none.
         func next(in answer: String) -> (String, any ConvertibleToGeneratedContent)? {
-            answer.firstMatch(of: #/\bcursor (\w+)\./#).map { ("cursor", String($0.output.1)) }
+            answer.firstMatch(of: #/\bcursor (\S+?)\.(?:$|\s|\])/#).map { ("cursor", String($0.output.1)) }
         }
     }
 
@@ -336,6 +372,66 @@ struct SessionsPageSizeTests {
         let answer = try await Self.call(list, in: world, [("cursor", cursor)])
 
         #expect(answer.hasPrefix("INVALID_CURSOR"), "answer: \(answer)")
+    }
+
+    @Test(
+        "a cursor wins over entry, fromTurn and offset",
+        arguments: [(ToolList.messages, "entry"), (.externalMessages, "fromTurn"), (.turns, "offset")])
+    func aCursorWins(_ list: ToolList, _ field: String) async throws {
+        let other: (String, any ConvertibleToGeneratedContent) =
+            field == "entry" ? (field, Source.entryID(1)) : (field, 1)
+        let world = try World(Self.fewItems)
+        let page: Fields = [("limit", Self.firstPage)]
+        let first = try await Self.call(list, in: world, page)
+        let cursor = try #require(list.next(in: first), "answer: \(first)")
+
+        let second = try await Self.call(list, in: world, page + [cursor, other])
+
+        let expected = Self.expected(of: list, in: world)
+        #expect(list.items(in: second) == Array(expected[Self.firstPage..<(Self.firstPage * 2)]), "\(second)")
+    }
+
+    @Test("an item that comes between two calls does not move the next page", arguments: ToolList.allCases)
+    func aNewItemDoesNotMoveThePage(_ list: ToolList) async throws {
+        let world = try World(Self.fewItems)
+        let page: Fields = [("limit", Self.firstPage)]
+        let first = try await Self.call(list, in: world, page)
+        let cursor = try #require(list.next(in: first), "answer: \(first)")
+        let expected = Self.expected(of: list, in: world)
+        world.directory.register(Fixtures.summary(id: ULID(), lastUsedAt: Fixtures.fixedDate))
+        let grown = try world.tool(count: Self.fewItems + Self.addedItems)
+
+        let second = try await grown.call(
+            arguments: Fixtures.payload(list.opString, Self.fields(of: list, in: world) + page + [cursor]))
+
+        #expect(list.items(in: second) == Array(expected[Self.firstPage..<(Self.firstPage * 2)]), "\(second)")
+    }
+
+    @Test(
+        "a cursor of a transcript that a resume wrote again gives INVALID_CURSOR",
+        arguments: ToolList.allCases.filter { $0 != .sessions && $0 != .externalSessions })
+    func aCursorOfAChangedTranscriptIsRefused(_ list: ToolList) async throws {
+        let world = try World(Self.fewItems)
+        let first = try await Self.call(list, in: world, [("limit", Self.firstPage)])
+        let cursor = try #require(list.next(in: first), "answer: \(first)")
+        let rewritten = try world.tool(count: Self.fewItems, inserted: true)
+
+        let second = try await rewritten.call(
+            arguments: Fixtures.payload(list.opString, Self.fields(of: list, in: world) + [cursor]))
+
+        #expect(second.hasPrefix("INVALID_CURSOR"), "answer: \(second)")
+    }
+
+    @Test("a cursor of one session is refused for another session")
+    func aCursorOfAnotherSessionIsRefused() async throws {
+        let world = try World(Self.fewItems)
+        let first = try await Self.call(.messages, in: world, [("limit", Self.firstPage)])
+        let cursor = try #require(ToolList.messages.next(in: first), "answer: \(first)")
+
+        let other = try await world.tool.call(
+            arguments: Fixtures.payload("read session", [("id", world.sessions[1].id.ulidString), cursor]))
+
+        #expect(other.hasPrefix("INVALID_CURSOR"), "answer: \(other)")
     }
 
     @Test("a cursor of list sessions that is not an id gives INVALID_CURSOR")

@@ -112,7 +112,8 @@ struct SessionsAliasTests {
             renamed: filterNames, absent: ["cursor"]),
         ParameterCase(op: "show session", scope: .argument(coordinate: "Query.session")),
         ParameterCase(
-            op: "search sessions", scope: .argument(coordinate: "Query.searchSessions"), renamed: ["limit": "first"]),
+            op: "search sessions", scope: .argument(coordinate: "Query.searchSessions"),
+            renamed: ["limit": "first", "cursor": "after"]),
         ParameterCase(op: "export session", scope: .argument(coordinate: "Session.export")),
         ParameterCase(op: "read session", scope: .argument(coordinate: "Session.messages"), absent: ["cursor"]),
         ParameterCase(
@@ -161,6 +162,7 @@ struct SessionsAliasTests {
         ],
         "search sessions": [
             "query": ["text", "q"], "folder": ["cwd"], "archived": ["includeArchived"], "limit": ["first"],
+            "cursor": ["after"],
         ],
         "export session": [
             "id": ["sessionId", "sessionID", "session"], "thoughts": ["includeThoughts"], "path": ["file", "fileName"],

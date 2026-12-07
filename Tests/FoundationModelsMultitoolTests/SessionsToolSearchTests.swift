@@ -355,7 +355,26 @@ struct SessionsToolSearchTests {
 
     // MARK: - limit
 
-    @Test("search sessions with no limit asks for 20 sessions")
+    @Test("search sessions gives its cursor to the searcher")
+    func theCursorGoesToTheSearcher() async throws {
+        #expect(try await Self.request([("cursor", "page-2")]).cursor == "page-2")
+    }
+
+    @Test("search sessions gives the cursor of the next page when more sessions match")
+    func theAnswerGivesTheNextCursor() async throws {
+        let session = ULID()
+        var page = Self.page(of: session, hits: Self.hits())
+        page.nextCursor = "page-2"
+        let directory = InMemorySessionDirectory()
+        directory.register(Fixtures.summary(id: session))
+
+        let answer = try await Self.callAsCaller(
+            [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page), in: directory)
+
+        #expect(answer.contains("use search sessions with the same query and cursor page-2."), "answer: \(answer)")
+    }
+
+    @Test("search sessions with no limit asks for 10 sessions")
     func noLimitAsksForTheDefault() async throws {
         #expect(try await Self.request().limit == Self.defaultLimit)
     }

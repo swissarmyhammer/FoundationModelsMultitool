@@ -87,11 +87,20 @@ struct SearchSessions {
     /// The most sessions to give.
     @Guide(
         description: """
-            Optional. The most sessions of this server to give. 0 or less gives 1. The default is 10. The sessions \
-            of other agents do not count.
+            Optional. The most sessions of this server to give. 0 or less gives 1. The default is \
+            \(SessionsToolInput.defaultPageSize). The sessions of other agents do not count. When the sessions do not \
+            all fit in your context, the answer has the first ones that fit, and the next call for the rest.
             """)
     @OperationParam(aliases: ["first"])
     var limit: Int?
+
+    /// The cursor of the page.
+    @Guide(
+        description: """
+            Optional. The cursor that the answer before gives when more sessions match. Give the same query with it. \
+            With no cursor, the search starts at the best session.
+            """)
+    var cursor: String?
 }
 
 extension SearchSessions {
@@ -106,8 +115,9 @@ extension SearchSessions {
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
             let arguments = SessionSearchArguments(
-                text: query, folder: folder, includeArchived: archived ?? false, limit: limit,
-                callerFolder: try await context.callerFolder())
+                text: query, folder: folder, includeArchived: archived ?? false,
+                limit: limit ?? SessionsToolInput.defaultPageSize, callerFolder: try await context.callerFolder(),
+                cursor: SessionsToolInput.nonBlank(cursor))
             return try await context.search(arguments)
         } catch {
             return SessionsToolText.corrective(for: error)
@@ -130,14 +140,25 @@ extension SessionsToolContext {
 
     /// Searches the sessions for `search sessions`.
     ///
+    /// Only the searcher can read and make its cursor. Thus a page with fewer
+    /// sessions than the page of the searcher is a page that the searcher
+    /// makes again with that number as its limit, and the cursor of the answer
+    /// is the cursor of that page.
+    ///
     /// - Parameter arguments: What the search asks for.
     /// - Returns: The answer of the operation.
     /// - Throws: Each error of ``SessionsVisibility/search(_:with:)``.
     func search(_ arguments: SessionSearchArguments) async throws -> String {
-        let outcome = try await sessions.search(arguments, with: searcher)
-        return SessionsToolText.searchAnswer(
-            outcome.matches, externalSessions: outcome.page.externalSessions, query: arguments.text,
-            timeZone: arguments.timeZone)
+        let page = { (arguments: SessionSearchArguments) async throws -> (Int, SessionsToolPageText) in
+            let outcome = try await self.sessions.search(arguments, with: self.searcher)
+            return (outcome.matches.count, SessionsToolText.searchPage(outcome, arguments: arguments))
+        }
+        let (count, whole) = try await page(arguments)
+        return try await SessionsToolPageText.fitted(count: count, whole: whole) { count in
+            var part = arguments
+            part.limit = count
+            return try await page(part).1
+        }
     }
 
     /// The searcher of the host, for a search.

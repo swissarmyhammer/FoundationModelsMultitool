@@ -109,7 +109,7 @@ extension SessionsToolText {
     static func transcript(_ page: TranscriptPage, of summary: SessionSummary) -> SessionsToolPageText {
         let thoughts: SessionsToolLine = page.request.includesThoughts ? " and thoughts true" : ""
         return transcript(
-            page, named: sessionName(summary.id),
+            page, named: sessionName(summary.id), scope: TranscriptCursor.scope(ofSession: summary.id.ulidString),
             nextCall: "\(own: ReadSession.opString) with id \(summary.id)\(thoughts)",
             thoughtsAdvice: " Give thoughts true to read them.")
     }
@@ -121,7 +121,7 @@ extension SessionsToolText {
     static func transcript(_ reading: ExternalTranscriptReading) -> SessionsToolPageText {
         let session = reading.session
         return transcript(
-            reading.page, named: sessionName(session),
+            reading.page, named: sessionName(session), scope: TranscriptCursor.scope(ofExternal: session),
             facts: externalSessionFactLines(reading.summary),
             nextCall: """
                 \(own: ReadExternalSession.opString) with source \(word: session.source) and id \
@@ -139,13 +139,15 @@ extension SessionsToolText {
     /// - Parameters:
     ///   - page: The page.
     ///   - name: The session, as the start of a sentence.
+    ///   - scope: The read and its session, for the cursor of the next page.
     ///   - facts: The lines after the first line. The default is none.
     ///   - nextCall: The call that reads more, with no offset.
     ///   - thoughtsAdvice: The sentence that tells how to read the thoughts,
     ///     or an empty text.
     /// - Returns: The text.
     private static func transcript(
-        _ page: TranscriptPage, named name: SessionsToolLine, facts: [String] = [], nextCall: SessionsToolLine,
+        _ page: TranscriptPage, named name: SessionsToolLine, scope: String, facts: [String] = [],
+        nextCall: SessionsToolLine,
         thoughtsAdvice: SessionsToolLine
     ) -> SessionsToolPageText {
         let factTexts = facts.isEmpty ? [] : [facts.joined(separator: "\n")]
@@ -160,8 +162,8 @@ extension SessionsToolText {
             : ""
         let range: SessionsToolLine = "messages \(first.number) to \(last.number) of \(page.lastNumber)"
         let header = singleLine("\(name): \(range).\(hidden)\(movedEntrySentence(page))")
-        let next = page.nextOffset.map { (number: Int) -> String in
-            let cursor = TranscriptCursor.message(number).text
+        let next = page.nextMessage.map { (message: SessionTranscriptMessage) -> String in
+            let cursor = TranscriptCursor.before(message, in: scope).text
             return singleLine("More messages follow. To read more, use \(nextCall), cursor \(word: cursor).")
         }
         let tail = next ?? "This is the end of the transcript."

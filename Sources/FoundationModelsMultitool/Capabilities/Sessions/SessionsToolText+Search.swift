@@ -141,6 +141,31 @@ extension SessionsToolText {
         return (lines + [searchLimitSentence]).joined(separator: "\n")
     }
 
+    /// The answer of one page of `search sessions`: ``searchAnswer(_:externalSessions:query:timeZone:)``,
+    /// with the next call before the last line when more sessions match.
+    ///
+    /// - Parameters:
+    ///   - outcome: The page of the search.
+    ///   - arguments: What the search asked for.
+    /// - Returns: The answer.
+    static func searchPage(_ outcome: SessionSearchOutcome, arguments: SessionSearchArguments) -> SessionsToolPageText {
+        let next = outcome.page.nextCursor.map { cursor in
+            singleLine(
+                """
+                More sessions match. To read more, use \(own: SearchSessions.opString) with the same query and \
+                cursor \(word: cursor).
+                """)
+        }
+        let answer = searchAnswer(
+            outcome.matches, externalSessions: outcome.page.externalSessions, query: arguments.text,
+            timeZone: arguments.timeZone)
+        guard let next else {
+            return SessionsToolPageText(text: answer, next: nil)
+        }
+        let text = answer.dropLast(searchLimitSentence.count) + next + "\n" + searchLimitSentence
+        return SessionsToolPageText(text: String(text), next: next)
+    }
+
     /// The line that no session matches a query.
     ///
     /// - Parameter query: The query, as written.

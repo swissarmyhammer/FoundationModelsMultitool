@@ -127,7 +127,7 @@ struct SessionsToolExternalTests {
         let output = try await Self.callAsCaller(Self.listOp, host: Host())
 
         #expect(
-            output == """
+            Fixtures.withoutCursorChecks(output) == """
                 \(Self.typedLine)
                 \(SessionsToolText.externalListAdvice)
                 """)
@@ -141,7 +141,7 @@ struct SessionsToolExternalTests {
         let second = Host.secondContinuation.sessionID.ulidString
         let continued = "continued \(Self.fixedDateText) as \(first), continued \(Self.laterDateText) as \(second), "
         #expect(
-            output == """
+            Fixtures.withoutCursorChecks(output) == """
                 \(Self.typedLine(continued: continued))
                 \(SessionsToolText.externalListAdvice)
                 """)
@@ -152,7 +152,7 @@ struct SessionsToolExternalTests {
         let output = try await Self.callAsCaller(Self.listOp, [("automated", true)], host: Host())
 
         #expect(
-            output == """
+            Fixtures.withoutCursorChecks(output) == """
                 \(Self.typedLine)
                 \(Self.automatedLine)
                 \(SessionsToolText.externalListAdvice)
@@ -193,7 +193,7 @@ struct SessionsToolExternalTests {
         let output = try await Self.callAsCaller(Self.listOp, host: Host(indexState: index))
 
         #expect(
-            output == """
+            Fixtures.withoutCursorChecks(output) == """
                 \(Self.typedLine)
                 \(SessionsToolText.incompleteIndexLine(index))
                 \(SessionsToolText.externalListAdvice)
@@ -218,7 +218,7 @@ struct SessionsToolExternalTests {
         let output = try await Self.callAsCaller(Self.listOp, host: Host(unreadableSources: [Host.claudeCode]))
 
         #expect(
-            output == """
+            Fixtures.withoutCursorChecks(output) == """
                 \(Self.typedLine)
                 \(SessionsToolText.noExternalSourceAccess(Host.claudeCode))
                 \(SessionsToolText.externalListAdvice)
@@ -268,7 +268,7 @@ struct SessionsToolExternalTests {
             Self.countOp, [("folder", ".")], host: Host(folderIndexState: folder))
 
         #expect(
-            output == """
+            Fixtures.withoutCursorChecks(output) == """
                 Sessions in the index in /work/project: 1 typed, 0 automated.
                 \(SessionsToolText.incompleteIndexLine(folder))
                 """)
@@ -295,7 +295,7 @@ struct SessionsToolExternalTests {
         let stoppedByTheRead = await terminations.next()
 
         #expect(
-            output
+            Fixtures.withoutCursorChecks(output)
                 == (["The session a1b2c3 of claude-code: turns 1 to 10."] + (1...10).map(Self.turnText) + [
                     "More turns follow. To read more, use read external session with cursor t11."
                 ]).joined(separator: "\n\n"))
@@ -401,7 +401,7 @@ struct SessionsToolExternalTests {
             Self.readOp, Self.readFields([("turns", 1)]), host: Host(batches: batches))
 
         #expect(
-            output
+            Fixtures.withoutCursorChecks(output)
                 == [
                     "The session a1b2c3 of claude-code: turns 1 to 1.", "Turn 1",
                     "More turns follow. To read more, use read external session with cursor t2.",
@@ -481,7 +481,7 @@ struct SessionsToolExternalTests {
             messageSource: source)
 
         #expect(
-            output == """
+            Fixtures.withoutCursorChecks(output) == """
                 The session a1b2c3 of claude-code: messages 3 to 3 of 5. Message 2 is a thought of the agent, and this \
                 read gives no thoughts.
 

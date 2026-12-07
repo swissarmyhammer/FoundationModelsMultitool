@@ -94,6 +94,16 @@ enum SessionsToolFixtures {
     ///   - op: The op string.
     ///   - fields: The fields of the operation.
     /// - Returns: The payload.
+    /// An answer with no check in each cursor of a read of a transcript: the
+    /// text `m4.<check>` of a cursor is `m4`. A test that compares the whole
+    /// text of an answer does not depend on the hash of the check.
+    ///
+    /// - Parameter answer: The answer.
+    /// - Returns: The answer with no check.
+    static func withoutCursorChecks(_ answer: String) -> String {
+        answer.replacing(#/(cursor [mt]\d+)\.[0-9a-f]+\./#) { "\($0.output.1)." }
+    }
+
     static func payload(_ op: String, _ fields: [(String, any ConvertibleToGeneratedContent)] = [])
         -> GeneratedContent
     {

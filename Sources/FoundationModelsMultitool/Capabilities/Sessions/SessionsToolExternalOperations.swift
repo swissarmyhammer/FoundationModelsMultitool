@@ -145,7 +145,7 @@ struct ExternalSessionReading: Sendable {
     let summary: ExternalSessionSummary?
 
     /// The first turn that the call asked for.
-    let fromTurn: Int
+    private(set) var fromTurn: Int
 
     /// The turns of the range, in order, each in full.
     private(set) var turns: [Turn]
@@ -163,6 +163,17 @@ struct ExternalSessionReading: Sendable {
             return nil
         }
         return last.number + 1
+    }
+
+    /// The reading with no first turn: the turn before the page that the
+    /// read of a cursor of a turn checks.
+    ///
+    /// - Returns: The reading, from the next turn.
+    func droppingFirstTurn() -> ExternalSessionReading {
+        var reading = self
+        reading.turns = Array(turns.dropFirst())
+        reading.fromTurn += 1
+        return reading
     }
 
     /// Tells if the turns of a reading do not fit in the answer, so the read
@@ -365,7 +376,7 @@ extension ReadExternalSession {
             let offset = start.map(\.message) ?? self.offset
             let entry = start == nil ? self.entry : nil
             guard offset != nil || TranscriptPageRequest.entry(entry) != nil else {
-                return try await turnText(from: start?.turn ?? fromTurn, in: context)
+                return try await turnText(from: start, in: context)
             }
             let arguments = ExternalSessionReadArguments(
                 source: source, id: id, fromTurn: start == nil ? fromTurn : nil, turns: turns)
@@ -373,6 +384,8 @@ extension ReadExternalSession {
                 arguments, for: try TranscriptPageRequest(
                     offset: offset, entry: entry, limit: limit ?? SessionsToolInput.defaultPageSize, thoughts: false),
                 with: context.externalSessionHost, from: context.messageSource)
+            try start?.verify(
+                first: reading.page.messages.first, in: TranscriptCursor.scope(ofExternal: reading.session))
             return try await SessionsToolPageText.fitted(
                 count: reading.page.messages.count, restOfItem: SessionsToolText.restOfExternalMessage,
                 whole: SessionsToolText.transcript(reading)
@@ -389,17 +402,28 @@ extension ReadExternalSession {
     /// has do not fit in the room of the call, so a large count does not read
     /// the rest of a long session file.
     ///
+    /// A cursor of a turn reads the turn before its page too, and checks it.
+    ///
     /// - Parameters:
-    ///   - fromTurn: The first turn, or `nil` for the first turn of the session.
+    ///   - cursor: The cursor of the call, or `nil`. A cursor of a turn gives
+    ///     the first turn, else `fromTurn` does.
     ///   - context: The shared context of the tool.
     /// - Returns: The text.
-    /// - Throws: What ``SessionsToolContext/readExternalSession(_:with:isFull:)`` throws.
-    private func turnText(from fromTurn: Int?, in context: SessionsToolContext) async throws -> String {
+    /// - Throws: What ``SessionsToolContext/readExternalSession(_:with:isFull:)`` throws, and
+    ///   ``SessionsRefusal`` with the code `INVALID_CURSOR` for a cursor whose turn changed.
+    private func turnText(from cursor: TranscriptCursor?, in context: SessionsToolContext) async throws -> String {
+        let count = turns ?? limit ?? SessionsToolInput.defaultPageSize
+        let previous = cursor.map { $0.number - 1 }
         let arguments = ExternalSessionReadArguments(
-            source: source, id: id, fromTurn: fromTurn, turns: turns ?? limit ?? SessionsToolInput.defaultPageSize)
-        let budget = ToolContext.current?.modelTextBudget
-        let reading = try await SessionsToolContext.readExternalSession(
+            source: source, id: id, fromTurn: previous ?? fromTurn,
+            turns: previous == nil ? count : SessionsToolInput.listLimit(count).map { $0 + 1 })
+        let budget = cursor == nil ? ToolContext.current?.modelTextBudget : nil
+        var reading = try await SessionsToolContext.readExternalSession(
             arguments, with: context.externalSessionHost, isFull: budget.map(Self.fullCheck(in:)))
+        if let cursor {
+            try cursor.verify(previous: reading.turns.first, in: TranscriptCursor.scope(ofExternal: reading.session))
+            reading = reading.droppingFirstTurn()
+        }
         return try await SessionsToolPageText.fitted(
             count: reading.turns.count, restOfItem: SessionsToolText.restOfExternalTurn,
             whole: SessionsToolText.externalSessionText(reading)

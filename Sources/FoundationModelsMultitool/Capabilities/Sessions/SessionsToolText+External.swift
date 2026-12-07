@@ -65,8 +65,8 @@ extension SessionsToolText {
     /// What the mark of a cut tells for a turn of `read external session`
     /// that does not fit alone.
     static let restOfExternalTurn = """
-        \(SessionsToolPageText.restOfItem) To read its messages one by one, use \(ReadExternalSession.opString) with \
-        an offset and a limit.
+        \(SessionsToolPageText.restOfItem) The full turn is in the file of the session, and the file tools can read \
+        it in parts.
         """
 
     /// What the mark of a cut tells for a message of `read external session`
@@ -366,8 +366,8 @@ extension SessionsToolText {
         let turnTexts = reading.turns.map { turn in
             (["Turn \(turn.number)"] + turn.lines).joined(separator: "\n")
         }
-        let next = reading.nextTurn.map { (number: Int) -> String in
-            let cursor = TranscriptCursor.turn(number).text
+        let next = reading.nextTurn.map { (_: Int) -> String in
+            let cursor = TranscriptCursor.after(last, in: TranscriptCursor.scope(ofExternal: reading.session)).text
             return "More turns follow. To read more, use \(ReadExternalSession.opString) with cursor \(cursor)."
         }
         let tail = next ?? "This is the last turn of the session."

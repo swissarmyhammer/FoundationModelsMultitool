@@ -84,8 +84,13 @@ struct TranscriptPage: Sendable, Equatable {
     /// The messages of the page, in the order of their numbers.
     private(set) var messages: [SessionTranscriptMessage]
 
+    /// The first message of the next page, or `nil` when no message follows.
+    private(set) var nextMessage: SessionTranscriptMessage?
+
     /// The offset of the next page, or `nil` when no message follows.
-    private(set) var nextOffset: Int?
+    var nextOffset: Int? {
+        nextMessage?.number
+    }
 
     /// The number of the last message of the transcript, or 0 when the
     /// transcript has no message.
@@ -131,7 +136,7 @@ struct TranscriptPage: Sendable, Equatable {
         self.request = request
         let limit = request.limit ?? shown.count
         messages = Array(shown.prefix(limit))
-        nextOffset = shown.dropFirst(limit).first?.number
+        nextMessage = shown.dropFirst(limit).first
         lastNumber = transcript.last?.number ?? 0
         hidesMessageAtStart =
             !request.includesThoughts && transcript.contains { $0.number == start && $0.kind == .thought }
@@ -145,7 +150,7 @@ struct TranscriptPage: Sendable, Equatable {
     func prefix(_ count: Int) -> TranscriptPage {
         var page = self
         page.messages = Array(messages.prefix(count))
-        page.nextOffset = messages.dropFirst(count).first?.number ?? nextOffset
+        page.nextMessage = messages.dropFirst(count).first ?? nextMessage
         return page
     }
 }
@@ -180,8 +185,8 @@ struct ExternalTranscriptReading: Sendable {
     verb: "read", noun: "session",
     description: """
         Read the transcript of a session of this server, message by message, as you read a file line by line. Gives \
-        each message in full with its number, its kind, its author and its date, then the offset of the next \
-        message. Each user message, agent response, thought, message from another session, tool call and plan is \
+        each message in full with its number, its kind, its author and its date, then the cursor of the next \
+        page. Each user message, agent response, thought, message from another session, tool call and plan is \
         one message.
         """,
     isReadOnly: true)
@@ -226,8 +231,8 @@ extension ReadSession {
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
             let start = try TranscriptCursor.read(cursor)
-            if start != nil, start?.message == nil {
-                throw SessionsRefusal(.invalidCursor, SessionsToolText.transcriptInvalidCursor(cursor ?? ""))
+            if let start, start.kind != .message {
+                throw SessionsRefusal(.invalidCursor, SessionsToolText.transcriptInvalidCursor(start.text))
             }
             let request = try TranscriptPageRequest(
                 offset: start?.message ?? offset, entry: start == nil ? entry : nil,
@@ -235,6 +240,7 @@ extension ReadSession {
             let source = try SessionsToolContext.requiredMessageSource(context.messageSource)
             let summary = try await context.existingSummary(of: try await target(in: context))
             let page = try await SessionsToolContext.transcriptPage(of: summary.id, from: source, for: request)
+            try start?.verify(first: page.messages.first, in: TranscriptCursor.scope(ofSession: summary.id.ulidString))
             return try await SessionsToolPageText.fitted(
                 count: page.messages.count, restOfItem: SessionsToolText.restOfMessage,
                 whole: SessionsToolText.transcript(page, of: summary)

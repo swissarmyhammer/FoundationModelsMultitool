@@ -338,6 +338,8 @@ struct SessionsToolTextLineTests {
         ///
         /// - Parameter answer: The answer.
         init(of answer: String) {
+            // The check of a cursor is a hash of the session, so it is not the same for two texts.
+            let answer = SessionsToolFixtures.withoutCursorChecks(answer)
             var literal: String.UnicodeScalarView?
             var isEscaped = false
             for scalar in answer.unicodeScalars {
