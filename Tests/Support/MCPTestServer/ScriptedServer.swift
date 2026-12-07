@@ -687,6 +687,42 @@ public actor ScriptedServer {
         }
     }
 
+    /// Registers a tool that asks two questions in one call: it asks the
+    /// first one, awaits `beforeSecond` while the first one is open, and asks
+    /// the second one. The call answers with the result of the first question
+    /// when the client answered both.
+    ///
+    /// The two questions belong to one call, thus they go to the client on
+    /// the same stream, in their order.
+    ///
+    /// - Parameters:
+    ///   - name: The tool name.
+    ///   - messages: The message of each question.
+    ///   - requestedSchema: The schema of the response of each question.
+    ///   - beforeSecond: Awaited before the tool asks the second question.
+    public func addTwiceElicitingTool(
+        named name: String,
+        messages: (first: String, second: String),
+        requestedSchema: Elicitation.RequestSchema,
+        beforeSecond: @escaping @Sendable () async -> Void
+    ) {
+        addScriptedTool(
+            name: name,
+            description: "Elicits user input two times in one call.",
+            inputSchema: JSONSchemaBuilder.emptySchema
+        ) { [weak self] _ in
+            try await Self.withResolvedSelf(self) { instance in
+                let server = instance.server
+                let first = Task {
+                    try await server.requestElicitation(message: messages.first, requestedSchema: requestedSchema)
+                }
+                await beforeSecond()
+                _ = try await server.requestElicitation(message: messages.second, requestedSchema: requestedSchema)
+                return Self.buildElicitationResult(from: try await first.value)
+            }
+        }
+    }
+
     /// The `_meta` of an `elicitation/create` that echoes the
     /// `progressToken` of the `tools/call` that asks: the one standard key by
     /// which a client can link the question to its call.

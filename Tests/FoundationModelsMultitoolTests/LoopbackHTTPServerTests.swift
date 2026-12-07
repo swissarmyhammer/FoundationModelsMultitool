@@ -168,6 +168,41 @@ struct LoopbackHTTPServerTests {
         }
     }
 
+    // MARK: - a message before the event stream
+
+    /// The order is fixed: the loopback holds the `GET` of the client, the
+    /// server sends `notifications/tools/list_changed`, which belongs to no
+    /// call, the `GET` goes on, and the event stream is served. Then the
+    /// server sends `notifications/elicitation/complete`. The two
+    /// notifications go on the event stream, in their order, and the client
+    /// runs each handler before it reads the next message. Thus the second
+    /// notification ends the wait also when the first one is lost.
+    @Test("a message that a server sends before the event stream of the client is open reaches the client")
+    func aMessageBeforeTheEventStreamReachesTheClient() async throws {
+        let scripted = ScriptedServer()
+        let eventStreamRelease = TestGate()
+        let loopback = LoopbackHTTPServer(
+            serving: scripted, beforeEventStream: { try? await eventStreamRelease.wait() })
+        let early = NotificationCounter()
+        let late = NotificationCounter()
+        let client = MCPTestSupport.makeClient(name: Self.clientName)
+        await client.onNotification(ToolListChangedNotification.self) { _ in await early.increment() }
+        await client.onNotification(ElicitationCompleteNotification.self) { _ in await late.increment() }
+        let transport = try await MCPTestSupport.clientTransport(over: loopback)
+        try await MCPTestSupport.closingOnFailure(transport) {
+            _ = try await client.connect(transport: transport)
+        }
+        try await MCPTestSupport.withConnection(of: client) {
+            try await scripted.emitToolListChanged()
+            eventStreamRelease.open()
+            await loopback.waitUntilServingEventStream()
+            try await scripted.sendElicitationComplete(elicitationId: ScriptedServer.elicitURLElicitationId)
+
+            try await late.firstObserved.wait()
+            #expect(await early.count == 1, "the message that came before the event stream is lost")
+        }
+    }
+
     // MARK: - one case over both transports
 
     @Test("tools/list names the loopback tools over each transport", arguments: [MCPTransportKind.inMemory, .http])

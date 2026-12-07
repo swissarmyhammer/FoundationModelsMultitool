@@ -127,13 +127,17 @@ private let shellProducts: [Target.Dependency] = [
 /// Upstream writes the module and each type above. The fork adds no module and
 /// changes no name, thus each ported file stays the same.
 ///
-/// The fork exists for one correction, card `^qba8j6x`. The upstream
-/// `HTTPClientTransport` keeps one `lastEventID` for all of its SSE streams
-/// together. Thus a stream that connects again asks the server for the events
-/// of a different stream. The fork carries the correction, and upstream does
-/// not carry it yet.
+/// The fork exists for two corrections. Upstream does not carry them yet:
+///
+/// - Card `^qba8j6x`: the upstream `HTTPClientTransport` keeps one
+///   `lastEventID` for all of its SSE streams together. Thus a stream that
+///   connects again asks the server for the events of a different stream.
+/// - Card `^m9d5xdd`: the upstream `StatefulHTTPServerTransport` loses a
+///   message that the server sends before the client opened its event stream,
+///   also a question of a call. Thus the call waits with no end.
+///
 /// The dependency goes back to `modelcontextprotocol` when a released version
-/// there carries that correction, and not before. `MCPConsolidationTests`
+/// there carries the two corrections, and not before. `MCPConsolidationTests`
 /// reads this URL and fails on a change back to upstream, thus a commit that
 /// goes back must change that suite too.
 ///
