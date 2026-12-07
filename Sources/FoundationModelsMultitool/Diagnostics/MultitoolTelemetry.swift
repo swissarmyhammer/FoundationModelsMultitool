@@ -458,20 +458,20 @@ enum MultitoolTelemetry {
         /// succeeded. Level: `debug`.
         case mcpServerInitialized = "mcp server initialized"
 
-        /// A newer connect attempt started, thus a stale attempt did not
-        /// start its connect. Level: `warning`.
+        /// A connect attempt was replaced or cancelled before it called its
+        /// factory, thus it did not start its connect. Level: `warning`.
         case mcpStaleAttemptSkipped = "mcp stale connect attempt skipped"
 
-        /// A newer connect attempt started, thus the success of a stale
-        /// attempt was discarded. Level: `warning`.
+        /// A connect attempt was replaced, was cancelled or timed out, thus its late
+        /// success was discarded. Level: `warning`.
         case mcpStaleSuccessDiscarded = "mcp stale connect success discarded"
 
-        /// A newer connect attempt started, thus the failure of a stale
-        /// attempt was discarded. Level: `warning`.
+        /// A connect attempt was replaced, was cancelled or timed out, thus its late
+        /// failure was discarded. Level: `warning`.
         case mcpStaleFailureDiscarded = "mcp stale connect failure discarded"
 
-        /// A newer connect attempt started, thus the transport that a stale
-        /// attempt built was discarded. Level: `warning`.
+        /// A connect attempt was replaced, was cancelled or timed out, thus the
+        /// transport that its factory gave was discarded. Level: `warning`.
         case mcpStaleTransportDiscarded = "mcp stale transport discarded"
 
         /// A newer connect replaced a transport, thus the end of the receive

@@ -220,7 +220,7 @@ public actor MCPServer {
     let clock: any Clock<Duration>
 
     /// The clock the per-attempt timeout of a connect sleeps on — see
-    /// `failConnectAttemptAfterTimeout(_:resume:)` in
+    /// `expireAttempt(after:raceID:)` in
     /// `MCPServer+Connection.swift`.
     ///
     /// It is not ``clock``. A test gives ``clock`` a virtual clock whose sleep
@@ -256,20 +256,26 @@ public actor MCPServer {
     ///   transport that must be freshly constructed on every attempt.
     var transportFactory: TransportFactory?
 
-    /// Incremented at the start of every connect attempt, and captured by
-    /// that attempt as the generation it must still match before it mutates
-    /// ``state`` or ``identity`` — see `performConnectAttempt(factory:generation:timeout:)`
-    /// for why an abandoned, still-running attempt can otherwise resolve long
-    /// after the retry loop moved on. `disconnect()` increments it too, so no
-    /// straggler moves a disconnected server back to `.ready`.
+    /// The number of the connect or the `disconnect()` that owns ``state``: the
+    /// last one that started. A connect reads it after each wait, and stops
+    /// when it is not the owner — see the header of
+    /// `MCPServer+Connection.swift`.
+    var connectOwner = 0
+
+    /// The generation of the current connect attempt. An attempt applies its
+    /// result only when its own generation is still this one. Each new
+    /// attempt, each time limit that ends, each cancelled connect and each
+    /// `disconnect()` moves it on, through `moveGeneration(to:)` in
+    /// `MCPServer+Connection.swift`. Thus no straggler moves the state.
     var connectGeneration = 0
 
-    /// Each connect attempt whose connect waits for its result, by the
-    /// ``connectGeneration`` of the attempt — see
-    /// `raceConnectAttempt(factory:generation:timeout:)` in
-    /// `MCPServer+Connection.swift`. A cancel of the task of the connect ends
-    /// the wait through it.
+    /// Each wait of a connect for its attempt or for its delay, by id — see
+    /// `race(endingWork:_:)` in `MCPServer+Connection.swift`. The event that takes a race
+    /// out ends its wait.
     var connectRaces: [Int: ConnectRace] = [:]
+
+    /// The id that the next entry of ``connectRaces`` gets.
+    var nextConnectRaceID = 0
 
     /// The backoff policy `connect(via:backoffPolicy:)` was last called with,
     /// reused by ``reconnect()`` — a server reconnects with the same policy it

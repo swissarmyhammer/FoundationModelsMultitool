@@ -59,7 +59,9 @@
 // **The relay records an error answer during the connect.** The client decodes
 // two JSON-RPC error codes to the errors of a lost connection — see
 // `ConnectFailureReason.swift`. Thus the relay reads the code of an error answer
-// before the client gets the frame, until ``endConnect()``.
+// before the client gets the frame, until ``endConnect()``. It reads only the
+// answers to the requests that the client sent, also in a batch: a server can
+// answer a notification with an error that has no id.
 //
 // **`import Logging` names ONE type, and logs nothing.** The sdk's `Transport`
 // protocol requires `var logger: Logging.Logger`, so this actor names the
@@ -143,23 +145,34 @@ actor DropObservingTransport: Transport {
     /// drop.
     private var wasDisconnected = false
 
-    /// The error answers of the server during the connect.
+    /// The requests of the client during the connect, and the error answers
+    /// to them.
     private struct ErrorAnswers {
         /// Whether the connect still runs.
         var isConnecting = true
 
-        /// The JSON-RPC code of the last error answer, or `nil` for none.
-        var code: Int?
+        /// The id of each request that the client sent.
+        var requestIDs: Set<MCP.ID> = []
+
+        /// The JSON-RPC code of each error answer to one of these requests.
+        var codes: Set<Int> = []
     }
 
     /// The error answers of the server during the connect. The relay writes
     /// them before the client reads the frame.
     private let errorAnswers = Mutex(ErrorAnswers())
 
-    /// The JSON-RPC code of the error answer that the server gave during the
-    /// connect, or `nil` when it gave none.
-    nonisolated var answeredErrorCode: Int? {
-        errorAnswers.withLock { $0.code }
+    /// The JSON-RPC code of `error` when the client made `error` from an error
+    /// answer of the server during the connect.
+    ///
+    /// The decoder of the SDK keeps the code in each error that it makes. Thus
+    /// an error with the code of no answer has another cause.
+    ///
+    /// - Parameter error: What the client threw.
+    /// - Returns: The code, or `nil` when `error` has another cause.
+    nonisolated func answeredCode(of error: any Swift.Error) -> Int? {
+        guard let code = (error as? MCPError)?.code else { return nil }
+        return errorAnswers.withLock { $0.codes.contains(code) } ? code : nil
     }
 
     /// Ends the record of the error answers: the server is ready, and the
@@ -267,6 +280,7 @@ actor DropObservingTransport: Transport {
         guard !wasDisconnected else {
             throw Self.dropError
         }
+        recordRequest(in: data)
         try await wrapped.send(data)
     }
 
@@ -301,7 +315,7 @@ actor DropObservingTransport: Transport {
                 var failure: (any Swift.Error)?
                 do {
                     for try await data in inner {
-                        self.recordErrorAnswer(in: data)
+                        self.recordErrorAnswers(in: data)
                         if let elicitationId = Self.completedElicitationId(in: data) {
                             await onElicitationComplete(elicitationId)
                         }
@@ -316,30 +330,52 @@ actor DropObservingTransport: Transport {
         }
     }
 
-    /// The wire shape of an error answer: only the fields that the relay
-    /// reads.
-    private struct ErrorAnswerFrame: Decodable {
-        /// The error of the answer.
+    /// The wire shape of a request or an answer: only the fields that this
+    /// wrapper reads.
+    private struct MessageFrame: Decodable {
+        /// The error of an answer.
         struct Failure: Decodable {
             /// The JSON-RPC code.
             let code: Int
         }
 
-        /// The error of the answer.
-        let error: Failure
+        /// The id of the request. A notification has none.
+        let id: MCP.ID?
+
+        /// The error of an error answer.
+        let error: Failure?
     }
 
-    /// Records the code of `frame` when the connect still runs and `frame` is
-    /// an error answer.
+    /// Records the id of `frame` when the connect still runs and `frame` is a
+    /// request.
     ///
-    /// - Parameter frame: One frame of the wrapped receive stream.
-    private nonisolated func recordErrorAnswer(in frame: Data) {
+    /// - Parameter frame: One frame that the client sends.
+    private nonisolated func recordRequest(in frame: Data) {
         guard errorAnswers.withLock({ $0.isConnecting }),
-            let answer = try? JSONDecoder().decode(ErrorAnswerFrame.self, from: frame)
+            let id = (try? JSONDecoder().decode(MessageFrame.self, from: frame))?.id
         else {
             return
         }
-        errorAnswers.withLock { $0.code = answer.error.code }
+        errorAnswers.withLock { _ = $0.requestIDs.insert(id) }
+    }
+
+    /// Records the code of each error answer in `frame` to a request of the
+    /// client, when the connect still runs. A batch is an array of answers.
+    ///
+    /// - Parameter frame: One frame of the wrapped receive stream.
+    private nonisolated func recordErrorAnswers(in frame: Data) {
+        guard errorAnswers.withLock({ $0.isConnecting }) else { return }
+        let decoder = JSONDecoder()
+        let answers =
+            (try? decoder.decode(MessageFrame.self, from: frame)).map { [$0] }
+            ?? (try? decoder.decode([MessageFrame].self, from: frame)) ?? []
+        errorAnswers.withLock { record in
+            for answer in answers {
+                if let id = answer.id, let code = answer.error?.code, record.requestIDs.contains(id) {
+                    record.codes.insert(code)
+                }
+            }
+        }
     }
 
     /// The wire shape of a `notifications/elicitation/complete` frame: only

@@ -10,7 +10,8 @@
 // `.connectionClosed` from the JSON-RPC code -32000, and `.transportError` from
 // the code -32001. The error that the client throws is then the same as the
 // error of a connection that ended. Thus the `DropObservingTransport` of the
-// attempt records the code of the error answer, and that code decides.
+// attempt records the code of each error answer to a request of the client. Such
+// a code decides when it is the code of the error that the client threw.
 
 import Foundation
 import MCP
@@ -29,8 +30,8 @@ struct ConnectAttemptFailure: Error {
     ///
     /// - Parameters:
     ///   - error: What the attempt threw.
-    ///   - answeredCode: The JSON-RPC code of the error answer of the server,
-    ///     or `nil` when the server gave none.
+    ///   - answeredCode: The JSON-RPC code of the error answer that made
+    ///     `error`, or `nil` when `error` has another cause.
     init(_ error: any Error, answeredCode: Int?) {
         self.error = error
         reason = answeredCode.map(ConnectFailureReason.protocolError(code:)) ?? ConnectFailureReason(of: error)
