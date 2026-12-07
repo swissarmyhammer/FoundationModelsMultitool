@@ -1,6 +1,18 @@
 ---
 assignees:
 - claude-code
+comments:
+- actor: claude-code
+  id: 01m971m81jfyt1aag443p5ds4h
+  text: |-
+    ### The card must remove the cause at its root (2026-12-06)
+    Five reviews of ^hgthdmr found the same cause in another place each time, because each step of the reader tests for a blank key by itself. The last one: a blank op next to a wrapper, {"op": "", "arguments": {"op": "rename session", ...}}, hides the full call.
+    - Proposed form: the first step of the one function removes each key with no value from the payload, at the top and in the wrapper, before another step reads a key. The later steps then cannot see a blank key, and they have no test for it.
+    - An operation where an empty text has a meaning (for example to remove a title) must be named in its descriptor, and the first step keeps the key there. Make the list of these parameters first.
+    - The order of the steps is: read the JSON text, remove the blank keys, take the payload out of the wrapper, remove the blank keys of the payload, choose the op, read the parameters.
+    - Extras has OperationResolver.unwrappingArguments(_:). If the first step belongs there, send the coordinator the signature before code.
+    - ^hgthdmr waits for this card.
+  timestamp: 2026-12-07T01:24:24.754416+00:00
 position_column: todo
 position_ordinal: 8c80
 title: One function reads the spellings of a parameter, in code mode and in each tool

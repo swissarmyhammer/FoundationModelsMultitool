@@ -66,6 +66,10 @@ comments:
     - INVALID_CURSOR for a cursor that is not valid or that belongs to a different query. Today each error of the searcher is SEARCH_FAILED, because the port `SessionTranscriptSearcher` has no error for a cursor. The tool text already starts with INVALID_QUERY and INVALID_CURSOR.
     - The state of the index in the answer of a search.
   timestamp: 2026-12-07T00:35:13.960294+00:00
+- actor: wballard
+  id: 01m970s8pf75mj6w5mpxphwbdq
+  text: 'Correction of the last comment: the port has an error for a cursor now, `SessionSearchError.invalidCursor` (81222e79). The endpoint gives INVALID_CURSOR for it. The operation `search sessions` still has no cursor. The place of the error in the query and the state of the index stay on this card.'
+  timestamp: 2026-12-07T01:09:40.687559+00:00
 position_column: doing
 position_ordinal: 9a80
 title: Session search has no parser of its own
