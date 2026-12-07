@@ -17,17 +17,13 @@ import GraphQL
 
 /// The arguments of `Query.recentSessions`.
 struct SessionsGraphRecentArguments: Codable, Sendable {
-    /// The most sessions to give, or `nil` for the default.
+    /// The most sessions to give, or `nil` for each session.
     let limit: Int?
 }
 
 // MARK: - Resolvers
 
 extension SessionsGraphResolver {
-    /// The most sessions that `Query.recentSessions` gives when the call
-    /// names no limit.
-    static let defaultRecentLimit = 20
-
     /// Resolves `Query.pinnedSessions`: each pinned session that the viewer
     /// can see, in pin order, the first pin first.
     ///
@@ -39,8 +35,7 @@ extension SessionsGraphResolver {
     func pinnedSessions(
         context: SessionsGraphContext, arguments _: NoArguments
     ) async throws -> [SessionsGraphSession] {
-        let query = SessionQuery(
-            pinned: true, includesRecorded: true, order: .pinOrder, limit: SessionsVisibility.unboundedLimit)
+        let query = SessionQuery(pinned: true, includesRecorded: true, order: .pinOrder)
         return try await context.sessions.sessions(matching: query).map(SessionsGraphSession.init)
     }
 
@@ -73,13 +68,15 @@ extension SessionsGraphResolver {
     /// - Parameters:
     ///   - context: The context of the call, which gives the visibility.
     ///   - arguments: The limit.
-    /// - Returns: The sessions, at most the limit of them.
+    /// - Returns: The sessions, at most the limit of them, or each session for
+    ///   no limit.
     /// - Throws: An error of the directory.
     func recentSessions(
         context: SessionsGraphContext, arguments: SessionsGraphRecentArguments
     ) async throws -> [SessionsGraphSession] {
-        let limit = SessionsToolInput.listLimit(arguments.limit, defaultingTo: Self.defaultRecentLimit)
-        let query = SessionQuery(pinned: false, includesRecorded: true, order: .lastUsedFirst, limit: limit)
+        let query = SessionQuery(
+            pinned: false, includesRecorded: true, order: .lastUsedFirst,
+            limit: SessionsToolInput.listLimit(arguments.limit))
         return try await context.sessions.sessions(matching: query)
             .filter { $0.lastUsedAt != nil }
             .map(SessionsGraphSession.init)
@@ -116,8 +113,7 @@ extension SessionsGraphAPI {
     static func recentSessionsField() -> SchemaField {
         Field("recentSessions", at: SessionsGraphResolver.recentSessions) {
             Argument("limit", at: \.limit)
-                .defaultValue(SessionsGraphResolver.defaultRecentLimit)
-                .description("The most sessions to give: 1 to \(SessionsToolInput.maximumListLimit).")
+                .description("The most sessions to give, 1 or more. None: each session.")
         }
         .description(
             "The Recent list of this server: the sessions that a client opened, the last one first. "

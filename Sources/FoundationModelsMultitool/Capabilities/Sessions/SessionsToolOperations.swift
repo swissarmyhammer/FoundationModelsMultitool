@@ -61,24 +61,45 @@ struct ListSessions {
     /// The most sessions to give.
     @Guide(description: SessionsToolText.itemLimit)
     var limit: Int?
+
+    /// The cursor of the page.
+    @Guide(description: SessionsToolText.pageCursor)
+    var cursor: String?
 }
 
 extension ListSessions {
     /// Gives one line for each session that matches the filters, the newest
-    /// first. The caller session has the mark "(you)".
+    /// first. The caller session has the mark "(you)". The order is the order
+    /// of the session ids, so that the cursor of the next page has a place in
+    /// it.
     ///
     /// A `state` of `archived` also finds the sessions that are not live,
-    /// because an archived session is never live. A `limit` out of range is
-    /// brought into range.
+    /// because an archived session is never live. A `limit` under 1 is 1. With
+    /// no `limit`, the answer has the sessions that fit in the room of the
+    /// call.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: The lines, or "No sessions match." A corrective for a
-    ///   relative `cwd`, an unknown `kind` or `state`, a `parent` or
-    ///   `startedBy` that is not a session id, or an error of the directory.
+    /// - Returns: The lines, and the next call when more sessions match, or
+    ///   "No sessions match." A corrective for a relative `cwd`, an unknown
+    ///   `kind` or `state`, a `parent` or `startedBy` that is not a session id,
+    ///   a `cursor` that is not a cursor, or an error of the directory.
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
-            let summaries = try await context.sessions.sessions(matching: try query())
-            return SessionsToolText.listing(of: summaries, callerID: context.callerID)
+            let query = try query()
+            let after = try SessionsToolInput.nonBlank(cursor).map { text throws(SessionsRefusal) in
+                try SessionListCursor(text)
+            }
+            let (summaries, nextID) = try await context.sessions.page(
+                matching: query, after: after?.lastID, size: query.limit, newestFirst: true
+            ) { _ in true }
+            let page = { (count: Int) in
+                let lastID = count < summaries.count ? summaries[count - 1].id : nextID
+                return SessionsToolText.listing(
+                    of: summaries.prefix(count), callerID: context.callerID,
+                    next: lastID.map(SessionListCursor.init(after:)))
+            }
+            return try await SessionsToolPageText.fitted(
+                count: summaries.count, hasLimit: limit != nil, whole: page(summaries.count), page: page)
         } catch {
             return SessionsToolText.corrective(for: error)
         }
@@ -97,8 +118,7 @@ extension ListSessions {
             state: try SessionsToolInput.state(state),
             parentID: try SessionsToolInput.sessionID(parent, parameter: SessionsToolText.parentParameter),
             startedBy: try SessionsToolInput.sessionID(startedBy, parameter: SessionsToolText.startedByParameter))
-        return SessionsToolInput.listQuery(
-            filter, includeRecorded: includeRecorded, limit: limit, defaultingTo: SessionQuery.defaultLimit)
+        return SessionsToolInput.listQuery(filter, includeRecorded: includeRecorded, limit: limit)
     }
 }
 

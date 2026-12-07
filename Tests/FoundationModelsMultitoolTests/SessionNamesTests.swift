@@ -39,6 +39,7 @@ struct SessionNamesTests {
         "anyoneWithLink": ["anyone", "public"],
         "path": ["file", "fileName"],
         "replace": ["overwrite"],
+        "cursor": ["after"],
     ]
 
     /// The table of the noun `session`.
@@ -113,6 +114,7 @@ struct SessionNamesTests {
             "name": ["title"],
             "fromTurn": ["from_turn", "start"],
             "turns": ["count"],
+            "cursor": ["after"],
         ],
         rootFields: [
             "Query": [

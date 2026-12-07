@@ -36,13 +36,6 @@ struct SessionsReadTests {
     /// The text of the failure of a failing source.
     private static let failureText = "the history is gone"
 
-    /// The number of messages of a transcript that is longer than the largest
-    /// page.
-    private static let longCount = SessionsToolInput.maximumListLimit + 1
-
-    /// A transcript that is longer than the largest page.
-    private static let longTranscript = (1...longCount).map { Source.message($0, .agent, "answer \($0)") }
-
     /// A session, its directory, and the tool and the endpoint over them.
     private struct Setup {
         /// The directory.
@@ -165,18 +158,6 @@ struct SessionsReadTests {
         #expect(Self.numbers(in: answer) == [1, 2, 3])
         #expect(
             answer.hasSuffix("use read session with id \(setup.id) and thoughts true, offset 4."), "answer: \(answer)")
-    }
-
-    @Test("the limit of a read is the limit of the list of sessions")
-    func theLimitIsTheListLimit() async throws {
-        let setup = try Setup(source: Source(messages: Self.longTranscript))
-
-        let byDefault = try await setup.read()
-        let largest = try await setup.read([("limit", Self.longCount)])
-
-        #expect(Self.numbers(in: byDefault) == Array(1...SessionQuery.defaultLimit))
-        #expect(Self.numbers(in: largest) == Array(1...SessionsToolInput.maximumListLimit))
-        #expect(largest.hasSuffix("offset \(Self.longCount)."))
     }
 
     @Test("read session does not cut a long message")

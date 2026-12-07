@@ -44,9 +44,9 @@ enum SessionsReferenceScope: Sendable {
     var query: SessionQuery {
         switch self {
         case .unarchived:
-            SessionQuery(includesRecorded: true, limit: SessionsVisibility.unboundedLimit)
+            SessionQuery(includesRecorded: true)
         case .archived:
-            SessionQuery(state: .archived, includesRecorded: true, limit: SessionsVisibility.unboundedLimit)
+            SessionQuery(state: .archived, includesRecorded: true)
         }
     }
 

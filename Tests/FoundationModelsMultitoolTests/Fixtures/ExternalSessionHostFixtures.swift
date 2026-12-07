@@ -123,8 +123,12 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         state.withLock { $0.indexState }
     }
 
-    /// The cursor of the next page that each page gives.
+    /// The cursor of the next page that each page gives, or `nil` for the
+    /// place of the next session in the list.
     let nextCursor: String?
+
+    /// The most sessions that the host puts on one page.
+    let hostPageSize: Int
 
     /// The sources whose sessions the fake cannot read.
     let unreadableSources: [String]
@@ -190,7 +194,10 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     ///   - sessions: The sessions of the index. The default is
     ///     ``typedSession`` and ``automatedSession``.
     ///   - indexState: The progress of the index. The default is complete.
-    ///   - nextCursor: The cursor of the next page. The default is none.
+    ///   - nextCursor: The cursor of each page. The default is the place of
+    ///     the next session, and none on the last page.
+    ///   - hostPageSize: The most sessions that the host puts on one page.
+    ///     The default is each session.
     ///   - unreadableSources: The sources that the fake cannot read. The
     ///     default is none.
     ///   - batches: The batches of the history of each session. The default
@@ -208,12 +215,13 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     init(
         sessions: [ExternalSessionSummary] = [typedSession, automatedSession],
         indexState: ExternalSessionIndexState = completeIndex, nextCursor: String? = nil,
-        unreadableSources: [String] = [], batches: [ExternalSessionUpdateBatch] = [], finishesUpdates: Bool = true,
+        hostPageSize: Int = .max, unreadableSources: [String] = [], batches: [ExternalSessionUpdateBatch] = [], finishesUpdates: Bool = true,
         blocksCalls: Bool = false, unavailableFolders: [URL] = [],
         folderIndexState: ExternalSessionIndexState? = nil, invalidCursor: String? = nil
     ) {
         state = Mutex(State(sessions: sessions, indexState: indexState))
         self.nextCursor = nextCursor
+        self.hostPageSize = hostPageSize
         self.unreadableSources = unreadableSources
         self.batches = batches
         self.finishesUpdates = finishesUpdates
@@ -456,11 +464,11 @@ final class FakeExternalSessionHost: ExternalSessionHost {
                 && (query.folder.map { $0.path == session.cwd?.path } ?? true)
                 && (query.automated || !session.isAutomated)
         }
-        // The limit is optional in a newer FoundationModelsExtras. This form compiles with the two types.
-        let limit: Int? = query.limit
-        let page = limit.map { Array(matching.prefix($0)) } ?? matching
+        let size = min(query.limit ?? .max, hostPageSize)
+        let page = matching.dropFirst(query.cursor.flatMap { Int($0) } ?? 0).prefix(size)
         return ExternalSessionPage(
-            sessions: page, indexState: indexState, nextCursor: nextCursor,
+            sessions: Array(page), indexState: indexState,
+            nextCursor: nextCursor ?? (page.endIndex < matching.endIndex ? String(page.endIndex) : nil),
             unreadableSources: unreadableSources, folderIndexState: query.folder == nil ? nil : folderIndexState)
     }
 

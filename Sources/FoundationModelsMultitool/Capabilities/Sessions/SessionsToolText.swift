@@ -124,14 +124,32 @@ enum SessionsToolText {
     /// One line for each session of `summaries`, or ``noMatchingSessions``.
     ///
     /// - Parameters:
-    ///   - summaries: The sessions, in the order of the directory.
+    ///   - summaries: The sessions, in the order of the list.
     ///   - callerID: The caller session, which gets ``callerMark``.
+    ///   - next: The cursor of the next page, or `nil` when no session follows.
     /// - Returns: The listing.
-    static func listing(of summaries: [SessionSummary], callerID: ULID?) -> String {
+    static func listing(
+        of summaries: some Collection<SessionSummary>, callerID: ULID?, next: SessionListCursor?
+    ) -> SessionsToolPageText {
         guard !summaries.isEmpty else {
-            return noMatchingSessions
+            return SessionsToolPageText(text: noMatchingSessions, next: nil)
         }
-        return summaries.map { line(for: $0, callerID: callerID) }.joined(separator: "\n")
+        let nextSentence = next.map { moreSessions(op: ListSessions.opString, cursor: $0.text) }
+        let lines = summaries.map { line(for: $0, callerID: callerID) } + [nextSentence].compactMap(\.self)
+        return SessionsToolPageText(text: lines.joined(separator: "\n"), next: nextSentence)
+    }
+
+    /// The sentence that names the next page of a list of sessions.
+    ///
+    /// - Parameters:
+    ///   - op: The op string of the list.
+    ///   - cursor: The cursor of the next page.
+    /// - Returns: The sentence.
+    static func moreSessions(op: String, cursor: String) -> String {
+        singleLine(
+            """
+            More sessions match. To see them, use \(own: op) with the same filters and cursor \(word: cursor).
+            """)
     }
 
     /// The line of one session: the id, the kind, the state, the short id and

@@ -134,7 +134,7 @@ struct SessionsGraphExternalIndex: Sendable {
     func page() async throws -> ExternalSessionPage {
         try await SessionsToolContext.externalHostResult(failure: SessionsToolText.externalListFailed) {
             try await host.externalSessions(
-                ExternalSessionQuery(folder: folder, automated: true, limit: SessionsVisibility.unboundedLimit))
+                ExternalSessionQuery(folder: folder, automated: true, limit: nil))
         }
     }
 }
