@@ -489,6 +489,11 @@ public struct MultiTool: GraphQLEndpointTool {
     /// ``forked()``).
     var fullTexts: FullTextStore
 
+    /// The commands whose output the ended runs of this tool read. Each copy and
+    /// each fork shares them: a token names one run in each session, and the
+    /// record has no output.
+    private let endedRuns = OutputLossRecord.EndedRuns()
+
     /// The mounted discovery tool a snippet reaches as `tools.searchTools`, or
     /// `nil` when this registry mounts none.
     ///
@@ -533,6 +538,10 @@ public struct MultiTool: GraphQLEndpointTool {
         /// The record of the outer run that names each inner call that ended
         /// after the code of its snippet ended.
         let pendingCalls: PendingInnerCalls
+
+        /// The record of the outer run that tells the missing output of the
+        /// commands.
+        let outputLosses: OutputLossRecord
     }
 
     /// The run whose `tools.runCode` call this tool serves, or `nil` for a
@@ -695,6 +704,11 @@ public struct MultiTool: GraphQLEndpointTool {
         // run, because only the outer result reaches the model (see
         // ``EnclosingRun``).
         let pendingCalls = enclosingRun?.pendingCalls ?? PendingInnerCalls()
+        // One record per invocation, for the reason of `pendingCalls`: it keeps
+        // the commands whose output *this* run read, thus the result tells the
+        // missing output also when the snippet returned only a text (see
+        // ``OutputLossRecord``).
+        let outputLosses = enclosingRun?.outputLosses ?? OutputLossRecord(endedRuns: endedRuns)
         // One mark per invocation, also for a nested run: it records when the
         // code of *this* snippet ended (see ``SnippetEndMark``).
         let snippetEnd = SnippetEndMark()
@@ -710,7 +724,7 @@ public struct MultiTool: GraphQLEndpointTool {
         let toolErrors = ToolErrorRecord()
         let records = InnerCallRecords(
             ledger: ledger, toolErrors: toolErrors, lostRuns: lostRuns, inFlight: inFlight, pendingCalls: pendingCalls,
-            snippetEnd: snippetEnd)
+            outputLosses: outputLosses, snippetEnd: snippetEnd)
         let outcome = await Self.runCapturingOutcome(
             code: Self.wrappingSnippet(arguments.code, after: bundle.preamble),
             installing: Self.makeHelpDocsHostFunctions(for: bundle.registry, asksUser: asksUser)
@@ -718,7 +732,8 @@ public struct MultiTool: GraphQLEndpointTool {
                 + Self.makeFullTextHostFunctions(reading: fullTexts)
                 + Self.makeRemovedGlobalHostFunctions() + [Self.makeSnippetEndHostFunction(marking: inFlight)],
             installingAsync: makeAsyncHostFunctions(over: bundle, binding: binding, reportingTo: records)
-                + Self.makeBackgroundRunHostFunctions(binding: binding, asksUser: asksUser),
+                + Self.makeBackgroundRunHostFunctions(
+                    binding: binding, asksUser: asksUser, reportingTo: outputLosses, over: bundle.shellStores),
             using: interpreter,
             cancelling: inFlight
         )
@@ -728,6 +743,9 @@ public struct MultiTool: GraphQLEndpointTool {
         // path too: a notice a snippet already made happened, whatever the
         // snippet went on to do.
         await notices?.flush()
+        // A later snippet can read the answer of this run with `status(token)`.
+        if enclosingRun == nil, let token = binding?.context.completionToken { outputLosses.keep(asRun: token) }
+        let outputLossNotice = await outputLosses.notice()
         // A lost inner call makes the outcome of this whole run unknowable,
         // whatever the snippet returned or threw, so it is thrown ahead of
         // the rendering — the engine settles this run as `.lost`.
@@ -737,7 +755,10 @@ public struct MultiTool: GraphQLEndpointTool {
         switch outcome {
         case .success(let result):
             return SnippetAnswer(
-                .result(result, notice: runNotice(from: ledger, naming: pendingCalls, for: result.returnValue)))
+                .result(
+                    result,
+                    notice: runNotice(
+                        from: ledger, telling: outputLossNotice, naming: pendingCalls, for: result.returnValue)))
         case .failure(let wrappedError as InterpreterError):
             // The line counts the lines of the model's own snippet.
             let interpreterError = InterpreterError(
@@ -802,7 +823,8 @@ public struct MultiTool: GraphQLEndpointTool {
             // not await, and the run waited for that call to end. The notice
             // comes last, after the repair directive, so the model repairs the
             // snippet and does not run that call again.
-            let closing = [repair, pendingNotice(naming: pendingCalls)].compactMap { $0 }.joined(separator: "\n\n")
+            let closing = [repair, modelNotice(outputLossNotice), modelNotice(pendingCalls.notice)]
+                .compactMap { $0 }.joined(separator: "\n\n")
             // The errors the tool calls returned come before the hint: they
             // are most often the cause of the JS error (planner24
             // django__django-14411).
@@ -839,29 +861,30 @@ public struct MultiTool: GraphQLEndpointTool {
     ///
     /// - Parameters:
     ///   - ledger: the record of what the `tools.*` calls of this run returned.
+    ///   - outputLossNotice: the notice about the missing output of the commands,
+    ///     or `nil`.
     ///   - pendingCalls: the record of the calls that ended after the snippet
     ///     code ended.
     ///   - returnValue: the value the snippet returned.
     /// - Returns: the notices that apply, one blank line between each two, or
     ///   `nil` when none applies.
     private func runNotice(
-        from ledger: ToolReturnLedger, naming pendingCalls: PendingInnerCalls, for returnValue: InterpreterValue
+        from ledger: ToolReturnLedger, telling outputLossNotice: String?, naming pendingCalls: PendingInnerCalls,
+        for returnValue: InterpreterValue
     ) -> String? {
         guard depth == 0 else { return nil }
-        let notices = [ledger.notice(forReturnValue: returnValue), pendingCalls.notice].compactMap { $0 }
+        let notices = [ledger.notice(forReturnValue: returnValue), outputLossNotice, pendingCalls.notice].compactMap { $0 }
         return notices.isEmpty ? nil : notices.joined(separator: "\n\n")
     }
 
-    /// The notice that names each inner call of this run that ended after the
-    /// snippet code ended, or `nil` when there is none or this run is nested —
-    /// for the reason ``runNotice(from:naming:for:)`` gives.
+    /// The notice of a record of this run, or `nil` when there is none or this
+    /// run is nested — for the reason
+    /// ``runNotice(from:telling:naming:for:)`` gives.
     ///
-    /// - Parameter pendingCalls: the record of the calls that ended after the
-    ///   snippet code ended.
+    /// - Parameter notice: the notice of the record.
     /// - Returns: the notice, or `nil`.
-    private func pendingNotice(naming pendingCalls: PendingInnerCalls) -> String? {
-        guard depth == 0 else { return nil }
-        return pendingCalls.notice
+    private func modelNotice(_ notice: String?) -> String? {
+        depth == 0 ? notice : nil
     }
 
     // MARK: - Running the snippet
@@ -1085,7 +1108,8 @@ public struct MultiTool: GraphQLEndpointTool {
             (
                 InnerCallName(path: Self.runCodePath, tool: name, op: name, identifierField: nil),
                 makeNestedRunCodeHostFunction(
-                    over: bundle, enclosedBy: EnclosingRun(binding: binding, pendingCalls: records.pendingCalls))
+                    over: bundle, enclosedBy: EnclosingRun(
+                        binding: binding, pendingCalls: records.pendingCalls, outputLosses: records.outputLosses))
             ))
         return functions.map { callName, function in
             scope.bind(Self.recording(function, named: callName, into: records))
@@ -1110,6 +1134,9 @@ public struct MultiTool: GraphQLEndpointTool {
         /// The record of the bindings that ended after the snippet code
         /// ended.
         let pendingCalls: PendingInnerCalls
+
+        /// The record that each shell verb gives its commands to.
+        let outputLosses: OutputLossRecord
 
         /// The moment the code of the snippet of this run ended.
         let snippetEnd: SnippetEndMark
@@ -1152,7 +1179,9 @@ public struct MultiTool: GraphQLEndpointTool {
         AsyncHostFunction(name: function.name) { arguments in
             try await records.inFlight.running(callName) {
                 try await records.lostRuns.noting {
-                    let value = try await function.call(arguments)
+                    let value = try await OutputLossRecord.$current.withValue(records.outputLosses) {
+                        try await function.call(arguments)
+                    }
                     records.account(for: value, of: callName)
                     return value
                 }

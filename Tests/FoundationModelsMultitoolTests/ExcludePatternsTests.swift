@@ -139,4 +139,29 @@ import Testing
         #expect(patterns.excludes(relativePath: ".ACP-Agent/transcripts/x.jsonl"))
         #expect(patterns.excludes(relativePath: "TRACE.LOG"))
     }
+
+    // MARK: A case mapping with more than one character
+
+    /// Each scalar whose lower or upper case has more than one character, for
+    /// example ß, whose upper case is SS. The Unicode data of the runtime gives
+    /// the list, thus a new Unicode version is in it.
+    private static let scalarsWithLongCaseMappings: [Unicode.Scalar] = (0...0x10FFFF).compactMap { value in
+        guard let scalar = Unicode.Scalar(value) else { return nil }
+        let text = String(Character(scalar))
+        return text.lowercased().count > 1 || text.uppercased().count > 1 ? scalar : nil
+    }
+
+    /// A range compares the first scalar of the name, of its lower case and of
+    /// its upper case. The process stopped for such a name before.
+    @Test func aRangeTakesANameWithALongCaseMapping() {
+        #expect(Self.scalarsWithLongCaseMappings.contains("\u{DF}"))
+        let patterns = ExcludePatterns(["[a-z]x"])
+        for scalar in Self.scalarsWithLongCaseMappings {
+            let text = String(Character(scalar))
+            let firstScalars = [text, text.lowercased(), text.uppercased()].compactMap(\.unicodeScalars.first)
+            let expected = firstScalars.contains { ("a"..."z").contains($0) }
+
+            #expect(patterns.excludes(relativePath: text + "x") == expected, "scalar U+\(String(scalar.value, radix: 16))")
+        }
+    }
 }

@@ -4,7 +4,7 @@ import Testing
 
 @testable import FoundationModelsMultitool
 
-/// Behavioral tests for `ShellState` and its `.shell/log` store.
+/// Behavioral tests for `ShellState` and the output of its commands.
 ///
 /// Each test makes a new `ShellState` in a temporary directory of its own.
 /// Thus the tests are independent, and they run in parallel safely.
@@ -31,9 +31,6 @@ struct ShellStateTests {
 
     /// The name of the self-ignoring file the store seeds.
     private static let gitignoreFileName = ".gitignore"
-
-    /// The one field separator of a stored log line.
-    private static let logFieldSeparator: Character = ":"
 
     /// The number of lines the `grep` limit test writes.
     private static let manyMatchCount = 20
@@ -122,32 +119,11 @@ struct ShellStateTests {
         let token = ToolContext.makeCompletionToken()
         let outputs = ["hello", "world"]
 
-        await state.startCommand("echo hello", commandID: token)
+        try await state.startCommand("echo hello", commandID: token)
         try await state.appendLines(commandID: token, stdout: outputs)
 
         let lines = try await state.getLines(commandID: token)
         #expect(lines == expectedLines(outputs))
-    }
-
-    @Test("Each stored log line carries the completion token in field 2")
-    func logFileCarriesTheCompletionTokenInFieldTwo() async throws {
-        let state = try makeState()
-        let token = ToolContext.makeCompletionToken()
-        let outputs = ["first", "second"]
-
-        await state.startCommand("echo", commandID: token)
-        try await state.appendLines(commandID: token, stdout: outputs)
-
-        let stored = try String(contentsOf: state.logURL, encoding: .utf8)
-        let lines = stored.split(separator: "\n", omittingEmptySubsequences: true)
-        #expect(lines.count == outputs.count)
-
-        for (index, line) in lines.enumerated() {
-            let fields = line
-                .split(separator: Self.logFieldSeparator, omittingEmptySubsequences: false)
-                .map(String.init)
-            #expect(fields == [state.sessionID, token, String(index + 1), outputs[index]])
-        }
     }
 
     @Test("The store seeds a self-ignoring .gitignore at first use")
@@ -173,8 +149,8 @@ struct ShellStateTests {
         let second = ToolContext.makeCompletionToken()
         #expect(first != second)
 
-        await state.startCommand("first", commandID: first)
-        await state.startCommand("second", commandID: second)
+        try await state.startCommand("first", commandID: first)
+        try await state.startCommand("second", commandID: second)
 
         let commands = await state.listCommands()
         #expect(commands.map(\.id) == [first, second])
@@ -187,7 +163,7 @@ struct ShellStateTests {
         let standardOutput = ["out1", "out2"]
         let standardError = ["err1", "err2"]
 
-        await state.startCommand("noisy", commandID: token)
+        try await state.startCommand("noisy", commandID: token)
         try await state.appendLines(
             commandID: token, stdout: standardOutput, stderr: standardError)
 
@@ -202,7 +178,7 @@ struct ShellStateTests {
     func recordAnswersNothingForAnUnknownToken() async throws {
         let state = try makeState()
 
-        await state.startCommand("real", commandID: ToolContext.makeCompletionToken())
+        try await state.startCommand("real", commandID: ToolContext.makeCompletionToken())
 
         #expect(await state.record(commandID: ToolContext.makeCompletionToken()) == nil)
     }
@@ -219,8 +195,8 @@ struct ShellStateTests {
 
         let firstToken = ToolContext.makeCompletionToken()
         let secondToken = ToolContext.makeCompletionToken()
-        await first.startCommand("a", commandID: firstToken)
-        await second.startCommand("b", commandID: secondToken)
+        try await first.startCommand("a", commandID: firstToken)
+        try await second.startCommand("b", commandID: secondToken)
         try await first.appendLines(commandID: firstToken, stdout: ["shared_word from A"])
         try await second.appendLines(commandID: secondToken, stdout: ["shared_word from B"])
 
@@ -242,7 +218,7 @@ struct ShellStateTests {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("many", commandID: token)
+        try await state.startCommand("many", commandID: token)
         try await state.appendLines(
             commandID: token, stdout: (1...Self.manyMatchCount).map { "match_\($0)" })
 
@@ -257,8 +233,8 @@ struct ShellStateTests {
         let wanted = ToolContext.makeCompletionToken()
         let other = ToolContext.makeCompletionToken()
 
-        await state.startCommand("wanted", commandID: wanted)
-        await state.startCommand("other", commandID: other)
+        try await state.startCommand("wanted", commandID: wanted)
+        try await state.startCommand("other", commandID: other)
         try await state.appendLines(commandID: wanted, stdout: ["shared_word here"])
         try await state.appendLines(commandID: other, stdout: ["shared_word there"])
 
@@ -279,7 +255,7 @@ struct ShellStateTests {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("numbered", commandID: token)
+        try await state.startCommand("numbered", commandID: token)
         // The first line does not match, thus the two matches are the second
         // line and the third.
         try await state.appendLines(
@@ -294,7 +270,7 @@ struct ShellStateTests {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("x", commandID: token)
+        try await state.startCommand("x", commandID: token)
         try await state.appendLines(commandID: token, stdout: ["text"])
 
         await #expect(throws: (any Error).self) {
@@ -327,7 +303,7 @@ struct ShellStateTests {
     func unknownCommandDescriptionNamesTheToken() {
         let token = ToolContext.makeCompletionToken()
         let error = ShellStateError.unknownCommand(token)
-        #expect(error.description == "Unknown command ID \(token)")
+        #expect(error.description.contains(token))
     }
 
     @Test("A literal grep pattern matches plain text")
@@ -335,7 +311,7 @@ struct ShellStateTests {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("literal", commandID: token)
+        try await state.startCommand("literal", commandID: token)
         try await state.appendLines(
             commandID: token, stdout: ["a.b matches here", "axb should not match"])
 
@@ -350,19 +326,14 @@ struct ShellStateTests {
         #expect(expression.total == literal.total + 1)
     }
 
-    /// `grep` must match the text of the command output, and never the
-    /// `{sessionID}:{commandID}:{lineNumber}:` framing of the store. A pattern
-    /// that looks like the session id, like the token, or like the counters
-    /// stands in the prefix of each stored line. Thus a regular expression that
-    /// ran against the raw line would match falsely and would raise both
-    /// `results` and `total`. Output that holds no such text must answer with
-    /// no match.
-    @Test("grep does not match the metadata prefix of a log line")
+    /// `grep` must match the text of the command output, and never an identifier
+    /// or a counter of the store.
+    @Test("grep does not match the metadata of a line")
     func grepDoesNotMatchLogLineMetadataPrefix() async throws {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("plain", commandID: token)
+        try await state.startCommand("plain", commandID: token)
         // Text with no digit, no colon, and no part of either identifier.
         try await state.appendLines(commandID: token, stdout: ["hello world", "plain output"])
 
@@ -384,18 +355,13 @@ struct ShellStateTests {
         #expect(byCounters.total == 0)
     }
 
-    /// A pattern whose characters stand in the metadata prefix of EVERY stored
-    /// line — here the digit `1`, which the counters carry and the identifiers
-    /// usually carry too — must match the lines whose output text holds it, and
-    /// no other line. Thus the regular expression reads the parsed text and not
-    /// the framing. The text of the one match is the stored text exactly, with
-    /// no leak of the prefix.
+    /// The text of the one match is the stored text exactly.
     @Test("grep matches the output text with no leak of the prefix")
     func grepMatchesOutputTextWithoutPrefixLeakage() async throws {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("find", commandID: token)
+        try await state.startCommand("find", commandID: token)
         try await state.appendLines(
             commandID: token,
             stdout: ["no digits here", "has the digit 1 inside", "also plain"])
@@ -413,7 +379,7 @@ struct ShellStateTests {
         let token = ToolContext.makeCompletionToken()
         let outputs = (1...Self.sequenceLineCount).map { "line\($0)" }
 
-        await state.startCommand("seq", commandID: token)
+        try await state.startCommand("seq", commandID: token)
         try await state.appendLines(commandID: token, stdout: outputs)
 
         #expect(try await state.getLines(commandID: token) == expectedLines(outputs))
@@ -425,7 +391,7 @@ struct ShellStateTests {
         let token = ToolContext.makeCompletionToken()
         let outputs = (1...Self.rangeSampleCount).map { "data\($0)" }
 
-        await state.startCommand("seq", commandID: token)
+        try await state.startCommand("seq", commandID: token)
         try await state.appendLines(commandID: token, stdout: outputs)
 
         let middle = try await state.getLines(
@@ -439,25 +405,10 @@ struct ShellStateTests {
         let state = try makeState()
         let unknown = ToolContext.makeCompletionToken()
 
-        await state.startCommand("real", commandID: ToolContext.makeCompletionToken())
+        try await state.startCommand("real", commandID: ToolContext.makeCompletionToken())
 
         await #expect {
             _ = try await state.getLines(commandID: unknown)
-        } throws: { error in
-            guard case ShellStateError.unknownCommand(let reported) = error else { return false }
-            return reported == unknown
-        }
-    }
-
-    @Test("appendLines under an unknown token throws unknownCommand")
-    func appendLinesUnknownCommandThrows() async throws {
-        let state = try makeState()
-        let unknown = ToolContext.makeCompletionToken()
-
-        await state.startCommand("real", commandID: ToolContext.makeCompletionToken())
-
-        await #expect {
-            try await state.appendLines(commandID: unknown, stdout: ["orphan"])
         } throws: { error in
             guard case ShellStateError.unknownCommand(let reported) = error else { return false }
             return reported == unknown
@@ -473,7 +424,7 @@ struct ShellStateTests {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("trailing", commandID: token)
+        try await state.startCommand("trailing", commandID: token)
         try await state.appendLines(commandID: token, stdout: ["match here   "])
 
         let result = try await state.grep(pattern: "match")
@@ -488,73 +439,187 @@ struct ShellStateTests {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("crlf", commandID: token)
+        try await state.startCommand("crlf", commandID: token)
         try await state.appendLines(commandID: token, stdout: ["carriage\r", "spaces here  "])
 
         let lines = try await state.getLines(commandID: token)
         #expect(lines == expectedLines(["carriage", "spaces here  "]))
     }
 
-    // MARK: - The read-only fallback
+    // MARK: - The place and the end of the output
 
-    @Test("A read-only preferred directory falls back to a temporary store")
-    func readOnlyCwdFallsBackToTemporaryDirectory() throws {
+    /// The folders of one store, sorted.
+    private func outputFolders(of directory: URL) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(
+            atPath: directory.appendingPathComponent("output").path)) ?? []).sorted()
+    }
+
+    /// The POSIX permissions of `url`.
+    private func mode(of url: URL) throws -> Int? {
+        try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+    }
+
+    @Test("A directory that does not prepare gives way to the default directory")
+    func aReadOnlyDirectoryGivesWayToTheDefaultDirectory() async throws {
         let temporary = try makeTempDirectory()
         let readOnly = temporary.appendingPathComponent("read-only", isDirectory: true)
         try FileManager.default.createDirectory(at: readOnly, withIntermediateDirectories: true)
-        // Give the permissions back, thus `scratch` removes the tree. Registered
-        // before the directory becomes read-only, and not after, thus a throw
-        // in between cannot leave the tree unremovable. To give back
-        // permissions that `setAttributes` never changed is a no-operation.
+        // Give the permissions back, thus `scratch` removes the tree.
         defer {
             try? FileManager.default.setAttributes(
                 [.posixPermissions: Self.writableDirectoryMode], ofItemAtPath: readOnly.path)
         }
         try FileManager.default.setAttributes(
             [.posixPermissions: Self.readOnlyDirectoryMode], ofItemAtPath: readOnly.path)
+        let standard = temporary.appendingPathComponent("default", isDirectory: true)
 
         let state = try ShellState(
-            preferredDirectory: readOnly.appendingPathComponent(Self.shellStoreDirectoryName))
-        defer { try? FileManager.default.removeItem(at: state.logURL.deletingLastPathComponent()) }
+            preferredDirectory: readOnly.appendingPathComponent(Self.shellStoreDirectoryName),
+            defaultDirectory: standard)
+        let token = ToolContext.makeCompletionToken()
+        try await state.startCommand("echo", commandID: token)
+        try await state.appendLines(commandID: token, stdout: ["hi"])
 
-        // It moved away from the read-only directory...
-        #expect(!state.logURL.path.hasPrefix(readOnly.path))
-        // ...and the fallback store is usable.
-        #expect(FileManager.default.fileExists(atPath: state.logURL.path))
+        #expect(state.directory == standard)
+        #expect(try await state.getLines(commandID: token) == expectedLines(["hi"]))
     }
 
-    @Test("The end of a state removes its temporary fallback store")
-    func theEndOfAStateRemovesItsTemporaryFallback() throws {
-        let temporary = try makeTempDirectory()
-        let readOnly = temporary.appendingPathComponent("read-only", isDirectory: true)
-        try FileManager.default.createDirectory(at: readOnly, withIntermediateDirectories: true)
-        defer {
-            try? FileManager.default.setAttributes(
-                [.posixPermissions: Self.writableDirectoryMode], ofItemAtPath: readOnly.path)
-        }
-        try FileManager.default.setAttributes(
-            [.posixPermissions: Self.readOnlyDirectoryMode], ofItemAtPath: readOnly.path)
-
-        var state: ShellState? = try ShellState(
-            preferredDirectory: readOnly.appendingPathComponent(Self.shellStoreDirectoryName))
-        let fallback = try #require(state?.temporaryFallback)
-        defer { try? FileManager.default.removeItem(at: fallback) }
-        #expect(FileManager.default.fileExists(atPath: fallback.path))
-
-        state = nil
-
-        #expect(!FileManager.default.fileExists(atPath: fallback.path))
+    @Test("The default directory is in the temporary folder of the user")
+    func theDefaultDirectoryIsTheTemporaryFolder() {
+        #expect(
+            ShellState.defaultDirectory.deletingLastPathComponent().standardizedFileURL
+                == FileManager.default.temporaryDirectory.standardizedFileURL)
     }
 
-    @Test("The end of a state keeps the store directory that it asked for")
-    func theEndOfAStateKeepsItsPreferredStore() throws {
+    /// Makes a state that has `directory` as its own default directory, or as
+    /// the directory of the host.
+    private func makeState(in directory: URL, ofHost: Bool) throws -> ShellState {
+        ofHost
+            ? try ShellState(preferredDirectory: directory)
+            : try ShellState(preferredDirectory: nil, defaultDirectory: directory)
+    }
+
+    /// The user removes the files by hand. The file `log` is from an earlier
+    /// version.
+    @Test("The end of a state keeps its output in each directory, and keeps an old log", arguments: [false, true])
+    func theEndOfAStateKeepsItsOutput(ofHost: Bool) async throws {
         let directory = try makeTempDirectory().appendingPathComponent(Self.shellStoreDirectoryName)
-        var state: ShellState? = try ShellState(preferredDirectory: directory)
-        #expect(state?.temporaryFallback == nil)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let oldLog = directory.appendingPathComponent("log")
+        try Data("old".utf8).write(to: oldLog)
+        var state: ShellState? = try makeState(in: directory, ofHost: ofHost)
+        try await state?.startCommand("echo", commandID: ToolContext.makeCompletionToken())
+        #expect(outputFolders(of: directory).count == 1)
 
         state = nil
 
-        #expect(FileManager.default.fileExists(atPath: directory.path))
+        #expect(outputFolders(of: directory).count == 1)
+        #expect(try Data(contentsOf: oldLog) == Data("old".utf8))
+    }
+
+    @Test("Only the user can read the output")
+    func onlyTheUserCanReadTheOutput() async throws {
+        let state = try makeState()
+        let output = try await state.startCommand("echo", commandID: ToolContext.makeCompletionToken())
+        #expect(try mode(of: output.folder) == 0o700)
+        let files = try FileManager.default.contentsOfDirectory(
+            at: output.folder, includingPropertiesForKeys: nil)
+        #expect(files.count == 3)
+        for file in files {
+            #expect(try mode(of: file) == 0o600)
+        }
+    }
+
+    /// The user removes the files by hand.
+    @Test("A new store keeps the output of a process that is not alive, in each directory", arguments: [false, true])
+    func aNewStoreKeepsTheOutputOfADeadProcess(ofHost: Bool) async throws {
+        let directory = try makeTempDirectory().appendingPathComponent(Self.shellStoreDirectoryName)
+        let alive = try makeState(in: directory, ofHost: ofHost)
+        try await alive.startCommand("echo", commandID: ToolContext.makeCompletionToken())
+        let dead = ShellOutputFolder.name(sessionID: UUID().uuidString, owner: CrashReapFixture.deadOwner)
+        let noOwner = ShellOutputFolder.name(sessionID: UUID().uuidString, owner: nil)
+        for name in [dead, noOwner, "notes"] {
+            try FileManager.default.createDirectory(
+                at: directory.appendingPathComponent("output/\(name)"), withIntermediateDirectories: true)
+        }
+
+        try makeState(in: directory, ofHost: ofHost).reapLeftovers()
+
+        let kept = [alive.outputFolderName, dead, noOwner, "notes"]
+        #expect(outputFolders(of: directory) == kept.sorted())
+    }
+
+    /// The store that a host opens on its own directory, and the folder that a
+    /// host gives to a call.
+    @Test("A new store keeps the output of a dead process in each folder of the host")
+    func aNewStoreKeepsTheOutputOfTheHost() async throws {
+        let temporary = try makeTempDirectory()
+        let directory = temporary.appendingPathComponent(Self.shellStoreDirectoryName)
+        let callFolder = temporary.appendingPathComponent("call", isDirectory: true)
+        let dead = ShellOutputFolder.name(sessionID: UUID().uuidString, owner: CrashReapFixture.deadOwner)
+        let leftovers = [directory.appendingPathComponent("output"), callFolder].map {
+            $0.appendingPathComponent("\(dead)/shell.log")
+        }
+        for file in leftovers {
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("text".utf8).write(to: file)
+        }
+
+        var store: ShellStore? = try ShellStore(storeDirectory: directory)
+        try await store?.state.startCommand(
+            "echo", commandID: ToolContext.makeCompletionToken(), hostFolder: callFolder)
+        store = nil
+
+        for file in leftovers {
+            #expect(try Data(contentsOf: file) == Data("text".utf8))
+        }
+    }
+
+    @Test("Two commands in two folders of the host have their output there, and the state removes nothing")
+    func theFolderOfTheHostBelongsToTheCommand() async throws {
+        let temporary = try makeTempDirectory()
+        let hosts = ["a", "b"].map { temporary.appendingPathComponent($0, isDirectory: true) }
+        var state: ShellState? = try makeState(in: temporary)
+        for host in hosts {
+            let token = ToolContext.makeCompletionToken()
+            let output = try #require(
+                try await state?.startCommand("echo", commandID: token, hostFolder: host))
+            try output.append(Array("\(host.lastPathComponent)\n".utf8), from: .stdout)
+            #expect(output.folder.deletingLastPathComponent().standardizedFileURL == host.standardizedFileURL)
+            #expect(try await state?.getLines(commandID: token).map(\.text) == [host.lastPathComponent])
+        }
+
+        state = nil
+
+        for host in hosts {
+            let files = try FileManager.default.subpathsOfDirectory(atPath: host.path)
+            #expect(files.count == 4, "one folder and three files: \(files)")
+        }
+    }
+
+    @Test("An output that the host removed throws outputGone, and grep names it")
+    func aRemovedOutputIsGone() async throws {
+        let temporary = try makeTempDirectory()
+        let host = temporary.appendingPathComponent("host", isDirectory: true)
+        let state = try makeState(in: temporary)
+        let gone = ToolContext.makeCompletionToken()
+        let kept = ToolContext.makeCompletionToken()
+        try await state.startCommand("gone", commandID: gone, hostFolder: host)
+        try await state.startCommand("kept", commandID: kept)
+        try await state.appendLines(commandID: gone, stdout: ["word"])
+        try await state.appendLines(commandID: kept, stdout: ["word"])
+        try FileManager.default.removeItem(at: host)
+
+        await #expect {
+            _ = try await state.getLines(commandID: gone)
+        } throws: { error in
+            guard case ShellStateError.outputGone(gone) = error else { return false }
+            return error.localizedDescription.contains("its files were removed")
+        }
+        let found = try await state.grep(pattern: "word")
+        #expect(found.results.map(\.commandID) == [kept])
+        #expect(Array(found.readErrors.keys) == [gone])
     }
 
     // MARK: - Process bookkeeping
@@ -565,7 +630,7 @@ struct ShellStateTests {
         let token = ToolContext.makeCompletionToken()
         let before = Date()
 
-        await state.startCommand("ls -la", commandID: token)
+        try await state.startCommand("ls -la", commandID: token)
 
         let record = try #require(await state.record(commandID: token))
         #expect(record.id == token)
@@ -584,7 +649,7 @@ struct ShellStateTests {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("echo done", commandID: token)
+        try await state.startCommand("echo done", commandID: token)
         await state.completeCommand(commandID: token, exitCode: 0)
 
         let record = try #require(await state.record(commandID: token))
@@ -602,7 +667,7 @@ struct ShellStateTests {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("sleep 999", commandID: token)
+        try await state.startCommand("sleep 999", commandID: token)
         await state.completeCommand(commandID: token, status: .timedOut, exitCode: -1)
 
         let record = try #require(await state.record(commandID: token))
@@ -625,7 +690,7 @@ struct ShellStateTests {
         // holds a pid that exists, and the test spawns no child of its own.
         let group = getpid()
 
-        await state.startCommand("sleep 60", commandID: token)
+        try await state.startCommand("sleep 60", commandID: token)
         // The signal sends nothing: this test never kills, and a kill of this
         // group would end the test process.
         await state.registerProcess(
@@ -653,7 +718,7 @@ struct ShellStateTests {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("echo done", commandID: token)
+        try await state.startCommand("echo done", commandID: token)
         await state.completeCommand(commandID: token, exitCode: 0)
 
         let call = Task { await state.groupToCancel(commandID: token) }
@@ -675,7 +740,7 @@ struct ShellStateTests {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("echo hi", commandID: token)
+        try await state.startCommand("echo hi", commandID: token)
         await state.completeIfRunning(commandID: token, status: .completed, exitCode: 0)
 
         let record = try #require(await state.record(commandID: token))
@@ -694,7 +759,7 @@ struct ShellStateTests {
         let state = try makeState()
         let token = ToolContext.makeCompletionToken()
 
-        await state.startCommand("sleep 60", commandID: token)
+        try await state.startCommand("sleep 60", commandID: token)
         await state.completeCommand(commandID: token, status: .killed, exitCode: nil)
 
         // The completion the runner posts after the run must do nothing now.

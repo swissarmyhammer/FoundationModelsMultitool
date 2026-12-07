@@ -143,14 +143,13 @@ extension SessionsToolText {
         singleLine("\(text) is not a message id. A message id is a ULID of 26 characters. \(own: findMessageSentence)")
     }
 
-    /// The corrective of a reply to an id that no message to the caller has,
-    /// or whose sender the caller cannot see.
+    /// The corrective of a reply to an id that no message to the caller has.
     ///
     /// - Parameter id: The id.
     /// - Returns: The corrective, which names `readInbox` and `sendMessage`.
     static func unknownMessage(_ id: MailID) -> String {
         """
-        You got no message with the id \(id) from a sender that you can see. \(findMessageSentence) \
+        You got no message with the id \(id). \(findMessageSentence) \
         To write to a session with no message to answer, call \(sendMessageVerb).
         """
     }

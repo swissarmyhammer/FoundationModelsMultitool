@@ -379,8 +379,9 @@ extension SessionsGraphAPI {
                     + "session with no share gives NOT_SHARED. Gives the session. \(noSharerRule)"),
             mutationField(
                 .stopSharing, at: SessionsGraphResolver.stopSharingSession, input: "The shared session.",
-                description: "Stops the share of a session: its link then opens nothing. Copies that people saved "
-                    + "stay. A session with no share gives NOT_SHARED. Gives the session. \(noSharerRule)"),
+                description: "Stops the share of a session with no undo: its link opens nothing, and a new share has "
+                    + "a new link. Copies that people saved stay. A session with no share gives NOT_SHARED. "
+                    + "Gives the session. \(noSharerRule)"),
         ]
     }
 }

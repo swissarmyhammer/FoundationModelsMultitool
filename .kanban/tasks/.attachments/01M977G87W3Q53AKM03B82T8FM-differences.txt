@@ -1,0 +1,202 @@
+DIFF [b2, b1] cuts (0, 1, 2) hidden at 0 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]"] 
+  without ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]"]
+DIFF [b2, b1] cuts (1, 2, 2) hidden at 1 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]"] 
+  without []
+DIFF [rmB, b1] cuts (0, 1, 2) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\", \"B:v1\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\", \"B:v1\"]"]
+DIFF [rmB, b2] cuts (0, 1, 2) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v2\"]", "rm1[\"A:a\", \"B:v2\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\", \"B:v2\"]"]
+DIFF [b2, b1, b2] cuts (0, 1, 2) hidden at 0 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]"] 
+  without ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]"]
+DIFF [b2, b1, b2] cuts (1, 1, 3) hidden at 1 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]"] 
+  without ["rm0[\"B:v2\"]"]
+DIFF [b2, b1, b2] cuts (1, 2, 2) hidden at 1 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]"] 
+  without ["rm0[\"B:v2\"]"]
+DIFF [b2, b1, b2] cuts (1, 2, 3) hidden at 1 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]"] 
+  without ["rm0[\"B:v2\"]"]
+DIFF [b2, b1, b2] cuts (1, 3, 3) hidden at 1 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]"] 
+  without ["rm0[\"B:v2\"]"]
+DIFF [b2, b1, rmB] cuts (0, 1, 2) hidden at 0 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"]
+DIFF [b2, b1, rmB] cuts (1, 1, 3) hidden at 1 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm0[\"B:v2\"]", "rm1[\"A:a\"]"]
+DIFF [b2, b1, rmB] cuts (1, 2, 2) hidden at 1 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"A:a\"]"]
+DIFF [b2, b1, rmB] cuts (1, 2, 3) hidden at 1 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"A:a\"]"]
+DIFF [b2, b1, rmA] cuts (0, 1, 2) hidden at 0 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]"] 
+  without ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]"]
+DIFF [b2, b1, rmA] cuts (0, 1, 3) hidden at 0 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]"] 
+  without ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]"]
+DIFF [b2, b1, rmA] cuts (0, 3, 3) hidden at 0 
+  with    ["rm1[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]"] 
+  without ["rm1[\"B:v1\"]", "rm1[\"B:v1\"]"]
+DIFF [b2, b1, rmA] cuts (1, 2, 2) hidden at 1 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]"] 
+  without ["rm1[\"B:v1\"]"]
+DIFF [b2, b1, rmA] cuts (1, 2, 3) hidden at 1 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]"] 
+  without ["rm1[\"B:v1\"]"]
+DIFF [b2, rmB, b1] cuts (0, 1, 3) hidden at 0 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]", "rm1[\"A:a\", \"B:v1\"]"] 
+  without ["rm0[\"B:v2\"]", "rm1[\"A:a\", \"B:v1\"]"]
+DIFF [b2, rmB, b1] cuts (0, 2, 3) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]", "rm1[\"A:a\", \"B:v1\"]"] 
+  without ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\", \"B:v1\"]"]
+DIFF [b2, rmB, b1] cuts (1, 2, 3) hidden at 1 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\", \"B:v1\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\", \"B:v1\"]"]
+DIFF [b2, rmB, b1] cuts (1, 3, 3) hidden at 1 
+  with    ["rm0[\"B:v2\"]", "rm1[\"A:a\", \"B:v1\"]"] 
+  without ["rm1[\"A:a\", \"B:v1\"]"]
+DIFF [b2, rmB, b2] cuts (1, 2, 3) hidden at 1 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v2\"]", "rm1[\"A:a\", \"B:v2\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\", \"B:v2\"]"]
+DIFF [b2, rmA, b1] cuts (0, 1, 3) hidden at 0 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]", "rm1[\"B:v1\"]"] 
+  without ["rm0[\"B:v2\"]", "rm1[\"B:v1\"]"]
+DIFF [b2, rmA, b1] cuts (0, 2, 3) hidden at 0 
+  with    ["rm1[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]", "rm1[\"B:v1\"]"] 
+  without ["rm1[\"B:v2\"]", "rm1[\"B:v1\"]"]
+DIFF [b2, rmA, b1] cuts (0, 3, 3) hidden at 0 
+  with    ["rm1[\"B:v1\"]", "rm0[\"B:v2\"]", "rm1[\"B:v1\"]"] 
+  without ["rm1[\"B:v1\"]", "rm1[\"B:v1\"]"]
+DIFF [rmB, b1, b2] cuts (0, 1, 2) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\", \"B:v1\"]", "rm0[\"B:v2\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\", \"B:v1\"]", "rm0[\"B:v2\"]"]
+DIFF [rmB, b1, b2] cuts (0, 1, 3) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v2\"]", "rm1[\"A:a\", \"B:v2\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\", \"B:v2\"]"]
+DIFF [rmB, b1, rmB] cuts (0, 1, 2) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\", \"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\", \"B:v1\"]", "rm1[\"A:a\"]"]
+DIFF [rmB, b1, rmA] cuts (0, 1, 2) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\", \"B:v1\"]", "rm1[\"B:v1\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\", \"B:v1\"]", "rm1[\"B:v1\"]"]
+DIFF [rmB, b1, rmA] cuts (0, 1, 3) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]", "rm1[\"B:v1\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"B:v1\"]", "rm1[\"B:v1\"]"]
+DIFF [rmB, b2, b1] cuts (0, 1, 2) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v2\"]", "rm1[\"A:a\", \"B:v2\"]", "rm0[\"B:v1\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\", \"B:v2\"]", "rm0[\"B:v1\"]"]
+DIFF [rmB, b2, b1] cuts (0, 1, 3) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\", \"B:v1\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\", \"B:v1\"]"]
+DIFF [rmB, b2, b1] cuts (0, 2, 3) hidden at 0 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\", \"B:v1\"]"] 
+  without ["rm0[\"B:v2\"]", "rm1[\"A:a\", \"B:v1\"]"]
+DIFF [rmB, b2, b1] cuts (2, 3, 3) hidden at 2 
+  with    ["rm0[\"B:v2\"]", "rm0[\"B:v1\"]"] 
+  without []
+DIFF [rmB, b2, rmB] cuts (0, 1, 2) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v2\"]", "rm1[\"A:a\", \"B:v2\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\", \"B:v2\"]", "rm1[\"A:a\"]"]
+DIFF [rmB, b2, rmA] cuts (0, 1, 2) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v2\"]", "rm1[\"A:a\", \"B:v2\"]", "rm1[\"B:v2\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\", \"B:v2\"]", "rm1[\"B:v2\"]"]
+DIFF [rmB, b2, rmA] cuts (0, 1, 3) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v2\"]", "rm1[\"B:v2\"]", "rm1[\"B:v2\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"B:v2\"]", "rm1[\"B:v2\"]"]
+DIFF [rmB, rmA, b1] cuts (0, 1, 3) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]", "rm1[\"B:v1\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"B:v1\"]", "rm1[\"B:v1\"]"]
+DIFF [rmB, rmA, b1] cuts (0, 2, 3) hidden at 0 
+  with    ["rm2[]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]", "rm1[\"B:v1\"]"] 
+  without ["rm2[]", "rm1[\"B:v1\"]", "rm1[\"B:v1\"]"]
+DIFF [rmB, rmA, b2] cuts (0, 1, 3) hidden at 0 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v2\"]", "rm1[\"B:v2\"]", "rm1[\"B:v2\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"B:v2\"]", "rm1[\"B:v2\"]"]
+DIFF [rmB, rmA, b2] cuts (0, 2, 3) hidden at 0 
+  with    ["rm2[]", "rm0[\"B:v2\"]", "rm1[\"B:v2\"]", "rm1[\"B:v2\"]"] 
+  without ["rm2[]", "rm1[\"B:v2\"]", "rm1[\"B:v2\"]"]
+DIFF [rmA, b2, b1] cuts (0, 0, 3) hidden at 1 
+  with    ["rm1[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]"] 
+  without ["rm1[\"B:v1\"]"]
+DIFF [rmA, b2, b1] cuts (0, 1, 3) hidden at 1 
+  with    ["rm1[\"B:v1\"]", "rm1[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]"] 
+  without ["rm1[\"B:v1\"]", "rm1[\"B:v1\"]"]
+DIFF [rmA, b2, b1] cuts (0, 2, 3) hidden at 0 
+  with    ["rm1[\"B:v2\"]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]"] 
+  without ["rm1[\"B:v2\"]", "rm1[\"B:v1\"]"]
+DIFF [rmA, b2, b1] cuts (0, 2, 3) hidden at 1 
+  with    ["rm1[\"B:v2\"]", "rm1[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]"] 
+  without ["rm1[\"B:v2\"]", "rm1[\"B:v1\"]"]
+DIFF [rmA, b2, b1] cuts (0, 3, 3) hidden at 1 
+  with    ["rm1[\"B:v1\"]", "rm1[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]"] 
+  without ["rm1[\"B:v1\"]", "rm1[\"B:v1\"]"]
+DIFF [rmA, b2, b1] cuts (1, 1, 3) hidden at 1 
+  with    ["rm1[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]"] 
+  without ["rm1[\"B:v1\"]"]
+DIFF [rmA, b2, b1] cuts (1, 2, 3) hidden at 1 
+  with    ["rm1[\"B:v2\"]", "rm0[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]"] 
+  without ["rm1[\"B:v2\"]", "rm0[\"B:v1\"]"]
+DIFF [rmA, b2, b1] cuts (1, 3, 3) hidden at 1 
+  with    ["rm1[\"B:v1\"]", "rm0[\"B:v2\"]", "rm0[\"B:v1\"]"] 
+  without ["rm1[\"B:v1\"]"]
+DIFF [rmA, b2, rmB] cuts (1, 1, 3) hidden at 1 
+  with    ["rm1[\"B:v1\"]", "rm0[\"B:v2\"]", "rm1[]"] 
+  without ["rm1[\"B:v1\"]", "rm1[]"]
+DIFF [rmA, rmB, b1] cuts (0, 2, 3) hidden at 0 
+  with    ["rm2[]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]", "rm1[\"B:v1\"]"] 
+  without ["rm2[]", "rm1[\"B:v1\"]", "rm1[\"B:v1\"]"]
+DIFF [rmA, rmB, b1] cuts (1, 2, 3) hidden at 1 
+  with    ["rm2[]", "rm0[\"B:v1\"]", "rm1[\"B:v1\"]"] 
+  without ["rm2[]", "rm1[\"B:v1\"]"]
+DIFF [rmA, rmB, b2] cuts (0, 2, 3) hidden at 0 
+  with    ["rm2[]", "rm0[\"B:v2\"]", "rm1[\"B:v2\"]", "rm1[\"B:v2\"]"] 
+  without ["rm2[]", "rm1[\"B:v2\"]", "rm1[\"B:v2\"]"]
+DIFF [rmA, rmB, b2] cuts (1, 2, 3) hidden at 1 
+  with    ["rm2[]", "rm0[\"B:v2\"]", "rm1[\"B:v2\"]"] 
+  without ["rm2[]", "rm1[\"B:v2\"]"]
+DIFF [rmA, rmB, a1] cuts (0, 0, 3) hidden at 1 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\"]"]
+DIFF [rmA, rmB, a1] cuts (0, 1, 3) hidden at 1 
+  with    ["rm1[\"B:v1\"]", "rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"B:v1\"]", "rm1[\"A:a\"]", "rm1[\"A:a\"]"]
+DIFF [rmA, rmB, a1] cuts (0, 2, 3) hidden at 1 
+  with    ["rm2[]", "rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm2[]", "rm1[\"A:a\"]", "rm1[\"A:a\"]"]
+DIFF [rmA, rmB, a1] cuts (0, 3, 3) hidden at 1 
+  with    ["rm1[\"A:a\"]", "rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\"]", "rm1[\"A:a\"]"]
+DIFF [rmA, a1, rmB] cuts (0, 0, 3) hidden at 1 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\"]"]
+DIFF [rmA, a1, rmB] cuts (0, 0, 3) hidden at 2 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\"]"]
+DIFF [rmA, a1, rmB] cuts (0, 1, 3) hidden at 1 
+  with    ["rm1[\"B:v1\"]", "rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"B:v1\"]", "rm1[\"A:a\"]", "rm1[\"A:a\"]"]
+DIFF [rmA, a1, rmB] cuts (0, 1, 3) hidden at 2 
+  with    ["rm1[\"B:v1\"]", "rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"B:v1\"]", "rm1[\"A:a\"]", "rm1[\"A:a\"]"]
+DIFF [rmA, a1, rmB] cuts (0, 2, 3) hidden at 1 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\"]"]
+DIFF [rmA, a1, rmB] cuts (0, 2, 3) hidden at 2 
+  with    ["rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\"]"]
+DIFF [rmA, a1, rmB] cuts (0, 3, 3) hidden at 1 
+  with    ["rm1[\"A:a\"]", "rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\"]", "rm1[\"A:a\"]"]
+DIFF [rmA, a1, rmB] cuts (0, 3, 3) hidden at 2 
+  with    ["rm1[\"A:a\"]", "rm1[\"A:a\"]", "rm0[\"B:v1\"]", "rm1[\"A:a\"]"] 
+  without ["rm1[\"A:a\"]", "rm1[\"A:a\"]", "rm1[\"A:a\"]"]
+total 1850 different 67 ["other": 22, "B goes back to v1": 45] lost 0 max reads after the start for each step 0.8

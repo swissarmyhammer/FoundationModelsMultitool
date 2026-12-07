@@ -85,6 +85,45 @@ comments:
     - commit: f9350158 (session-conformance), in the next push
     - review: 0 findings by hand; the card goes to done when the engine part of all its commits is clean
   timestamp: 2026-12-07T01:56:16.833918+00:00
+- actor: claude-code
+  id: 01m978jp98mgffkb8jmxfjhbka
+  text: |-
+    ### review — findings (engine part of d8f8d119, 77152f41 and f9350158)
+    - range: `review sha aefae278..6cfe1ca5`, all validators, run one time
+    - tasks: 42 attempted, 0 failed, 0 skipped. Full range: 4 findings, 13 confirmed, 7 refuted.
+    - findings of this card: 1, `Tests/FoundationModelsMultitoolTests/SessionsEditTests.swift:300`. It is in the new section of the description.
+    - the check in the code: d8f8d119 adds the test `anUntagHasNoTagRule`, and 77152f41 adds the helper `tags(after:_:of:)`. The two are new in the range, and the statement is true.
+    - for the correction: the helper gives only the tags. The test also checks that the endpoint gives no error code, so the helper must give the codes too, or that check is lost. `aStoredTagOutsideTheRuleGoesAway` also changes the title, which the helper cannot do now.
+    - not read by the engine, because no validator matches: the golden `sessions.graphql`, which 77152f41 changes
+    - next: correct the finding. The card stays in review.
+
+    step: review
+    outcome: findings
+    evidence: 1 finding — Tests/FoundationModelsMultitoolTests/SessionsEditTests.swift:300
+    task: ^6g9brb2
+  timestamp: 2026-12-07T03:25:53.832343+00:00
+- actor: wballard
+  id: 01m988cjacj809qyqgfp37erx4
+  text: 'On branch first-sentences-2 (commit a78986db): anUntagHasNoTagRule calls tags(after:_:of:). The helper now also checks that the endpoint gives no error code, at the place of the caller (sourceLocation). aStoredTagOutsideTheRuleGoesAway stays: it also changes and checks the title, which the helper does not do.'
+  timestamp: 2026-12-07T12:41:47.596181+00:00
+- actor: wballard
+  id: 01m988kvpxykpdbjxqdd52dkp7
+  text: |-
+    ### implement — changed
+    - evidence: first-sentences-2 8587145c (merge of origin/main 498be0c5); swift test: 3874 tests in 324 suites passed, with Extras ef3ec29
+    - next: review
+  timestamp: 2026-12-07T12:45:46.589914+00:00
+- actor: claude-code
+  id: 01m9892akjyq215z5tdr0m443y
+  text: |-
+    ### review — clean by hand (a78986db on first-sentences-2 8587145c); the engine part is open
+    - evidence: 0 findings in a78986db~1..a78986db. The five rule scripts gave no result on the 14 changed Swift files.
+    - earlier finding of 2026-12-06 20:49 (SessionsEditTests.swift:300): corrected. anUntagHasNoTagRule calls tags(after:_:of:) and expects the tags of the tool and of the endpoint. Its box stays checked.
+    - verified, the helper: it expects that the endpoint gives no error code, with the messages in the text of the failure. It gives sourceLocation, whose default is the line of the caller, so a failure points to the test that calls it. No caller of the helper expects an error of the endpoint. aStoredTagOutsideTheRuleGoesAway stays, because it also changes the title, which the helper does not do.
+    - safe to push: yes.
+    - not checked: the engine part. No build and no test ran.
+    - next: run the engine review. The card stays in review.
+  timestamp: 2026-12-07T12:53:40.594325+00:00
 depends_on:
 - 01M96VDBJGFGNR04G9EF0WXG25
 position_column: review
@@ -124,3 +163,9 @@ Part by hand, range 77c16ef1~1..77c16ef1. The engine part is open.
 Part by hand, ranges d8f8d119~1..d8f8d119 and 77152f41~1..77152f41. The lines are those of 77152f41. The engine part is open.
 
 - [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolChangeOperations.swift:160` (a correction must have a test that fails without it) — No test reads the text of `tags` of `tag session`. This is the correction of the first finding of iteration 1. `sessions.graphql` has only the text of the endpoint, and `sessions-shared-parameters.txt` has only the text of `add session`, the first operation with `tags`. `ToolParameterDescriptionTests` finds only an empty text. Failure: put the old literal with "1 to 64 characters" back, or write only "The tags to add." Each test still passes, and the verb `tag session` tells the model an old rule or no rule. Correction: a test that expects that the description of `tags` in `TagSession.parameterMetadata` contains `SessionsToolText.tagRule`, as `aConstantDescriptionIsInTheSchema` does for `PinSession`.
+
+## Review Findings (2026-12-06 20:49)
+
+> Scope: the engine part, `review sha aefae278..6cfe1ca5`, run one time: 42 tasks attempted, 0 failed, 0 skipped. The engine reviewed only the lines that the range added or modified. The commits of this card in the range are d8f8d119, 77152f41 and f9350158. The lines are those of 6cfe1ca5.
+
+- [x] `Tests/FoundationModelsMultitoolTests/SessionsEditTests.swift:300` `reuse/reuse` — The new test `anUntagHasNoTagRule` repeats by hand the tool call and the endpoint mutation that the `tags(after:_:of:)` helper, added in this same change, already performs. Two copies of the same run-tool-then-run-mutation sequence will drift apart when one of them is fixed. Rewrite `anUntagHasNoTagRule` to call `Self.tags(after: ("untag session", "untagSession"), ["my tag", "not here"], of: ["my tag", "kept"])`, then assert the returned sets and the endpoint error codes. Consider the same change for `aStoredTagOutsideTheRuleGoesAway`, if its shape fits the helper.

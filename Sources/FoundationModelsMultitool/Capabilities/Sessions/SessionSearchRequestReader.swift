@@ -76,7 +76,10 @@ struct SessionSearchFilter: Sendable {
 }
 
 extension SessionsVisibility {
-    /// The number of sessions of a search that names no limit (D207 (g)).
+    /// The number of sessions of a search of the endpoint that names no
+    /// `first` (D207 (g)). The tool gives
+    /// ``SessionsToolInput/defaultPageSize``. The endpoint changes to pages
+    /// with the shared page type of FoundationModelsExtras.
     static let defaultSearchLimit = 20
 
     /// The path of the folder of the caller in a `folder:` token and in the
@@ -102,7 +105,7 @@ extension SessionsVisibility {
             session: arguments.session,
             // A search has no largest limit: the searcher ranks each session in any case (D207 (c)), and the limit
             // cuts only the list of the answer.
-            limit: SessionsToolInput.listLimit(arguments.limit) ?? Self.defaultSearchLimit,
+            limit: SessionsToolInput.listLimit(arguments.limit) ?? SessionsToolInput.defaultPageSize,
             cursor: arguments.cursor,
             includesExternalSessions: filter == nil && arguments.session == nil)
     }

@@ -267,8 +267,54 @@ comments:
     - review: findings — the engine on 73c22ce3..aefae278 (105 tasks, 0 failed, 0 skipped) gave 3 findings: SessionsToolText+Changes.swift:126 and :147, SessionsReadTests.swift:398. All three are about repeated code, and none is from an earlier review.
     - next: one implementer removes the repeated code, then a review by hand and the engine on that commit
   timestamp: 2026-12-07T02:48:16.552480+00:00
-position_column: review
-position_ordinal: 8d80
+- actor: claude-code
+  id: 01m9773efvjezqn2scdbz2ch61
+  text: |-
+    step: implement (the findings of 2026-12-06 20:45)
+    outcome: changed
+    evidence: 37c526d0 on the branch `read-session-findings`, from origin/main 6cfe1ca5; 2 files; the filter `Session` with Extras e19286f7: 795 tests passed, 0 failed.
+
+    - One private function `answer(_:_:then:)` has the shape of `started`, `archived` and `unarchived`. `forked` had the same shape, so it uses the function too. The other texts of the file have a different shape. No text that a model reads changed.
+    - `SessionsReadTests.nextOffset(in:)` is the one parse of the next offset.
+  timestamp: 2026-12-07T03:00:05.755108+00:00
+- actor: claude-code
+  id: 01m977km3fqk47r5a91tzb8bab
+  text: |-
+    ### review — clean (37c526d0, only the part by hand; the engine part is open)
+    - evidence: 0 findings. The five rule scripts gave no result on the 2 changed Swift files. The three findings of the section 2026-12-06 20:45 are corrected, and their boxes stay checked.
+    - verified, the four answers: `answer(_:_:then:)` gives the verb, " session ", the part of the session, ". " and the sentence, which is the same text as before for `started`, `archived`, `unarchived` and `forked`. The part of the session is a `SessionsToolLine`, so it is not quoted a second time. The agent, the folder, the short id and the slug go through the same `word:` and JSON string rules as before, also with special characters. Only constants of the source go through `own:`.
+    - verified, the test helper: `nextOffset(in:)` has the same pattern as the two old copies. With no next offset it gives nil, the pages end too early, and the two tests then fail, because they compare the pages with the expected numbers.
+    - not checked: the engine part. No build and no test ran.
+    - next: run the engine review on 37c526d0. The card stays in `review`.
+  timestamp: 2026-12-07T03:08:55.791904+00:00
+- actor: claude-code
+  id: 01m977n4ys9y696q0bpep0vb4b
+  text: |-
+    ### finish iteration 7 — clean by hand, the engine part is open
+    - implement: changed — one function for the shape of four answers, and one test helper
+    - test: green — swift test on eaccf579, 3862 tests in 322 suites passed
+    - commit: 37c526d0, on main with eaccf579
+    - review: 0 findings by hand; the card goes to done when the engine part of 37c526d0 is clean
+  timestamp: 2026-12-07T03:09:45.817375+00:00
+- actor: claude-code
+  id: 01m989pdgsw56kkc4yyvfm049m
+  text: |-
+    ### review — clean (engine part of 37c526d0), card moved to done
+    - range: `review sha 6cfe1ca5..498be0c5`, all validators, run one time
+    - tasks: 42 attempted, 0 failed, 0 skipped. Full range: 3 findings confirmed, 4 refuted. None is on this card.
+    - 37c526d0: the engine read `SessionsToolText+Changes.swift` and `SessionsReadTests.swift`, 0 findings. The three findings of the engine run `73c22ce3..aefae278` are checked.
+    - engine part of each commit of the card on main: 950a7f8b to ee9d66b5 in `73c22ce3..aefae278` (3 findings, all checked); 37c526d0 (0 findings) in this run.
+    - open boxes: 0.
+    - branches outside main: no commit for this card.
+    - The card moved from review to done.
+
+    step: review
+    outcome: clean
+    evidence: 0 findings on this card; 42 tasks attempted, 0 failed, 0 skipped
+    task: ^qbw78vh
+  timestamp: 2026-12-07T13:04:38.937015+00:00
+position_column: done
+position_ordinal: ffffffffc280
 title: 'Session catalog 7: read session, where a line is a message'
 ---
 ## Context
@@ -340,6 +386,6 @@ Scope: `106f919f` and `fcaf34ed`. This is the fourth check by hand and the five 
 
 Scope: the engine on `73c22ce3..aefae278`, all validators. 105 tasks attempted, 0 failed, 0 skipped. 3 findings confirmed, 18 refuted. The three findings are on lines of this card, and each one was checked in the code. The line numbers are those of `aefae278`. The first two lines are from `106f919f`: the three functions had the same shape before this range, and `106f919f` changed the body of each one. The third line is from `ebfa53dd`, and its first copy is from `677b4e08`.
 
-- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Changes.swift:126` `duplication/duplication` — The `archived` function repeats the shape of `started` (line 68) and `unarchived` (line 147). Each one builds a single line from a fixed verb, the `identity(of:)` text, and one sentence constant. The three functions differ only by the verb and the sentence, so they can drift apart. One helper with those two values as arguments would hold the shape once. Add one private helper, for example `answer(_ verb: SessionsToolLine, of summary: SessionSummary, then sentence: String) -> String`. Have `started`, `archived` and `unarchived` call it with their verb and sentence. Keep the two sentence constants as they are.
-- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Changes.swift:147` `duplication/duplication` — The `unarchived` function is a near-verbatim copy of `archived` (line 126). It differs only by the verb `Unarchived` and the sentence constant. Both copies must change together if the answer shape changes. Route `unarchived` and `archived` through the same shared helper, with their verb and sentence as arguments. See the suggestion on line 126.
-- [ ] `Tests/FoundationModelsMultitoolTests/SessionsReadTests.swift:398` `reuse/reuse` — The next-offset parse `answer.firstMatch(of: #/, offset (\d+)\.$/#).flatMap { Int($0.output.1) }` is copied from the identical line in `thePagesGiveEachMessageOneTime`. Two copies of the footer regex can drift apart, and a change to the footer text would have to be made in two places. Move the parse into one `private static func nextOffset(in answer: String) -> Int?` beside `numbers(in:)`, and call it from both the tests at lines 263 and 398.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Changes.swift:126` `duplication/duplication` — The `archived` function repeats the shape of `started` (line 68) and `unarchived` (line 147). Each one builds a single line from a fixed verb, the `identity(of:)` text, and one sentence constant. The three functions differ only by the verb and the sentence, so they can drift apart. One helper with those two values as arguments would hold the shape once. Add one private helper, for example `answer(_ verb: SessionsToolLine, of summary: SessionSummary, then sentence: String) -> String`. Have `started`, `archived` and `unarchived` call it with their verb and sentence. Keep the two sentence constants as they are.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Changes.swift:147` `duplication/duplication` — The `unarchived` function is a near-verbatim copy of `archived` (line 126). It differs only by the verb `Unarchived` and the sentence constant. Both copies must change together if the answer shape changes. Route `unarchived` and `archived` through the same shared helper, with their verb and sentence as arguments. See the suggestion on line 126.
+- [x] `Tests/FoundationModelsMultitoolTests/SessionsReadTests.swift:398` `reuse/reuse` — The next-offset parse `answer.firstMatch(of: #/, offset (\d+)\.$/#).flatMap { Int($0.output.1) }` is copied from the identical line in `thePagesGiveEachMessageOneTime`. Two copies of the footer regex can drift apart, and a change to the footer text would have to be made in two places. Move the parse into one `private static func nextOffset(in answer: String) -> Int?` beside `numbers(in:)`, and call it from both the tests at lines 263 and 398.

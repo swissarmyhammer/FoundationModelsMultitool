@@ -262,10 +262,30 @@ comments:
     evidence: 0 findings of the engine on this card, and no open item in the description; this is only the engine part
     task: ^kadh1g6
   timestamp: 2026-12-07T02:47:31.938568+00:00
+- actor: claude-code
+  id: 01m978jjefjef07crfczk72je3
+  text: |-
+    ### review — clean (engine part of 33ec27a0 and 73b288cc)
+    - range: `review sha aefae278..6cfe1ca5`, all validators, run one time
+    - tasks: 42 attempted, 0 failed, 0 skipped. Full range: 4 findings, 13 confirmed, 7 refuted.
+    - findings of this card: none. The 4 findings are on lines of d8f8d119, 7a22f438 and d9f606a9.
+    - refuted by the engine, on a line of this card: `SessionsErrorCodeTests.swift:218` `reuse/reuse`
+    - the engine part of each commit of this card:
+      - 950b9ee0 and ad24d61d: `review sha 89e1803f..605de58b`, 7 tasks attempted, 0 failed, 0 skipped, 0 findings. The record of this run is on ^mws9fp3 and ^shtrjsg. The files of the two commits are in the scope of the run in the log.
+      - 5383e306 and dac0247c: `review sha 605de58b..73c22ce3`, 2 findings. 33ec27a0 corrects the two, and its review found no fault.
+      - efee40b1 and 81222e79: `review sha 73c22ce3..aefae278`, 0 findings.
+      - 73b288cc and 33ec27a0: this run, 0 findings.
+    - next: the card goes to done. No box is open, and no branch has a newer commit of this card.
+
+    step: review
+    outcome: clean
+    evidence: 0 findings on this card; 42 tasks attempted, 0 failed, 0 skipped
+    task: ^kadh1g6
+  timestamp: 2026-12-07T03:25:49.903696+00:00
 depends_on:
 - 01M96KVKJSZGD0TSFJP00QD8CW
-position_column: review
-position_ordinal: '8880'
+position_column: done
+position_ordinal: ffffffffbf80
 title: 'Session catalog 5: the change feed names and the shared error codes'
 ---
 ## Context

@@ -181,9 +181,9 @@ extension AddMCPServer {
 @Operation(
     verb: "edit", noun: "mcp server",
     description: """
-        Change the given fields of one MCP server, where a given env removes the whole old env, also its secrets, \
-        and a change between command and url removes the old settings. The other fields stay. A new command, args or \
-        url needs the approval of the user.
+        Change the given fields of one MCP server, where a given env replaces the whole old env, and a change \
+        between command and url removes the old settings, each with its secrets and with no undo. The other fields \
+        stay. A new command, args or url needs the approval of the user.
         """)
 struct EditMCPServer {
     /// The name of the server.

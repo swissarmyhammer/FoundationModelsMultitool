@@ -1,7 +1,7 @@
 // `ShellStore` — the shell history several capabilities of one process share.
 //
 // An ACP host runs several sessions in one process, and the sessions that
-// stand in one working directory share ONE shell store: one history, one log,
+// stand in one working directory share ONE shell store: one history,
 // one list of command records. The host makes one `ShellStore` for each such
 // directory and hands it to `ShellCapability.init(store:...)` for each session.
 // The confinement, the live view of the output and the default working
@@ -14,7 +14,7 @@
 
 import Foundation
 
-/// One shell history — its command records and its `.shell/log` — that any
+/// One shell history — its command records and their output — that any
 /// number of `ShellCapability` values share.
 ///
 /// ```swift
@@ -28,12 +28,13 @@ public final class ShellStore: Sendable {
     /// The history actor every capability on this store reads and writes.
     let state: ShellState
 
-    /// The directory the history and the captured output are written into —
-    /// the directory the store asked for, or the temporary fallback when that
-    /// one did not prepare.
-    public var directory: URL {
-        state.logURL.deletingLastPathComponent()
-    }
+    /// The directory of the store: the directory the caller asked for, or the
+    /// default directory when the caller gave none or that one did not prepare.
+    ///
+    /// The output of a command is in this directory, unless the host gives its
+    /// call a folder (`ToolContext.toolOutputFolder`). See
+    /// `ShellCommandOutput` for who removes it.
+    public var directory: URL { state.directory }
 
     /// Makes a store over one directory.
     ///
@@ -41,22 +42,27 @@ public final class ShellStore: Sendable {
     /// throws: the store prepares a directory on disk, and a store that cannot
     /// prepare has nowhere to record a run.
     ///
-    /// The store kills the shell children that a crashed host left in the
-    /// same directory, one time, before the initializer returns.
+    /// The store kills the shell children that a crashed host left in the same
+    /// directory, one time, before the initializer returns. It also removes the
+    /// process records of these children, in each directory, because a record is
+    /// not output: it only tells a later store which child it must end.
     ///
-    /// - Parameter storeDirectory: The directory the history and the captured
-    ///   output of each run are written into. The default, `nil`, takes
-    ///   `<cwd>/.shell` — see `ShellDotfolder.currentDirectory()`. A store that
-    ///   cannot prepare there falls back to a temporary directory rather than
-    ///   throwing.
-    /// - Throws: What `ShellState` throws when neither the store directory nor
-    ///   the temporary fallback prepares.
+    /// **No code removes the output.** The output of each command stays in
+    /// `<store>/output/<folder of the state>`, or in the folder that the host
+    /// gave to the call, in each directory: not at the end of the store, and not
+    /// after a crash. The user removes the files by hand. A host can show their
+    /// size from these folders.
+    ///
+    /// The file `log` of an earlier version can be in the directory. Nothing
+    /// reads it now, and no code removes it.
+    ///
+    /// - Parameter storeDirectory: The directory the output of each run is
+    ///   written into. The default, `nil`, takes `.shell` in the temporary
+    ///   folder of the user. A store that cannot prepare in the given directory
+    ///   also takes that default rather than throwing.
+    /// - Throws: What `ShellState` throws when no directory prepares.
     public init(storeDirectory: URL? = nil) throws {
-        if let storeDirectory {
-            state = try ShellState(preferredDirectory: storeDirectory)
-        } else {
-            state = try ShellState()
-        }
+        state = try ShellState(preferredDirectory: storeDirectory)
         state.reapLeftovers()
     }
 }

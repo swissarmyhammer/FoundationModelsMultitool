@@ -73,6 +73,60 @@ comments:
     - review: the main session read 7a22f438 and found no fault. The findings of iteration 1 are corrected in it. The card goes to done when the engine part of the two commits is clean.
     - each worktree must move its own pin of swift-sdk to 0286fc2 (by the revision in Package.resolved), or the two new tests fail
   timestamp: 2026-12-07T02:18:00.261135+00:00
+- actor: claude-code
+  id: 01m978jtkezywqtc8wfwbs36ce
+  text: |-
+    ### review — findings (engine part of b8ce857e and 7a22f438)
+    - range: `review sha aefae278..6cfe1ca5`, all validators, run one time
+    - tasks: 42 attempted, 0 failed, 0 skipped. Full range: 4 findings, 13 confirmed, 7 refuted.
+    - findings of this card: 1, `Tests/Support/MCPTestServer/ScriptedServer.swift:738`. It is in the new section of the description.
+    - the check in the code: the line is from 7a22f438. Only the last line of the function awaits `first`, so a throw of the second question leaves the first task with no cancel and no wait. The statement is true.
+    - for the correction: `Server.sendAndAwait` of the SDK awaits the value of a task of its own, and a cancel of the caller does not end that wait. With `async let`, a throw of the second question thus waits until the first question has its answer or its error. Make sure that the call cannot wait with no end there.
+    - refuted by the engine, on a line of this card: `MCPElicitationTests.swift:2037` `swift/initialization`
+    - the three boxes of the section 20:10 are still open in the description. The comment of iteration 2 says that 7a22f438 corrects them. This pass did not change the boxes.
+    - next: correct the finding, and check the three older boxes. The card stays in review.
+
+    step: review
+    outcome: findings
+    evidence: 1 finding — Tests/Support/MCPTestServer/ScriptedServer.swift:738
+    task: ^m9d5xdd
+  timestamp: 2026-12-07T03:25:58.254736+00:00
+- actor: claude-code
+  id: 01m9886pn1k5ja6ybbcj82203q
+  text: |-
+    ### implement — changed (the finding ScriptedServer.swift:738, and the three boxes of 20:10)
+
+    - The finding: `addTwiceElicitingTool` now cancels the task of the first question when the call ends, also when the second question throws (`defer { first.cancel() }`). Commit on the branch `mcp-connect-2`, separate from ^k02053s, not pushed.
+    - Why not `async let`: `MCP.Server.requestElicitation` awaits a task that the SDK makes itself (`Server.send` then `sendAndAwait`), and a cancel does not end that wait. Only the answer of the client or `MCP.Server.stop()` ends it. With `async let`, a throw of the second question makes the call wait for the first answer, which can never come, and a failed test hangs. No form gives both: some task must await the SDK, and that task stays until the SDK ends its wait. The chosen form keeps the call and the test free, and the cancel ends the task at once if the SDK reads a cancel. The comment at the code says this.
+    - The three boxes of 20:10, verified in the code of the branch:
+      - Package.swift:140: no sentence names `MCPConsolidationTests`. The comment says that no test reads the URL of the dependency. Verified.
+      - Package.swift:130: the comment gives two examples and says that the log of the fork is the full list, and that upstream must carry each commit of `git log upstream/main..main` before the change back. The comment at the dependency says "the fork and the defects behind it". Verified.
+      - ScriptedServer.swift:715: `addTwiceElicitingTool` asks both questions through `ScriptedServer.ask`, which calls `recordElicitationResult`. Verified.
+
+    step: implement
+    outcome: changed
+    evidence: 1 file — Tests/Support/MCPTestServer/ScriptedServer.swift; focused run of MCPElicitationTests and the MCP suites, 110 tests in 9 suites passed; the full run follows with ^k02053s
+    task: ^m9d5xdd
+  timestamp: 2026-12-07T12:38:35.425141+00:00
+- actor: claude-code
+  id: 01m9893r6ybc8v5j0s63gc8z7c
+  text: |-
+    ### review — findings (the part by hand of 26318293; the engine part is open)
+    - scope: 26318293 in 064b83f6, read in .claude/worktrees/review-064b83f6. No build and no test ran here.
+    - the reason in the comment is true in swift-sdk 0286fc26: `Server.requestElicitation` calls `sendAndAwait`, which awaits `task.value` of an unstructured Task. Its continuation resumes only in `handleResponse` (an answer), in `stop()`, or when the send throws. The end of the message loop does not resume it, and `Server.cancelRequest` only sends a notification. Thus an `async let` makes a call whose second question throws wait for the first answer.
+    - a failed test cannot hang because of this code: after a throw, nothing awaits `first`.
+    - the box of `ScriptedServer.swift:738` stays open. The cancel has no effect with 0286fc26. After a throw of the second question, the first task still waits for a client answer and outlives the call, until an answer or `stop()`. Main has the same task with no cancel, thus main is not worse, and this does not stop the push.
+    - a correction that satisfies the finding: in the swift-sdk fork, `Server.sendAndAwait` ends when its caller is cancelled. It removes the pending response and resumes with `CancellationError`. Then the `async let` of the finding ends at once. This needs a card on the board of the swift-sdk fork. The text was sent to main.
+    - the three boxes of 20:10 are checked from before.
+    - the five scripts by hand on ScriptedServer.swift: exit 0, no output.
+    - not checked: the engine part; a build and a test run.
+    - next: a decision on the correction in the fork, then the engine part.
+
+    step: review
+    outcome: findings
+    evidence: 1 open older item — Tests/Support/MCPTestServer/ScriptedServer.swift:738; 0 new findings by hand on 26318293
+    task: ^m9d5xdd
+  timestamp: 2026-12-07T12:54:27.294340+00:00
 position_column: review
 position_ordinal: '9180'
 title: The MCP elicitation test over HTTP can wait forever
@@ -105,6 +159,12 @@ The files are in the scratchpad of the session, /private/tmp/claude-501/s/081243
 
 The part by hand, range b8ce857e~1..b8ce857e. The engine part is open.
 
-- [ ] `Package.swift:140` — The changed sentence names a guard that does not exist. It says that `MCPConsolidationTests` reads this URL and fails on a change back to upstream. Evidence: commit 22534204 removed that suite, and no file in `Tests` reads the URL of the fork. Failure: a commit changes the URL back to `modelcontextprotocol`, and no such suite fails, but the comment tells the reader that one does. Remove the sentence about the suite.
-- [ ] `Package.swift:130` — The comment says that the fork exists for two corrections, and that the dependency goes back when a released version of upstream carries the two. The fork carries more. Evidence: commit 0a82e31 of the fork corrects `HTTPClientTransport`, so that the wait for the session ID ends at `sseInitializationTimeout`. Upstream main 234e412 does not have it: its task group waits for `signalTask.value`, which a cancel does not end. Commit 0286fc2 of the fork also makes a server request fail at once with `StatelessHTTPServerTransport`. Failure: a person follows the rule when upstream has only the two corrections. A client of a server that gives no session ID then never opens its event stream, and it gets no notification. Name each correction of the fork in the list and in the rule for the change back. The comment at the dependency (`Package.swift:569`) also speaks of one correction only, so make it agree.
-- [ ] `Tests/Support/MCPTestServer/ScriptedServer.swift:715` — `addTwiceElicitingTool` does not call `recordElicitationResult` for its two results. The documentation of `receivedElicitationResults` says that it holds each `elicitation/create` result that an eliciting tool of this server received, and that the tool appends the result before it returns. `addElicitingTool` and `addURLElicitingTool` do this. Failure: a test that uses the new tool reads an empty `receivedElicitationResults` after two answers, and `waitForElicitationResults(count: 1)` waits until the message loop of the server ends. Record each of the two results when it arrives.
+- [x] `Package.swift:140` — The changed sentence names a guard that does not exist. It says that `MCPConsolidationTests` reads this URL and fails on a change back to upstream. Evidence: commit 22534204 removed that suite, and no file in `Tests` reads the URL of the fork. Failure: a commit changes the URL back to `modelcontextprotocol`, and no such suite fails, but the comment tells the reader that one does. Remove the sentence about the suite.
+- [x] `Package.swift:130` — The comment says that the fork exists for two corrections, and that the dependency goes back when a released version of upstream carries the two. The fork carries more. Evidence: commit 0a82e31 of the fork corrects `HTTPClientTransport`, so that the wait for the session ID ends at `sseInitializationTimeout`. Upstream main 234e412 does not have it: its task group waits for `signalTask.value`, which a cancel does not end. Commit 0286fc2 of the fork also makes a server request fail at once with `StatelessHTTPServerTransport`. Failure: a person follows the rule when upstream has only the two corrections. A client of a server that gives no session ID then never opens its event stream, and it gets no notification. Name each correction of the fork in the list and in the rule for the change back. The comment at the dependency (`Package.swift:569`) also speaks of one correction only, so make it agree.
+- [x] `Tests/Support/MCPTestServer/ScriptedServer.swift:715` — `addTwiceElicitingTool` does not call `recordElicitationResult` for its two results. The documentation of `receivedElicitationResults` says that it holds each `elicitation/create` result that an eliciting tool of this server received, and that the tool appends the result before it returns. `addElicitingTool` and `addURLElicitingTool` do this. Failure: a test that uses the new tool reads an empty `receivedElicitationResults` after two answers, and `waitForElicitationResults(count: 1)` waits until the message loop of the server ends. Record each of the two results when it arrives.
+
+## Review Findings (2026-12-06 20:49)
+
+> Scope: the engine part, `review sha aefae278..6cfe1ca5`, run one time: 42 tasks attempted, 0 failed, 0 skipped. The engine reviewed only the lines that the range added or modified. The commits of this card in the range are b8ce857e and 7a22f438. The lines are those of 6cfe1ca5.
+
+- [ ] `Tests/Support/MCPTestServer/ScriptedServer.swift:738` `swift/concurrency` — The first question starts in an unstructured `Task`. If the second `ask` throws at line 740, the function exits without awaiting `first`. The first task then keeps waiting for a client answer and is never cancelled. The task outlives the call it belongs to. Use structured concurrency: `async let first = instance.ask(messages.first, requestedSchema: requestedSchema)`, then `await beforeSecond()`, then `_ = try await instance.ask(messages.second, requestedSchema: requestedSchema)`, then `return Self.buildElicitationResult(from: try await first)`. When the scope exits on a throw, the child task is cancelled and awaited, so nothing leaks.

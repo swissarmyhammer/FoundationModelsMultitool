@@ -21,8 +21,8 @@ import ULID
 @Operation(
     verb: "edit", noun: "session",
     description: """
-        Change the given fields of a session, where tags replaces all its tags and archived true stops its turn and \
-        hides it. The other fields stay.
+        Change the given fields of a session, where tags replaces all its tags and archived true stops all its work \
+        and hides it. The other fields stay.
         """)
 struct EditSession {
     /// The session to change: its id, its short id or its slug.

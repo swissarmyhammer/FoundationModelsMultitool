@@ -196,8 +196,40 @@ comments:
     - commit: 55687de2 (shared-text-constants), not pushed
     - review: clean — by hand, no finding, and 9 of 9 earlier boxes are checked. The engine part is open, so the card stays in review.
   timestamp: 2026-12-07T02:43:09.889312+00:00
-position_column: review
-position_ordinal: 8b80
+- actor: claude-code
+  id: 01m978k324x27nc84zhdhtwb21
+  text: |-
+    ### review — clean (engine part of ea6dc0ca, 7a90afcc and 90b1ea0a)
+    - range: `review sha aefae278..6cfe1ca5`, all validators, run one time
+    - tasks: 42 attempted, 0 failed, 0 skipped. Full range: 4 findings, 13 confirmed, 7 refuted.
+    - findings of this card: none. The 4 findings are on lines of d8f8d119, 7a22f438 and d9f606a9.
+    - not read by the engine, because no validator matches: the golden `sessions-shared-parameters.txt`, which 7a90afcc changes
+    - This pass is only the engine part of these three commits. It did not move the card and did not change its description.
+
+    step: review
+    outcome: clean
+    evidence: 0 findings on this card; 42 tasks attempted, 0 failed, 0 skipped
+    task: ^f0wxg25
+  timestamp: 2026-12-07T03:26:06.916499+00:00
+- actor: claude-code
+  id: 01m989nemjd8bnrk2yn4jw71cn
+  text: |-
+    ### review — clean (engine part of 55687de2), card moved to done
+    - range: `review sha 6cfe1ca5..498be0c5`, all validators, run one time
+    - tasks: 42 attempted, 0 failed, 0 skipped. Full range: 3 findings confirmed, 4 refuted. None is on this card.
+    - 55687de2: the engine read `ToolConformances.swift` and `ToolParameterDescriptionTests.swift`, 0 findings.
+    - engine part of each commit of the card on main: 3484c54c (0 findings) and 58cc51f2 (1 finding, checked) in `605de58b..73c22ce3`; ea6dc0ca, 7a90afcc and 90b1ea0a (0 findings) in `aefae278..6cfe1ca5`; 55687de2 (0 findings) in this run.
+    - open boxes: 0.
+    - branches outside main: only 2a5e1afd on extras-macro, of 2026-12-06 18:01. It is older than 55687de2 (20:33), so no branch has a newer commit.
+    - The card moved from review to done.
+
+    step: review
+    outcome: clean
+    evidence: 0 findings on this card; 42 tasks attempted, 0 failed, 0 skipped
+    task: ^f0wxg25
+  timestamp: 2026-12-07T13:04:07.314395+00:00
+position_column: done
+position_ordinal: ffffffffc080
 title: Each parameter of each tool has its description and its aliases with the corrected Operation macro
 ---
 ## Why

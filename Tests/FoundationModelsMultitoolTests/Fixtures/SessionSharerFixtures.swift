@@ -163,11 +163,18 @@ actor RecordingSessionSharer: SessionSharer {
     }
 }
 
-/// A fake ``SessionSharer`` whose each call fails. It has no
-/// ``SessionSharer/shareChanges()`` of its own, so it gives the default.
+/// A fake ``SessionSharer`` whose each call fails, also the read of a share
+/// when ``failsRead`` is true. It has no ``SessionSharer/shareChanges()`` of
+/// its own, so it gives the default.
 struct FailingSessionSharer: SessionSharer {
     /// The error of each call.
     let failure: SessionSharerFailure
+
+    /// True when the read of a share fails too.
+    var failsRead = true
+
+    /// The share that a read gives when ``failsRead`` is false.
+    var readShare: SessionShare?
 
     /// Throws ``failure``.
     ///
@@ -199,12 +206,15 @@ struct FailingSessionSharer: SessionSharer {
         throw failure
     }
 
-    /// Throws ``failure``.
+    /// Gives ``readShare``, or throws ``failure`` when ``failsRead`` is true.
     ///
     /// - Parameter session: The session.
-    /// - Returns: Never.
-    /// - Throws: ``failure``.
+    /// - Returns: ``readShare``.
+    /// - Throws: ``failure`` when ``failsRead`` is true.
     func share(of session: ULID) async throws -> SessionShare? {
-        throw failure
+        guard !failsRead else {
+            throw failure
+        }
+        return readShare
     }
 }

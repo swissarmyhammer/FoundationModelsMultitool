@@ -28,6 +28,9 @@ import Testing
 @Suite("OutputChunkStreamTests")
 struct OutputChunkStreamTests {
 
+    /// Owns the temporary directories of the stored output.
+    private let scratch = TestScratch()
+
     // MARK: - Fixtures
 
     /// The completion token of the one run of a test that runs one command.
@@ -50,7 +53,7 @@ struct OutputChunkStreamTests {
     private static let tightCaptureCapBytes = 16
 
     /// The cap of the snapshot store of the arrived-count test that makes a
-    /// hole. `OutputBuffer` cuts the first chunk of that test back to 9 bytes
+    /// hole. `OutputCap` cuts the first chunk of that test back to 9 bytes
     /// and then stores 1 byte of the next chunk past the hole.
     private static let holeCaptureCapBytes = 10
 
@@ -163,11 +166,9 @@ struct OutputChunkStreamTests {
         let collector = collect(stream)
 
         stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: Array("out".utf8),
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stdout, bytes: Array("out".utf8))
         stream.send(
-            commandID: Self.firstToken, from: .stderr, bytes: Array("err".utf8),
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stderr, bytes: Array("err".utf8))
         stream.complete(commandID: Self.firstToken)
         stream.finish()
 
@@ -204,8 +205,7 @@ struct OutputChunkStreamTests {
                     for index in 0..<Self.concurrentChunkCount {
                         stream.send(
                             commandID: token, from: .stdout,
-                            bytes: Self.chunk(index: index, commandID: token),
-                            maxSize: Self.spaciousCaptureCapBytes)
+                            bytes: Self.chunk(index: index, commandID: token))
                     }
                     stream.complete(commandID: token)
                 }
@@ -235,8 +235,7 @@ struct OutputChunkStreamTests {
         for index in 0..<Self.concurrentChunkCount {
             stream.send(
                 commandID: Self.firstToken, from: .stdout,
-                bytes: Self.chunk(index: index, commandID: Self.firstToken),
-                maxSize: Self.spaciousCaptureCapBytes)
+                bytes: Self.chunk(index: index, commandID: Self.firstToken))
         }
         stream.complete(commandID: Self.firstToken)
         stream.finish()
@@ -274,14 +273,11 @@ struct OutputChunkStreamTests {
         let stream = ShellOutputChunkStream(maxPendingBytes: firstChunk.count)
 
         stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: firstChunk,
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stdout, bytes: firstChunk)
         stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: secondChunk,
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stdout, bytes: secondChunk)
         stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: thirdChunk,
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stdout, bytes: thirdChunk)
         stream.complete(commandID: Self.firstToken)
         stream.finish()
 
@@ -310,19 +306,16 @@ struct OutputChunkStreamTests {
         let stream = ShellOutputChunkStream(maxPendingBytes: firstChunk.count)
 
         stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: firstChunk,
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stdout, bytes: firstChunk)
         stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: droppedChunk,
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stdout, bytes: droppedChunk)
 
         var iterator = stream.makeAsyncIterator()
         let first = await iterator.next()
         #expect(first?.kind == .output(stream: .stdout, bytes: firstChunk))
 
         stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: laterChunk,
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stdout, bytes: laterChunk)
         stream.complete(commandID: Self.firstToken)
         stream.finish()
 
@@ -352,17 +345,13 @@ struct OutputChunkStreamTests {
         let stream = ShellOutputChunkStream(maxPendingBytes: firstChunk.count)
 
         stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: firstChunk,
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stdout, bytes: firstChunk)
         stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: firstStdoutDropped,
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stdout, bytes: firstStdoutDropped)
         stream.send(
-            commandID: Self.firstToken, from: .stderr, bytes: firstStderrDropped,
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stderr, bytes: firstStderrDropped)
         stream.send(
-            commandID: Self.secondToken, from: .stdout, bytes: secondStdoutDropped,
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.secondToken, from: .stdout, bytes: secondStdoutDropped)
         stream.complete(commandID: Self.firstToken)
         stream.complete(commandID: Self.secondToken)
         stream.finish()
@@ -394,8 +383,7 @@ struct OutputChunkStreamTests {
 
         for _ in 0..<Self.overflowChunkCount {
             stream.send(
-                commandID: Self.firstToken, from: .stdout, bytes: chunkBytes,
-                maxSize: Self.spaciousCaptureCapBytes)
+                commandID: Self.firstToken, from: .stdout, bytes: chunkBytes)
         }
         stream.complete(commandID: Self.firstToken)
         stream.finish()
@@ -444,8 +432,7 @@ struct OutputChunkStreamTests {
 
         // And each later call of the producer must do nothing at all.
         stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: [1, 2, 3, 4],
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stdout, bytes: [1, 2, 3, 4])
         stream.complete(commandID: Self.firstToken)
         #expect(stream.isFinished)
     }
@@ -458,12 +445,10 @@ struct OutputChunkStreamTests {
         let beforeFinish: [UInt8] = [1]
 
         stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: beforeFinish,
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stdout, bytes: beforeFinish)
         stream.finish()
         stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: [2],
-            maxSize: Self.spaciousCaptureCapBytes)
+            commandID: Self.firstToken, from: .stdout, bytes: [2])
         stream.complete(commandID: Self.firstToken)
 
         let events = await collector.value
@@ -480,19 +465,47 @@ struct OutputChunkStreamTests {
 
     // MARK: - The snapshot
 
+    /// The stored output of the run with `firstToken`, which `stream` follows.
+    ///
+    /// - Parameters:
+    ///   - stream: The stream.
+    ///   - maxSize: The cap of the store.
+    /// - Returns: The files of the run.
+    /// - Throws: When the files cannot be made.
+    private func followedOutput(
+        of stream: ShellOutputChunkStream, maxSize: Int = spaciousCaptureCapBytes
+    ) throws -> ShellCommandOutput {
+        let output = try ShellCommandOutput(
+            commandID: Self.firstToken, in: scratch.makeDirectory(prefix: "chunkstream-tests"), maxSize: maxSize)
+        stream.follow(output)
+        return output
+    }
+
+    /// Stores one chunk and offers it to the live view, as the runner does.
+    ///
+    /// - Parameters:
+    ///   - bytes: The chunk.
+    ///   - from: The stream of the child.
+    ///   - output: The files of the run.
+    ///   - stream: The live view.
+    /// - Throws: When the write fails.
+    private func store(
+        _ bytes: [UInt8], from: ShellOutputStream, in output: ShellCommandOutput, and stream: ShellOutputChunkStream
+    ) throws {
+        try output.append(bytes, from: from)
+        stream.send(commandID: output.commandID, from: from, bytes: bytes)
+    }
+
     /// A snapshot gives the bytes of the two streams back, exactly as the
     /// producer sent them.
-    @Test func aSnapshotGivesTheSentBytesBackByteForByte() {
+    @Test func aSnapshotGivesTheSentBytesBackByteForByte() throws {
         let stream = ShellOutputChunkStream()
+        let output = try followedOutput(of: stream)
         let outBytes = Array("alpha\nbeta\r\nno-newline-tail".utf8)
         let errBytes = Array("oops\n".utf8)
 
-        stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: outBytes,
-            maxSize: Self.spaciousCaptureCapBytes)
-        stream.send(
-            commandID: Self.firstToken, from: .stderr, bytes: errBytes,
-            maxSize: Self.spaciousCaptureCapBytes)
+        try store(outBytes, from: .stdout, in: output, and: stream)
+        try store(errBytes, from: .stderr, in: output, and: stream)
 
         let snapshot = stream.snapshot(for: Self.firstToken)
         #expect(snapshot?.stdout.bytes == outBytes)
@@ -504,13 +517,12 @@ struct OutputChunkStreamTests {
 
     /// A snapshot of bytes that no UTF-8 decode accepts gives them back with no
     /// change. The raw path applies no decode and writes no placeholder.
-    @Test func aSnapshotOfBytesThatAreNotUTF8GivesThemBackWithNoChange() {
+    @Test func aSnapshotOfBytesThatAreNotUTF8GivesThemBackWithNoChange() throws {
         let bytes = Array(UInt8.min...UInt8.max)
         let stream = ShellOutputChunkStream()
+        let output = try followedOutput(of: stream)
 
-        stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: bytes,
-            maxSize: Self.spaciousCaptureCapBytes)
+        try store(bytes, from: .stdout, in: output, and: stream)
 
         let snapshot = stream.snapshot(for: Self.firstToken)
         #expect(snapshot?.stdout.bytes == bytes)
@@ -523,19 +535,16 @@ struct OutputChunkStreamTests {
 
     /// A gap does not touch the snapshot store: the store holds each byte the
     /// producer sent, and the live view holds only what got through.
-    @Test func aSnapshotHoldsEachByteThatAGapTookFromTheLiveView() async {
+    @Test func aSnapshotHoldsEachByteThatAGapTookFromTheLiveView() async throws {
         // A budget of exactly one chunk, thus the second chunk goes away from
         // the live view alone.
         let firstChunk = Array("first\n".utf8)
         let droppedChunk = Array("second\n".utf8)
         let stream = ShellOutputChunkStream(maxPendingBytes: firstChunk.count)
+        let output = try followedOutput(of: stream)
 
-        stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: firstChunk,
-            maxSize: Self.spaciousCaptureCapBytes)
-        stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: droppedChunk,
-            maxSize: Self.spaciousCaptureCapBytes)
+        try store(firstChunk, from: .stdout, in: output, and: stream)
+        try store(droppedChunk, from: .stdout, in: output, and: stream)
         stream.complete(commandID: Self.firstToken)
         stream.finish()
 
@@ -547,21 +556,18 @@ struct OutputChunkStreamTests {
     }
 
     /// The snapshot store has a cap of its own, and it reports when it hits it.
-    @Test func aSnapshotReportsTheCapOfItsOwnStore() {
-        // The first chunk fills the cap exactly, thus `OutputBuffer` stores it
+    @Test func aSnapshotReportsTheCapOfItsOwnStore() throws {
+        // The first chunk fills the cap exactly, thus `OutputCap` stores it
         // whole and the count below is exact and not a bound. The second chunk
         // finds no room, thus nothing of it goes into the store.
         let fillingChunk = Array(
             repeating: UInt8(ascii: "x"), count: Self.tightCaptureCapBytes)
         let refusedChunk = Array("over\n".utf8)
         let stream = ShellOutputChunkStream()
+        let output = try followedOutput(of: stream, maxSize: Self.tightCaptureCapBytes)
 
-        stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: fillingChunk,
-            maxSize: Self.tightCaptureCapBytes)
-        stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: refusedChunk,
-            maxSize: Self.tightCaptureCapBytes)
+        try store(fillingChunk, from: .stdout, in: output, and: stream)
+        try store(refusedChunk, from: .stdout, in: output, and: stream)
 
         let snapshot = stream.snapshot(for: Self.firstToken)
         #expect(snapshot?.stdout.truncated == true)
@@ -604,16 +610,15 @@ struct OutputChunkStreamTests {
         let stderrChunk = Array("err\n".utf8)
         let lateChunk = Array("late\n".utf8)
         let stream = ShellOutputChunkStream(maxPendingBytes: firstChunk.count)
+        let output = try followedOutput(of: stream, maxSize: captureCapBytes)
 
         for (chunk, from) in [
             (firstChunk, ShellOutputStream.stdout), (droppedChunk, .stdout), (stderrChunk, .stderr),
         ] {
-            stream.send(
-                commandID: Self.firstToken, from: from, bytes: chunk, maxSize: captureCapBytes)
+            try store(chunk, from: from, in: output, and: stream)
         }
         let snapshot = try #require(stream.snapshot(for: Self.firstToken))
-        stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: lateChunk, maxSize: captureCapBytes)
+        try store(lateChunk, from: .stdout, in: output, and: stream)
         stream.complete(commandID: Self.firstToken)
         stream.finish()
         let events = await collect(stream).value
@@ -639,14 +644,53 @@ struct OutputChunkStreamTests {
 
     /// A snapshot of a token the stream never saw is `nil`. Thus a host tells
     /// "no such run" from "the run wrote nothing".
-    @Test func aSnapshotOfAnUnknownTokenIsNil() {
+    @Test func aSnapshotOfAnUnknownTokenIsNil() throws {
         let stream = ShellOutputChunkStream()
+        let output = try followedOutput(of: stream)
 
-        stream.send(
-            commandID: Self.firstToken, from: .stdout, bytes: [1],
-            maxSize: Self.spaciousCaptureCapBytes)
+        try store([1], from: .stdout, in: output, and: stream)
 
         #expect(stream.snapshot(for: Self.unknownToken) == nil)
         stream.finish()
+    }
+
+    // MARK: - A part of the stored output
+
+    /// `readOutput` gives a part, and `outputInfo` gives where the parts end.
+    @Test func aHostReadsThePartsOfTheStoredOutput() throws {
+        let stream = ShellOutputChunkStream()
+        let output = try followedOutput(of: stream, maxSize: Self.holeCaptureCapBytes)
+        #expect(stream.outputInfo(for: Self.firstToken) == nil)
+        try store(Array("abcd\n".utf8), from: .stdout, in: output, and: stream)
+        try store(Array("err\n".utf8), from: .stderr, in: output, and: stream)
+        try store(Array("past the cap".utf8), from: .stderr, in: output, and: stream)
+        stream.finish()
+
+        let info = try #require(stream.outputInfo(for: Self.firstToken))
+        #expect(info.stdout == .init(storedByteCount: 5, arrivedByteCount: 5))
+        #expect(info.stderr == .init(storedByteCount: 4, arrivedByteCount: 16))
+        #expect(info.truncated)
+        func read(_ from: ShellOutputStream, _ offset: Int, _ count: Int) throws -> [UInt8]? {
+            try stream.readOutput(for: Self.firstToken, stream: from, from: offset, count: count)
+        }
+        #expect(try read(.stdout, 1, 2) == Array("bc".utf8))
+        #expect(try read(.stdout, 3, 100) == Array("d\n".utf8))
+        #expect(try read(.stdout, 5, 1) == [])
+        #expect(try read(.stderr, 0, 3) == Array("err".utf8))
+        #expect(try stream.readOutput(for: Self.unknownToken, stream: .stdout, from: 0, count: 1) == nil)
+    }
+
+    /// The files can go away before the stream. The host must not read this as
+    /// an empty output.
+    @Test func anOutputThatIsGoneIsNotAnEmptyOutput() throws {
+        let stream = ShellOutputChunkStream()
+        let output = try followedOutput(of: stream)
+        try store(Array("text".utf8), from: .stdout, in: output, and: stream)
+        try FileManager.default.removeItem(at: output.folder)
+
+        #expect(stream.snapshot(for: Self.firstToken) == nil)
+        #expect(throws: ShellStateError.self) {
+            try stream.readOutput(for: Self.firstToken, stream: .stdout, from: 0, count: 1)
+        }
     }
 }

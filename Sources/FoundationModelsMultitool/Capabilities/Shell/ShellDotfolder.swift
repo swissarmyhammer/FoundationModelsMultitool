@@ -14,9 +14,7 @@
 // compose several dotfolders, of which one only applies.
 //
 // One type resolves both roots, thus each reader of the dotfolder sees the
-// same two layers and the same working directory. `ShellState` roots its
-// `<cwd>/.shell` store on the `currentDirectory()` of this type for that
-// reason.
+// same two layers and the same working directory.
 
 import Foundation
 
@@ -95,9 +93,7 @@ enum ShellDotfolder {
 
     /// The working directory of the process, as a directory URL.
     ///
-    /// The one home of that expression. The walk to the git root starts here,
-    /// and `ShellState` roots its `<cwd>/.shell` store here, thus the two read
-    /// the working directory the same way.
+    /// The one home of that expression. The walk to the git root starts here.
     ///
     /// - Returns: The working directory.
     static func currentDirectory() -> URL {

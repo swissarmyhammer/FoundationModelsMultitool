@@ -275,6 +275,17 @@ enum MultitoolTelemetry {
         /// The code of an error.
         case errorCode = "FoundationModelsMultitool.error.code"
 
+        /// The POSIX code of an error, or of the error below it.
+        case posixCode = "FoundationModelsMultitool.error.posix_code"
+
+        /// Which file of the output of a shell command an operation was for:
+        /// `stdout`, `stderr` or `index`. It is a name, and not a path.
+        case shellOutputFile = "FoundationModelsMultitool.shell.output_file"
+
+        /// The operation on a file of the output of a shell command: `make`,
+        /// `write` or `read`.
+        case shellOutputAction = "FoundationModelsMultitool.shell.output_action"
+
         /// The name of an MCP method, for example `tools/call`.
         case methodName = "FoundationModelsMultitool.mcp.method"
 
@@ -421,17 +432,25 @@ enum MultitoolTelemetry {
         /// other facts stand. Level: `error`.
         case hostNameReadFailed = "host name read failed"
 
-        /// The change feed of the `sessions` endpoint could not read the
-        /// chain of anchors of a changed session from the directory. The
-        /// chain of the change is then the session alone, so an external
-        /// client that sees the session only through an anchor gets no
-        /// change of it. Level: `error`.
+        /// The change feed of the `sessions` endpoint, or a query or the
+        /// change feed of the `snapshots` endpoint, could not read the chain
+        /// of anchors of a session from the directory. The chain is then the
+        /// session alone. An external client that sees the session only
+        /// through an anchor gets no change of it from the `sessions`
+        /// endpoint, and no `owner` from the `snapshots` endpoint. Level:
+        /// `error`.
         case sessionAnchorChainReadFailed = "session anchor chain read failed"
 
         /// The report of a `shell` `execute` call is not a JSON object. The
         /// snippet then gets the text of the report and no fields. Level:
         /// `error`.
         case shellReportDecodeFailed = "shell report decode failed"
+
+        /// The files with the output of a shell command could not be made,
+        /// written or read. The record has the completion token, the kind of
+        /// the file, the action and the codes of the error, and no path. Level:
+        /// `error`.
+        case shellOutputFileFailed = "shell output file failed"
 
         /// A rebuild of the surface after a change of an MCP server failed,
         /// and the old surface stays. Level: `warning`.
@@ -467,20 +486,20 @@ enum MultitoolTelemetry {
         /// succeeded. Level: `debug`.
         case mcpServerInitialized = "mcp server initialized"
 
-        /// A newer connect attempt started, thus a stale attempt did not
-        /// start its connect. Level: `warning`.
+        /// A connect attempt was replaced or cancelled before it called its
+        /// factory, thus it did not start its connect. Level: `warning`.
         case mcpStaleAttemptSkipped = "mcp stale connect attempt skipped"
 
-        /// A newer connect attempt started, thus the success of a stale
-        /// attempt was discarded. Level: `warning`.
+        /// A connect attempt was replaced, was cancelled or timed out, thus its late
+        /// success was discarded. Level: `warning`.
         case mcpStaleSuccessDiscarded = "mcp stale connect success discarded"
 
-        /// A newer connect attempt started, thus the failure of a stale
-        /// attempt was discarded. Level: `warning`.
+        /// A connect attempt was replaced, was cancelled or timed out, thus its late
+        /// failure was discarded. Level: `warning`.
         case mcpStaleFailureDiscarded = "mcp stale connect failure discarded"
 
-        /// A newer connect attempt started, thus the transport that a stale
-        /// attempt built was discarded. Level: `warning`.
+        /// A connect attempt was replaced, was cancelled or timed out, thus the
+        /// transport that its factory gave was discarded. Level: `warning`.
         case mcpStaleTransportDiscarded = "mcp stale transport discarded"
 
         /// A newer connect replaced a transport, thus the end of the receive

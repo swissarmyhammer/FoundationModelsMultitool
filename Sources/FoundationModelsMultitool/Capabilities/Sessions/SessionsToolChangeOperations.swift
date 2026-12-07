@@ -19,7 +19,7 @@
 //
 // TODO(MT-7): declare the risk facts of session.md section 8.3 on each
 // operation (`tag session` and `untag session` change local facts,
-// `add session` delegates work, `archive session` stops the turn of a
+// `add session` delegates work, `archive session` stops all the work of a
 // session and hides it), when MT-1 and MT-7 land.
 
 import Foundation
@@ -140,8 +140,8 @@ struct SessionStartArguments: Codable, Sendable {
 @Operation(
     verb: "tag", noun: "session",
     description: """
-        Add tags to a session, so that a message to one of these tags reaches it. Gives the tags that the session \
-        has after the call.
+        Add tags to a session, so that a message to one of these tags can reach it. Gives the tags that the \
+        session has after the call.
         """)
 struct TagSession {
     /// The session to tag: its id, its short id or its slug.
@@ -275,8 +275,9 @@ extension UnpinSession {
 @Operation(
     verb: "remove", noun: "session",
     description: """
-        Archive a session and delete nothing: stop its turn and hide it from the lists until `unarchive session`. It \
-        does the same as `archive session`. The transcript and the inbox stay.
+        Archive a session: stop all its work, also its background runs, and hide it from the lists until \
+        `unarchive session`. It does the same as `archive session`. It deletes nothing: the transcript and the inbox \
+        stay.
         """)
 struct RemoveSession {
     /// The session to archive: its id, its short id or its slug.
@@ -299,8 +300,8 @@ extension RemoveSession {
 @Operation(
     verb: "archive", noun: "session",
     description: """
-        Archive a session and delete nothing: stop its turn and hide it from the lists until `unarchive session`. \
-        The transcript and the inbox stay.
+        Archive a session: stop all its work, also its background runs, and hide it from the lists until \
+        `unarchive session`. It deletes nothing: the transcript and the inbox stay.
         """)
 struct ArchiveSession {
     /// The session to archive: its id, its short id or its slug.
@@ -327,8 +328,9 @@ extension ArchiveSession {
 @Operation(
     verb: "unarchive", noun: "session",
     description: """
-        Show an archived session again in the lists, with no new start of the turn that the archive stopped. It \
-        stays a recorded session until a client opens it. Its transcript and its inbox are as they were.
+        Show an archived session again in the lists, after which the messages that wait can start a turn. The work \
+        that the archive stopped does not start again. A session that is not live stays a recorded session until a \
+        client or a fork opens it, and then the messages that wait can start a turn.
         """)
 struct UnarchiveSession {
     /// The archived session: its id, or its short id or its slug, which

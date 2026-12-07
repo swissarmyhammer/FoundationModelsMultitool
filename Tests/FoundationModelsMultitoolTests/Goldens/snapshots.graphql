@@ -31,9 +31,9 @@ type Checkpoint {
   at: DateTime!
 
   """
-  The session that made the checkpoint: this session, or another session of the same working directory, which shares its checkpoints.
+  The session that made the checkpoint: this session, or another session of the same working directory, which shares its checkpoints. Null when you cannot see that session.
   """
-  owner: ID!
+  owner: ID
 
   """
   Each file that the checkpoint changed, with its unified diff. Select it only when you need the diffs: each one is read from disk.
@@ -77,9 +77,9 @@ type SnapshotChange {
   sessionId: ID!
 
   """
-  The session that made the checkpoint: sessionId itself, or another session of the same working directory.
+  The session that made the checkpoint: sessionId itself, or another session of the same working directory. Null when you cannot see that session.
   """
-  owner: ID!
+  owner: ID
 
   """
   The new checkpoint: query checkpoint(sessionId:index:) for its files and trigger.

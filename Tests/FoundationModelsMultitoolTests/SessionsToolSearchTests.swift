@@ -59,7 +59,7 @@ struct SessionsToolSearchTests {
     private static let otherFolder = URL(fileURLWithPath: "/work/other")
 
     /// The limit of a call that names none.
-    private static let defaultLimit = 20
+    private static let defaultLimit = 10
 
     /// A limit of a call, and the limit of its request: each limit of 1 or
     /// more stays, and a smaller one is 1.
