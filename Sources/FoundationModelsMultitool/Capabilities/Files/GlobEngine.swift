@@ -266,7 +266,8 @@ struct GlobEngine: Sendable {
     ///   - excludePatterns: the host exclude patterns, which apply whatever
     ///     `respectGitIgnore` says.
     ///   - walkRoot: the canonical search root.
-    ///   - sessionRoot: the canonical session root that the paths of the result are relative to.
+    ///   - sessionRoot: the canonical session root. The path of a file in it is
+    ///     relative to it, and the path of each other file is absolute.
     /// - Returns: the matches sorted newest first.
     private static func collectMatches(
         compiled: GlobPattern,

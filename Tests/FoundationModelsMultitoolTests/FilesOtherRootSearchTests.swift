@@ -175,10 +175,9 @@ struct FilesOtherRootSearchTests {
     }
 
     @Test("the patterns apply when the git index has another letter case of the session folder",
-        arguments: Search.allCases)
+        .enabled(if: try !Setup.hasCaseSensitiveNames()), arguments: Search.allCases)
     func thePatternsApplyWithTheNameOfTheIndex(search: Search) async throws {
         let (first, other) = try Self.session(.holdsTheSessionFolder)
-        guard try !first.hasCaseSensitiveNames() else { return }
         try GitFixture.initRepository(at: other)
         try GitFixture.stageAll(in: other)
         try first.renameFolder("../Session", to: "../SESSION")

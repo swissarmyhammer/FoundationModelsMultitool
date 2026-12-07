@@ -603,7 +603,9 @@ struct GrepEngine: Sendable {
     ///
     /// - Parameters:
     ///   - target: the resolved search target.
-    ///   - sessionRoot: the canonical session root that the paths of the result are relative to.
+    ///   - sessionRoot: the canonical session root. The path of a file in it is
+    ///     relative to it, and the path of each other file is absolute (see
+    ///     ``GrepMatch/file``).
     ///   - excludePatterns: the host exclude patterns, which apply to a
     ///     directory walk only.
     ///   - glob: the optional compiled filename filter.
@@ -632,7 +634,9 @@ struct GrepEngine: Sendable {
     ///
     /// - Parameters:
     ///   - walkRoot: the canonical directory to enumerate.
-    ///   - sessionRoot: the canonical session root that the paths of the result are relative to.
+    ///   - sessionRoot: the canonical session root. The path of a file in it is
+    ///     relative to it, and the path of each other file is absolute (see
+    ///     ``GrepMatch/file``).
     ///   - excludePatterns: the host exclude patterns; a file they match is
     ///     not a candidate.
     ///   - glob: the optional compiled filename filter, matched against the walk-relative path.
