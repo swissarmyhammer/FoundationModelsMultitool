@@ -296,7 +296,8 @@ extension MultiTool {
             const raw = whole || (Array.isArray(v.output) ? v.output : []).map((l) => String(l).replace(/^\\d+: /, "")); \
             const firstNumber = typeof v.lineCount === "number" ? v.lineCount - raw.length + 1 : 1; \
             const numbered = whole ? whole.map((l, i) => `${firstNumber + i}: ${l}`) : v.lines; \
-            const text = () => raw.join("\\n"); \
+            const hasOutput = Boolean(whole) || Array.isArray(v.output); \
+            const text = () => hasOutput ? raw.join("\\n") : null; \
             const output = (a) => new Proxy(a, { get(lines, k) { \
             if (k === Symbol.toPrimitive) { return () => text(); } \
             if (typeof k === "string" && typeof String.prototype[k] === "function" && (k === "toString" || !(k in lines))) { return String.prototype[k].bind(text()); } \
@@ -309,7 +310,7 @@ extension MultiTool {
             if (typeof k !== "string" || Reflect.has(target, k)) { return Reflect.get(target, k); } \
             const kind = shellNames[norm(k)]; \
             if (kind === "text") { return text(); } \
-            if (kind === "stderr") { return ""; } \
+            if (kind === "stderr") { return hasOutput ? "" : null; } \
             if (kind === "code") { return target.exitCode; } \
             if (kind === "ok") { return target.exitCode === undefined ? undefined : target.exitCode === 0; } \
             return undefined; } }); }; \

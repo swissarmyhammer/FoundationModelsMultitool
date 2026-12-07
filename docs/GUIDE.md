@@ -760,7 +760,39 @@ snippet, `tools.shell.execute` gives an object, so `r.exitCode`, `r.output`
 and `r.commandID` are values. `r.lines` is the same array as `r.output` (the
 last lines of the output, each `N: text`), as `lines` is in
 `tools.shell.getLines` and `tools.files.read`. `r.lineCount` is the count of
-lines the command printed. A call that the snippet started and did not
+lines the command printed. `r.incompleteOutput` is there only when a part of
+the output is not in the stored lines: a write failed (for example on a full
+disk), the output is longer than the size limit of the store, or it has binary
+content. Its text tells the cause. This does not change `r.exitCode`.
+`tools.shell.getLines` and `tools.shell.grepHistory` have the same field, and a
+host reads `outputLoss` of `ShellOutputChunkStream.snapshot(for:)`. That
+function gives `nil` also for an output whose files do not read;
+`storedSnapshot(for:)` gives `nil` only for a token with no output, and throws
+for an output that does not read.
+
+The output of each command stays in files, and no code removes them: not at the
+end of a session, not after a crash. The user removes them by hand. They are in
+`<store>/output/<pid>-<start>-<session>/`, where `<store>` is the
+`storeDirectory` of `withShell` (the default is `.shell` in the temporary folder
+of the user), or in the folder that the host gave to the call
+(`ToolContext.toolOutputFolder`). A host can show their size from these
+folders. The file `log` of an earlier version stays too.
+
+A stored output that cannot be read (its files were removed, or the system
+refuses the read) is never an empty result. `tools.shell.getLines` and
+`tools.shell.grepHistory` throw an error. They also throw for a token that no
+command has, for a range with no line, and for a pattern that does not compile.
+A search over all commands continues with the other commands, and
+`unreadCommands` of its result names each command that it could not read, with
+the reason. It throws when not one output could be read. `tools.shell.execute`
+does not throw for a read after its command ended, because the command ran:
+`r.output`, `r.lines`, `r.text`, `r.stdout` and `r.lineCount` are then `null`, and
+`r.outputNote` tells why.
+
+The result of `runCode` closes with each missing part and each failed read, one
+time for each command, thus the model also gets it when the snippet returns only
+a text or a number, when it throws, and when it reads the report of a background
+run with `status(completionToken)`. A call that the snippet started and did not
 await is named in the result, and the result tells the model not to run it
 again.
 

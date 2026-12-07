@@ -275,6 +275,17 @@ enum MultitoolTelemetry {
         /// The code of an error.
         case errorCode = "FoundationModelsMultitool.error.code"
 
+        /// The POSIX code of an error, or of the error below it.
+        case posixCode = "FoundationModelsMultitool.error.posix_code"
+
+        /// Which file of the output of a shell command an operation was for:
+        /// `stdout`, `stderr` or `index`. It is a name, and not a path.
+        case shellOutputFile = "FoundationModelsMultitool.shell.output_file"
+
+        /// The operation on a file of the output of a shell command: `make`,
+        /// `write` or `read`.
+        case shellOutputAction = "FoundationModelsMultitool.shell.output_action"
+
         /// The name of an MCP method, for example `tools/call`.
         case methodName = "FoundationModelsMultitool.mcp.method"
 
@@ -423,6 +434,12 @@ enum MultitoolTelemetry {
         /// snippet then gets the text of the report and no fields. Level:
         /// `error`.
         case shellReportDecodeFailed = "shell report decode failed"
+
+        /// The files with the output of a shell command could not be made,
+        /// written or read. The record has the completion token, the kind of
+        /// the file, the action and the codes of the error, and no path. Level:
+        /// `error`.
+        case shellOutputFileFailed = "shell output file failed"
 
         /// A rebuild of the surface after a change of an MCP server failed,
         /// and the old surface stays. Level: `warning`.

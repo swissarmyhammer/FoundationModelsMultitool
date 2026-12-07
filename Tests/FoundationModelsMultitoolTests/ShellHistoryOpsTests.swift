@@ -108,7 +108,7 @@ struct ShellHistoryOpsTests {
         in state: ShellState, lines: [String]
     ) async throws -> String {
         let token = ToolContext.makeCompletionToken()
-        await state.startCommand(Self.storedLines.joined(separator: " "), commandID: token)
+        try await state.startCommand(Self.storedLines.joined(separator: " "), commandID: token)
         try await state.appendLines(commandID: token, stdout: lines)
         await state.completeCommand(commandID: token)
         return token
@@ -190,7 +190,7 @@ struct ShellHistoryOpsTests {
     // MARK: - getLines
 
     /// eventplan.md § "Consolidation of the siblings": the content plane
-    /// answers "to a live background run (`OutputBuffer` reads while the child
+    /// answers "to a live background run (the files read while the child
     /// runs)". The runner writes each line the buffer completes into the store
     /// as the chunks arrive, thus the verb reads the output of a run that has
     /// not ended.
@@ -207,7 +207,6 @@ struct ShellHistoryOpsTests {
 
             #expect(result.lines == ["1: \(Self.liveMarker)"])
             #expect(result.status == CommandStatus.running.rawValue)
-            #expect(result.correction == nil)
         }
     }
 
@@ -224,7 +223,6 @@ struct ShellHistoryOpsTests {
         #expect(result.first == 1)
         #expect(result.last == Self.storedLines.count)
         #expect(result.status == CommandStatus.completed.rawValue)
-        #expect(result.correction == nil)
     }
 
     @Test("getLines keeps the start and the end it is given")
@@ -241,39 +239,46 @@ struct ShellHistoryOpsTests {
         #expect(result.last == Self.boundedRangeEnd)
     }
 
-    /// A token no command of this session ran under is a mistake the model can
-    /// correct inside the answer. Thus the verb answers with a correction in
-    /// band, and it never throws.
-    @Test("getLines corrects a token no command of this session ran under")
-    func getLinesCorrectsATokenNoCommandRanUnder() async throws {
+    /// The error of a call with wrong arguments. A result with no line would look
+    /// like a command that printed nothing.
+    ///
+    /// - Parameter call: The call.
+    /// - Returns: The text of the error.
+    private static func errorText(_ call: () async throws -> Void) async throws -> String {
+        let error = await #expect(throws: ShellStateError.self) { try await call() }
+        return try #require(error).localizedDescription
+    }
+
+    @Test("getLines throws for a token no command of this session ran under")
+    func getLinesThrowsForATokenNoCommandRanUnder() async throws {
         let state = try makeState()
         _ = try await recordCompletedCommand(in: state, lines: Self.storedLines)
         let unknown = ToolContext.makeCompletionToken()
 
-        let result = try await GetLines(state: state)
-            .call(arguments: GetLinesArguments(commandID: unknown))
+        let text = try await Self.errorText {
+            _ = try await GetLines(state: state).call(arguments: GetLinesArguments(commandID: unknown))
+        }
 
-        let correction = try #require(result.correction)
-        #expect(correction.contains(unknown))
-        #expect(result.lines.isEmpty)
-        #expect(result.status == nil)
+        #expect(text.contains(unknown))
     }
 
-    @Test("getLines corrects a line range it cannot read")
-    func getLinesCorrectsALineRangeItCannotRead() async throws {
+    @Test("getLines throws for a line range it cannot read")
+    func getLinesThrowsForALineRangeItCannotRead() async throws {
         let state = try makeState()
         let token = try await recordCompletedCommand(in: state, lines: Self.storedLines)
 
-        let belowFirst = try await GetLines(state: state).call(
-            arguments: GetLinesArguments(commandID: token, start: Self.unreadableStart))
-        let endBeforeStart = try await GetLines(state: state).call(
-            arguments: GetLinesArguments(
-                commandID: token, start: Self.boundedRangeEnd, end: Self.boundedRangeStart))
+        let belowFirst = try await Self.errorText {
+            _ = try await GetLines(state: state).call(
+                arguments: GetLinesArguments(commandID: token, start: Self.unreadableStart))
+        }
+        let endBeforeStart = try await Self.errorText {
+            _ = try await GetLines(state: state).call(
+                arguments: GetLinesArguments(
+                    commandID: token, start: Self.boundedRangeEnd, end: Self.boundedRangeStart))
+        }
 
-        #expect(belowFirst.correction != nil)
-        #expect(belowFirst.lines.isEmpty)
-        #expect(endBeforeStart.correction != nil)
-        #expect(endBeforeStart.lines.isEmpty)
+        #expect(belowFirst.contains("Ask for a start"))
+        #expect(endBeforeStart.contains("Ask for an end"))
     }
 
     // MARK: - grepHistory
@@ -291,7 +296,6 @@ struct ShellHistoryOpsTests {
         #expect(result.matches.map(\.text) == ["beta"])
         #expect(result.matches.map(\.commandID) == [token])
         #expect(result.matches.map(\.lineNumber) == [Self.boundedRangeStart])
-        #expect(result.correction == nil)
     }
 
     /// The content plane answers for a run that is still going, and the two
@@ -311,7 +315,6 @@ struct ShellHistoryOpsTests {
             #expect(result.total == 1)
             #expect(result.matches.map(\.text) == [Self.liveMarker])
             #expect(result.matches.map(\.commandID) == [live.token])
-            #expect(result.correction == nil)
         }
     }
 
@@ -365,35 +368,53 @@ struct ShellHistoryOpsTests {
         #expect(result.matches.map(\.commandID) == [wanted])
     }
 
-    /// A pattern that does not compile is an expected failure the model can
-    /// recover from inside the answer, because it can rephrase the pattern.
-    /// Thus the verb answers with a correction in band, and it never throws.
-    @Test("grepHistory corrects a pattern that does not compile")
-    func grepHistoryCorrectsAPatternThatDoesNotCompile() async throws {
+    @Test("grepHistory throws for a pattern that does not compile")
+    func grepHistoryThrowsForAPatternThatDoesNotCompile() async throws {
         let state = try makeState()
         _ = try await recordCompletedCommand(in: state, lines: Self.storedLines)
 
-        let result = try await GrepHistory(state: state)
-            .call(arguments: GrepHistoryArguments(pattern: Self.uncompilablePattern))
+        let text = try await Self.errorText {
+            _ = try await GrepHistory(state: state)
+                .call(arguments: GrepHistoryArguments(pattern: Self.uncompilablePattern))
+        }
 
-        let correction = try #require(result.correction)
-        #expect(correction.contains(Self.uncompilablePattern))
-        #expect(result.matches.isEmpty)
-        #expect(result.total == 0)
+        #expect(text.contains(Self.uncompilablePattern))
     }
 
-    @Test("grepHistory corrects a token no command of this session ran under")
-    func grepHistoryCorrectsATokenNoCommandRanUnder() async throws {
+    @Test("grepHistory throws for a token no command of this session ran under")
+    func grepHistoryThrowsForATokenNoCommandRanUnder() async throws {
         let state = try makeState()
         _ = try await recordCompletedCommand(in: state, lines: Self.storedLines)
         let unknown = ToolContext.makeCompletionToken()
 
-        let result = try await GrepHistory(state: state).call(
-            arguments: GrepHistoryArguments(pattern: "beta", commandID: unknown))
+        let text = try await Self.errorText {
+            _ = try await GrepHistory(state: state).call(
+                arguments: GrepHistoryArguments(pattern: "beta", commandID: unknown))
+        }
 
-        let correction = try #require(result.correction)
-        #expect(correction.contains(unknown))
-        #expect(result.matches.isEmpty)
-        #expect(result.total == 0)
+        #expect(text.contains(unknown))
+    }
+
+    // MARK: - An output that is gone
+
+    /// A direct caller of the verb, and not only `runCode`, gets the command that
+    /// the search could not read.
+    @Test("a search names the command whose output the host removed, and gives the other matches")
+    func aSearchNamesTheCommandThatItCouldNotRead() async throws {
+        let state = try makeState()
+        let gone = try await recordCompletedCommand(in: state, lines: ["word"])
+        let folder = try #require(await state.record(commandID: gone)).output.folder
+        for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
+            try FileManager.default.removeItem(at: file)
+        }
+        let read = try await recordCompletedCommand(in: state, lines: ["word"])
+
+        let found = try await GrepHistory(state: state).call(arguments: GrepHistoryArguments(pattern: "word"))
+
+        #expect(found.matches.map(\.commandID) == [read])
+        #expect(found.unreadCommands?.map(\.commandID) == [gone])
+        #expect(found.unreadCommands?.first?.reason == "its files were removed")
+        let json = found.generatedContent.jsonString
+        #expect(json.contains("\"unreadCommands\""), "the result was: \(json)")
     }
 }
