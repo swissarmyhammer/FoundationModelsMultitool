@@ -625,8 +625,7 @@ extension SessionsGraphAPI {
                 .defaultValue(false)
                 .description("True to also give the sessions that a program started. False: only the typed sessions.")
             Argument("first", at: \.first)
-                .defaultValue(SessionsToolContext.defaultExternalSessionLimit)
-                .description("The most sessions to give: 1 to \(SessionsToolContext.maximumExternalSessionLimit).")
+                .description("The most sessions to give, 1 or more. None: each session.")
             Argument("after", at: \.after)
                 .description("The nextCursor of the page before, or no cursor for the first page.")
         }

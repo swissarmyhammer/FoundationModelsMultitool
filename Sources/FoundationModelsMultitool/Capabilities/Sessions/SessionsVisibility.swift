@@ -26,10 +26,6 @@ import ULID
 /// agent of the session sees each session. The `sessions` endpoint reads it
 /// with the viewer of each call.
 struct SessionsVisibility: Sendable, GraphQLViewerScoping {
-    /// The limit of a directory query that must give each match: a list for
-    /// an external client is cut after the visibility rule, not before.
-    static let unboundedLimit = Int.max
-
     /// The session directory.
     let directory: any SessionDirectory
 
@@ -55,7 +51,7 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
 
     /// One page of the sessions that match `query`, that `accepts` keeps, and
     /// that the viewer can see, in the order of their ids, each with an id
-    /// after `cursor`.
+    /// after `cursor` in that order.
     ///
     /// The id order is stable: a session that starts later has a newer id,
     /// thus it comes after each session that a reader already got. The
@@ -66,17 +62,21 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     ///   - cursor: The id that each summary must come after, or `nil` for
     ///     the first summaries.
     ///   - size: The most summaries of the page, or `nil` for each summary.
+    ///   - newestFirst: True for the order from the newest id to the oldest.
+    ///     The default is from the oldest to the newest.
     ///   - accepts: Tells if a summary that matches `query` can be in the
     ///     result.
     /// - Returns: The summaries, and the cursor of the next page, or `nil` when
     ///   no summary comes after this page.
     /// - Throws: The error of the directory.
     func page(
-        matching query: SessionQuery, after cursor: ULID?, size: Int?, where accepts: (SessionSummary) -> Bool
+        matching query: SessionQuery, after cursor: ULID?, size: Int?, newestFirst: Bool = false,
+        where accepts: (SessionSummary) -> Bool
     ) async throws -> (summaries: [SessionSummary], nextCursor: ULID?) {
+        let comesBefore: (ULID, ULID) -> Bool = newestFirst ? { $0 > $1 } : { $0 < $1 }
         let candidates = try await directory.sessions(matching: Self.unbounded(query))
-            .filter { summary in accepts(summary) && cursor.map { summary.id > $0 } ?? true }
-            .sorted { $0.id < $1.id }
+            .filter { summary in accepts(summary) && cursor.map { comesBefore($0, summary.id) } ?? true }
+            .sorted { comesBefore($0.id, $1.id) }
         guard let size, size < Int.max else {
             return (try await visible(among: candidates, limit: size), nil)
         }
@@ -86,14 +86,14 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
         return (summaries, found.count > size ? summaries.last?.id : nil)
     }
 
-    /// The query with the limit ``unboundedLimit``, so the directory gives
-    /// each match.
+    /// The query with no limit, so the directory gives each match: a list for
+    /// an external client is cut after the visibility rule, not before.
     ///
     /// - Parameter query: The filter.
     /// - Returns: The query with no limit.
     private static func unbounded(_ query: SessionQuery) -> SessionQuery {
         var unbounded = query
-        unbounded.limit = unboundedLimit
+        unbounded.limit = nil
         return unbounded
     }
 
@@ -107,7 +107,7 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     }
 
     /// The query that gives each session of the directory.
-    private static let eachSessionQuery = SessionQuery(includesRecorded: true, limit: unboundedLimit)
+    private static let eachSessionQuery = SessionQuery(includesRecorded: true)
 
     /// The first `limit` summaries of `candidates` that the viewer can see,
     /// in the order of `candidates`.

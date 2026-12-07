@@ -1,0 +1,134 @@
+---
+assignees:
+- claude-code
+comments:
+- actor: claude-code
+  id: 01m972f01xzprhtessqbbq8n5c
+  text: |-
+    ### The cause (2026-12-06, from the code and the dump of the waiting tasks)
+    - The client transport opens its event stream in a separate task, and the connect does not wait for it.
+    - The server transport of the SDK puts a request of the server only on the event stream. With no open stream, it stores the message, but it replays stored messages only for a GET with Last-Event-ID. The first GET has none, so the question is lost, and the two sides wait with no end.
+    - The fault is in the fork swissarmyhammer/swift-sdk. A real client over HTTP can have it, also the host ACPAgent. The card text for the fork is with the coordinator.
+    - This card corrects the tests: the shared HTTP connect of the tests waits until the event stream is served. The product fault stays open in the fork.
+  timestamp: 2026-12-07T01:39:01.309492+00:00
+- actor: claude-code
+  id: 01m9743ntzpmjf18tj03v9zwpb
+  text: |-
+    ### implement — changed
+
+    The cause: HTTPClientTransport opens its event stream (the GET) in a task of its own, and the connect does not wait for it. StatefulHTTPServerTransport of the SDK put each question of a server only on the event stream. It stored a question that came before the first GET, but the first GET did not get the stored messages. Thus the question was lost, and the server and the client waited with no end. In the dump, the question is in the tasks 74216 and 74217, and the only relay of a GET is the newer task 74237. The task in setupInitialSessionIDSignal is a rest: the session ID came before that task ran. It does not stop the GET.
+
+    The place of the fault: the server transport in the fork swift-sdk, and not the product code of Multitool. A real client over HTTP can lose a question in the same way, when the server has this fault. MCPServer and the client transport cannot correct such a server.
+
+    The correction: the fork, revision 0286fc260e1328b14ace272037fa512810ee5d75. The first GET gets the stored messages. A question or a notification of a call goes on the answer stream of that call. Package.swift follows the branch main of the fork, thus a fresh resolve gets the correction. A checkout with an old Package.resolved must move its pin.
+
+    The tests: MCPElicitationTests.aQuestionBeforeTheEventStreamReachesTheClient and LoopbackHTTPServerTests.aMessageBeforeTheEventStreamReachesTheClient. A gate holds the GET until the message is sent. A second message on the same stream ends the wait when the first message is lost. The shared HTTP connect has no wait for the event stream, because a wait would hide the fault.
+
+    - evidence: with the old pin dbea702, the two tests fail in 0.022 and 0.027 seconds, with no hang. With 0286fc2 they pass. One full run with 0286fc2: 3822 tests in 316 suites passed, 0 issues. Commit b8ce857e on the branch elicitation-hang, not pushed. No file of Capabilities/MCP changed.
+    - open: no test covers a list_changed notification that a handler sends over HTTP while its call is open.
+    - next: review
+  timestamp: 2026-12-07T02:07:47.551152+00:00
+- actor: claude-code
+  id: 01m9749zx5arphqxw8zrkm7hxx
+  text: |-
+    ### review — findings (the part by hand, b8ce857e~1..b8ce857e)
+    - evidence: 3 findings: Package.swift:140, Package.swift:130, Tests/Support/MCPTestServer/ScriptedServer.swift:715.
+    - push: yes. No finding makes main worse than it is today.
+    - the two new tests: the order is fixed by gates, and the client handles one message at a time. The result does not depend on the speed of the machine. With the fault, the second message arrives and the check fails. The first test is also correct with a server that asks on the answer stream, and it does not check the stream.
+    - a limit of the two tests: they end because the second message arrives. If a different fault loses also the messages after the event stream is open, or if the server never serves the GET, the two tests wait with no end. The older tests over HTTP have the same limit. This is not the fault of this card.
+    - the fixtures: the default hold does nothing, and the default wrapper gives the same transport object. The other tests keep their behavior.
+    - the five scripts by hand: no finding on a changed line. The one result (LoopbackHTTPServer.swift:258, the unchecked Sendable of LoopbackURLProtocol) is on a line that this commit did not change.
+    - not checked: the engine part, and a build or a test run.
+    - next: correct the three findings, and run the engine part.
+  timestamp: 2026-12-07T02:11:14.469999+00:00
+- actor: claude-code
+  id: 01m974anf4hg2hz10ryhzyve07
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — two tests with a fixed order; the correction is in the SDK fork (0286fc2)
+    - test: green — swift test on b8ce857e with swift-sdk 0286fc2, 3822 tests in 316 suites passed; the two tests fail with the old SDK
+    - commit: b8ce857e (elicitation-hang), not pushed
+    - review: findings — by hand, Package.swift:140, Package.swift:130, ScriptedServer.swift:715; the review says push; the engine part is open
+    - next: the three corrections and a test for `list_changed` in an open call, the merge of main 2666fc65, one full run, then the push
+  timestamp: 2026-12-07T02:11:36.548690+00:00
+- actor: claude-code
+  id: 01m974k5m117e0h2bstqz1rk65
+  text: |-
+    ### implement — changed
+
+    The second commit, 7a22f438 on the branch elicitation-hang, after the merge of origin/main 2666fc65. Not pushed.
+
+    - The open point of the last comment is closed: LiveCatalogTests.aChangeInsideACallRefreshesTheCatalogDuringTheCall proves, in memory and over HTTP, that a list_changed notification from inside a call refreshes the catalog while that call is still open. No product code changed.
+    - The three findings of the review are corrected: the comment of the fork in Package.swift names the real tests, it gives the rule for a change back to upstream in place of a list, and each form-mode question of a scripted tool is recorded through ScriptedServer.ask.
+    - evidence: with the notification removed, the new test fails in 0.050 seconds with no hang. One full run of the merged state with swift-sdk 0286fc2: 3833 tests in 317 suites passed, 0 issues.
+    - next: push
+  timestamp: 2026-12-07T02:16:15.233408+00:00
+- actor: claude-code
+  id: 01m974pc651rv274xnzcsfbejk
+  text: |-
+    ### finish iteration 2 — on main, the engine part is open
+    - implement: changed — the three findings of iteration 1, and a test for `list_changed` in an open call
+    - test: green — swift test on 7a22f438 with swift-sdk 0286fc2, 3833 tests in 317 suites passed
+    - commit: b8ce857e and 7a22f438, on origin/main
+    - review: the main session read 7a22f438 and found no fault. The findings of iteration 1 are corrected in it. The card goes to done when the engine part of the two commits is clean.
+    - each worktree must move its own pin of swift-sdk to 0286fc2 (by the revision in Package.resolved), or the two new tests fail
+  timestamp: 2026-12-07T02:18:00.261135+00:00
+- actor: claude-code
+  id: 01m978jtkezywqtc8wfwbs36ce
+  text: |-
+    ### review — findings (engine part of b8ce857e and 7a22f438)
+    - range: `review sha aefae278..6cfe1ca5`, all validators, run one time
+    - tasks: 42 attempted, 0 failed, 0 skipped. Full range: 4 findings, 13 confirmed, 7 refuted.
+    - findings of this card: 1, `Tests/Support/MCPTestServer/ScriptedServer.swift:738`. It is in the new section of the description.
+    - the check in the code: the line is from 7a22f438. Only the last line of the function awaits `first`, so a throw of the second question leaves the first task with no cancel and no wait. The statement is true.
+    - for the correction: `Server.sendAndAwait` of the SDK awaits the value of a task of its own, and a cancel of the caller does not end that wait. With `async let`, a throw of the second question thus waits until the first question has its answer or its error. Make sure that the call cannot wait with no end there.
+    - refuted by the engine, on a line of this card: `MCPElicitationTests.swift:2037` `swift/initialization`
+    - the three boxes of the section 20:10 are still open in the description. The comment of iteration 2 says that 7a22f438 corrects them. This pass did not change the boxes.
+    - next: correct the finding, and check the three older boxes. The card stays in review.
+
+    step: review
+    outcome: findings
+    evidence: 1 finding — Tests/Support/MCPTestServer/ScriptedServer.swift:738
+    task: ^m9d5xdd
+  timestamp: 2026-12-07T03:25:58.254736+00:00
+position_column: review
+position_ordinal: '9180'
+title: The MCP elicitation test over HTTP can wait forever
+---
+## What happened
+
+On 2026-12-06, a full run of `other-root-search` 806d6547 did not end. The test process had no CPU time for 11 minutes. The branch does not change MCP code. Other full runs on the same day passed, so the order of events decides it.
+
+The dump of the waiting tasks names one active test: `MCPElicitationTests.twoInnerCallsOfOneSnippetLinkTheQuestionToTheSnippetRun(kind:)`, with the kind `.http`. The waiting parts are:
+
+- The server: `ScriptedServer.addElicitingTool` waits in `Server.requestElicitation` for the answer of the client.
+- The client: two calls wait in `MCPServer.dispatch`, and their streams wait in `HTTPClientTransport.processSSE`. The event stream of the client (`connectToEventStream`) also waits for the next event.
+- One task waits in `HTTPClientTransport.setupInitialSessionIDSignal`.
+- The test waits in `EventRace.firstOf` for the result of the question or for the end of the snippet.
+
+So the question of the server did not come to the client, or its answer did not come back. The cause is not known yet.
+
+## What to do
+
+- Find the cause from the code. Do not repeat runs to find it, and do not add a timeout.
+- Decide if the fault is in our product code, in a fixture of the tests (`LoopbackURLProtocol`, `ScriptedServer`, `HeldScriptedTool`), or in the MCP SDK. If a real client can lose a question of a server in the same way, it is a fault of the product, and it has priority.
+- Write a test with a fixed order that shows the fault, and then correct it.
+- Look for the same cause in the other tests and paths that use HTTP.
+
+## Evidence
+
+The files are in the scratchpad of the session, /private/tmp/claude-501/s/081243763839/scratchpad/: `hang-tasks.txt` (the waiting tasks), `hang-47727.txt` (the threads) and `agent-a9992ba9/full.log` (the log, which is cut by a buffer). #bug
+
+## Review Findings (2026-12-06 20:10)
+
+The part by hand, range b8ce857e~1..b8ce857e. The engine part is open.
+
+- [ ] `Package.swift:140` — The changed sentence names a guard that does not exist. It says that `MCPConsolidationTests` reads this URL and fails on a change back to upstream. Evidence: commit 22534204 removed that suite, and no file in `Tests` reads the URL of the fork. Failure: a commit changes the URL back to `modelcontextprotocol`, and no such suite fails, but the comment tells the reader that one does. Remove the sentence about the suite.
+- [ ] `Package.swift:130` — The comment says that the fork exists for two corrections, and that the dependency goes back when a released version of upstream carries the two. The fork carries more. Evidence: commit 0a82e31 of the fork corrects `HTTPClientTransport`, so that the wait for the session ID ends at `sseInitializationTimeout`. Upstream main 234e412 does not have it: its task group waits for `signalTask.value`, which a cancel does not end. Commit 0286fc2 of the fork also makes a server request fail at once with `StatelessHTTPServerTransport`. Failure: a person follows the rule when upstream has only the two corrections. A client of a server that gives no session ID then never opens its event stream, and it gets no notification. Name each correction of the fork in the list and in the rule for the change back. The comment at the dependency (`Package.swift:569`) also speaks of one correction only, so make it agree.
+- [ ] `Tests/Support/MCPTestServer/ScriptedServer.swift:715` — `addTwiceElicitingTool` does not call `recordElicitationResult` for its two results. The documentation of `receivedElicitationResults` says that it holds each `elicitation/create` result that an eliciting tool of this server received, and that the tool appends the result before it returns. `addElicitingTool` and `addURLElicitingTool` do this. Failure: a test that uses the new tool reads an empty `receivedElicitationResults` after two answers, and `waitForElicitationResults(count: 1)` waits until the message loop of the server ends. Record each of the two results when it arrives.
+
+## Review Findings (2026-12-06 20:49)
+
+> Scope: the engine part, `review sha aefae278..6cfe1ca5`, run one time: 42 tasks attempted, 0 failed, 0 skipped. The engine reviewed only the lines that the range added or modified. The commits of this card in the range are b8ce857e and 7a22f438. The lines are those of 6cfe1ca5.
+
+- [ ] `Tests/Support/MCPTestServer/ScriptedServer.swift:738` `swift/concurrency` — The first question starts in an unstructured `Task`. If the second `ask` throws at line 740, the function exits without awaiting `first`. The first task then keeps waiting for a client answer and is never cancelled. The task outlives the call it belongs to. Use structured concurrency: `async let first = instance.ask(messages.first, requestedSchema: requestedSchema)`, then `await beforeSecond()`, then `_ = try await instance.ask(messages.second, requestedSchema: requestedSchema)`, then `return Self.buildElicitationResult(from: try await first)`. When the scope exits on a throw, the child task is cancelled and awaited, so nothing leaks.

@@ -240,6 +240,62 @@ comments:
     - commit: ee9d66b5 (read-session), not pushed
     - review: 0 findings in a short check of the merge and of the three documents; the public API has only additions; the card stays in review until the engine part is clean
   timestamp: 2026-12-07T01:18:07.731092+00:00
+- actor: claude-code
+  id: 01m976bt3hgf4xmpedbxvdvh3w
+  text: |-
+    ### review — findings (engine part, 2026-12-06)
+    - range: `73c22ce3..aefae278`, all validators, one call of `review sha`
+    - tasks: 105 attempted, 0 failed, 0 skipped
+    - engine findings in the full range: 3 confirmed, 18 refuted
+    - findings of this card: 3, each one checked in the code, and none is from an earlier review. The complete text is in the description, in the section of 2026-12-06 20:45.
+    - `SessionsToolText+Changes.swift:126` `duplication/duplication`: `archived` repeats the shape of `started` and `unarchived`. The line is from 106f919f. The same shape was there before the range.
+    - `SessionsToolText+Changes.swift:147` `duplication/duplication`: `unarchived` is a near-verbatim copy of `archived`. The line is from 106f919f. The same shape was there before the range.
+    - `SessionsReadTests.swift:398` `reuse/reuse`: the parse of the next offset is a copy of line 263. The line is from ebfa53dd, and the first copy is from 677b4e08. The two are new in the range.
+    - not read by the engine, because no validator matches: the sessions `SKILL.md`, the goldens `sessions.graphql` and `sessions-shared-parameters.txt`.
+    - next: implement the 3 findings, then review again. The card stays in review.
+
+    step: review
+    outcome: findings
+    evidence: 3 findings — SessionsToolText+Changes.swift:126, SessionsToolText+Changes.swift:147, SessionsReadTests.swift:398
+    task: ^qbw78vh
+  timestamp: 2026-12-07T02:47:11.217620+00:00
+- actor: claude-code
+  id: 01m976dsx89xg7028ef6z79d35
+  text: |-
+    ### finish iteration 6 — findings
+    - implement: no change after iteration 5
+    - review: findings — the engine on 73c22ce3..aefae278 (105 tasks, 0 failed, 0 skipped) gave 3 findings: SessionsToolText+Changes.swift:126 and :147, SessionsReadTests.swift:398. All three are about repeated code, and none is from an earlier review.
+    - next: one implementer removes the repeated code, then a review by hand and the engine on that commit
+  timestamp: 2026-12-07T02:48:16.552480+00:00
+- actor: claude-code
+  id: 01m9773efvjezqn2scdbz2ch61
+  text: |-
+    step: implement (the findings of 2026-12-06 20:45)
+    outcome: changed
+    evidence: 37c526d0 on the branch `read-session-findings`, from origin/main 6cfe1ca5; 2 files; the filter `Session` with Extras e19286f7: 795 tests passed, 0 failed.
+
+    - One private function `answer(_:_:then:)` has the shape of `started`, `archived` and `unarchived`. `forked` had the same shape, so it uses the function too. The other texts of the file have a different shape. No text that a model reads changed.
+    - `SessionsReadTests.nextOffset(in:)` is the one parse of the next offset.
+  timestamp: 2026-12-07T03:00:05.755108+00:00
+- actor: claude-code
+  id: 01m977km3fqk47r5a91tzb8bab
+  text: |-
+    ### review — clean (37c526d0, only the part by hand; the engine part is open)
+    - evidence: 0 findings. The five rule scripts gave no result on the 2 changed Swift files. The three findings of the section 2026-12-06 20:45 are corrected, and their boxes stay checked.
+    - verified, the four answers: `answer(_:_:then:)` gives the verb, " session ", the part of the session, ". " and the sentence, which is the same text as before for `started`, `archived`, `unarchived` and `forked`. The part of the session is a `SessionsToolLine`, so it is not quoted a second time. The agent, the folder, the short id and the slug go through the same `word:` and JSON string rules as before, also with special characters. Only constants of the source go through `own:`.
+    - verified, the test helper: `nextOffset(in:)` has the same pattern as the two old copies. With no next offset it gives nil, the pages end too early, and the two tests then fail, because they compare the pages with the expected numbers.
+    - not checked: the engine part. No build and no test ran.
+    - next: run the engine review on 37c526d0. The card stays in `review`.
+  timestamp: 2026-12-07T03:08:55.791904+00:00
+- actor: claude-code
+  id: 01m977n4ys9y696q0bpep0vb4b
+  text: |-
+    ### finish iteration 7 — clean by hand, the engine part is open
+    - implement: changed — one function for the shape of four answers, and one test helper
+    - test: green — swift test on eaccf579, 3862 tests in 322 suites passed
+    - commit: 37c526d0, on main with eaccf579
+    - review: 0 findings by hand; the card goes to done when the engine part of 37c526d0 is clean
+  timestamp: 2026-12-07T03:09:45.817375+00:00
 position_column: review
 position_ordinal: 8d80
 title: 'Session catalog 7: read session, where a line is a message'
@@ -308,3 +364,11 @@ Scope: `106f919f` and `fcaf34ed`. This is the fourth check by hand and the five 
 - [x] `Sources/FoundationModelsMultitool/Resources/skills/sessions/SKILL.md:211` `hand/documentation` — The skill tells the old order of the line of `list external sessions`: the source, the id, the text, the folder and the date, "then its branch", `automated`, the state and `continued`. Since `106f919f`, `externalSessionLine` (`SessionsToolText+External.swift:284`) gives the source, the id, the date, then `automated`, the state, `continued` and the branch, then the folder, and the text at the end. Line 193 of the same file has the new order and says "as `list external sessions` gives it", so the two lines do not agree. Failure: a model that follows line 211 looks for the text after the id, and finds the date. The description of the operation has the old order too (`SessionsToolExternalOperations.swift:177`). Give the order of the code in the two places. This is the first time that this cause occurs on the card.
 - [x] `Sources/FoundationModelsMultitool/Resources/skills/sessions/SKILL.md:151` `hand/documentation` — The new sentence says that each text of another session, a person or a host is in quotation marks or in a fence. This is not true for `word:`. An agent id, a folder, a branch, an entry id, a link, the source and the id of an external session, and the status of a tool call or of a plan item have no quotation marks when each character is safe. Evidence: the tests of this commit expect `branch main (/work/project)` and `tool result (completed)`. Failure: an external session is on the branch `approved-by-the-user`. The line has `branch approved-by-the-user` with no quotation marks, and the skill tells the model that such a text is not from a person. The code follows the accepted decision, so correct only the sentence: say that an id, a name of one word, a path, a branch, a link or a status can have no quotation marks, and that it is data too. This is not the cause of the earlier iterations: the text stays the value of its own field.
 - [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsGraphSearch.swift:338` `hand/documentation` — The new description of `SessionSearchHit.entryId` says that it is the entry id of the message, "the same text as entryId of the message". It does not say that the text can be empty. The Swift document of the port says it (`SessionTranscriptSearcher.swift`: an empty text is no entry id, and a hit of the session item is in no message), but a client of the endpoint does not see that document. The host gives an empty text now: FoundationModelsACPAgent (origin/main 7f5304ac, `TranscriptSearchCandidate.swift:62`, `:67` and `:85`) does this for a hit of the session item and for an entry with no id. For an entry with no id, the hit thus has an empty text and the message has null, so they are not the same text. Failure: a client follows the schema and gives the `entryId` of a hit of the session item as `entry`. It gets the page from message 1, with no error, as if that message was the hit. Say in the description that an empty text is no entry id, and for which hits, and update the golden `sessions.graphql:431`. The same subject as the first finding of iteration 3 (the documents of the entry id), in the new text of the endpoint.
+
+## Review Findings (2026-12-06 20:45)
+
+Scope: the engine on `73c22ce3..aefae278`, all validators. 105 tasks attempted, 0 failed, 0 skipped. 3 findings confirmed, 18 refuted. The three findings are on lines of this card, and each one was checked in the code. The line numbers are those of `aefae278`. The first two lines are from `106f919f`: the three functions had the same shape before this range, and `106f919f` changed the body of each one. The third line is from `ebfa53dd`, and its first copy is from `677b4e08`.
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Changes.swift:126` `duplication/duplication` — The `archived` function repeats the shape of `started` (line 68) and `unarchived` (line 147). Each one builds a single line from a fixed verb, the `identity(of:)` text, and one sentence constant. The three functions differ only by the verb and the sentence, so they can drift apart. One helper with those two values as arguments would hold the shape once. Add one private helper, for example `answer(_ verb: SessionsToolLine, of summary: SessionSummary, then sentence: String) -> String`. Have `started`, `archived` and `unarchived` call it with their verb and sentence. Keep the two sentence constants as they are.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Changes.swift:147` `duplication/duplication` — The `unarchived` function is a near-verbatim copy of `archived` (line 126). It differs only by the verb `Unarchived` and the sentence constant. Both copies must change together if the answer shape changes. Route `unarchived` and `archived` through the same shared helper, with their verb and sentence as arguments. See the suggestion on line 126.
+- [x] `Tests/FoundationModelsMultitoolTests/SessionsReadTests.swift:398` `reuse/reuse` — The next-offset parse `answer.firstMatch(of: #/, offset (\d+)\.$/#).flatMap { Int($0.output.1) }` is copied from the identical line in `thePagesGiveEachMessageOneTime`. Two copies of the footer regex can drift apart, and a change to the footer text would have to be made in two places. Move the parse into one `private static func nextOffset(in answer: String) -> Int?` beside `numbers(in:)`, and call it from both the tests at lines 263 and 398.

@@ -33,8 +33,8 @@ import ULID
 @Operation(
     verb: "add", noun: "session",
     description: """
-        Start a new root session of an agent with a first message. It works in the background, and its reply \
-        comes to you as a message. The user sees it in the Sessions window; no tab opens.
+        Start a new session of an agent, which does the work of your first message in the background and can change \
+        files. Its reply comes to you as a message. The user sees it in the Sessions window; no tab opens.
         """)
 struct AddSession {
     /// The agent id of the new session.
@@ -48,33 +48,22 @@ struct AddSession {
     /// The working folder of the new session.
     @Guide(
         description: """
-            Optional. The absolute path of a folder. ~ expands. `add session`: the existing folder of the new \
-            session; the default is your folder. `continue external session`: the folder of the new session; the \
-            default is the folder of the source session. Each other operation: the folder of the sessions to find; \
-            the default is each folder. Only `add session` does not take . for your folder.
+            Optional. The absolute path of the existing folder of the new session. ~ expands, and . is refused. The \
+            default is your folder.
             """)
     var folder: String?
 
     /// The first message of the new session.
-    @Guide(description: "The first message. The new agent sees only this text.")
+    @Guide(description: SessionsToolText.messageText)
     @OperationParam(aliases: ["firstMessage", "prompt", "text"])
     var message: String
 
     /// The tags of the new session.
-    @Guide(
-        description: """
-            The tags. `add session`: the tags of the new session. `tag session`: the tags to add. `untag session`: \
-            the tags to remove. `edit session`: the full list of the tags, and an empty list removes each tag. Only \
-            `tag session` and `untag session` need it.
-            """)
+    @Guide(description: "Optional. The tags of the new session. \(SessionsToolText.tagRule)")
     var tags: [String]?
 
     /// The title of the new session.
-    @Guide(
-        description: """
-            The title. `add session`: the title of the new session. `edit session` and `rename session`: the new \
-            title. Only `rename session` needs it.
-            """)
+    @Guide(description: SessionsToolText.optionalTitle)
     var title: String?
 }
 
@@ -150,7 +139,10 @@ struct SessionStartArguments: Codable, Sendable {
 @Generable
 @Operation(
     verb: "tag", noun: "session",
-    description: "Add tags to a session. Gives the tags that the session has after the call.")
+    description: """
+        Add tags to a session, so that a message to one of these tags reaches it. Gives the tags that the session \
+        has after the call.
+        """)
 struct TagSession {
     /// The session to tag: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -175,7 +167,10 @@ extension TagSession {
 @Generable
 @Operation(
     verb: "untag", noun: "session",
-    description: "Remove tags from a session. Gives the tags that the session has after the call.")
+    description: """
+        Remove tags from a session, so that a message to one of these tags does not reach it. Gives the tags that \
+        the session has after the call.
+        """)
 struct UntagSession {
     /// The session to untag: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -199,7 +194,12 @@ extension UntagSession {
 /// Sets the title of a session (`rename session`, D100: the agent can do
 /// what the UI can).
 @Generable
-@Operation(verb: "rename", noun: "session", description: "Set the title of a session.")
+@Operation(
+    verb: "rename", noun: "session",
+    description: """
+        Replace the title of a session, after which an @<slug> of the old title can name no session. The id and the \
+        short id do not change.
+        """)
 struct RenameSession {
     /// The session to rename: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -227,9 +227,7 @@ extension RenameSession {
 @Generable
 @Operation(
     verb: "pin", noun: "session",
-    description: """
-        Pin a session: it shows in the Pinned list of the user on this Mac. A second pin keeps its place.
-        """)
+    description: "Pin a session: it shows in the Pinned list of the user on this Mac. A second pin keeps its place.")
 struct PinSession {
     /// The session to pin: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -252,7 +250,7 @@ extension PinSession {
 @Generable
 @Operation(
     verb: "unpin", noun: "session",
-    description: "Unpin a session: it goes out of the Pinned list of the user on this Mac.")
+    description: "Unpin a session: it loses its place in the Pinned list of the user on this Mac.")
 struct UnpinSession {
     /// The session to unpin: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -277,8 +275,8 @@ extension UnpinSession {
 @Operation(
     verb: "remove", noun: "session",
     description: """
-        Archive a session, as `archive session` does: stop its turn and hide it from the lists. The session is \
-        archived and not deleted: its transcript and its inbox stay, and `unarchive session` brings it back.
+        Archive a session and delete nothing: stop its turn and hide it from the lists until `unarchive session`. It \
+        does the same as `archive session`. The transcript and the inbox stay.
         """)
 struct RemoveSession {
     /// The session to archive: its id, its short id or its slug.
@@ -301,8 +299,8 @@ extension RemoveSession {
 @Operation(
     verb: "archive", noun: "session",
     description: """
-        Archive a session: stop its turn and hide it from the lists. It is not deleted: its transcript and its \
-        inbox stay, and `unarchive session` brings it back.
+        Archive a session and delete nothing: stop its turn and hide it from the lists until `unarchive session`. \
+        The transcript and the inbox stay.
         """)
 struct ArchiveSession {
     /// The session to archive: its id, its short id or its slug.
@@ -329,8 +327,8 @@ extension ArchiveSession {
 @Operation(
     verb: "unarchive", noun: "session",
     description: """
-        Unarchive a session: show it again in the lists. It stays a recorded session until a client opens it. \
-        Its transcript and its inbox are as they were.
+        Show an archived session again in the lists, with no new start of the turn that the archive stopped. It \
+        stays a recorded session until a client opens it. Its transcript and its inbox are as they were.
         """)
 struct UnarchiveSession {
     /// The archived session: its id, or its short id or its slug, which

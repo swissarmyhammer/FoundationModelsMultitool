@@ -30,10 +30,11 @@ import ULID
 @Operation(
     verb: "send", noun: "message",
     description: """
-        Send a message to another session. Name one session with @<id>, @<short id> or @<slug>; the slug is \
-        made from the name of the session. An agent is a session: @<agent name> reaches the session with that \
-        slug, and starts a new session of the agent when no session has it. #tag reaches each live session with \
-        the tag. Gives what happened at each target.
+        Send a message that cannot be taken back, which can start a turn of each target, or a new session of an \
+        agent. Name one session with @<id>, @<short id> or @<slug>; the slug is made from the name of the session. \
+        An agent is a session: @<agent name> reaches the session with that slug, and starts a new session of the \
+        agent when no session has it. #tag reaches each live session with the tag. Gives what happened at each \
+        target.
         """)
 struct SendMessage {
     /// The address of the message.
@@ -46,11 +47,7 @@ struct SendMessage {
     var to: String
 
     /// The text of the message.
-    @Guide(
-        description: """
-            The full text of the message. The receiver sees only this text, but a fork also has the history of its \
-            source. Only `fork session` can have no message.
-            """)
+    @Guide(description: SessionsToolText.messageText)
     var message: String
 }
 
@@ -75,8 +72,8 @@ extension SendMessage {
 @Operation(
     verb: "reply", noun: "message",
     description: """
-        Reply to a message that another session sent you. The reply goes to the sender of that message. \
-        Gives what happened at the target.
+        Reply to the session that sent you a message, with a message that cannot be taken back and can start a turn \
+        there. Gives what happened at the target.
         """)
 struct ReplyMessage {
     /// The id of the message to answer.
@@ -84,7 +81,7 @@ struct ReplyMessage {
     var inReplyTo: String
 
     /// The text of the reply.
-    @Guide(description: "The full text of the reply. The sender sees only this text.")
+    @Guide(description: SessionsToolText.messageText)
     var message: String
 }
 

@@ -36,13 +36,6 @@ struct SessionsReadTests {
     /// The text of the failure of a failing source.
     private static let failureText = "the history is gone"
 
-    /// The number of messages of a transcript that is longer than the largest
-    /// page.
-    private static let longCount = SessionsToolInput.maximumListLimit + 1
-
-    /// A transcript that is longer than the largest page.
-    private static let longTranscript = (1...longCount).map { Source.message($0, .agent, "answer \($0)") }
-
     /// A session, its directory, and the tool and the endpoint over them.
     private struct Setup {
         /// The directory.
@@ -167,18 +160,6 @@ struct SessionsReadTests {
             answer.hasSuffix("use read session with id \(setup.id) and thoughts true, offset 4."), "answer: \(answer)")
     }
 
-    @Test("the limit of a read is the limit of the list of sessions")
-    func theLimitIsTheListLimit() async throws {
-        let setup = try Setup(source: Source(messages: Self.longTranscript))
-
-        let byDefault = try await setup.read()
-        let largest = try await setup.read([("limit", Self.longCount)])
-
-        #expect(Self.numbers(in: byDefault) == Array(1...SessionQuery.defaultLimit))
-        #expect(Self.numbers(in: largest) == Array(1...SessionsToolInput.maximumListLimit))
-        #expect(largest.hasSuffix("offset \(Self.longCount)."))
-    }
-
     @Test("read session does not cut a long message")
     func aLongMessageIsNotCut() async throws {
         let longText = String(repeating: "long text ", count: 5000)
@@ -230,6 +211,14 @@ struct SessionsReadTests {
     ]
     .enumerated().map { Source.message($0.offset + 1, $0.element, "text \($0.offset + 1)") }
 
+    /// Gives the offset of the next call that an answer of the tool names.
+    ///
+    /// - Parameter answer: The answer of `read session`.
+    /// - Returns: The offset, or `nil` when the answer names no next call.
+    private static func nextOffset(in answer: String) -> Int? {
+        answer.firstMatch(of: #/, offset (\d+)\.$/#).flatMap { Int($0.output.1) }
+    }
+
     /// The numbers of the messages of each page, from a read with no offset to
     /// the read that gives no next offset.
     ///
@@ -260,8 +249,7 @@ struct SessionsReadTests {
         let toolPages = try await Self.pages { offset in
             let start: [(String, any ConvertibleToGeneratedContent)] = offset.map { [("offset", $0)] } ?? []
             let answer = try await setup.read(start + [("limit", limit), ("thoughts", thoughts)])
-            let next = answer.firstMatch(of: #/, offset (\d+)\.$/#).flatMap { Int($0.output.1) }
-            return (Self.numbers(in: answer), next)
+            return (Self.numbers(in: answer), Self.nextOffset(in: answer))
         }
         let endpointPages = try await Self.pages { offset in
             let start = offset.map { "offset: \($0), " } ?? ""
@@ -395,8 +383,7 @@ struct SessionsReadTests {
         let toolPages = try await Self.pages { offset in
             let start: (String, any ConvertibleToGeneratedContent) = offset.map { ("offset", $0) } ?? ("entry", entry)
             let answer = try await setup.read([start, ("limit", limit)])
-            let next = answer.firstMatch(of: #/, offset (\d+)\.$/#).flatMap { Int($0.output.1) }
-            return (Self.numbers(in: answer), next)
+            return (Self.numbers(in: answer), Self.nextOffset(in: answer))
         }
         let endpointPages = try await Self.pages { offset in
             let start = offset.map { "offset: \($0)" } ?? "entry: \"\(entry)\""

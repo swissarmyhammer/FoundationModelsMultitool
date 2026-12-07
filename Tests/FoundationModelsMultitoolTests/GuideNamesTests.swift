@@ -85,6 +85,9 @@ struct GuideNamesTests {
         }
         .union(SessionsTool(directory: directory).operationDescriptors.map(\.opString))
         .union(Self.rootFields(of: SessionsGraph.endpoint(of: directory).schema))
+        .union(["export", "messages"].flatMap { field in
+            ["Session.\(field)"] + SessionsGraph.rules.aliases.aliases(of: field, in: .selection(type: "Session"))
+        })
         .union(SessionNames.toolVerbAliases.keys)
         .union(SessionsRefusal.codes)
         .union(Self.toolkitCodes)

@@ -11,8 +11,8 @@ import Synchronization
 // for a result that has more than the one text.
 //
 // A token count is not additive: a tokenizer makes one token from characters on
-// the two sides of a border. Thus each decision counts the complete result, in
-// the order and the form that the model reads, and never a part of it.
+// the two sides of a border. Thus a result is found to fit only with a count of
+// the complete result, in the order and the form that the model reads.
 //
 // A host that gives no budget gets the full text. An inner `tools.*` call of a
 // snippet also gets no budget, because a value in a snippet uses no tokens of
@@ -35,6 +35,16 @@ struct ModelTextRoom: Sendable {
         /// Gives the sentence that tells the model how to read the rest, from
         /// the offset of the rest in UTF-16 units.
         let readingRest: @Sendable (Int) -> String
+    }
+
+    /// The texts of one row of a result that has many rows.
+    struct Row: Sendable {
+        /// The texts, the most important text first. See
+        /// ``ModelTextRoom/fitting(_:completing:)`` for the number of texts.
+        let parts: [Part]
+
+        /// Makes the text of the row in the result from one text for each part.
+        let completing: @Sendable ([Fitted]) -> String
     }
 
     /// The text of one part for the model.
@@ -60,6 +70,12 @@ struct ModelTextRoom: Sendable {
     /// Each step of the binary search divides the range by this number.
     private static let searchDivisor = 2
 
+    /// Each length that a Swift string has. A host with no tokenizer estimates
+    /// the tokens from one of them.
+    private static let lengths: [@Sendable (String) -> Int] = [
+        { $0.count }, { $0.unicodeScalars.count }, { $0.utf16.count }, { $0.utf8.count },
+    ]
+
     /// Gives the form of a result that a model reads: the full result when it
     /// has no limit, else what `cutting` makes of it.
     ///
@@ -80,7 +96,13 @@ struct ModelTextRoom: Sendable {
         guard let budget, let left = await budget.tokensLeft() else { return whole }
         do {
             return try await cutting(
-                ModelTextRoom(budget: ModelTextBudget(tokensLeft: { left }, countTokens: budget.countTokens)))
+                ModelTextRoom(
+                    budget: ModelTextBudget(tokensLeft: { left }) { text in
+                        // Each search counts in each of its steps, thus a cancel
+                        // stops each search here.
+                        try Task.checkCancellation()
+                        return try await budget.countTokens(text)
+                    }))
         } catch let error as CancellationError {
             throw error
         } catch {
@@ -125,98 +147,227 @@ struct ModelTextRoom: Sendable {
         try await budget.countTokens(text)
     }
 
-    /// Makes the texts of one result fit in the room together.
+    /// Makes the texts of one result fit in the room together, with an exact
+    /// choice.
     ///
-    /// The order of `parts` is the priority. A part is cut only when each part
-    /// after it has its smallest form already, and no cut is silent: the
-    /// smallest form is the mark of the cut alone, or the full text when that
-    /// is smaller. After the first cut the room is used, thus each part after
-    /// it keeps its smallest form.
+    /// The order of `parts` is the priority. A part is cut only when no
+    /// combination of the parts after it, each whole or as its mark alone, lets
+    /// it be whole. The part that is cut then has the combination that shows the
+    /// most of it. No cut is silent.
+    ///
+    /// The function counts the complete result with each combination. The number
+    /// of combinations doubles with each part, thus `parts` has at most two
+    /// texts: a result with more texts uses ``fitting(rows:completing:)``.
     ///
     /// - Parameters:
-    ///   - parts: The texts, the most important text first.
+    ///   - parts: The one or two texts, the most important text first.
     ///   - complete: Makes the complete result that the model reads from one
     ///     text for each part. The caller makes its result with the same
     ///     function.
-    /// - Returns: One text for each part, in the same order. When no form fits,
-    ///   the texts of the smallest result.
-    /// - Throws: The error of the token counter of the host.
+    /// - Returns: One text for each part, in the same order. When no
+    ///   combination fits, the texts of the smallest result.
+    /// - Throws: The error of the token counter of the host, or
+    ///   `CancellationError`.
     func fitting(
         _ parts: [Part], completing complete: @escaping @Sendable ([Fitted]) -> String
     ) async throws -> [Fitted] {
-        var whole: [Fitted] = []
-        var marks: [Fitted] = []
-        var smallest: [Fitted] = []
-        for part in parts {
-            let full = Fitted(try await Self.fitted(part, in: nil))
-            let mark = Fitted(try await Self.fitted(part, in: Self.noRoom))
-            whole.append(full)
-            marks.append(mark)
-            // This is only the start of the search, because it counts a part
-            // alone. ``smallestResult(from:of:marks:completing:)`` corrects it.
-            smallest.append(try await countTokens(full.text) <= countTokens(mark.text) ? full : mark)
+        let combinations = try await combinations(of: parts, completing: complete)
+        var fitting: [Combination] = []
+        for combination in combinations {
+            if await holds(tokens: combination.size.tokens) { fitting.append(combination) }
         }
-        // A binary search for the number of parts that are whole, because a
-        // result can have many parts and each count reads all the text.
+        guard let mostWhole = fitting.map(\.wholeCount).max() else {
+            return combinations.min { $0.size < $1.size }?.texts ?? []
+        }
+        var best: [Fitted] = []
+        for combination in fitting where combination.wholeCount == mostWhole {
+            var texts = combination.texts
+            guard mostWhole < texts.count else { return texts }
+            texts[mostWhole] = try await cut(parts[mostWhole], at: mostWhole, of: texts, completing: complete)
+            if best.isEmpty || texts[mostWhole].end > best[mostWhole].end { best = texts }
+        }
+        return best
+    }
+
+    /// Makes the texts of a result with many rows fit in the room together.
+    ///
+    /// The first row has the highest priority. The rows before one row are
+    /// whole, that row gets the rest of the room with
+    /// ``fitting(_:completing:)``, and each row after it has its smallest form.
+    ///
+    /// The number of counts of the complete result does not grow with each row,
+    /// because each one reads all the text. It is the sum of these counts:
+    ///
+    /// - Five for the results of ``smallestRows(of:)``: one with the fewest
+    ///   tokens of each row, and one for each of ``lengths``.
+    /// - One for each step of the binary search for the row that is cut. The
+    ///   number of steps is the number of bits of the number of rows: 10 for
+    ///   1000 rows.
+    /// - Four for the combinations of that row.
+    /// - For the cut, at most two searches of `ModelText.fitted`. Each one has
+    ///   one count for the full text and one for each bit of its length.
+    ///
+    /// Each row alone has one more count for each of its combinations, thus four.
+    /// These counts read only the text of the row, and their total grows with
+    /// the number of rows.
+    ///
+    /// The result is not always the best one: a row has its smallest form from
+    /// the counts of the row alone. Another form of that row can leave more room
+    /// for a row with a higher priority. In 5 of 884 checks of a diff with the
+    /// tokenizer of gemma-3-270m, a choice from such counts cut a text that
+    /// another choice shows whole.
+    ///
+    /// The result can also be too large although another combination fits. A
+    /// fixed number of counts cannot find each combination that fits for each
+    /// possible counter. The tests compare with all combinations for a counter
+    /// that divides the number of characters, UTF-16 units or UTF-8 bytes by a
+    /// number, and for one that makes groups of characters of one kind. An
+    /// estimate of 1/4 token for an ASCII character and 2/3 token for each other
+    /// one gave 338 tokens in a room of 337, and another combination had 337. In
+    /// 9651 checks with the tokenizers of gemma-3-270m and Qwen3.5 there was no
+    /// such result.
+    ///
+    /// - Parameters:
+    ///   - rows: The rows, the most important row first.
+    ///   - complete: Makes the complete result that the model reads from the
+    ///     texts of each row. The caller makes its result with the same
+    ///     function.
+    /// - Returns: The texts of each row, in the same order. When no result of
+    ///   ``smallestRows(of:)`` fits, the texts of the smallest one of them,
+    ///   which is larger than the room.
+    /// - Throws: The error of the token counter of the host, or
+    ///   `CancellationError`.
+    func fitting(
+        rows: [Row], completing complete: @escaping @Sendable ([[Fitted]]) -> String
+    ) async throws -> [[Fitted]] {
+        if rows.count == 1 {
+            return [try await fitting(rows[0].parts) { complete([$0]) }]
+        }
+        let (whole, candidates) = try await smallestRows(of: rows)
+        var smallest: (rows: [[Fitted]], size: Size)?
+        for candidate in candidates {
+            let size = try await size(of: complete(candidate))
+            if smallest.map({ size < $0.size }) ?? true { smallest = (candidate, size) }
+        }
+        guard let smallest, await holds(tokens: smallest.size.tokens) else { return smallest?.rows ?? [] }
+        // The result with `wholeCount` whole rows fits at each step.
         var wholeCount = 0
-        var high = parts.count
+        var high = rows.count
         while wholeCount < high {
             let middle = (wholeCount + high + 1) / Self.searchDivisor
-            if try await holds(complete(Array(whole[..<middle] + smallest[middle...]))) {
+            if try await holds(complete(Array(whole[..<middle] + smallest.rows[middle...]))) {
                 wholeCount = middle
             } else {
                 high = middle - 1
             }
         }
-        guard wholeCount < parts.count else { return whole }
-        var texts = Array(whole[..<wholeCount] + smallest[wholeCount...])
-        var cutIndex = wholeCount
-        if try await !holds(complete(texts)) {
-            let result = try await smallestResult(from: texts, of: whole, marks: marks, completing: complete)
-            guard let index = result.cutIndex else { return result.texts }
-            (texts, cutIndex) = (result.texts, index)
+        guard wholeCount < rows.count else { return whole }
+        let texts = Array(whole[..<wholeCount] + smallest.rows[wholeCount...])
+        let cutRow = try await fitting(rows[wholeCount].parts) { [wholeCount] row in
+            complete(texts[..<wholeCount] + [row] + texts[(wholeCount + 1)...])
         }
-        texts[cutIndex] = try await cut(parts[cutIndex], at: cutIndex, of: texts, completing: complete)
-        return texts
+        return texts[..<wholeCount] + [cutRow] + texts[(wholeCount + 1)...]
     }
 
-    /// Finds the smallest result, when the result with the smallest form of each
-    /// part alone does not fit.
-    ///
-    /// Each step changes one part between its full text and its mark, and keeps
-    /// the change when the complete result is smaller. With an equal count, the
-    /// shorter result is the smaller one: two such steps together can save a
-    /// token. The search stops at the first result that fits.
+    /// The size of a text. With an equal count of tokens, the shorter text is
+    /// the smaller one.
+    private struct Size: Comparable {
+        /// The tokens.
+        let tokens: Int
+
+        /// The UTF-16 units.
+        let units: Int
+
+        static func < (left: Size, right: Size) -> Bool {
+            (left.tokens, left.units) < (right.tokens, right.units)
+        }
+    }
+
+    /// One text for each part, each one whole or the mark alone.
+    private struct Combination {
+        /// The texts.
+        let texts: [Fitted]
+
+        /// The size of the text that `completing` makes of them.
+        let size: Size
+
+        /// Each of ``ModelTextRoom/lengths`` of that text.
+        let lengths: [Int]
+
+        /// The number of whole texts before the first mark.
+        var wholeCount: Int {
+            texts.firstIndex(where: \.isCut) ?? texts.count
+        }
+    }
+
+    /// Makes and counts each combination of some parts.
     ///
     /// - Parameters:
-    ///   - start: The texts at the start, one for each part.
-    ///   - whole: The full text of each part.
-    ///   - marks: The mark alone of each part.
-    ///   - complete: See ``fitting(_:completing:)``.
-    /// - Returns: The texts, and the part whose mark made the result fit, or
-    ///   `nil` when no mark did.
+    ///   - parts: The parts.
+    ///   - complete: Makes the text that is counted.
+    /// - Returns: The combinations, the one with each text whole first.
     /// - Throws: The error of the token counter of the host.
-    private func smallestResult(
-        from start: [Fitted], of whole: [Fitted], marks: [Fitted],
-        completing complete: @Sendable ([Fitted]) -> String
-    ) async throws -> (texts: [Fitted], cutIndex: Int?) {
-        var texts = start
-        var result = complete(texts)
-        var size = (tokens: try await countTokens(result), units: result.utf16.count)
-        var isSmaller = true
-        while isSmaller {
-            isSmaller = false
-            for index in texts.indices {
-                var candidate = texts
-                candidate[index] = texts[index].isCut ? whole[index] : marks[index]
-                result = complete(candidate)
-                let candidateSize = (tokens: try await countTokens(result), units: result.utf16.count)
-                guard candidateSize < size else { continue }
-                (texts, size, isSmaller) = (candidate, candidateSize, true)
-                if try await holds(result) { return (texts, texts[index].isCut ? index : nil) }
+    private func combinations(
+        of parts: [Part], completing complete: ([Fitted]) -> String
+    ) async throws -> [Combination] {
+        var all: [[Fitted]] = [[]]
+        for part in parts {
+            let forms = [
+                Fitted(try await Self.fitted(part, in: nil)), Fitted(try await Self.fitted(part, in: Self.noRoom)),
+            ]
+            all = all.flatMap { texts in forms.map { texts + [$0] } }
+        }
+        var combinations: [Combination] = []
+        for texts in all {
+            let text = complete(texts)
+            combinations.append(
+                Combination(texts: texts, size: try await size(of: text), lengths: Self.lengths.map { $0(text) }))
+        }
+        return combinations
+    }
+
+    /// Finds the forms of each row for the search of
+    /// ``fitting(rows:completing:)``, with the counts of each row alone.
+    ///
+    /// A tokenizer that starts a new token at the border of a row gives the
+    /// smallest result from the tokens of each row. A counter that only divides
+    /// a length by a number gives it from that length of each row, because it
+    /// also makes groups over the border. Thus there is one result for the
+    /// tokens, and one for each length.
+    ///
+    /// - Parameter rows: The rows.
+    /// - Returns: Each row whole, and the results that can be the smallest.
+    /// - Throws: The error of the token counter of the host.
+    private func smallestRows(of rows: [Row]) async throws -> (whole: [[Fitted]], smallest: [[[Fitted]]]) {
+        var whole: [[Fitted]] = []
+        var fewestTokens: [[Fitted]] = []
+        var shortest: [[[Fitted]]] = Self.lengths.map { _ in [] }
+        for row in rows {
+            let combinations = try await combinations(of: row.parts, completing: row.completing)
+            whole.append(combinations[0].texts)
+            fewestTokens.append(combinations.min { $0.size < $1.size }?.texts ?? [])
+            for index in shortest.indices {
+                shortest[index].append(combinations.min { $0.lengths[index] < $1.lengths[index] }?.texts ?? [])
             }
         }
-        return (texts, nil)
+        return (whole, [fewestTokens] + shortest)
+    }
+
+    /// Counts the size of a text.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The size.
+    /// - Throws: The error of the token counter of the host.
+    private func size(of text: String) async throws -> Size {
+        Size(tokens: try await countTokens(text), units: text.utf16.count)
+    }
+
+    /// Tells if a number of tokens fits.
+    ///
+    /// - Parameter tokens: The tokens of the complete result.
+    /// - Returns: `true` when they fit.
+    private func holds(tokens: Int) async -> Bool {
+        await budget.tokensForOneResult().map { tokens <= $0 } ?? true
     }
 
     /// Cuts one part, so that the complete result fits.

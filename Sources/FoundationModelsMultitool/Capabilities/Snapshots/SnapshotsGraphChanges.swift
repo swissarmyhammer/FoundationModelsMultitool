@@ -323,8 +323,7 @@ extension SnapshotsGraphAPI {
     /// - Returns: The field.
     static func cursorField() -> SchemaField {
         Field("cursor", at: SnapshotsGraphResolver.cursor)
-            .description(
-                "The cursor of the newest change. Read the checkpoints, then subscribe to changes after this cursor.")
+            .description(GraphQLChangeFeedText.cursor)
     }
 
     /// The `Subscription.changes` field.
@@ -347,8 +346,9 @@ extension SnapshotsGraphAPI {
                 .description("The session whose changes to give. None: each session that you can see.")
         }
         .description(
-            "The new checkpoints of the sessions that you can see, after a cursor. RESYNC_REQUIRED ends it when a "
-                + "change after the cursor is lost: read the checkpoints and the cursor again, then subscribe with "
-                + "that cursor.")
+            "The new checkpoints of the sessions that you can see, after a cursor. You can get a change "
+                + "that your state already has: read the checkpoint of each change again. "
+                + "RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and "
+                + "your state. \(GraphQLChangeFeedText.order)")
     }
 }

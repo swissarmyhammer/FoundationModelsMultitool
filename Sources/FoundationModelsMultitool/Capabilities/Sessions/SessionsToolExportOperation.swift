@@ -44,8 +44,9 @@ struct SessionExportOptions: Sendable {
 @Operation(
     verb: "export", noun: "session",
     description: """
-        Export the transcript of a session as a Markdown file in the session folder. Gives the path of the file, \
-        the number of lines and the title, not the text: to see the text, read the file.
+        Write the transcript of a session to a Markdown file in the session folder, over an existing file only with \
+        replace true. Gives the path of the file, the number of lines and the title, not the text: to see the text, \
+        read the file.
         """)
 struct ExportSession {
     /// The session to export: its id, its short id or its slug.
@@ -57,11 +58,7 @@ struct ExportSession {
     var format: String?
 
     /// True to include the thoughts of the agent.
-    @Guide(
-        description: """
-            Optional. True to include the thoughts of the agent. The default is false for `export session`, and true \
-            for `share session`.
-            """)
+    @Guide(description: SessionsToolText.includedThoughts)
     var thoughts: Bool?
 
     /// The file, relative to the session folder.

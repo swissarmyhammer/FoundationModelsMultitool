@@ -100,34 +100,11 @@ extension SessionsVisibility {
             includeArchived: arguments.includeArchived || query.includesArchived,
             preferredFolder: arguments.callerFolder,
             session: arguments.session,
-            limit: Self.limit(arguments.limit, defaultLimit: Self.defaultSearchLimit),
+            // A search has no largest limit: the searcher ranks each session in any case (D207 (c)), and the limit
+            // cuts only the list of the answer.
+            limit: SessionsToolInput.listLimit(arguments.limit) ?? Self.defaultSearchLimit,
             cursor: arguments.cursor,
             includesExternalSessions: filter == nil && arguments.session == nil)
-    }
-
-    /// The limit of one page: `requested` brought into `1...maximumLimit`,
-    /// or `defaultLimit` for no limit.
-    ///
-    /// - Parameters:
-    ///   - requested: The limit of the call, or `nil`.
-    ///   - defaultLimit: The limit of a call with no limit.
-    ///   - maximumLimit: The most items of one page.
-    /// - Returns: The limit.
-    static func pageLimit(_ requested: Int?, defaultLimit: Int, maximumLimit: Int) -> Int {
-        min(limit(requested, defaultLimit: defaultLimit), maximumLimit)
-    }
-
-    /// The limit of a call with no largest limit: `requested`, at least 1, or
-    /// `defaultLimit` for no limit. A search has no largest limit: the
-    /// searcher ranks each session in any case (D207 (c)), and the limit cuts
-    /// only the list of the answer.
-    ///
-    /// - Parameters:
-    ///   - requested: The limit of the call, or `nil`.
-    ///   - defaultLimit: The limit of a call with no limit.
-    /// - Returns: The limit.
-    private static func limit(_ requested: Int?, defaultLimit: Int) -> Int {
-        max(requested ?? defaultLimit, 1)
     }
 
     /// The sessions that the tokens of a query keep, among the sessions that

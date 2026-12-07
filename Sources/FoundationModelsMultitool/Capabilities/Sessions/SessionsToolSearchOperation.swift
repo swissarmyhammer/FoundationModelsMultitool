@@ -63,7 +63,8 @@ struct SessionSearchOutcome: Sendable {
         session its @<short id>, the date, the number of hits, its folder and its name, and at most three snippets. \
         To read more, use read session with the entry id of a snippet. Then gives the sessions of other agents, such \
         as Claude Code or Codex, whose title, prompts, folder or branch match.
-        """)
+        """,
+    isReadOnly: true)
 struct SearchSessions {
     /// The text of the query.
     @Guide(
@@ -75,10 +76,7 @@ struct SearchSessions {
     var query: String
 
     /// The folder of the sessions.
-    @Guide(
-        description: """
-            Optional. The absolute path of the folder of the sessions, or . for the folder of your session. ~ expands.
-            """)
+    @Guide(description: SessionsToolText.foundFolder)
     var folder: String?
 
     /// True to include the archived sessions.
@@ -87,7 +85,11 @@ struct SearchSessions {
     var archived: Bool?
 
     /// The most sessions to give.
-    @Guide(description: "Optional. The most sessions to give: 1 or more. The default is 20.")
+    @Guide(
+        description: """
+            Optional. The most sessions of this server to give, 1 or more. The default is 20. The sessions of other \
+            agents do not count.
+            """)
     @OperationParam(aliases: ["first"])
     var limit: Int?
 }

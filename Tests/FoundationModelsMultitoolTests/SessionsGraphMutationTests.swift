@@ -959,6 +959,7 @@ struct SessionsGraphMutationTests {
 
         #expect(try seen.object("session")["id"] as? String == scene.subagent.ulidString)
         #expect(reply.codes == [Self.notFound])
+        #expect(reply.messages == [SessionsGraphText.notOwned(scene.subagent)])
         #expect(try await Self.facts(of: directory, known: known) == staged)
     }
 

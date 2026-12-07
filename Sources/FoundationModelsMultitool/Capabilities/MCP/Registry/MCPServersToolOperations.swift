@@ -10,11 +10,71 @@ import Foundation
 import FoundationModels
 import Operations
 
+// MARK: - The shared texts
+
+/// The texts of the parameters of the `mcpServers` tool. Operations with the
+/// same rule use one text, so the schema has it one time. A value of
+/// `edit mcp server` can remove other values, also the references to secrets,
+/// and its text says it.
+private enum MCPServersParameterText {
+    /// The `name` guide.
+    static let name = """
+        The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
+        """
+
+    /// The `command` guide.
+    static let command = "Optional. The absolute path of the program, for example /opt/homebrew/bin/npx."
+
+    /// The `command` guide of `edit mcp server`.
+    static let editedCommand = """
+        Optional. The new absolute path of the program. On a server with a url, it removes the url and each header, \
+        also the secret ones.
+        """
+
+    /// The `args` guide of `add mcp server`.
+    static let arguments = "Optional. The arguments of the program."
+
+    /// The `args` guide of `edit mcp server`.
+    static let editedArguments = "Optional. The new arguments of the program. They replace all the old arguments."
+
+    /// The `env` guide of `add mcp server`.
+    static let env = "Optional. The env variables that are not secret, each as NAME=value."
+
+    /// The `env` guide of `edit mcp server`.
+    static let editedEnv = """
+        Optional. The new env variables that are not secret, each as NAME=value. They replace the WHOLE env: each old \
+        variable that you do not give is removed, also each secret one. To keep a secret variable, name it in \
+        secretEnv in the same call, and the user gives its value again.
+        """
+
+    /// The `url` guide of `add mcp server`.
+    static let url = "Optional. The http or https url of a remote MCP server."
+
+    /// The `url` guide of `edit mcp server`.
+    static let editedURL = """
+        Optional. The new http or https url. On a server with a command, it removes the command, its arguments and \
+        its whole env, also the secret variables.
+        """
+
+    /// The `secretHeaders` guide.
+    static let secretHeaders = """
+        Optional. The names of the headers whose secret the user must give now, for example Authorization.
+        """
+
+    /// The `secretEnv` guide.
+    static let secretEnv = """
+        Optional. The names of the env variables whose secret the user must give now, for example API_TOKEN.
+        """
+}
+
 // MARK: - Read
 
 /// Lists the MCP servers (`list mcp servers`).
 @Generable
-@Operation(verb: "list", noun: "mcp servers", description: "List the MCP servers of this Mac, with their state.")
+@Operation(
+    verb: "list", noun: "mcp servers",
+    description: "List the MCP servers of this Mac, with their state.",
+    isReadOnly: true)
 struct ListMCPServers {}
 
 extension ListMCPServers {
@@ -35,10 +95,10 @@ extension ListMCPServers {
 
 /// Shows one MCP server (`show mcp server`).
 @Generable
-@Operation(verb: "show", noun: "mcp server", description: "Show one MCP server.")
+@Operation(verb: "show", noun: "mcp server", description: "Show one MCP server.", isReadOnly: true)
 struct ShowMCPServer {
     /// The name of the server.
-    @Guide(description: "The name of the MCP server.")
+    @Guide(description: MCPServersParameterText.name)
     var name: String
 }
 
@@ -64,36 +124,36 @@ extension ShowMCPServer {
 @Operation(
     verb: "add", noun: "mcp server",
     description: """
-        Add an MCP server: give a command (a program on this Mac) or a url (a remote server), not both. \
-        The user approves it first.
+        Add an MCP server, whose program runs or whose url connects in later sessions, after the user approves it. \
+        Give a command (a program on this Mac) or a url (a remote server), not both.
         """)
 struct AddMCPServer {
     /// The name of the new server.
-    @Guide(description: "The name: lower-case letters, digits, - and _. It is the noun of the tools of the server.")
+    @Guide(description: MCPServersParameterText.name)
     var name: String
 
     /// The stdio command.
-    @Guide(description: "Optional. The absolute path of the program, for example /opt/homebrew/bin/npx.")
+    @Guide(description: MCPServersParameterText.command)
     var command: String?
 
     /// The stdio arguments.
-    @Guide(description: "Optional. The arguments of the program.")
+    @Guide(description: MCPServersParameterText.arguments)
     var args: [String]?
 
     /// The plain env values.
-    @Guide(description: "Optional. Env variables that are not secret, each as NAME=value.")
+    @Guide(description: MCPServersParameterText.env)
     var env: [String]?
 
     /// The http url.
-    @Guide(description: "Optional. The http or https url of a remote MCP server.")
+    @Guide(description: MCPServersParameterText.url)
     var url: String?
 
     /// The headers whose values are secrets.
-    @Guide(description: "Optional. The names of the headers that need a secret, for example Authorization.")
+    @Guide(description: MCPServersParameterText.secretHeaders)
     var secretHeaders: [String]?
 
     /// The env variables whose values are secrets.
-    @Guide(description: "Optional. The names of the env variables that need a secret, for example API_TOKEN.")
+    @Guide(description: MCPServersParameterText.secretEnv)
     var secretEnv: [String]?
 }
 
@@ -121,12 +181,13 @@ extension AddMCPServer {
 @Operation(
     verb: "edit", noun: "mcp server",
     description: """
-        Change the given fields of one MCP server; the other fields stay. A new command, args or url needs the \
-        approval of the user.
+        Change the given fields of one MCP server, where a given env removes the whole old env, also its secrets, \
+        and a change between command and url removes the old settings. The other fields stay. A new command, args or \
+        url needs the approval of the user.
         """)
 struct EditMCPServer {
     /// The name of the server.
-    @Guide(description: "The name of the MCP server.")
+    @Guide(description: MCPServersParameterText.name)
     var name: String
 
     /// The new name.
@@ -134,27 +195,27 @@ struct EditMCPServer {
     var newName: String?
 
     /// The new stdio command.
-    @Guide(description: "Optional. The new absolute path of the program.")
+    @Guide(description: MCPServersParameterText.editedCommand)
     var command: String?
 
     /// The new stdio arguments.
-    @Guide(description: "Optional. The new arguments: they replace all arguments.")
+    @Guide(description: MCPServersParameterText.editedArguments)
     var args: [String]?
 
     /// The new plain env values.
-    @Guide(description: "Optional. The new env variables that are not secret, each as NAME=value: they replace all.")
+    @Guide(description: MCPServersParameterText.editedEnv)
     var env: [String]?
 
     /// The new http url.
-    @Guide(description: "Optional. The new http or https url.")
+    @Guide(description: MCPServersParameterText.editedURL)
     var url: String?
 
     /// The headers that need a new secret.
-    @Guide(description: "Optional. The names of the headers that need a new secret.")
+    @Guide(description: MCPServersParameterText.secretHeaders)
     var secretHeaders: [String]?
 
     /// The env variables that need a new secret.
-    @Guide(description: "Optional. The names of the env variables that need a new secret.")
+    @Guide(description: MCPServersParameterText.secretEnv)
     var secretEnv: [String]?
 }
 
@@ -185,10 +246,15 @@ extension EditMCPServer {
 
 /// Removes one MCP server (`remove mcp server`).
 @Generable
-@Operation(verb: "remove", noun: "mcp server", description: "Remove one MCP server from this Mac.")
+@Operation(
+    verb: "remove", noun: "mcp server",
+    description: """
+        Delete one MCP server with all its settings from this Mac, with no undo. To keep the settings, use `disable \
+        mcp server`. Sessions that run now do not change.
+        """)
 struct RemoveMCPServer {
     /// The name of the server.
-    @Guide(description: "The name of the MCP server.")
+    @Guide(description: MCPServersParameterText.name)
     var name: String
 }
 
@@ -207,10 +273,14 @@ extension RemoveMCPServer {
 
 /// Turns one MCP server on (`enable mcp server`).
 @Generable
-@Operation(verb: "enable", noun: "mcp server", description: "Turn on one MCP server: the host connects it.")
+@Operation(
+    verb: "enable", noun: "mcp server",
+    description: """
+        Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval.
+        """)
 struct EnableMCPServer {
     /// The name of the server.
-    @Guide(description: "The name of the MCP server.")
+    @Guide(description: MCPServersParameterText.name)
     var name: String
 }
 
@@ -229,10 +299,12 @@ extension EnableMCPServer {
 
 /// Turns one MCP server off (`disable mcp server`).
 @Generable
-@Operation(verb: "disable", noun: "mcp server", description: "Turn off one MCP server: the host does not connect it.")
+@Operation(
+    verb: "disable", noun: "mcp server",
+    description: "Turn off one MCP server and keep its settings, so that later sessions do not have its tools.")
 struct DisableMCPServer {
     /// The name of the server.
-    @Guide(description: "The name of the MCP server.")
+    @Guide(description: MCPServersParameterText.name)
     var name: String
 }
 

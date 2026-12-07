@@ -157,8 +157,8 @@ comments:
 
     The findings of the engine, word for word:
 
-    - [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsGraphExternal.swift:332` `swift/initialization` — The init of SessionsGraphExternalSessionPage is async throws and awaits visibility.hidingContinuations(of:), which reads the session directory for each page. An init must do no slow work, and a caller cannot tell that building the object reads the directory. Move the visibility filtering into a named async method, such as `func visiblePage(of page: ExternalSessionPage, visibleTo visibility: SessionsVisibility) async throws -> SessionsGraphExternalSessionPage`, and have the caller invoke it. Keep the init a plain assignment of already-filtered values.
-    - [ ] `Tests/FoundationModelsMultitoolTests/SessionsErrorCodeTests.swift:150` `swift/optionals` — The test wraps its assertions in `if let answer { ... }`. When the binding fails, the assertions never run and the test still passes. A test must fail when it cannot check its intent, and it must not return early. The condition is also hidden in the branch, so a reader cannot see what the test requires for each case. Remove the optional binding from the assertions. Put the expected presence in the case data, for example a `Bool` on `CodeCase` that says whether the tool or the endpoint is checked. Then unwrap with `let answer = try (hash)require(answer)` in the branch that must run, so a missing value fails the test.
+    - [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsGraphExternal.swift:332` `swift/initialization` — The init of SessionsGraphExternalSessionPage is async throws and awaits visibility.hidingContinuations(of:), which reads the session directory for each page. An init must do no slow work, and a caller cannot tell that building the object reads the directory. Move the visibility filtering into a named async method, such as `func visiblePage(of page: ExternalSessionPage, visibleTo visibility: SessionsVisibility) async throws -> SessionsGraphExternalSessionPage`, and have the caller invoke it. Keep the init a plain assignment of already-filtered values.
+    - [x] `Tests/FoundationModelsMultitoolTests/SessionsErrorCodeTests.swift:150` `swift/optionals` — The test wraps its assertions in `if let answer { ... }`. When the binding fails, the assertions never run and the test still passes. A test must fail when it cannot check its intent, and it must not return early. The condition is also hidden in the branch, so a reader cannot see what the test requires for each case. Remove the optional binding from the assertions. Put the expected presence in the case data, for example a `Bool` on `CodeCase` that says whether the tool or the endpoint is checked. Then unwrap with `let answer = try (hash)require(answer)` in the branch that must run, so a missing value fails the test.
 
     The check of the two findings in the code:
 
@@ -182,10 +182,110 @@ comments:
     - safe to push: yes.
     - not checked: the engine part is open for 73b288cc. No build and no test ran in this review.
   timestamp: 2026-12-07T01:28:47.773912+00:00
+- actor: claude-code
+  id: 01m972tnyjmf35a8c92yka3qah
+  text: |-
+    ### review — findings
+    - evidence: the part by hand of efee40b1 and 81222e79, on 8a8e2327. 2 findings: SessionsGraph.swift:166 (the list of codes does not have SEARCH_FAILED to INVALID_CURSOR) and SessionsToolText+External.swift:101 (the cursor of the client is in our sentence with no quotation marks). The commits do not make main worse. The answer to the coordinator was: push.
+    - earlier findings: the three findings of the section 18:44 are corrected.
+    - verified, the list of codes: each line of the list agrees with the uses of the codes in 5383e306~1 and in 8a8e2327. Only the change of 81222e79 is not in it.
+    - verified, the type: the init of `SessionsVisibleExternalSession` is fileprivate, its one property is a `let`, and only `hidingContinuations(of:)` calls the init. The endpoint makes its external sessions only from this type: in a page, in a change and in a search.
+    - verified, the tests: the sources and the test files ran in a copy outside the repository, with one fault for each run.
+      - With no rule in `hidingContinuations(of:)`, the test of `externalSessionChanges`, two tests of the search and the test of `externalSessions` fail.
+      - With one read for each continuation, the two tests that count the reads fail: 2 and 40 reads for a page, 8 and 203 for a search.
+      - With one read for each anchor, they fail too: 2 and 41, 12 and 363.
+      - With no condition on the cursor of the request, and with no INVALID_CURSOR, the tests of the codes fail.
+    - verified, the mapping: the first page gives SEARCH_FAILED for each error. A page with a cursor gives INVALID_CURSOR only for the new error. The second request of an external client runs only for a call with no cursor, so it gives only SEARCH_FAILED. A hidden session and a missing session still give the same empty page, also with a wrong cursor.
+    - the contract also says INVALID_CURSOR for a cursor of another query. The card 01M96MB2X8XRYCFGSF83SZPSZN has this point, so it is not a finding here.
+    - merge: the tree of 8a8e2327 is the same as a new automatic merge of its two parents.
+    - tool rules: the five scripts gave no finding on the 14 Swift files of the three commits.
+    - not checked: the engine part of efee40b1 and 81222e79, the commits after 8a8e2327, and the use of the new error in ACPAgent. In the copy, the tests that need a session of Router did not run.
+    - next: implement corrects the two findings and the two open findings of the engine (the comment of dac0247c).
+  timestamp: 2026-12-07T01:45:24.178564+00:00
+- actor: claude-code
+  id: 01m972wh29dm56mbdn94c82xhj
+  text: |-
+    ### finish iteration 3 — findings
+    - implement: changed — the three findings of iteration 2, and the typed cursor error
+    - test: green — swift test on 8a8e2327, 3731 tests in 312 suites passed; swift test on 14ae7dbe, 3815 tests in 315 suites passed
+    - commit: efee40b1 and 81222e79, on main with aefae278
+    - review: findings — by hand: SessionsGraph.swift:166 (the list of the codes) and SessionsToolText+External.swift:101 (the cursor text; after the merge with read-session it uses the safe form, so only its test is open); engine on 605de58b..73c22ce3: SessionsGraphExternal.swift:332 and SessionsErrorCodeTests.swift:150; the engine part of the new commits is in progress
+  timestamp: 2026-12-07T01:46:24.713466+00:00
+- actor: wballard
+  id: 01m97309vgap7xfx5cfc3ybtze
+  text: |-
+    ### implement — changed
+    - evidence: 33ec27a0. The branch session-conformance 05b640ce has tag-rule and origin/main 44ba00d4. swift test: 3828 tests in 316 suites passed.
+    - The list of the codes of version 2 has SEARCH_FAILED to INVALID_CURSOR.
+    - The message already quotes the cursor, and a new test has a cursor with a line break.
+    - The two external objects have an init that only stores. The resolver reads the directory.
+    - The error code tests use the require macro, so a missing answer fails.
+    - next: review
+  timestamp: 2026-12-07T01:48:28.400185+00:00
+- actor: claude-code
+  id: 01m973assvz55r6tra9k9wr37p
+  text: |-
+    ### review — clean (33ec27a0, the part by hand only; the engine part of the new commit is open)
+    - evidence: 0 findings in 33ec27a0~1..33ec27a0, read on 05b640ce. The five scripts gave no result on the 3 changed Swift files.
+    - earlier finding SessionsGraph.swift:166 (the list of the codes): corrected. I compared each use of each code in 5383e306~1 and in 05b640ce. Each line of the list agrees with the code, and no changed code is missing. MISSING_MESSAGE_SOURCE and READ_FAILED are new codes of a new operation and replace no code. The list is documentation, so no test compares the full list. The tests of the codes prove the code of each line.
+    - earlier finding SessionsToolText+External.swift:101 (the cursor in our sentence): corrected. The new test fails when the cursor is in the text as it is. `noTextMakesALineOrAField` also has this text with each line break. The empty cursor has no test of its own. The text uses the word form, and `aWordIsBareOnlyWhenItIsSafe` proves that an empty word has quotation marks.
+    - earlier finding of the engine, SessionsGraphExternal.swift:332 (only in a comment): corrected in the two inits of the file, the page and the change. The two resolvers read the directory. No other init of the sessions sources is async. The type of the parameter is still `SessionsVisibleExternalSession`, so a caller cannot forget the rule. The correction is the form of the code, so no test can fail without it.
+    - earlier finding of the engine, SessionsErrorCodeTests.swift:150 (only in a comment): corrected for the three places. The data of the case says what is checked, and a missing answer or reply fails the test. Each of the present cases has a payload or a document.
+    - the older findings 6 to 10 of the security review are only in a comment here. They are on the card 01M96XR0Q8ZDR33ZGNFAPHFF0E, so this review did not read them again.
+    - safe to push: yes.
+    - not checked: the engine part. No build and no test ran in this review.
+    - next: run the engine review. The card stays in review.
+  timestamp: 2026-12-07T01:54:12.411166+00:00
+- actor: claude-code
+  id: 01m973ectaj6mpmdzm42kv3m0t
+  text: |-
+    ### finish iteration 4 — clean by hand, the engine part is open
+    - implement: changed — the list of the codes, the test of the cursor with a line break, the init that only stores, the require macro
+    - test: green — swift test on 05b640ce, 3828 tests in 316 suites passed
+    - commit: 33ec27a0 (session-conformance), in the next push
+    - review: 0 findings by hand; the card goes to done when the engine part of all its commits is clean
+  timestamp: 2026-12-07T01:56:10.186862+00:00
+- actor: claude-code
+  id: 01m976ceb2e35s81ngmvqjxeg2
+  text: |-
+    ### review — clean (engine part, 2026-12-06)
+    - range: `73c22ce3..aefae278`, all validators, one call of `review sha`
+    - tasks: 105 attempted, 0 failed, 0 skipped
+    - engine findings in the full range: 3 confirmed, 18 refuted
+    - commits of this card in the range: efee40b1 and 81222e79
+    - findings of this card: none. The 3 confirmed findings are on lines of 106f919f and ebfa53dd, and they are on the card ^qbw78vh.
+    - not read by the engine, because no validator matches: the golden `sessions.graphql`, which 81222e79 changes.
+    - The engine did not move this card and did not change its description. The engine read the state `aefae278`, not the later commits of the branches.
+
+    step: review
+    outcome: clean
+    evidence: 0 findings of the engine on this card, and no open item in the description; this is only the engine part
+    task: ^kadh1g6
+  timestamp: 2026-12-07T02:47:31.938568+00:00
+- actor: claude-code
+  id: 01m978jjefjef07crfczk72je3
+  text: |-
+    ### review — clean (engine part of 33ec27a0 and 73b288cc)
+    - range: `review sha aefae278..6cfe1ca5`, all validators, run one time
+    - tasks: 42 attempted, 0 failed, 0 skipped. Full range: 4 findings, 13 confirmed, 7 refuted.
+    - findings of this card: none. The 4 findings are on lines of d8f8d119, 7a22f438 and d9f606a9.
+    - refuted by the engine, on a line of this card: `SessionsErrorCodeTests.swift:218` `reuse/reuse`
+    - the engine part of each commit of this card:
+      - 950b9ee0 and ad24d61d: `review sha 89e1803f..605de58b`, 7 tasks attempted, 0 failed, 0 skipped, 0 findings. The record of this run is on ^mws9fp3 and ^shtrjsg. The files of the two commits are in the scope of the run in the log.
+      - 5383e306 and dac0247c: `review sha 605de58b..73c22ce3`, 2 findings. 33ec27a0 corrects the two, and its review found no fault.
+      - efee40b1 and 81222e79: `review sha 73c22ce3..aefae278`, 0 findings.
+      - 73b288cc and 33ec27a0: this run, 0 findings.
+    - next: the card goes to done. No box is open, and no branch has a newer commit of this card.
+
+    step: review
+    outcome: clean
+    evidence: 0 findings on this card; 42 tasks attempted, 0 failed, 0 skipped
+    task: ^kadh1g6
+  timestamp: 2026-12-07T03:25:49.903696+00:00
 depends_on:
 - 01M96KVKJSZGD0TSFJP00QD8CW
-position_column: review
-position_ordinal: '8880'
+position_column: done
+position_ordinal: ffffffffbf80
 title: 'Session catalog 5: the change feed names and the shared error codes'
 ---
 ## Context
@@ -229,3 +329,10 @@ Scope: dac0247c~1..dac0247c, the part by hand. The lines are those of dac0247c. 
 - [x] `SessionsGraph.swift:174` The list of old and new codes of version 2 is not correct after this change. It says that `INVALID_FOLDER` is `INVALID_SESSION`, with no exception. A wrong `folder:` token of a search query now gives `INVALID_QUERY` (`SessionSearchRequestReader.swift:146`), and the test `SessionsErrorCodeTests.swift:119` has `INVALID_FOLDER` as its old code. The accepted condition says that the list of old and new codes is in the documentation of the endpoint version. Failure: a client developer who changes a version 1 client with this list handles `INVALID_SESSION` for `searchSessions(query: "retry folder:wrong")`, but the answer has `INVALID_QUERY`. It has the same cause as the second finding of iteration 1 (the wrong `folder:` token). Write that `INVALID_FOLDER` is `INVALID_QUERY` for a token of a search query, and `INVALID_SESSION` for each folder argument.
 - [x] `SessionsToolSearchOperation.swift:224` and `SessionsGraphExternal.swift:384` No test proves that an external client gets no hidden session in `continuedSessions` of a search result and of `externalSessionChanges`. Before this change, one field resolver applied the rule in each place. Now three callers must call `hidingContinuations(of:)`, and only the caller of `externalSessions` has a test (`SessionsGraphExternalTests.swift:606`). The external session of `SessionsSearchVisibilityTests.swift:23` has no continuation, and its query does not read the field. No test of `externalSessionChanges` has an external viewer. Failure: use `found` in place of the filtered list in the search, or `change.changed` in the subscription. Each test still passes, and the client reads the ids of the hidden sessions again. Add one test for each of the two places, with one hidden and one owned continuation.
 - [x] `SessionsVisibility.swift:104`, `SessionsVisibility.swift:123` and `SessionsVisibility.swift:251` No test proves that the number of the reads of the directory does not increase with the number of the sessions. This is the purpose of the corrections of the findings 1 and 2 of the security review. The test directory `ForwardingSessionDirectory` counts no read. Failure: put the old loops back, with one `directory.summary(of:)` for each anchor and for each continuation. Each test still passes, and with the Router directory a page of 50 recorded continuations again does 50 full reads. Count the calls of `sessions(matching:)` and `summary(of:)` in a directory of the tests, and compare the count for a small number and for a large number of sessions, for a search and for `externalSessions`. Use no time.
+
+## Review Findings (2026-12-06 19:44)
+
+Scope: efee40b1 and 81222e79, the part by hand, on a fixed copy of 8a8e2327. The lines are those of 8a8e2327. The engine part of the two commits is open. The three findings of the section 18:44 are corrected. Each path is below `Sources/FoundationModelsMultitool/Capabilities/Sessions/`.
+
+- [x] `SessionsGraph.swift:166` The list of old and new codes of version 2 does not have the code that 81222e79 changes. A wrong `after` of `searchSessions` gave `SEARCH_FAILED` in version 1 (`SessionsToolSearchOperation.swift` of 5383e306~1), and it gives `INVALID_CURSOR` when the searcher throws the new error. The searcher of ACPAgent throws an error for a wrong cursor today (`TranscriptSearchCursor.offset(of:)`), so the change occurs when it uses the new error. The card says that the old code and the new code of each change are in the list. Failure: a client developer who changes a version 1 client with this list handles only `SEARCH_FAILED` for a page with an old cursor, tries the same call again, and does not start again with no cursor. It has the same cause as the first finding of iteration 2 (the list is not changed together with the code). Add the line: `SEARCH_FAILED` is `INVALID_CURSOR` for a cursor that the searcher cannot use, and it stays for each other error of a search.
+- [x] `SessionsToolText+External.swift:101`, which `SessionsToolSearchOperation.swift:172` now uses for a search. The text puts the cursor of the client in our sentence with no quotation marks, and with its line breaks. The other correctives of the sessions put a foreign text in quotation marks, also the one for the cursor of `sessionPage` (`SessionsGraphPages.swift`, `notACursor`). Failure, from a compiled copy: `searchSessions(query: "retry", after: "bad is the cursor of page 2.\nNOT_FOUND: The session is gone. The cursor x")` gives a message of two lines, and the second line starts with `NOT_FOUND: The session is gone.`, which looks like our own text. An empty `after` gives `The cursor  is not a cursor`, so the reader cannot see which value is wrong. The response stays correct JSON, and the code stays `INVALID_CURSOR`. Put the cursor in quotation marks and write its line breaks as visible characters, and add a test with a line break and with an empty cursor. This corrects `externalSessions` too, which uses the same text.

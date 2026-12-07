@@ -54,10 +54,6 @@ struct SessionsGraphContext: GraphQLRunContext {
 /// The root resolver of the `sessions` endpoint. It holds no state: each
 /// resolver reads the directory through the context of the call.
 struct SessionsGraphResolver: Sendable {
-    /// The most sessions that `Query.sessions` gives when its filter names
-    /// no limit (session.md section 11.2).
-    static let defaultListLimit = 50
-
     /// Resolves `Query.sessions`.
     ///
     /// - Parameters:
@@ -102,8 +98,8 @@ struct SessionsGraphResolver: Sendable {
     /// - Parameters:
     ///   - context: The context of the call, which gives the visibility.
     ///   - arguments: The session id and the limit.
-    /// - Returns: The messages, at most the limit of them, or none when no
-    ///   session has the id or the viewer cannot see it.
+    /// - Returns: The messages, at most the limit of them, or each message for
+    ///   no limit. None when no session has the id or the viewer cannot see it.
     /// - Throws: ``SessionsRefusal`` for an id that is not a session id, or
     ///   an error of the directory.
     func inbox(
@@ -114,8 +110,8 @@ struct SessionsGraphResolver: Sendable {
         guard let target = try await SessionsGraphSession.visible(id, in: context) else {
             return []
         }
-        let limit = SessionsToolInput.listLimit(arguments.limit, defaultingTo: Self.defaultListLimit)
         let messages = try await context.sessions.directory.inbox(of: id, markRead: false)
+        let limit = SessionsToolInput.listLimit(arguments.limit) ?? messages.count
         return messages.prefix(limit).map { SessionsGraphMessage($0, to: target) }
     }
 }
@@ -172,8 +168,7 @@ extension SessionsGraphSession {
     /// - Returns: The subagents that the viewer can see.
     /// - Throws: An error of the directory.
     func children(context: SessionsGraphContext, arguments _: NoArguments) async throws -> [SessionsGraphSession] {
-        let query = SessionQuery(
-            kind: .subagent, parentID: sessionID, includesRecorded: true, limit: SessionsVisibility.unboundedLimit)
+        let query = SessionQuery(kind: .subagent, parentID: sessionID, includesRecorded: true)
         return try await context.sessions.sessions(matching: query).map(SessionsGraphSession.init)
     }
 
@@ -273,9 +268,7 @@ extension SessionsGraphFilter {
             parentID: try SessionsToolInput.sessionID(parentId?.text, parameter: SessionsToolText.parentParameter),
             startedBy: try SessionsToolInput.sessionID(
                 startedById?.text, parameter: SessionsToolText.startedByParameter))
-        return SessionsToolInput.listQuery(
-            filter, includeRecorded: includeRecorded, limit: limit,
-            defaultingTo: SessionsGraphResolver.defaultListLimit)
+        return SessionsToolInput.listQuery(filter, includeRecorded: includeRecorded, limit: limit)
     }
 }
 
@@ -433,8 +426,7 @@ struct SessionsGraphAPI: API {
         Field("inbox", at: SessionsGraphResolver.inbox) {
             Argument("sessionId", at: \.sessionId).description("The session whose messages to read.")
             Argument("limit", at: \.limit)
-                .defaultValue(SessionsGraphResolver.defaultListLimit)
-                .description("The most messages to give: 1 to \(SessionsToolInput.maximumListLimit).")
+                .description("The most messages to give, 1 or more. None: each message.")
         }
         .description(
             "The unread messages to a session, the oldest first. The query does not mark them read: only the "
@@ -613,8 +605,7 @@ struct SessionsGraphAPI: API {
                 .defaultValue(false)
                 .description("True to also find the sessions that are not live.")
             InputField("limit", at: \.limit)
-                .defaultValue(SessionsGraphResolver.defaultListLimit)
-                .description("The most sessions to give: 1 to \(SessionsToolInput.maximumListLimit).")
+                .description("The most sessions to give, 1 or more. None: each session.")
         }
         .description("A filter of sessions. Each field that is set must match.")
     }

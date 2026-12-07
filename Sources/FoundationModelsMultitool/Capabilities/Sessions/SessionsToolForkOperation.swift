@@ -25,9 +25,10 @@ import ULID
 @Operation(
     verb: "fork", noun: "session",
     description: """
-        Fork a session from here: the fork has the history up to this call and then works alone. With an id, \
-        the fork has the history of that session up to its last completed turn. The fork does not report back: \
-        to tell it something, use `send message`.
+        Make a new session from a copy of the history of a session, which does not change, to work alone in the same \
+        folder. With no id, the fork has your history up to this call. With an id, also your own, it has the history \
+        of that session up to its last completed turn. The fork does not report back: to tell it something, use \
+        `send message`.
         """)
 struct ForkSession {
     /// The session to fork: its id, its short id or its slug.

@@ -334,8 +334,7 @@ struct SessionsGraphPageTests {
         #expect(Self.ids(of: pages) == ([owned] + started).map(\.id.ulidString))
     }
 
-    /// The `sessions` query keeps its answer: the newest first, cut at the
-    /// default limit of 50.
+    /// The `sessions` query keeps its order: the newest first.
     @Test("the sessions query still gives the newest sessions first")
     func theSessionsQueryKeepsItsAnswer() async throws {
         let directory = InMemorySessionDirectory()
@@ -345,7 +344,7 @@ struct SessionsGraphPageTests {
             Self.sessionsQuery, variables: ["filter": .null], on: SessionsGraph.endpoint(of: directory))
 
         let ids = try reply.list("sessions").compactMap { $0["id"] as? String }
-        #expect(ids == Array(registered.reversed().prefix(SessionsGraphResolver.defaultListLimit)))
+        #expect(ids == registered.reversed())
     }
 
     /// Each session of a page has its short id and its slug.
