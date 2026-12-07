@@ -59,6 +59,7 @@ struct MCPServersGraphAPI: API {
                 addInput()
                 updateInput()
                 removeInput()
+                removePayloadType()
             }
             .addQuery {
                 Field("mcpServers", at: MCPServersGraphResolver.mcpServers) {
@@ -98,7 +99,9 @@ struct MCPServersGraphAPI: API {
                 Field("removeMCPServer", at: MCPServersGraphResolver.removeMCPServer) {
                     Argument("input", at: \.input).description("The server.")
                 }
-                .description("Removes one MCP server. Gives the server as it was.")
+                .description(
+                    "Removes one MCP server with all its settings, with no undo. Gives the id, and the item that "
+                        + "applies after the remove: always null, because a server has one list and no layer.")
             }
             .addSubscription {
                 SubscriptionField(
@@ -297,11 +300,24 @@ struct MCPServersGraphAPI: API {
             InputField("envSecrets", at: \.envSecrets).description(secretDescription)
             InputField("enabled", at: \.enabled)
                 .description(
-                    "True connects the server, false disconnects it, in each session. True on a server that is on "
-                        + "writes nothing, but it starts a new connect in each session where the connection faulted "
-                        + "or disconnected.")
+                    "True turns the server on, false turns it off, for the sessions that start after the change; a "
+                        + "session that runs now keeps its connections.")
+            InputField("addTags", at: \.addTags).description("The tags to add. The other tags stay.")
+            InputField("removeTags", at: \.removeTags)
+                .description("The tags to remove. The other tags stay. A tag in the two lists is INVALID_MCP_SERVER.")
         }
         .description("The fields of one MCP server to change. A field that is not given does not change.")
+    }
+
+    /// The `RemoveMCPServerPayload` type.
+    ///
+    /// - Returns: The type.
+    private static func removePayloadType() -> SchemaType {
+        Type(MCPServersGraphRemovePayload.self, as: "RemoveMCPServerPayload") {
+            Field("id", at: \.id).description("The id of the removed server: its name.")
+            Field("item", at: \.item).description("The server that applies after the remove: always null.")
+        }
+        .description("The result of removeMCPServer.")
     }
 
     /// The `RemoveMCPServerInput` input object.

@@ -317,4 +317,181 @@ struct MCPServersCatalogTests {
 
         #expect(aliases == [])
     }
+
+    // MARK: - The review of 2026-12-07
+
+    @Test("show mcp servers with no id gives the first page of the list")
+    func showWithNoIDGivesTheList() async throws {
+        let setup = try Setup([Self.server("github"), Self.server("linear")])
+
+        let shown = try await setup.call("show mcp servers")
+        let listed = try await setup.call("list mcp servers")
+
+        #expect(shown == listed)
+    }
+
+    @Test("a wrong cursor gives INVALID_CURSOR also when no server exists, in the tool and in the endpoint")
+    func aWrongCursorOfAnEmptyList() async throws {
+        let setup = try Setup([])
+
+        let tool = try await setup.call("list mcp servers", [("cursor", "gone")])
+        let reply = try await setup.run(#"{ mcpServers(after: "gone") { nextCursor } }"#)
+
+        #expect(tool.hasPrefix(MCPServersPageError.invalidCursorCode), "tool: \(tool)")
+        #expect(reply.codes == [MCPServersPageError.invalidCursorCode])
+    }
+
+    @Test("the texts of the switch say that a change applies to the sessions that start after it")
+    func theTextsOfTheSwitchSayLaterSessions() throws {
+        let setup = try Setup([])
+        let ops: Set = ["add mcp server", "edit mcp server", "enable mcp server", "disable mcp server"]
+        let operations = setup.tool.operationDescriptors.filter { ops.contains($0.opString) }
+        let texts = operations.flatMap { operation in
+            [operation.description] + operation.parameters.filter { $0.name == "enabled" }.map(\.description)
+        }
+        let remove = try #require(setup.tool.operationDescriptors.first { $0.opString == "remove mcp server" })
+
+        #expect(operations.count == ops.count)
+        for text in texts {
+            #expect(!text.contains("in each session") && !text.contains("and connect"), "text: \(text)")
+        }
+        let edit = try #require(operations.first { $0.opString == "edit mcp server" })
+        let editedEnabled = try #require(edit.parameters.first { $0.name == "enabled" }).description
+        #expect(editedEnabled.contains("start after the change"), "text: \(editedEnabled)")
+        #expect(remove.description.contains("Sessions that run now do not change."))
+    }
+
+    @Test("edit mcp server and updateMCPServer add and remove only the named tags")
+    func anEditAddsAndRemovesTags() async throws {
+        let setup = try Setup([MCPServerEntry(
+            name: "github", transport: .stdio(command: "/bin/github", args: [], env: [:]), tags: ["old", "kept"])])
+
+        _ = try await setup.call("edit mcp server", [("id", "github"), ("addTags", ["new"]), ("removeTags", ["old"])])
+        let afterTool = try await setup.registry.server(named: "github")?.tags
+        let reply = try await setup.run(
+            #"mutation { updateMCPServer(input: {id: "github", removeTags: ["kept"]}) { tags } }"#)
+
+        #expect(afterTool == ["kept", "new"])
+        #expect(try reply.object("updateMCPServer")["tags"] as? [String] == ["new"])
+    }
+
+    @Test("a tag in addTags and in removeTags is INVALID_MCP_SERVER, and nothing changes")
+    func aTagInBothListsIsRefused() async throws {
+        let setup = try Setup([MCPServerEntry(
+            name: "github", transport: .stdio(command: "/bin/github", args: [], env: [:]), tags: ["kept"])])
+
+        let tool = try await setup.call(
+            "edit mcp server", [("id", "github"), ("addTags", ["x"]), ("removeTags", ["x"])])
+        let reply = try await setup.run(
+            #"mutation { updateMCPServer(input: {id: "github", addTags: ["x"], removeTags: ["x"]}) { tags } }"#)
+
+        #expect(tool.contains("in addTags and in removeTags"), "tool: \(tool)")
+        #expect(reply.codes == ["INVALID_MCP_SERVER"])
+        #expect(try await setup.registry.server(named: "github")?.tags == ["kept"])
+    }
+
+    /// A storage with one entry that does not decode.
+    private struct UndecodableStorage: MCPServerStorage {
+        /// The servers that decode.
+        let servers: [MCPServerEntry]
+
+        func loadServers() async throws -> [MCPServerEntry] {
+            servers
+        }
+
+        func saveServers(_ servers: [MCPServerEntry]) async throws {}
+
+        func undecodableEntries() async throws -> [String] {
+            ["entry 2 of tools.mcp has no transport"]
+        }
+    }
+
+    @Test("an entry that does not decode is DECODE_FAILURE, and a stdio server with no programs is STDIO_UNAVAILABLE")
+    func theStorageAndTheModeGiveDiagnostics() async throws {
+        let registry = MCPServerRegistry(
+            storage: UndecodableStorage(servers: [Self.server("local")]), canRunPrograms: false)
+
+        let diagnostics = try await registry.diagnostics()
+
+        #expect(diagnostics.map(\.code) == ["DECODE_FAILURE", "STDIO_UNAVAILABLE"])
+        #expect(diagnostics.first?.message.contains("entry 2 of tools.mcp") == true)
+        #expect(diagnostics.last?.id?.text == "local")
+    }
+
+    /// A storage whose first save waits until the test opens its gate, and
+    /// that records the order of its loads and saves.
+    private final class GatedStorage: MCPServerStorage {
+        /// The servers.
+        private let inner: InMemoryMCPServerStorage
+
+        /// The steps, in order: `load` and `save`.
+        private let steps = Mutex<[String]>([])
+
+        /// The wait of the first save, and whether it started.
+        private let gate = Mutex<(started: Bool, waiter: CheckedContinuation<Void, Never>?)>((false, nil))
+
+        /// The signal that the first save waits at the gate.
+        private let (firstSave, firstSaveSignal) = AsyncStream<Void>.makeStream()
+
+        /// Makes the storage.
+        ///
+        /// - Parameter servers: The first servers.
+        init(_ servers: [MCPServerEntry]) {
+            inner = InMemoryMCPServerStorage(servers)
+        }
+
+        /// The steps, in order.
+        var order: [String] {
+            steps.withLock { $0 }
+        }
+
+        func loadServers() async throws -> [MCPServerEntry] {
+            steps.withLock { $0.append("load") }
+            return try await inner.loadServers()
+        }
+
+        func saveServers(_ servers: [MCPServerEntry]) async throws {
+            let isFirst = gate.withLock { state in
+                defer { state.started = true }
+                return !state.started
+            }
+            if isFirst {
+                await withCheckedContinuation { continuation in
+                    gate.withLock { $0.waiter = continuation }
+                    firstSaveSignal.yield()
+                }
+            }
+            steps.withLock { $0.append("save") }
+            try await inner.saveServers(servers)
+        }
+
+        /// Waits until the first save waits at the gate.
+        func waitForTheFirstSave() async {
+            var signals = firstSave.makeAsyncIterator()
+            _ = await signals.next()
+        }
+
+        /// Opens the gate of the first save.
+        func open() {
+            gate.withLock { $0.waiter }?.resume()
+        }
+    }
+
+    @Test("two tags at the same time keep the two tags: the second change waits for the first")
+    func twoTagsAtTheSameTimeKeepBothTags() async throws {
+        let storage = GatedStorage([Self.server("github")])
+        let registry = MCPServerRegistry(storage: storage)
+
+        let first = Task { try await registry.tag(["x"], named: "github") }
+        await storage.waitForTheFirstSave()
+        let second = Task { try await registry.tag(["y"], named: "github") }
+        // The second tag is now at the registry. With no chain, it loads the list here, before the first save.
+        await Task.yield()
+        storage.open()
+        _ = try await (first.value, second.value)
+        let order = storage.order
+
+        #expect(order == ["load", "save", "load", "save"])
+        #expect(try await registry.server(named: "github")?.tags == ["x", "y"])
+    }
 }

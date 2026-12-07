@@ -71,7 +71,9 @@ public final class MCPServersGraph: GraphQLEndpoint {
     }
 
     deinit {
-        feeds.forEach { $0.cancel() }
+        for feed in feeds {
+            feed.cancel()
+        }
     }
 
     /// The ids of a change of the registry: a change means "read again".
@@ -384,14 +386,14 @@ struct MCPServersGraphResolver: Sendable {
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The input.
-    /// - Returns: The server as it was.
+    /// - Returns: The id, and no item after the remove.
     /// - Throws: `EXTERNAL_CLIENT_READ_ONLY` for an external client, `NOT_FOUND`
     ///   for an unknown id, and an error of the storage.
     func removeMCPServer(
         context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphRemoveInput>
-    ) async throws -> MCPServersGraphServer {
+    ) async throws -> MCPServersGraphRemovePayload {
         try await context.mutation {
-            MCPServersGraphServer(try await context.registry.remove(named: arguments.input.id))
+            MCPServersGraphRemovePayload(id: try await context.registry.remove(named: arguments.input.id).name)
         }
     }
 

@@ -37,6 +37,30 @@ struct MCPServerFinding {
         }
     }
 
+    /// The diagnostic of a stored entry that does not decode: `DECODE_FAILURE`,
+    /// an `ERROR` with no id, because the entry has no name that can be read.
+    ///
+    /// - Parameter problem: The text of the problem, with its place.
+    /// - Returns: The diagnostic.
+    static func undecodable(_ problem: String) -> CatalogDiagnostic {
+        CatalogDiagnostic(
+            code: "DECODE_FAILURE", severity: .error, id: nil, path: nil,
+            message: "An MCP server entry of the settings does not decode, so it does not load: \(problem)")
+    }
+
+    /// The diagnostic of a stdio server in a host that cannot start a
+    /// program: `STDIO_UNAVAILABLE`, an `ERROR`, because the server does not
+    /// connect.
+    ///
+    /// - Parameter name: The name of the server.
+    /// - Returns: The diagnostic.
+    static func stdioUnavailable(_ name: String) -> CatalogDiagnostic {
+        CatalogDiagnostic(
+            code: "STDIO_UNAVAILABLE", severity: .error, id: ToolkitID(name), path: nil,
+            message: "MCP server \"\(name)\" runs a program (stdio), which this host cannot start in its mode. Use "
+                + "an MCP server with a url, or turn this server off.")
+    }
+
     /// The finding as a diagnostic of one server.
     ///
     /// - Parameter name: The name of the server.

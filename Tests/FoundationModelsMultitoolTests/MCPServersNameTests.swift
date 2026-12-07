@@ -72,7 +72,8 @@ struct MCPServersNameTests {
     /// The names of `updateMCPServer` that enable and disable do not take:
     /// the verb gives the value of `enabled`.
     private static let switchNames: Set = [
-        "newName", "command", "args", "env", "url", "headers", "headerSecrets", "envSecrets", "enabled",
+        "newName", "command", "args", "env", "url", "headers", "headerSecrets", "envSecrets", "enabled", "addTags",
+        "removeTags",
     ]
 
     static let serverCases = [

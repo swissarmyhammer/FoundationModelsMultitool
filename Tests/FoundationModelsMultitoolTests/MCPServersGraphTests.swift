@@ -173,11 +173,12 @@ struct MCPServersGraphTests {
         let enable = try await GraphQLReply.run(
             "mutation { updateMCPServer(input: {id: \"linear\", enabled: true}) { enabled } }", on: setup.graph)
         let remove = try await GraphQLReply.run(
-            "mutation { removeMCPServer(input: {name: \"gh\"}) { name } }", on: setup.graph)
+            "mutation { removeMCPServer(input: {name: \"gh\"}) { id item { name } } }", on: setup.graph)
 
         #expect(try update.object("updateMCPServer")["args"] as? [String] == ["--verbose"])
         #expect(try enable.object("updateMCPServer")["enabled"] as? Bool == true)
-        #expect(try remove.object("removeMCPServer")["name"] as? String == "gh")
+        #expect(try remove.object("removeMCPServer")["id"] as? String == "gh")
+        #expect(try remove.object("removeMCPServer")["item"] is NSNull)
         #expect(try await setup.storage.loadServers().map(\.name) == ["linear"])
     }
 
@@ -219,7 +220,7 @@ struct MCPServersGraphTests {
             code: "INVALID_MCP_SERVER"),
         RefusalCase(
             testDescription: "an unknown server",
-            document: "mutation { removeMCPServer(input: {name: \"absent\"}) { name } }",
+            document: "mutation { removeMCPServer(input: {name: \"absent\"}) { id } }",
             code: "NOT_FOUND"),
     ]
 
@@ -240,7 +241,7 @@ struct MCPServersGraphTests {
         let list = try await GraphQLReply.run(
             "{ mcpServers { nextCursor } }", viewer: Self.externalViewer, on: setup.graph)
         let remove = try await GraphQLReply.run(
-            "mutation { removeMCPServer(input: {name: \"github\"}) { name } }", viewer: Self.externalViewer,
+            "mutation { removeMCPServer(input: {name: \"github\"}) { id } }", viewer: Self.externalViewer,
             on: setup.graph)
 
         #expect(list.codes == ["UNTRUSTED_CLIENT"])

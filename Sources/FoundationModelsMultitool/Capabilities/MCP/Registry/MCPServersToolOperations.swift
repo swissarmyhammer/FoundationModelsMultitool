@@ -23,6 +23,11 @@ private enum MCPServersParameterText {
         The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
         """
 
+    /// The `id` guide of `show mcp server`, which gives the list with no id.
+    static let shownID = """
+        Optional. The name of the MCP server. With no id, you get the first page of the list of the servers.
+        """
+
     /// The `command` guide of `add mcp server`.
     static let command = "Optional. The absolute path of the program, for example /opt/homebrew/bin/npx."
 
@@ -74,8 +79,16 @@ private enum MCPServersParameterText {
 
     /// The `enabled` guide of `edit mcp server`.
     static let editedEnabled = """
-        Optional. True connects the server, false disconnects it, in each session. True on a server that is on \
-        writes nothing, but it starts a new connect in each session where the connection faulted or disconnected.
+        Optional. True turns the server on, false turns it off, for the sessions that start after the change; a \
+        session that runs now keeps its connections.
+        """
+
+    /// The `addTags` guide of `edit mcp server`.
+    static let addTags = "Optional. The tags to add. The other tags stay."
+
+    /// The `removeTags` guide of `edit mcp server`.
+    static let removeTags = """
+        Optional. The tags to remove. The other tags stay. A tag in addTags and in removeTags is refused.
         """
 
     /// The `tags` guide of `add mcp server`.
@@ -130,18 +143,23 @@ extension ListMCPServers {
 @Operation(
     verb: "show", noun: "mcp server", description: "Show one MCP server and its connections.", isReadOnly: true)
 struct ShowMCPServer {
-    /// The name of the server.
-    @Guide(description: MCPServersParameterText.id)
-    var id: String
+    /// The name of the server, or `nil` for the first page of the list.
+    @Guide(description: MCPServersParameterText.shownID)
+    var id: String?
 }
 
 extension ShowMCPServer {
-    /// Shows the server and one line for each live connection.
+    /// Shows the server and one line for each live connection. With no `id`,
+    /// it gives the first page of the list, as `list mcp servers` does (the
+    /// catalog contract: `show <nouns>` with no `id` gives the list).
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: The server, or a corrective.
+    /// - Returns: The server, the first page of the list, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
-        await context.answer {
+        guard let id else {
+            return try await ListMCPServers(limit: nil, cursor: nil).execute(in: context)
+        }
+        return await context.answer {
             guard let server = try await context.registry.server(named: id) else {
                 throw MCPServerRegistryError.unknownServer(id)
             }
@@ -337,6 +355,14 @@ struct EditMCPServer {
     @Guide(description: MCPServersParameterText.editedEnabled)
     var enabled: Bool?
 
+    /// The tags to add.
+    @Guide(description: MCPServersParameterText.addTags)
+    var addTags: [String]?
+
+    /// The tags to remove.
+    @Guide(description: MCPServersParameterText.removeTags)
+    var removeTags: [String]?
+
     /// The headers that need a new secret.
     @Guide(description: MCPServersParameterText.secretHeaderNames)
     var secretHeaderNames: [String]?
@@ -356,7 +382,7 @@ extension EditMCPServer {
         await context.answer {
             let update = MCPServerUpdate(
                 name: newName, command: command, args: args, env: try env.map(MCPServersToolText.envMap), url: url,
-                enabled: enabled)
+                enabled: enabled, addTags: addTags, removeTags: removeTags)
             let keys = MCPServersToolText.secretKeys(headers: secretHeaderNames, env: secretEnvNames)
             let changed = try await context.registry.changed(named: id, with: update)
             _ = try changed.setting(references: changed.schemeReferences(of: keys))

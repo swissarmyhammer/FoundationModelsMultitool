@@ -87,7 +87,8 @@ struct MCPServersAliasTests {
             arguments: "(input: {name: \"github\", newName: \"gh\"})"),
         OperationCase(
             verbs: ["remove", "delete", "rm", "del"], fields: ["name": "github"], answer: "Removed MCP server",
-            field: "removeMCPServer", documentKind: "mutation", arguments: "(input: {name: \"github\"})"),
+            field: "removeMCPServer", documentKind: "mutation", arguments: "(input: {name: \"github\"})",
+            selection: "id item { name }"),
     ]
 
     /// Each verb of each operation.

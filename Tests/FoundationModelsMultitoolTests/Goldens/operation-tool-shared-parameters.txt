@@ -22,7 +22,7 @@ mcpServers.enabled
   reason: An edit with true on a server that is on starts a new connect, and writes nothing.
   text:
     add mcp server: Optional. False to add the server turned off. The default is true.
-    edit mcp server: Optional. True connects the server, false disconnects it, in each session. True on a server that is on writes nothing, but it starts a new connect in each session where the connection faulted or disconnected.
+    edit mcp server: Optional. True turns the server on, false turns it off, for the sessions that start after the change; a session that runs now keeps its connections.
 
 mcpServers.env
   operations: add mcp server, edit mcp server
@@ -33,8 +33,10 @@ mcpServers.env
 
 mcpServers.id
   operations: show mcp server, add mcp server, edit mcp server, remove mcp server, enable mcp server, disable mcp server, tag mcp server, untag mcp server
+  reason: A show with no id gives the first page of the list; each other operation needs the id.
   text:
-    The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
+    show mcp server: Optional. The name of the MCP server. With no id, you get the first page of the list of the servers.
+    add mcp server, edit mcp server, remove mcp server, enable mcp server, disable mcp server, tag mcp server, untag mcp server: The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
 
 mcpServers.limit
   operations: list mcp servers, search mcp servers, list diagnostics

@@ -340,11 +340,18 @@ struct MCPServersGraphUpdateInput: Codable, Sendable {
     /// The new switch.
     let enabled: Bool?
 
+    /// The tags to add.
+    let addTags: [String]?
+
+    /// The tags to remove.
+    let removeTags: [String]?
+
     /// The change of this input.
     var update: MCPServerUpdate {
         MCPServerUpdate(
             name: newName, command: command, args: args, env: MCPServersGraphSettingInput.map(env), url: url,
-            headers: MCPServersGraphSettingInput.map(headers), enabled: enabled)
+            headers: MCPServersGraphSettingInput.map(headers), enabled: enabled, addTags: addTags,
+            removeTags: removeTags)
     }
 }
 
@@ -352,6 +359,18 @@ struct MCPServersGraphUpdateInput: Codable, Sendable {
 struct MCPServersGraphRemoveInput: Codable, Sendable {
     /// The id of the server: its name.
     let id: String
+}
+
+/// The `RemoveMCPServerPayload` of `Mutation.removeMCPServer`: the id, and
+/// the item that applies after the remove (the catalog contract, section "The
+/// item"). A server has one list and no layer, so no item applies after its
+/// remove: `item` is always null.
+struct MCPServersGraphRemovePayload: Sendable {
+    /// The id of the removed server: its name.
+    let id: String
+
+    /// The server that applies after the remove: always `nil`.
+    let item: MCPServersGraphServer? = nil
 }
 
 // MARK: - Coded errors
@@ -409,7 +428,8 @@ struct MCPServersRefusal: CodedError {
             return GraphQLToolkitError.notFound(kind: "mcpServer", id: name)
         case .duplicateName:
             kind = .exists
-        case .invalidName, .reservedName, .relativeCommand, .invalidURL, .literalSecret, .conflictingTransport:
+        case .invalidName, .reservedName, .relativeCommand, .invalidURL, .literalSecret, .conflictingTransport,
+            .tagsInBothLists:
             kind = .invalid
         case .secretDeclined:
             kind = .secretDeclined

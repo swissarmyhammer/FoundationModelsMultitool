@@ -276,15 +276,32 @@ input UpdateMCPServerInput {
   envSecrets: [MCPServerSettingInput!]
 
   """
-  True connects the server, false disconnects it, in each session. True on a server that is on writes nothing, but it starts a new connect in each session where the connection faulted or disconnected.
+  True turns the server on, false turns it off, for the sessions that start after the change; a session that runs now keeps its connections.
   """
   enabled: Boolean
+
+  """The tags to add. The other tags stay."""
+  addTags: [String!]
+
+  """
+  The tags to remove. The other tags stay. A tag in the two lists is INVALID_MCP_SERVER.
+  """
+  removeTags: [String!]
 }
 
 """The MCP server to remove."""
 input RemoveMCPServerInput {
   """The id of the MCP server: its name. name is an alias."""
   id: String!
+}
+
+"""The result of removeMCPServer."""
+type RemoveMCPServerPayload {
+  """The id of the removed server: its name."""
+  id: String!
+
+  """The server that applies after the remove: always null."""
+  item: MCPServer
 }
 
 type Query {
@@ -351,11 +368,13 @@ type Mutation {
     input: UpdateMCPServerInput!
   ): MCPServer!
 
-  """Removes one MCP server. Gives the server as it was."""
+  """
+  Removes one MCP server with all its settings, with no undo. Gives the id, and the item that applies after the remove: always null, because a server has one list and no layer.
+  """
   removeMCPServer(
     """The server."""
     input: RemoveMCPServerInput!
-  ): MCPServer!
+  ): RemoveMCPServerPayload!
 }
 
 type Subscription {
