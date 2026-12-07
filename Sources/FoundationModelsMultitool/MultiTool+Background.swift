@@ -138,25 +138,18 @@ extension MultiTool: BackgroundTool {
     }
 
     /// The tool-level timeout of a `runCode` call:
-    /// `configuration.executionTimeLimit` for a top-level run, and `nil` for a
-    /// nested `tools.runCode` run. Every call at one depth gets the same
-    /// timeout, so `arguments` is unread.
+    /// `configuration.executionTimeLimit`. Every call gets the same timeout, so
+    /// `arguments` is unread.
     ///
-    /// A top-level run answers the host's value, and `nil` when the host set
-    /// none: then the call has no clock, the same as the shell `execute` tool
+    /// A run answers the host's value, and `nil` when the host set none: then the call has no clock, the same as the shell `execute` tool
     /// with no `timeout`, and the caller cancels the run when it must end.
     /// When the host sets a value, it is the one clock of a `runCode` call,
     /// and the interpreter has no clock of its own (see
     /// `MultiToolConfiguration.executionTimeLimit`).
     ///
-    /// A nested run (`depth > 0`) answers `nil`. It runs inside the outer
-    /// `runCode` call, and whatever bounds that call bounds it. A clock here
-    /// would be a second clock under the outer one.
-    ///
     /// Each progress event of the snippet resets the clock. When the clock
     /// fires, the engine cancels the run, and the call ends as timed out.
     public func timeout(from arguments: GeneratedContent) -> TimeInterval? {
-        guard depth == 0 else { return nil }
-        return configuration.executionTimeLimit
+        configuration.executionTimeLimit
     }
 }

@@ -20,9 +20,7 @@ struct SnippetEndSignalingInterpreter: Interpreter {
     /// The interpreter that runs each snippet.
     private let wrapped = JSCInterpreter()
 
-    /// The gate that opens when the code of the first snippet ends. A nested
-    /// `tools.runCode` snippet ends before its outer snippet, thus a nested
-    /// run opens the gate first.
+    /// The gate that opens when the code of the first snippet ends.
     let snippetEnded: TestGate
 
     /// Makes an interpreter that opens `snippetEnded` at the end of the

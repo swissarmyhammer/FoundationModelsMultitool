@@ -158,10 +158,10 @@ struct CallSpanTests {
         }
     }
 
-    @Test("the runCode span of each depth has the size of the full answer, also when the model reads a part")
-    func eachRunCodeSpanHasItsOutputSize() async throws {
+    @Test("the runCode span has the size of the full answer, also when the model reads a part")
+    func theRunCodeSpanHasItsOutputSize() async throws {
         let multiTool = try Self.makeMultiTool()
-        let code = #"return (await tools.runCode('return "x".repeat(900);')) + "y".repeat(100);"#
+        let code = #"return "x".repeat(900) + "y".repeat(100);"#
         try await TelemetryCapture.run(forbidding: ["xxxx"]) { context in
             let text = try await MultitoolTelemetry.$boundLogger.withValue(context.logger) {
                 try await withModelTextBudget(.units(300)) {
@@ -171,9 +171,8 @@ struct CallSpanTests {
             #expect(text.utf16.count <= 300)
 
             let sizes = Self.spans(.runCode, in: context).map { Self.attribute(.outputCharacters, of: $0) }
-            // The nested span ends first. The JSON text of a string has two
-            // quote marks.
-            #expect(sizes == [.int64(902), .int64(1002)])
+            // The JSON text of a string has two quote marks.
+            #expect(sizes == [.int64(1002)])
         }
     }
 

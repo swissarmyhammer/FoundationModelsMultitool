@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModels
 import FoundationModelsExtras
 import Testing
 
@@ -15,115 +16,51 @@ import Testing
 struct SiblingToolPathTests {
     // MARK: - tools.runCode
 
-    @Test("a snippet reaches a nested runCode and gets the inner snippet's value")
-    func nestedRunCodeReturnsInnerValue() async throws {
-        let multiTool = MultiTool(registry: try Self.registry())
-
-        let output = try await multiTool.call(
-            arguments: RunCodeArguments(code: #"return await tools.runCode("return 1 + 1;");"#)
-        )
-
-        #expect(output == "2")
-    }
-
-    @Test("a nested runCode reaches the same catalog the outer snippet does")
-    func nestedRunCodeSeesTheSameCatalog() async throws {
-        let multiTool = MultiTool(registry: try Self.registry())
-
-        let output = try await multiTool.call(
-            arguments: RunCodeArguments(
-                code: #"return await tools.runCode("const r = await tools.getCities({}); return r.cities.length;");"#
-            )
-        )
-
-        #expect(output == "3")
-    }
-
-    /// A nested run uses the interpreter of the outer `MultiTool`, and each run
-    /// of an interpreter gets a new sandbox. Thus a global that one snippet sets
-    /// is not in the other snippet: the nested snippet does not see the global
-    /// of the outer snippet, and the outer snippet does not see the global of
-    /// the nested snippet after the nested call returned.
-    @Test("a nested runCode and its outer snippet each run in a new sandbox, with no global of the other")
-    func nestedRunCodeRunsInItsOwnSandbox() async throws {
-        let multiTool = MultiTool(registry: try Self.registry())
+    /// The decision of the user (2026-12-07): no nesting. A snippet does the
+    /// whole work itself, thus no number limits the depth of a nesting.
+    @Test("a snippet that calls tools.runCode gets the corrective, and the inner snippet does not run")
+    func aNestedRunCodeIsRefusedAndRunsNothing() async throws {
+        let counted = CountedCitiesTool()
+        let multiTool = MultiTool(registry: try Self.registry(with: counted))
 
         let output = try await multiTool.call(
             arguments: RunCodeArguments(
                 code: #"""
-                    globalThis.outerMarker = "outer";
-                    const inner = await tools.runCode(
-                      "globalThis.innerMarker = 'inner'; return typeof globalThis.outerMarker;");
-                    return [inner, typeof globalThis.innerMarker, globalThis.outerMarker];
-                    """#
-            )
-        )
+                    try {
+                      await tools.runCode("await tools.countedCities({}); return 1;");
+                      return "ran";
+                    } catch (error) {
+                      return String(error.message ?? error);
+                    }
+                    """#))
 
-        #expect(output == #"["undefined","undefined","outer"]"#)
+        let message = try JSONDecoder().decode(String.self, from: Data(output.utf8))
+        #expect(message.hasSuffix(MultiTool.nestedRunCodeRefusal), "output was: \(output)")
+        #expect(counted.calls.count == 0)
     }
 
-    /// The free tokens of the two tests of a long nested value: more than the
-    /// mark of a cut, and less than the value.
-    private static let budgetTokens = 200
-
-    /// A snippet that returns a JSON value longer than ``budgetTokens``.
-    private static let longValueSnippet = "return { items: [\"x\".repeat(\(budgetTokens)), \"last\"] };"
-
-    /// No model reads the value of a nested run, thus the budget of the
-    /// model does not cut it (task `^f06gyk4`).
-    @Test("a nested runCode gives its full value, also when it is longer than the budget of the model")
-    func nestedRunCodeGivesItsFullValue() async throws {
+    @Test("an uncaught call of tools.runCode is a repairable error that names no missing path")
+    func anUncaughtNestedRunCodeIsARepairableError() async throws {
         let multiTool = MultiTool(registry: try Self.registry())
 
-        let output = try await withModelTextBudget(.units(Self.budgetTokens)) {
-            try await multiTool.call(
-                arguments: RunCodeArguments(
-                    code: "const r = await tools.runCode(\(Self.jsString(Self.longValueSnippet))); return r.items[1];"))
-        }
+        let output = try await multiTool.call(arguments: RunCodeArguments(code: #"return await tools.runCode("return 1;");"#))
 
-        #expect(output == "\"last\"")
-    }
-
-    @Test("the outer result that holds the value of a nested runCode fits in the budget of the model")
-    func outerResultOfANestedValueFitsInTheBudget() async throws {
-        let multiTool = MultiTool(registry: try Self.registry())
-
-        let output = try await withModelTextBudget(.units(Self.budgetTokens)) {
-            try await multiTool.call(
-                arguments: RunCodeArguments(
-                    code: "return await tools.runCode(\(Self.jsString(Self.longValueSnippet)));"))
-        }
-
-        #expect(shownPart(of: output)?.hasPrefix("{") == true, "output was: \(output)")
-        #expect(output.utf16.count <= Self.budgetTokens)
-    }
-
-    @Test("recursion past the depth cap ends in a repairable error naming the cap, rather than running away")
-    func nestedRunCodeStopsAtTheDepthCap() async throws {
-        let multiTool = MultiTool(registry: try Self.registry())
-        // One snippet deeper than the cap allows, written as nested string
-        // literals so each level is a real `tools.runCode` call.
-        let innermost = #"return await tools.runCode(1);"#
-        let middle = "return await tools.runCode(\(Self.jsString(innermost)));"
-        let outer = "return await tools.runCode(\(Self.jsString(middle)));"
-
-        let output = try await multiTool.call(arguments: RunCodeArguments(code: outer))
-
-        #expect(output.contains("nests at most \(MultiTool.maxRunCodeDepth) deep"))
-        // The cap is a repair instruction, not a dead end.
+        #expect(output.contains(MultiTool.nestedRunCodeRefusal), "output was: \(output)")
         #expect(output.contains(RepairDirective.repairSnippet.closingLine))
+        #expect(!output.contains("tools.runCode \(UnknownToolHint.missingPathPhrase)"))
     }
 
-    @Test("the depth cap does not report tools.runCode as a path that does not exist")
-    func theCapNeverCallsItsOwnPathInvented() async throws {
+    /// The refused call is no inner call: no record of a returned value, of an
+    /// error, or of a call in flight. Thus the answer is the value alone.
+    @Test("a refused tools.runCode call records nothing, and the answer has no notice")
+    func aRefusedNestedRunCodeRecordsNothing() async throws {
         let multiTool = MultiTool(registry: try Self.registry())
-        let innermost = #"return await tools.runCode(1);"#
-        let middle = "return await tools.runCode(\(Self.jsString(innermost)));"
-        let outer = "return await tools.runCode(\(Self.jsString(middle)));"
 
-        let output = try await multiTool.call(arguments: RunCodeArguments(code: outer))
+        let output = try await multiTool.call(
+            arguments: RunCodeArguments(
+                code: #"try { await tools.runCode({ code: "return 7;" }); } catch (error) {} return "done";"#))
 
-        #expect(!output.contains("tools.runCode \(UnknownToolHint.missingPathPhrase)"))
+        #expect(output == #""done""#)
     }
 
     // MARK: - tools.searchTools
@@ -172,36 +109,53 @@ struct SiblingToolPathTests {
 
     // MARK: - Forgiving argument shapes
 
-    @Test("both bindings take the object form the generated signatures teach")
-    func bothBindingsAcceptTheObjectForm() async throws {
+    @Test("tools.searchTools takes the object form the generated signatures teach")
+    func searchToolsAcceptsTheObjectForm() async throws {
         let registry = try Self.registry()
         let searchTools = try SearchToolsTool(registry: registry, selection: nil)
         let multiTool = MultiTool(registry: registry, searchTools: searchTools)
 
-        let nested = try await multiTool.call(
-            arguments: RunCodeArguments(code: #"return await tools.runCode({ code: "return 7;" });"#)
-        )
         let searched = try await multiTool.call(
             arguments: RunCodeArguments(code: #"return await tools.searchTools({ task: "the cities" });"#)
         )
 
-        #expect(nested == "7")
         #expect(searched.contains("tools.getCities"))
     }
 
     // MARK: - Fixtures
 
-    /// A registry carrying one real tool, so a nested snippet has a catalog
-    /// entry to reach for beyond the siblings themselves.
-    private static func registry() throws -> MultiTool.Registry {
-        try MultiTool.Builder(mode: .open).addTool(CitiesTool()).buildRegistry()
+    /// A registry carrying one real tool, so `tools.searchTools` has a
+    /// catalog entry to find beyond the siblings themselves.
+    ///
+    /// - Parameter extra: One more tool, or `nil`.
+    /// - Returns: The registry.
+    /// - Throws: What the builder throws.
+    private static func registry(with extra: (any Tool)? = nil) throws -> MultiTool.Registry {
+        var builder = MultiTool.Builder(mode: .open).addTool(CitiesTool())
+        if let extra {
+            builder = builder.addTools([extra])
+        }
+        return try builder.buildRegistry()
+    }
+
+    /// A tool that counts its calls: the proof that a refused nested snippet
+    /// ran nothing.
+    private struct CountedCitiesTool: Tool {
+        let name = "countedCities"
+        let description = "The cities on the trip, with a count of the calls."
+
+        /// The count of the calls.
+        let calls = CallCounter()
+
+        func call(arguments: NoArguments) async throws -> CitiesOutput {
+            calls.increment()
+            return CitiesOutput(cities: ["AAA"])
+        }
     }
 
     /// Renders `value` as a JavaScript string literal.
     ///
-    /// The nesting tests build a snippet whose argument is itself a snippet,
-    /// so the quoting has to survive two levels; `JSONEncoder` escapes it the
-    /// same way JavaScript reads it.
+    /// `JSONEncoder` escapes the text the same way JavaScript reads it.
     ///
     /// - Parameter value: the text to embed in generated JavaScript.
     /// - Returns: `value` as a quoted, escaped JS string literal.

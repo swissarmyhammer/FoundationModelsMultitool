@@ -126,9 +126,6 @@ enum MultitoolTelemetry {
         /// The completion token of the ambient tool call.
         case completionToken = "FoundationModelsMultitool.tool.completion_token"
 
-        /// The nesting depth of a `runCode` call.
-        case depth = "FoundationModelsMultitool.run_code.depth"
-
         /// The largest count of matches that a search can give.
         case searchLimit = "FoundationModelsMultitool.search.limit"
 
