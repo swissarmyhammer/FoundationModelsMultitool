@@ -380,6 +380,12 @@ enum MultitoolTelemetry {
         /// that its model expects.
         case imaginedTool = "imaginedTool"
 
+        /// The search of the hint of an imagined `tools.*` path failed, so the
+        /// hint has no guess. Level: `notice`. The record has the imagined path
+        /// (a name that the model made up) and the type and code of the error,
+        /// and no text of the error.
+        case hintSearchFailed = "hint search failed"
+
         /// The embedder of a session has no `embeddingIdentity`, thus the
         /// vectors of the tool catalog are not shared, and each session embeds
         /// the catalog again. Level: `notice`.

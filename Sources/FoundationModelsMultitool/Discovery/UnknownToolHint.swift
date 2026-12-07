@@ -580,7 +580,8 @@ enum UnknownToolHint {
     ///
     /// An error of the search gives no entry: the hint is decoration on an
     /// error that the model can already repair, and a thrown tool error would
-    /// lose that repair.
+    /// lose that repair. The error goes to one log record, so that a host sees
+    /// why the hint has no guess.
     ///
     /// - Parameters:
     ///   - failedPath: the unknown dotted path the snippet called.
@@ -604,9 +605,17 @@ enum UnknownToolHint {
         // search. The registry applies the two at the same place, before the
         // rank and the limit.
         let groupPrefix = group + String(pathSeparator)
-        return (try? await searcher.entries(forPlainText: text, limit: limit) { path in
-            (!hasRealGroup || path.hasPrefix(groupPrefix)) && (!asks || !writes(path))
-        }) ?? []
+        do {
+            return try await searcher.entries(forPlainText: text, limit: limit) { path in
+                (!hasRealGroup || path.hasPrefix(groupPrefix)) && (!asks || !writes(path))
+            }
+        } catch {
+            MultitoolTelemetry.logger.log(
+                .hintSearchFailed, level: .notice,
+                metadata: MultitoolTelemetry.errorMetadata(of: error)
+                    .merging([MultitoolTelemetry.LogMetadataKey.imaginedPath.rawValue: "\(failedPath)"]) { $1 })
+            return []
+        }
     }
 
     /// The first words of a verb that asks a question about what is there.
