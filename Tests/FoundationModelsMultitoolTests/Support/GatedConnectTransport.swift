@@ -56,6 +56,14 @@ actor GatedConnectTransport: WrappingTransport {
     /// does not poll ``isOpen``.
     let closeArrival = TestGate()
 
+    /// The gate that ``disconnect()`` opens after it closed a transport that was
+    /// open. The close of a transport whose ``connect()`` did not end does not
+    /// open it.
+    let openTransportClose = TestGate()
+
+    /// The gate that ``receive()`` opens: the caller uses the open transport.
+    let receiveArrival = TestGate()
+
     /// Whether ``disconnect()`` was called. A ``connect()`` that waits on the
     /// gate then ends with an error, and never delegates.
     private(set) var isClosed = false
@@ -95,9 +103,23 @@ actor GatedConnectTransport: WrappingTransport {
     func disconnect() async {
         isClosed = true
         await gate.release()
+        let wasOpen = isOpen
         await wrapped.disconnect()
-        isOpen = false
+        // A `connect()` can open the wrapped transport during its close. Only
+        // the close of an open transport clears the mark.
+        if wasOpen {
+            isOpen = false
+            openTransportClose.open()
+        }
         closeArrival.open()
+    }
+
+    /// Opens ``receiveArrival``, and gives the stream of the wrapped transport.
+    ///
+    /// - Returns: The stream, or an empty one when no `connect()` succeeded.
+    func receive() -> AsyncThrowingStream<Data, Swift.Error> {
+        receiveArrival.open()
+        return wrappedReceiveStream ?? AsyncThrowingStream { $0.finish() }
     }
 
     /// Opens the gate: resumes a `connect()` already blocked on it, and lets

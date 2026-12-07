@@ -9,32 +9,72 @@ import MachO
 /// that the type conforms to, also when the type names only a protocol that
 /// refines `Tool`, when an extension adds the conformance, and for a private or
 /// generic type. So this needs no list of protocols and no read of the sources.
-/// It reads only the names in the records, and it makes no type.
+/// It makes no type.
 ///
-/// A subclass of a tool class has no record of its own, because it inherits the
-/// conformance. The sources of this package have no such class.
+/// The identity of a type is the address of its type descriptor. A conformance
+/// record points to the descriptor, and the metadata of each type points to the
+/// same one. The address is the same for each form of a generic type, and it is
+/// different for two types with the same name. A name is only for the message of
+/// a failure.
+///
+/// This does not work for a class or an actor: a subclass inherits the
+/// conformance and has no record of its own. So ``descriptor(of:)`` gives `nil`
+/// for them, and ``ConformingType/isClass`` finds them in a module.
 enum ToolConformances {
-    /// The names of the types of a module that conform to `Tool` of
-    /// FoundationModels.
-    ///
-    /// - Parameter module: The name of the module.
-    /// - Returns: The names, with each outer type and with no module, as
-    ///   ``typeName(of:)`` gives them.
-    static func typeNames(in module: String) -> Set<String> {
-        Set((0..<_dyld_image_count()).flatMap { image in conformances(ofImage: image) }
-            .filter { $0.protocolName == ContextName(module: "FoundationModels", name: "Tool") }
-            .filter { $0.typeName.module == module }
-            .map(\.typeName.name))
+    /// A type with a conformance record for `Tool`.
+    struct ConformingType {
+        /// The address of the type descriptor: the identity of the type.
+        let descriptor: UnsafeRawPointer
+
+        /// The name of the type, with no outer type, for a message.
+        let name: String
+
+        /// True for a class and for an actor.
+        let isClass: Bool
     }
 
-    /// The name of the type of a tool, with each outer type, and with no module
-    /// and no generic argument.
+    /// The types of a module that conform to `Tool` of FoundationModels.
     ///
-    /// - Parameter tool: The tool.
-    /// - Returns: The name.
-    static func typeName(of tool: any Tool) -> String {
-        String(reflecting: type(of: tool)).replacing(#/\(unknown context at [^)]*\)\./#, with: "")
-            .prefix { $0 != "<" }.split(separator: ".").dropFirst().joined(separator: ".")
+    /// - Parameter module: The name of the module.
+    /// - Returns: The types.
+    static func types(in module: String) -> [ConformingType] {
+        (0..<_dyld_image_count()).flatMap { image in conformances(ofImage: image) }
+            .filter { name(ofContext: $0.conformedProtocol) == ContextName(module: "FoundationModels", name: "Tool") }
+            .compactMap { conformance in
+                guard let name = name(ofContext: conformance.type), name.module == module else { return nil }
+                return ConformingType(
+                    descriptor: conformance.type, name: name.name,
+                    isClass: kind(ofContext: conformance.type) == ContextKind.classType)
+            }
+    }
+
+    /// The address of the type descriptor of a type.
+    ///
+    /// - Parameter type: The type.
+    /// - Returns: The address, or `nil` for a type that is not a struct or an
+    ///   enum.
+    static func descriptor(of type: any Any.Type) -> UnsafeRawPointer? {
+        let metadata = unsafeBitCast(type, to: UnsafePointer<ValueMetadata>.self)
+        guard ValueMetadata.kinds.contains(metadata.pointee.kind) else { return nil }
+        return metadata.pointee.descriptor
+    }
+
+    /// The start of the metadata of a struct or an enum.
+    private struct ValueMetadata {
+        /// The kinds of the metadata of a struct and of an enum.
+        static let kinds: Set<Int> = [structKind, enumKind]
+
+        /// The kind of a struct.
+        private static let structKind = 0x200
+
+        /// The kind of an enum.
+        private static let enumKind = 0x201
+
+        /// The kind of the metadata.
+        let kind: Int
+
+        /// The type descriptor.
+        let descriptor: UnsafeRawPointer
     }
 
     /// The name of a type or a protocol, with the name of its module.
@@ -82,9 +122,8 @@ enum ToolConformances {
         /// A module.
         static let module: UInt32 = 0
 
-        /// The contexts with a name that is in the name of a type: the
-        /// protocols, the classes, the structs and the enums.
-        static let named: Set<UInt32> = [3, 16, 17, 18]
+        /// A class or an actor.
+        static let classType: UInt32 = 16
     }
 
     /// The low bit of a relative pointer, which is 1 for an indirect pointer.
@@ -105,10 +144,11 @@ enum ToolConformances {
     /// The conformance records of one loaded image.
     ///
     /// - Parameter index: The index of the image.
-    /// - Returns: The names of the type and the protocol of each record.
+    /// - Returns: The context descriptors of the type and of the protocol of
+    ///   each record.
     private static func conformances(
         ofImage index: UInt32
-    ) -> [(typeName: ContextName, protocolName: ContextName)] {
+    ) -> [(type: UnsafeRawPointer, conformedProtocol: UnsafeRawPointer)] {
         var size: UInt = 0
         guard let header = _dyld_get_image_header(index) else { return [] }
         let start = header.withMemoryRebound(to: mach_header_64.self, capacity: 1) { header in
@@ -126,33 +166,31 @@ enum ToolConformances {
                 case nil: nil
                 }
             let conformedProtocol = indirectTarget(of: address(of: RecordField.conformedProtocol, in: record))
-            guard let typeName = type.flatMap(name(ofContext:)),
-                let protocolName = conformedProtocol.flatMap(name(ofContext:))
-            else { return nil }
-            return (typeName, protocolName)
+            guard let type, let conformedProtocol else { return nil }
+            return (type, conformedProtocol)
         }
+    }
+
+    /// The kind of a context descriptor.
+    ///
+    /// - Parameter context: The context descriptor.
+    /// - Returns: The kind.
+    private static func kind(ofContext context: UnsafeRawPointer) -> UInt32 {
+        address(of: ContextField.flags, in: context).loadUnaligned(as: UInt32.self) & ContextKind.mask
     }
 
     /// The name of a type or a protocol.
     ///
     /// - Parameter context: The context descriptor.
-    /// - Returns: The name with each outer type, or `nil` for a context with no
+    /// - Returns: The name with no outer type, or `nil` for a context with no
     ///   module.
     private static func name(ofContext context: UnsafeRawPointer) -> ContextName? {
-        var names: [String] = []
-        var current = context
-        while true {
-            let kind =
-                address(of: ContextField.flags, in: current).loadUnaligned(as: UInt32.self) & ContextKind.mask
-            if kind == ContextKind.module {
-                return ContextName(module: text(ofContext: current), name: names.joined(separator: "."))
-            }
-            if ContextKind.named.contains(kind) {
-                names.insert(text(ofContext: current), at: 0)
-            }
-            guard let parent = indirectTarget(of: address(of: ContextField.parent, in: current)) else { return nil }
-            current = parent
+        var module = context
+        while kind(ofContext: module) != ContextKind.module {
+            guard let parent = indirectTarget(of: address(of: ContextField.parent, in: module)) else { return nil }
+            module = parent
         }
+        return ContextName(module: text(ofContext: module), name: text(ofContext: context))
     }
 
     /// The name field of the context descriptor of a module, a type or a

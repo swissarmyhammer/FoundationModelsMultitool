@@ -14,9 +14,9 @@ import TestConcurrency
 ///
 /// Deliberately not `Task.sleep(for:)`: that sleep ends when its time is
 /// spent, and then the attempt would end without the timeout. The hang of
-/// this double ends only when the task of the attempt is cancelled. The
-/// connect attempt of `MCPServer` runs in a task that nothing cancels, thus
-/// the attempt hangs until the timeout abandons it.
+/// this double ends only when the task of the attempt is cancelled. Only a
+/// cancel of the task of the connect cancels that task, thus the attempt of a
+/// connect that no test cancels hangs until the timeout abandons it.
 ///
 /// The hang keeps its continuation in a ``WaitList`` until a cancel ends it.
 /// Thus the runtime never finds a released continuation that was not

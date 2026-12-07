@@ -39,7 +39,7 @@
 // at once.
 //
 // **Four teardown triggers, one idempotent funnel.** Each one reaches
-// `ProcessState.take(where:)` — through `terminateCurrent()`, or through
+// `ProcessState.take(where:)` — through `terminateCurrent(ticket:)`, or through
 // `terminateIfCurrent(pid:)` for a transport that tears down only its own
 // pid — so a call to any of them, in any order, any number of times, is safe:
 //
@@ -125,6 +125,16 @@ public struct StdioServerProcess: Sendable {
             self.name = name
             self.value = value
         }
+    }
+
+    /// A step of one ``respawn()`` call, for a test that fixes the order of two
+    /// calls.
+    enum RespawnStep: Sendable {
+        /// The call started, and tore nothing down.
+        case started
+
+        /// The call spawned its child, and did not record it.
+        case spawned
     }
 
     /// Errors thrown while a ``StdioServerProcess`` is constructed or spawned.
@@ -220,6 +230,9 @@ public struct StdioServerProcess: Sendable {
     /// for the four teardown paths this one piece of state serves.
     private let state: ProcessState
 
+    /// Awaited at each step of a ``respawn()`` call. A no-op but in a test.
+    private let onRespawnStep: @Sendable (RespawnStep) async -> Void
+
     /// Creates a ``StdioServerProcess`` that will spawn `command` on demand.
     ///
     /// No process is spawned yet — a spawn happens only when ``respawn()`` is
@@ -279,6 +292,8 @@ public struct StdioServerProcess: Sendable {
     ///   - didReap: Called after each teardown path reaped and deregistered
     ///     a pid, with that pid. A test waits for this event, and not for a
     ///     time. A no-op by default.
+    ///   - onRespawnStep: Awaited at each step of a ``respawn()`` call. A test
+    ///     holds a call there. A no-op by default.
     /// - Throws: ``StdioServerProcessError/commandNotAbsolute(_:)`` when
     ///   `command` is not an absolute path.
     init(
@@ -289,7 +304,8 @@ public struct StdioServerProcess: Sendable {
         crashRecordDirectory: URL? = nil,
         registry: ProcessRegistry,
         mode: ToolMode = .open,
-        didReap: @escaping @Sendable (pid_t) -> Void = { _ in }
+        didReap: @escaping @Sendable (pid_t) -> Void = { _ in },
+        onRespawnStep: @escaping @Sendable (RespawnStep) async -> Void = { _ in }
     ) throws {
         guard command.hasPrefix("/") else {
             throw StdioServerProcessError.commandNotAbsolute(command)
@@ -299,6 +315,7 @@ public struct StdioServerProcess: Sendable {
         self.env = env
         self.name = name
         self.mode = mode
+        self.onRespawnStep = onRespawnStep
         let ledger = crashRecordDirectory.map { ProcessLedger(directory: $0) }
         ledger?.reapLeftovers()
         self.state = ProcessState(registry: registry, ledger: ledger, didReap: didReap)
@@ -321,6 +338,11 @@ public struct StdioServerProcess: Sendable {
     /// it spawns the new one (teardown path 3) — a no-op when nothing was
     /// recorded, and otherwise what reaps a process that died on its own
     /// between the last spawn and this one.
+    ///
+    /// When two calls overlap, the process of the call that started later
+    /// stays, also when the older call ends later. The older call then tears
+    /// down its own process, and gives a transport whose connect fails. A
+    /// ``shutdown()`` that starts during a call has the same effect on it.
     ///
     /// The signature matches the transport factory a server connects through
     /// (`@Sendable () async throws -> any Transport`), so `stdio.respawn` goes
@@ -346,9 +368,12 @@ public struct StdioServerProcess: Sendable {
         guard mode == .open else {
             throw StdioServerProcessError.notAvailable(mode: mode)
         }
-        await state.terminateCurrent()
+        let ticket = state.takeTicket()
+        await onRespawnStep(.started)
+        await state.terminateCurrent(ticket: ticket)
         let spawned = try Self.spawn(command: command, args: args, env: env)
-        await state.recordSpawn(spawned.pid)
+        await onRespawnStep(.spawned)
+        await state.recordSpawn(spawned.pid, ticket: ticket)
         return StdioServerTransport(
             inner: spawned.transport, state: state, pid: spawned.pid,
             requestDescriptor: spawned.requestDescriptor, responseDescriptor: spawned.responseDescriptor)
@@ -362,7 +387,7 @@ public struct StdioServerProcess: Sendable {
     /// subprocess goes away promptly instead of waiting for connection
     /// teardown or owner teardown to catch it.
     public func shutdown() async {
-        await state.terminateCurrent()
+        await state.terminateCurrent(ticket: state.takeTicket())
     }
 
     // MARK: - Spawning
@@ -693,8 +718,21 @@ extension StdioServerProcess.StdioServerProcessError: NonRetryableConnectError {
 /// itself gives: `deinit` cannot `await`, so the state it touches (a
 /// `Mutex`-guarded optional pid) must be reachable without one.
 private final class ProcessState: Sendable {
-    /// The live pid, or `nil` when nothing is fronted.
-    private let currentPid = Mutex<pid_t?>(nil)
+    /// The live pid, and the call that owns it.
+    private struct Slot {
+        /// The live pid, or `nil` when nothing is fronted.
+        var pid: pid_t?
+
+        /// The ticket of the latest call that tore down the process before it.
+        /// Only that call can record a pid.
+        var owner = 0
+
+        /// The ticket that the last call took.
+        var lastTicket = 0
+    }
+
+    /// The live pid, and the call that owns it.
+    private let slot = Mutex(Slot())
 
     /// The registry every recorded pid is registered into and deregistered
     /// from.
@@ -739,56 +777,80 @@ private final class ProcessState: Sendable {
     }
 
     /// The live pid, or `nil` when nothing is fronted.
-    var pid: pid_t? { currentPid.withLock { $0 } }
+    var pid: pid_t? { slot.withLock { $0.pid } }
 
-    /// Records `pid` as the live subprocess and registers it — called once a
-    /// fresh spawn has already torn down whatever THIS `respawn()` call
-    /// fronted before.
+    /// Takes the ticket of a `respawn()` or a `shutdown()` call: the order of
+    /// the calls. It is the first step of the call, before a suspension.
     ///
-    /// That pre-spawn teardown cannot rule out a SECOND `respawn()` call on the
-    /// same value running at the same time: two racing calls can each pass
-    /// their own `terminateCurrent()` and each spawn a real child before
-    /// either records it here. A plain overwrite of `currentPid` would orphan
-    /// the pid recorded first — still in the registry, so the `atexit` sweep
-    /// would reach it, but unreachable by every teardown path of this type.
-    /// The race is real: a server races a connect attempt against a timeout,
-    /// and an abandoned attempt's factory call is not cancelled, so it can
-    /// still be spawning when a retry's call runs beside it.
-    ///
-    /// So this swaps and evicts atomically: whichever call runs second finds
-    /// the first pid still in `currentPid` and tears THAT one down before it
-    /// returns, so at most one live, registered pid survives any interleaving.
-    ///
-    /// - Parameter pid: The freshly spawned pid to record.
-    func recordSpawn(_ pid: pid_t) async {
-        let evicted = currentPid.withLock { current -> pid_t? in
-            let previous = current
-            current = pid
-            return previous
-        }
-        registry.register(pid)
-        ledger?.recordProcess(key: Self.recordKey(of: pid), pid: pid)
-        if let evicted {
-            await killReapAndDeregister(evicted)
+    /// - Returns: The ticket. A later call has a larger ticket.
+    func takeTicket() -> Int {
+        slot.withLock { current in
+            current.lastTicket += 1
+            return current.lastTicket
         }
     }
 
-    /// Group-kills and reaps whatever pid is recorded, then deregisters it. A
-    /// no-op when nothing is recorded.
+    /// Records `pid`, the child that the `respawn()` call of `ticket` spawned,
+    /// as the live subprocess — unless a later call owns the slot: then this
+    /// tears down `pid` itself.
+    ///
+    /// Two `respawn()` calls on one value can run at the same time: a server
+    /// races a connect attempt against a timeout, and the factory call of an
+    /// abandoned attempt is not cancelled, so it can still spawn when the call
+    /// of a retry runs beside it. The end of the older call can come after the
+    /// end of the newer call. The order of the calls decides, and not the order
+    /// of their ends: the process of the newer call is the wanted one. For the
+    /// same reason, a `respawn()` that a later `shutdown()` overtook leaves no
+    /// process.
+    ///
+    /// No other pid can be in the slot of the call that owns it:
+    /// ``terminateCurrent(ticket:)`` emptied the slot, and only a call with a
+    /// later ticket takes it then.
+    ///
+    /// - Parameters:
+    ///   - pid: The freshly spawned pid to record.
+    ///   - ticket: The ticket of the call.
+    func recordSpawn(_ pid: pid_t, ticket: Int) async {
+        // The registry has the pid before another call can take it out of the
+        // slot and deregister it.
+        registry.register(pid)
+        ledger?.recordProcess(key: Self.recordKey(of: pid), pid: pid)
+        let isRecorded = slot.withLock { current in
+            guard current.owner == ticket else { return false }
+            current.pid = pid
+            return true
+        }
+        if !isRecorded {
+            await killReapAndDeregister(pid)
+        }
+    }
+
+    /// Makes the call of `ticket` the owner of the slot, group-kills and reaps
+    /// the recorded pid, then deregisters it. A no-op when a later call owns
+    /// the slot: its process is the wanted one. Also a no-op, but for the
+    /// owner, when nothing is recorded.
     ///
     /// Idempotent by construction (the "take and clear" inside the lock), so
-    /// each of the four teardown triggers may call this safely, in any order,
-    /// any number of times, with no double kill and no double reap: `killpg`
-    /// on a dead group is a harmless `ESRCH`, and `waitpid` runs exactly one
-    /// time per pid, when this method took it out of `currentPid`.
+    /// each of the four teardown triggers may run safely, in any order, any
+    /// number of times, with no double kill and no double reap: `killpg` on a
+    /// dead group is a harmless `ESRCH`, and `waitpid` runs exactly one time
+    /// per pid, when a teardown took it out of the slot.
     ///
     /// First it awaits each deferred descriptor close (see
     /// ``keepDeferredClose(_:)``). Thus, when `shutdown()` or `respawn()`
     /// returns, each transport that a host released before it has closed its
     /// two host descriptors.
-    func terminateCurrent() async {
+    ///
+    /// - Parameter ticket: The ticket of the call.
+    func terminateCurrent(ticket: Int) async {
         await awaitDeferredCloses()
-        guard let taken = take(where: { _ in true }) else { return }
+        let taken = slot.withLock { current -> pid_t? in
+            guard current.owner < ticket else { return nil }
+            current.owner = ticket
+            defer { current.pid = nil }
+            return current.pid
+        }
+        guard let taken else { return }
         await killReapAndDeregister(taken)
     }
 
@@ -797,7 +859,7 @@ private final class ProcessState: Sendable {
     ///
     /// `deinit` cannot `await`. Thus it starts the close in a task, and this
     /// state keeps the handle of that task: the task does not leak, and the
-    /// next ``terminateCurrent()`` awaits it. The task ends by itself, thus a
+    /// next ``terminateCurrent(ticket:)`` awaits it. The task ends by itself, thus a
     /// host that never calls a teardown again loses nothing but the handle.
     ///
     /// - Parameter close: The task that disconnects the inner transport and
@@ -820,29 +882,28 @@ private final class ProcessState: Sendable {
     }
 
     /// Group-kills and reaps `pid`, but only when `pid` is still the recorded
-    /// one — a no-op, with `currentPid` untouched, when a DIFFERENT pid is
+    /// one — a no-op, with the slot untouched, when a DIFFERENT pid is
     /// current, whether because `pid` was evicted by a fresher spawn or was
     /// never current at all.
     ///
     /// Exists for `StdioServerTransport.dispose()` and
     /// `StdioServerTransport.disconnect()`: a transport whose own spawn lost
-    /// the race (its pid evicted, killed and reaped by a fresher spawn's own
+    /// the race (its pid killed and reaped by a fresher call, or by its own
     /// `recordSpawn`) must have its `dispose()` and its `disconnect()` be a
     /// safe no-op, and never reach for whatever pid is current NOW — which can be
-    /// that fresher, wanted spawn. `terminateCurrent()` cannot express that:
+    /// that fresher, wanted spawn. `terminateCurrent(ticket:)` cannot express that:
     /// it only knows "whatever is current", never "whether the pid a caller
     /// has in mind is still that".
     ///
-    /// - Parameter pid: The pid to terminate, only when `currentPid` holds it.
+    /// - Parameter pid: The pid to terminate, only when the slot holds it.
     func terminateIfCurrent(pid: pid_t) async {
         guard let taken = take(where: { $0 == pid }) else { return }
         await killReapAndDeregister(taken)
     }
 
-    /// Takes the recorded pid out of `currentPid` when `accepts` says so — the
-    /// one "take and clear" that `terminateCurrent()`,
-    /// `terminateIfCurrent(pid:)` and `deinit` share, so the lock and the
-    /// clear cannot drift apart between them.
+    /// Takes the recorded pid out of the slot when `accepts` says so — the one
+    /// "take and clear" that `terminateIfCurrent(pid:)` and `deinit` share, so
+    /// the lock and the clear cannot drift apart between them.
     ///
     /// The check and the clear happen inside one lock hold, so a pid that
     /// `accepts` approved is the pid the caller tears down, and no other caller
@@ -852,15 +913,15 @@ private final class ProcessState: Sendable {
     /// - Returns: The pid taken, or `nil` when nothing is recorded or when
     ///   `accepts` refuses the recorded pid.
     private func take(where accepts: (pid_t) -> Bool) -> pid_t? {
-        currentPid.withLock { current -> pid_t? in
-            guard let recorded = current, accepts(recorded) else { return nil }
-            current = nil
+        slot.withLock { current -> pid_t? in
+            guard let recorded = current.pid, accepts(recorded) else { return nil }
+            current.pid = nil
             return recorded
         }
     }
 
     /// Group-kills and reaps `pid` unconditionally, then deregisters it — the
-    /// teardown that `recordSpawn`, `terminateCurrent()` and
+    /// teardown that `recordSpawn`, `terminateCurrent(ticket:)` and
     /// `terminateIfCurrent(pid:)` share.
     ///
     /// `waitpid` blocks the thread that calls it until the kernel ends the
@@ -943,7 +1004,7 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
 
     /// The pid of the specific subprocess `respawn()` spawned to produce THIS
     /// transport — captured at construction, never re-derived from
-    /// `state.currentPid` later.
+    /// `state.pid` later.
     ///
     /// This is what lets `dispose()` tell "my own spawn" from "whatever
     /// `state` holds now": see `ProcessState.terminateIfCurrent(pid:)`.
@@ -1164,7 +1225,7 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// already spawned a real child by the time it returns, and nothing else
     /// would tear it down. This calls `terminateIfCurrent(pid:)` — a compare
     /// and clear on this transport's own `pid` — and not the unconditional
-    /// `terminateCurrent()`: a fresher concurrent `respawn()` can already have
+    /// `terminateCurrent(ticket:)`: a fresher concurrent `respawn()` can already have
     /// evicted this pid and installed its own, wanted pid as current, and
     /// "whatever is current now" would then kill that live process in place of
     /// the dead one this instance owns.

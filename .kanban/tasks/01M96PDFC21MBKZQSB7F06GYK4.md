@@ -420,6 +420,77 @@ comments:
     - the cause "the count does not use the complete text" is there for the third time. The next correction uses one rule: each size comes from the complete answer in its real order, and one function makes this text. If the cause comes back in the next review, the card is stuck.
     - open items of "Done when": the page sizes of the sessions, on the card 01M96RTSA310CA972S1P0JA6SB
   timestamp: 2026-12-07T01:29:42.804463+00:00
+- actor: claude-code
+  id: 01m972xth0b8d4qqvjz6ftp68b
+  text: |-
+    ### implement — changed (a token count is not additive)
+    - evidence: branch budget-complete-count 24db5894, with origin/main 44ba00d4 merged. swift test: 3822 tests in 317 suites passed.
+    - ModelTextRoom.fitting gets the function that makes the complete result from its texts. Each decision counts that text: the number of the full parts, the cut, and the smallest result. SnippetAnswer, the git diff and the web fetch make their result with the same function. The second room that counted the JSON form of a part is gone.
+    - One count of a part alone is left. It is only the start of the search, for speed. When the result of this start does not fit, the search changes each part between its full text and its mark, and counts the complete result.
+    - tests: SnippetAnswerCountTests tries each room from 0 to 520 tokens with six counters (one additive, three with groups of 3, 4 and 7 characters, two with groups of one kind of character), with and without console output and the notice. On the old code it gave 577 issues, and the error of 136 characters in 40 tokens is one of them.
+    - next: review
+  timestamp: 2026-12-07T01:47:07.168853+00:00
+- actor: claude-code
+  id: 01m973mnx3v2j6aqn8tnsxbqr8
+  text: |-
+    ### review — stuck (fourth review, the part by hand, 44ba00d4..24db5894)
+    - evidence: 4 findings — Sources/FoundationModelsMultitool/Rendering/ModelTextRoom.swift:157, :209 and :199, Tests/FoundationModelsMultitoolTests/Fixtures/GroupingCounter.swift:18. They are in the description. The answer to the coordinator was "push", because no sibling repository mounts `git.diff` directly in its sources, and each `runCode` answer is better than on main.
+    - why stuck: the cause "the count does not use the complete text" is there for the fourth time, in one place (line 157). An exact choice for each part needs one count of the complete result for each part, and this is the cost of the finding at line 199. Thus a person must decide between an exact result and a small cost. Proposal: for `runCode` (at most 2 texts), try the 4 combinations in the order of priority. For the diff, use a fixed small number of complete counts, and say in the code that the result is not exact.
+    - Corrected: the first finding of the third review. With the tokenizer of gemma-3-270m, a long log and a long prose string with a console line, with the notice, and with the two together give the string form in 40 of 40 rooms, and no answer is too large. At most 1 token is not used. Near the full size, the model gets the full string. Near 0, an answer is larger than the room only when no form fits.
+    - Not fully corrected: the second finding of the third review. The answer is not too large now, but the count of a part alone still has an effect.
+    - Larger than the room when another form fits: 0 in 186291 checks with five grouping counters, 0 in 7421 checks with the gemma tokenizer, 0 in 884 diff checks with it, and 0 in the fetch checks. The same table on 44ba00d4 has thousands.
+    - The search for a cut: it ends, because each step makes the range smaller, or makes the pair of tokens and units smaller. It keeps only a text that was counted and fits. The fetch leaves at most 7 tokens unused. Counts: at most 45 for a `runCode` string of 9000 to 12000 characters, at most 20 for a fetch. For a diff, see the finding.
+    - Other callers: the shell report and the MCP result have one text, and the counted text is the complete text that the call returns. No other place uses `ModelTextRoom`.
+    - Cut characters: a cut does not divide an emoji, a joined emoji, a combined character or CR LF, and `nextOffset` of the fetch agrees with the shown part. A cut of the JSON form can divide an escape sequence. This is not a loss: the kept text is the JSON text, and the offset is in that text.
+    - The five scripts on the 8 changed Swift files: only GroupingCounter.swift has reports.
+    - The merge 24db5894 has no change by hand, and it contains origin/main 44ba00d4.
+    - not checked: the engine part of the new commits is open. No build and no test ran in a checkout. The measurements used only one real tokenizer (gemma-3-270m). The diff with 1000 changes ran only with a cheap counter.
+    - next: the decision about the diff, then the corrections. The card stays in review. The page sizes of the sessions are open on 01M96RTSA310CA972S1P0JA6SB.
+  timestamp: 2026-12-07T01:59:36.099464+00:00
+- actor: claude-code
+  id: 01m973mrzvnw5jefd970s7g43y
+  text: |-
+    ### finish iteration 4 — findings, with a decision of the coordinator (2026-12-06)
+    - implement: changed — the count uses the complete result
+    - test: green — 3822 tests passed on 24db5894; the full run on the new main (2666fc65) is in progress
+    - commit: 24db5894 (budget-complete-count); the review says push
+    - review: findings — the rest of the cause in ModelTextRoom.swift:157, the order of the search, the cost of a diff with many changes, the numbers in GroupingCounter.swift
+    - The cause was there for the third time, so the card was stuck. This decision releases it:
+    - `runCode` tries its four combinations with a count of the complete result, and is exact.
+    - The diff never gives an answer that is too large when another form fits, with a test. Its choice for each text is not always the best one. The code and the documents say this, with the measured case (5 of 884 checks with the gemma tokenizer).
+    - The number of complete counts of the diff is fixed for any input. A test with 1000 changes counts the calls of the counter. The reason for the number is in the code.
+    - The card closes after this change and a clean review.
+  timestamp: 2026-12-07T01:59:39.259238+00:00
+- actor: claude-code
+  id: 01m9757earm1en2c9wy3qcmsat
+  text: |-
+    Step record. Step: implement, the findings of the fourth review. Branch budget-fixed-counts, c903f3fb, with origin/main 7a22f438 merged.
+    Outcome: complete, ready for review.
+    Choice: a result with one or two texts (runCode, web.fetch, a diff with one change) counts the complete result with each combination of whole texts and marks, in the order of priority. When the first text is cut, the combination that shows the most of it wins.
+    Diff with more changes: each change is counted alone in its at most four combinations. Then there are five counts of the complete result for the smallest results (the fewest tokens, and the four lengths of a Swift string), a binary search for the change that is cut, four combinations of that change, and at most two searches for the cut. The choice is not always the best one, and the code and docs/SECURITY.md say it with the measured 5 of 884.
+    Measured by the test: 1000 changes in a room of 0 tokens need 6 complete counts (6013 before) and 4000 counts of one change.
+    Cancel: each count looks at the cancel first.
+    Limit of the rule: a fixed number of counts cannot find each form that fits for any possible counter. The tests compare with each form for eight counters. The gemma tokenizer was not run again.
+    Evidence: the priority tests and the count test failed with the old code. One full swift test, exit code 0, 3838 tests in 318 suites passed, with swift-sdk 0286fc26.
+  timestamp: 2026-12-07T02:27:19.512902+00:00
+- actor: claude-code
+  id: 01m976cp211dnejgwbwynegt9h
+  text: |-
+    ### review — findings (engine part, 2026-12-06)
+    - range: `73c22ce3..aefae278`, all validators, one call of `review sha`
+    - tasks: 105 attempted, 0 failed, 0 skipped
+    - engine findings in the full range: 3 confirmed, 18 refuted
+    - commits of this card in the range: those with this card in the message, from 16cd1e25 to 8d1faa94
+    - findings of this card: none. The 3 confirmed findings are on lines of 106f919f and ebfa53dd, and they are on the card ^qbw78vh.
+    - not read by the engine, because no validator matches: `docs/GUIDE.md` and `docs/SECURITY.md`.
+    - five Swift tool rules gave a note that they found no file at `RenderBudget.swift`, `RenderBudgetTests.swift` and `RendererTrimTests.swift`. This is correct: c7269ffe and a0297aef removed these files.
+    - The engine did not move this card and did not change its description. The engine read the state `aefae278`, not the later commits of the branches.
+
+    step: review
+    outcome: findings
+    evidence: 0 findings of the engine on this card; 5 open items of the reviews by hand stay in the description — ModelTextRoom.swift:144, ModelTextRoom.swift:157, ModelTextRoom.swift:209, ModelTextRoom.swift:199, GroupingCounter.swift:18
+    task: ^f06gyk4
+  timestamp: 2026-12-07T02:47:39.841373+00:00
 position_column: review
 position_ordinal: '8e80'
 title: Limits with no source that cut what a model reads or refuse a correct call
@@ -442,5 +513,12 @@ Rule of the user (2026-12-06): no limit, size, count or timeout without a named 
 
 ## Review Findings (2026-12-06 19:30, third review, by hand, 658fdba0..8d1faa94)
 
-- [ ] `Sources/FoundationModelsMultitool/Rendering/SnippetAnswer.swift:177` `card/complete-text` — The cut counts a text that is not the complete answer. `form(of:in:using:)` joins each fixed text (the line about a string, the console heading, the notice) and `ModelTextRoom.fitting` counts that join before the cut text (ModelTextRoom.swift:153 and 165). The answer has another order: line, value, console heading, console, notice. A real tokenizer does not give the same count for the two orders. `choice` (SnippetAnswer.swift:151) then counts the correct order, and refuses a string form that is 1 token too large. The model gets the cut JSON form, or no form fits. Evidence: the real files of 8d1faa94 and ModelText of Extras e19286f in a small program outside the repository, with the tokenizer of gemma-3-270m, and 40 rooms from 300 to 885 tokens. (a) A long string with one console line: the JSON form with its escapes in 37 of 40 rooms for a log, and in 40 of 40 for prose. The same program with the files of 658fdba0 gives 0 of 40. (b) A long string with `uncarriedReturnNotice`: the answer is 1 token larger than the room in 36 and 38 of 40. (c) With the console line and the notice: 1 token too large in 40 of 40. A string alone is correct in each room. No text is lost. Same cause as the SnippetAnswer.swift:113 finding of iteration 2 and the ModelTextRoom.swift:149 finding of iteration 1: the count does not have the complete text. Count the complete answer, in its real order, for each candidate. Add a test with a counter that is not a sum of its parts, for a long string with console output and with a notice: the answer fits, and it has the string form.
+- [x] `Sources/FoundationModelsMultitool/Rendering/SnippetAnswer.swift:177` `card/complete-text` — The cut counts a text that is not the complete answer. `form(of:in:using:)` joins each fixed text (the line about a string, the console heading, the notice) and `ModelTextRoom.fitting` counts that join before the cut text (ModelTextRoom.swift:153 and 165). The answer has another order: line, value, console heading, console, notice. A real tokenizer does not give the same count for the two orders. `choice` (SnippetAnswer.swift:151) then counts the correct order, and refuses a string form that is 1 token too large. The model gets the cut JSON form, or no form fits. Evidence: the real files of 8d1faa94 and ModelText of Extras e19286f in a small program outside the repository, with the tokenizer of gemma-3-270m, and 40 rooms from 300 to 885 tokens. (a) A long string with one console line: the JSON form with its escapes in 37 of 40 rooms for a log, and in 40 of 40 for prose. The same program with the files of 658fdba0 gives 0 of 40. (b) A long string with `uncarriedReturnNotice`: the answer is 1 token larger than the room in 36 and 38 of 40. (c) With the console line and the notice: 1 token too large in 40 of 40. A string alone is correct in each room. No text is lost. Same cause as the SnippetAnswer.swift:113 finding of iteration 2 and the ModelTextRoom.swift:149 finding of iteration 1: the count does not have the complete text. Count the complete answer, in its real order, for each candidate. Add a test with a counter that is not a sum of its parts, for a long string with console output and with a notice: the answer fits, and it has the string form.
 - [ ] `Sources/FoundationModelsMultitool/Rendering/ModelTextRoom.swift:144` `card/complete-text` — The choice between the full text and the mark counts each part alone, and not the complete answer. Thus "the smallest complete text wins" is not true for a counter that puts characters into groups. Evidence: the same program, with one token for each 4 bytes, rounded up. An error message of 136 characters with the closing text "Fix." and 40 free tokens: the model gets 41 tokens. The form with the mark has 40 tokens and fits. The message alone and its mark alone have the same count, thus the code keeps the message. The comment of `choice` (SnippetAnswer.swift:136) and docs/GUIDE.md say that the complete texts decide. With one token for each UTF-16 unit, and with one token for each UTF-8 byte, the rule is true in all 74035 checks. Same cause as the two earlier findings of iterations 1 and 2. Compare the complete answers with the full part and with its mark. Add this case to SnippetAnswerBorderTests, which has only a counter of UTF-16 units.
+
+## Review Findings (2026-12-06 20:00, fourth review, by hand, 44ba00d4..24db5894)
+
+- [ ] `Sources/FoundationModelsMultitool/Rendering/ModelTextRoom.swift:157` `card/complete-text` — The first choice "full text or mark" still counts each part alone, and the search corrects it only when the result of the start does not fit. When the start fits, the wrong choice stays, and a part with more priority is cut with no need. Same cause as iterations 1, 2 and 3, and the rest of the open finding at ModelTextRoom.swift:144. Evidence: the real files in a small program outside the repository, with the tokenizer of gemma-3-270m. A diff with one change and a room of 207 tokens. The new text alone has 35 tokens, and its mark alone has 35, thus the start keeps the new text. The complete result with the old text whole and the new text as a mark has 207 tokens and fits. With the two texts whole it has 208. The model gets 31 of the 118 characters of the old text, which has the priority. This occurs in 5 of 884 diff checks. It does not occur in 7421 checks of `runCode` answers with this tokenizer. With a counter of 3 units for each token, it occurs for `runCode` too: a string of 136 characters, a console text of 135 characters, the notice "[2 calls still run.]" and a room of 104 tokens. The answer is never larger than the room for this reason. The comment of `fitting` (line 130) says that a part is cut only when each part after it has its smallest form. Choose the form of each part with the complete result, and add a test that compares the shown part of the first text with each combination that fits.
+- [ ] `Sources/FoundationModelsMultitool/Rendering/ModelTextRoom.swift:209` `card/priority` — `smallestResult` starts with the first part, which has the most priority. Thus it replaces the return value with its mark, when the mark of the console output also makes the result fit. Evidence: one token for each 4 UTF-16 units, an object with 136 characters of JSON, a console text of 136 characters, and a room of 72 tokens. The model gets the mark of the value with 0 characters, and the full console text. The result with the full value and the mark of the console has 72 tokens too. docs/SECURITY.md and the comment of `SnippetAnswer.text` say that the return value has priority over the console output. Start with the last part, and add this case to SnippetAnswerCountTests.
+- [ ] `Sources/FoundationModelsMultitool/Rendering/ModelTextRoom.swift:199` `card/cost` — `smallestResult` makes and counts the complete result one time for each part, and it repeats this while a step makes the result smaller. The cost grows with the square of the number of parts. It runs when the marks of a diff do not fit, and no early exit can help then. Evidence, a diff with a content of 6 and 8 lines for each change, and a room that is too small for the marks: 100 changes, 610 counts and 10 MB of counted text (44ba00d4: 416 counts and 1 MB); 300 changes, 1812 counts and 92 MB (44ba00d4: 1218 counts and 3 MB); 1000 changes, 6013 counts and 1015 MB (44ba00d4: 4019 counts and 11 MB). With a very cheap counter, 1000 changes need 64 seconds (44ba00d4: 0.3 seconds). With the tokenizer of gemma-3-270m, 300 changes needed 67 seconds on a busy machine. The loop does not look at a cancel of the task, thus a cancel does not stop it. The path is only for `git.diff` that a host mounts directly with a budget. No sibling repository does this in its sources now. Give the search a number of complete counts that does not grow with each part, and stop it at a cancel.
+- [ ] `Tests/FoundationModelsMultitoolTests/Fixtures/GroupingCounter.swift:18` `code-hygiene/magic-numbers-swift` — Magic numbers should be replaced by named constants. The script reports 5 numbers on line 18 and 6 numbers on line 37 (the ranges of the digits and the letters). The file is new. Write the ranges with `UInt8(ascii:)`, and give a name to each size of a group.

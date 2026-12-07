@@ -70,6 +70,18 @@ comments:
   id: 01m970s8pf75mj6w5mpxphwbdq
   text: 'Correction of the last comment: the port has an error for a cursor now, `SessionSearchError.invalidCursor` (81222e79). The endpoint gives INVALID_CURSOR for it. The operation `search sessions` still has no cursor. The place of the error in the query and the state of the index stay on this card.'
   timestamp: 2026-12-07T01:09:40.687559+00:00
+- actor: claude-code
+  id: 01m973p6eg6csykkxj60dnj126
+  text: |-
+    ### The design is accepted (coordinator, 2026-12-06)
+    - New public names beside the first port: `SessionQuerySearcher`, `SessionQueryRequest`, `SessionQueryPage`, `SessionQueryResult`, `ExternalSessionQueryResult`. The request has the parsed `SearchQuery` of the registry, and this package applies no filter. The results have no score.
+    - `limit` is required. It is the maximum of each list. One cursor is over the two lists.
+    - `score` of `searchSessions` is nullable with the push of this card, and null with the new port.
+    - The answer of a search has no index state.
+    - The documents of the port say the rule of `includesExternalSessions`: the query can match an external session. This means no `@` term, no term with the key tags, agent or folder, no folder argument and no `session`. A later key needs a decision.
+    - TestudoApp uses the order of the list for its merge before ACPAgent turns the new port on. The coordinator gives that task.
+    - LAST STEP of this card, after ACPAgent and TestudoApp do not use them: delete the first port, `SessionSearchQuery(parsing:)` and the field `score` in one commit. Two parsers must not stay. Check origin/main of the two repositories first.
+  timestamp: 2026-12-07T02:00:25.808462+00:00
 position_column: doing
 position_ordinal: 9a80
 title: Session search has no parser of its own

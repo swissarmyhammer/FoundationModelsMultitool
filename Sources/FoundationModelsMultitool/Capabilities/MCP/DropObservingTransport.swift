@@ -56,6 +56,11 @@
 // frame after. Thus the frame order stays as the server sent it: a drop after
 // the completion reaches the server only after the completion did.
 //
+// **The relay records an error answer during the connect.** The client decodes
+// two JSON-RPC error codes to the errors of a lost connection — see
+// `ConnectFailureReason.swift`. Thus the relay reads the code of an error answer
+// before the client gets the frame, until ``endConnect()``.
+//
 // **`import Logging` names ONE type, and logs nothing.** The sdk's `Transport`
 // protocol requires `var logger: Logging.Logger`, so this actor names the
 // type to conform, as `StdioServerProcess.swift` does. It writes nothing
@@ -65,6 +70,7 @@ import struct Foundation.Data
 import class Foundation.JSONDecoder
 import Logging
 import MCP
+import Synchronization
 
 /// A `Transport` that delegates to the transport it wraps and reports the
 /// end of that transport's receive stream — see the header of this file.
@@ -136,6 +142,31 @@ actor DropObservingTransport: Transport {
     /// once the wrapped stream ended, to tell the host's disconnect from a
     /// drop.
     private var wasDisconnected = false
+
+    /// The error answers of the server during the connect.
+    private struct ErrorAnswers {
+        /// Whether the connect still runs.
+        var isConnecting = true
+
+        /// The JSON-RPC code of the last error answer, or `nil` for none.
+        var code: Int?
+    }
+
+    /// The error answers of the server during the connect. The relay writes
+    /// them before the client reads the frame.
+    private let errorAnswers = Mutex(ErrorAnswers())
+
+    /// The JSON-RPC code of the error answer that the server gave during the
+    /// connect, or `nil` when it gave none.
+    nonisolated var answeredErrorCode: Int? {
+        errorAnswers.withLock { $0.code }
+    }
+
+    /// Ends the record of the error answers: the server is ready, and the
+    /// relay decodes no error answer of a tool call.
+    nonisolated func endConnect() {
+        errorAnswers.withLock { $0.isConnecting = false }
+    }
 
     /// The logger of this wrapper — a no-op. `Transport.logger` is a
     /// `nonisolated` requirement that cannot be read off the wrapped
@@ -270,6 +301,7 @@ actor DropObservingTransport: Transport {
                 var failure: (any Swift.Error)?
                 do {
                     for try await data in inner {
+                        self.recordErrorAnswer(in: data)
                         if let elicitationId = Self.completedElicitationId(in: data) {
                             await onElicitationComplete(elicitationId)
                         }
@@ -282,6 +314,32 @@ actor DropObservingTransport: Transport {
             }
             continuation.onTermination = { _ in relay.cancel() }
         }
+    }
+
+    /// The wire shape of an error answer: only the fields that the relay
+    /// reads.
+    private struct ErrorAnswerFrame: Decodable {
+        /// The error of the answer.
+        struct Failure: Decodable {
+            /// The JSON-RPC code.
+            let code: Int
+        }
+
+        /// The error of the answer.
+        let error: Failure
+    }
+
+    /// Records the code of `frame` when the connect still runs and `frame` is
+    /// an error answer.
+    ///
+    /// - Parameter frame: One frame of the wrapped receive stream.
+    private nonisolated func recordErrorAnswer(in frame: Data) {
+        guard errorAnswers.withLock({ $0.isConnecting }),
+            let answer = try? JSONDecoder().decode(ErrorAnswerFrame.self, from: frame)
+        else {
+            return
+        }
+        errorAnswers.withLock { $0.code = answer.error.code }
     }
 
     /// The wire shape of a `notifications/elicitation/complete` frame: only

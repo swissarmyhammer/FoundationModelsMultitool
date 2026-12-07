@@ -456,6 +456,10 @@ enum MultitoolTelemetry {
         /// `error`.
         case mcpConnectBackoffExhausted = "mcp connect backoff exhausted"
 
+        /// The task of a connect was cancelled. The connect closes its
+        /// transports after this record. Level: `info`.
+        case mcpConnectCancelled = "mcp connect cancelled"
+
         /// A host reconnect of an MCP server succeeded. Level: `info`.
         case mcpReconnected = "mcp server reconnected"
 

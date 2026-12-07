@@ -46,8 +46,8 @@ struct SessionNamesTests {
         singular: "session", plural: "sessions",
         verbs: [
             "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
-            "edit": ["update", "change"], "export": ["save"], "fork": ["branch"], "remove": ["delete", "rm", "del"],
-            "search": ["grep"], "share": ["publish"],
+            "edit": ["update", "change"], "export": ["save"], "fork": ["branch"],
+            "remove": ["delete", "rm", "del", "archive"], "search": ["grep"], "share": ["publish"],
         ],
         parameters: sessionParameters,
         rootFields: [
@@ -201,5 +201,16 @@ struct SessionNamesTests {
     @Test("only the tool has the verb alias find")
     func onlyTheToolHasFind() {
         #expect(SessionNames.toolVerbAliases == ["find": "search"])
+    }
+
+    @Test("archive is an alias of remove, and the name of an operation or a mutation names only itself")
+    func noAliasIsTheNameOfAnotherOperation() {
+        let operations = Set(SessionsTool.operations.map { OperationVerbTool.verbName(for: $0.opString).lowercased() })
+        let mutations = Set(SessionsGraphMutation.all.map(\.name))
+        let mutationAliases = SessionNames.tables.flatMap { ($0.rootFields["Mutation"] ?? [:]).values.joined() }
+
+        #expect(operations.contains("archivesession") && mutations.contains("archiveSession"))
+        #expect(SessionNames.verbSynonyms.filter { !$0.verbs.isDisjoint(with: operations) }.map(\.path) == [])
+        #expect(mutations.intersection(mutationAliases) == [])
     }
 }
