@@ -129,6 +129,16 @@ struct ToolParameterDescriptionTests {
 
         #expect(name == "ToolParameterDescriptionTests.ExtendedTool")
     }
+
+    @Test("the text of the tags of tag session has the limit and the punctuation of the tag rule")
+    func theTextOfTheTagsHasTheTagRule() throws {
+        let text = try #require(TagSession.parameterMetadata.first { $0.name == "tags" }).description
+        let numbers = text.matches(of: #/\d+/#).compactMap { Int($0.output) }
+        let punctuation = try #require(text.split(separator: " and ").last).split(separator: " ")
+
+        #expect(numbers == [1, SessionTagRule.lengthLimit])
+        #expect(Set(punctuation.map(String.init)) == Set(SessionTagRule.punctuation.map(String.init)))
+    }
 }
 
 extension ToolParameterDescriptionTests.ExtendedTool: Tool {
