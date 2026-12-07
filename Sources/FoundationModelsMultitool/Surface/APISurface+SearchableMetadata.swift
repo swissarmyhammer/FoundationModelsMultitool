@@ -49,6 +49,19 @@ import FoundationModelsMetadataRegistry
 /// the four columns, no other row has more queries at the first place.
 /// The other names are what moves the first place: with no other name, the
 /// short texts of an entry are only its path and its verb.
+///
+/// **The same form with the corrected registry.** One run on 2026-12-07 with
+/// registry ad82d0a (the trigram rule S and the order key I of 2026-12-07),
+/// and the texts of files.edit and files.write of that day. In this run the
+/// large catalog also has the verbs of mcpServers, rules, marketplaces and
+/// models (63 entries), so its column is not the column above.
+///
+///   texts                          small keyword  small embed   large keyword  large embed
+///   description, names, block      13, 17, 36     13, 18, 36    12, 15, 74     11, 15, 73
+///
+/// The small catalog is equal in this measurement at the first place, and the
+/// sums are smaller. The larger catalog has more texts that share the words
+/// of a query, so its sums are larger.
 extension APISurface.Entry: SearchableMetadata {
     /// This entry's fully-qualified `tools.*` call path, used as its
     /// unique identifier within the catalog.

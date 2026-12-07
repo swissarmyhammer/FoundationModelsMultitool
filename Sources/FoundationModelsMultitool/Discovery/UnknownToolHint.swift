@@ -45,12 +45,13 @@ import Logging
 /// ``VerbSynonyms`` knows, such as `tools.files.find`. It is a lookup and not
 /// a ranking — see ``verbAliasResolution(for:in:snippet:knownPaths:)``. The
 /// other names are also metadata of their entries, so the search finds them,
-/// but the search alone does not give the same hints. Measured on 2026-12-06
-/// over the files, shell, git and environment verbs with no embedder: the
-/// search names `files.read` for `files.rmdir` and for `files.Remove`,
-/// `files.edit` for `files.erase`, `git.changes` for `files.deleteFiles`, and
-/// nothing for `ls`, because the shared group prefix or the short name leaves
-/// the trigram signal too little to read.
+/// but the search alone does not give the same hints. Measured on 2026-12-07
+/// with registry ad82d0a over the files, shell, git and environment verbs
+/// with no embedder: the search names nothing for `files.rmdir` and
+/// `files.erase`, `files.removeDirectory` for `files.Remove`, and
+/// `git.changes` first for `files.deleteFiles`. A name that is not the query
+/// word, a prefix of it or one edit from it is not found by the trigram
+/// signal.
 ///
 /// Since SWE-bench run bench24-1023b the `tools.*` preamble also binds most
 /// rows as callable aliases ("Postel's rule"), thus a hint answers only a row
@@ -571,6 +572,9 @@ enum UnknownToolHint {
     ///   its words, so the word signal and the embedder compare them with the
     ///   descriptions.
     ///
+    /// A guess in a real group gets only the verbs of that group: the model
+    /// asked for that group, and a verb of another tool is not a near path.
+    ///
     /// A guess that asks a question is never sent to a verb that writes
     /// (forgive24 django__django-13447: `files.exists` got `files.edit`).
     ///
@@ -594,7 +598,15 @@ enum UnknownToolHint {
         let text = hasRealGroup ? failedPath : words.joined(separator: " ")
         let asks = asksAQuestion(failedPath)
         let limit = hasRealGroup ? nearPathLimit : synonymLimit
-        return (try? await searcher.entries(forPlainText: text, limit: limit) { !asks || !writes($0) }) ?? []
+        // The group is a test of the path in `visible:`, and not a `filter:`
+        // query: a filter needs a metadata key for the group, and that key
+        // would add a short text to each entry and change the ranking of each
+        // search. The registry applies the two at the same place, before the
+        // rank and the limit.
+        let groupPrefix = group + String(pathSeparator)
+        return (try? await searcher.entries(forPlainText: text, limit: limit) { path in
+            (!hasRealGroup || path.hasPrefix(groupPrefix)) && (!asks || !writes(path))
+        }) ?? []
     }
 
     /// The first words of a verb that asks a question about what is there.

@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -44,12 +45,15 @@ struct HintRankingTests {
         "terminal.runCommand", "bash.run", "terminal.runTests",
     ]
 
-    /// The bundle a host really gets over the files-and-shell surface, with no
-    /// embedder.
+    /// The bundle a host really gets over the files-and-shell surface.
     ///
+    /// - Parameter embedder: The embedder of the bundle, or `nil`, the default,
+    ///   for none.
     /// - Returns: The registry, and the bundle built over it.
     /// - Throws: When the directory, the store or the registry does not prepare.
-    private func makeBundle() throws -> (registry: MultiTool.Registry, bundle: MultiTool.RegistryBundle) {
+    private func makeBundle(
+        embedder: (any PooledEmbedding)? = nil
+    ) throws -> (registry: MultiTool.Registry, bundle: MultiTool.RegistryBundle) {
         let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
         let registry = try MultiTool.Builder(mode: .open)
             .withFiles(root: root, readOnly: false)
@@ -58,7 +62,7 @@ struct HintRankingTests {
                     Self.shellStoreDirectoryName, isDirectory: true))
             .buildRegistry()
         let shape = MultiTool.RegistryBundleShape(
-            bindsSearchTools: false, discovery: .none, embedder: nil)
+            bindsSearchTools: false, discovery: .none, embedder: embedder)
         return (registry, MultiTool.RegistryBundle(registry: registry, shape: shape))
     }
 
@@ -91,27 +95,50 @@ struct HintRankingTests {
         }
     }
 
-    /// Each wrong path in a real group, with the paths its hint names. The last
-    /// one asks a question, and a question never gets a verb that writes.
-    private static let nearPaths = [
-        ("files.raed", ["files.read", "files.edit", "files.list"]),
-        ("files.exists", ["files.list", "files.glob", "files.read"]),
+    /// Each wrong path in a real group, with the paths its hint names with no
+    /// embedder. The trigram signal finds a short text by the query word, a
+    /// prefix of it, or one edit (rule S of the registry, de0f02a). So
+    /// `files.raed` finds only `files.read`. The files tool has no copy verb and
+    /// no binding for one, and no verb of it is one edit from `copy`, so
+    /// `files.copy` gets no near path.
+    private static let nearPaths: [(String, [String])] = [
+        ("files.raed", ["files.read"]),
+        ("files.copy", []),
     ]
 
     @Test("a wrong path in a real group gets each near path of the search, and not only one")
     func aWrongPathInARealGroupGetsTheNearPaths() async throws {
         let (registry, bundle) = try makeBundle()
         for (guess, expected) in Self.nearPaths {
-            let resolution = try #require(
-                await UnknownToolHint.hint(
-                    message: "TypeError: tools.\(guess) is not a function",
-                    snippet: "const answer = await tools.\(guess)();",
-                    surface: registry.surface,
-                    searcher: bundle.hintSearcher
-                )
+            let resolution = await UnknownToolHint.hint(
+                message: "TypeError: tools.\(guess) is not a function",
+                snippet: "const answer = await tools.\(guess)();",
+                surface: registry.surface,
+                searcher: bundle.hintSearcher
             )
 
-            #expect(resolution.suggestedPaths == expected, "guess: \(guess)")
+            #expect((resolution?.suggestedPaths ?? []) == expected, "guess: \(guess)")
         }
+    }
+
+    /// The group of a wrong path is the group that the model asked for, so the
+    /// hint names only verbs of that group. The embedder of this case gives each
+    /// entry the same vector, so each entry of each group ranks.
+    @Test("a wrong path in a real group gets only the verbs of that group")
+    func aWrongPathInARealGroupGetsOnlyItsGroup() async throws {
+        let (registry, bundle) = try makeBundle(embedder: RecordingEmbedder())
+        await bundle.hintSearcher.waitForEmbeddings()
+
+        let resolution = try #require(
+            await UnknownToolHint.hint(
+                message: "TypeError: tools.shell.raed is not a function",
+                snippet: "const answer = await tools.shell.raed();",
+                surface: registry.surface,
+                searcher: bundle.hintSearcher
+            )
+        )
+
+        #expect(!resolution.suggestedPaths.isEmpty)
+        #expect(resolution.suggestedPaths.allSatisfy { $0.hasPrefix("shell.") }, "\(resolution.suggestedPaths)")
     }
 }
