@@ -53,14 +53,22 @@ struct SessionsToolExternalTests {
     }
 
     /// The line of the typed session of the fake.
-    private static let typedLine =
-        "claude-code a1b2c3 \"Fix the parser\" (/work/project) \(fixedDateText) – branch main"
+    private static let typedLine = typedLine(continued: "")
+
+    /// The line of the typed session of the fake.
+    ///
+    /// - Parameter continued: The sessions that a continue made from it, with
+    ///   a comma and a space after each one.
+    /// - Returns: The line.
+    private static func typedLine(continued: String) -> String {
+        "claude-code a1b2c3 \(fixedDateText) – \(continued)branch main (/work/project) \"Fix the parser\""
+    }
 
     /// The text of the second time of a continuation of the fake.
     private static let laterDateText = "2027-01-15T09:00:00Z"
 
     /// The line of the automated session of the fake.
-    private static let automatedLine = "codex rollout-42 (no text) (no folder) \(fixedDateText) – automated, found"
+    private static let automatedLine = "codex rollout-42 \(fixedDateText) – automated, found (no folder) (no text)"
 
     /// The words of the corrective of a source with no access.
     private static let allowAccessWords = "Ask the user to run Allow Access to Claude Code Sessions… of the File menu."
@@ -105,10 +113,10 @@ struct SessionsToolExternalTests {
     private static func turnText(_ number: Int) -> String {
         """
         Turn \(number)
-        user: prompt \(number)
-        agent: answer \(number)
-        tool: Read file\(number).swift
-        tool result (completed): contents \(number)
+        user: "prompt \(number)"
+        agent: "answer \(number)"
+        tool: "Read file\(number).swift"
+        tool result (completed): "contents \(number)"
         """
     }
 
@@ -131,9 +139,10 @@ struct SessionsToolExternalTests {
 
         let first = Host.firstContinuation.sessionID.ulidString
         let second = Host.secondContinuation.sessionID.ulidString
+        let continued = "continued \(Self.fixedDateText) as \(first), continued \(Self.laterDateText) as \(second), "
         #expect(
             output == """
-                \(Self.typedLine), continued \(Self.fixedDateText) as \(first), continued \(Self.laterDateText) as \(second)
+                \(Self.typedLine(continued: continued))
                 \(SessionsToolText.externalListAdvice)
                 """)
     }
@@ -417,7 +426,7 @@ struct SessionsToolExternalTests {
             output
                 == [
                     "The session a1b2c3 of claude-code: turns 1 to 1.",
-                    "Turn 1\nuser: prompt 1\nagent: \(longAnswer)\ntool result (completed): \(longResult)",
+                    "Turn 1\nuser: \"prompt 1\"\nagent: \"\(longAnswer)\"\ntool result (completed): \"\(longResult)\"",
                     "This is the last turn of the session.",
                 ].joined(separator: "\n\n"))
     }
@@ -448,11 +457,11 @@ struct SessionsToolExternalTests {
                     kind: "plan", timestamp: Fixtures.fixedDate, payload: .object(["entries": items])),
             ])
         ]
-        let line = "plan: Fix the build (in_progress); Run the tests (pending)"
+        let line = "plan: \"Fix the build\" (in_progress); \"Run the tests\" (pending)"
 
         let output = try await Self.callAsCaller(Self.readOp, Self.readFields(), host: Host(batches: batches))
 
-        #expect(output.contains("\n\nTurn 1\nuser: prompt 1\n\(line)\n\(line)\n\n"), "output: \(output)")
+        #expect(output.contains("\n\nTurn 1\nuser: \"prompt 1\"\n\(line)\n\(line)\n\n"), "output: \(output)")
     }
 
     @Test("read external session with a limit and no offset counts turns", arguments: ["limit", "first", "turns", "count"])
@@ -478,7 +487,7 @@ struct SessionsToolExternalTests {
 
                 The file of the session is /Users/user/.claude/projects/-work-project/a1b2c3.jsonl.
 
-                Message 3: agent, Coder, \(Self.fixedDateText)
+                Message 3: agent, \(Self.fixedDateText), author "Coder"
                 ```
                 I run the tests.
                 ```
@@ -608,8 +617,7 @@ struct SessionsToolExternalTests {
         #expect(requests.first?.folder?.path == Self.otherFolder.path)
         #expect(requests.first?.name == "parser-fix")
         #expect(output.hasPrefix("Continued the session a1b2c3 of claude-code as the new session @"))
-        #expect(output.contains("\"parser-fix\""))
-        #expect(output.hasSuffix("in /work/other. The source did not change."))
+        #expect(output.hasSuffix(" in /work/other with the name \"parser-fix\". The source did not change."))
     }
 
     @Test("continue external session with folder . makes the session in the folder of the caller")

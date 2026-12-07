@@ -334,7 +334,8 @@ extension SessionsGraphAPI {
     /// - Returns: The type.
     static func searchHitType() -> SchemaType {
         Type(SessionsGraphSearchHit.self, as: "SessionSearchHit") {
-            Field("entryId", at: \.entryId).description("The wire id of the entry of the transcript that holds it.")
+            Field("entryId", at: \.entryId)
+                .description("The entry id of the message that holds it, the same text as entryId of the message.")
             Field("kind", at: \.kind).description("The kind of the matched chunk.")
             Field("author", at: \.author).description("The author of the chunk, or null.")
             Field("at", at: \.at).description("The time of the chunk, or null.")

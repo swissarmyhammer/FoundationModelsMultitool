@@ -1,21 +1,29 @@
-// The line rule of the answers of the `sessions` tool: no text of another
-// party can make a line of an answer.
+// The text rules of the answers of the `sessions` tool: no text of another
+// party can make a line or a field of an answer.
 //
-// A model reads an answer line by line. A title, a tag, an author, a folder, a
-// part of a transcript or an error of a host with a line break in it could
-// thus look like the next session, message or turn. Such a text goes into an
-// answer in one of two ways only:
+// A model reads an answer line by line, and a line field by field. A title, a
+// tag, an author, a folder, a part of a transcript or an error of a host could
+// thus look like the next session, message or turn, or like a message number
+// or an entry id. Such a text goes into an answer in one of two ways only:
 //
-// - `singleLine(_:)` makes a line. It puts each value of its interpolation on
-//   one line, so that a value that a later change adds also follows the rule.
-// - `fenced(_:label:)` makes a block that keeps the line breaks of the text,
-//   in a fence that the text cannot close.
+// - A value in a line is a JSON string. `SessionsToolLine` has this form for
+//   each `String` of its interpolation, so that a value that a later change
+//   adds also has it. `word:` gives the bare text when each character of it is
+//   in a small safe set, else the JSON string. `own:` is only for a text that
+//   the source of this package writes.
+// - `fenced(_:label:)` makes a block that keeps the line breaks of the text, in
+//   a fence that the text cannot close.
+//
+// The fields that this package makes come before the text of another party,
+// where this is possible.
 
 import Foundation
+import FoundationModelsExtras
+import ULID
 
-/// A line of an answer. The literal text stays as written, and each value of
-/// the interpolation goes on one line (``SessionsToolText/oneLine(_:)``).
-struct SessionsToolLine: ExpressibleByStringInterpolation {
+/// A line of an answer, or a part of one. The literal text stays as written,
+/// and each `String` of the interpolation is a JSON string.
+struct SessionsToolLine: ExpressibleByStringInterpolation, Sendable, Equatable {
     /// The interpolation of a line.
     struct StringInterpolation: StringInterpolationProtocol {
         /// The text of the line.
@@ -37,11 +45,69 @@ struct SessionsToolLine: ExpressibleByStringInterpolation {
             text += literal
         }
 
-        /// Adds a value on one line.
+        /// Adds a text of another party as a JSON string.
         ///
-        /// - Parameter value: The value.
-        mutating func appendInterpolation(_ value: some Any) {
-            text += SessionsToolText.oneLine("\(value)") ?? ""
+        /// - Parameter foreign: The text.
+        mutating func appendInterpolation(_ foreign: String) {
+            text += SessionsToolText.quoted(foreign)
+        }
+
+        /// Adds a text of another party that is one word in most answers: an
+        /// id, a short name or a path. It has no quotation marks when each
+        /// character of it is safe.
+        ///
+        /// - Parameter foreign: The text.
+        mutating func appendInterpolation(word foreign: String) {
+            text += SessionsToolText.isSafeWord(foreign) ? foreign : SessionsToolText.quoted(foreign)
+        }
+
+        /// Adds the description of an error of a host as a JSON string.
+        ///
+        /// - Parameter error: The error.
+        mutating func appendInterpolation(error: any Error) {
+            text += SessionsToolText.quoted("\(error)")
+        }
+
+        /// Adds a part of a line.
+        ///
+        /// - Parameter line: The part.
+        mutating func appendInterpolation(_ line: SessionsToolLine) {
+            text += line.text
+        }
+
+        /// Adds a number.
+        ///
+        /// - Parameter number: The number.
+        mutating func appendInterpolation(_ number: Int) {
+            text += String(number)
+        }
+
+        /// Adds the id of a session.
+        ///
+        /// - Parameter id: The id.
+        mutating func appendInterpolation(_ id: ULID) {
+            text += id.ulidString
+        }
+
+        /// Adds the id of a message.
+        ///
+        /// - Parameter id: The id.
+        mutating func appendInterpolation(_ id: MailID) {
+            text += "\(id)"
+        }
+
+        /// Adds a date.
+        ///
+        /// - Parameter date: The date.
+        mutating func appendInterpolation(_ date: Date) {
+            text += date.formatted(.iso8601)
+        }
+
+        /// Adds a text that the source of this package writes, with no change.
+        ///
+        /// - Parameter own: The text. It has no text of another party.
+        mutating func appendInterpolation(own: String) {
+            text += own
         }
     }
 
@@ -61,17 +127,46 @@ struct SessionsToolLine: ExpressibleByStringInterpolation {
     init(stringInterpolation: StringInterpolation) {
         text = stringInterpolation.text
     }
+
+    /// Makes a line from its text.
+    ///
+    /// - Parameter text: The text, which follows the rules already.
+    fileprivate init(text: String) {
+        self.text = text
+    }
+}
+
+extension Sequence<SessionsToolLine> {
+    /// The parts as one part.
+    ///
+    /// - Parameter separator: The text between two parts.
+    /// - Returns: The part.
+    func joined(separator: String) -> SessionsToolLine {
+        SessionsToolLine(text: map(\.text).joined(separator: separator))
+    }
 }
 
 extension SessionsToolText {
     /// The fewest backticks of a fence.
     private static let minimumFenceLength = 3
 
-    /// The backtick, and the character that a normalization of the text makes
-    /// a backtick.
-    private static let fenceScalars: Set<Unicode.Scalar> = ["`", "\u{1FEF}"]
+    /// The backtick.
+    private static let backtick: Unicode.Scalar = "`"
 
-    /// A line of an answer, with each value of its interpolation on one line.
+    /// The backtick, and each scalar that the normalization NFKC makes a
+    /// backtick.
+    static let backtickForms: Set<Unicode.Scalar> = [backtick, "\u{1FEF}", "\u{FF40}"]
+
+    /// The quotation mark and the backslash, and each scalar that the
+    /// normalization NFKC makes a text with one of them.
+    static let quoteForms: Set<Unicode.Scalar> = ["\"", "\\", "\u{FE68}", "\u{FF02}", "\u{FF3C}"]
+
+    /// The characters of a word with no quotation marks, with the ASCII
+    /// letters and digits. The set has no space, no comma, no bracket and no
+    /// quotation mark, so a word cannot have a second field in it.
+    private static let safeWordMarks: Set<Unicode.Scalar> = ["-", "_", ".", ":", "/", "@", "+", "~"]
+
+    /// A line of an answer.
     ///
     /// - Parameter line: The line.
     /// - Returns: The text of the line.
@@ -79,14 +174,49 @@ extension SessionsToolText {
         line.text
     }
 
-    /// A text on one line: one space replaces each run of line breaks.
+    /// A text as a JSON string. The result has no line break and no control
+    /// character, and only its last character ends the string.
     ///
     /// - Parameter text: The text.
-    /// - Returns: The line, or `nil` when the text has nothing else than line
-    ///   breaks.
-    static func oneLine(_ text: String) -> String? {
-        let parts = text.unicodeScalars.split(whereSeparator: isLineBreak)
-        return parts.isEmpty ? nil : parts.map(String.init).joined(separator: " ")
+    /// - Returns: The JSON string, with its quotation marks.
+    static func quoted(_ text: String) -> String {
+        var result = "\""
+        for (index, scalar) in text.unicodeScalars.enumerated() {
+            switch scalar {
+            case "\"": result += "\\\""
+            case "\\": result += "\\\\"
+            case "\n": result += "\\n"
+            case "\r": result += "\\r"
+            case "\t": result += "\\t"
+            case _ where needsEscape(scalar) || (index == 0 && scalar.properties.isGraphemeExtend):
+                result += String(scalar).utf16.map { String(format: "\\u%04X", $0) }.joined()
+            default: result.unicodeScalars.append(scalar)
+            }
+        }
+        return result + "\""
+    }
+
+    /// Whether a text can stand in a line with no quotation marks.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: True when the text is not empty and each character of it is
+    ///   safe.
+    static func isSafeWord(_ text: String) -> Bool {
+        !text.isEmpty
+            && text.unicodeScalars.allSatisfy { scalar in
+                scalar.isASCII && (scalar.properties.isAlphabetic || scalar.properties.numericType != nil)
+                    || safeWordMarks.contains(scalar)
+            }
+    }
+
+    /// A text that has something to show.
+    ///
+    /// - Parameter text: The text, or `nil`.
+    /// - Returns: The text, or `nil` when it has only space and line breaks.
+    static func visible(_ text: String?) -> String? {
+        text.flatMap { text in
+            text.unicodeScalars.allSatisfy { $0.properties.isWhitespace || isLineBreak($0) } ? nil : text
+        }
     }
 
     /// Whether a text has a line break, so that it needs a fence.
@@ -108,28 +238,30 @@ extension SessionsToolText {
         return "\(marker)\(label)\n\(text)\n\(marker)"
     }
 
-    /// A fence of backticks longer than each run of backticks in `text`, and
-    /// at least ``minimumFenceLength`` long.
+    /// A fence that is longer than the number of all backticks of each line of
+    /// `text`, and at least ``minimumFenceLength`` long.
     ///
-    /// The count reads Unicode scalars, because a backtick and a joined scalar
-    /// after it are one `Character` that is not equal to a backtick. A scalar
-    /// that a reader does not see, or that joins the character before it, does
-    /// not end a run.
+    /// The count does not look for runs. Thus it is not important which
+    /// characters a reader does not see, or removes: no line can become a run
+    /// as long as the fence. Only the line feed ends a line here, because a
+    /// reader can remove each other control character.
     ///
     /// - Parameter text: The fenced text.
     /// - Returns: The fence.
     static func fence(around text: String) -> String {
-        var run = 0
-        var longestRun = 0
-        for scalar in text.unicodeScalars {
-            if fenceScalars.contains(scalar) {
-                run += 1
-                longestRun = max(longestRun, run)
-            } else if !isJoined(scalar) {
-                run = 0
-            }
+        let lineCounts = text.unicodeScalars.split(separator: "\n").map { line in
+            line.count(where: backtickForms.contains)
         }
-        return String(repeating: "`", count: max(minimumFenceLength, longestRun + 1))
+        return String(repeating: "`", count: max(minimumFenceLength, (lineCounts.max() ?? 0) + 1))
+    }
+
+    /// Whether a JSON string has the code of a scalar in place of the scalar.
+    ///
+    /// - Parameter scalar: The scalar.
+    /// - Returns: True for a control character, a line break, and a scalar that
+    ///   a normalization makes a quotation mark or a backslash.
+    private static func needsEscape(_ scalar: Unicode.Scalar) -> Bool {
+        isLineBreak(scalar) || quoteForms.contains(scalar)
     }
 
     /// Whether a scalar can end a line.
@@ -145,15 +277,5 @@ extension SessionsToolText {
         case .control, .lineSeparator, .paragraphSeparator: true
         default: false
         }
-    }
-
-    /// Whether a scalar is not visible, or is a part of the character before
-    /// it.
-    ///
-    /// - Parameter scalar: The scalar.
-    /// - Returns: True for such a scalar.
-    private static func isJoined(_ scalar: Unicode.Scalar) -> Bool {
-        scalar.properties.isDefaultIgnorableCodePoint || scalar.properties.isGraphemeExtend
-            || scalar.properties.generalCategory == .format
     }
 }

@@ -62,8 +62,8 @@ extension SessionsToolText {
     static func shareFailed(_ id: ULID, error: any Error) -> String {
         singleLine(
             """
-            The share of session \(id.ulidString) failed: \(error). The user can share a session with the command \
-            \(shareUICommand) of the Session menu.
+            The share of session \(id) failed: \(error: error). The user can share a session with the command \
+            \(own: shareUICommand) of the Session menu.
             """)
     }
 
@@ -92,10 +92,10 @@ extension SessionsToolText {
         let access = share.anyoneWithLink ? "anyone with the link" : "only the invited people"
         return singleLine(
             """
-            Link: \(share.url.absoluteString). Who can open it: \(access). \
-            Thoughts: \(inShare(share.options.includeThoughts)). \
-            Tool output: \(inShare(share.options.includeToolOutput)). \
-            Updated: \(share.updatedAt.formatted(.iso8601)).
+            Link: \(word: share.url.absoluteString). Who can open it: \(own: access). \
+            Thoughts: \(own: inShare(share.options.includeThoughts)). \
+            Tool output: \(own: inShare(share.options.includeToolOutput)). \
+            Updated: \(share.updatedAt).
             """)
     }
 

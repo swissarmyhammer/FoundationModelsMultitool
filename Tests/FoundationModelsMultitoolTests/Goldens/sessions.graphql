@@ -115,8 +115,10 @@ type TranscriptMessage {
   """
   number: Int!
 
-  """The ACP id of the entry of the message."""
-  entryId: String!
+  """
+  The entry id of the message, the same text as entryId of a search hit, or null for an entry with no stable id. With null, only the number names the message, and the number can name another message after a resume that changes the order.
+  """
+  entryId: String
 
   """The kind of the message."""
   kind: TranscriptMessageKind!
@@ -425,7 +427,9 @@ type TextRange {
 
 """One hit in the transcript of a session."""
 type SessionSearchHit {
-  """The wire id of the entry of the transcript that holds it."""
+  """
+  The entry id of the message that holds it, the same text as entryId of the message.
+  """
   entryId: String!
 
   """The kind of the matched chunk."""

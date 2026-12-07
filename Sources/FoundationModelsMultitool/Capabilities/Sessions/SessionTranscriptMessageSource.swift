@@ -35,17 +35,26 @@ import ULID
 /// ``SessionSearchHit/messageNumber``, so that a read and a search hit name a
 /// message with the same number.
 ///
-/// The host must also give a stable ``SessionTranscriptMessage/entryID``: the
-/// same message has the same id in each read and in each search hit, also after
-/// a restart and a resume. The number is not enough to find a message later: a
-/// history file from an earlier build gets another order on a resume, and the
-/// numbers then change. Thus a read can start at an entry id:
+/// The host also gives the entry id of each message
+/// (``SessionTranscriptMessage/entryID``). It is the text form
+/// `SessionEntry.ID.searchHitID` of FoundationModelsACP, `<kind>:<wire id>`, and
+/// ``SessionSearchHit/entryID`` is the same text. The same message has the same
+/// entry id in each read and in each search hit, also after a restart and a
+/// resume. The host must never use an entry id again for another message. When
+/// the entry has no such id, the entry id is `nil`, and only the number names
+/// the message.
+///
+/// The number is not enough to find a message later: a history file from an
+/// earlier build gets another order on a resume, and the numbers then change.
+/// Thus a read can start at an entry id:
 ///
 /// - The entry id wins over a number, and the answer tells the number that the
 ///   entry has now. The next page starts at a number.
 /// - When no message has the entry id, the read gives no message, also when the
-///   call has a valid number. An id that is not stable thus makes each saved
-///   search hit useless, but it never gives a wrong message.
+///   call has a valid number. An entry id that is not stable thus makes each
+///   saved search hit useless. An entry id that the host uses again for another
+///   message gives that other message, and no check can find this fault.
+/// - A message whose entry id is `nil` is never the start of such a read.
 /// - When more than one message has the entry id, the read starts at the first
 ///   one. An entry id must thus be unique in its session.
 public protocol SessionTranscriptMessageSource: Sendable {
@@ -112,9 +121,11 @@ public struct SessionTranscriptMessage: Sendable, Equatable, Codable {
     /// transcript grows. It can change when the host writes the history again.
     public var number: Int
 
-    /// The ACP id of the entry of the message: unique in its session, and
-    /// stable, as ``SessionTranscriptMessageSource`` tells.
-    public var entryID: String
+    /// The entry id of the message: `SessionEntry.ID.searchHitID` of
+    /// FoundationModelsACP, unique in its session and stable, as
+    /// ``SessionTranscriptMessageSource`` tells. `nil` for an entry with no
+    /// stable id.
+    public var entryID: String?
 
     /// The kind of the message.
     public var kind: Kind
@@ -136,14 +147,15 @@ public struct SessionTranscriptMessage: Sendable, Equatable, Codable {
     ///
     /// - Parameters:
     ///   - number: The number of the message in its session, from 1.
-    ///   - entryID: The ACP id of the entry of the message.
+    ///   - entryID: The entry id of the message, or `nil` for an entry with no
+    ///     stable id.
     ///   - kind: The kind of the message.
     ///   - author: The author of the message, or `nil`.
     ///   - date: The date of the message, or `nil`.
     ///   - title: The title of the message, or `nil`.
     ///   - text: The full text of the message.
     public init(
-        number: Int, entryID: String, kind: Kind, author: String?, date: Date?, title: String?, text: String
+        number: Int, entryID: String?, kind: Kind, author: String?, date: Date?, title: String?, text: String
     ) {
         self.number = number
         self.entryID = entryID

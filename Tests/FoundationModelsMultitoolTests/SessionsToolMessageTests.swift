@@ -737,7 +737,7 @@ struct SessionsToolMessageTests {
 
         let output = SessionsToolText.receipts([receipt])
 
-        #expect(output.split(separator: "\n").last == "- Refused by session \(target.ulidString): archived")
+        #expect(output.split(separator: "\n").last == "- Refused by session \(target.ulidString): \"archived\"")
     }
 
     @Test("the SendOutcome enum maps the outcome sent of the directory to SENT")

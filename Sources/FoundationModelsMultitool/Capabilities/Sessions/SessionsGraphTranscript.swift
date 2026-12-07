@@ -74,8 +74,8 @@ struct SessionsGraphTranscriptMessage: Sendable {
     /// The number of the message in its session.
     let number: Int
 
-    /// The ACP id of the entry of the message.
-    let entryId: String
+    /// The entry id of the message, or `nil` for an entry with no stable id.
+    let entryId: String?
 
     /// The kind of the message.
     let kind: SessionsGraphTranscriptMessageKind
@@ -213,7 +213,11 @@ extension SessionsGraphAPI {
             Field("number", at: \.number)
                 .description(
                     "The number of the message in its session, from 1. It does not change when the transcript grows.")
-            Field("entryId", at: \.entryId).description("The ACP id of the entry of the message.")
+            Field("entryId", at: \.entryId)
+                .description(
+                    "The entry id of the message, the same text as entryId of a search hit, or null for an entry with "
+                        + "no stable id. With null, only the number names the message, and the number can name another "
+                        + "message after a resume that changes the order.")
             Field("kind", at: \.kind).description("The kind of the message.")
             Field("author", at: \.author).description("The author of the message, or null.")
             Field("at", at: \.at).description("The time of the message, or null.")

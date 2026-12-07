@@ -65,7 +65,7 @@ extension SessionsToolText {
     /// - Parameter summary: The new session.
     /// - Returns: The answer.
     static func started(_ summary: SessionSummary) -> String {
-        singleLine("Started session \(identity(of: summary)). \(startSentence)")
+        singleLine("Started session \(identity(of: summary)). \(own: startSentence)")
     }
 
     /// The answer of `edit session` and of each operation that does a part of
@@ -95,7 +95,7 @@ extension SessionsToolText {
         guard !summary.tags.isEmpty else {
             return "Session \(summary.id.ulidString) has no tags."
         }
-        return singleLine("Session \(summary.id.ulidString) has the tags: \(tagList(of: summary)).")
+        return singleLine("Session \(summary.id) has the tags: \(tagList(of: summary)).")
     }
 
     /// The answer of `rename session`: the new title of the session.
@@ -103,7 +103,7 @@ extension SessionsToolText {
     /// - Parameter summary: The session after the call, which has a title.
     /// - Returns: The answer.
     static func renamed(_ summary: SessionSummary) -> String {
-        singleLine("Session \(summary.id.ulidString) has the title \"\(summary.title ?? "")\".")
+        singleLine("Session \(summary.id) has the title \(summary.title ?? "" as String).")
     }
 
     /// The answer of `pin session` and `unpin session`: the pin state of
@@ -123,7 +123,7 @@ extension SessionsToolText {
     /// - Parameter summary: The archived session.
     /// - Returns: The answer.
     static func archived(_ summary: SessionSummary) -> String {
-        singleLine("Archived session \(identity(of: summary)). \(archiveSentence)")
+        singleLine("Archived session \(identity(of: summary)). \(own: archiveSentence)")
     }
 
     /// The corrective of `archive session` for a session that is archived
@@ -144,7 +144,7 @@ extension SessionsToolText {
     /// - Parameter summary: The unarchived session.
     /// - Returns: The answer.
     static func unarchived(_ summary: SessionSummary) -> String {
-        singleLine("Unarchived session \(identity(of: summary)). \(unarchiveSentence)")
+        singleLine("Unarchived session \(identity(of: summary)). \(own: unarchiveSentence)")
     }
 
     /// The corrective of `unarchive session` for a session that is not
@@ -163,7 +163,9 @@ extension SessionsToolText {
     /// - Returns: The answer.
     static func forked(_ fork: SessionSummary) -> String {
         singleLine(
-            "Forked session \(fork.id.ulidString): short id \(fork.shortID), name @\(fork.slug). \(forkSentence)")
+            """
+            Forked session \(fork.id): short id \(word: fork.shortID), name @\(word: fork.slug). \(own: forkSentence)
+            """)
     }
 
     /// The corrective of a text argument that holds only space.
@@ -178,7 +180,7 @@ extension SessionsToolText {
     ///
     /// - Parameter summary: The session.
     /// - Returns: The text.
-    private static func identity(of summary: SessionSummary) -> String {
-        "\(summary.id.ulidString): agent \(agent(of: summary)), folder \(summary.workingDirectory.path)"
+    private static func identity(of summary: SessionSummary) -> SessionsToolLine {
+        "\(summary.id): agent \(agent(of: summary)), folder \(word: summary.workingDirectory.path)"
     }
 }

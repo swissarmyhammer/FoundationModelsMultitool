@@ -88,11 +88,11 @@ extension SessionsToolText {
     /// - Returns: The corrective.
     static func ambiguousReference(_ reference: String, matches: [SessionSummary], outcome: String) -> String {
         let lines = matches.map { match in
-            singleLine("- \(match.id.ulidString): name \"\(name(of: match))\", folder \(match.workingDirectory.path)")
+            singleLine("- \(match.id): folder \(word: match.workingDirectory.path), name \(name(of: match))")
         }
         let heading = singleLine(
             """
-            "\(reference)" names more than one session. \(outcome) \
+            \(reference) names more than one session. \(own: outcome) \
             Give the id or the short id of one of these sessions:
             """)
         return ([heading] + lines).joined(separator: "\n")
@@ -106,10 +106,10 @@ extension SessionsToolText {
     ///   - nearNames: The agents with a near name.
     /// - Returns: The corrective, which names `listSessions`.
     static func noSessionOrAgent(_ name: String, nearNames: [String]) -> String {
-        let near = nearNames.isEmpty ? "" : " Agents with a near name: \(nearNames.joined(separator: ", "))."
+        let near = nearSentence(nearNames, label: "Agents with a near name")
         return singleLine(
             """
-            No session and no agent has the name "\(name)". \(notSentSentence)\(near) \(findSessionSentence)
+            No session and no agent has the name \(name). \(own: notSentSentence)\(near) \(own: findSessionSentence)
             """)
     }
 
@@ -118,7 +118,7 @@ extension SessionsToolText {
     /// - Parameter text: The text.
     /// - Returns: The corrective, which names each form.
     static func notAnAddress(_ text: String) -> String {
-        singleLine("\"\(text)\" is not a message address. Give \(addressForms). \(findSessionSentence)")
+        singleLine("\(text) is not a message address. Give \(own: addressForms). \(own: findSessionSentence)")
     }
 
     /// The corrective of a text that is not a message id.
@@ -126,7 +126,7 @@ extension SessionsToolText {
     /// - Parameter text: The text.
     /// - Returns: The corrective, which names `readInbox`.
     static func notAMessageID(_ text: String) -> String {
-        singleLine("\"\(text)\" is not a message id. A message id is a ULID of 26 characters. \(findMessageSentence)")
+        singleLine("\(text) is not a message id. A message id is a ULID of 26 characters. \(own: findMessageSentence)")
     }
 
     /// The corrective of a reply to an id that no message to the caller has.
@@ -168,8 +168,9 @@ extension SessionsToolText {
         case .started:
             return "- Started \(session) with the message as its first message. \(startSentence)\(messageID)"
         case .refused:
-            let refuser = target.map { " by \($0)" } ?? ""
-            return singleLine("- Refused\(refuser): \(receipt.reason ?? noReason)")
+            let refuser: SessionsToolLine = receipt.target.map { " by session \($0)" } ?? ""
+            let reason: SessionsToolLine = receipt.reason.map { "\($0)" } ?? "\(own: noReason)"
+            return singleLine("- Refused\(refuser): \(reason)")
         case .sent:
             let written =
                 "- Sent to \(session): the message is written to the inbox of the session and not yet delivered."

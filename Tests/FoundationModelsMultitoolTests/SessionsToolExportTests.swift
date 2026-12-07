@@ -160,7 +160,7 @@ struct SessionsToolExportTests {
     func theAnswerOfAnEmptyTranscriptGivesNoLines() async throws {
         let output = try await Self.callAsCaller(exporter: RecordingTranscriptExporter(text: ""), folder: Self.makeFolder())
 
-        #expect(output.contains(": 0 lines"), "output was: \(output)")
+        #expect(output.contains(", 0 lines, to "), "output was: \(output)")
     }
 
     @Test("the answer of export session gives the title of the session")

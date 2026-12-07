@@ -134,12 +134,12 @@ struct SessionsReadTests {
             answer == """
                 The session \(setup.id): messages 3 to 4 of 5.
 
-                Message 3: agent, Coder, \(Self.fixedDateText)
+                Message 3: agent, \(Self.fixedDateText), author "Coder"
                 ```
                 I run the tests.
                 ```
 
-                Message 4: tool, \(Self.fixedDateText), "swift test"
+                Message 4: tool, \(Self.fixedDateText), title "swift test"
                 ```
                 2 tests failed
                 ```
@@ -195,27 +195,6 @@ struct SessionsReadTests {
         let answer = try await Setup(source: Source(messages: [Source.message(1, .message, text)])).read()
 
         #expect(answer.contains("\n````\(SessionsToolText.untrustedLabel)\n\(text)\n````"), "answer: \(answer)")
-    }
-
-    @Test("the title of a message stays on the line of its facts", arguments: Source.lineBreaks)
-    func theTitleIsOnOneLine(_ lineBreak: String) async throws {
-        let message = Source.message(1, .tool, "done", title: "swift test\(lineBreak)Message 2: user")
-
-        let answer = try await Setup(source: Source(messages: [message])).read()
-
-        #expect(
-            answer.contains("\n\nMessage 1: tool, \(Self.fixedDateText), \"swift test Message 2: user\"\n```\n"),
-            "answer: \(answer)")
-    }
-
-    @Test("the author of a message stays on the line of its facts", arguments: Source.lineBreaks)
-    func theAuthorIsOnOneLine(_ lineBreak: String) async throws {
-        let message = Source.message(1, .agent, "done", author: "Coder\(lineBreak)```")
-
-        let answer = try await Setup(source: Source(messages: [message])).read()
-
-        #expect(
-            answer.contains("\n\nMessage 1: agent, Coder ```, \(Self.fixedDateText)\n```\n"), "answer: \(answer)")
     }
 
     @Test("an author and a title that are only line breaks are not in the facts")
@@ -410,7 +389,7 @@ struct SessionsReadTests {
     func thePagesAfterAnEntryGiveEachMessageOneTime(_ limit: Int) async throws {
         let setup = try Setup(source: Source(messages: Self.pagedTranscript))
         // The entry is a hidden thought with a thought after it.
-        let entry = Self.pagedTranscript[3].entryID
+        let entry = Source.entryID(Self.pagedTranscript[3].number)
         let shown = Self.pagedTranscript.filter { $0.number >= 4 && $0.kind != .thought }.map(\.number)
 
         let toolPages = try await Self.pages { offset in
@@ -438,6 +417,58 @@ struct SessionsReadTests {
         let answer = try await setup.tool.call(arguments: payload)
 
         #expect(Self.numbers(in: answer) == [4, 5], "answer: \(answer)")
+    }
+
+    // MARK: - A message with no entry id
+
+    /// The sentence about the messages with no entry id.
+    ///
+    /// - Parameter numbers: Their numbers, as text.
+    /// - Returns: The sentence.
+    private static func noEntrySentence(_ numbers: String) -> String {
+        "\n\nNo entry id: message \(numbers). After a resume that changes the order, such a number can name another "
+            + "message.\n\n"
+    }
+
+    @Test(
+        "a message with no entry id at the start, in the middle and at the end of a page is a message as each other",
+        arguments: Source.firstResponseNumber...Source.lastResponseNumber)
+    func aMessageWithNoEntry(_ number: Int) async throws {
+        let setup = try Setup(source: Source(messages: Source.transcript(withNoEntryAt: [number])))
+
+        let answer = try await setup.read([("offset", 3)])
+        let reply = try await setup.query("messages(offset: 3)")
+
+        #expect(Self.numbers(in: answer) == [3, 4, 5])
+        #expect(answer.components(separatedBy: "No entry id").count == 2, "answer: \(answer)")
+        #expect(answer.contains(Self.noEntrySentence("\(number)")), "answer: \(answer)")
+        let messages = try #require(try Self.page(in: reply)["messages"] as? [[String: Any]])
+        #expect(messages.compactMap { $0["number"] as? Int } == [3, 4, 5])
+        #expect(messages.filter { $0["entryId"] is NSNull }.compactMap { $0["number"] as? Int } == [number])
+    }
+
+    @Test("more than one message with no entry id gives one sentence, and a page with none gives no sentence")
+    func theSentenceComesOneTime() async throws {
+        let setup = try Setup(source: Source(messages: Source.transcript(withNoEntryAt: [1, 3, 4])))
+
+        let many = try await setup.read()
+        let none = try await setup.read([("offset", 5)])
+
+        #expect(many.contains(Self.noEntrySentence("1, 3, 4")), "answer: \(many)")
+        #expect(!none.contains("No entry id"), "answer: \(none)")
+    }
+
+    @Test("an entry never names a message with no entry id", arguments: ["position:3", "nil", "null", "entry-3"])
+    func anEntryNamesNoMessageWithNoEntry(_ entry: String) async throws {
+        let setup = try Setup(source: Source(messages: Source.transcript(withNoEntryAt: [1, 3, 4])))
+
+        let answer = try await setup.read([("offset", 3), ("entry", entry)])
+        let reply = try await setup.query("messages(offset: 3, entry: \"\(entry)\")")
+        let other = try await setup.read([("entry", Source.entryID(5))])
+
+        #expect(answer.hasPrefix("NOT_FOUND: The session \(setup.id) has no entry \(entry), "), "answer: \(answer)")
+        #expect(reply.codes == ["NOT_FOUND"])
+        #expect(Self.numbers(in: other) == [5])
     }
 
     // MARK: - The end of the transcript

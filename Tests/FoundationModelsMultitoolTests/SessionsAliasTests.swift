@@ -394,7 +394,7 @@ struct SessionsAliasTests {
 
         let expected = try await setup.call("show session", [("id", setup.id)])
 
-        #expect(expected.contains("Title: Fix the parser"), "answer: \(expected)")
+        #expect(expected.contains("Title: \"Fix the parser\""), "answer: \(expected)")
         #expect(try await setup.call(op, [("id", setup.id)]) == expected)
     }
 

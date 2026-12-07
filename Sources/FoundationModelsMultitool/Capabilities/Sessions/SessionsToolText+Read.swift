@@ -2,9 +2,9 @@
 // `read external session` with an `offset`: the messages of a page, and the
 // correctives of a read.
 //
-// The text of each message stands in a fence that is longer than each run of
-// backticks in the text, and the facts of a message are on one line. Thus no
-// part of a message can look like the next message.
+// The text of each message stands in a fence that the text cannot close, and
+// the author and the title are JSON strings. Thus no part of a message can look
+// like the next message or like a fact (`SessionsToolText+Lines.swift`).
 
 import Foundation
 import FoundationModelsExtras
@@ -55,7 +55,7 @@ extension SessionsToolText {
     ///   - error: The error of the source.
     /// - Returns: The corrective.
     static func readFailed(_ id: ULID, error: any Error) -> String {
-        singleLine("The transcript of session \(id.ulidString) could not be read: \(error). Try the call again.")
+        singleLine("The transcript of session \(id) could not be read: \(error: error). Try the call again.")
     }
 
     /// The corrective of an `offset` or an `entry` for an external session
@@ -66,8 +66,8 @@ extension SessionsToolText {
     static func noExternalMessages(_ session: ExternalSessionID) -> String {
         singleLine(
             """
-            This server cannot count the messages of a session of \(session.source), so the parameters offset and \
-            entry have no meaning for the session \(session.sourceID). Give fromTurn and turns.
+            This server cannot count the messages of a session of \(word: session.source), so the parameters offset \
+            and entry have no meaning for the session \(word: session.sourceID). Give fromTurn and turns.
             """)
     }
 
@@ -80,8 +80,9 @@ extension SessionsToolText {
         notFound(
             singleLine(
                 """
-                \(unknown.sessionName) has no entry \(unknown.entry), so this read gives no message. The history can \
-                have new entry ids. Use \(SearchSessions.opString) to find the message again, or give only an offset.
+                \(unknown.sessionName) has no entry \(word: unknown.entry), so this read gives no message. The history \
+                can have new entry ids. Use \(own: SearchSessions.opString) to find the message again, or give only an \
+                offset.
                 """))
     }
 
@@ -89,16 +90,16 @@ extension SessionsToolText {
     ///
     /// - Parameter id: The session.
     /// - Returns: The start of the sentence.
-    static func sessionName(_ id: ULID) -> String {
-        "The session \(id.ulidString)"
+    static func sessionName(_ id: ULID) -> SessionsToolLine {
+        "The session \(id)"
     }
 
     /// A session of another agent, as the start of a sentence.
     ///
     /// - Parameter session: The session.
     /// - Returns: The start of the sentence.
-    static func sessionName(_ session: ExternalSessionID) -> String {
-        singleLine("The session \(session.sourceID) of \(session.source)")
+    static func sessionName(_ session: ExternalSessionID) -> SessionsToolLine {
+        "The session \(word: session.sourceID) of \(word: session.source)"
     }
 
     /// The answer of `read session`.
@@ -108,10 +109,10 @@ extension SessionsToolText {
     ///   - summary: The session.
     /// - Returns: The answer.
     static func transcript(_ page: TranscriptPage, of summary: SessionSummary) -> String {
-        let thoughts = page.request.includesThoughts ? " and thoughts true" : ""
+        let thoughts: SessionsToolLine = page.request.includesThoughts ? " and thoughts true" : ""
         return transcript(
             page, named: sessionName(summary.id),
-            nextCall: "\(ReadSession.opString) with id \(summary.id.ulidString)\(thoughts)",
+            nextCall: "\(own: ReadSession.opString) with id \(summary.id)\(thoughts)",
             thoughtsAdvice: " Give thoughts true to read them.")
     }
 
@@ -124,7 +125,10 @@ extension SessionsToolText {
         return transcript(
             reading.page, named: sessionName(session),
             facts: externalSessionFactLines(reading.summary),
-            nextCall: "\(ReadExternalSession.opString) with source \(session.source) and id \(session.sourceID)",
+            nextCall: """
+                \(own: ReadExternalSession.opString) with source \(word: session.source) and id \
+                \(word: session.sourceID)
+                """,
             thoughtsAdvice: "")
     }
 
@@ -143,7 +147,8 @@ extension SessionsToolText {
     ///     or an empty text.
     /// - Returns: The text.
     private static func transcript(
-        _ page: TranscriptPage, named name: String, facts: [String] = [], nextCall: String, thoughtsAdvice: String
+        _ page: TranscriptPage, named name: SessionsToolLine, facts: [String] = [], nextCall: SessionsToolLine,
+        thoughtsAdvice: SessionsToolLine
     ) -> String {
         let factTexts = facts.isEmpty ? [] : [facts.joined(separator: "\n")]
         guard let first = page.messages.first, let last = page.messages.last else {
@@ -151,16 +156,30 @@ extension SessionsToolText {
             return ([singleLine("\(name) \(reason)\(movedEntrySentence(page))")] + factTexts)
                 .joined(separator: "\n\n")
         }
-        let hidden =
+        let hidden: SessionsToolLine =
             page.hidesMessageAtStart
             ? " Message \(page.start) is a thought of the agent, and this read gives no thoughts.\(thoughtsAdvice)"
             : ""
-        let range = "messages \(first.number) to \(last.number) of \(page.lastNumber)"
+        let range: SessionsToolLine = "messages \(first.number) to \(last.number) of \(page.lastNumber)"
         let header = singleLine("\(name): \(range).\(hidden)\(movedEntrySentence(page))")
         let tail =
             page.nextOffset.map { singleLine("More messages follow. To read more, use \(nextCall), offset \($0).") }
             ?? "This is the end of the transcript."
-        return ([header] + factTexts + page.messages.map(block) + [tail]).joined(separator: "\n\n")
+        let notes = [unstableNumberSentence(page.messages)].compactMap(\.self)
+        return ([header] + factTexts + page.messages.map(block) + notes + [tail]).joined(separator: "\n\n")
+    }
+
+    /// The sentence about the messages that have only a number.
+    ///
+    /// - Parameter messages: The messages of the page.
+    /// - Returns: The sentence, or `nil` when each message has an entry id.
+    private static func unstableNumberSentence(_ messages: [SessionTranscriptMessage]) -> String? {
+        let numbers = messages.filter { $0.entryID == nil }.map { String($0.number) }
+        guard !numbers.isEmpty else {
+            return nil
+        }
+        return "No entry id: message \(numbers.joined(separator: ", ")). After a resume that changes the order, such a "
+            + "number can name another message."
     }
 
     /// The sentence that tells the number of the entry of a call, when the
@@ -168,11 +187,11 @@ extension SessionsToolText {
     ///
     /// - Parameter page: The page.
     /// - Returns: The sentence with a space before it, or an empty text.
-    private static func movedEntrySentence(_ page: TranscriptPage) -> String {
+    private static func movedEntrySentence(_ page: TranscriptPage) -> SessionsToolLine {
         guard let entry = page.request.entry, let offset = page.request.offset, offset != page.start else {
             return ""
         }
-        return " The entry \(entry) is message \(page.start) now, not message \(offset)."
+        return " The entry \(word: entry) is message \(page.start) now, not message \(offset)."
     }
 
     /// Why a page has no message.
@@ -182,7 +201,9 @@ extension SessionsToolText {
     ///   - thoughtsAdvice: The sentence that tells how to read the thoughts,
     ///     or an empty text.
     /// - Returns: The end of the sentence that starts with the session.
-    private static func emptyPageReason(_ page: TranscriptPage, thoughtsAdvice: String) -> String {
+    private static func emptyPageReason(
+        _ page: TranscriptPage, thoughtsAdvice: SessionsToolLine
+    ) -> SessionsToolLine {
         if page.lastNumber == 0 {
             return "has no messages."
         }
@@ -192,19 +213,22 @@ extension SessionsToolText {
         return "has only thoughts of the agent from message \(page.start) to its end.\(thoughtsAdvice)"
     }
 
-    /// The block of one message: `Message <number>: <kind>`, the author, the
-    /// date and the title when the message has them, all on one line, then its
+    /// The block of one message: `Message <number>: <kind>`, the date, the
+    /// author and the title when the message has them, all on one line, then its
     /// full text in a fence. The text of a message from another session has the
     /// label of untrusted input.
     ///
     /// - Parameter message: The message.
     /// - Returns: The block.
     private static func block(for message: SessionTranscriptMessage) -> String {
-        let facts = [
-            message.kind.rawValue, message.author.flatMap(oneLine), message.date?.formatted(.iso8601),
-            message.title.flatMap(oneLine).map { "\"\($0)\"" },
-        ].compactMap { $0 }
+        let facts: [SessionsToolLine?] = [
+            "\(word: message.kind.rawValue)",
+            message.date.map { "\($0)" },
+            visible(message.author).map { "author \($0)" },
+            visible(message.title).map { "title \($0)" },
+        ]
+        let heading = singleLine("Message \(message.number): \(facts.compactMap(\.self).joined(separator: ", "))")
         let label = message.kind == .message ? untrustedLabel : ""
-        return "Message \(message.number): \(facts.joined(separator: ", "))\n\(fenced(message.text, label: label))"
+        return "\(heading)\n\(fenced(message.text, label: label))"
     }
 }

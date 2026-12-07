@@ -101,6 +101,18 @@ actor FakeTranscriptMessageSource: SessionTranscriptMessageSource {
             date: SessionsToolFixtures.fixedDate, title: title, text: text)
     }
 
+    /// ``transcript`` with no entry id at some messages.
+    ///
+    /// - Parameter numbers: The numbers of the messages with no entry id.
+    /// - Returns: The messages.
+    static func transcript(withNoEntryAt numbers: Set<Int>) -> [SessionTranscriptMessage] {
+        transcript.map { message in
+            var message = message
+            message.entryID = numbers.contains(message.number) ? nil : message.entryID
+            return message
+        }
+    }
+
     /// The number of the prompt in ``transcript``.
     static let promptNumber = 1
 

@@ -153,7 +153,7 @@ struct SessionsRecapTests {
 
         let output = try await setup.checkSession()
 
-        #expect(output.contains("Recap: \(Self.recap)\nLast summary:"), "output was: \(output)")
+        #expect(output.contains("Recap: \"\(Self.recap)\"\nLast summary:"), "output was: \(output)")
     }
 
     /// `check session` of a session with no recap gives "Recap: none" before
@@ -218,6 +218,6 @@ struct SessionsRecapTests {
 
         let report = try RunOutput.decoded(SnippetReport.self, from: output)
         #expect(report.listed.contains("\(Self.listedRecapPrefix)\(Self.recap)\""), "listed was: \(report.listed)")
-        #expect(report.checked.contains("Recap: \(Self.recap)"), "checked was: \(report.checked)")
+        #expect(report.checked.contains("Recap: \"\(Self.recap)\""), "checked was: \(report.checked)")
     }
 }

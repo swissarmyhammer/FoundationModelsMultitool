@@ -3,8 +3,8 @@
 //
 // The text of a message from another session is untrusted input (session.md
 // section 10.1): it stands in a fence with the label "untrusted message". Each
-// other text of a session, of a person or of a host goes into an answer with
-// `singleLine(_:)`. `SessionsToolText+Lines.swift` has the two rules.
+// other text of a session, of a person or of a host goes into an answer as a
+// JSON string in a line. `SessionsToolText+Lines.swift` has the two rules.
 
 import Foundation
 import FoundationModelsExtras
@@ -81,7 +81,7 @@ enum SessionsToolText {
     static let untrustedLabel = "untrusted message"
 
     /// The text that stands for a fact with no value.
-    private static let noneText = "none"
+    private static let noneText: SessionsToolLine = "none"
 
     /// The code-mode verb of `list sessions`, which each corrective about a
     /// session id names.
@@ -109,38 +109,28 @@ enum SessionsToolText {
         return summaries.map { line(for: $0, callerID: callerID) }.joined(separator: "\n")
     }
 
-    /// The line of one session: the id, the kind, the state, the short id,
-    /// the slug, the agent, the folder, then the title, the tags, the parent,
-    /// the starter and the recap when the session has them.
+    /// The line of one session: the id, the kind, the state, the short id and
+    /// the slug, then the pin, the parent and the starter when the session has
+    /// them, then the agent, the folder, the title, the tags and the recap.
     ///
     /// - Parameters:
     ///   - summary: The session.
     ///   - callerID: The caller session.
     /// - Returns: The line.
     private static func line(for summary: SessionSummary, callerID: ULID?) -> String {
-        let facts =
-            [
-                "\(summary.kind.rawValue)", "\(summary.state.rawValue)", "short id \(summary.shortID)",
-                "slug \(summary.slug)", "agent \(agent(of: summary))", "folder \(summary.workingDirectory.path)",
-            ] + optionalFacts(of: summary)
-        return singleLine("- \(heading(of: summary, callerID: callerID)): \(facts.joined(separator: ", "))")
-    }
-
-    /// The title, the tags, the parent, the starter and the recap of a
-    /// session, each one only when the session has it. The recap is the last
-    /// fact (D206 (h)).
-    ///
-    /// - Parameter summary: The session.
-    /// - Returns: The facts.
-    private static func optionalFacts(of summary: SessionSummary) -> [String] {
-        [
-            summary.title.map { "title \"\($0)\"" },
-            summary.tags.isEmpty ? nil : "tags \(tagList(of: summary))",
+        let facts: [SessionsToolLine?] = [
+            "\(word: summary.kind.rawValue)", "\(word: summary.state.rawValue)", "short id \(word: summary.shortID)",
+            "slug \(word: summary.slug)",
             summary.isPinned ? "pinned" : nil,
-            summary.parentID.map { "parent \($0.ulidString)" },
-            summary.startedBy.map { "started by \($0.ulidString)" },
-            summary.recap.map { "recap \"\($0)\"" },
-        ].compactMap { $0 }
+            summary.parentID.map { "parent \($0)" },
+            summary.startedBy.map { "started by \($0)" },
+            "agent \(agent(of: summary))", "folder \(word: summary.workingDirectory.path)",
+            summary.title.map { "title \($0)" },
+            summary.tags.isEmpty ? nil : "tags \(tagList(of: summary))",
+            summary.recap.map { "recap \($0)" },
+        ]
+        let heading = heading(of: summary, callerID: callerID)
+        return singleLine("- \(heading): \(facts.compactMap(\.self).joined(separator: ", "))")
     }
 
     // MARK: - show session
@@ -157,13 +147,17 @@ enum SessionsToolText {
     /// - Returns: The facts, one on each line.
     static func facts(of summary: SessionSummary, callerID: ULID?, unreadFromIt: Int?) -> String {
         [
-            "Session \(heading(of: summary, callerID: callerID)): \(summary.kind.rawValue), \(summary.state.rawValue)",
+            singleLine(
+                """
+                Session \(heading(of: summary, callerID: callerID)): \(word: summary.kind.rawValue), \
+                \(word: summary.state.rawValue)
+                """),
             singleLine("Agent: \(agent(of: summary))"),
-            singleLine("Folder: \(summary.workingDirectory.path)"),
-            singleLine("Title: \(summary.title ?? noneText)"),
+            singleLine("Folder: \(word: summary.workingDirectory.path)"),
+            singleLine("Title: \(quotedOrNone(summary.title))"),
             singleLine("Tags: \(summary.tags.isEmpty ? noneText : tagList(of: summary))"),
-            singleLine("Recap: \(summary.recap ?? noneText)"),
-            singleLine("Last summary: \(summary.lastSummary ?? noneText)"),
+            singleLine("Recap: \(quotedOrNone(summary.recap))"),
+            singleLine("Last summary: \(quotedOrNone(summary.lastSummary))"),
             unreadFromIt.map { "Unread messages from it to you: \($0)" },
         ].compactMap { $0 }.joined(separator: "\n")
     }
@@ -194,8 +188,8 @@ enum SessionsToolText {
     ///   - senders: The summary of each sending session, by its id.
     /// - Returns: The heading line of the message, then its fenced text.
     private static func block(for message: SessionMessage, senders: [ULID: SessionSummary]) -> String {
-        let reply = message.inReplyTo.map { ", in reply to \($0)" } ?? ""
-        let heading = singleLine("Message \(message.id) from \(sender(of: message, senders: senders))\(reply):")
+        let reply: SessionsToolLine = message.inReplyTo.map { ", in reply to \($0)" } ?? ""
+        let heading = singleLine("Message \(message.id)\(reply), from \(sender(of: message, senders: senders)):")
         return "\(heading)\n\(fenced(message.text, label: untrustedLabel))"
     }
 
@@ -206,17 +200,18 @@ enum SessionsToolText {
     ///   - message: The message.
     ///   - senders: The summary of each sending session, by its id.
     /// - Returns: The sender.
-    private static func sender(of message: SessionMessage, senders: [ULID: SessionSummary]) -> String {
+    private static func sender(of message: SessionMessage, senders: [ULID: SessionSummary]) -> SessionsToolLine {
         switch message.from {
         case .user:
             return "the user"
         case .session(let id):
             guard let summary = senders[id] else {
-                return "session \(id.ulidString)"
+                return "session \(id)"
             }
-            let title = summary.title.map { "\"\($0)\", " } ?? ""
-            return
-                "session \(id.ulidString) (\(title)agent \(agent(of: summary)), folder \(summary.workingDirectory.path))"
+            let title: SessionsToolLine = summary.title.map { ", title \($0)" } ?? ""
+            return """
+                session \(id) (agent \(agent(of: summary)), folder \(word: summary.workingDirectory.path)\(title))
+                """
         }
     }
 
@@ -228,16 +223,16 @@ enum SessionsToolText {
     ///   - summary: The session.
     ///   - callerID: The caller session.
     /// - Returns: The id, and the mark of the caller.
-    private static func heading(of summary: SessionSummary, callerID: ULID?) -> String {
-        summary.id == callerID ? "\(summary.id.ulidString) \(callerMark)" : summary.id.ulidString
+    private static func heading(of summary: SessionSummary, callerID: ULID?) -> SessionsToolLine {
+        summary.id == callerID ? "\(summary.id) \(own: callerMark)" : "\(summary.id)"
     }
 
     /// The agent of a session: its id, and its display name when it has one.
     ///
     /// - Parameter summary: The session.
     /// - Returns: The agent.
-    static func agent(of summary: SessionSummary) -> String {
-        summary.agentName.map { "\(summary.agentID) (\($0))" } ?? summary.agentID
+    static func agent(of summary: SessionSummary) -> SessionsToolLine {
+        summary.agentName.map { "\(word: summary.agentID) (\($0))" } ?? "\(word: summary.agentID)"
     }
 
     /// The name of a session: its title, or its slug when it has no title.
@@ -252,8 +247,27 @@ enum SessionsToolText {
     ///
     /// - Parameter summary: The session.
     /// - Returns: The tags.
-    static func tagList(of summary: SessionSummary) -> String {
-        summary.tags.sorted().joined(separator: ", ")
+    static func tagList(of summary: SessionSummary) -> SessionsToolLine {
+        summary.tags.sorted().map { "\($0)" }.joined(separator: ", ")
+    }
+
+    /// A text of a session as a JSON string.
+    ///
+    /// - Parameter text: The text, or `nil`.
+    /// - Returns: The JSON string, or the word `none` for no text.
+    private static func quotedOrNone(_ text: String?) -> SessionsToolLine {
+        text.map { "\($0)" } ?? noneText
+    }
+
+    /// The names of the agents near a name that names none.
+    ///
+    /// - Parameters:
+    ///   - names: The near names.
+    ///   - label: The text before the names.
+    /// - Returns: The sentence, with a space before it, or no text.
+    static func nearSentence(_ names: [String], label: String) -> SessionsToolLine {
+        let words = names.map { "\(word: $0)" as SessionsToolLine }.joined(separator: ", ")
+        return names.isEmpty ? "" : " \(own: label): \(words)."
     }
 
     // MARK: - Correctives
@@ -278,7 +292,7 @@ enum SessionsToolText {
         case let directoryError as SessionDirectoryError:
             return corrective(for: directoryError)
         default:
-            return singleLine("The session directory failed: \(error). Try the call again.")
+            return singleLine("The session directory failed: \(error: error). Try the call again.")
         }
     }
 
@@ -291,18 +305,20 @@ enum SessionsToolText {
         case .unknownSession(let id):
             return notFound("No session has the id \(id.ulidString). \(findSessionSentence)")
         case .unknownAgent(let id, let nearNames):
-            let near = nearNames.isEmpty ? "" : " Near names: \(nearNames.joined(separator: ", "))."
             return singleLine(
-                "No agent has the id \"\(id)\".\(near) Use findAgents of the agents tool to get an agent id.")
+                """
+                No agent has the id \(id).\(nearSentence(nearNames, label: "Near names")) Use findAgents of the \
+                agents tool to get an agent id.
+                """)
         case .notADirectory(let url):
-            return singleLine("\(url.path) is not a folder. Give the absolute path of an existing folder.")
+            return singleLine("\(word: url.path) is not a folder. Give the absolute path of an existing folder.")
         case .chainTooDeep(let limit):
             return
                 "This message is too deep in its chain of messages: the limit is \(limit). Answer in your turn instead."
         case .messageTooLong(let limit):
             return "The message is longer than the limit of \(limit). Send a shorter message."
         case .invalidTag(let tag):
-            return singleLine("\"\(tag)\" is not a valid tag. \(tagRule)")
+            return singleLine("\(tag) is not a valid tag. \(own: tagRule)")
         case .noLauncher:
             return """
                 This server cannot start a session: it has no launcher. Give the work to a live session instead. \
@@ -360,9 +376,9 @@ enum SessionsToolText {
     static func notASessionID(_ text: String) -> String {
         singleLine(
             """
-            "\(text)" names no session that you can see. Give the id or the short id of a session, with or without @, \
-            or @ and its slug. An archived session has only its id, except in `\(UnarchiveSession.opString)`. \
-            \(findSessionSentence)
+            \(text) names no session that you can see. Give the id or the short id of a session, with or without @, \
+            or @ and its slug. An archived session has only its id, except in `\(own: UnarchiveSession.opString)`. \
+            \(own: findSessionSentence)
             """)
     }
 
@@ -376,9 +392,9 @@ enum SessionsToolText {
     static func notAnArchivedSession(_ text: String) -> String {
         singleLine(
             """
-            "\(text)" names no archived session that you can see. Give the id or the short id of an archived session, \
-            with or without @, or @ and its slug. Call \(listSessionsVerb) (op `\(ListSessions.opString)`) with the \
-            state archived to find one.
+            \(text) names no archived session that you can see. Give the id or the short id of an archived session, \
+            with or without @, or @ and its slug. Call \(own: listSessionsVerb) (op `\(own: ListSessions.opString)`) \
+            with the state archived to find one.
             """)
     }
 
@@ -389,7 +405,7 @@ enum SessionsToolText {
     /// - Parameter text: The text.
     /// - Returns: The corrective, which names `listSessions`.
     static func notAFullSessionID(_ text: String) -> String {
-        singleLine("\"\(text)\" is not a session id. A session id is a ULID of 26 characters. \(findSessionSentence)")
+        singleLine("\(text) is not a session id. A session id is a ULID of 26 characters. \(own: findSessionSentence)")
     }
 
     /// The corrective of a folder that is not an absolute path.
@@ -397,7 +413,7 @@ enum SessionsToolText {
     /// - Parameter path: The path.
     /// - Returns: The corrective.
     static func relativeFolder(_ path: String) -> String {
-        singleLine("The folder \"\(path)\" is not an absolute path. Give a path that starts with / or ~.")
+        singleLine("The folder \(path) is not an absolute path. Give a path that starts with / or ~.")
     }
 
     /// The corrective of an argument whose text names no allowed value.
@@ -408,6 +424,6 @@ enum SessionsToolText {
     ///   - allowed: The allowed values.
     /// - Returns: The corrective.
     static func unknownValue(_ text: String, parameter: String, allowed: [String]) -> String {
-        singleLine("\"\(text)\" is not a valid \(parameter). Use one of: \(allowed.joined(separator: ", ")).")
+        singleLine("\(text) is not a valid \(own: parameter). Use one of: \(own: allowed.joined(separator: ", ")).")
     }
 }

@@ -279,9 +279,11 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
         case session
     }
 
-    /// The wire id of the entry that holds the snippet: the
-    /// ``SessionTranscriptMessage/entryID`` of its message. A read that starts
-    /// at the hit gives it as `entry`, and it wins over ``messageNumber``.
+    /// The entry id of the message that holds the snippet:
+    /// `SessionEntry.ID.searchHitID` of FoundationModelsACP, the same text as
+    /// ``SessionTranscriptMessage/entryID``. A read that starts at the hit gives
+    /// it as `entry`, and it wins over ``messageNumber``. An empty text is no
+    /// entry id, and a hit of the kind ``Kind/session`` is in no message.
     public var entryID: String
 
     /// The kind of the matched chunk.
@@ -314,7 +316,7 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
     /// Makes a hit.
     ///
     /// - Parameters:
-    ///   - entryID: The wire id of the entry that holds the snippet.
+    ///   - entryID: The entry id of the message that holds the snippet.
     ///   - kind: The kind of the matched chunk.
     ///   - author: The author of the chunk, or `nil`.
     ///   - date: The date of the chunk, or `nil`.

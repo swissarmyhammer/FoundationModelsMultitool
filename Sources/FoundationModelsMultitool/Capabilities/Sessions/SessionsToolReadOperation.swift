@@ -73,7 +73,7 @@ struct SessionsUnknownEntry: Error {
     let entry: String
 
     /// The session, as the start of a sentence.
-    let sessionName: String
+    let sessionName: SessionsToolLine
 }
 
 /// One page of the messages of a transcript.
@@ -101,6 +101,8 @@ struct TranscriptPage: Sendable, Equatable {
 
     /// Selects a page of a transcript.
     ///
+    /// A message with no entry id is never the entry of the request.
+    ///
     /// The thoughts option does not change the numbers. When more than one
     /// message has the entry id of the request, the page starts at the first
     /// one. The next page starts at a number, also after a start at an entry.
@@ -113,7 +115,7 @@ struct TranscriptPage: Sendable, Equatable {
     /// - Throws: ``SessionsUnknownEntry`` when no message has the entry id of
     ///   the request, also when the request has an offset.
     init(
-        of transcript: [SessionTranscriptMessage], for request: TranscriptPageRequest, sessionName: String
+        of transcript: [SessionTranscriptMessage], for request: TranscriptPageRequest, sessionName: SessionsToolLine
     ) throws(SessionsUnknownEntry) {
         var start = request.offset ?? TranscriptPageRequest.defaultOffset
         if let entry = request.entry {
