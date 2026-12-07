@@ -2059,6 +2059,44 @@ struct MCPElicitationTests {
         withExtendedLifetime(scripted) {}
     }
 
+    /// The failure of the step before the second question of one call.
+    private struct SecondQuestionFailure: Error {}
+
+    /// The tool asks its first question, and the step of its second question
+    /// fails while the client holds the first one. The call must end, and the
+    /// first question must end with it: no task of the call stays behind.
+    /// swift-sdk a8a0126 ends the wait of a question when its task is
+    /// cancelled, and the tool asks the first question in an `async let`.
+    @Test("a failed second question ends the call, and the first question ends with it")
+    func aFailedSecondQuestionEndsTheCall() async throws {
+        let scripted = ScriptedServer()
+        let firstArrival = TestGate()
+        let release = TestGate()
+        await scripted.addTwiceElicitingTool(
+            named: Self.twiceElicitingToolName, messages: (first: "held", second: "never asked"),
+            requestedSchema: ScriptedServer.elicitEchoRequestedSchema,
+            beforeSecond: {
+                try await firstArrival.wait()
+                throw SecondQuestionFailure()
+            })
+        let server = MCPTestSupport.makeServer(
+            name: Self.serverName,
+            elicitationHandler: { _ in
+                firstArrival.open()
+                try? await release.wait()
+                return Self.scriptedAccept
+            })
+        let transport = try await MCPTestSupport.clientTransport(serving: scripted, over: .inMemory)
+        try await server.connect(via: transport)
+        try await MCPTestSupport.withConnection(of: server) {
+            _ = try? await server.call(name: Self.twiceElicitingToolName, arguments: [:])
+
+            #expect(await scripted.endedQuestionCount == 1)
+        }
+        release.open()
+        withExtendedLifetime(scripted) {}
+    }
+
     // MARK: - decline and cancel
 
     @Test("decline and cancel reach the server as those actions, and neither cancels the run", arguments: refusals)

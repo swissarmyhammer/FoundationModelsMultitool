@@ -118,6 +118,10 @@ public actor ScriptedServer {
     /// in flight waits with ``waitForElicitationResults(count:)``.
     public private(set) var receivedElicitationResults: [CreateElicitation.Result] = []
 
+    /// The number of the questions of ``ask(_:requestedSchema:meta:)`` that
+    /// ended, with an answer or with an error.
+    public private(set) var endedQuestionCount = 0
+
     /// How many stages of the dynamic toolset scenario ran — the index of the
     /// stage `advanceDynamicToolsetScenario()` runs next. It is stored here,
     /// and not in `DynamicToolsetScenario.swift`, because an extension cannot
@@ -704,6 +708,7 @@ public actor ScriptedServer {
     public func ask(
         _ message: String, requestedSchema: Elicitation.RequestSchema, meta: Metadata? = nil
     ) async throws -> CreateElicitation.Result {
+        defer { endedQuestionCount += 1 }
         let result = try await server.requestElicitation(
             message: message, requestedSchema: requestedSchema, _meta: meta)
         recordElicitationResult(result)
@@ -727,7 +732,7 @@ public actor ScriptedServer {
         named name: String,
         messages: (first: String, second: String),
         requestedSchema: Elicitation.RequestSchema,
-        beforeSecond: @escaping @Sendable () async -> Void
+        beforeSecond: @escaping @Sendable () async throws -> Void
     ) {
         addScriptedTool(
             name: name,
@@ -750,7 +755,7 @@ public actor ScriptedServer {
                 // reads a cancel.
                 let first = Task { try await instance.ask(messages.first, requestedSchema: requestedSchema) }
                 defer { first.cancel() }
-                await beforeSecond()
+                try await beforeSecond()
                 _ = try await instance.ask(messages.second, requestedSchema: requestedSchema)
                 return Self.buildElicitationResult(from: try await first.value)
             }
