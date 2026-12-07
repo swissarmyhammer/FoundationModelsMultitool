@@ -91,6 +91,9 @@ struct SessionsAliasTests {
         /// name there.
         var renamed: [String: String] = [:]
 
+        /// The parameters that this position of the endpoint does not have.
+        var absent: Set<String> = []
+
         /// The name of the case in the test report.
         var testDescription: String { "\(op) and \(scope)" }
     }
@@ -103,10 +106,10 @@ struct SessionsAliasTests {
     private static let queryCases = [
         ParameterCase(
             op: "list sessions", scope: .inputField(type: "SessionFilter", coordinate: "Query.sessions"),
-            renamed: filterNames),
+            renamed: filterNames, absent: ["cursor"]),
         ParameterCase(
             op: "list sessions", scope: .inputField(type: "SessionFilter", coordinate: "Query.sessionPage"),
-            renamed: filterNames),
+            renamed: filterNames, absent: ["cursor"]),
         ParameterCase(op: "show session", scope: .argument(coordinate: "Query.session")),
         ParameterCase(
             op: "search sessions", scope: .argument(coordinate: "Query.searchSessions"), renamed: ["limit": "first"]),
@@ -114,7 +117,7 @@ struct SessionsAliasTests {
         ParameterCase(op: "read session", scope: .argument(coordinate: "Session.messages")),
         ParameterCase(
             op: "list external sessions", scope: .argument(coordinate: "Query.externalSessions"),
-            renamed: ["limit": "first"]),
+            renamed: ["limit": "first", "cursor": "after"]),
         ParameterCase(op: "count external sessions", scope: .argument(coordinate: "Query.externalSessionCounts")),
         ParameterCase(
             op: "read external session", scope: .argument(coordinate: "Subscription.externalSessionUpdates")),
@@ -147,7 +150,9 @@ struct SessionsAliasTests {
     /// here: a comparison of only the two sides does not find an alias that
     /// goes out of the table.
     private static let parameterAliases: [String: [String: Set<String>]] = [
-        "list sessions": ["agent": ["agentId"], "parent": ["parentId"], "startedBy": ["startedById"]],
+        "list sessions": [
+            "agent": ["agentId"], "parent": ["parentId"], "startedBy": ["startedById"], "cursor": ["after"],
+        ],
         "show session": ["id": ["sessionId", "sessionID", "session"]],
         "read session": [
             "id": ["sessionId", "sessionID", "session"], "entry": ["entryId", "entryID"],
@@ -185,6 +190,7 @@ struct SessionsAliasTests {
         "stop sharing": ["id": ["sessionId", "sessionID", "session"]],
         "list external sessions": [
             "source": ["agent", "from"], "folder": ["cwd"], "automated": ["includeAutomated"], "limit": ["first"],
+            "cursor": ["after"],
         ],
         "count external sessions": ["source": ["agent", "from"], "folder": ["cwd"]],
         "read external session": [
@@ -210,7 +216,9 @@ struct SessionsAliasTests {
             let endpointAliases = SessionsGraph.rules.aliases.aliases(of: field, in: parameterCase.scope)
 
             #expect(Set([parameter.name] + parameter.aliases) == names, "tool: \(parameter.name)")
-            #expect(Set([field] + endpointAliases) == names, "endpoint: \(field)")
+            if !parameterCase.absent.contains(parameter.name) {
+                #expect(Set([field] + endpointAliases) == names, "endpoint: \(field)")
+            }
         }
     }
 

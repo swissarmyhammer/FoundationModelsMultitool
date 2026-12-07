@@ -4,8 +4,9 @@
 // The host gives the messages through a ``SessionTranscriptMessageSource``.
 // The operation, the `messages` field of a session in the `sessions` endpoint
 // and the `offset` of `read external session` select their page with one
-// rule, ``TranscriptPage``. No message is cut. Each error is a corrective
-// text, never a thrown model error.
+// rule, ``TranscriptPage``. The size of a page with no limit, and the cut of a
+// message that does not fit, are in `SessionsToolPageText`. Each error is a
+// corrective text, never a thrown model error.
 
 import FoundationModels
 import FoundationModelsExtras
@@ -26,8 +27,8 @@ struct TranscriptPageRequest: Sendable, Equatable {
     /// be old.
     let entry: String?
 
-    /// The most messages.
-    let limit: Int
+    /// The most messages, or `nil` for each message.
+    let limit: Int?
 
     /// True to include the thoughts of the agent.
     let includesThoughts: Bool
@@ -39,9 +40,8 @@ struct TranscriptPageRequest: Sendable, Equatable {
     ///     ``defaultOffset``.
     ///   - entry: The entry id of the first message. `nil` and a text with
     ///     only space are no entry.
-    ///   - limit: The most messages, or `nil` for the default of the list of
-    ///     sessions. A limit out of range is brought into range, as in that
-    ///     list.
+    ///   - limit: The most messages, or `nil` for each message. A limit under
+    ///     1 is 1.
     ///   - thoughts: True to include the thoughts of the agent, or `nil` for
     ///     false.
     /// - Throws: ``SessionsRefusal`` with the code `INVALID_SESSION` for an
@@ -52,7 +52,7 @@ struct TranscriptPageRequest: Sendable, Equatable {
         }
         self.offset = offset
         self.entry = Self.entry(entry)
-        self.limit = SessionsToolInput.listLimit(limit, defaultingTo: SessionQuery.defaultLimit)
+        self.limit = SessionsToolInput.listLimit(limit)
         includesThoughts = thoughts ?? false
     }
 
@@ -82,10 +82,10 @@ struct TranscriptPage: Sendable, Equatable {
     let request: TranscriptPageRequest
 
     /// The messages of the page, in the order of their numbers.
-    let messages: [SessionTranscriptMessage]
+    private(set) var messages: [SessionTranscriptMessage]
 
     /// The offset of the next page, or `nil` when no message follows.
-    let nextOffset: Int?
+    private(set) var nextOffset: Int?
 
     /// The number of the last message of the transcript, or 0 when the
     /// transcript has no message.
@@ -129,11 +129,24 @@ struct TranscriptPage: Sendable, Equatable {
         }
         self.start = start
         self.request = request
-        messages = Array(shown.prefix(request.limit))
-        nextOffset = shown.dropFirst(request.limit).first?.number
+        let limit = request.limit ?? shown.count
+        messages = Array(shown.prefix(limit))
+        nextOffset = shown.dropFirst(limit).first?.number
         lastNumber = transcript.last?.number ?? 0
         hidesMessageAtStart =
             !request.includesThoughts && transcript.contains { $0.number == start && $0.kind == .thought }
+    }
+
+    /// The page with only its first messages.
+    ///
+    /// - Parameter count: The number of messages.
+    /// - Returns: The page. Its next page starts at the first message that it
+    ///   does not have.
+    func prefix(_ count: Int) -> TranscriptPage {
+        var page = self
+        page.messages = Array(messages.prefix(count))
+        page.nextOffset = messages.dropFirst(count).first?.number ?? nextOffset
+        return page
     }
 }
 
@@ -147,7 +160,17 @@ struct ExternalTranscriptReading: Sendable {
     let summary: ExternalSessionSummary?
 
     /// The page.
-    let page: TranscriptPage
+    private(set) var page: TranscriptPage
+
+    /// The reading with only its first messages.
+    ///
+    /// - Parameter count: The number of messages.
+    /// - Returns: The reading.
+    func prefix(_ count: Int) -> ExternalTranscriptReading {
+        var reading = self
+        reading.page = page.prefix(count)
+        return reading
+    }
 }
 
 /// Reads a range of the messages of the transcript of a session
@@ -200,8 +223,11 @@ extension ReadSession {
             let request = try TranscriptPageRequest(offset: offset, entry: entry, limit: limit, thoughts: thoughts)
             let source = try SessionsToolContext.requiredMessageSource(context.messageSource)
             let summary = try await context.existingSummary(of: try await target(in: context))
-            return SessionsToolText.transcript(
-                try await SessionsToolContext.transcriptPage(of: summary.id, from: source, for: request), of: summary)
+            let page = try await SessionsToolContext.transcriptPage(of: summary.id, from: source, for: request)
+            return try await SessionsToolPageText.fitted(
+                count: page.messages.count, hasLimit: limit != nil, restOfItem: SessionsToolText.restOfMessage,
+                whole: SessionsToolText.transcript(page, of: summary)
+            ) { SessionsToolText.transcript(page.prefix($0), of: summary) }
         } catch {
             return SessionsToolText.corrective(for: error)
         }

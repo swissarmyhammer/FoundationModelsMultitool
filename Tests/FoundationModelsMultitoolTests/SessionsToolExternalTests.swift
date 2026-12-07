@@ -159,13 +159,13 @@ struct SessionsToolExternalTests {
                 """)
     }
 
-    @Test("list external sessions with no argument asks the host for 20 typed sessions of each source and folder")
+    @Test("list external sessions with no argument asks the host for each typed session of each source and folder")
     func theListWithNoArgumentAsksForTheDefaults() async throws {
         let host = Host()
 
         _ = try await Self.callAsCaller(Self.listOp, host: host)
 
-        #expect(host.queries == [ExternalSessionQuery(limit: 20)])
+        #expect(host.queries == [ExternalSessionQuery()])
     }
 
     @Test("list external sessions with folder . asks for the sessions of the folder of the caller")
@@ -286,12 +286,12 @@ struct SessionsToolExternalTests {
 
     // MARK: - read external session
 
-    @Test("read external session gives the first 10 turns, and stops the host stream after the range")
+    @Test("read external session with a count gives the first turns, and stops the host stream after the range")
     func theReadGivesTheFirstTurnsAndStopsTheHostStream() async throws {
         let host = Host(batches: Host.turns(12), finishesUpdates: false)
         var terminations = host.updateTerminations.makeAsyncIterator()
 
-        let output = try await Self.callAsCaller(Self.readOp, Self.readFields(), host: host)
+        let output = try await Self.callAsCaller(Self.readOp, Self.readFields([("turns", 10)]), host: host)
         let stoppedByTheRead = await terminations.next()
 
         #expect(

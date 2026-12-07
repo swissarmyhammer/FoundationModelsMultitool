@@ -262,8 +262,10 @@ type Session {
     """
     entry: String
 
-    """The most messages to give: 1 to 100."""
-    limit: Int = 20
+    """
+    The most messages to give, 1 or more. None: each message from the first one.
+    """
+    limit: Int
 
     """
     True to include the thoughts of the agent. The numbers of the messages are the same.
@@ -377,8 +379,8 @@ input SessionFilter {
   """True to also find the sessions that are not live."""
   includeRecorded: Boolean = false
 
-  """The most sessions to give: 1 to 100."""
-  limit: Int = 50
+  """The most sessions to give, 1 or more. None: each session."""
+  limit: Int
 }
 
 """One page of sessions, and the cursor of the next page."""
@@ -1129,8 +1131,8 @@ type Query {
     """The session whose messages to read."""
     sessionId: ID!
 
-    """The most messages to give: 1 to 100."""
-    limit: Int = 50
+    """The most messages to give, 1 or more. None: each message."""
+    limit: Int
   ): [Message!]!
 
   """
@@ -1142,8 +1144,8 @@ type Query {
   The Recent list of this server: the sessions that a client opened, the last one first. A pinned session is not in it.
   """
   recentSessions(
-    """The most sessions to give: 1 to 100."""
-    limit: Int = 20
+    """The most sessions to give, 1 or more. None: each session."""
+    limit: Int
   ): [Session!]!
 
   """
@@ -1173,8 +1175,8 @@ type Query {
     """
     automated: Boolean = false
 
-    """The most sessions to give: 1 to 50."""
-    first: Int = 20
+    """The most sessions to give, 1 or more. None: each session."""
+    first: Int
 
     """The nextCursor of the page before, or no cursor for the first page."""
     after: String

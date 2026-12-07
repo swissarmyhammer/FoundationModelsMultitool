@@ -2,8 +2,8 @@
 // the values of the directory.
 //
 // Each reader is forgiving where the intent is clear: a session id in any
-// letter case, a kind or a state in any letter case, a list limit out of
-// range brought into range, an agent written as `@agent` (in its own letter
+// letter case, a kind or a state in any letter case, a list limit under 1
+// read as 1, an agent written as `@agent` (in its own letter
 // case, as an agent id is a folder name), a tag written as `#tag`, a message
 // address in each form of session.md section 9, a message id in any letter
 // case, and space around a text. An argument with no clear intent throws a
@@ -32,9 +32,6 @@ enum SessionsAddressForm: Sendable, Equatable {
 
 /// The readers of the text arguments of the `sessions` tool.
 enum SessionsToolInput {
-    /// The most sessions that one `list sessions` call gives.
-    static let maximumListLimit = 100
-
     /// The first character of an absolute path.
     private static let rootPrefix = "/"
 
@@ -343,21 +340,19 @@ enum SessionsToolInput {
         return trimmed.hasPrefix(prefix) ? String(trimmed.dropFirst(prefix.count)) : trimmed
     }
 
-    /// The limit of one listing: `requested` brought into
-    /// `1...maximumListLimit`, or `fallback` for no limit.
+    /// The limit of one listing. A limit has no maximum.
     ///
-    /// - Parameters:
-    ///   - requested: The limit of the call, or `nil`.
-    ///   - fallback: The limit of a call that names none.
-    /// - Returns: The limit.
-    static func listLimit(_ requested: Int?, defaultingTo fallback: Int) -> Int {
-        min(max(requested ?? fallback, 1), maximumListLimit)
+    /// - Parameter requested: The limit of the call, or `nil`.
+    /// - Returns: The limit, at least 1, or `nil` for each item.
+    static func listLimit(_ requested: Int?) -> Int? {
+        requested.map { max($0, 1) }
     }
 
     /// The directory query of one listing, with the rules that `list
     /// sessions` and the `sessions` query of the endpoint share: a `state` of
     /// `archived` also finds the sessions that are not live, because an
-    /// archived session is never live, and the limit is brought into range.
+    /// archived session is never live, and the limit is that of
+    /// ``listLimit(_:)``.
     ///
     /// - Parameters:
     ///   - filter: The filter of the call; its `includesRecorded` and its
@@ -365,14 +360,13 @@ enum SessionsToolInput {
     ///   - includeRecorded: True to also find the sessions that are not live,
     ///     or `nil` for the default, `false`.
     ///   - limit: The limit of the call, or `nil`.
-    ///   - fallback: The limit of a call that names none.
     /// - Returns: The query.
     static func listQuery(
-        _ filter: SessionQuery, includeRecorded: Bool?, limit: Int?, defaultingTo fallback: Int
+        _ filter: SessionQuery, includeRecorded: Bool?, limit: Int?
     ) -> SessionQuery {
         var query = filter
         query.includesRecorded = (includeRecorded ?? false) || filter.state == .archived
-        query.limit = listLimit(limit, defaultingTo: fallback)
+        query.limit = listLimit(limit)
         return query
     }
 
