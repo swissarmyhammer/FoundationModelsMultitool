@@ -480,16 +480,30 @@ extension MultiTool {
     ///   - asksUser: tells if a user can answer a question (see
     ///     ``asksUser(_:)``). When it is `false`, no elicitation global is
     ///     installed.
+    ///   - outputLosses: the record of the missing output of this run. The
+    ///     report of an ended run is a text, thus the record gets the commands of
+    ///     that run by its token.
+    ///   - shellStores: the stores of the shell verbs of this run.
     /// - Returns: the async host functions named `"status"` and `"cancel"`,
     ///   and the host function of each elicitation global (see
     ///   ``elicitationGlobals``) when `asksUser` is `true`.
-    static func makeBackgroundRunHostFunctions(binding: RunBinding?, asksUser: Bool) -> [AsyncHostFunction] {
+    static func makeBackgroundRunHostFunctions(
+        binding: RunBinding?, asksUser: Bool, reportingTo outputLosses: OutputLossRecord, over shellStores: [ShellState]
+    ) -> [AsyncHostFunction] {
+        let recordReport: @Sendable (InterpreterValue?) async -> Void = { token in
+            guard case .string(let token)? = token else { return }
+            await outputLosses.addReport(ofRun: token, from: shellStores)
+        }
         let runFunctions = [
             AsyncHostFunction(name: "status") { arguments in
-                try await reportStatus(of: arguments.first, binding: binding)
+                let status = try await reportStatus(of: arguments.first, binding: binding)
+                await recordReport(arguments.first)
+                return status
             },
             AsyncHostFunction(name: "cancel") { arguments in
-                try await requestCancellation(of: arguments.first, binding: binding)
+                let cancellation = try await requestCancellation(of: arguments.first, binding: binding)
+                await recordReport(arguments.first)
+                return cancellation
             },
         ]
         return runFunctions + (asksUser ? makeElicitationHostFunctions(binding: binding) : [])

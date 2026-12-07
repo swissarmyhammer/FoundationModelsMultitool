@@ -126,12 +126,13 @@ struct SnippetWholeOutputTests {
         let (verb, state, _) = try Self.makeVerb()
         let report = try await verb.call(arguments: ExecuteArguments(command: "echo hi"))
         let records = await state.listCommands()
-        let commandID = try #require(records.first).id
-        try FileManager.default.removeItem(at: state.logURL)
+        let record = try #require(records.first)
+        let commandID = record.id
+        try FileManager.default.removeItem(at: record.output.folder)
 
         let fields = await Execute.reportFields(of: commandID, in: state)
         #expect(Self.note(of: fields)?.contains("could not be read") == true, "fields were: \(fields)")
-        #expect(fields["lineCount"] == nil)
+        for field in ["output", "lines", "lineCount"] { #expect(fields[field] == .null, "\(field)") }
 
         guard case .object(let value) = await verb.snippetValue(ofOutput: report) else {
             Issue.record("the snippet got no object")
@@ -139,7 +140,8 @@ struct SnippetWholeOutputTests {
         }
         #expect(Self.note(of: value)?.contains("could not be read") == true, "fields were: \(value)")
         #expect(value[Execute.wholeOutputField] == nil)
-        #expect(value["output"] == .array([.string("1: hi")]))
+        // The tail of the report would look like the whole output.
+        for field in ["output", "lines", "lineCount"] { #expect(value[field] == .null, "\(field)") }
     }
 
     /// The report has the note of a store that did not read. The snippet reads
@@ -149,12 +151,13 @@ struct SnippetWholeOutputTests {
         let (verb, state, root) = try Self.makeVerb()
         _ = try await verb.call(arguments: ExecuteArguments(command: "echo hi"))
         let records = await state.listCommands()
-        let commandID = try #require(records.first).id
+        let record = try #require(records.first)
+        let commandID = record.id
         let aside = root.appendingPathComponent("aside")
-        try FileManager.default.moveItem(at: state.logURL, to: aside)
+        try FileManager.default.moveItem(at: record.output.folder, to: aside)
         let unread = await Execute.reportFields(of: commandID, in: state)
         try #require(Self.note(of: unread) != nil)
-        try FileManager.default.moveItem(at: aside, to: state.logURL)
+        try FileManager.default.moveItem(at: aside, to: record.output.folder)
 
         guard case .object(let fields) = await verb.snippetValue(ofOutput: ResultRenderer.serialize(.object(unread)))
         else {

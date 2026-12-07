@@ -150,4 +150,40 @@ struct ConnectFailureReasonTests {
             try await server.connect(via: AnsweringTransport(answer: .drop), backoffPolicy: Self.oneAttempt)
         }
     }
+
+    /// The decoder of the SDK reads an array of answers too. The code -32000 is
+    /// the code that the decoder makes `.connectionClosed` from.
+    @Test("an error answer in a batch gives the reason protocolError with its code", arguments: answeredCodes)
+    func aBatchedErrorAnswerGivesProtocolError(_ code: Int) async throws {
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
+        let lastError = String(describing: try Self.decodedError(code: code))
+
+        await #expect(
+            throws: MCPServerError.backoffExhausted(
+                serverName: Self.serverName, attempts: Self.oneAttempt.maxAttempts, lastError: lastError,
+                stdioError: nil, reason: .protocolError(code: code))
+        ) {
+            try await server.connect(
+                via: AnsweringTransport(answer: .batchedError(code: code)), backoffPolicy: Self.oneAttempt)
+        }
+    }
+
+    /// The server answers `initialize`, then refuses a notification with an
+    /// error that has no id, and then ends before it answers `tools/list`. The
+    /// refusal belongs to no request, thus the end is the cause.
+    @Test("an error answer to a notification does not hide the end of the connection")
+    func anErrorForANotificationDoesNotHideADrop() async {
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
+
+        await #expect(
+            throws: MCPServerError.backoffExhausted(
+                serverName: Self.serverName, attempts: Self.oneAttempt.maxAttempts,
+                lastError: String(describing: MCPError.connectionClosed), stdioError: nil, reason: .connectionEnded)
+        ) {
+            try await server.connect(
+                via: AnsweringTransport(
+                    answer: .dropAfterInitialize(notificationErrorCode: MCPError.methodNotFound(nil).code)),
+                backoffPolicy: Self.oneAttempt)
+        }
+    }
 }

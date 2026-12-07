@@ -296,8 +296,25 @@ comments:
     - commit: 37c526d0, on main with eaccf579
     - review: 0 findings by hand; the card goes to done when the engine part of 37c526d0 is clean
   timestamp: 2026-12-07T03:09:45.817375+00:00
-position_column: review
-position_ordinal: 8d80
+- actor: claude-code
+  id: 01m989pdgsw56kkc4yyvfm049m
+  text: |-
+    ### review — clean (engine part of 37c526d0), card moved to done
+    - range: `review sha 6cfe1ca5..498be0c5`, all validators, run one time
+    - tasks: 42 attempted, 0 failed, 0 skipped. Full range: 3 findings confirmed, 4 refuted. None is on this card.
+    - 37c526d0: the engine read `SessionsToolText+Changes.swift` and `SessionsReadTests.swift`, 0 findings. The three findings of the engine run `73c22ce3..aefae278` are checked.
+    - engine part of each commit of the card on main: 950a7f8b to ee9d66b5 in `73c22ce3..aefae278` (3 findings, all checked); 37c526d0 (0 findings) in this run.
+    - open boxes: 0.
+    - branches outside main: no commit for this card.
+    - The card moved from review to done.
+
+    step: review
+    outcome: clean
+    evidence: 0 findings on this card; 42 tasks attempted, 0 failed, 0 skipped
+    task: ^qbw78vh
+  timestamp: 2026-12-07T13:04:38.937015+00:00
+position_column: done
+position_ordinal: ffffffffc280
 title: 'Session catalog 7: read session, where a line is a message'
 ---
 ## Context

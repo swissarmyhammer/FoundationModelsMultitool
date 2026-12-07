@@ -1258,7 +1258,7 @@ type Mutation {
   ): Session!
 
   """
-  Archives a session: stops its turn and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, and unarchiveSession brings it back. A session that is archived already gives ARCHIVED_SESSION. Gives the id and the session.
+  Archives a session: stops all its work, also its background runs, and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, and unarchiveSession brings it back. A session that is archived already gives ARCHIVED_SESSION. Gives the id and the session.
   """
   removeSession(
     """The session."""
@@ -1266,7 +1266,7 @@ type Mutation {
   ): RemoveSessionPayload!
 
   """
-  Archives a session: stops its turn and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, and unarchiveSession brings it back. removeSession does the same work and gives the id and the session.
+  Archives a session: stops all its work, also its background runs, and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, and unarchiveSession brings it back. removeSession does the same work and gives the id and the session.
   """
   archiveSession(
     """The session."""
@@ -1274,7 +1274,7 @@ type Mutation {
   ): Session!
 
   """
-  Unarchives a session: it shows in the lists again. It stays a recorded session until a client opens it, and its transcript and its inbox are as they were. A session that is not archived gives NOT_ARCHIVED.
+  Unarchives a session: it shows in the lists again, and the messages that wait in its inbox can start a turn. The work that the archive stopped does not start again. A session that is not live stays a recorded session until a client or a fork opens it, and then the messages that wait can start a turn. A session that is not archived gives NOT_ARCHIVED.
   """
   unarchiveSession(
     """The archived session."""
@@ -1282,7 +1282,7 @@ type Mutation {
   ): Session!
 
   """
-  Forks a session: a new session of the kind FORK, in the folder of the source, with the history of the source up to its last completed turn. Then the fork works alone. An archived source gives ARCHIVED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives the fork.
+  Forks a session: a new session of the kind FORK, in the folder of the source, with the history of the source up to its last completed turn. With a message, the fork starts work at once and can change files. A fork of a source that is not live opens the source too, and the messages that wait in its inbox can then start a turn of the source. An archived source gives ARCHIVED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives the fork.
   """
   forkSession(
     """The session and the first prompt of the fork."""
@@ -1322,7 +1322,7 @@ type Mutation {
   ): Session!
 
   """
-  Stops the share of a session: its link then opens nothing. Copies that people saved stay. A session with no share gives NOT_SHARED. Gives the session. SHARING_UNAVAILABLE when this server cannot share a session.
+  Stops the share of a session with no undo: its link opens nothing, and a new share has a new link. Copies that people saved stay. A session with no share gives NOT_SHARED. Gives the session. SHARING_UNAVAILABLE when this server cannot share a session.
   """
   stopSharingSession(
     """The shared session."""

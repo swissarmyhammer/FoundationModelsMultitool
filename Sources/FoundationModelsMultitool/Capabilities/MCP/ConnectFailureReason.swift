@@ -5,12 +5,22 @@
 // person. A host that must decide on the cause — a timeout, a process that
 // ended, a server that refuses — reads this value and parses no text.
 //
-// **An error answer of the server is a fact of the wire.** The decoder of
-// `MCPError` in swift-sdk 0.12.1 (`Base/Error.swift`, `init(from:)`) makes
-// `.connectionClosed` from the JSON-RPC code -32000, and `.transportError` from
-// the code -32001. The error that the client throws is then the same as the
-// error of a connection that ended. Thus the `DropObservingTransport` of the
-// attempt records the code of the error answer, and that code decides.
+// **The facts of the wire decide, and then the thrown error.** The error that
+// the client throws does not always tell the cause:
+//
+// - The decoder of `MCPError` in swift-sdk 0.12.1 (`Base/Error.swift`,
+//   `init(from:)`) makes `.connectionClosed` from the JSON-RPC code -32000, and
+//   `.transportError` from the code -32001. Such an error is the same as the
+//   error of a connection that ended.
+// - A drop tears the client down, and each request then throws the code -32603,
+//   also when its answer is on its way to the client.
+//
+// Thus the `DropObservingTransport` of the attempt records the facts, and the
+// cause is the first of these that exists, for each order of the events:
+//
+// 1. An error answer to a request of this connect. That file defines it.
+// 2. A drop of the transport.
+// 3. What the attempt threw, or the time limit of the attempt.
 
 import Foundation
 import MCP
@@ -19,28 +29,34 @@ import System
 /// The failure of one connect attempt, with its typed reason. The connect
 /// takes it apart again: a host never gets this type.
 struct ConnectAttemptFailure: Error {
-    /// What the factory, the transport or the client threw.
+    /// The cause: the error answer, the drop, or what the factory, the
+    /// transport or the client threw.
     let error: any Error
 
     /// Why the attempt failed.
     let reason: ConnectFailureReason
 
-    /// Makes the failure of an attempt.
+    /// Makes the failure of an attempt. The header of this file gives the rule.
     ///
     /// - Parameters:
-    ///   - error: What the attempt threw.
-    ///   - answeredCode: The JSON-RPC code of the error answer of the server,
-    ///     or `nil` when the server gave none.
-    init(_ error: any Error, answeredCode: Int?) {
-        self.error = error
-        reason = answeredCode.map(ConnectFailureReason.protocolError(code:)) ?? ConnectFailureReason(of: error)
+    ///   - thrown: What the attempt threw, or the error of its time limit.
+    ///   - facts: What the transport of the attempt saw, or `nil` when the
+    ///     attempt has no transport.
+    init(_ thrown: any Error, facts: DropObservingTransport.ConnectFacts?) {
+        if let refusal = facts?.refusal {
+            error = refusal
+            reason = .protocolError(code: refusal.code)
+        } else {
+            error = facts?.isDropped == true ? MCPError.connectionClosed : thrown
+            reason = ConnectFailureReason(of: error)
+        }
     }
 
     /// The failure of an attempt from what the wait for the attempt threw.
     ///
-    /// - Parameter thrown: A ``ConnectAttemptFailure``, a timeout or a cancel.
+    /// - Parameter thrown: A ``ConnectAttemptFailure``, or a cancel.
     init(thrown: any Error) {
-        self = thrown as? ConnectAttemptFailure ?? ConnectAttemptFailure(thrown, answeredCode: nil)
+        self = thrown as? ConnectAttemptFailure ?? ConnectAttemptFailure(thrown, facts: nil)
     }
 }
 
