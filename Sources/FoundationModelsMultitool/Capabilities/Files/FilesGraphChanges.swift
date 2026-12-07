@@ -290,7 +290,10 @@ extension FilesGraphAPI {
     /// - Returns: The field.
     static func cursorField() -> SchemaField {
         Field("cursor", at: FilesGraphResolver.cursor)
-            .description("The cursor of the newest change. Read the files, then subscribe to changes after it.")
+            .description(
+                "The cursor of the newest change. First query cursor, then query the files in a second "
+                    + "request, then subscribe to changes(after:) with that cursor. One request with both is "
+                    + "not safe, because the fields of one query are resolved at the same time.")
     }
 
     /// The `Subscription.changes` field.
@@ -310,7 +313,8 @@ extension FilesGraphAPI {
                 .description("The cursor to resume after, from the cursor query or a change. None: from now.")
         }
         .description(
-            "The changes of the file tree after a cursor. RESYNC_REQUIRED ends it when a change after the cursor is "
-                + "lost: read the files and the cursor again, then subscribe with that cursor.")
+            "The changes of the file tree after a cursor. A change can come that your state already has: "
+                + "read the file of each change again. RESYNC_REQUIRED ends it when a change after the cursor "
+                + "is lost: do the three steps of cursor again.")
     }
 }

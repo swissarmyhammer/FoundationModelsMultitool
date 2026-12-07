@@ -306,7 +306,9 @@ extension SessionsGraphAPI {
     static func cursorField() -> SchemaField {
         Field("cursor", at: SessionsGraphResolver.cursor)
             .description(
-                "The cursor of the newest change. Read the sessions, then subscribe to changes after this cursor.")
+                "The cursor of the newest change. First query cursor, then query the sessions in a second "
+                    + "request, then subscribe to changes(after:) with that cursor. One request with both is "
+                    + "not safe, because the fields of one query are resolved at the same time.")
     }
 
     /// The `Subscription.changes` field.
@@ -327,7 +329,9 @@ extension SessionsGraphAPI {
                     "The cursor to resume after, from the cursor query or a change. None: the changes from now.")
         }
         .description(
-            "The changes of the sessions that you can see, after a cursor. RESYNC_REQUIRED ends it when a change "
-                + "after the cursor is lost: read the sessions and the cursor again, then subscribe with that cursor.")
+            "The changes of the sessions that you can see, after a cursor. "
+                + "A change can come that your state already has: "
+                + "read the session of each change again. RESYNC_REQUIRED ends it when a change after the cursor "
+                + "is lost: do the three steps of cursor again.")
     }
 }
