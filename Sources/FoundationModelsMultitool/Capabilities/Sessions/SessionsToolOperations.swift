@@ -68,7 +68,8 @@ struct ListSessions {
             Optional. The most items to give, 1 or more. The items are messages for `read session` and for \
             `read external session` with an offset or an entry, turns for another `read external session`, and \
             sessions for each other operation. The default is 20, and 10 for turns. `list sessions` and messages have \
-            a maximum of 100. `list external sessions` and turns have a maximum of 50.
+            a maximum of 100. `list external sessions` and turns have a maximum of 50. `search sessions` also gives \
+            sessions of other agents, and the limit does not count them.
             """)
     var limit: Int?
 }
@@ -128,7 +129,7 @@ struct ShowSession {
             The session: its id or short id, with or without @, or @ and its slug. Only `show session` gives the list \
             of the sessions when the id is absent. `remove session`, `archive session` and `unarchive session` need \
             the id. `read external session` and `continue external session` need the id that `list external sessions` \
-            gives. With no id, each other operation acts on your session.
+            gives. With no id, each other operation acts on your session, but `edit session` with archived needs the id.
             """)
     var id: String?
 }

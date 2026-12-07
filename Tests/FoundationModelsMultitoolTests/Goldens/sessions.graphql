@@ -573,7 +573,7 @@ input UpdateSessionInput {
   title: String
 
   """
-  The full list of the tags. A tag that is not in the list goes away, and an empty list removes each tag. A tag has 1 to 64 characters: letters, digits, -, _, : and .
+  The full list of the tags. A tag that is not in the list goes away, and an empty list removes each tag. A tag has 1 to 64 characters: letters, digits and - . : _
   """
   tags: [String!]
 
@@ -594,7 +594,7 @@ input TagSessionInput {
   id: ID!
 
   """
-  The tags to add. A tag has 1 to 64 characters: letters, digits, -, _, : and .
+  The tags to add. A tag has 1 to 64 characters: letters, digits and - . : _
   """
   tags: [String!]!
 }

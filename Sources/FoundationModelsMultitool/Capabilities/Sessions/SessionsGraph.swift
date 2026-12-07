@@ -185,6 +185,8 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// - `BLANK_TEXT` is `INVALID_QUERY` for the query of a search, and
     ///   `INVALID_SESSION` for each other text.
     /// - `UNTRUSTED_CLIENT` is `EXTERNAL_CLIENT_READ_ONLY`.
+    /// - `SEARCH_FAILED` is `INVALID_CURSOR` for a wrong `after` of
+    ///   `searchSessions`, and stays for each other error of the searcher.
     ///
     /// The message of an `INVALID_SESSION` names the argument and its rule.
     public let version = "2"
