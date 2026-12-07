@@ -124,10 +124,25 @@ comments:
     - not checked: the engine part. No build and no test ran.
     - next: run the engine review. The card stays in review.
   timestamp: 2026-12-07T12:53:40.594325+00:00
+- actor: claude-code
+  id: 01m98fk6ab0jt5jqhkymsnpy6k
+  text: |-
+    ### review — clean (engine part of a78986db)
+    - range: `review sha 498be0c5..3d3ce35d`, all validators, run one time
+    - tasks: 56 attempted, 0 failed, 0 skipped. Full range: 3 findings, 3 confirmed, 16 refuted.
+    - findings of this card: 0.
+    - the conditions for done: 0 failed and 0 skipped tasks. The description has no open box. Each commit of the card on main has an engine part with no open finding: d8f8d119, 77152f41 and f9350158 in `aefae278..6cfe1ca5` (its finding `SessionsEditTests.swift:300` is checked and a78986db corrects it), and a78986db in this run. 77c16ef1 is only on the branch extras-macro, it is older, and d8f8d119 has the same change. No branch outside main has a newer commit of this card.
+    - the card moved to done.
+
+    step: review
+    outcome: clean
+    evidence: 0 findings; review sha 498be0c5..3d3ce35d, 56 attempted, 0 failed, 0 skipped
+    task: ^6g9brb2
+  timestamp: 2026-12-07T14:47:44.715391+00:00
 depends_on:
 - 01M96VDBJGFGNR04G9EF0WXG25
-position_column: review
-position_ordinal: 8c80
+position_column: done
+position_ordinal: ffffffffc380
 title: The sessions tool uses the tag rule of Extras, and a stored tag outside the rule can be removed
 ---
 ## Why
