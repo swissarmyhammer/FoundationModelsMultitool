@@ -108,7 +108,7 @@ struct ShellHistoryOpsTests {
         in state: ShellState, lines: [String]
     ) async throws -> String {
         let token = ToolContext.makeCompletionToken()
-        await state.startCommand(Self.storedLines.joined(separator: " "), commandID: token)
+        try await state.startCommand(Self.storedLines.joined(separator: " "), commandID: token)
         try await state.appendLines(commandID: token, stdout: lines)
         await state.completeCommand(commandID: token)
         return token
@@ -190,7 +190,7 @@ struct ShellHistoryOpsTests {
     // MARK: - getLines
 
     /// eventplan.md § "Consolidation of the siblings": the content plane
-    /// answers "to a live background run (`OutputBuffer` reads while the child
+    /// answers "to a live background run (the files read while the child
     /// runs)". The runner writes each line the buffer completes into the store
     /// as the chunks arrive, thus the verb reads the output of a run that has
     /// not ended.
@@ -395,5 +395,25 @@ struct ShellHistoryOpsTests {
         #expect(correction.contains(unknown))
         #expect(result.matches.isEmpty)
         #expect(result.total == 0)
+    }
+
+    // MARK: - An output that is gone
+
+    /// The host can remove its folder. Each verb then says that the output is
+    /// gone, and it does not answer as for a command that printed nothing.
+    @Test("an output that the host removed is a correction, and not an empty answer")
+    func aRemovedOutputIsACorrection() async throws {
+        let state = try makeState()
+        let token = try await recordCompletedCommand(in: state, lines: ["word"])
+        try FileManager.default.removeItem(at: try #require(await state.record(commandID: token)).output.folder)
+
+        let read = try await GetLines(state: state).call(arguments: GetLinesArguments(commandID: token))
+        #expect(read.correction?.contains("is gone") == true)
+        let one = try await GrepHistory(state: state).call(
+            arguments: GrepHistoryArguments(pattern: "word", commandID: token))
+        #expect(one.correction?.contains("is gone") == true)
+        let all = try await GrepHistory(state: state).call(arguments: GrepHistoryArguments(pattern: "word"))
+        #expect(all.correction == nil)
+        #expect(all.note?.contains(token) == true)
     }
 }

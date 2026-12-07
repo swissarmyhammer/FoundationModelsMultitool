@@ -83,12 +83,11 @@ public struct ShellCapability: Capability {
     /// exactly as the documentation of `MultiToolBuilderError` states.
     ///
     /// - Parameters:
-    ///   - storeDirectory: The directory the history and the captured output of
-    ///     each run are written into. The default, `nil`, takes `<cwd>/.shell`,
-    ///     which is where `ShellState` roots a store of its own — see
-    ///     `ShellDotfolder.currentDirectory()`. A store that cannot prepare
-    ///     there falls back to a temporary directory rather than throwing, so
-    ///     this initializer throws only when neither prepares.
+    ///   - storeDirectory: The directory the captured output of each run is
+    ///     written into. The default, `nil`, takes `.shell` in the temporary
+    ///     folder of the user. A store that cannot prepare in the given
+    ///     directory takes that default rather than throwing, so this
+    ///     initializer throws only when neither prepares.
     ///   - outputChunkStream: The live view of the output a subscribed host
     ///     reads. The default, `nil`, tees nothing.
     ///   - defaultWorkingDirectory: The directory a `tools.shell.execute` call
@@ -98,7 +97,7 @@ public struct ShellCapability: Capability {
     ///     stands and not where the host process happens to stand — see
     ///     `ShellRunner.defaultWorkingDirectory`.
     /// - Throws: What `ShellState` throws when neither the store directory nor
-    ///   the temporary fallback prepares.
+    ///   the default directory prepares.
     public init(
         storeDirectory: URL? = nil,
         outputChunkStream: ShellOutputChunkStream? = nil,

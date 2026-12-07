@@ -1,7 +1,9 @@
 import Foundation
+import FoundationModelsExtras
 import FoundationModels
 import FoundationModelsRouter
 import Testing
+import ULID
 import os
 
 @testable import FoundationModelsMultitool
@@ -178,11 +180,11 @@ struct ShellStoreSharingTests {
         }
     }
 
-    /// Two stores — two processes, or two hosts — that append to one log file
-    /// at the same time. Each append opens the log for appending, thus no store
-    /// writes over a line of the other.
-    @Test("two stores on one log file leave every line whole")
-    func twoStoresOnOneLogFileLeaveEveryLineWhole() async throws {
+    /// Two stores — two processes, or two hosts — that write in one directory at
+    /// the same time. Each store has its own output folder, thus no store writes
+    /// over a line of the other.
+    @Test("two stores on one directory leave every line whole")
+    func twoStoresOnOneDirectoryLeaveEveryLineWhole() async throws {
         let directory = try scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix)
         let storeA = try ShellStore(storeDirectory: directory)
         let storeB = try ShellStore(storeDirectory: directory)
@@ -195,11 +197,6 @@ struct ShellStoreSharingTests {
             let state = tag.hasPrefix("r0") ? storeA.state : storeB.state
             try await Self.expectWholeLines(of: token, tag: tag, in: state)
         }
-
-        let log = try Data(contentsOf: storeA.state.logURL)
-        let stored = ShellState.splitLogLines(log)
-        let expected = 2 * Self.concurrentCommandCount * Self.linesPerCommand
-        #expect(stored.count == expected)
     }
 
     /// Runs ``concurrentCommandCount`` many-line commands on each runner at
@@ -346,6 +343,29 @@ struct ShellStoreSharingTests {
         let owners = Dictionary(uniqueKeysWithValues: await store.state.listCommands().map { ($0.id, $0.owner) })
         #expect(owners[rootToken] == root.sessionID.ulidString)
         #expect(owners[childToken] == child.sessionID.ulidString)
+    }
+
+    /// Two sessions share one store, and the host gives each session its own
+    /// folder for large output. The output of a command goes into the folder of
+    /// the session that ran it, and never into the folder of the other one.
+    @Test("the output of a command is in the folder of its own session")
+    func theOutputIsInTheFolderOfItsSession() async throws {
+        let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
+        let store = try ShellStore(storeDirectory: root.appendingPathComponent(".shell"))
+        let runner = try Self.runner(of: ShellCapability(store: store))
+
+        for name in ["a", "b"] {
+            let folder = root.appendingPathComponent(name, isDirectory: true)
+            let context = ToolContext(
+                sessionID: ULID(), runPlane: RunPlane(), sink: RecordingEventSink(), tool: "test", op: "test",
+                completionToken: ToolContext.makeCompletionToken(), isCancelled: { false }, toolOutputFolder: folder)
+            let token = try await ToolContext.$current.withValue(context) {
+                try await Self.run("echo \(name)", with: runner)
+            }
+            let output = try #require(await store.state.record(commandID: token)).output
+            #expect(output.folder.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL)
+            #expect(try output.lines().map(\.text) == [name])
+        }
     }
 
     /// A call with no `ToolContext` keeps the closure as the owner.

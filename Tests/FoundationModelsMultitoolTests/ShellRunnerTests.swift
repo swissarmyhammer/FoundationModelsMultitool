@@ -981,10 +981,11 @@ struct ShellRunnerTests {
     // MARK: - The record is finalized when the body throws
 
     /// The child never spawns — the working directory does not exist — thus the
-    /// spawn throws before the body of the run ever starts. The record that
-    /// `startCommand` made must not stay `running` for ever.
-    @Test("a working directory that is absent finalizes the record instead of leaving it running")
-    func nonExistentWorkingDirectoryFinalizesTheRecordInsteadOfLeavingItRunning() async throws {
+    /// spawn throws before the body of the run ever starts. The command did not
+    /// run, thus the history must not count it as a run, and a cancel must not
+    /// wait for a process that never comes.
+    @Test("a working directory that is absent leaves no record, and a later cancel ends")
+    func anAbsentWorkingDirectoryLeavesNoRecord() async throws {
         let (runner, state, directory) = try makeRunner()
         let token = ToolContext.makeCompletionToken()
         let missing = directory.appendingPathComponent("does-not-exist", isDirectory: true)
@@ -994,9 +995,20 @@ struct ShellRunnerTests {
                 .init(command: "echo hi", completionToken: token, workingDirectory: missing.path))
         }
 
-        let record = try #require(await state.record(commandID: token))
-        #expect(record.status != .running)
-        #expect(record.completedAt != nil)
+        #expect(await state.listCommands().isEmpty)
+        #expect(await runner.canceler(completionToken: token)() == .stopped)
+    }
+
+    /// A blank line is a line that the command wrote, thus it has a number.
+    @Test("a blank line of the output is stored")
+    func aBlankLineIsStored() async throws {
+        let (runner, state, _) = try makeRunner()
+        let token = ToolContext.makeCompletionToken()
+
+        _ = try await runner.run(.init(command: #"printf 'a\n\nb\n'"#, completionToken: token))
+
+        let lines = try await state.getLines(commandID: token)
+        #expect(lines.map(\.text) == ["a", "", "b"])
     }
 
     /// The refused command has no record. A cancel that comes after the refusal
@@ -1015,27 +1027,49 @@ struct ShellRunnerTests {
         #expect(await runner.canceler(completionToken: token)() == .stopped)
     }
 
-    /// The child spawns and writes output, but the output pipeline itself throws
-    /// while the run goes on — here `state.appendLines` fails, because the log
-    /// file it writes to is gone. That is the "died after a failed log write"
-    /// path, which differs from a failed spawn and needs the same finalize
-    /// before the rethrow.
-    @Test("a failed log write finalizes the record instead of leaving it running")
-    func appendLinesFailureMidRunFinalizesTheRecordInsteadOfLeavingItRunning() async throws {
+    /// A write of the output that fails, as on a full disk, stops the command.
+    /// The loop of the command has no end of its own, thus the run ends only
+    /// because the runner kills it.
+    @Test("a failed write of the output stops the command, and the stored lines stay readable")
+    func aFailedWriteOfTheOutputStopsTheCommand() async throws {
         let (runner, state, _) = try makeRunner()
         let token = ToolContext.makeCompletionToken()
+        let run = Task {
+            try await runner.run(.init(command: "echo first; while sleep 0.01; do echo more; done", completionToken: token))
+        }
+        await state.waitForStoredLines(commandID: token, atLeast: 1)
+        let output = try #require(await state.record(commandID: token)).output
 
-        // `ShellState.init` makes the log file. Removing it makes the next
-        // `FileHandle(forWritingTo:)` of `appendLines` throw.
-        try FileManager.default.removeItem(at: state.logURL)
+        try output.failWrites()
+        let outcome = try await run.value
 
-        await #expect(throws: (any Error).self) {
+        #expect(outcome.status == .outputFailed)
+        let record = try #require(await state.record(commandID: token))
+        #expect(record.status.rawValue == "output_failed")
+        #expect(record.completedAt != nil)
+        #expect(try await state.getLines(commandID: token, end: 1).map(\.text) == ["first"])
+        let fields = await Execute.reportFields(of: token, in: state)
+        guard case .string(let note)? = fields["outputNote"] else {
+            Issue.record("the report has no note: \(fields)")
+            return
+        }
+        #expect(note.contains("could not be written"))
+    }
+
+    /// The files of the output have no place, thus no command starts.
+    @Test("a command whose output has no place does not start, and no record stays")
+    func anOutputWithNoPlaceStartsNothing() async throws {
+        let (runner, state, _) = try makeRunner()
+        // A file where the folder must be.
+        try Data().write(to: state.directory.appendingPathComponent("output"))
+        let token = ToolContext.makeCompletionToken()
+
+        await #expect(throws: POSIXError.self) {
             _ = try await runner.run(.init(command: "echo hi", completionToken: token))
         }
 
-        let record = try #require(await state.record(commandID: token))
-        #expect(record.status != .running)
-        #expect(record.completedAt != nil)
+        #expect(await state.listCommands().isEmpty)
+        #expect(await runner.canceler(completionToken: token)() == .stopped)
     }
 
     // MARK: - The spawn is `/bin/sh -c`, with no wrapper process

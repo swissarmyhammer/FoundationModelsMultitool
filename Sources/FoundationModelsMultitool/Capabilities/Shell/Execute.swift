@@ -252,7 +252,9 @@ extension Execute: SnippetOutputShaping {
     ) async {
         do {
             let stored = try await state.getLines(commandID: completionToken)
-            setOutput(stored, in: &fields)
+            setOutput(
+                tail: stored.suffix(tailLineCount), of: stored.count,
+                failure: await state.record(commandID: completionToken)?.output.writeFailure, in: &fields)
             fields[wholeOutputField] = .array(stored.map { .string($0.text) })
         } catch {
             fields[outputNoteField] = .string(unreadableOutputNote(error))
@@ -360,7 +362,7 @@ extension Execute {
     ///
     /// The live view of the output is the reason this verb has progress to
     /// post at all: `ShellRunner` tees each raw chunk into the streams it is
-    /// given, before the line buffer sees it, and one task here drains the
+    /// given, after the write to the files, and one task here drains the
     /// stream this call made and posts what it reads, in collections — see
     /// `reportOutput(of:to:on:)`. The stream is ended after
     /// the run rather than by the drain, so the drain cannot outlive the run and
@@ -623,6 +625,8 @@ extension Execute {
             return record.exitCode == successExitCode ? .succeeded : .failed
         case .timedOut:
             return .timedOut
+        case .outputFailed:
+            return .failed
         case .killed:
             return .stopped
         case .running:
@@ -677,7 +681,11 @@ extension Execute {
             fields["sessionID"] = .string(owner)
         }
         do {
-            setOutput(try await state.getLines(commandID: completionToken), in: &fields)
+            // Only the tail is read, however long the output is.
+            let lineCount = record?.lineCount ?? 0
+            let tail = try await state.getLines(
+                commandID: completionToken, start: max(1, lineCount - tailLineCount + 1), end: lineCount)
+            setOutput(tail: tail[...], of: lineCount, failure: record?.output.writeFailure, in: &fields)
         } catch {
             fields["output"] = .array([])
             fields["lines"] = .array([])
@@ -686,21 +694,36 @@ extension Execute {
         return fields
     }
 
-    /// Writes the output fields of a report from the stored lines of its run:
-    /// the tail, the count of the lines, and the note when the tail is not the
-    /// whole output.
+    /// Writes the output fields of a report: the tail, the count of the lines,
+    /// and the note when the tail is not the whole output or when a write of the
+    /// output failed.
     ///
     /// - Parameters:
-    ///   - stored: Each stored line of the run.
+    ///   - tail: The last lines of the run, at most ``tailLineCount``.
+    ///   - lineCount: The count of all stored lines of the run.
+    ///   - failure: Why a write stopped the output, or `nil`.
     ///   - fields: The fields of the report. The old output fields go away.
-    private static func setOutput(_ stored: [LogLine], in fields: inout [String: InterpreterValue]) {
-        let tail = InterpreterValue.array(
-            stored.suffix(tailLineCount).map { .string("\($0.lineNumber): \($0.text)") })
-        fields["output"] = tail
-        fields["lines"] = tail
-        fields["lineCount"] = .number(Double(stored.count))
-        fields[outputNoteField] =
-            stored.count > tailLineCount ? .string(tailNote(shown: tailLineCount, of: stored.count)) : nil
+    private static func setOutput(
+        tail: ArraySlice<LogLine>, of lineCount: Int, failure: String?, in fields: inout [String: InterpreterValue]
+    ) {
+        let shown = InterpreterValue.array(tail.map { .string("\($0.lineNumber): \($0.text)") })
+        fields["output"] = shown
+        fields["lines"] = shown
+        fields["lineCount"] = .number(Double(lineCount))
+        let notes = [
+            failure.map(failedOutputNote),
+            lineCount > tailLineCount ? tailNote(shown: tailLineCount, of: lineCount) : nil,
+        ].compactMap { $0 }
+        fields[outputNoteField] = notes.isEmpty ? nil : .string(notes.joined(separator: " "))
+    }
+
+    /// What the answer says when a write of the output stopped the command.
+    ///
+    /// - Parameter reason: The error of the write.
+    /// - Returns: The note.
+    private static func failedOutputNote(_ reason: String) -> String {
+        "The command was stopped, because its output could not be written: \(reason) "
+            + "The lines before that point are stored."
     }
 
     /// The name of the report field that tells how the output of the answer is

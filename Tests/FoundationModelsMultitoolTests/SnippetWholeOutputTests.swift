@@ -109,8 +109,9 @@ struct SnippetWholeOutputTests {
         let verb = Execute(runner: ShellRunner(state: state))
         let report = try await verb.call(arguments: ExecuteArguments(command: "echo hi"))
         let records = await state.listCommands()
-        let commandID = try #require(records.first).id
-        try FileManager.default.removeItem(at: state.logURL)
+        let record = try #require(records.first)
+        let commandID = record.id
+        try FileManager.default.removeItem(at: record.output.folder)
 
         let fields = await Execute.reportFields(of: commandID, in: state)
         #expect(Self.note(of: fields)?.contains("could not be read") == true, "fields were: \(fields)")
@@ -134,12 +135,13 @@ struct SnippetWholeOutputTests {
         let verb = Execute(runner: ShellRunner(state: state))
         _ = try await verb.call(arguments: ExecuteArguments(command: "echo hi"))
         let records = await state.listCommands()
-        let commandID = try #require(records.first).id
+        let record = try #require(records.first)
+        let commandID = record.id
         let aside = root.appendingPathComponent("aside")
-        try FileManager.default.moveItem(at: state.logURL, to: aside)
+        try FileManager.default.moveItem(at: record.output.folder, to: aside)
         let unread = await Execute.reportFields(of: commandID, in: state)
         try #require(Self.note(of: unread) != nil)
-        try FileManager.default.moveItem(at: aside, to: state.logURL)
+        try FileManager.default.moveItem(at: aside, to: record.output.folder)
 
         guard case .object(let fields) = await verb.snippetValue(ofOutput: ResultRenderer.serialize(.object(unread)))
         else {

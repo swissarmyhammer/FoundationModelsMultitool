@@ -159,7 +159,7 @@ struct ShellCommandGateTests {
 
         async let released = gate.release(commandIn: state, orEndOf: call)
         call.record(Self.returnedWithNoExecute)
-        await state.startCommand(gate.waitCommand, commandID: Self.laterCommandID)
+        try await state.startCommand(gate.waitCommand, commandID: Self.laterCommandID)
         await state.completeCommand(commandID: Self.laterCommandID)
 
         #expect(try await released == .callEndedFirst(returned: Self.returnedWithNoExecute))
@@ -175,7 +175,7 @@ struct ShellCommandGateTests {
         let state = try ShellState(
             preferredDirectory: TestSupport.makeTemporaryDirectory(named: Self.storeDirectoryPrefix))
         let call = CallEnd()
-        await state.startCommand(gate.waitCommand, commandID: Self.laterCommandID)
+        try await state.startCommand(gate.waitCommand, commandID: Self.laterCommandID)
         await state.completeCommand(commandID: Self.laterCommandID)
 
         let released = try await gate.release(commandIn: state, orEndOf: call)

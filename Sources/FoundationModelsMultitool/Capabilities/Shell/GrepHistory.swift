@@ -102,6 +102,10 @@ struct GrepHistoryResult {
 
     /// Why the search found no match, or `nil` when the search was made.
     var correction: String?
+
+    /// Which commands the search left out because their output is gone, or
+    /// `nil` when it searched each one.
+    var note: String? = nil
 }
 
 extension GrepHistory {
@@ -118,7 +122,7 @@ extension GrepHistory {
     /// - Parameter arguments: What to search for, and how far.
     /// - Returns: The matches the search found, or the correction that says why
     ///   it found none.
-    /// - Throws: What `ShellState.grep` throws for a log file that does not
+    /// - Throws: What `ShellState.grep` throws for an output that does not
     ///   read. A pattern that does not compile does not reach the caller.
     func call(arguments: GrepHistoryArguments) async throws -> GrepHistoryResult {
         if let commandID = arguments.commandID,
@@ -134,6 +138,9 @@ extension GrepHistory {
                 commandID: arguments.commandID,
                 limit: arguments.limit
             )
+            if let commandID = arguments.commandID, found.gone.contains(commandID) {
+                return Self.corrected(ShellStateError.outputGone(commandID).description)
+            }
             // The session that ran each command, read in one hop of the store.
             let owners = Dictionary(
                 await state.listCommands().map { ($0.id, $0.owner) }, uniquingKeysWith: { first, _ in first })
@@ -143,7 +150,8 @@ extension GrepHistory {
                     sessionID: owners[$0.commandID] ?? nil)
             }
             return GrepHistoryResult(
-                matches: matches, shown: matches.count, total: found.total, correction: nil)
+                matches: matches, shown: matches.count, total: found.total, correction: nil,
+                note: Self.goneNote(found.gone))
         } catch ShellStateError.invalidRegex(let pattern, let underlyingMessage) {
             // The pattern is the model's own text, thus it can rephrase it
             // inside the same answer. The correction carries the message of the
@@ -152,6 +160,16 @@ extension GrepHistory {
                 ShellStateError.invalidRegex(pattern: pattern, underlyingMessage: underlyingMessage)
                     .description)
         }
+    }
+
+    /// What the answer says about the commands whose output is gone.
+    ///
+    /// - Parameter gone: The completion tokens of these commands.
+    /// - Returns: The note, or `nil` when there is none.
+    private static func goneNote(_ gone: [String]) -> String? {
+        guard !gone.isEmpty else { return nil }
+        return "The output of these commands is gone, because its files were removed, thus the search "
+            + "left them out: \(gone.joined(separator: ", "))."
     }
 
     /// What a token no command of this session ran under says to the model.

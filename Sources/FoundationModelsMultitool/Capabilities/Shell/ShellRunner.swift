@@ -38,23 +38,22 @@
 // The record of the output is incremental, and it is not one write at the end.
 // The two readers of the streams (standard output, standard error) each put
 // their raw chunks into one shared `AsyncStream`, and ONE consumer task drains
-// that stream in arrival order: it takes the lines that each chunk completes out
-// of a private `OutputBuffer` and writes them with `ShellState.appendLines`
-// before it looks at the next chunk. One consumer, and not two writers into the
-// actor, is deliberate. An actor is reentrant across a suspension point, and the
-// order of its mailbox across two callers is not a documented first-in-first-out
-// order, thus two producers that each call `appendLines` could land their writes
-// out of arrival order. One sequential consumer has no such race: it alone
-// touches the buffer, and it alone calls `appendLines`, one call at a time.
+// that stream in arrival order: it writes each chunk to the files of the command
+// (`ShellCommandOutput`) before it looks at the next chunk. One consumer, and not
+// two writers, is what keeps the lines in arrival order.
 //
 // That same consumer is where each live view of the output is teed: each chunk
-// that the consumer takes off the queue goes to every `ShellOutputChunkStream`
-// of `outputChunkStreams` raw, before the line buffer sees it, and the one
+// goes to every `ShellOutputChunkStream` of `outputChunkStreams` raw, after the
+// write to the files. Thus a host that saw a chunk can also read it back. The one
 // terminal marker of the run goes out from the `defer` of `run` — after the task
 // group of the output ended, thus the marker can never pass a chunk, and on each
 // exit path, thus it goes out exactly one time for each run. To offer a chunk
 // never blocks (see the backpressure policy of that type), thus the tee cannot
 // slow the consumer down and a host cannot starve it.
+//
+// A write that fails, for example on a full disk, stops the command: the runner
+// kills the process group, and the record gets the status `output_failed`. The
+// lines before the failure stay readable.
 //
 // There are TWO such views, and a run tees into both: the one a host configured
 // on the runner (`outputChunkStream`), which outlives every run, and the one the
@@ -69,7 +68,7 @@ import Synchronization
 import System
 
 /// Starts one shell command as an `sh -c` child, streams its output into the
-/// shared `ShellState` log, and applies the time limit of the request.
+/// files of the command, and applies the time limit of the request.
 struct ShellRunner {
 
     /// The cap on the captured output, in bytes (10 MiB), which the standard
@@ -126,7 +125,7 @@ struct ShellRunner {
     /// nothing.
     ///
     /// The tee happens inside `consume`, off the same one ordered queue that
-    /// feeds the line buffer, thus a host that watches the stream can neither
+    /// feeds the files, thus a host that watches the stream can neither
     /// reorder the internal consumer nor starve it. See `ShellOutputChunkStream`
     /// for the backpressure policy, which never blocks and reports a gap, and
     /// which thus makes a slow host harmless to the child.
@@ -269,7 +268,8 @@ struct ShellRunner {
     /// request, thus it already holds the one identifier of the run.
     struct Outcome: Sendable {
 
-        /// The status the run ended in: `.completed` or `.timedOut`.
+        /// The status the run ended in: `.completed`, `.timedOut` or
+        /// `.outputFailed`.
         ///
         /// A cancel never reaches this value. The canceler writes `.killed` into
         /// the record itself, and the finalize of the body then does nothing —
@@ -287,7 +287,7 @@ struct ShellRunner {
         /// One reader of a stream reached the end of that stream.
         case streamFinished
 
-        /// The consumer drained the queue and sealed the line buffer.
+        /// The consumer drained the queue and closed the files of the output.
         case consumerFinished
 
         /// The timer of the time limit ended, either because the limit came or
@@ -299,7 +299,7 @@ struct ShellRunner {
     /// error of the child, with the stream it came from.
     ///
     /// The two readers put their chunks into one `AsyncStream`, thus `consume`
-    /// takes the lines out and writes them strictly in arrival order — see the
+    /// writes them strictly in arrival order — see the
     /// header of this file.
     private struct StreamChunk: Sendable {
 
@@ -385,27 +385,25 @@ struct ShellRunner {
     /// `RunPlane.start(tool:op:kind:completionToken:canceler:body:)` takes,
     /// thus it takes no `wait:` of its own and it races no deadline.
     ///
-    /// `state.completeIfRunning` runs on each path out of `Subprocess.run`, and
-    /// not on the normal return alone. The `catch` finalizes and throws again
-    /// for a spawn that never happened, such as a `workingDirectory` that is not
-    /// there, exactly as it does for a failure of the pipeline in the middle of a run,
-    /// such as a throw from `state.appendLines`. Both report `.completed` with
-    /// `absentExitCode`, the same pair a death by signal takes: neither one has
-    /// an exit code to report, and neither one is a time limit or a cancel.
-    /// Without that finalize the record that `startCommand` made would stay
-    /// `.running` for ever, and the run plane would report a command that never
-    /// existed.
+    /// `state.completeIfRunning` runs on each path out of `Subprocess.run` after
+    /// the child started, and not on the normal return alone. Without that
+    /// finalize the record that `startCommand` made would stay `.running` for
+    /// ever.
     ///
-    /// A command that the system refused for its length is the one exception:
-    /// the `catch` removes its record. The model gets a correction that says
-    /// that nothing was run, thus the store must not say that a command ran.
+    /// When the child never started — the working directory does not exist,
+    /// the system refused the length of the command, or the files of the output
+    /// cannot be made — the `catch` removes the
+    /// record. Nothing ran, thus the store must not say that a command ran.
+    ///
+    /// The folder of the host for the output belongs to the call. It is read
+    /// here, at the start, because a command can run longer than its call.
     ///
     /// The `defer` below delivers the one terminal marker of the run to a
     /// subscribed host. This function runs exactly one time for each completion
     /// token, and the `defer` fires on each path out of it, thus "exactly one
     /// time" needs no bookkeeping. It also fires strictly after `Subprocess.run`
     /// returns, thus after the task group of the output ended, thus the marker
-    /// can never pass a chunk. A refused command gets the marker too: the host
+    /// can never pass a chunk. A command that never started gets the marker too: the host
     /// can know the token of the run from the session, and it then waits for
     /// the marker.
     ///
@@ -419,24 +417,34 @@ struct ShellRunner {
     /// - Parameter request: The command to run.
     /// - Returns: The status and the exit code of the run.
     /// - Throws: What `Subprocess.run` throws for a child that never started,
-    ///   or what the pipeline of the output throws in the middle of a run.
+    ///   or `POSIXError` when the files of the output cannot be made.
     func run(_ request: Request) async throws -> Outcome {
         let commandID = request.completionToken
-        await state.startCommand(
-            request.command, commandID: commandID, owner: ToolContext.current?.sessionID.ulidString ?? sessionID(),
-            holdingRunToken: ToolContext.current?.holdingRunToken)
+        let context = ToolContext.current
+        let didStart = Mutex(false)
         defer {
             for live in outputChunkStreams {
                 live.complete(commandID: commandID)
             }
         }
 
-        runWillSpawn(request)
-
         do {
+            // Inside the `do`: when the files cannot be made, the `catch` ends
+            // each cancel that waits for the process of this run.
+            let output = try await state.startCommand(
+                request.command, commandID: commandID, owner: context?.sessionID.ulidString ?? sessionID(),
+                holdingRunToken: context?.holdingRunToken, hostFolder: context?.toolOutputFolder,
+                maxOutputSize: maxOutputSize)
+            for live in outputChunkStreams {
+                live.follow(output)
+            }
+
+            runWillSpawn(request)
+
             let result = try await Subprocess.run(
                 configuration(for: request), input: .none, output: .sequence, error: .sequence
             ) { execution in
+                didStart.withLock { $0 = true }
                 let pid = execution.processIdentifier.value
                 let group = ProcessGroupKill(pid: pid, signal: signalProcessGroup)
                 await state.registerProcess(commandID: commandID, group: group)
@@ -455,26 +463,27 @@ struct ShellRunner {
                     registry.deregister(pid)
                 }
 
-                return try await waitForCompletion(
+                return await waitForCompletion(
                     stdout: execution.standardOutput,
                     stderr: execution.standardError,
-                    commandID: commandID,
+                    output: output,
                     timeout: request.timeout,
                     group: group
                 )
             }
 
             let outcome = finalizeResult(
-                timedOut: result.closureResult, terminationStatus: result.terminationStatus)
+                timedOut: result.closureResult, outputFailed: output.writeFailure != nil,
+                terminationStatus: result.terminationStatus)
             await state.completeIfRunning(
                 commandID: commandID, status: outcome.status, exitCode: outcome.exitCode)
             return outcome
         } catch {
-            if Self.isArgumentListTooLong(error) {
-                await state.removeRefusedCommand(commandID: commandID)
-            } else {
+            if didStart.withLock({ $0 }) {
                 await state.completeIfRunning(
                     commandID: commandID, status: .completed, exitCode: Self.absentExitCode)
+            } else {
+                await state.removeUnstartedCommand(commandID: commandID)
             }
             throw error
         }
@@ -616,32 +625,30 @@ struct ShellRunner {
     /// Runs the task group of the output of one child to its end.
     ///
     /// The two readers of the streams put their raw chunks into one shared
-    /// `AsyncStream`, one consumer task takes the lines out and writes them with
-    /// `state.appendLines` in arrival order (see the header of this file), and a
+    /// `AsyncStream`, one consumer task writes them to the files of the command
+    /// in arrival order (see the header of this file), and a
     /// timer that is there kills the process group of `pid` when the limit comes
     /// first. The call returns once the two streams reached their end and the
-    /// consumer sealed the buffer. Only then does it cancel a timer that still
+    /// consumer closed the files. Only then does it cancel a timer that still
     /// waits, thus the end of the streams races the time limit.
     ///
     /// - Parameters:
     ///   - stdout: The standard output of the child.
     ///   - stderr: The standard error of the child.
-    ///   - commandID: The completion token of the run.
+    ///   - output: The files that get the output.
     ///   - timeout: The time limit on the wall clock, or `nil` for no limit.
     ///   - group: The right to kill the process group of the child.
     /// - Returns: `true` when the time limit fired, and `false` otherwise.
-    /// - Throws: What the pipeline of the output throws, above all a throw from
-    ///   `state.appendLines`.
     private func waitForCompletion(
         stdout: SubprocessOutputSequence,
         stderr: SubprocessOutputSequence,
-        commandID: String,
+        output: ShellCommandOutput,
         timeout: Duration?,
         group processGroup: ProcessGroupKill
-    ) async throws -> Bool {
+    ) async -> Bool {
         let timedOutFlag = Mutex<Bool>(false)
         let (chunkStream, chunkContinuation) = AsyncStream<StreamChunk>.makeStream()
-        try await withThrowingTaskGroup(of: BodyEvent.self) { group in
+        await withTaskGroup(of: BodyEvent.self) { group in
             // The two output streams of the child, one reader task for each,
             // driven off this table instead of written out one time for each
             // stream: the tasks differ in the sequence they read and in the
@@ -659,7 +666,7 @@ struct ShellRunner {
                 }
             }
             group.addTask {
-                try await consume(chunkStream, commandID: commandID)
+                await consume(chunkStream, into: output, stopping: processGroup)
                 return .consumerFinished
             }
             if let timeout {
@@ -668,7 +675,7 @@ struct ShellRunner {
                 }
             }
 
-            try await drainBodyEvents(
+            await drainBodyEvents(
                 group: &group, readerCount: readers.count, chunkContinuation: chunkContinuation)
         }
 
@@ -680,7 +687,7 @@ struct ShellRunner {
     /// whatever is left — most often a timer that still waits.
     ///
     /// The end of the two streams ends the queue of chunks, thus the consumer
-    /// can take the last chunks, seal the buffer and return. Only once the
+    /// can take the last chunks, close the files and return. Only once the
     /// consumer ALSO ended is there nothing more to wait for. Only
     /// `.streamFinished` needs bookkeeping, through `handleStreamFinished`.
     /// `.consumerFinished` sets a flag, and `.timerFinished` needs nothing at
@@ -693,15 +700,14 @@ struct ShellRunner {
     ///     ends that `handleStreamFinished` waits for.
     ///   - chunkContinuation: The shared queue of chunks to finish once each
     ///     reader reached the end of its stream.
-    /// - Throws: What a child task of the group throws.
     private func drainBodyEvents(
-        group: inout ThrowingTaskGroup<BodyEvent, Error>,
+        group: inout TaskGroup<BodyEvent>,
         readerCount: Int,
         chunkContinuation: AsyncStream<StreamChunk>.Continuation
-    ) async throws {
+    ) async {
         var streamsDone = 0
         var consumerDone = false
-        while let event = try await group.next() {
+        while let event = await group.next() {
             switch event {
             case .streamFinished:
                 handleStreamFinished(
@@ -723,14 +729,14 @@ struct ShellRunner {
     ///
     /// It counts the readers that reached the end of their stream and, once each
     /// one did, it finishes `chunkContinuation`, thus the consumer can take its
-    /// last chunks and seal the buffer.
+    /// last chunks and close the files.
     ///
     /// - Parameters:
     ///   - streamsDone: The running count of readers that reached the end.
     ///   - expecting: How many readers there are — taken from the table that
     ///     started them, and not held as a constant here, because a count that
     ///     is too low leaves the consumer on a queue that never ends, and a
-    ///     count that is too high seals the buffer while a reader still writes.
+    ///     count that is too high closes the files while a reader still writes.
     ///   - chunkContinuation: The shared queue of chunks to finish at the end.
     private func handleStreamFinished(
         streamsDone: inout Int,
@@ -760,7 +766,7 @@ struct ShellRunner {
     ///   - processGroup: The right to kill the process group of the child.
     ///   - markTimedOut: What to call when the limit comes before the cancel.
     private func addTimeoutTask(
-        to group: inout ThrowingTaskGroup<BodyEvent, Error>,
+        to group: inout TaskGroup<BodyEvent>,
         after timeout: Duration,
         processGroup: ProcessGroupKill,
         markTimedOut: @escaping @Sendable () -> Void
@@ -778,9 +784,9 @@ struct ShellRunner {
     /// Drains one output stream of the child to its end, and puts each raw chunk
     /// into `continuation` with the stream it came from.
     ///
-    /// It keeps reading past the cap of the buffer, thus a child that writes
-    /// much never blocks on a full pipe. The `OutputBuffer` of the consumer
-    /// simply drops what goes past the cap.
+    /// It keeps reading past the cap of the output, thus a child that writes
+    /// much never blocks on a full pipe. The `OutputCap` of the files simply
+    /// drops what goes past the cap.
     ///
     /// - Parameters:
     ///   - sequence: The output stream of the child to read.
@@ -806,96 +812,50 @@ struct ShellRunner {
     }
 
     /// Drains `stream` strictly in the order the readers wrote into it, and
-    /// writes the lines that each chunk completes into the store before it looks
-    /// at the next chunk.
+    /// writes each chunk to the files before it looks at the next chunk.
     ///
-    /// No other caller touches the buffer, and no other caller calls
-    /// `appendLines`, thus nothing can reorder the writes — see the header of
-    /// this file. Once `stream` ends, because each reader reached the end of its
-    /// own stream, it seals the buffer with `OutputBuffer.finish()` and writes
-    /// the part lines it still holds, and the marker of the truncation or the
-    /// placeholder of the binary content.
+    /// No other caller writes to the files, thus nothing can reorder the lines —
+    /// see the header of this file. Once `stream` ends, because each reader
+    /// reached the end of its own stream, it finishes the files.
     ///
-    /// This is also the point of the tee for each live view of the output: a
-    /// chunk goes to every stream of `outputChunkStreams` BEFORE the line
-    /// buffer sees it, because a live view exists to be prompt and to offer a
-    /// chunk never blocks. The bytes go on untouched: no `OutputBuffer` stands
-    /// on that path, thus no cap of `maxOutputSize`, no marker of truncation
-    /// and no placeholder of binary content reach it. Those belong to the
-    /// stored log, and not to a stream that keeps the bytes exactly as they
-    /// came.
+    /// This is also the point of the tee for each live view of the output. The
+    /// bytes go on untouched: no cap, no marker of truncation and no placeholder
+    /// of binary content reach a live view.
     ///
-    /// The list is read one time, above the loop, thus each chunk of one run
-    /// reaches the same views and a read of the list costs nothing per chunk.
+    /// A write that fails kills the process group, and the task ends. The
+    /// readers still drain the pipes until the dead group closes them.
     ///
     /// - Parameters:
     ///   - stream: The shared queue of chunks.
-    ///   - commandID: The completion token of the run.
-    /// - Throws: What `state.appendLines` throws.
-    private func consume(_ stream: AsyncStream<StreamChunk>, commandID: String) async throws {
-        var buffer = OutputBuffer(maxSize: maxOutputSize)
+    ///   - output: The files of the command.
+    ///   - processGroup: The right to kill the process group of the child.
+    private func consume(
+        _ stream: AsyncStream<StreamChunk>, into output: ShellCommandOutput, stopping processGroup: ProcessGroupKill
+    ) async {
         let liveViews = outputChunkStreams
-        for await chunk in stream {
-            for live in liveViews {
-                live.send(
-                    commandID: commandID, from: chunk.stream, bytes: chunk.bytes,
-                    maxSize: maxOutputSize)
+        do {
+            for await chunk in stream {
+                try output.append(chunk.bytes, from: chunk.stream)
+                await state.outputGrew(commandID: output.commandID)
+                for live in liveViews {
+                    live.send(commandID: output.commandID, from: chunk.stream, bytes: chunk.bytes)
+                }
             }
-            try await flush(chunk, into: &buffer, commandID: commandID)
-        }
-
-        let final = buffer.finish()
-        guard !final.stdout.isEmpty || !final.stderr.isEmpty else { return }
-        try await state.appendLines(
-            commandID: commandID, stdout: final.stdout, stderr: final.stderr)
-    }
-
-    /// Puts one chunk into `buffer` and writes the lines that the chunk
-    /// completes into the store.
-    ///
-    /// - Parameters:
-    ///   - chunk: The chunk the consumer took off the queue.
-    ///   - buffer: The private line buffer of this run.
-    ///   - commandID: The completion token of the run.
-    /// - Throws: What `state.appendLines` throws.
-    private func flush(
-        _ chunk: StreamChunk, into buffer: inout OutputBuffer, commandID: String
-    ) async throws {
-        let lines: [String]
-        switch chunk.stream {
-        case .stdout:
-            buffer.appendStdout(chunk.bytes)
-            lines = buffer.extractCompletedStdoutLines()
-        case .stderr:
-            buffer.appendStderr(chunk.bytes)
-            lines = buffer.extractCompletedStderrLines()
-        }
-        guard !lines.isEmpty else { return }
-        try await append(lines, from: chunk.stream, commandID: commandID)
-    }
-
-    /// Writes `lines` into the store under the stream they came from.
-    ///
-    /// - Parameters:
-    ///   - lines: The lines that completed.
-    ///   - stream: The stream they came from.
-    ///   - commandID: The completion token of the run.
-    /// - Throws: What `state.appendLines` throws.
-    private func append(
-        _ lines: [String], from stream: ShellOutputStream, commandID: String
-    ) async throws {
-        switch stream {
-        case .stdout:
-            try await state.appendLines(commandID: commandID, stdout: lines)
-        case .stderr:
-            try await state.appendLines(commandID: commandID, stderr: lines)
+            try output.finish()
+            await state.outputGrew(commandID: output.commandID)
+        } catch {
+            // `output.writeFailure` keeps the reason for the record.
+            processGroup.kill()
         }
     }
 
     // MARK: - The end of a run
 
-    /// Turns the flag of the time limit and the termination status of a child
-    /// into the outcome that `run` records and gives back.
+    /// Turns the two flags and the termination status of a child into the
+    /// outcome that `run` records and gives back.
+    ///
+    /// A failed write of the output comes first: the output is not complete,
+    /// whatever way the process ended.
     ///
     /// A time limit always reports `.timedOut` with `absentExitCode`, whatever
     /// way the process truly died — the `SIGKILL` of this runner killed it. A
@@ -904,11 +864,15 @@ struct ShellRunner {
     ///
     /// - Parameters:
     ///   - timedOut: Tells if the time limit fired.
+    ///   - outputFailed: Tells if a write of the output failed.
     ///   - terminationStatus: How the child ended.
     /// - Returns: The status and the exit code of the run.
     private func finalizeResult(
-        timedOut: Bool, terminationStatus: TerminationStatus
+        timedOut: Bool, outputFailed: Bool, terminationStatus: TerminationStatus
     ) -> Outcome {
+        if outputFailed {
+            return Outcome(status: .outputFailed, exitCode: Self.absentExitCode)
+        }
         if timedOut {
             return Outcome(status: .timedOut, exitCode: Self.absentExitCode)
         }

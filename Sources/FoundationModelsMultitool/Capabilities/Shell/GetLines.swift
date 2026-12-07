@@ -8,9 +8,9 @@
 // eventplan.md § "Consolidation of the siblings": "Captured content lives in
 // the store of the capability that owns it. Shell output stays in the
 // per-session dotfolder. `tools.shell.getLines` and `tools.shell.grepHistory`
-// read it as usual surface operations. They apply to a live background run
-// (`OutputBuffer` reads while the child runs) and to a completed run (the store
-// stays after the run)."
+// read it as usual surface operations." They apply to a background run that is
+// still going and to a completed run. Since 2026-12-06 the output is in the
+// files of `ShellCommandOutput`.
 //
 // This verb is the CONTENT plane, and it is no run-plane surface. It reads what
 // a run has written up to now, and it never waits for a run to write more. The
@@ -24,9 +24,9 @@
 // `RunPlane` of FoundationModelsExtras (see
 // `ShellState.startCommand(_:commandID:)`). The verb mints nothing.
 //
-// The buffer of a run is private to `ShellRunner.consume`, which writes the
-// lines each chunk completes into `ShellState` as the chunks arrive. Thus a
-// read of the store IS the read of the capture, and a run that is still going
+// `ShellRunner.consume` writes each chunk to the files of the command as it
+// arrives. Thus a read of the files IS the read of the capture, and a run that
+// is still going
 // answers with the output it wrote before this read.
 //
 // A read the store cannot make stays IN BAND, as a `correction` beside an empty
@@ -78,8 +78,8 @@ struct GetLinesResult {
     /// The lines the read covered, each one formatted `"{lineNumber}: {text}"`.
     var lines: [String]
 
-    /// The status of the run now — `running`, `completed`, `killed` or
-    /// `timed_out` — or `nil` when the read carries a correction instead.
+    /// The status of the run now — `running`, `completed`, `killed`,
+    /// `timed_out` or `output_failed` — or `nil` when the read carries a correction instead.
     ///
     /// This is how the model learns whether more output is still to come:
     /// `running` says to read again later, and any other value says the run
@@ -120,8 +120,9 @@ extension GetLines {
     /// - Parameter arguments: The run to read, and the lines of it.
     /// - Returns: The lines the read covered, or the correction that says why
     ///   it covered none.
-    /// - Throws: What `ShellState.getLines` throws for a log file that does not
-    ///   read. A token no command ran under does not reach it.
+    /// - Throws: What `ShellState.getLines` throws for an output that does not
+    ///   read. A token no command ran under does not reach it, and an output
+    ///   whose files were removed is a correction.
     func call(arguments: GetLinesArguments) async throws -> GetLinesResult {
         let start = arguments.start ?? Self.firstLineNumber
         if let correction = Self.rangeCorrection(start: start, end: arguments.end) {
@@ -142,8 +143,12 @@ extension GetLines {
                 Self.unknownTokenCorrection(arguments.commandID), commandID: arguments.commandID)
         }
 
-        let lines = try await state.getLines(
-            commandID: record.id, start: start, end: arguments.end)
+        let lines: [LogLine]
+        do {
+            lines = try await state.getLines(commandID: record.id, start: start, end: arguments.end)
+        } catch let error as ShellStateError {
+            return Self.corrected(error.description, commandID: record.id)
+        }
         return GetLinesResult(
             commandID: record.id,
             first: lines.first?.lineNumber ?? Self.emptyRangeBound,

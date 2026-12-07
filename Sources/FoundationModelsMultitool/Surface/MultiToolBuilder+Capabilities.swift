@@ -18,8 +18,9 @@ extension MultiTool.Builder {
     /// renders no `tools.shell` namespace at all.
     ///
     /// - Parameters:
-    ///   - storeDirectory: the directory each run's history and captured
-    ///     output are written into. Defaults to `<cwd>/.shell`.
+    ///   - storeDirectory: the directory the captured output of each run is
+    ///     written into. Defaults to `.shell` in the temporary folder of the
+    ///     user.
     ///   - outputChunkStream: the live view of the output a subscribed host
     ///     reads. Defaults to teeing nothing.
     ///   - defaultWorkingDirectory: the directory a `tools.shell.execute`
