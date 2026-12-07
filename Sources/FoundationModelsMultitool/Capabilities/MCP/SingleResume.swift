@@ -1,20 +1,17 @@
 // `SingleResume` — one continuation, two racing tasks, one resumption.
 //
 // A behavioral port of the private `SingleResume` class of
-// `../FoundationModelsMCP/Sources/FoundationModelsMCP/MCPServer.swift`. It
-// stands in a file of its own because two extensions of `MCPServer`, in two
-// files, race through it: the connect attempt against its timeout, and the
-// bounded wait of the client-operation queue.
+// `../FoundationModelsMCP/Sources/FoundationModelsMCP/MCPServer.swift`. The
+// wait of `MCPServer` for the end of a client races through it.
 
 import Synchronization
 
 /// Serializes the single resumption of a shared `CheckedContinuation` between
 /// two racing tasks.
 ///
-/// `MCPServer` races a connect attempt against its own timeout, and a queued
-/// client operation against a grace period — two independent, un-joined
-/// tasks, where the answer of the winner is the answer of the caller and the
-/// loser keeps running to no effect. `CheckedContinuation.resume(with:)` traps
+/// `MCPServer` races the teardown of a client against the close of its
+/// transport: two independent events, where the first one ends the wait and the
+/// later one has no effect. `CheckedContinuation.resume(with:)` traps
 /// when it is called more than one time; this guards that with a `Mutex`, so
 /// the task that finishes first wins and the later resume attempt is dropped,
 /// with no data race over which one gets there first.

@@ -185,30 +185,15 @@ struct ResilienceTests {
         return (logger, discarded, applied)
     }
 
-    /// Waits for the first of three events: `discarded` opened, `applied`
-    /// opened, or `closed` opened. Then the test fails at once unless the
-    /// discard came.
+    /// Waits until `server` emitted its next catalog snapshot — the failure
+    /// event of a wait for a discard. A late result that is not discarded emits
+    /// one, when the server was ready before.
     ///
-    /// A stale attempt that discards its late result writes the discard
-    /// record, and only then tears its own client down and closes its
-    /// transport. Thus when `closed` opened, the discard record came before
-    /// it, unless the attempt did not discard. A late success that is not
-    /// discarded opens `applied`, and a late failure that is not discarded
-    /// closes the transport. Thus each path ends the wait.
-    ///
-    /// - Parameters:
-    ///   - discarded: The gate that the discard record opens.
-    ///   - applied: The gate that the record of a ready attempt opens.
-    ///   - closed: The gate that the close of the transport of the attempt
-    ///     opens.
-    /// - Throws: When the attempt did not discard its late result, or when
-    ///   the task is cancelled first.
-    private func waitForTheDiscard(
-        _ discarded: TestGate, orApplied applied: TestGate, orClosed closed: TestGate
-    ) async throws {
-        try await EventRace.requireOpen(
-            discarded, orFirstOf: { try? await applied.wait() }, { try? await closed.wait() },
-            orFail: "the stale attempt did not discard its late result")
+    /// - Parameter server: The server.
+    private static func waitForCatalogSnapshot(of server: MCPServer) async {
+        for await _ in await server.catalogUpdates {
+            return
+        }
     }
 
     /// Starts a fresh `ScriptedServer` on the server end of an in-memory pair
@@ -308,26 +293,26 @@ struct ResilienceTests {
         await #expect(throws: MCPServerError.self) {
             try await connecting.value
         }
-        await expectStillConnecting(server)
+        await expectTimedOut(server)
     }
 
-    /// Runs one ``oneGatedAttempt`` connect over `gated`, and ends only the
-    /// timeout of ``gatedConnectTimeout`` when the connect of `gated` is in
-    /// flight. Then the attempt is a straggler that holds its connect at the
-    /// gate of `gated`, and each later timeout of another duration still
+    /// Runs one ``oneGatedAttempt`` connect over `held`, and ends only the
+    /// timeout of ``gatedConnectTimeout`` when the connect of `held` is in
+    /// flight. Then the attempt is a straggler: `held` holds its connect, also
+    /// after the server closed it, and each later timeout of another duration still
     /// waits on `attemptClock`. The waits for the timeout and for the connect
-    /// of `gated` also end when the first attempt ends, and the test then
+    /// of `held` also end when the first attempt ends, and the test then
     /// fails at once.
     ///
     /// - Parameters:
-    ///   - gated: The transport whose connect the straggler holds.
+    ///   - held: The transport that holds the connect of the straggler.
     ///   - server: The server to connect. Its attempt clock is `attemptClock`.
     ///   - attemptClock: The clock the timeout of each attempt sleeps on.
     private func orphanStraggler(
-        over gated: GatedConnectTransport, on server: MCPServer, attemptClock: GatedClock
+        over held: HeldConnectTransport, on server: MCPServer, attemptClock: GatedClock
     ) async throws {
-        let firstAttempt = try await startAttemptHeld(at: gated.connectArrival, attemptClock: attemptClock) {
-            try await server.connect(via: gated, backoffPolicy: Self.oneGatedAttempt)
+        let firstAttempt = try await startAttemptHeld(at: held.connectArrival, attemptClock: attemptClock) {
+            try await server.connect(via: held, backoffPolicy: Self.oneGatedAttempt)
         }.task
         attemptClock.open(sleepsOf: Self.gatedConnectTimeout)
         await #expect(throws: MCPServerError.self) {
@@ -363,14 +348,13 @@ struct ResilienceTests {
         )
     }
 
-    /// Records a failure unless `server` is `.connecting` — the state an
-    /// orphaned attempt, still blocked on a gate, leaves behind once the
-    /// retry loop gave up.
+    /// Records a failure unless `server` is `.faulted` with the timeout of its
+    /// last attempt — the state that a retry loop leaves when its last attempt
+    /// passed the time limit.
     ///
     /// - Parameter server: The server to read.
-    private func expectStillConnecting(_ server: MCPServer) async {
-        let state = await server.state
-        #expect(state == .connecting, "expected .connecting, the orphaned attempt is still blocked")
+    private func expectTimedOut(_ server: MCPServer) async {
+        #expect(await server.state == .faulted(String(describing: MCPServerError.connectAttemptTimedOut)))
     }
 
     /// Starts a disconnect of `server`, waits until the disconnect called
@@ -578,9 +562,9 @@ struct ResilienceTests {
     /// timeout of the attempt only then. Thus the timeout always wins, however
     /// slow the machine is.
     ///
-    /// The test waits for the record of the discard, the last step of the
-    /// orphaned attempt, and then reads the state. It waits for no fixed
-    /// time.
+    /// The connect closes the transport before it throws, and the close ends the
+    /// hold of the attempt. A late success then has no transport. A transport
+    /// that stays open reaches `.ready` after the release.
     @Test
     func lateResolvingAttemptAfterExhaustionIsDiscarded() async throws {
         let (scripted, clientTransport) = try await makeScriptedPair()
@@ -592,53 +576,55 @@ struct ResilienceTests {
         // The `ensuring` opens the gate on each path. Thus no attempt stays
         // parked at the gate when the body throws.
         try await ensuring({ await gated.release() }) {
-            // The gate stays closed past connectTimeout, so this attempt times
-            // out and backoff is exhausted while the orphaned attempt is still
-            // blocked in the background.
             try await connectUntilOrphaned(server, attemptClock: attemptClock, inFlight: gated.connectArrival) {
                 try await server.connect(via: gated, backoffPolicy: Self.oneGatedAttempt)
             }
+            #expect(await gated.isClosed)
 
-            // Now let the orphaned attempt succeed, and wait until the server
-            // discarded its late result.
             await gated.release()
-            try await waitForTheDiscard(discarded, orApplied: applied, orClosed: gated.closeArrival)
+            try await EventRace.requireOpen(
+                discarded, orFirstOf: { try? await applied.wait() },
+                orFail: "the stale attempt did not discard its late result")
 
-            // The late success was discarded: no identity, and not ready.
+            // The late result was discarded: no identity, and the same state.
             #expect(await server.identity == nil)
-            #expect(await server.state != .ready)
+            await expectTimedOut(server)
         }
         withExtendedLifetime(scripted) {}
     }
 
     /// The sibling of ``lateResolvingAttemptAfterExhaustionIsDiscarded()``
-    /// for the other stale-generation guard — the one in the `catch` block,
-    /// which discards a late FAILURE. The wrapped `FlakyConnectTransport`
-    /// makes the now-late attempt fail its handshake instead of succeeding,
-    /// so this proves the late failure never reaches `.faulted` either.
+    /// for a late FAILURE. The transport holds its connect also after the close,
+    /// and the connect then fails. The server was ready before. Thus a late
+    /// failure that is not discarded emits a catalog snapshot, and that is the
+    /// failure event.
     @Test
     func lateFailingAttemptAfterExhaustionIsDiscarded() async throws {
         let (scripted, clientTransport) = try await makeScriptedPair()
-        let flaky = FlakyConnectTransport(wrapping: clientTransport, failingConnectAttempts: 1)
-        let gated = GatedConnectTransport(wrapping: flaky)
+        let held = HeldConnectTransport()
         let attemptClock = GatedClock()
-        let (logger, discarded, applied) = makeStaleConnectDiscardLogger()
+        let (logger, discarded, _) = makeStaleConnectDiscardLogger()
         let server = makeServer(clock: ManualClock(), connectAttemptClock: attemptClock, logger: logger)
 
-        // The `ensuring` opens the gate on each path.
-        try await ensuring({ await gated.release() }) {
-            try await connectUntilOrphaned(server, attemptClock: attemptClock, inFlight: gated.connectArrival) {
-                try await server.connect(via: gated, backoffPolicy: Self.oneGatedAttempt)
+        try await MCPTestSupport.withConnection(of: server) {
+            try await ensuring({ await held.releaseAndWaitForEnd() }) {
+                try await server.connect(via: clientTransport)
+                await Self.waitForCatalogSnapshot(of: server)
+                try await connectUntilOrphaned(server, attemptClock: attemptClock, inFlight: held.connectArrival) {
+                    try await server.connect(via: held, backoffPolicy: Self.oneGatedAttempt)
+                }
+                // The snapshot of the timeout.
+                try #require(await server.catalogEpoch == 2)
+                await Self.waitForCatalogSnapshot(of: server)
+
+                held.release()
+                try await EventRace.requireOpen(
+                    discarded, orFirstOf: { await Self.waitForCatalogSnapshot(of: server) },
+                    orFail: "the stale attempt did not discard its late failure")
+
+                // The state stays where the reported exhaustion left it.
+                await expectTimedOut(server)
             }
-
-            // Now let the orphaned attempt fail its handshake, and wait until the
-            // server discarded the late failure.
-            await gated.release()
-            try await waitForTheDiscard(discarded, orApplied: applied, orClosed: gated.closeArrival)
-
-            // The late failure was discarded too: the state stays where the
-            // reported exhaustion left it, and is not overwritten with `.faulted`.
-            #expect(await server.state == .connecting)
         }
         withExtendedLifetime(scripted) {}
     }
@@ -688,62 +674,55 @@ struct ResilienceTests {
     /// connect of its own client: a straggler. Each attempt has its own
     /// client, thus the retry connects at once over its own transport, and
     /// does not wait for the straggler. When the straggler ends later, the
-    /// generation guard discards its result, and the straggler closes its
-    /// own transport. The current connection stays the connection of the
-    /// retry.
+    /// generation guard discards its result. The current connection stays the
+    /// connection of the retry.
     ///
     /// The order is fixed, and no load can change it (card `^kdtrmhv`):
     ///
-    /// 1. The first attempt holds its connect at the gate of its transport,
-    ///    and the test ends only its timeout.
+    /// 1. The transport of the first attempt holds its connect, also after the
+    ///    server closed it, and the test ends only the timeout of the attempt.
     /// 2. The retry connects over its own transport and reaches `.ready`.
     ///    Its timeout has another duration, and never ends.
     /// 3. The test lets the straggler end, and waits for the record of the
-    ///    discard and for the close of the transport of the straggler.
+    ///    discard. A result that is not discarded emits a catalog snapshot.
     /// 4. A call of the tool that only the server of the retry serves
     ///    succeeds: the current connection did not change.
     @Test
     func aStragglerThatEndsAfterTheRetryLeavesTheConnectionOfTheRetry() async throws {
-        let (straggler, stragglerTransport) = try await makeScriptedPair(name: "straggler-server")
-        let gated = GatedConnectTransport(wrapping: stragglerTransport)
+        let held = HeldConnectTransport()
         let fresh = ScriptedServer(name: "fresh-server")
         await fresh.addTool(Self.retryOnlyTool)
         let freshTransport = try await MCPTestSupport.clientTransport(serving: fresh, over: .inMemory)
         let attemptClock = GatedClock()
-        // The retry reaches `.ready` and writes the record that opens the
-        // second gate. Thus the wait for the discard of the straggler does
-        // not use that gate.
         let (logger, discarded, _) = makeStaleConnectDiscardLogger()
         let server = makeServer(connectAttemptClock: attemptClock, logger: logger)
 
         try await MCPTestSupport.withConnection(of: server) {
-            // The inner `ensuring` opens the gate also when the body throws.
-            try await ensuring({ await gated.release() }) {
+            // The inner `ensuring` ends the hold also when the body throws.
+            try await ensuring({ await held.releaseAndWaitForEnd() }) {
                 // 1. The straggler holds its connect.
-                try await orphanStraggler(over: gated, on: server, attemptClock: attemptClock)
+                try await orphanStraggler(over: held, on: server, attemptClock: attemptClock)
 
                 // 2. The retry becomes ready while the straggler still holds its connect.
                 try await server.connect(via: freshTransport, backoffPolicy: Self.oneRetryAttempt)
                 #expect(await server.state == .ready)
-                #expect(await gated.isOpen == false)
+                #expect(!held.connectEnd.isOpen)
+                await Self.waitForCatalogSnapshot(of: server)
 
-                // 3. The straggler ends: its result is discarded, and its transport closes.
-                // The wait for the discard also ends when the transport closes.
-                await gated.release()
+                // 3. The straggler ends: its result is discarded.
+                held.release()
                 try await EventRace.requireOpen(
-                    discarded, orFirstOf: { try? await gated.closeArrival.wait() },
+                    discarded, orFirstOf: { await Self.waitForCatalogSnapshot(of: server) },
                     orFail: "the straggler did not discard its late result")
-                try await gated.closeArrival.wait()
 
                 // 4. The connection of the retry still answers.
                 let result = try await server.call(name: Self.retryOnlyToolName)
                 #expect(result.isError != true)
                 #expect(result.content == [.text(text: Self.retryOnlyToolText, annotations: nil, _meta: nil)])
                 #expect(await server.state == .ready)
-                #expect(await gated.isOpen == false)
             }
         }
-        withExtendedLifetime((straggler, fresh)) {}
+        withExtendedLifetime(fresh) {}
     }
 
     // MARK: - The teardown ends each straggler and each pending attempt
@@ -767,41 +746,43 @@ struct ResilienceTests {
         return (teardown.task, teardown.ended.isOpen)
     }
 
-    /// A teardown must not wait forever for work that it can stop. A
-    /// straggler whose transport `connect()` never returns is ended by the
+    /// A teardown must not wait forever for work that it can stop. An
+    /// attempt whose transport `connect()` never returns is ended by the
     /// teardown: the teardown calls the `disconnect()` of that transport
     /// itself, and returns once the transport closed.
     ///
     /// The order is fixed, and no load can change it (card `^kdtrmhv`):
     ///
-    /// 1. The first attempt holds its connect at the gate of its transport,
-    ///    and the test ends only its timeout. The test never opens that gate.
+    /// 1. The attempt holds its connect at the gate of its transport. The test
+    ///    never opens that gate, and it never ends the timeout.
     /// 2. The teardown starts. The test waits for the first of two events:
     ///    the teardown returned, or the teardown waits for a close.
     /// 3. The teardown returned first. The transport closed, and its
     ///    `connect()` ended because of that close.
     ///
-    /// A teardown that waits for the straggler makes step 3 fail as a check:
-    /// the test then opens the gate itself, so that the straggler ends and
+    /// A teardown that waits for the attempt makes step 3 fail as a check:
+    /// the test then opens the gate itself, so that the attempt ends and
     /// the test ends. A body that throws also opens the gate, after the
     /// body: thus no attempt stays parked at the gate. On the path that
     /// passes, the gate opens only after each check.
     @Test
-    func disconnectEndsAStragglerWhoseConnectNeverReturns() async throws {
-        let (straggler, stragglerTransport) = try await makeScriptedPair(name: "straggler-server")
-        let gated = GatedConnectTransport(wrapping: stragglerTransport)
+    func disconnectEndsAnAttemptWhoseConnectNeverReturns() async throws {
+        let (scripted, clientTransport) = try await makeScriptedPair()
+        let gated = GatedConnectTransport(wrapping: clientTransport)
         let attemptClock = GatedClock()
         let server = makeServer(connectAttemptClock: attemptClock)
 
         try await ensuring({ await gated.release() }) {
-            // 1. The straggler holds its connect, and the gate never opens.
-            try await orphanStraggler(over: gated, on: server, attemptClock: attemptClock)
+            // 1. The attempt holds its connect, and the gate never opens.
+            let connecting = try await startAttemptHeld(at: gated.connectArrival, attemptClock: attemptClock) {
+                try await server.connect(via: gated, backoffPolicy: Self.oneGatedAttempt)
+            }.task
 
             // 2. The teardown starts.
             let (teardown, returnedFirst) = try await startTeardown(of: server)
 
-            // 3. The teardown ended the straggler.
-            #expect(returnedFirst, "the teardown waits for a straggler whose connect never returns")
+            // 3. The teardown ended the attempt.
+            #expect(returnedFirst, "the teardown waits for an attempt whose connect never returns")
             if !returnedFirst {
                 await gated.release()
             }
@@ -814,8 +795,9 @@ struct ResilienceTests {
             #expect(await gated.connectEndedByClose)
             #expect(await gated.isOpen == false)
             #expect(await server.state == .disconnected)
+            await #expect(throws: CancellationError.self) { try await connecting.value }
         }
-        withExtendedLifetime(straggler) {}
+        withExtendedLifetime(scripted) {}
     }
 
     /// The factory of an attempt can return a transport after the teardown
@@ -883,8 +865,8 @@ struct ResilienceTests {
     /// old client was taken out before the disconnect waited.
     ///
     /// The fresh transport holds its own connect at a gate, thus the fresh
-    /// connect cannot reach `.ready` before the first disconnect wrote
-    /// `.disconnected`.
+    /// connect is still in flight when the first disconnect ends. The state
+    /// belongs to the fresh connect then.
     @Test func freshConnectIsNotBlockedByADisconnectWhoseTransportHangs() async throws {
         let (initial, clientTransport1) = try await makeScriptedPair(name: "initial-server")
         let gatedDisconnect = GatedDisconnectTransport(wrapping: clientTransport1)
@@ -916,11 +898,11 @@ struct ResilienceTests {
                     untilOpen: spy.connectArrival, orFail: "the fresh connect ended before it connected its transport"
                 ).task
 
-                // The first disconnect ends, and writes `.disconnected`. Then the
+                // The first disconnect ends, and writes no state. Then the
                 // fresh attempt ends, and writes `.ready`.
                 await gatedDisconnect.release()
                 try await firstDisconnect.value
-                #expect(await server.state == .disconnected)
+                #expect(await server.state == .connecting)
                 await gatedConnect.release()
                 try await attempt2.value
                 #expect(await server.state == .ready)
@@ -943,7 +925,8 @@ struct ResilienceTests {
     /// 2. A connect makes a new client over a new transport, and returns.
     /// 3. The test lets the old transport close, and waits until the
     ///    disconnect returned.
-    /// 4. The new connection must still answer a request.
+    /// 4. The state must still be `.ready`, and the new connection must still
+    ///    answer a request.
     @Test func aLateDisconnectOfAnOldClientNeverClosesTheCurrentConnection() async throws {
         let (initial, clientTransport1) = try await makeScriptedPair(name: "initial-server")
         let gatedDisconnect = GatedDisconnectTransport(wrapping: clientTransport1)
@@ -968,6 +951,7 @@ struct ResilienceTests {
                 try await firstDisconnect.value
 
                 // 4. The new connection still answers.
+                #expect(await server.state == .ready)
                 _ = try await newClient.listTools()
                 #expect(await server.client === newClient)
             }
@@ -987,8 +971,8 @@ struct ResilienceTests {
     ///    attempt arms its timeout.
     /// 2. The explicit `connect(via:)` makes its own client, and reaches
     ///    `.ready` at once: it does not wait for the hung attempt.
-    /// 3. The test ends the timeout of the hung attempt. The reconnect throws
-    ///    `CancellationError`, and its stale result must not move the state.
+    /// 3. The reconnect throws `CancellationError`. The test also ends the timeout
+    ///    of the hung attempt, and that must not move the state.
     @Test
     func explicitConnectDuringInFlightReconnectWins() async throws {
         let counter = CallCounter()

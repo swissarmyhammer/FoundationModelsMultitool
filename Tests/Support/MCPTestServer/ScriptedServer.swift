@@ -735,7 +735,21 @@ public actor ScriptedServer {
             inputSchema: JSONSchemaBuilder.emptySchema
         ) { [weak self] _ in
             try await Self.withResolvedSelf(self) { instance in
+                // The first question is in a task of its own, and not in an
+                // `async let`. When the second question throws and the client
+                // did not answer the first one, the call must end: the client
+                // then gets the error of the call, and a test that fails ends.
+                // `MCP.Server.requestElicitation` reads no cancel: it awaits a
+                // task that the SDK makes itself, and only the answer of the
+                // client or `MCP.Server.stop()` ends that wait. Thus an
+                // `async let` makes the failed call wait for the first answer,
+                // which can never come. No form ends both the call and every
+                // task at once: some task must await the SDK, and that task
+                // stays until the SDK ends its wait. This form keeps the call
+                // free, and the cancel below ends the task at once when the SDK
+                // reads a cancel.
                 let first = Task { try await instance.ask(messages.first, requestedSchema: requestedSchema) }
+                defer { first.cancel() }
                 await beforeSecond()
                 _ = try await instance.ask(messages.second, requestedSchema: requestedSchema)
                 return Self.buildElicitationResult(from: try await first.value)
