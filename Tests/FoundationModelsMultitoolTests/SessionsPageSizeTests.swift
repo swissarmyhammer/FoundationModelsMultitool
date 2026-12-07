@@ -52,6 +52,17 @@ struct SessionsPageSizeTests {
     /// The number of items that a transcript gets between two calls.
     private static let addedItems = 2
 
+    /// The text of the messages and of the turns that a case repeats.
+    private static let repeatedText = "continue"
+
+    /// The messages of ``repeatedText`` in a transcript with no dates: the
+    /// message before the cursor of the first page, and the message at it.
+    private static let repeatedMessages: Set = [firstPage, firstPage + 1]
+
+    /// The turns of ``repeatedText``: the last turn of the first page, and
+    /// the turn before it.
+    private static let repeatedTurns: Set = [firstPage - 1, firstPage]
+
     /// The number of sessions before the cursor of the cursor cases.
     private static let sessionsBeforeCursor = 3
 
@@ -110,7 +121,8 @@ struct SessionsPageSizeTests {
                     session.sourceID = "external-\(number)"
                     return session
                 },
-                hostPageSize: hostPageSize, batches: Host.turns(count, answerText: messageText))
+                hostPageSize: hostPageSize, cursorNamesLastRow: true,
+                batches: Host.turns(count, answerText: messageText))
             let messages = (1...count).map { Source.message($0, .agent, messageText ?? "answer") }
             let source = Source(messages: messages, externalMessages: messages)
             tool = try SessionsTool(directory: directory, externalSessionHost: host, messageSource: source)
@@ -125,9 +137,11 @@ struct SessionsPageSizeTests {
         ///   - inserted: True when the transcript has one more message and one
         ///     more turn at its start, as after a resume that wrote the history
         ///     again.
+        ///   - addsExternalSession: True when the host has one more session at
+        ///     the start of its list, as after a new record of another agent.
         /// - Returns: The tool.
         /// - Throws: What the initializer of the tool throws.
-        func tool(count: Int, inserted: Bool = false) throws -> SessionsTool {
+        func tool(count: Int, inserted: Bool = false, addsExternalSession: Bool = false) throws -> SessionsTool {
             let first = Source.message(1, .user, "inserted")
             let messages = (1...count).map { Source.message($0, .agent, "answer") }
             let shifted =
@@ -141,7 +155,8 @@ struct SessionsPageSizeTests {
                 Host.entry("user_message_chunk", text: "inserted"), Host.entry("agent_message_chunk", text: "inserted"),
             ])
             let turns = (inserted ? [insertedTurn] : []) + Host.turns(count)
-            let host = Host(sessions: host.sessions, batches: turns)
+            let sessions = (addsExternalSession ? [Host.addedSession] : []) + host.sessions
+            let host = Host(sessions: sessions, cursorNamesLastRow: true, batches: turns)
             return try SessionsTool(
                 directory: directory, externalSessionHost: host,
                 messageSource: Source(messages: shifted, externalMessages: shifted))
@@ -229,6 +244,24 @@ struct SessionsPageSizeTests {
         case .externalSessions: world.host.sessions.map(\.sourceID)
         case .messages, .turns, .externalMessages: (1...world.sessions.count).map(String.init)
         }
+    }
+
+    /// A tool over the sessions of a world, with other messages or other
+    /// turns.
+    ///
+    /// - Parameters:
+    ///   - world: The world.
+    ///   - messages: The messages of each session. The default is none.
+    ///   - batches: The batches of each external session. The default is
+    ///     none.
+    /// - Returns: The tool.
+    /// - Throws: What the initializer of the tool throws.
+    private static func tool(
+        over world: World, messages: [SessionTranscriptMessage] = [], batches: [ExternalSessionUpdateBatch] = []
+    ) throws -> SessionsTool {
+        try SessionsTool(
+            directory: world.directory, externalSessionHost: Host(sessions: world.host.sessions, batches: batches),
+            messageSource: Source(messages: messages, externalMessages: messages))
     }
 
     /// Calls a list of the tool as a host that mounts the tool directly does.
@@ -376,7 +409,9 @@ struct SessionsPageSizeTests {
 
     @Test(
         "a cursor wins over entry, fromTurn and offset",
-        arguments: [(ToolList.messages, "entry"), (.externalMessages, "fromTurn"), (.turns, "offset")])
+        arguments: [
+            (ToolList.messages, "entry"), (.externalMessages, "fromTurn"), (.turns, "offset"), (.turns, "fromTurn"),
+        ])
     func aCursorWins(_ list: ToolList, _ field: String) async throws {
         let other: (String, any ConvertibleToGeneratedContent) =
             field == "entry" ? (field, Source.entryID(1)) : (field, 1)
@@ -398,8 +433,10 @@ struct SessionsPageSizeTests {
         let first = try await Self.call(list, in: world, page)
         let cursor = try #require(list.next(in: first), "answer: \(first)")
         let expected = Self.expected(of: list, in: world)
-        world.directory.register(Fixtures.summary(id: ULID(), lastUsedAt: Fixtures.fixedDate))
-        let grown = try world.tool(count: Self.fewItems + Self.addedItems)
+        // The new session is newer than each session of the world, so it is the first one of the list.
+        let newest = Fixtures.fixedDate.addingTimeInterval(TimeInterval(Self.fewItems + 1))
+        world.directory.register(Fixtures.summary(id: ULID(timestamp: newest), lastUsedAt: newest))
+        let grown = try world.tool(count: Self.fewItems + Self.addedItems, addsExternalSession: true)
 
         let second = try await grown.call(
             arguments: Fixtures.payload(list.opString, Self.fields(of: list, in: world) + page + [cursor]))
@@ -420,6 +457,98 @@ struct SessionsPageSizeTests {
             arguments: Fixtures.payload(list.opString, Self.fields(of: list, in: world) + [cursor]))
 
         #expect(second.hasPrefix("INVALID_CURSOR"), "answer: \(second)")
+    }
+
+    @Test(
+        "the refusal of a cursor of a transcript that a resume wrote again does not tell to give that cursor again",
+        arguments: ToolList.allCases.filter { $0 != .sessions && $0 != .externalSessions })
+    func theRefusalOfARewrittenTranscriptStartsAgain(_ list: ToolList) async throws {
+        let world = try World(Self.fewItems)
+        let first = try await Self.call(list, in: world, [("limit", Self.firstPage)])
+        let cursor = try #require(list.next(in: first), "answer: \(first)")
+        let rewritten = try world.tool(count: Self.fewItems, inserted: true)
+
+        let second = try await rewritten.call(
+            arguments: Fixtures.payload(list.opString, Self.fields(of: list, in: world) + [cursor]))
+
+        #expect(!second.contains("the cursor that the answer before gives"), "answer: \(second)")
+    }
+
+    @Test(
+        "a cursor of a message with no entry id is refused after a resume wrote the transcript again",
+        arguments: [true, false])
+    func aCursorOfAMessageWithNoEntryIsRefused(_ dated: Bool) async throws {
+        let world = try World(Self.fewItems)
+        let texts = (1...Self.fewItems).map { number in
+            dated || Self.repeatedMessages.contains(number) ? Self.repeatedText : "message \(number)"
+        }
+        let messages = texts.enumerated().map { place, text in
+            SessionTranscriptMessage(
+                number: place + 1, entryID: nil, kind: .user, author: nil,
+                date: dated ? Fixtures.fixedDate.addingTimeInterval(TimeInterval(place)) : nil, title: nil, text: text)
+        }
+        let inserted = SessionTranscriptMessage(
+            number: 1, entryID: nil, kind: .user, author: nil, date: nil, title: nil, text: "inserted")
+        let rewritten = [inserted] + messages.map { message in
+            var moved = message
+            moved.number += 1
+            return moved
+        }
+        let id: (String, any ConvertibleToGeneratedContent) = ("id", world.sessions[0].id.ulidString)
+        let first = try await Self.tool(over: world, messages: messages).call(
+            arguments: Fixtures.payload("read session", [id, ("limit", Self.firstPage)]))
+        let cursor = try #require(ToolList.messages.next(in: first), "answer: \(first)")
+
+        let second = try await Self.tool(over: world, messages: rewritten).call(
+            arguments: Fixtures.payload("read session", [id, cursor]))
+
+        #expect(second.hasPrefix("INVALID_CURSOR"), "answer: \(second)")
+    }
+
+    @Test("a cursor of a turn is refused after a resume wrote an equal turn of another time in its place")
+    func aCursorOfAnEqualTurnOfAnotherTimeIsRefused() async throws {
+        let world = try World(Self.fewItems)
+        let batches = (1...Self.fewItems).map { number in
+            let text = Self.repeatedTurns.contains(number) ? Self.repeatedText : "prompt \(number)"
+            let entries = [Host.entry("user_message_chunk", text: text), Host.entry("agent_message_chunk", text: text)]
+            return ExternalSessionUpdateBatch(
+                entries: entries.map { entry in
+                    var dated = entry
+                    dated.timestamp = Fixtures.fixedDate.addingTimeInterval(TimeInterval(number))
+                    return dated
+                })
+        }
+        let inserted = ExternalSessionUpdateBatch(entries: [
+            Host.entry("user_message_chunk", text: "inserted"), Host.entry("agent_message_chunk", text: "inserted"),
+        ])
+        let fields = Self.fields(of: .turns, in: world)
+        let first = try await Self.tool(over: world, batches: batches).call(
+            arguments: Fixtures.payload("read external session", fields + [("turns", Self.firstPage)]))
+        let cursor = try #require(ToolList.turns.next(in: first), "answer: \(first)")
+
+        let second = try await Self.tool(over: world, batches: [inserted] + batches).call(
+            arguments: Fixtures.payload("read external session", fields + [cursor]))
+
+        #expect(second.hasPrefix("INVALID_CURSOR"), "answer: \(second)")
+    }
+
+    @Test("a cursor of a turn with the largest count gives each turn after the cursor")
+    func aTurnCursorWithTheLargestCountGivesTheRest() async throws {
+        let world = try World(Self.fewItems)
+        let first = try await Self.call(.turns, in: world, [("turns", Self.firstPage)])
+        let cursor = try #require(ToolList.turns.next(in: first)?.1 as? String, "answer: \(first)")
+        // The generated content of a call holds no Int.max, so the case gives it to the operation itself.
+        let read = ReadExternalSession(
+            source: Host.claudeCode, id: Self.externalID, fromTurn: nil, turns: .max, offset: nil, entry: nil,
+            limit: nil,
+            cursor: cursor)
+
+        let rest = try await read.execute(
+            in: SessionsToolContext(directory: world.directory, externalSessionHost: world.host))
+
+        #expect(
+            ToolList.turns.items(in: rest) == Array(Self.expected(of: .turns, in: world).dropFirst(Self.firstPage)),
+            "answer: \(rest)")
     }
 
     @Test("a cursor of one session is refused for another session")

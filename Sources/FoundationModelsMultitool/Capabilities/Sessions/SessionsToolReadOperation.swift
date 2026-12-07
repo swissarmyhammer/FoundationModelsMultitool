@@ -104,6 +104,11 @@ struct TranscriptPage: Sendable, Equatable {
     /// give, so that the page starts after the message that the call names.
     let hidesMessageAtStart: Bool
 
+    /// Each message of the transcript, the thoughts too, in the order of
+    /// their numbers: the cursor of a page reads the message before its
+    /// message.
+    private let transcript: [SessionTranscriptMessage]
+
     /// Selects a page of a transcript.
     ///
     /// A message with no entry id is never the entry of the request.
@@ -140,6 +145,16 @@ struct TranscriptPage: Sendable, Equatable {
         lastNumber = transcript.last?.number ?? 0
         hidesMessageAtStart =
             !request.includesThoughts && transcript.contains { $0.number == start && $0.kind == .thought }
+        self.transcript = transcript
+    }
+
+    /// The message before a message in the transcript, also when it is a
+    /// thought that the page does not give.
+    ///
+    /// - Parameter message: A message of the transcript.
+    /// - Returns: The message, or `nil` for the first message.
+    func message(before message: SessionTranscriptMessage) -> SessionTranscriptMessage? {
+        transcript.last { $0.number < message.number }
     }
 
     /// The page with only its first messages.
@@ -224,8 +239,8 @@ extension ReadSession {
     /// Reads the messages of the session `id`, or of the caller session.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: The messages of the page, and the offset of the next
-    ///   message. A corrective for an offset that is not valid, an entry that
+    /// - Returns: The messages of the page, and the cursor of the next
+    ///   page. A corrective for an offset that is not valid, an entry that
     ///   the session does not have, a server with no message source, a call with no `id` and no caller, an id that
     ///   names no session that the caller can see, and a source that fails.
     func execute(in context: SessionsToolContext) async throws -> String {
@@ -240,7 +255,7 @@ extension ReadSession {
             let source = try SessionsToolContext.requiredMessageSource(context.messageSource)
             let summary = try await context.existingSummary(of: try await target(in: context))
             let page = try await SessionsToolContext.transcriptPage(of: summary.id, from: source, for: request)
-            try start?.verify(first: page.messages.first, in: TranscriptCursor.scope(ofSession: summary.id.ulidString))
+            try start?.verify(page, in: TranscriptCursor.scope(ofSession: summary.id.ulidString))
             return try await SessionsToolPageText.fitted(
                 count: page.messages.count, restOfItem: SessionsToolText.restOfMessage,
                 whole: SessionsToolText.transcript(page, of: summary)

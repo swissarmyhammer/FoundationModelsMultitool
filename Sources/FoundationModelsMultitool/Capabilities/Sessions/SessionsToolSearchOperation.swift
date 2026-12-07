@@ -193,7 +193,9 @@ extension SessionsToolContext {
     /// Only the searcher can read and make its cursor. Thus a page with fewer
     /// sessions than the page of the searcher is a page that the searcher
     /// makes again with that number as its limit, and the cursor of the answer
-    /// is the cursor of that page.
+    /// is the cursor of that page. The limit of the searcher is the most items
+    /// of each of its two lists, so the number of items of a page is the
+    /// number of the longer list.
     ///
     /// - Parameter arguments: What the search asks for.
     /// - Returns: The answer of the operation.
@@ -201,7 +203,8 @@ extension SessionsToolContext {
     func search(_ arguments: SessionSearchArguments) async throws -> String {
         let page = { (arguments: SessionSearchArguments) async throws -> (Int, SessionsToolPageText) in
             let outcome = try await self.sessions.search(arguments, with: self.searcher)
-            return (outcome.matches.count, SessionsToolText.searchPage(outcome, arguments: arguments))
+            let count = max(outcome.page.sessions.count, outcome.page.externalSessions.count)
+            return (count, SessionsToolText.searchPage(outcome, arguments: arguments))
         }
         let (count, whole) = try await page(arguments)
         return try await SessionsToolPageText.fitted(count: count, whole: whole) { count in

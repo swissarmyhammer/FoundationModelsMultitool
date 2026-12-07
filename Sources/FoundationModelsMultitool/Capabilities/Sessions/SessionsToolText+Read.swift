@@ -131,7 +131,7 @@ extension SessionsToolText {
     }
 
     /// The text of one page of a transcript: the first line, the facts, each
-    /// message, and the offset of the next message or the end. The first line
+    /// message, and the cursor of the next page or the end. The first line
     /// also tells when the message at the start is a thought that the read
     /// does not give, and when the entry of the call has another number than
     /// the offset of the call.
@@ -141,7 +141,7 @@ extension SessionsToolText {
     ///   - name: The session, as the start of a sentence.
     ///   - scope: The read and its session, for the cursor of the next page.
     ///   - facts: The lines after the first line. The default is none.
-    ///   - nextCall: The call that reads more, with no offset.
+    ///   - nextCall: The call that reads more, with no cursor.
     ///   - thoughtsAdvice: The sentence that tells how to read the thoughts,
     ///     or an empty text.
     /// - Returns: The text.
@@ -163,7 +163,7 @@ extension SessionsToolText {
         let range: SessionsToolLine = "messages \(first.number) to \(last.number) of \(page.lastNumber)"
         let header = singleLine("\(name): \(range).\(hidden)\(movedEntrySentence(page))")
         let next = page.nextMessage.map { (message: SessionTranscriptMessage) -> String in
-            let cursor = TranscriptCursor.before(message, in: scope).text
+            let cursor = TranscriptCursor.before(message, in: page, scope: scope).text
             return singleLine("More messages follow. To read more, use \(nextCall), cursor \(word: cursor).")
         }
         let tail = next ?? "This is the end of the transcript."

@@ -41,6 +41,10 @@ struct SessionsPageCostTests {
     /// The text of an item that is longer than each budget of the cases.
     private static let longText = String(repeating: "long text ", count: 100)
 
+    /// The words of the mark of a cut that send the model to the file of the
+    /// session.
+    private static let fileWords = "file tools"
+
     /// The fields of a read of the external session of the cases.
     private static var externalSession: Fields {
         [("source", Host.claudeCode), ("id", Host.typedSession.sourceID)]
@@ -84,6 +88,15 @@ struct SessionsPageCostTests {
         try await withModelTextBudget(budget) {
             try await tool.call(arguments: Fixtures.payload(op, fields))
         }
+    }
+
+    /// The mark of the cut of an answer.
+    ///
+    /// - Parameter answer: The answer.
+    /// - Returns: The text from the start of the mark, or `nil` when the
+    ///   answer is not cut.
+    private static func mark(of answer: String) -> Substring? {
+        answer.range(of: "[cut: characters ").map { answer[$0.lowerBound...] }
     }
 
     /// A tool over a host with `batches`, and with external messages of
@@ -170,28 +183,52 @@ struct SessionsPageCostTests {
         #expect(answer.contains("cursor t\(Self.fewItems)."), "answer: \(answer)")
     }
 
-    @Test("a turn that does not fit alone tells how to read its messages")
-    func aTurnThatDoesNotFitTellsTheOffset() async throws {
+    @Test(
+        "the mark of a turn that does not fit alone names the file only when the answer names it",
+        arguments: [false, true])
+    func aTurnThatDoesNotFitNamesTheFileOfTheAnswer(_ hasFile: Bool) async throws {
         let long = Host.entry("agent_message_chunk", text: Self.longText)
         let batches = (1...Self.fewItems).map { number in
             ExternalSessionUpdateBatch(entries: [Host.entry("user_message_chunk", text: "prompt \(number)"), long])
         }
-        let tool = try Self.tool(over: Host(sessions: [Host.typedSession], batches: batches))
+        let session = hasFile ? Host.filedSession : Host.typedSession
+        let tool = try Self.tool(over: Host(sessions: [session], batches: batches))
 
         let answer = try await Self.call(
             tool, "read external session", Self.externalSession, budget: .units(Self.longText.utf16.count / 2))
 
-        #expect(answer.contains(SessionsToolText.restOfExternalTurn), "answer: \(answer)")
+        #expect(Self.mark(of: answer)?.contains(Self.fileWords) == hasFile, "answer: \(answer)")
     }
 
-    @Test("a message of an external session that does not fit alone tells where its full text is")
-    func anExternalMessageThatDoesNotFitTellsTheFile() async throws {
-        let tool = try Self.tool(over: Host(sessions: [Host.typedSession]), messageText: Self.longText)
+    @Test(
+        "the mark of an external message that does not fit alone names the file only when the answer names it",
+        arguments: [false, true])
+    func anExternalMessageThatDoesNotFitNamesTheFileOfTheAnswer(_ hasFile: Bool) async throws {
+        let session = hasFile ? Host.filedSession : Host.typedSession
+        let tool = try Self.tool(over: Host(sessions: [session]), messageText: Self.longText)
 
         let answer = try await Self.call(
             tool, "read external session", Self.externalSession + [("offset", 1)],
             budget: .units(Self.longText.utf16.count / 2))
 
-        #expect(answer.contains(SessionsToolText.restOfExternalMessage), "answer: \(answer)")
+        #expect(Self.mark(of: answer)?.contains(Self.fileWords) == hasFile, "answer: \(answer)")
+    }
+
+    @Test("a read of turns with a cursor and a large count stops when the answer is full")
+    func aReadOfTurnsWithACursorStopsWhenTheAnswerIsFull() async throws {
+        // The stream fails after its last batch: only a read that stops before the end gives a page.
+        let host = Host(sessions: [Host.typedSession], batches: Host.turns(Self.manyItems), failsAfterUpdates: true)
+        let tool = try Self.tool(over: host)
+        let first = try await Self.call(
+            tool, "read external session", Self.externalSession + [("turns", Self.fittingTurns)])
+        let cursor = try #require(first.firstMatch(of: #/cursor (\S+?)\.(?:$|\s)/#)?.output.1, "answer: \(first)")
+
+        // The count is more than each turn after the cursor, so only the check of the room stops the read.
+        let answer = try await Self.call(
+            tool, "read external session",
+            Self.externalSession + [("cursor", String(cursor)), ("turns", Self.manyItems)],
+            budget: .units(first.utf16.count))
+
+        #expect(!answer.contains(Host.brokenEnd), "answer: \(answer)")
     }
 }

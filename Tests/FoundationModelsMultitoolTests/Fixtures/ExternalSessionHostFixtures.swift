@@ -85,6 +85,9 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// The source agent of the automated session of the fake.
     static let codex = "codex"
 
+    /// The failure of an update stream after its last batch.
+    static let brokenEnd = "the end of the session file is broken"
+
     /// The progress of a complete index.
     static let completeIndex = ExternalSessionIndexState(filesFound: 3, filesRead: 3, isComplete: true)
 
@@ -105,6 +108,12 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// The most sessions that the host puts on one page.
     let hostPageSize: Int
 
+    /// True when the cursor of a page is the source id of its last session,
+    /// so a session that comes before it between two calls does not move the
+    /// next page. False when the cursor is the place of the next session, as
+    /// the host of ACPAgent gives it now.
+    let cursorNamesLastRow: Bool
+
     /// The sources whose sessions the fake cannot read.
     let unreadableSources: [String]
 
@@ -114,6 +123,11 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// True when an update stream finishes after its last batch. False when
     /// it stays open until its reader stops.
     let finishesUpdates: Bool
+
+    /// True when an update stream fails after its last batch, as a session
+    /// file with a broken end does. Only a read that reads each batch gets
+    /// the failure.
+    let failsAfterUpdates: Bool
 
     /// True when a query and a continue wait until their task is cancelled.
     let blocksCalls: Bool
@@ -178,12 +192,17 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     ///     the next session, and none on the last page.
     ///   - hostPageSize: The most sessions that the host puts on one page.
     ///     The default is each session.
+    ///   - cursorNamesLastRow: True when the cursor of a page is the source id
+    ///     of its last session. The default is false: the place of the next
+    ///     session.
     ///   - unreadableSources: The sources that the fake cannot read. The
     ///     default is none.
     ///   - batches: The batches of the history of each session. The default
     ///     is none.
     ///   - finishesUpdates: True when an update stream finishes after its
     ///     last batch. The default is true.
+    ///   - failsAfterUpdates: True when an update stream fails after its last
+    ///     batch. It wins over `finishesUpdates`. The default is false.
     ///   - blocksCalls: True when a query and a continue wait until their
     ///     task is cancelled. The default is false.
     ///   - unavailableFolders: The folders in which the fake cannot make a
@@ -197,7 +216,8 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     init(
         sessions: [ExternalSessionSummary] = [typedSession, automatedSession],
         indexState: ExternalSessionIndexState = completeIndex, nextCursor: String? = nil,
-        hostPageSize: Int = .max, unreadableSources: [String] = [], batches: [ExternalSessionUpdateBatch] = [], finishesUpdates: Bool = true,
+        hostPageSize: Int = .max, cursorNamesLastRow: Bool = false, unreadableSources: [String] = [],
+        batches: [ExternalSessionUpdateBatch] = [], finishesUpdates: Bool = true, failsAfterUpdates: Bool = false,
         blocksCalls: Bool = false, unavailableFolders: [URL] = [],
         folderIndexState: ExternalSessionIndexState? = nil, invalidCursor: String? = nil,
         answeredQueries: Int? = nil
@@ -205,9 +225,11 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         state = Mutex(State(sessions: sessions, indexState: indexState))
         self.nextCursor = nextCursor
         self.hostPageSize = hostPageSize
+        self.cursorNamesLastRow = cursorNamesLastRow
         self.unreadableSources = unreadableSources
         self.batches = batches
         self.finishesUpdates = finishesUpdates
+        self.failsAfterUpdates = failsAfterUpdates
         self.blocksCalls = blocksCalls
         self.unavailableFolders = unavailableFolders
         self.folderIndexState = folderIndexState
@@ -404,10 +426,10 @@ final class FakeExternalSessionHost: ExternalSessionHost {
                 && (query.automated || !session.isAutomated)
         }
         let size = min(query.limit ?? .max, hostPageSize)
-        let page = matching.dropFirst(query.cursor.flatMap { Int($0) } ?? 0).prefix(size)
+        let page = matching.dropFirst(start(of: query.cursor, in: matching)).prefix(size)
         return ExternalSessionPage(
             sessions: Array(page), indexState: indexState,
-            nextCursor: nextCursor ?? (page.endIndex < matching.endIndex ? String(page.endIndex) : nil),
+            nextCursor: nextCursor ?? (page.endIndex < matching.endIndex ? cursor(after: page) : nil),
             unreadableSources: unreadableSources, folderIndexState: query.folder == nil ? nil : folderIndexState)
     }
 
@@ -509,7 +531,9 @@ final class FakeExternalSessionHost: ExternalSessionHost {
             for batch in batches {
                 continuation.yield(batch)
             }
-            if finishesUpdates {
+            if failsAfterUpdates {
+                continuation.finish(throwing: ExternalSessionHostFailure(description: Self.brokenEnd))
+            } else if finishesUpdates {
                 continuation.finish()
             }
         }
@@ -542,6 +566,30 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     }
 
     // MARK: - Helpers
+
+    /// The place of the first session of a page.
+    ///
+    /// - Parameters:
+    ///   - cursor: The cursor of the query, or `nil` for the first page.
+    ///   - matching: The sessions that match the query.
+    /// - Returns: The place, from 0.
+    private func start(of cursor: String?, in matching: [ExternalSessionSummary]) -> Int {
+        guard let cursor else {
+            return 0
+        }
+        guard cursorNamesLastRow else {
+            return Int(cursor) ?? 0
+        }
+        return matching.firstIndex { $0.sourceID == cursor }.map { $0 + 1 } ?? 0
+    }
+
+    /// The cursor of the page after a page.
+    ///
+    /// - Parameter page: The sessions of the page.
+    /// - Returns: The cursor, as ``cursorNamesLastRow`` tells.
+    private func cursor(after page: ArraySlice<ExternalSessionSummary>) -> String? {
+        cursorNamesLastRow ? page.last?.sourceID : String(page.endIndex)
+    }
 
     /// The error of a read or a continue of a session.
     ///

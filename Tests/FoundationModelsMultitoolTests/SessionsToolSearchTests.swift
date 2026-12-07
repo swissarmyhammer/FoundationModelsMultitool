@@ -76,6 +76,10 @@ struct SessionsToolSearchTests {
     /// A date token with a month that does not exist.
     private static let wrongDateToken = "after:2026-13-01"
 
+    /// The number of the sessions of other agents of the case of a long
+    /// list.
+    private static let manyExternalSessions = 25
+
     /// The number of hits of the session of the answer cases.
     private static let hitCount = 4
 
@@ -374,6 +378,43 @@ struct SessionsToolSearchTests {
         #expect(answer.contains("use search sessions with the same query and cursor page-2."), "answer: \(answer)")
     }
 
+    @Test("a page that does not fit counts the longer list, so no session of another agent is lost")
+    func aPageThatDoesNotFitCountsTheLongerList() async throws {
+        let directory = InMemorySessionDirectory()
+        let found = Fixtures.summary(title: Self.foundTitle)
+        directory.register(found)
+        let externals = (1...Self.manyExternalSessions).map { number in
+            var session = Self.externalSession
+            session.sourceID = "external-\(number)"
+            return ExternalSessionSearchResult(session: session, score: 0.5, field: nil)
+        }
+        let searcher = PagingTranscriptSearcher(
+            sessions: [SessionSearchResult(session: found.id, score: 1, hitCount: 1, hits: [])],
+            externalSessions: externals)
+        let tool = try SessionsTool(directory: directory, searcher: searcher)
+        let call = Fixtures.payload(Self.searchOp, [("query", Self.queryText)])
+        let whole = try await tool.call(arguments: call)
+
+        let answer = try await withModelTextBudget(.units(whole.utf16.count / 2)) {
+            try await tool.call(arguments: call)
+        }
+
+        let shown = answer.matches(of: #/(?m)^codex external-\d+ /#).count
+        let cursor = try #require(answer.firstMatch(of: #/cursor (\d+)\./#)?.output.1, "answer: \(answer)")
+        #expect(Int(cursor) == shown, "answer: \(answer)")
+    }
+
+    @Test("a page with no session that can be shown does not say that no session matches when more match")
+    func aPageWithMoreMatchesIsNotNoMatch() async throws {
+        var page = Self.page(of: ULID(), hits: Self.hits())
+        page.nextCursor = "page-2"
+
+        let answer = try await Self.callAsCaller(
+            [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page))
+
+        #expect(!answer.contains("No session matches"), "answer: \(answer)")
+    }
+
     @Test("search sessions with no limit asks for 10 sessions")
     func noLimitAsksForTheDefault() async throws {
         #expect(try await Self.request().limit == Self.defaultLimit)
@@ -484,5 +525,39 @@ struct SessionsToolSearchTests {
 
         #expect(output.contains(Self.wrongDateToken), "output was: \(output)")
         #expect(await searcher.requests.isEmpty)
+    }
+}
+
+/// A fake searcher that gives pages: each list of a page has at most the
+/// limit of the request, and the cursor is the place of the next item in the
+/// two lists.
+private actor PagingTranscriptSearcher: SessionTranscriptSearcher {
+    /// The sessions of this server that match, the best first.
+    let sessions: [SessionSearchResult]
+
+    /// The sessions of other agents that match, the best first.
+    let externalSessions: [ExternalSessionSearchResult]
+
+    /// Makes the searcher.
+    ///
+    /// - Parameters:
+    ///   - sessions: The sessions of this server that match.
+    ///   - externalSessions: The sessions of other agents that match.
+    init(sessions: [SessionSearchResult], externalSessions: [ExternalSessionSearchResult]) {
+        self.sessions = sessions
+        self.externalSessions = externalSessions
+    }
+
+    /// Gives the page at the cursor of the request.
+    ///
+    /// - Parameter request: The request of the search.
+    /// - Returns: The page.
+    func search(_ request: SessionSearchRequest) async throws -> SessionSearchPage {
+        let start = request.cursor.flatMap { Int($0) } ?? 0
+        let end = start + request.limit
+        let hasMore = end < max(sessions.count, externalSessions.count)
+        return SessionSearchPage(
+            sessions: Array(sessions.dropFirst(start).prefix(request.limit)), nextCursor: hasMore ? String(end) : nil,
+            unavailableFolders: [], externalSessions: Array(externalSessions.dropFirst(start).prefix(request.limit)))
     }
 }

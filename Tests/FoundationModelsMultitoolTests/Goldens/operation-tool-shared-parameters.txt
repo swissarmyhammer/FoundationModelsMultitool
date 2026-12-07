@@ -67,7 +67,7 @@ sessions.cursor
   reason: A list starts at the newest session, and a read can also start at an offset.
   text:
     list sessions, list external sessions: Optional. The cursor that the answer before gives when more sessions match. Give the same filters with it. Give only a cursor of an answer: another value can start the list at another place. With no cursor, the list starts at the newest session.
-    read session, read external session: Optional. The cursor that the answer before gives when more follow. It wins over offset, entry and fromTurn. A cursor of another read, or of a transcript that changed since, is refused.
+    read session, read external session: Optional. The cursor that the answer before gives when more follow. It wins over offset, entry and fromTurn. A cursor of another read, or of a transcript that a resume wrote again in another order, is refused.
     search sessions: Optional. The cursor that the answer before gives when more sessions match. Give the same query with it. With no cursor, the search starts at the best session.
 
 sessions.entry

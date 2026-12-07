@@ -11,9 +11,14 @@
 // cursor.
 //
 // A cursor of a message depends on the next message: its entry id, else its
-// kind and its text. A cursor of a turn depends on the last turn that the page
-// gives: its full text. The next turn is not complete when the read stops.
+// kind, its date, its author, its title and its text, together with the
+// message before it in the transcript. Thus an equal message at another place
+// does not pass the check, unless the message before it is equal too. A cursor
+// of a turn depends on the last turn that the page gives: its full text and the
+// time of each of its entries. The next turn is not complete when the read
+// stops.
 
+import Foundation
 import FoundationModelsExtras
 
 /// The cursor of a page of a read of a transcript. The model sees it as one
@@ -42,6 +47,10 @@ struct TranscriptCursor: Sendable, Equatable {
     /// The character between the number and the check in the text.
     private static let separator: Character = "."
 
+    /// The number of the parts of the text after its mark: the number and
+    /// the check.
+    private static let partCount = 2
+
     /// The FNV-1a offset basis of 64 bits.
     private static let hashBasis: UInt64 = 0xcbf2_9ce4_8422_2325
 
@@ -51,14 +60,21 @@ struct TranscriptCursor: Sendable, Equatable {
     /// The radix of the text of the check.
     private static let checkRadix = 16
 
+    /// What the check of a message with no entry id reads in place of the
+    /// message before it, for the first message.
+    private static let noMessageBefore = "start"
+
     /// Makes the cursor of the page before `next`.
     ///
     /// - Parameters:
     ///   - next: The first message of the next page.
+    ///   - page: A page of the transcript, which gives the message before
+    ///     `next`.
     ///   - scope: The read and its session (``scope(ofSession:)``).
     /// - Returns: The cursor.
-    static func before(_ next: SessionTranscriptMessage, in scope: String) -> TranscriptCursor {
-        TranscriptCursor(kind: .message, number: next.number, check: check(scope, .message, anchor(of: next)))
+    static func before(_ next: SessionTranscriptMessage, in page: TranscriptPage, scope: String) -> TranscriptCursor {
+        let anchor = anchor(of: next, after: page.message(before: next))
+        return TranscriptCursor(kind: .message, number: next.number, check: check(scope, .message, anchor))
     }
 
     /// Makes the cursor of the page after `last`.
@@ -99,7 +115,7 @@ struct TranscriptCursor: Sendable, Equatable {
             return nil
         }
         let parts = text.dropFirst().split(separator: separator, omittingEmptySubsequences: false)
-        guard let mark = text.first, let kind = Kind(rawValue: mark), parts.count == 2,
+        guard let mark = text.first, let kind = Kind(rawValue: mark), parts.count == partCount,
             let number = Int(parts[0]), number >= 1, !parts[1].isEmpty
         else {
             throw refusal(text)
@@ -125,12 +141,14 @@ struct TranscriptCursor: Sendable, Equatable {
     /// Makes the check again with the first message of the page.
     ///
     /// - Parameters:
-    ///   - first: The first message that the read gives, or `nil`.
+    ///   - page: The page that the read gives.
     ///   - scope: The read and its session.
     /// - Throws: ``SessionsRefusal`` with the code `INVALID_CURSOR` when the
-    ///   message is not the message of the cursor.
-    func verify(first: SessionTranscriptMessage?, in scope: String) throws(SessionsRefusal) {
-        guard let first, first.number == number, Self.before(first, in: scope) == self else {
+    ///   first message of the page is not the message of the cursor.
+    func verify(_ page: TranscriptPage, in scope: String) throws(SessionsRefusal) {
+        guard let first = page.messages.first, first.number == number,
+            Self.before(first, in: page, scope: scope) == self
+        else {
             throw Self.refusal(text)
         }
     }
@@ -158,18 +176,43 @@ struct TranscriptCursor: Sendable, Equatable {
 
     /// The text that a cursor of a message depends on.
     ///
+    /// An entry id is stable and unique in its session, so it is enough. A
+    /// message with no entry id also needs the message before it.
+    ///
+    /// - Parameters:
+    ///   - message: The message.
+    ///   - previous: The message before it in the transcript, or `nil` for
+    ///     the first message.
+    /// - Returns: The text.
+    private static func anchor(
+        of message: SessionTranscriptMessage, after previous: SessionTranscriptMessage?
+    ) -> String {
+        guard message.entryID == nil else {
+            return facts(of: message)
+        }
+        return [facts(of: message), previous.map(facts(of:)) ?? noMessageBefore].joined(separator: "\n")
+    }
+
+    /// The facts of a message that a check reads.
+    ///
     /// - Parameter message: The message.
-    /// - Returns: Its entry id, else its kind and its text.
-    private static func anchor(of message: SessionTranscriptMessage) -> String {
-        message.entryID.map { "entry \($0)" } ?? "\(message.kind) \(message.text)"
+    /// - Returns: Its entry id, else its kind, its date, its author, its title
+    ///   and its text.
+    private static func facts(of message: SessionTranscriptMessage) -> String {
+        if let entryID = message.entryID {
+            return "entry \(entryID)"
+        }
+        let date = message.date.map { "\($0.timeIntervalSinceReferenceDate)" }
+        return [message.kind.rawValue, date ?? "", message.author ?? "", message.title ?? "", message.text]
+            .joined(separator: "\n")
     }
 
     /// The text that a cursor of a turn depends on.
     ///
     /// - Parameter turn: The turn.
-    /// - Returns: Its full text.
+    /// - Returns: Its full text and the time of each of its entries.
     private static func anchor(of turn: ExternalSessionReading.Turn) -> String {
-        turn.lines.joined(separator: "\n")
+        (turn.lines + turn.dates.map { "\($0.timeIntervalSinceReferenceDate)" }).joined(separator: "\n")
     }
 
     /// The check of a cursor: the FNV-1a hash of 64 bits of its parts, which

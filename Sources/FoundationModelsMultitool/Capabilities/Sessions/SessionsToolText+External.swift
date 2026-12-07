@@ -64,17 +64,44 @@ extension SessionsToolText {
 
     /// What the mark of a cut tells for a turn of `read external session`
     /// that does not fit alone.
-    static let restOfExternalTurn = """
-        \(SessionsToolPageText.restOfItem) The full turn is in the file of the session, and the file tools can read \
-        it in parts.
-        """
+    ///
+    /// - Parameter file: The file of the session that the answer names, or
+    ///   `nil` when the answer names no file.
+    /// - Returns: The text.
+    static func restOfExternalTurn(file: URL?) -> String {
+        restOfExternalItem("turn", file: file)
+    }
 
     /// What the mark of a cut tells for a message of `read external session`
     /// that does not fit alone.
-    static let restOfExternalMessage = """
-        \(SessionsToolPageText.restOfItem) The full message is in the file of the session, and the file tools can \
-        read it in parts.
-        """
+    ///
+    /// - Parameter file: The file of the session that the answer names, or
+    ///   `nil` when the answer names no file.
+    /// - Returns: The text.
+    static func restOfExternalMessage(file: URL?) -> String {
+        restOfExternalItem("message", file: file)
+    }
+
+    /// What the mark of a cut tells for an item of `read external session`
+    /// that does not fit alone. It sends the model to the file of the session
+    /// only when the answer names that file.
+    ///
+    /// - Parameters:
+    ///   - item: The name of the item: `turn` or `message`.
+    ///   - file: The file of the session that the answer names, or `nil`.
+    /// - Returns: The text.
+    private static func restOfExternalItem(_ item: String, file: URL?) -> String {
+        guard file != nil else {
+            return """
+                \(SessionsToolPageText.restOfItem) The answer names no file of this session, so the rest of this \
+                \(item) cannot be read now.
+                """
+        }
+        return """
+            \(SessionsToolPageText.restOfItem) The full \(item) is in the file of the session that the answer names, \
+            and the file tools can read it in parts.
+            """
+    }
 
     /// The `limit` guide of `read external session`.
     static let externalReadLimit = """
@@ -116,8 +143,8 @@ extension SessionsToolText {
     static func transcriptInvalidCursor(_ cursor: String) -> String {
         singleLine(
             """
-            The cursor \(word: cursor) is not a cursor of this read. Use the cursor that the answer before gives, or \
-            no cursor.
+            The cursor \(word: cursor) is not a cursor of this read, or the transcript was written again after the \
+            answer that gave it. Do not give this cursor again: start the read again with no cursor.
             """)
     }
 

@@ -135,6 +135,10 @@ struct ExternalSessionReading: Sendable {
 
         /// One line for each entry of the turn that the text shows.
         var lines: [String]
+
+        /// The time of each entry of the turn, also of an entry that the text
+        /// does not show. The cursor of a page reads them.
+        var dates: [Date] = []
     }
 
     /// The session.
@@ -365,8 +369,8 @@ extension ReadExternalSession {
     /// of `turns`.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: The text of each turn or message of the range, and the next
-    ///   turn or offset to read. A corrective for a server with no host, a
+    /// - Returns: The text of each turn or message of the range, and the
+    ///   cursor of the next page. A corrective for a server with no host, a
     ///   blank source or id, an `offset` that is not valid, an `entry` that the
     ///   session does not have, one of the two with turns, a source with no access, an unknown session, and a host that
     ///   fails or cannot count the messages.
@@ -384,10 +388,10 @@ extension ReadExternalSession {
                 arguments, for: try TranscriptPageRequest(
                     offset: offset, entry: entry, limit: limit ?? SessionsToolInput.defaultPageSize, thoughts: false),
                 with: context.externalSessionHost, from: context.messageSource)
-            try start?.verify(
-                first: reading.page.messages.first, in: TranscriptCursor.scope(ofExternal: reading.session))
+            try start?.verify(reading.page, in: TranscriptCursor.scope(ofExternal: reading.session))
             return try await SessionsToolPageText.fitted(
-                count: reading.page.messages.count, restOfItem: SessionsToolText.restOfExternalMessage,
+                count: reading.page.messages.count,
+                restOfItem: SessionsToolText.restOfExternalMessage(file: reading.summary?.fileURL),
                 whole: SessionsToolText.transcript(reading)
             ) { SessionsToolText.transcript(reading.prefix($0)) }
         } catch {
@@ -403,6 +407,7 @@ extension ReadExternalSession {
     /// the rest of a long session file.
     ///
     /// A cursor of a turn reads the turn before its page too, and checks it.
+    /// The check of the room does not count that turn.
     ///
     /// - Parameters:
     ///   - cursor: The cursor of the call, or `nil`. A cursor of a turn gives
@@ -416,32 +421,52 @@ extension ReadExternalSession {
         let previous = cursor.map { $0.number - 1 }
         let arguments = ExternalSessionReadArguments(
             source: source, id: id, fromTurn: previous ?? fromTurn,
-            turns: previous == nil ? count : SessionsToolInput.listLimit(count).map { $0 + 1 })
-        let budget = cursor == nil ? ToolContext.current?.modelTextBudget : nil
+            turns: previous == nil ? count : SessionsToolInput.listLimit(count).map(Self.withTurnBefore))
+        let isFull = ToolContext.current?.modelTextBudget.map { budget in
+            Self.fullCheck(in: budget, readsTurnBefore: cursor != nil)
+        }
         var reading = try await SessionsToolContext.readExternalSession(
-            arguments, with: context.externalSessionHost, isFull: budget.map(Self.fullCheck(in:)))
+            arguments, with: context.externalSessionHost, isFull: isFull)
         if let cursor {
             try cursor.verify(previous: reading.turns.first, in: TranscriptCursor.scope(ofExternal: reading.session))
             reading = reading.droppingFirstTurn()
         }
         return try await SessionsToolPageText.fitted(
-            count: reading.turns.count, restOfItem: SessionsToolText.restOfExternalTurn,
+            count: reading.turns.count,
+            restOfItem: SessionsToolText.restOfExternalTurn(file: reading.summary?.fileURL),
             whole: SessionsToolText.externalSessionText(reading)
         ) { SessionsToolText.externalSessionText(reading.prefix($0)) }
     }
 }
 
 extension ReadExternalSession {
+    /// The count of turns of a read that also reads the turn before its
+    /// page: one more than the count of the page. A count of `Int.max`
+    /// stays, because it reads each turn already and one more overflows.
+    ///
+    /// - Parameter count: The count of the page, at least 1.
+    /// - Returns: The count of the read.
+    private static func withTurnBefore(_ count: Int) -> Int {
+        count < .max ? count + 1 : count
+    }
+
     /// Tells if the turns of a reading do not fit in a budget.
     ///
     /// When the token counter of the host fails, the turns fit, so the read
     /// continues.
     ///
-    /// - Parameter budget: The budget of the call.
+    /// - Parameters:
+    ///   - budget: The budget of the call.
+    ///   - readsTurnBefore: True when the first turn of a reading is the turn
+    ///     before the page, which the answer does not give and the check does
+    ///     not count.
     /// - Returns: The check.
-    private static func fullCheck(in budget: ModelTextBudget) -> ExternalSessionReading.FullCheck {
+    private static func fullCheck(
+        in budget: ModelTextBudget, readsTurnBefore: Bool
+    ) -> ExternalSessionReading.FullCheck {
         { reading in
-            let text = SessionsToolText.externalSessionText(reading).text
+            let page = readsTurnBefore ? reading.droppingFirstTurn() : reading
+            let text = SessionsToolText.externalSessionText(page).text
             return try await ModelTextRoom.fit(false, in: budget) { room in try await !room.holds(text) }
         }
     }
@@ -717,6 +742,7 @@ extension SessionsToolContext {
                 if turns.last?.number != turnNumber {
                     turns.append(ExternalSessionReading.Turn(number: turnNumber, lines: []))
                 }
+                turns[turns.count - 1].dates.append(entry.timestamp)
                 if let line = SessionsToolText.externalEntryLine(entry) {
                     turns[turns.count - 1].lines.append(line)
                 }

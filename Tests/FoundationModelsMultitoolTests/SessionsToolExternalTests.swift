@@ -127,7 +127,7 @@ struct SessionsToolExternalTests {
         let output = try await Self.callAsCaller(Self.listOp, host: Host())
 
         #expect(
-            Fixtures.withoutCursorChecks(output) == """
+            output == """
                 \(Self.typedLine)
                 \(SessionsToolText.externalListAdvice)
                 """)
@@ -141,7 +141,7 @@ struct SessionsToolExternalTests {
         let second = Host.secondContinuation.sessionID.ulidString
         let continued = "continued \(Self.fixedDateText) as \(first), continued \(Self.laterDateText) as \(second), "
         #expect(
-            Fixtures.withoutCursorChecks(output) == """
+            output == """
                 \(Self.typedLine(continued: continued))
                 \(SessionsToolText.externalListAdvice)
                 """)
@@ -152,7 +152,7 @@ struct SessionsToolExternalTests {
         let output = try await Self.callAsCaller(Self.listOp, [("automated", true)], host: Host())
 
         #expect(
-            Fixtures.withoutCursorChecks(output) == """
+            output == """
                 \(Self.typedLine)
                 \(Self.automatedLine)
                 \(SessionsToolText.externalListAdvice)
@@ -193,7 +193,7 @@ struct SessionsToolExternalTests {
         let output = try await Self.callAsCaller(Self.listOp, host: Host(indexState: index))
 
         #expect(
-            Fixtures.withoutCursorChecks(output) == """
+            output == """
                 \(Self.typedLine)
                 \(SessionsToolText.incompleteIndexLine(index))
                 \(SessionsToolText.externalListAdvice)
@@ -218,7 +218,7 @@ struct SessionsToolExternalTests {
         let output = try await Self.callAsCaller(Self.listOp, host: Host(unreadableSources: [Host.claudeCode]))
 
         #expect(
-            Fixtures.withoutCursorChecks(output) == """
+            output == """
                 \(Self.typedLine)
                 \(SessionsToolText.noExternalSourceAccess(Host.claudeCode))
                 \(SessionsToolText.externalListAdvice)
@@ -268,7 +268,7 @@ struct SessionsToolExternalTests {
             Self.countOp, [("folder", ".")], host: Host(folderIndexState: folder))
 
         #expect(
-            Fixtures.withoutCursorChecks(output) == """
+            output == """
                 Sessions in the index in /work/project: 1 typed, 0 automated.
                 \(SessionsToolText.incompleteIndexLine(folder))
                 """)
