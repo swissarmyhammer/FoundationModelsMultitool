@@ -41,7 +41,7 @@ struct KeyedProviderRequestTests {
     ///   - query: The query.
     /// - Returns: The request.
     /// - Throws: When the adapter cannot make the request.
-    private static func request(_ adapter: any SearchProviderAdapter, _ query: SearchQuery) throws -> URLRequest {
+    private static func request(_ adapter: any SearchProviderAdapter, _ query: WebSearchQuery) throws -> URLRequest {
         try adapter.request(for: query, key: KeyedProviderCase.fakeKey)
     }
 
@@ -50,7 +50,7 @@ struct KeyedProviderRequestTests {
     /// - Parameter query: The query.
     /// - Returns: The value of each query item.
     /// - Throws: When the request has no URL.
-    private static func braveItems(_ query: SearchQuery) throws -> [String: String] {
+    private static func braveItems(_ query: WebSearchQuery) throws -> [String: String] {
         try ProviderRequestReading.queryItems(of: request(BraveAPIProvider(), query))
     }
 
@@ -63,7 +63,7 @@ struct KeyedProviderRequestTests {
     /// - Returns: The body.
     /// - Throws: When the request has no body, or the body does not decode.
     private static func body<Body: Decodable>(
-        _ type: Body.Type, of adapter: any SearchProviderAdapter, _ query: SearchQuery
+        _ type: Body.Type, of adapter: any SearchProviderAdapter, _ query: WebSearchQuery
     ) throws -> Body {
         try ProviderRequestReading.jsonBody(type, of: request(adapter, query))
     }
@@ -72,18 +72,18 @@ struct KeyedProviderRequestTests {
 
     @Test("a Brave request sends only q when the query sets no other field")
     func braveDefaultQuery() throws {
-        #expect(try Self.braveItems(SearchQuery(text: Self.text)) == ["q": Self.text])
+        #expect(try Self.braveItems(WebSearchQuery(text: Self.text)) == ["q": Self.text])
     }
 
     @Test("a Brave request sends the site as a site: term, and the count")
     func braveSiteAndCount() throws {
-        let items = try Self.braveItems(SearchQuery(text: Self.text, count: Self.smallCount, site: Self.site))
+        let items = try Self.braveItems(WebSearchQuery(text: Self.text, count: Self.smallCount, site: Self.site))
         #expect(items == ["q": "\(Self.text) site:\(Self.site)", "count": "\(Self.smallCount)"])
     }
 
     @Test("a Brave request keeps the count at the documented maximum")
     func braveCountMaximum() throws {
-        let items = try Self.braveItems(SearchQuery(text: Self.text, count: Self.hugeCount))
+        let items = try Self.braveItems(WebSearchQuery(text: Self.text, count: Self.hugeCount))
         #expect(items["count"] == "\(Self.braveAndTavilyMaximum)")
     }
 
@@ -91,13 +91,13 @@ struct KeyedProviderRequestTests {
         "a Brave freshness is the documented freshness value",
         arguments: [(SearchFreshness.day, "pd"), (.week, "pw"), (.month, "pm"), (.year, "py")])
     func braveFreshness(freshness: SearchFreshness, value: String) throws {
-        let items = try Self.braveItems(SearchQuery(text: Self.text, freshness: freshness))
+        let items = try Self.braveItems(WebSearchQuery(text: Self.text, freshness: freshness))
         #expect(items == ["q": Self.text, "freshness": value])
     }
 
     @Test("a Brave request percent-encodes a reserved character of the query")
     func braveEncodesReservedCharacters() throws {
-        let request = try Self.request(BraveAPIProvider(), SearchQuery(text: "c++ & go"))
+        let request = try Self.request(BraveAPIProvider(), WebSearchQuery(text: "c++ & go"))
         #expect(request.url?.query == "q=c%2B%2B%20%26%20go")
     }
 
@@ -126,13 +126,13 @@ struct KeyedProviderRequestTests {
 
     @Test("a Tavily request sends only the query when the query sets no other field")
     func tavilyDefaultBody() throws {
-        let body = try Self.body(TavilyBody.self, of: TavilyProvider(), SearchQuery(text: Self.text))
+        let body = try Self.body(TavilyBody.self, of: TavilyProvider(), WebSearchQuery(text: Self.text))
         #expect(body == TavilyBody(query: Self.text))
     }
 
     @Test("a Tavily request sends the count, the time range, and the site")
     func tavilyFullBody() throws {
-        let query = SearchQuery(text: Self.text, count: Self.smallCount, freshness: .week, site: Self.site)
+        let query = WebSearchQuery(text: Self.text, count: Self.smallCount, freshness: .week, site: Self.site)
         let body = try Self.body(TavilyBody.self, of: TavilyProvider(), query)
         let expected = TavilyBody(
             query: Self.text, maxResults: Self.smallCount, timeRange: "week", includeDomains: [Self.site])
@@ -141,7 +141,7 @@ struct KeyedProviderRequestTests {
 
     @Test("a Tavily request keeps the count at the documented maximum")
     func tavilyCountMaximum() throws {
-        let query = SearchQuery(text: Self.text, count: Self.hugeCount)
+        let query = WebSearchQuery(text: Self.text, count: Self.hugeCount)
         let body = try Self.body(TavilyBody.self, of: TavilyProvider(), query)
         #expect(body.maxResults == Self.braveAndTavilyMaximum)
     }
@@ -150,7 +150,7 @@ struct KeyedProviderRequestTests {
         "a Tavily freshness is the documented time range",
         arguments: [(SearchFreshness.day, "day"), (.week, "week"), (.month, "month"), (.year, "year")])
     func tavilyTimeRange(freshness: SearchFreshness, value: String) throws {
-        let query = SearchQuery(text: Self.text, freshness: freshness)
+        let query = WebSearchQuery(text: Self.text, freshness: freshness)
         #expect(try Self.body(TavilyBody.self, of: TavilyProvider(), query).timeRange == value)
     }
 
@@ -158,20 +158,20 @@ struct KeyedProviderRequestTests {
 
     @Test("an Exa request asks for highlights and sends only the query when the query sets no other field")
     func exaDefaultBody() throws {
-        let body = try Self.body(ExaBody.self, of: ExaProvider(), SearchQuery(text: Self.text))
+        let body = try Self.body(ExaBody.self, of: ExaProvider(), WebSearchQuery(text: Self.text))
         #expect(body == ExaBody(query: Self.text))
     }
 
     @Test("an Exa request sends the count and the site")
     func exaCountAndSite() throws {
-        let query = SearchQuery(text: Self.text, count: Self.smallCount, site: Self.site)
+        let query = WebSearchQuery(text: Self.text, count: Self.smallCount, site: Self.site)
         let body = try Self.body(ExaBody.self, of: ExaProvider(), query)
         #expect(body == ExaBody(query: Self.text, numResults: Self.smallCount, includeDomains: [Self.site]))
     }
 
     @Test("an Exa request keeps the count at the documented maximum")
     func exaCountMaximum() throws {
-        let body = try Self.body(ExaBody.self, of: ExaProvider(), SearchQuery(text: Self.text, count: Self.hugeCount))
+        let body = try Self.body(ExaBody.self, of: ExaProvider(), WebSearchQuery(text: Self.text, count: Self.hugeCount))
         #expect(body.numResults == Self.exaMaximum)
     }
 
@@ -183,7 +183,7 @@ struct KeyedProviderRequestTests {
         ])
     func exaStartPublishedDate(freshness: SearchFreshness, date: String) throws {
         let adapter = ExaProvider(now: { Self.fixedNow })
-        let body = try Self.body(ExaBody.self, of: adapter, SearchQuery(text: Self.text, freshness: freshness))
+        let body = try Self.body(ExaBody.self, of: adapter, WebSearchQuery(text: Self.text, freshness: freshness))
         #expect(body.startPublishedDate == date)
     }
 

@@ -79,7 +79,7 @@ struct DuckDuckGoHTMLProvider: SearchProviderAdapter {
     ///   text. A freshness adds the `df` field.
     /// - Returns: The request.
     /// - Throws: ``InvalidProviderEndpoint`` when ``endpoint`` is not a URL.
-    func request(for query: SearchQuery, key _: String?) throws -> URLRequest {
+    func request(for query: WebSearchQuery, key _: String?) throws -> URLRequest {
         var request = URLRequest(url: try SearchProviderSupport.endpointURL(Self.endpoint))
         request.httpMethod = SearchProviderSupport.postMethod
         request.setValue(Self.formContentType, forHTTPHeaderField: WebFetcher.contentTypeHeader)
@@ -117,7 +117,7 @@ struct DuckDuckGoHTMLProvider: SearchProviderAdapter {
     /// - Parameter query: The query.
     /// - Returns: The `q` field, then the `df` field when the query has a
     ///   freshness.
-    private static func formFields(of query: SearchQuery) -> [(name: String, value: String)] {
+    private static func formFields(of query: WebSearchQuery) -> [(name: String, value: String)] {
         let dateFields = query.freshness.map { [(name: dateField, value: dateValues.value(for: $0))] } ?? []
         return [(name: queryField, value: query.textWithSiteTerm)] + dateFields
     }

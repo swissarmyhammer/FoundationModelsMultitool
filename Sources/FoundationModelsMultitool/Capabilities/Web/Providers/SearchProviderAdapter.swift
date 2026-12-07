@@ -77,7 +77,7 @@ struct SearchFreshnessValues<Value: Sendable>: Sendable {
 ///
 /// A field that the caller did not set is `nil`. The chain adds an "is not
 /// supported" note only for a field that the caller set.
-struct SearchQuery: Sendable, Equatable {
+struct WebSearchQuery: Sendable, Equatable {
     // The provider adapters read it, and the synthesized `Equatable`
     // conformance reads it; periphery sees no caller.
     // periphery:ignore
@@ -249,7 +249,7 @@ protocol SearchProviderAdapter: Sendable {
     ///   - key: The API key value, or `nil` for a provider with no key.
     /// - Returns: The request.
     /// - Throws: An error when the request cannot be made.
-    func request(for query: SearchQuery, key: String?) throws -> URLRequest
+    func request(for query: WebSearchQuery, key: String?) throws -> URLRequest
 
     /// Reads the hits of a response.
     ///
@@ -272,7 +272,7 @@ extension SearchProviderAdapter {
     ///
     /// - Parameter query: The query.
     /// - Returns: The count, or `nil` when the query has none.
-    func sentCount(of query: SearchQuery) -> Int? {
+    func sentCount(of query: WebSearchQuery) -> Int? {
         query.count.map { min($0, maximumCount ?? $0) }
     }
 }

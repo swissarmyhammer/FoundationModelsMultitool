@@ -52,7 +52,7 @@ struct BraveAPIChainTests {
     ///   - fallbackBody: The body of the second provider.
     /// - Returns: The outcome of the search.
     private static func searchAfterBrave(
-        gets braveReply: WebStubReply, for query: SearchQuery = SearchQuery(text: "swift"),
+        gets braveReply: WebStubReply, for query: WebSearchQuery = WebSearchQuery(text: "swift"),
         fallbackBody: String = fallbackLine
     ) async -> SearchOutcome {
         let fallback = FakeSearchAdapter(name: "duckDuckGoHTML", endpoint: URL(string: fallbackURL))
@@ -77,10 +77,10 @@ struct BraveAPIChainTests {
 
     /// Queries over a documented maximum of Brave, each with its size. Brave gets
     /// the site as a term of the query, thus the term counts too.
-    private static let longQueries: [(query: SearchQuery, characters: Int, words: Int)] = [
-        (SearchQuery(text: String(repeating: "q", count: 601)), 601, 1),
-        (SearchQuery(text: Array(repeating: "q", count: 76).joined(separator: " ")), 151, 76),
-        (SearchQuery(text: String(repeating: "q", count: 590), site: "swift.org"), 605, 2),
+    private static let longQueries: [(query: WebSearchQuery, characters: Int, words: Int)] = [
+        (WebSearchQuery(text: String(repeating: "q", count: 601)), 601, 1),
+        (WebSearchQuery(text: Array(repeating: "q", count: 76).joined(separator: " ")), 151, 76),
+        (WebSearchQuery(text: String(repeating: "q", count: 590), site: "swift.org"), 605, 2),
     ]
 
     @Test("a query over a documented maximum of Brave skips braveAPI with a note", arguments: longQueries.indices)
@@ -100,7 +100,7 @@ struct BraveAPIChainTests {
             String(repeating: "q", count: 600), Array(repeating: "q", count: 75).joined(separator: " "),
         ]
         for text in texts {
-            let request = try BraveAPIProvider().request(for: SearchQuery(text: text), key: Self.key)
+            let request = try BraveAPIProvider().request(for: WebSearchQuery(text: text), key: Self.key)
             #expect(try ProviderRequestReading.queryItems(of: request)["q"] == text)
         }
     }

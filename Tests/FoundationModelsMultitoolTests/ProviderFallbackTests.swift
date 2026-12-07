@@ -207,7 +207,7 @@ struct ProviderFallbackTests {
     private static func notesAfterFirstProvider(gets failing: WebStubReply) async throws -> [String] {
         let stub = WebStub(routes: [endpoint("braveHTML"): failing, endpoint("duckDuckGoHTML"): hitsReply()])
         let outcome = try await chain([braveHTML(), duckDuckGoHTML()], stub: stub)
-            .search(SearchQuery(text: "swift"))
+            .search(WebSearchQuery(text: "swift"))
         let notes = try #require(outcome.hitNotes)
         #expect(outcome == .hits(provider: "duckDuckGoHTML", hits: expectedHits(), notes: notes))
         return notes
@@ -219,7 +219,7 @@ struct ProviderFallbackTests {
     func missingKeySkips() async throws {
         let stub = WebStub(routes: [Self.endpoint("braveHTML"): Self.hitsReply()])
         let outcome = try await Self.chain([Self.braveAPI(), Self.braveHTML()], stub: stub)
-            .search(SearchQuery(text: "swift"))
+            .search(WebSearchQuery(text: "swift"))
         #expect(
             outcome
                 == .hits(
@@ -280,7 +280,7 @@ struct ProviderFallbackTests {
         let loopback = try FakeSearchAdapter(name: "braveHTML", endpoint: Self.url("http://127.0.0.1/search"))
         let stub = WebStub(routes: [Self.endpoint("duckDuckGoHTML"): Self.hitsReply()])
         let outcome = try await Self.chain([(.braveHTML, loopback), Self.duckDuckGoHTML()], stub: stub)
-            .search(SearchQuery(text: "swift"))
+            .search(WebSearchQuery(text: "swift"))
         #expect(
             outcome.hitNotes == [
                 "braveHTML: skipped, the address is not allowed: the host 127.0.0.1 is on the blocklist."
@@ -293,7 +293,7 @@ struct ProviderFallbackTests {
         let broken = FakeSearchAdapter(name: "braveHTML", endpoint: nil)
         let stub = WebStub(routes: [Self.endpoint("duckDuckGoHTML"): Self.hitsReply()])
         let outcome = try await Self.chain([(.braveHTML, broken), Self.duckDuckGoHTML()], stub: stub)
-            .search(SearchQuery(text: "swift"))
+            .search(WebSearchQuery(text: "swift"))
         #expect(
             outcome.hitNotes == [
                 "braveHTML: skipped, the request could not be made: the fake adapter has no endpoint."
@@ -309,7 +309,7 @@ struct ProviderFallbackTests {
             Self.endpoint("duckDuckGoHTML"): Self.hitsReply()
         ])
         let outcome = try await Self.chain([Self.braveHTML(), Self.duckDuckGoHTML()], stub: stub)
-            .search(SearchQuery(text: "swift"))
+            .search(WebSearchQuery(text: "swift"))
         #expect(outcome == .hits(provider: "braveHTML", hits: Self.expectedHits(), notes: []))
         #expect(stub.requestedURLs == [Self.endpoint("braveHTML")])
     }
@@ -320,7 +320,7 @@ struct ProviderFallbackTests {
         let provider: (WebSearchProvider, any SearchProviderAdapter) =
             try (.braveHTML, Self.adapter("braveHTML", supports: [.count]))
         let outcome = await Self.chain([provider], stub: stub)
-            .search(SearchQuery(text: "swift", count: Self.limitedHitCount))
+            .search(WebSearchQuery(text: "swift", count: Self.limitedHitCount))
         #expect(
             outcome == .hits(provider: "braveHTML", hits: Self.expectedHits(count: Self.limitedHitCount), notes: []))
     }
@@ -330,7 +330,7 @@ struct ProviderFallbackTests {
         let stub = WebStub(routes: [Self.endpoint("braveAPI"): Self.hitsReply()])
         let outcome = try await Self.chain(
             [Self.braveAPI()], stub: stub, environment: [Self.keyVariable: Self.keyValue]
-        ).search(SearchQuery(text: "swift"))
+        ).search(WebSearchQuery(text: "swift"))
         #expect(outcome == .hits(provider: "braveAPI", hits: Self.expectedHits(), notes: []))
         #expect(stub.requests.first?.headers[FakeSearchAdapter.keyHeader] == Self.keyValue)
     }
@@ -341,7 +341,7 @@ struct ProviderFallbackTests {
         let searxng = try FakeSearchAdapter(name: "searxng", endpoint: Self.url(local), isHostConfiguration: true)
         let stub = WebStub(routes: [local: Self.hitsReply()])
         let base = try Self.url("http://127.0.0.1/")
-        let outcome = await Self.chain([(.searxng(base), searxng)], stub: stub).search(SearchQuery(text: "swift"))
+        let outcome = await Self.chain([(.searxng(base), searxng)], stub: stub).search(WebSearchQuery(text: "swift"))
         #expect(outcome == .hits(provider: "searxng", hits: Self.expectedHits(), notes: []))
     }
 
@@ -354,7 +354,7 @@ struct ProviderFallbackTests {
             Self.endpoint("duckDuckGoHTML"): Self.textReply("")
         ])
         let outcome = try await Self.chain([Self.braveHTML(), Self.duckDuckGoHTML()], stub: stub)
-            .search(SearchQuery(text: "swift"))
+            .search(WebSearchQuery(text: "swift"))
         #expect(
             outcome
                 == .correction(
@@ -370,7 +370,7 @@ struct ProviderFallbackTests {
             Self.endpoint("duckDuckGoHTML"): Self.textReply("")
         ])
         let outcome = try await Self.chain([Self.braveHTML(), Self.duckDuckGoHTML()], stub: stub)
-            .search(SearchQuery(text: "swift"))
+            .search(WebSearchQuery(text: "swift"))
         #expect(
             outcome
                 == .correction(
@@ -386,7 +386,7 @@ struct ProviderFallbackTests {
             Self.endpoint("duckDuckGoHTML"): Self.textReply(FakeSearchAdapter.challengeMarker)
         ])
         let outcome = try await Self.chain([Self.braveHTML(), Self.duckDuckGoHTML()], stub: stub)
-            .search(SearchQuery(text: "swift"))
+            .search(WebSearchQuery(text: "swift"))
         #expect(
             outcome
                 == .correction(
@@ -410,7 +410,7 @@ struct ProviderFallbackTests {
         let adapter = try QueryRoutedAdapter(wrapping: provider.searchAdapter, routes: ["swift": Self.url(endpoint)])
         let stub = WebStub(routes: [endpoint: Self.textReply("too long", status: Self.uriTooLongStatus)])
 
-        let outcome = await Self.chain([(provider, adapter)], stub: stub).search(SearchQuery(text: "swift"))
+        let outcome = await Self.chain([(provider, adapter)], stub: stub).search(WebSearchQuery(text: "swift"))
 
         #expect(
             outcome
@@ -426,7 +426,7 @@ struct ProviderFallbackTests {
             Self.endpoint("braveHTML"): Self.textReply("broken", status: Self.internalErrorStatus)
         ])
         let outcome = try await Self.chain([Self.braveAPI(), Self.braveHTML()], stub: stub)
-            .search(SearchQuery(text: "swift"))
+            .search(WebSearchQuery(text: "swift"))
         #expect(
             outcome
                 == .correction(
@@ -444,7 +444,7 @@ struct ProviderFallbackTests {
             Self.endpoint("duckDuckGoHTML"): Self.textReply("")
         ])
         let outcome = try await Self.chain([Self.braveHTML(), Self.duckDuckGoHTML()], stub: stub)
-            .search(SearchQuery(text: "swift actors"))
+            .search(WebSearchQuery(text: "swift actors"))
         #expect(
             outcome
                 == .correction(
@@ -464,7 +464,7 @@ struct ProviderFallbackTests {
         ])
         let outcome = try await Self.chain(
             [Self.routed(.braveHTML, "braveHTML"), Self.routed(.duckDuckGoHTML, "duckDuckGoHTML")], stub: stub
-        ).search(SearchQuery(text: Self.quotedText))
+        ).search(WebSearchQuery(text: Self.quotedText))
         #expect(
             outcome
                 == .correction(
@@ -487,7 +487,7 @@ struct ProviderFallbackTests {
         ])
         let outcome = try await Self.chain(
             [Self.routed(.braveHTML, "braveHTML"), Self.routed(.duckDuckGoHTML, "duckDuckGoHTML")], stub: stub
-        ).search(SearchQuery(text: Self.quotedText))
+        ).search(WebSearchQuery(text: Self.quotedText))
         #expect(
             outcome
                 == .hits(
@@ -505,7 +505,7 @@ struct ProviderFallbackTests {
         ])
         let outcome = try await Self.chain(
             [Self.routed(.braveHTML, "braveHTML"), Self.routed(.duckDuckGoHTML, "duckDuckGoHTML")], stub: stub
-        ).search(SearchQuery(text: Self.quotedText))
+        ).search(WebSearchQuery(text: Self.quotedText))
         #expect(
             outcome
                 == .correction(
@@ -529,7 +529,7 @@ struct ProviderFallbackTests {
             .braveAPI(.environment(Self.keyVariable)), "braveAPI",
             exact: "\"swift\" \(Self.keyValue)", relaxed: "swift \(Self.keyValue)")
         let outcome = await Self.chain([provider], stub: stub, environment: [Self.keyVariable: Self.keyValue])
-            .search(SearchQuery(text: "\"swift\" \(Self.keyValue)"))
+            .search(WebSearchQuery(text: "\"swift\" \(Self.keyValue)"))
         #expect(
             outcome
                 == .hits(
@@ -541,7 +541,7 @@ struct ProviderFallbackTests {
     @Test("each query field that the winner does not support adds one note")
     func unsupportedFieldAddsNote() async throws {
         let stub = WebStub(routes: [Self.endpoint("duckDuckGoHTML"): Self.hitsReply()])
-        let query = SearchQuery(text: "swift", count: Self.hitCount, freshness: .week, site: "swift.org")
+        let query = WebSearchQuery(text: "swift", count: Self.hitCount, freshness: .week, site: "swift.org")
         let outcome = try await Self.chain([Self.duckDuckGoHTML(supports: [.site, .count])], stub: stub).search(query)
         #expect(
             outcome
@@ -558,11 +558,11 @@ struct ProviderFallbackTests {
             maximumCount: Self.hitCount)
         let chain = Self.chain([(.braveHTML, adapter)], stub: stub)
 
-        let over = await chain.search(SearchQuery(text: "swift", count: Self.hitCount + 1))
+        let over = await chain.search(WebSearchQuery(text: "swift", count: Self.hitCount + 1))
         #expect(
             over.hitNotes == ["braveHTML gives at most 3 results for one search, thus count 4 was sent as 3."])
 
-        let atMaximum = await chain.search(SearchQuery(text: "swift", count: Self.hitCount))
+        let atMaximum = await chain.search(WebSearchQuery(text: "swift", count: Self.hitCount))
         #expect(atMaximum.hitNotes == [])
     }
 
@@ -573,12 +573,12 @@ struct ProviderFallbackTests {
             name: "braveHTML", endpoint: Self.url(Self.endpoint("braveHTML")), supports: [.count], sendsCount: false)
         let chain = Self.chain([(.braveHTML, adapter)], stub: stub)
 
-        let over = await chain.search(SearchQuery(text: "swift", count: Self.hitCount + 1))
+        let over = await chain.search(WebSearchQuery(text: "swift", count: Self.hitCount + 1))
         #expect(over.hitNotes == ["braveHTML reads one results page, and that page gave 3 results, not count 4."])
 
-        let whole = await chain.search(SearchQuery(text: "swift", count: Self.hitCount))
+        let whole = await chain.search(WebSearchQuery(text: "swift", count: Self.hitCount))
         #expect(whole.hitNotes == [])
-        let noCount = await chain.search(SearchQuery(text: "swift"))
+        let noCount = await chain.search(WebSearchQuery(text: "swift"))
         #expect(noCount.hitNotes == [])
     }
 
@@ -588,14 +588,14 @@ struct ProviderFallbackTests {
         let adapter = try FakeSearchAdapter(
             name: "braveAPI", endpoint: Self.url(Self.endpoint("braveAPI")), supports: [.count])
         let outcome = await Self.chain([(.braveAPI(.literal(Self.keyValue)), adapter)], stub: stub)
-            .search(SearchQuery(text: "swift", count: Self.hitCount + 1))
+            .search(WebSearchQuery(text: "swift", count: Self.hitCount + 1))
         #expect(outcome.hitNotes == [])
     }
 
     @Test("a query field that the caller did not set adds no note")
     func unsetFieldAddsNoNote() async throws {
         let stub = WebStub(routes: [Self.endpoint("duckDuckGoHTML"): Self.hitsReply()])
-        let outcome = try await Self.chain([Self.duckDuckGoHTML()], stub: stub).search(SearchQuery(text: "swift"))
+        let outcome = try await Self.chain([Self.duckDuckGoHTML()], stub: stub).search(WebSearchQuery(text: "swift"))
         #expect(outcome == .hits(provider: "duckDuckGoHTML", hits: Self.expectedHits(), notes: []))
     }
 
@@ -609,7 +609,7 @@ struct ProviderFallbackTests {
         ])
         let outcome = try await Self.chain(
             [Self.braveAPI(), Self.braveHTML()], stub: stub, environment: [Self.keyVariable: Self.keyValue]
-        ).search(SearchQuery(text: "swift"))
+        ).search(WebSearchQuery(text: "swift"))
         #expect(
             outcome
                 == .hits(
@@ -625,7 +625,7 @@ struct ProviderFallbackTests {
         ])
         let outcome = try await Self.chain(
             [Self.braveAPI(), Self.braveHTML()], stub: stub, environment: [Self.keyVariable: Self.keyValue]
-        ).search(SearchQuery(text: "swift"))
+        ).search(WebSearchQuery(text: "swift"))
         let correction = try #require(outcome.correctionText)
         #expect(!correction.contains(Self.keyValue))
         #expect(

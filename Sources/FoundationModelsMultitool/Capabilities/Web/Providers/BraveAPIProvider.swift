@@ -84,7 +84,7 @@ struct BraveAPIProvider: SearchProviderAdapter {
     ///   ``SearchQueryTooLong`` when the text with its `site:` term is over
     ///   ``maximumQuerySize``, and ``InvalidProviderEndpoint`` when the URL
     ///   cannot be made.
-    func request(for query: SearchQuery, key: String?) throws -> URLRequest {
+    func request(for query: WebSearchQuery, key: String?) throws -> URLRequest {
         let key = try SearchProviderSupport.requiredKey(key, provider: name)
         if let tooLong = SearchQueryTooLong(query.textWithSiteTerm, maximum: Self.maximumQuerySize) { throw tooLong }
         var request = try SearchProviderSupport.jsonGetRequest(to: Self.endpoint, items: queryItems(of: query))
@@ -121,7 +121,7 @@ struct BraveAPIProvider: SearchProviderAdapter {
     /// - Parameter query: The query.
     /// - Returns: The `q` item, then the `count` item and the `freshness`
     ///   item when the query sets them.
-    private func queryItems(of query: SearchQuery) -> [(name: String, value: String)] {
+    private func queryItems(of query: WebSearchQuery) -> [(name: String, value: String)] {
         let count = sentCount(of: query)
         let countItems = count.map { [(name: Self.countItem, value: String($0))] } ?? []
         let freshnessItems = query.freshness.map { freshness in

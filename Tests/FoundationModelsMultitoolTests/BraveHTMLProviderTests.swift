@@ -127,7 +127,7 @@ struct BraveHTMLProviderTests {
         let chain = WebSearchChain(
             providers: [(.braveHTML, provider), (.duckDuckGoHTML, second)], fetcher: stub.makeFetcher(),
             environment: [:])
-        return await chain.search(SearchQuery(text: "swift"))
+        return await chain.search(WebSearchQuery(text: "swift"))
     }
 
     /// The outcome of ``searchAfterBrave(gets:)`` when the second provider
@@ -146,7 +146,7 @@ struct BraveHTMLProviderTests {
 
     @Test("the request is a GET of the results page with the browser headers")
     func requestIsGet() throws {
-        let request = try Self.provider.request(for: SearchQuery(text: "swift concurrency"), key: nil)
+        let request = try Self.provider.request(for: WebSearchQuery(text: "swift concurrency"), key: nil)
         #expect(request.httpMethod == "GET")
         #expect(request.url?.absoluteString == "https://search.brave.com/search?q=swift%20concurrency&source=web")
         #expect(request.value(forHTTPHeaderField: "Accept") == "text/html")
@@ -158,13 +158,13 @@ struct BraveHTMLProviderTests {
 
     @Test("the query encodes each reserved character")
     func requestEncodesReservedCharacters() throws {
-        let request = try Self.provider.request(for: SearchQuery(text: "c++ & go=fast"), key: nil)
+        let request = try Self.provider.request(for: WebSearchQuery(text: "c++ & go=fast"), key: nil)
         #expect(request.url?.absoluteString == "https://search.brave.com/search?q=c%2B%2B%20%26%20go%3Dfast&source=web")
     }
 
     @Test("a site adds a site: term to the query")
     func siteAddsTerm() throws {
-        let request = try Self.provider.request(for: SearchQuery(text: "swift", site: "swift.org"), key: nil)
+        let request = try Self.provider.request(for: WebSearchQuery(text: "swift", site: "swift.org"), key: nil)
         #expect(request.url?.absoluteString == "https://search.brave.com/search?q=swift%20site%3Aswift.org&source=web")
     }
 
@@ -172,7 +172,7 @@ struct BraveHTMLProviderTests {
         "a freshness is the tf query item",
         arguments: [(SearchFreshness.day, "pd"), (.week, "pw"), (.month, "pm"), (.year, "py")])
     func freshnessIsTimeFilter(freshness: SearchFreshness, value: String) throws {
-        let request = try Self.provider.request(for: SearchQuery(text: "swift", freshness: freshness), key: nil)
+        let request = try Self.provider.request(for: WebSearchQuery(text: "swift", freshness: freshness), key: nil)
         #expect(request.url?.absoluteString == "https://search.brave.com/search?q=swift&source=web&tf=\(value)")
     }
 
