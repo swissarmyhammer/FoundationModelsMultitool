@@ -435,9 +435,8 @@ contract, and the two read one table of names (`MCPServerNames`):
   edit the settings file: `INVALID_NAME`, `RESERVED_NAME`, `RELATIVE_COMMAND`,
   `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).
 - A model never gives a secret value. The tool takes the NAMES of the secrets in
-  `secretHeaderNames` and `secretEnvNames` (the old names `secretHeaders` and
-  `secretEnv` are aliases), and the host asks the user for the values. The
-  endpoint takes the VALUES from a device of the user in `headerSecrets` and
+  `secretHeaderNames` and `secretEnvNames`, and the host asks the user for the
+  values. The endpoint takes the VALUES from a device of the user in `headerSecrets` and
   `envSecrets`, and its `headers` hold only `keychain:` references. The tool takes
   `env` as a list of `NAME=value` texts, because the operation macro takes no list
   of objects; the endpoint takes a list of `{name value}`.

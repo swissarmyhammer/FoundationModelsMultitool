@@ -165,7 +165,7 @@ struct MCPServersToolTests {
 
         let output = try await setup.call(
             "add mcp server",
-            [("name", "remote"), ("url", "https://example.com/mcp"), ("secretHeaders", ["Authorization"])])
+            [("name", "remote"), ("url", "https://example.com/mcp"), ("secretHeaderNames", ["Authorization"])])
 
         #expect(output.contains("headers Authorization"), "output was: \(output)")
         #expect(!output.contains(Self.secretValue), "output was: \(output)")
@@ -180,7 +180,7 @@ struct MCPServersToolTests {
 
         let output = try await setup.call(
             "add mcp server",
-            [("name", "remote"), ("url", "https://example.com/mcp"), ("secretHeaders", ["Authorization"])])
+            [("name", "remote"), ("url", "https://example.com/mcp"), ("secretHeaderNames", ["Authorization"])])
 
         #expect(output.contains("add the secret to the MCP server in the app"), "output was: \(output)")
         #expect(output.contains("Do not ask the user to type the secret"), "output was: \(output)")

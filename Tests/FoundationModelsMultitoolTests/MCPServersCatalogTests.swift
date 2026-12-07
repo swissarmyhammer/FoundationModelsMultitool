@@ -292,12 +292,23 @@ struct MCPServersCatalogTests {
 
     // MARK: - Names
 
-    @Test("the old names of the key and of the secret names still work in the tool")
+    @Test("name is an alias of the key in the tool")
     func theOldNamesWork() async throws {
         let setup = try Setup([Self.server("github")])
 
         let shown = try await setup.call("show mcp server", [("name", "github")])
 
         #expect(shown.hasPrefix("- github"), "shown: \(shown)")
+    }
+
+    @Test("the secret names of the tool have no alias, so a name never looks like a value of the endpoint")
+    func theSecretNamesHaveNoAlias() throws {
+        let setup = try Setup([])
+
+        let aliases = setup.tool.operationDescriptors.flatMap(\.parameters)
+            .filter { ["secretHeaderNames", "secretEnvNames"].contains($0.name) }
+            .flatMap(\.aliases)
+
+        #expect(aliases == [])
     }
 }

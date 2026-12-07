@@ -255,12 +255,10 @@ struct AddMCPServer {
 
     /// The headers that need a secret.
     @Guide(description: MCPServersParameterText.secretHeaderNames)
-    @OperationParam(aliases: ["secretHeaders"])
     var secretHeaderNames: [String]?
 
     /// The env variables that need a secret.
     @Guide(description: MCPServersParameterText.secretEnvNames)
-    @OperationParam(aliases: ["secretEnv"])
     var secretEnvNames: [String]?
 }
 
@@ -327,12 +325,10 @@ struct EditMCPServer {
 
     /// The headers that need a new secret.
     @Guide(description: MCPServersParameterText.secretHeaderNames)
-    @OperationParam(aliases: ["secretHeaders"])
     var secretHeaderNames: [String]?
 
     /// The env variables that need a new secret.
     @Guide(description: MCPServersParameterText.secretEnvNames)
-    @OperationParam(aliases: ["secretEnv"])
     var secretEnvNames: [String]?
 }
 
