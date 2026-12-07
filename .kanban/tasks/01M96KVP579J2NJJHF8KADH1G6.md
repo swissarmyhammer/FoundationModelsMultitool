@@ -11,10 +11,58 @@ comments:
     - Condition: for each old code that becomes INVALID_SESSION, the message names the parameter and the rule that it broke, and a test proves it.
     - The list of old and new codes is in the documentation of the endpoint version in the code, and on this card. The version goes from "1" to "2". The feed gets the aliases `sessionsChanges` and `since`.
   timestamp: 2026-12-06T22:45:30.392004+00:00
+- actor: wballard
+  id: 01m96vwz9va6rz3zf3q2ces1pa
+  text: |-
+    ### The decisions on the codes (version 1 to version 2 of the endpoint)
+    | old code | new code | where |
+    |
+- actor: wballard
+  id: 01m96vwzgyravngsvmgp6mzqm6
+  text: |-
+    ### implement — changed
+    - evidence: 5383e306. New `SessionsErrorCodeTests.swift`. The tests failed before the code. Full run: 3701 tests in 309 suites pass.
+    - next: review
+  timestamp: 2026-12-06T23:44:19.486231+00:00
+- actor: claude-code
+  id: 01m96wqmcqx3zrcyav416gs42d
+  text: |-
+    ### review — findings
+    - evidence: the part by hand of 5383e306~1..5383e306. 7 findings: SessionsToolText.swift:336, SessionSearchRequestReader.swift:193, SessionsToolText.swift:304, SessionsGraphSearch.swift:51, SessionsErrorCodeTests.swift:169, SessionsRefusal.swift:4, SessionsGraph.swift:381. The five rule scripts give no finding on the 31 changed files (Swift files only).
+    - the card file: the comment with the code table has a table line of hyphens, and the kanban tool read it as the end of the front matter. The title is now "Untitled", the dependency on 00qd8cw is lost, and the old front matter is in the description. This review did not repair it.
+    - next: implement corrects the 7 findings. The engine part of the review is open.
+  timestamp: 2026-12-06T23:58:52.823122+00:00
+- actor: claude-code
+  id: 01m96wryhtygqjt8wh89rkchwd
+  text: |-
+    ### review — findings
+    - evidence: this record replaces the count of the record before it. The part by hand has 8 findings. The new one is SessionsRefusal.swift:141: the contract changed at TestudoApp d3296ea2, after the commit, and the text of the tool must start with INVALID_QUERY.
+    - next: implement corrects the 8 findings. The engine part of the review is open.
+  timestamp: 2026-12-06T23:59:35.994294+00:00
+- actor: claude-code
+  id: 01m96wtb1a3sb31bjgnwevjy0s
+  text: |-
+    ### The code table, written again as a list (2026-12-06)
+    A line of hyphens in the first comment with this table damaged the card file. The title, the dependency and the description are repaired. Do not write a table with a line of hyphens in a comment.
+    - INVALID_SESSION_ID, a reference with no match: NOT_FOUND, for `id` of each operation and mutation, and `@session` of a search.
+    - INVALID_SESSION_ID, a text that is not a full id: INVALID_SESSION, for `parent`, `startedBy`, `fromSession`, `sessionId` and `searchSessions(session:)`.
+    - INVALID_VALUE, INVALID_TAG, MISSING_TAGS, INVALID_FOLDER: INVALID_SESSION, for a value of a session.
+    - BLANK_TEXT: INVALID_SESSION, and INVALID_QUERY for the query of a search.
+    - UNTRUSTED_CLIENT: EXTERNAL_CLIENT_READ_ONLY, for start, continue and rebuild by an external client.
+    - All other codes stay. The message of each INVALID_SESSION names the argument and its rule. A hidden session and a missing session give the same code and the same text.
+    - `SessionChange` has the five fields of `IDChange` with the same types. It is our own type until Extras has a public init of `IDChange`.
+
+    ### finish iteration 1 — findings
+    - implement: changed
+    - test: green — swift test on 5383e306, 3701 tests in 309 suites passed
+    - commit: 5383e306
+    - review: findings — by hand, 8 items, on the card; the engine part is in progress
+    - decision for SessionSearchRequestReader.swift:193: a wrong `folder:` token of the query gives INVALID_QUERY, and a wrong `folder` argument gives INVALID_SESSION
+  timestamp: 2026-12-07T00:00:21.546724+00:00
 depends_on:
 - 01M96KVKJSZGD0TSFJP00QD8CW
-position_column: doing
-position_ordinal: '9880'
+position_column: review
+position_ordinal: '8880'
 title: 'Session catalog 5: the change feed names and the shared error codes'
 ---
 ## Context
@@ -37,3 +85,16 @@ Send the coordinator the table "old code, new code, reason" before code. Continu
 
 - Each changed code, in the tool and in the endpoint.
 - The `version` test. #tool-consistency
+
+## Review Findings (2026-12-06 17:58)
+
+Scope: 5383e306~1..5383e306, the part by hand. The engine part is open. Each path is below `Sources/FoundationModelsMultitool/Capabilities/Sessions/`, or below `Tests/FoundationModelsMultitoolTests/` for a test file.
+
+- [ ] `SessionsToolText.swift:336` (and `SessionsGraphMutations.swift:802`) The message of INVALID_SESSION names a parameter that the operation does not have. `send message` and `sendMessage` read an address that starts with a hash sign as a tag (`SessionsToolInput.addressForm`), with no check of the tag rule. `InMemorySessionDirectoryState.send` of Extras then checks the tag and throws `invalidTag`. Failure: `to` is a hash sign and then `my tag`. The answer is `INVALID_SESSION: "my tag" in tags is not a valid tag.`, but the parameter is `to`, and a send has no `tags`. This breaks the accepted condition "the message names the parameter". The send of the Router directory does not check the tag today, so the failure shows with a directory that checks it. Make the refusal of a send name `to`, and add a test for the tool and the endpoint.
+- [ ] `SessionSearchRequestReader.swift:193` and `SessionSearchRequestReader.swift:196` A `folder:` token with a wrong value gives the wrong code. The new documentation of `invalidQuery` in `SessionsRefusal.swift:98` says that INVALID_QUERY is for a query in which a token has a wrong value, and the tokens `is:`, `from:`, `after:` and `before:` obey this. `sessionFilter(of:arguments:)` gives the folders of the query to `requestFolder`, which throws INVALID_SESSION and names `folder`. Failure: `search sessions` with the query `retry folder:work/other` and no `folder` argument gives `INVALID_SESSION: The folder "work/other" is not an absolute path.`, but the wrong parameter is `query`. The query `retry folder:.` with no caller folder has the same fault. Give INVALID_QUERY for a token of the query, and INVALID_SESSION for the `folder` argument. Add a test for the two.
+- [ ] `SessionsToolText.swift:304` The tool gives no NOT_FOUND for a reply to a message that does not exist. The changed documentation at line 298 says that the text starts with the code when the code is a code of the catalog contract. For the same `SessionsUnknownMessage`, the endpoint gives the code NOT_FOUND (`SessionsGraphMutations.swift:770`), but the tool answers only `unknownMessage`. Failure: `reply message` with a correct ULID that names no message gives `You got no message with the id ...`, with no code at its start, and `replyMessage` gives NOT_FOUND. Put the code at the start of this text too, and add a test.
+- [ ] `SessionsGraphSearch.swift:51` A hidden session and a missing session give a different field. `searchSessions(session:)` reads the full id and gives it to the searcher with no check that the viewer can see the session. `SessionsVisibility.search` removes the hidden result, but `SessionsGraphSearchConnection` gives `outcome.page.nextCursor` as it is. The searcher of ACPAgent (`hitPage` in `TranscriptSearchIndex+Search.swift`) gives a cursor when the session has more hits than `first`. Failure: an external client sends `searchSessions(query: "retry", session: "<hidden id>", first: 1)`. A hidden session with two hits gives no result and a `nextCursor`; an id that does not exist gives no result and null. The client thus learns that the session exists, and that its transcript has the word. The fault is older than this commit, but the commit changes this line and the card says that the two answers are the same. Check the session before the search, and add a test that compares the two full answers.
+- [ ] `SessionsErrorCodeTests.swift:169` The test of the hidden sessions proves nothing for three of the four forms of `unarchiveSession`. The hidden session is `idle` (`SessionsToolFixtures.summary` always gives that state), and `unarchiveSession` looks for a short id and a slug only in the archived sessions (`SessionChanges.scope`). So the session is not a candidate for any viewer. Failure: remove the visibility filter from the candidates of the archived scope; the cases of the short id, of the short id with the at sign, and of the slug still pass. Archive the hidden session for the `unarchiveSession` cases.
+- [ ] `SessionsRefusal.swift:4` and `SessionsRefusal.swift:14` The documentation is not correct after this change. It says that the tool answers `message`, that the endpoint gives the same text, and that the two refuse a call with one text. Now `SessionsToolText.corrective(for:)` puts the code at the start for NOT_FOUND and INVALID_SESSION (`startsToolText`), so the two texts are different. Failure: a reader compares the answer of the tool with `message` for a blank title, and they are not equal. Write the new rule in the two comments.
+- [ ] `SessionsGraph.swift:381` The documentation of the public `subscribe` names only `sessionChanges` as the alias of `changes(after:)`. This commit adds the alias `sessionsChanges`, and `since` for `after` (`SessionNames.swift:96` and `SessionNames.swift:111`). Failure: a host developer who reads the public documentation does not find the two new names. Add them.
+- [ ] `SessionsRefusal.swift:141` The text of the tool does not start with INVALID_QUERY. The contract (TestudoApp `d3296ea2`, 2026-12-06 17:58, which is later than this commit) says that the error codes of a search are the same for each noun, and "In the tool, the text starts with the same code." `startsToolText` is true only for NOT_FOUND and INVALID_SESSION. Failure: `search sessions` with a blank query gives `The query is empty. Give a query with text.`, with no code, and the endpoint gives INVALID_QUERY. Add INVALID_QUERY to `startsToolText` and to `toolCodes` of `SessionsErrorCodeTests.swift:17`, and add the blank query to the cases of the tool and the endpoint.

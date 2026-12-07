@@ -50,8 +50,48 @@ comments:
     - The terminal bytes in memory of FoundationModelsACP and ACPAgent are a separate card. The coordinator gives ACPAgent the two points: the full output in one message at exit, and the old `.shell/log` files.
     - Start steps 1 to 3 after the branches `limits-source` and `snippet-full-text` are on main. Step 5 (the limit goes away) waits until ACPAgent can read a part of the output at exit.
   timestamp: 2026-12-06T22:37:17.941986+00:00
-position_column: todo
-position_ordinal: '8980'
+- actor: claude-code
+  id: 01m96t66wk2trw3ckc5n1jbxdh
+  text: |-
+    ### The store folder can come from the host (2026-12-06)
+    FoundationModelsExtras gets an optional `toolOutputFolder` on `MountSite` and `ToolContext`: a folder of the session for large tool outputs, which the host removes. The shell output files can use it as the store when the host gives it. With no folder from the host, the store is the temporary folder of the user, as the design says. The coordinator sends the commit id. The modes stay 0700 for our folder and 0600 for the files.
+  timestamp: 2026-12-06T23:14:24.787447+00:00
+- actor: claude-code
+  id: 01m96tbg3rra7m2rsda74zr8sy
+  text: |-
+    ### Decision: the store uses the folder of the host when the host gives it (2026-12-06)
+    FoundationModelsExtras origin/main 5353124 has `ToolContext.current?.toolOutputFolder` (a `URL?`, commit 98a4437). An inner call has the same folder. A child never gets the folder of its parent.
+
+    With a folder from the host
+    - The files of a command go into this folder, in a subfolder of our store with a name that no other store uses (the process, its start time and the session UUID of the design). We never write over a file that exists.
+    - The host owns the folder and removes it. We remove nothing there: not in `ShellState.deinit`, and not in the sweep after a crash.
+    - We make the folder with mode 0700 when it does not exist, and each file with mode 0600.
+    - Read the folder at the start of the call, because a background command can end after the context is gone. All files of one command stay in the folder that its start used, and the record keeps that path.
+    - If the host removed the folder and a caller reads the lines of an old command, the answer is a clear text that the output is gone. It is not an empty output.
+
+    With no folder from the host
+    - The store is the temporary folder of the user, as the design says. `ShellState.deinit` and the sweep remove it. The documents say this.
+
+    To verify before code: a `ShellStore` of ACPAgent can have several sessions (ShellStoreLease.swift). Check that the commands of one session never go into the folder of another session.
+  timestamp: 2026-12-06T23:17:18.072013+00:00
+- actor: claude-code
+  id: 01m96tjmxm47kdg21h3d8m7ca2
+  text: |-
+    ### Use ToolOutputFile of Extras (2026-12-06)
+    FoundationModelsExtras origin/main 842c5b4 has `ToolOutputFile`. Write no copy of the file rules.
+    - `ToolOutputFile.create(in: folder, named: "shell", pathExtension: "log")` gives `url` and an open `FileHandle`. The file has mode 0600 from the first moment. The folder and each missing parent get mode 0700. The name is the label and a new ULID, and it never writes over a file. A failure throws `POSIXError` with the path.
+    - The folder is an argument, so the same call serves `toolOutputFolder` of the host and our default folder.
+    - A command has three files (stdout, stderr, the index of the lines). Each one gets its own name from this function, so the record of the command keeps the three URLs. The fixed names `<commandID>.stdout` of the design are then not necessary.
+    - The folder of our store for the case with no host folder keeps the owner in its name (process, start time, UUID), because the sweep after a crash needs it.
+  timestamp: 2026-12-06T23:21:12.372645+00:00
+- actor: claude-code
+  id: 01m96v6hax7nj5s3xsqqng6mjc
+  text: |-
+    ### A failed spawn must not look like a command that ran (2026-12-06)
+    Found in the limits work (bb48ec56): a command that the system refuses for its length (E2BIG) now leaves no record. But another failed spawn still has the old fault: a `workingDirectory` that does not exist leaves a record with the status `completed` of a command that never ran, and an existing test requires that record. `getLines` with a snippet token can then give its empty lines. Solve it in this task, because it changes the record and its status: a command that did not start has no record, or a status that the readers do not count as a run. Correct the old test.
+  timestamp: 2026-12-06T23:32:04.061858+00:00
+position_column: doing
+position_ordinal: 9f80
 title: The output of a shell command is in a file, with no memory limit
 ---
 ## Why
