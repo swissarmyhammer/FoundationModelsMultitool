@@ -298,32 +298,28 @@ struct SessionsEditTests {
 
     @Test("untag session removes a stored tag outside the rule, and ignores a tag that the session does not have")
     func anUntagHasNoTagRule() async throws {
-        let storedTags: Set<String> = ["my tag", "kept"]
-        let byTool = try await Self.session(tags: storedTags) { directory in
-            try await Self.call("untag session", [("tags", ["my tag", "not here"])], on: directory)
-        }
-        let byGraph = try await Self.session(tags: storedTags) { directory in
-            try await Self.mutate("untagSession(input: {id: $id, tags: [\"my tag\", \"not here\"]})", on: directory)
-        }
+        let tags = try await Self.tags(
+            after: ("untag session", "untagSession"), ["my tag", "not here"], of: ["my tag", "kept"])
 
-        #expect(byTool.session.tags == ["kept"], "answer: \(byTool.answer)")
-        #expect(byGraph.session.tags == ["kept"], "errors: \(byGraph.answer.messages)")
-        #expect(byGraph.answer.codes.isEmpty)
+        #expect(tags == [["kept"], ["kept"]])
     }
 
     /// Stored tags that the normal read of a text changes.
     static let unusualTags = ["#urgent", "#my tag", "my tag ", " urgent"]
 
-    /// Runs a change of the tags in the tool and in the endpoint.
+    /// Runs a change of the tags in the tool and in the endpoint, and checks
+    /// that the endpoint gives no error.
     ///
     /// - Parameters:
     ///   - operation: The op string and the mutation.
     ///   - tags: The tags of the call.
     ///   - stored: The tags of the session before the call.
+    ///   - sourceLocation: The place of the test that calls this function.
     /// - Returns: The tags after the call of the tool, and after the mutation.
     /// - Throws: What the tool or the endpoint throws.
     private static func tags(
-        after operation: (op: String, mutation: String), _ tags: [String], of stored: Set<String>
+        after operation: (op: String, mutation: String), _ tags: [String], of stored: Set<String>,
+        sourceLocation: SourceLocation = #_sourceLocation
     ) async throws -> [Set<String>] {
         let byTool = try await session(tags: stored) { directory in
             try await call(operation.op, [("tags", tags)], on: directory)
@@ -332,6 +328,7 @@ struct SessionsEditTests {
         let byGraph = try await session(tags: stored) { directory in
             try await mutate("\(operation.mutation)(input: {id: $id, tags: \(list)})", on: directory)
         }
+        #expect(byGraph.answer.codes.isEmpty, "errors: \(byGraph.answer.messages)", sourceLocation: sourceLocation)
         return [byTool.session.tags, byGraph.session.tags]
     }
 
