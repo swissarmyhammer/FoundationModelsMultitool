@@ -21,14 +21,28 @@
 // path, not a glob, thus a `*` in a file name matches only that name. A folder
 // path still matches each file below the folder.
 //
-// The walk reads one commit more than the limit. That commit tells whether
-// more commits stand behind the limit, and the layer does not give it.
+// The walk leaves out the first `skip` commits that pass the path filter, the
+// same as `git log --skip`, and then reads at most `limit` commits. It then
+// looks for one more commit that passes the filter. That commit tells whether
+// more commits stand behind the limit, and the layer does not give it. The
+// walk never adds 1 to the limit, thus the largest integer is a limit too.
+//
+// The cancel: the sort of the walk reads the whole history before the first
+// commit comes (`limit_list` and `sort_in_topological_order` in `revwalk.c`).
+// A hide callback (`git_revwalk_add_hide_cb`) hides each commit after a
+// cancel, thus that first read ends early. The loop over the commits reads
+// the cancel at each step, and the tree diff of the path filter has its own
+// callback (`firstParentDiff(of:limitedTo:)`).
 
 import Foundation
 import libgit2
 
 /// The commits of one log, newest first.
 struct LibGit2Log: Equatable, Sendable {
+
+    /// The 40-hex sha of the commit that the ref named: the start of the
+    /// walk.
+    let startSha: String
 
     /// The commits, newest first, at most the limit.
     let commits: [LibGit2Commit]
@@ -44,6 +58,18 @@ extension LibGit2Repository {
     /// first.
     private static let newestFirstSorting = GIT_SORT_TOPOLOGICAL.rawValue | GIT_SORT_TIME.rawValue
 
+    /// The value of the hide callback that hides a commit.
+    private static let hideCommit: Int32 = 1
+
+    /// The value of the hide callback that keeps a commit.
+    private static let keepCommit: Int32 = 0
+
+    /// The hide callback of each walk: it hides each commit after a cancel of
+    /// the task of the call, thus the first read of the walk ends early.
+    static let hidingAfterCancel: git_revwalk_hide_cb = { _, _ in
+        Task.isCancelled ? hideCommit : keepCommit
+    }
+
     /// The commits that `revision` reaches, newest first.
     ///
     /// - Parameters:
@@ -51,60 +77,69 @@ extension LibGit2Repository {
     ///   - path: A path relative to the work folder, as libgit2 reads it. Only
     ///     the commits that change the file at the path, or a file below the
     ///     folder at the path, go into the log. `nil` keeps each commit.
+    ///   - skip: The number of commits that pass the path filter to leave out
+    ///     before the first commit of the log.
     ///   - limit: The largest number of commits in the log.
     /// - Returns: The log, or `nil` when the ref names no object.
     /// - Throws: ``LibGit2Error`` when the ref is not valid, when the object
-    ///   that it names does not peel to a commit, or when the walk fails.
-    func log(fromRevision revision: String, touching path: String?, limit: Int) throws(LibGit2Error) -> LibGit2Log? {
-        guard let start = try commit(forRevision: revision) else { return nil }
-        var startID = git_commit_id(start).pointee
-        git_commit_free(start)
+    ///   that it names does not peel to a commit, or when the walk fails;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
+    func log(
+        fromRevision revision: String, touching path: String?, skip: Int, limit: Int
+    ) throws(LibGit2Error) -> LibGit2Log? {
+        guard var startID = try commitID(forRevision: revision) else { return nil }
         let walk = try LibGit2.makeHandle { walk in git_revwalk_new(&walk, handle) }
         defer { git_revwalk_free(walk) }
         try LibGit2.check(git_revwalk_sorting(walk, Self.newestFirstSorting))
+        try LibGit2.check(git_revwalk_add_hide_cb(walk, Self.hidingAfterCancel, nil))
         try LibGit2.check(git_revwalk_push(walk, &startID))
-        let commits = try commits(of: walk, touching: path, upTo: limit + 1)
-        return LibGit2Log(commits: Array(commits.prefix(limit)), hasMore: commits.count > limit)
+        var skipped = 0
+        while skipped < skip, try nextID(of: walk, touching: path) != nil {
+            skipped += 1
+        }
+        var commits: [LibGit2Commit] = []
+        while commits.count < limit, let id = try nextID(of: walk, touching: path) {
+            commits.append(try commitFacts(withID: id))
+        }
+        let hasMore = commits.count == limit ? try nextID(of: walk, touching: path) != nil : false
+        return LibGit2Log(startSha: String(cString: git_oid_tostr_s(&startID)), commits: commits, hasMore: hasMore)
     }
 
     // MARK: - The walk
 
-    /// Reads the commits of a walk until it ends or holds `count` commits.
+    /// The id of the next commit of a walk that passes the path filter.
     ///
     /// - Parameters:
     ///   - walk: The walk, sorted and pushed.
-    ///   - path: The path that each commit must change, or `nil`.
-    ///   - count: The largest number of commits to read.
-    /// - Returns: The commits, in the order of the walk.
-    /// - Throws: ``LibGit2Error`` when the walk or a commit read fails.
-    private func commits(
-        of walk: OpaquePointer,
-        touching path: String?,
-        upTo count: Int
-    ) throws(LibGit2Error) -> [LibGit2Commit] {
-        var commits: [LibGit2Commit] = []
+    ///   - path: The path that the commit must change, or `nil`.
+    /// - Returns: The id, or `nil` at the end of the walk.
+    /// - Throws: ``LibGit2Error`` when the walk or a commit read fails;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled, also
+    ///   when the hide callback ended the walk.
+    private func nextID(of walk: OpaquePointer, touching path: String?) throws(LibGit2Error) -> git_oid? {
         var id = git_oid()
-        while commits.count < count {
+        while true {
+            try LibGit2.checkCancellation()
             let status = git_revwalk_next(&id, walk)
-            guard status != GIT_ITEROVER.rawValue else { break }
+            guard status != GIT_ITEROVER.rawValue else {
+                try LibGit2.checkCancellation()
+                return nil
+            }
             try LibGit2.check(status)
-            if let commit = try facts(ofCommitWithID: id, touching: path) { commits.append(commit) }
+            if try passes(id, touching: path) { return id }
         }
-        return commits
     }
 
-    /// The facts of one commit of the walk, when it passes the path filter.
+    /// Whether one commit of the walk passes the path filter.
     ///
     /// - Parameters:
     ///   - id: The id of the commit.
     ///   - path: The path that the commit must change, or `nil`.
-    /// - Returns: The facts, or `nil` when the commit does not change `path`.
+    /// - Returns: `true` with no path, or when the commit changes `path`.
     /// - Throws: ``LibGit2Error`` when the commit or its trees cannot be read.
-    private func facts(ofCommitWithID id: git_oid, touching path: String?) throws(LibGit2Error) -> LibGit2Commit? {
-        try withCommit(id: id) { commit throws(LibGit2Error) in
-            if let path, try !changes(commit, path: path) { return nil }
-            return try Self.facts(of: commit)
-        }
+    private func passes(_ id: git_oid, touching path: String?) throws(LibGit2Error) -> Bool {
+        guard let path else { return true }
+        return try withCommit(id: id) { commit throws(LibGit2Error) in try changes(commit, path: path) }
     }
 
     // MARK: - The path filter

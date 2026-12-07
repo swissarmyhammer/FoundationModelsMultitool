@@ -31,6 +31,11 @@ struct LibGit2Error: Error, Equatable, Sendable, CustomStringConvertible {
         code == GIT_ENOTFOUND.rawValue
     }
 
+    /// Whether the task of the call was cancelled (``LibGit2/cancelled``).
+    var isCancelled: Bool {
+        self == LibGit2.cancelled
+    }
+
     /// The libgit2 text, with the code after it.
     var description: String {
         "\(message) (libgit2 code \(code))"

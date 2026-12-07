@@ -73,12 +73,13 @@ extension LibGit2Repository {
     ///   no target: it is not a local branch, it is an orphan, or it is the
     ///   main branch with no other branch.
     /// - Throws: ``LibGit2Error`` when the branch or the list of branches
-    ///   cannot be read.
+    ///   cannot be read; ``LibGit2/cancelled`` when the task of the call is
+    ///   cancelled.
     func mergeTarget(forBranch branch: String) throws(LibGit2Error) -> String? {
         guard let branchID = try branchCommitID(named: branch) else { return nil }
         let names = try localBranchNames()
         let candidates = Self.candidates(among: names, forBranch: branch)
-        if let best = bestCandidate(among: candidates, forCommit: branchID) { return best }
+        if let best = try bestCandidate(among: candidates, forCommit: branchID) { return best }
         guard candidates.isEmpty, let main = Self.mainBranchName(among: names), main != branch else { return nil }
         return main
     }
@@ -108,9 +109,14 @@ extension LibGit2Repository {
     ///   - branchID: The id of the commit at the tip of the branch.
     /// - Returns: The first candidate with the highest score above 0, or
     ///   `nil` when no candidate has such a score.
-    private func bestCandidate(among candidates: [String], forCommit branchID: git_oid) -> String? {
+    /// - Throws: ``LibGit2/cancelled`` when the task of the call is
+    ///   cancelled.
+    private func bestCandidate(
+        among candidates: [String], forCommit branchID: git_oid
+    ) throws(LibGit2Error) -> String? {
         var best: (name: String, score: Int64)?
         for name in candidates {
+            try LibGit2.checkCancellation()
             guard let score = score(ofCandidate: name, forCommit: branchID), score > best?.score ?? 0 else {
                 continue
             }
@@ -167,7 +173,8 @@ extension LibGit2Repository {
     ///   - base: The id of the older commit, which the walk hides.
     ///   - tip: The id of the newer commit, which the walk starts at.
     /// - Returns: The number of commits.
-    /// - Throws: ``LibGit2Error`` when the walk fails.
+    /// - Throws: ``LibGit2Error`` when the walk fails;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
     private func commitCount(from base: git_oid, to tip: git_oid) throws(LibGit2Error) -> Int {
         var base = base
         var tip = tip
@@ -179,6 +186,7 @@ extension LibGit2Repository {
         var id = git_oid()
         var status = git_revwalk_next(&id, walk)
         while status != GIT_ITEROVER.rawValue {
+            try LibGit2.checkCancellation()
             try LibGit2.check(status)
             count += 1
             status = git_revwalk_next(&id, walk)

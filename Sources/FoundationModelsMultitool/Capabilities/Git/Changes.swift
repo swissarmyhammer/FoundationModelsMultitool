@@ -169,18 +169,21 @@ extension Changes {
     /// Checks the repository of the root, reads the uncommitted files through
     /// the shared status reader, then reads the branch, its parent, and the
     /// committed files through the `LibGit2` layer. Each recoverable failure
-    /// comes back as the `correction` field of the result; nothing here
-    /// throws.
+    /// comes back as the `correction` field of the result.
     ///
     /// - Parameter arguments: The branch and the range.
     /// - Returns: The files, or the correction.
+    /// - Throws: `CancellationError` when the task of the call is cancelled:
+    ///   the call of `runCode` ended, and nobody reads the answer.
     func call(arguments: ChangesArguments) async throws -> ChangesResult {
         let corrective = { (message: String) in Self.corrective(message, branch: arguments.branch) }
-        return context.repository.resolve(corrective: corrective) { location in
+        let result = context.repository.resolve(corrective: corrective) { location in
             context.status().resolve(corrective: corrective) { status in
                 Self.changes(for: arguments, status: status, in: location).resolve(corrective: corrective) { $0 }
             }
         }
+        try Task.checkCancellation()
+        return result
     }
 
     // MARK: Steps

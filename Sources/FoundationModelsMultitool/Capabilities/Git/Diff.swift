@@ -329,6 +329,8 @@ extension Diff {
     /// - Parameter arguments: The texts, the files, or none.
     /// - Returns: The counts and the changes, or the correction. The contents
     ///   fit in the budget of the call, when the host gives one.
+    /// - Throws: `CancellationError` when the task of the call is cancelled:
+    ///   the call of `runCode` ended, and nobody reads the answer.
     internal func call(arguments: DiffArguments) async throws -> GitDiffResult {
         let budget = ToolContext.current?.modelTextBudget
         let mode = DiffMode(arguments)
@@ -338,6 +340,7 @@ extension Diff {
             case .file: fileDiff(arguments)
             case .automatic: automaticDiff()
             }
+        try Task.checkCancellation()
         return try await Self.fitting(diff, of: mode, in: budget)
     }
 
@@ -475,13 +478,18 @@ extension Diff {
 
     /// The automatic mode: each file of the status, against HEAD.
     ///
+    /// The loop over the files reads the cancel of its task, thus a call of
+    /// `runCode` that ends stops the reads of the files. The result is then
+    /// partial, and ``call(arguments:)`` reads the cancel.
+    ///
     /// - Returns: The diff of the files of the status, or the correction for
     ///   a root in no repository and for a status that cannot be read.
     private func automaticDiff() -> GitDiffResult {
         context.status().resolve(corrective: Self.corrective) { status in
-            let files = status.allFiles.map { path in
-                automaticChange(ofFile: path, renamedFrom: status.oldPathsOfRenamedFiles[path])
-            }
+            let files = Array(
+                status.allFiles.lazy.prefix { _ in !Task.isCancelled }.map { path in
+                    automaticChange(ofFile: path, renamedFrom: status.oldPathsOfRenamedFiles[path])
+                })
             let diff = Self.semanticDiff(of: files)
             return result(of: diff, fileCount: diff.fileCount)
         }

@@ -30,6 +30,9 @@ struct GitCommitTests {
     /// The number of hex characters in a short sha.
     private static let shortShaLength = 7
 
+    /// The page size of each list that the user decided on 2026-12-07.
+    private static let decidedPageSize = 10
+
     /// The subfolder that the tests use as a root below the work folder.
     private static let rootFolder = "src"
 
@@ -162,26 +165,123 @@ struct GitCommitTests {
         #expect(Self.summaries(of: result) == ["old.txt -> new.txt renamed +0 -0"])
     }
 
-    // MARK: - The cap
+    // MARK: - Pages of files
 
-    /// A commit that changes more files than the cap gives the first files,
-    /// and `isCapped` says that the cap cut the list.
-    @Test("a commit with more files than the cap gives the first files and says that the cap cut the list")
-    func aCommitWithMoreFilesThanTheCapGivesTheFirstFiles() async throws {
-        let repository = try TemporaryGitRepository()
-        for number in 0...Commit.fileCap {
-            try repository.write("\(number)\n", to: "file\(number).txt")
-        }
-        try repository.commit(message: "many")
+    /// With no limit, the files are a page of 10: the decision of the user of
+    /// 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`). `isCapped` and the
+    /// next cursor say that more files follow.
+    @Test("with no limit the files are a page of 10")
+    func withNoLimitTheFilesAreAPageOfTen() async throws {
+        let repository = try Self.repositoryWithManyFiles(Self.decidedPageSize + 1)
 
         let result = try await Self.commit(in: GitContext(root: repository.workDirectory))
 
         #expect(result.correction == nil)
         #expect(result.isCapped)
-        #expect(result.files.count == Commit.fileCap)
+        #expect(result.files.count == Self.decidedPageSize)
+        #expect(result.nextCursor != nil)
+    }
+
+    /// The largest integer is a limit with no maximum: the result has each
+    /// file and no next cursor.
+    @Test("the largest integer as limit gives each file")
+    func theLargestIntegerAsLimitGivesEachFile() async throws {
+        let repository = try Self.repositoryWithManyFiles(Self.decidedPageSize + 1)
+
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory), limit: Int.max)
+
+        #expect(result.files.count == Self.decidedPageSize + 1)
+        #expect(result.nextCursor == nil)
+    }
+
+    /// The pages of the files hold each file one time, in the order of the
+    /// diff.
+    @Test("the pages of the files hold each file one time")
+    func thePagesOfTheFilesHoldEachFileOneTime() async throws {
+        let fileCount = 5
+        let repository = try Self.repositoryWithManyFiles(fileCount)
+        let context = GitContext(root: repository.workDirectory)
+        let whole = try await Self.commit(in: context, limit: fileCount)
+
+        var page = try await Self.commit(in: context, limit: 2)
+        var paths = page.files.map(\.path)
+        while let cursor = page.nextCursor {
+            page = try await Self.commit(in: context, limit: 2, cursor: cursor)
+            paths += page.files.map(\.path)
+        }
+
+        #expect(paths == whole.files.map(\.path))
+    }
+
+    /// A commit between two calls does not move the pages: the cursor holds
+    /// the commit that the ref named at the first call.
+    @Test("a commit between two calls does not move the pages of the files")
+    func aCommitBetweenTwoCallsDoesNotMoveThePagesOfTheFiles() async throws {
+        let repository = try Self.repositoryWithManyFiles(2)
+        let context = GitContext(root: repository.workDirectory)
+        let first = try await Self.commit(in: context, limit: 1)
+        try repository.write("later\n", to: "later.txt")
+        try repository.commit(message: "later")
+
+        let second = try await Self.commit(in: context, limit: 1, cursor: first.nextCursor)
+
+        #expect(second.sha == first.sha)
+        #expect(second.files.map(\.path) == ["file1.txt"])
+    }
+
+    /// A page of files that does not fit in the budget of a direct call gives
+    /// the files that fit, and the cursor names the first file that was cut.
+    @Test("a page of files that does not fit gives the files that fit and the cursor of the first cut file")
+    func aPageOfFilesThatDoesNotFitGivesTheFilesThatFit() async throws {
+        let fileCount = 3
+        let repository = try Self.repositoryWithManyFiles(fileCount)
+        let context = GitContext(root: repository.workDirectory)
+        let twoFiles = try await Self.commit(in: context, limit: 2)
+        let room = twoFiles.generatedContent.jsonString.utf16.count
+
+        let result = try await withModelTextBudget(.units(room)) {
+            try await Self.commit(in: context, limit: fileCount)
+        }
+
+        #expect(result.files.map(\.path) == twoFiles.files.map(\.path))
+        #expect(result.nextCursor == twoFiles.nextCursor)
+        #expect(result.isCapped)
     }
 
     // MARK: - Corrections
+
+    /// A cursor that is not a cursor of the verb is a correction.
+    @Test("a wrong cursor is a correction")
+    func aWrongCursorIsACorrection() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory), cursor: "not a cursor")
+
+        try Self.expectCorrection(result, contains: "not a cursor")
+    }
+
+    /// A cursor with a ref in the same call is a correction: the cursor holds
+    /// the commit.
+    @Test("a cursor with a ref is a correction")
+    func aCursorWithARefIsACorrection() async throws {
+        let repository = try Self.repositoryWithManyFiles(2)
+        let context = GitContext(root: repository.workDirectory)
+        let first = try await Self.commit(in: context, limit: 1)
+
+        let result = try await Self.commit(in: context, ref: "HEAD", limit: 1, cursor: first.nextCursor)
+
+        try Self.expectCorrection(result, contains: "cursor")
+    }
+
+    /// A limit below 1 is a correction that names the minimum.
+    @Test("a limit below 1 is a correction")
+    func aLimitBelowOneIsACorrection() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory), limit: 0)
+
+        try Self.expectCorrection(result, contains: "`limit` parameter must be a file count of 1 or more")
+    }
 
     /// A ref that names no object is a correction that names the ref.
     @Test("an unknown ref is a correction")
@@ -221,9 +321,27 @@ struct GitCommitTests {
     /// - Parameters:
     ///   - context: The context of the verb.
     ///   - ref: The ref, or `nil` for HEAD.
+    ///   - limit: The limit, or `nil` for the default.
+    ///   - cursor: The cursor of a page before, or `nil`.
     /// - Returns: The result of the verb.
-    private static func commit(in context: GitContext, ref: String? = nil) async throws -> CommitResult {
-        try await Commit(context: context).call(arguments: CommitArguments(ref: ref))
+    private static func commit(
+        in context: GitContext, ref: String? = nil, limit: Int? = nil, cursor: String? = nil
+    ) async throws -> CommitResult {
+        try await Commit(context: context).call(arguments: CommitArguments(ref: ref, limit: limit, cursor: cursor))
+    }
+
+    /// A repository whose one commit adds `count` files, `file0.txt` and on.
+    ///
+    /// - Parameter count: The number of files.
+    /// - Returns: The repository.
+    /// - Throws: When a write or the commit fails.
+    private static func repositoryWithManyFiles(_ count: Int) throws -> TemporaryGitRepository {
+        let repository = try TemporaryGitRepository()
+        for number in 0..<count {
+            try repository.write("\(number)\n", to: "file\(number).txt")
+        }
+        try repository.commit(message: "many")
+        return repository
     }
 
     /// The context of a root in the ``rootFolder`` subfolder of a repository.
@@ -262,5 +380,6 @@ struct GitCommitTests {
         #expect(result.parents.isEmpty)
         #expect(result.files.isEmpty)
         #expect(!result.isCapped)
+        #expect(result.nextCursor == nil)
     }
 }

@@ -20,6 +20,12 @@
 //
 // The files stay in the order that the diff gives them. Each path is copied
 // before the patch and the diff are freed.
+//
+// The cancel: the tree diff has a progress callback that stops it
+// (`treeDiff(from:to:limitedTo:)` in `LibGit2Commit.swift`). The loop over the
+// files reads the cancel at each file, and the print of the patch has a line
+// callback that stops it. `git_diff_find_similar` has no callback, thus the
+// search of the renames runs to its end.
 
 import Foundation
 import libgit2
@@ -96,6 +102,35 @@ extension LibGit2Repository {
     /// The version of `git_diff_find_options` that this layer fills.
     private static let findOptionsVersion = UInt32(GIT_DIFF_FIND_OPTIONS_VERSION)
 
+    /// The kinds of line of a patch that get their mark before their text: a
+    /// line that the commit adds, removes, or keeps. The same rule as
+    /// `git_diff_to_buf`.
+    private static let markedLineKinds: Set<UInt32> = [
+        GIT_DIFF_LINE_ADDITION.rawValue, GIT_DIFF_LINE_DELETION.rawValue, GIT_DIFF_LINE_CONTEXT.rawValue,
+    ]
+
+    /// The bytes of a patch that the print of a diff writes.
+    ///
+    /// A class, because libgit2 gives the callback of the print a pointer,
+    /// and the callback adds to the bytes behind that pointer.
+    private final class PatchBytes {
+        /// The bytes so far.
+        var bytes: [UInt8] = []
+    }
+
+    /// The line callback of the print of a patch: it adds each line to the
+    /// ``PatchBytes`` of the payload, the same as `git_diff_to_buf`, and stops
+    /// the print after a cancel of the task of the call.
+    private static let appendingLine: git_diff_line_cb = { _, _, line, payload in
+        guard LibGit2.callbackStatus == LibGit2.continueStatus else { return LibGit2.cancelStatus }
+        guard let line = line?.pointee, let payload else { return LibGit2.continueStatus }
+        let patch = Unmanaged<PatchBytes>.fromOpaque(payload).takeUnretainedValue()
+        let mark = UInt8(bitPattern: line.origin)
+        if markedLineKinds.contains(UInt32(mark)) { patch.bytes.append(mark) }
+        patch.bytes.append(contentsOf: UnsafeRawBufferPointer(start: line.content, count: line.content_len))
+        return LibGit2.continueStatus
+    }
+
     /// Reads the detail of the commit that `revision` names.
     ///
     /// - Parameter revision: A ref, as `git_revparse_single` reads it.
@@ -126,18 +161,20 @@ extension LibGit2Repository {
     /// - Returns: The patch text, or `nil` when no object has that name.
     /// - Throws: ``LibGit2Error`` when the ref is not valid, when the object
     ///   that it names does not peel to a commit, or when a tree, the diff, or
-    ///   the patch cannot be read.
+    ///   the patch cannot be read; ``LibGit2/cancelled`` when the task of the
+    ///   call is cancelled.
     func commitPatch(forRevision revision: String, limitedTo path: String?) throws(LibGit2Error) -> String? {
         guard let commit = try commit(forRevision: revision) else { return nil }
         defer { git_commit_free(commit) }
         let diff = try firstParentDiff(of: commit, limitedTo: path)
         defer { git_diff_free(diff) }
         try Self.findRenames(in: diff)
-        var buffer = git_buf()
-        defer { git_buf_dispose(&buffer) }
-        try LibGit2.check(git_diff_to_buf(&buffer, diff, GIT_DIFF_FORMAT_PATCH))
-        guard let bytes = buffer.ptr else { return "" }
-        return String(decoding: UnsafeRawBufferPointer(start: bytes, count: buffer.size), as: UTF8.self)
+        let patch = PatchBytes()
+        try withExtendedLifetime(patch) { () throws(LibGit2Error) in
+            try LibGit2.check(
+                git_diff_print(diff, GIT_DIFF_FORMAT_PATCH, Self.appendingLine, Unmanaged.passUnretained(patch).toOpaque()))
+        }
+        return String(decoding: patch.bytes, as: UTF8.self)
     }
 
     // MARK: - Steps
@@ -171,13 +208,14 @@ extension LibGit2Repository {
     /// - Parameter commit: The open commit.
     /// - Returns: The files, in the order of the diff.
     /// - Throws: ``LibGit2Error`` when a tree, the diff, or a patch cannot be
-    ///   read.
+    ///   read; ``LibGit2/cancelled`` when the task of the call is cancelled.
     private func fileStats(of commit: OpaquePointer) throws(LibGit2Error) -> [LibGit2FileStat] {
         let diff = try firstParentDiff(of: commit, limitedTo: nil)
         defer { git_diff_free(diff) }
         try Self.findRenames(in: diff)
         return try (0..<git_diff_num_deltas(diff)).map { index throws(LibGit2Error) in
-            try Self.fileStat(of: diff, at: index)
+            try LibGit2.checkCancellation()
+            return try Self.fileStat(of: diff, at: index)
         }
     }
 
