@@ -214,7 +214,7 @@ extension SessionsToolContext {
         if let existing = try await existingShare(of: target, from: sharer) {
             return SessionShareOutcome(share: existing, change: .existing)
         }
-        let share = try await sharerResult(for: target) { try await sharer.share(target, options: options) }
+        let share = try await sharerResult(of: .share, for: target) { try await sharer.share(target, options: options) }
         return SessionShareOutcome(share: share, change: .new)
     }
 
@@ -235,7 +235,9 @@ extension SessionsToolContext {
     ) async throws(SessionsRefusal) -> SessionShare {
         var options = try await requiredShare(of: target, from: sharer).options
         options.keepUpdated = true
-        return try await sharerResult(for: target) { [options] in try await sharer.update(target, options: options) }
+        return try await sharerResult(of: .update, for: target) { [options] in
+            try await sharer.update(target, options: options)
+        }
     }
 
     /// Stops the share of a session: the one stop step of `stop sharing`
@@ -248,7 +250,7 @@ extension SessionsToolContext {
     ///   session has no share, or `SHARE_FAILED` when the sharer fails.
     static func stopSharing(_ target: ULID, with sharer: any SessionSharer) async throws(SessionsRefusal) {
         _ = try await requiredShare(of: target, from: sharer)
-        try await sharerResult(for: target) { try await sharer.stop(target) }
+        try await sharerResult(of: .stop, for: target) { try await sharer.stop(target) }
     }
 
     /// The share of a session, which must exist.
@@ -281,25 +283,26 @@ extension SessionsToolContext {
     static func existingShare(
         of target: ULID, from sharer: any SessionSharer
     ) async throws(SessionsRefusal) -> SessionShare? {
-        try await sharerResult(for: target) { try await sharer.share(of: target) }
+        try await sharerResult(of: .read, for: target) { try await sharer.share(of: target) }
     }
 
     /// The result of one call of the sharer. Each error of the sharer
     /// becomes the one refusal of a failed share.
     ///
     /// - Parameters:
+    ///   - step: What the call does, which decides the corrective.
     ///   - target: The session of the call.
     ///   - call: The call of the sharer.
     /// - Returns: What `call` gave.
     /// - Throws: ``SessionsRefusal`` with the code `SHARE_FAILED` when
     ///   `call` throws.
     private static func sharerResult<Value: Sendable>(
-        for target: ULID, _ call: () async throws -> Value
+        of step: SessionSharerStep, for target: ULID, _ call: () async throws -> Value
     ) async throws(SessionsRefusal) -> Value {
         do {
             return try await call()
         } catch {
-            throw SessionsRefusal(.shareFailed, SessionsToolText.shareFailed(target, error: error))
+            throw SessionsRefusal(.shareFailed, SessionsToolText.shareFailed(target, step: step, error: error))
         }
     }
 }

@@ -624,7 +624,7 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `SEARCH_FAILED` | The host failed to search the transcripts. | A retry can help, or the user can search in the app. |
 | `SHARING_UNAVAILABLE` | The host cannot share a session. | A retry does not help: the user can share it in the app. |
 | `NOT_SHARED` | The session has no share. | The request is wrong: share the session first, if it must have a share. |
-| `SHARE_FAILED` | The host failed to do the work on the share. | The user must act: look at the shares in the app before a new try. A retry can make a second link. |
+| `SHARE_FAILED` | The host failed to do the work on the share. | After a failed new share, the user must act: look at the shares in the app before a new try, because a retry can make a second link. After a failed read, update or stop, a retry can help. |
 | `EXTERNAL_SESSIONS_UNAVAILABLE` | The host cannot read the sessions of other agents. | A retry does not help: the user can see them in the app. |
 | `UNKNOWN_EXTERNAL_SESSION` | The index has no session with the source and the id. | The request is wrong: list the external sessions again, and give a source and an id from the list. |
 | `NO_SOURCE_ACCESS` | The host cannot read the sessions of the source. | Check the source first. If it is correct, the user must give access in the app. Then a retry can help. |

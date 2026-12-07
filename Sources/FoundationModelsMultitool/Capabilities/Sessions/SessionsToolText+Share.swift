@@ -53,21 +53,44 @@ extension SessionsToolText {
         """
     }
 
-    /// The corrective of a sharer that failed. It tells not to share again: the
-    /// sharer can fail after it made the link, and a second call then makes a
-    /// second link that no operation can stop.
+    /// The corrective of a sharer that failed at one step.
+    ///
+    /// Only a failed new share tells not to share again: the sharer can fail
+    /// after it made the link, and a second call then makes a second link that
+    /// no operation can stop. A read, an update and a stop make no link, so
+    /// they can be tried again.
     ///
     /// - Parameters:
     ///   - id: The session.
+    ///   - step: What the failed call of the sharer did.
     ///   - error: The error of the sharer.
-    /// - Returns: The corrective, which names the error and the UI command.
-    static func shareFailed(_ id: ULID, error: any Error) -> String {
-        singleLine(
-            """
-            The share of session \(id) failed: \(error: error). Do not call \(own: ShareSession.opString) again: \
-            the link can exist, and a second call can make a second link. Ask the user to look at the share with the \
-            command \(own: shareUICommand) of the Session menu.
-            """)
+    /// - Returns: The corrective, which names the error and what to do next.
+    static func shareFailed(_ id: ULID, step: SessionSharerStep, error: any Error) -> String {
+        switch step {
+        case .read:
+            singleLine(
+                "The read of the share of session \(id) failed: \(error: error). Nothing changed. Try the call again.")
+        case .share:
+            singleLine(
+                """
+                The share of session \(id) failed: \(error: error). Do not call \(own: ShareSession.opString) again: \
+                the link can exist, and a second call can make a second link. Ask the user to look at the share with \
+                the command \(own: shareUICommand) of the Session menu.
+                """)
+        case .update:
+            singleLine(
+                """
+                The update of the share of session \(id) failed: \(error: error). The link did not change, and the \
+                shared copy can be old. Try \(own: UpdateShare.opString) again.
+                """)
+        case .stop:
+            singleLine(
+                """
+                The stop of the share of session \(id) failed: \(error: error). The link can still open the session. \
+                Try \(own: StopSharing.opString) again, or ask the user to stop the share with the command \
+                \(own: shareUICommand) of the Session menu.
+                """)
+        }
     }
 
     /// The first sentence of a share answer: what the call did.
@@ -109,4 +132,20 @@ extension SessionsToolText {
     private static func inShare(_ isIncluded: Bool) -> String {
         isIncluded ? "in the share" : "not in the share"
     }
+}
+
+/// What one call of the sharer does. A failed call gives the corrective of
+/// its step (``SessionsToolText/shareFailed(_:step:error:)``).
+enum SessionSharerStep: CaseIterable, Sendable {
+    /// A read of the share that a session has.
+    case read
+
+    /// A new share, which makes a new link.
+    case share
+
+    /// An update of the shared copy, with the same link.
+    case update
+
+    /// A stop of the share, which removes the link.
+    case stop
 }

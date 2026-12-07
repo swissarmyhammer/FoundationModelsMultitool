@@ -297,14 +297,54 @@ struct SessionsToolShareTests {
         #expect(refusal?.code == "SHARING_UNAVAILABLE")
     }
 
-    @Test("each share operation with a failing sharer gives a corrective that names the failure", arguments: [shareOp, updateOp, stopOp])
-    func eachOperationWithAFailingSharerIsACorrective(_ op: String) async throws {
-        let sharer = FailingSessionSharer(failure: SessionSharerFailure(description: Self.failureText))
+    /// One share operation whose sharer fails at one step.
+    struct FailedStepCase: Sendable, CustomTestStringConvertible {
+        /// The op string.
+        let op: String
 
-        let output = try await Self.callAsCaller(op, sharer: sharer)
+        /// The step of the sharer that fails.
+        let step: SessionSharerStep
 
-        #expect(output.contains(Self.failureText), "output was: \(output)")
-        #expect(output.contains("Do not call share session again"), "output was: \(output)")
+        /// The name of the case.
+        var testDescription: String { "\(op) failing at \(step)" }
+
+        /// A sharer that fails at ``step``: at the read of the share, or at
+        /// the call after a read that gives a share for an update and a stop
+        /// and none for a new share.
+        ///
+        /// - Parameter failure: The error of the failing call.
+        /// - Returns: The sharer.
+        func sharer(failing failure: SessionSharerFailure) -> FailingSessionSharer {
+            let share = RecordingSessionSharer.share(of: ULID(), options: .defaults)
+            return FailingSessionSharer(
+                failure: failure, failsRead: step == .read, readShare: step == .share ? nil : share)
+        }
+    }
+
+    @Test(
+        "a share operation whose sharer fails gives the corrective of the failed step",
+        arguments: [
+            FailedStepCase(op: shareOp, step: .read), FailedStepCase(op: shareOp, step: .share),
+            FailedStepCase(op: updateOp, step: .read), FailedStepCase(op: updateOp, step: .update),
+            FailedStepCase(op: stopOp, step: .read), FailedStepCase(op: stopOp, step: .stop),
+        ])
+    func aFailedStepGivesItsCorrective(_ failed: FailedStepCase) async throws {
+        let failure = SessionSharerFailure(description: Self.failureText)
+        let directory = InMemorySessionDirectory()
+        let tool = try SessionsTool(directory: directory, sharer: failed.sharer(failing: failure))
+
+        let (callerID, output) = try await Fixtures.asCaller(in: directory) { callerID in
+            (callerID, try await tool.call(arguments: Fixtures.payload(failed.op)))
+        }
+
+        #expect(output == SessionsToolText.shareFailed(callerID, step: failed.step, error: failure))
+    }
+
+    @Test("only the corrective of a failed new share tells not to share again", arguments: SessionSharerStep.allCases)
+    func onlyANewShareWarnsOfASecondLink(_ step: SessionSharerStep) {
+        let text = SessionsToolText.shareFailed(ULID(), step: step, error: SessionSharerFailure(description: "x"))
+
+        #expect(text.contains("second link") == (step == .share), "text: \(text)")
     }
 
     @Test("the shared share with a failing sharer throws the code SHARE_FAILED")
