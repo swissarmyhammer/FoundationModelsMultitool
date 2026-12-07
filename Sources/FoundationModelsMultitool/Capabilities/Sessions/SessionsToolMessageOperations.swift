@@ -46,7 +46,11 @@ struct SendMessage {
     var to: String
 
     /// The text of the message.
-    @Guide(description: "The full text. The target sees only this text.")
+    @Guide(
+        description: """
+            The full text of the message. The receiver sees only this text, but a fork also has the history of its \
+            source. Only `fork session` can have no message.
+            """)
     var message: String
 }
 

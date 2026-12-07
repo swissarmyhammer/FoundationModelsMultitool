@@ -74,6 +74,10 @@ public struct SessionsTool: Tool, OperationDescribing {
     static let toolName = "sessions"
 
     /// The operations of the tool, in the order of the schema.
+    ///
+    /// The schema has one text for a parameter that several operations have:
+    /// the text of the first one. Thus the guide of that first operation must
+    /// be true for each operation that has the parameter.
     static let operations: [AnyOperation<SessionsToolContext>] = [
         AnyOperation(ListSessions.self),
         AnyOperation(ShowSession.self),

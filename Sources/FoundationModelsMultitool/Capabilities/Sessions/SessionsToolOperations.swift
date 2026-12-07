@@ -29,7 +29,11 @@ struct ListSessions {
     var cwd: String?
 
     /// The agent id of the sessions.
-    @Guide(description: "Optional. The agent id of the sessions.")
+    @Guide(
+        description: """
+            Optional. An agent id. `list sessions`: the agent of the sessions. `add session`: the agent of the new \
+            session; the default is the AGENT.md of the folder, else the default agent.
+            """)
     var agent: String?
 
     /// A tag that each session has.
@@ -59,7 +63,11 @@ struct ListSessions {
     var includeRecorded: Bool?
 
     /// The most sessions to give.
-    @Guide(description: "Optional. The most sessions to give: 1 to 100. The default is 20.")
+    @Guide(
+        description: """
+            Optional. The most sessions to give, 1 or more. The default is 20. `list sessions` gives at most 100, and \
+            `list external sessions` at most 50.
+            """)
     var limit: Int?
 }
 
@@ -113,7 +121,13 @@ extension ListSessions {
 struct ShowSession {
     /// The session to show: its id, its short id or its slug, or `nil` for
     /// the list of the sessions.
-    @Guide(description: SessionsToolText.shownSessionReference)
+    @Guide(
+        description: """
+            The session: its id or short id, with or without @, or @ and its slug. Only `show session` gives the list \
+            of the sessions when the id is absent. `remove session`, `archive session` and `unarchive session` need \
+            the id. `read external session` and `continue external session` need the id that `list external sessions` \
+            gives. With no id, each other operation acts on your session.
+            """)
     var id: String?
 }
 
