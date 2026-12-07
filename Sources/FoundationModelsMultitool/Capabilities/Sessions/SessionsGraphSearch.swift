@@ -47,8 +47,8 @@ struct SessionsGraphSearchArguments: Codable, Sendable {
     func searchArguments() throws(SessionsRefusal) -> SessionSearchArguments {
         SessionSearchArguments(
             text: query, includeArchived: archived ?? false, limit: first,
-            callerFolder: try SessionsToolInput.folder(folder),
-            session: try session.map { id throws(SessionsRefusal) in try SessionsGraphInput.sessionID(id) },
+            callerFolder: try SessionsToolInput.folder(folder, parameter: SessionsToolText.folderParameter),
+            session: try SessionsToolInput.sessionID(session?.text, parameter: "session"),
             cursor: after)
     }
 }

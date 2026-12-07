@@ -71,7 +71,7 @@ struct SessionNamesTests {
                 "forkSession": ["fork", "branch", "branchSession"],
                 "shareSession": ["share", "publish", "publishSession"],
             ],
-            "Subscription": ["changes": ["sessionChanges"]],
+            "Subscription": ["changes": ["sessionChanges", "sessionsChanges"]],
         ],
         arguments: [
             "Query.sessionPage": ["after": ["cursor"]],
@@ -79,6 +79,7 @@ struct SessionNamesTests {
                 "after": ["cursor"], "session": ["sessionId", "sessionID"], "archived": ["includeArchived"],
                 "first": ["limit"],
             ],
+            "Subscription.changes": ["after": ["since"]],
             "Session.export": sessionParameters,
             "Mutation.addSession": ["message": ["firstMessage", "prompt", "text"]],
             "Mutation.startSession": ["cwd": ["folder"], "message": ["firstMessage", "prompt", "text"]],

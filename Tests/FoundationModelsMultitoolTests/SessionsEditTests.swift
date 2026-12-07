@@ -291,8 +291,8 @@ struct SessionsEditTests {
                 "updateSession(input: {id: $id, title: \"\(Self.newTitle)\", tags: [\"new\"]})", on: directory)
         }
 
-        #expect(byTool.answer.contains("\"my tag\" is not a valid tag"), "answer: \(byTool.answer)")
-        #expect(byGraph.answer.messages == [byTool.answer])
+        #expect(byTool.answer.contains("\"my tag\" in tags is not a valid tag"), "answer: \(byTool.answer)")
+        #expect(byGraph.answer.toolAnswers == [byTool.answer])
         #expect(byTool.session == start.session)
         #expect(byGraph.session == start.session)
     }
@@ -353,6 +353,9 @@ struct SessionsEditTests {
         /// The code of the endpoint.
         let code: String
 
+        /// The value that is not valid, for the name of the case.
+        let fault: String
+
         /// The fields of the edit.
         let fields: @Sendable () -> Fields
 
@@ -363,25 +366,27 @@ struct SessionsEditTests {
         var archived = false
 
         /// The name of the case in the test report.
-        var testDescription: String { code }
+        var testDescription: String { "\(code): \(fault)" }
     }
 
     /// One case for each value that the edit refuses.
     static let refusalCases = [
         RefusalCase(
-            code: "BLANK_TEXT", fields: { [("title", " "), ("tags", ["new"]), ("pinned", true)] },
+            code: "INVALID_SESSION", fault: "a blank title",
+            fields: { [("title", " "), ("tags", ["new"]), ("pinned", true)] },
             input: "title: \" \", tags: [\"new\"], pinned: true"),
         RefusalCase(
-            code: "INVALID_TAG", fields: { [("title", newTitle), ("tags", ["not valid"]), ("pinned", true)] },
+            code: "INVALID_SESSION", fault: "a tag outside the rule",
+            fields: { [("title", newTitle), ("tags", ["not valid"]), ("pinned", true)] },
             input: "title: \"\(newTitle)\", tags: [\"not valid\"], pinned: true"),
         RefusalCase(
-            code: "MISSING_TAGS", fields: { [("title", newTitle), ("tags", [" "])] },
+            code: "INVALID_SESSION", fault: "a blank tag", fields: { [("title", newTitle), ("tags", [" "])] },
             input: "title: \"\(newTitle)\", tags: [\" \"]"),
         RefusalCase(
-            code: "NOT_ARCHIVED", fields: { [("title", newTitle), ("archived", false)] },
+            code: "NOT_ARCHIVED", fault: "an unarchive", fields: { [("title", newTitle), ("archived", false)] },
             input: "title: \"\(newTitle)\", archived: false"),
         RefusalCase(
-            code: "ARCHIVED_SESSION", fields: { [("title", newTitle), ("archived", true)] },
+            code: "ARCHIVED_SESSION", fault: "an archive", fields: { [("title", newTitle), ("archived", true)] },
             input: "title: \"\(newTitle)\", archived: true", archived: true),
     ]
 
@@ -396,7 +401,7 @@ struct SessionsEditTests {
         }
 
         #expect(byGraph.answer.codes == [refusal.code])
-        #expect(byGraph.answer.messages == [byTool.answer])
+        #expect(byGraph.answer.toolAnswers == [byTool.answer])
         #expect(byTool.session == start.session)
         #expect(byGraph.session == start.session)
     }

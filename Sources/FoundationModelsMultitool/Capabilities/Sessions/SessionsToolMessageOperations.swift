@@ -121,9 +121,9 @@ extension SessionsToolContext {
     ///     (D199 (f)), or `nil`. Only a user sender uses it. The default is
     ///     `nil`.
     /// - Returns: One receipt for each target.
-    /// - Throws: ``SessionsRefusal`` for a blank text and for an agent name
-    ///   that no agent has, and each other error of
-    ///   `SessionDirectory.send(_:)`.
+    /// - Throws: ``SessionsRefusal`` for a blank text, for an agent name that
+    ///   no agent has and for a tag outside the tag rule, and each other error
+    ///   of `SessionDirectory.send(_:)`.
     func send(
         text: String, to address: SessionAddress, inReplyTo: MailID? = nil, from sender: SessionMessageSender,
         sourceSession: ULID? = nil
@@ -135,6 +135,9 @@ extension SessionsToolContext {
             return try await directory.send(outgoing)
         } catch SessionDirectoryError.unknownAgent(let name, let nearNames) {
             throw SessionsRefusal(.unknownAgent, SessionsToolText.noSessionOrAgent(name, nearNames: nearNames))
+        } catch SessionDirectoryError.invalidTag(let tag) {
+            throw SessionsRefusal(
+                .invalidSession, SessionsToolText.invalidTag(tag, parameter: SessionsToolText.toParameter))
         }
     }
 

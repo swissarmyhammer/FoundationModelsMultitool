@@ -238,6 +238,7 @@ struct SessionsAliasTests {
         EndpointParameterCase(
             name: "after", scope: .argument(coordinate: "Query.searchSessions"), aliases: ["cursor"]),
         EndpointParameterCase(name: "after", scope: .argument(coordinate: "Query.sessionPage"), aliases: ["cursor"]),
+        EndpointParameterCase(name: "after", scope: .argument(coordinate: "Subscription.changes"), aliases: ["since"]),
         EndpointParameterCase(
             name: "after", scope: .argument(coordinate: "Query.externalSessions"), aliases: ["cursor"]),
         EndpointParameterCase(

@@ -4,6 +4,7 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
+import Operations
 import Testing
 import ULID
 
@@ -60,11 +61,145 @@ struct SessionsPayloadReaderTests {
         #expect(changed.title == Self.newTitle, "answer: \(changed.answer)")
     }
 
+    // MARK: - Each parameter of each operation
+
+    /// One parameter of one operation, with each name that a call can write.
+    struct ParameterCase: Sendable, CustomTestStringConvertible {
+        /// The op string of the operation.
+        let opString: String
+
+        /// The name of the parameter.
+        let parameter: String
+
+        /// The other names of the parameter.
+        let aliases: [String]
+
+        /// The name of the case in the test report.
+        var testDescription: String { "\(opString): \(parameter)" }
+
+        /// Another spelling of a name that the resolver reads as the name.
+        ///
+        /// - Parameter name: The name.
+        /// - Returns: The name in upper case, with a separator at its end.
+        static func respelled(_ name: String) -> String {
+            name.uppercased() + "_"
+        }
+    }
+
+    /// Each parameter of each operation of the tool, from its descriptors.
+    static let parameterCases: [ParameterCase] = {
+        let tool = try? SessionsTool(directory: InMemorySessionDirectory())
+        return (tool?.operationDescriptors ?? []).flatMap { operation in
+            operation.parameters.map { parameter in
+                ParameterCase(opString: operation.opString, parameter: parameter.name, aliases: parameter.aliases)
+            }
+        }
+    }()
+
+    @Test("the table of the parameters has each operation that has a parameter")
+    func theTableHasEachOperation() {
+        let expected = SessionsTool.operations.filter { !$0.parameters.isEmpty }.map(\.opString)
+
+        #expect(Set(Self.parameterCases.map(\.opString)) == Set(expected))
+    }
+
+    @Test("a blank name hides no other name of the same parameter that has a value", arguments: parameterCases)
+    func aBlankNameHidesNoValue(_ parameterCase: ParameterCase) throws {
+        let reader = SessionsPayloadReader(
+            tool: try SessionsTool(directory: InMemorySessionDirectory()).operationTool)
+        let names = [parameterCase.parameter] + parameterCase.aliases
+        let spellings = names + names.map(ParameterCase.respelled)
+        let pairs = spellings.flatMap { blank in spellings.filter { $0 != blank }.map { (blank, $0) } }
+        for (blankKey, givenKey) in pairs {
+            for blank in [GeneratedContent(kind: .null), GeneratedContent(" ")] {
+                let fields = [
+                    "op": GeneratedContent(parameterCase.opString), blankKey: blank,
+                    givenKey: GeneratedContent("given"),
+                ]
+                let read = OperationResolver.unwrappingArguments(
+                    reader.payload(of: GeneratedContent(
+                        kind: .structure(properties: fields, orderedKeys: fields.keys.sorted()))))
+
+                let value = try? read.value(String.self, forProperty: parameterCase.parameter)
+                #expect(value == "given", "blank: \(blankKey), given: \(givenKey)")
+            }
+        }
+    }
+
+    @Test("a list with a null includeRecorded and another spelling of it gives the recorded sessions")
+    func aNullHidesNoOtherSpelling() async throws {
+        let directory = InMemorySessionDirectory()
+        let archived = Fixtures.summary()
+        directory.register(archived)
+        _ = try await directory.archive(archived.id, by: .user(clientID: "test"))
+        let tool = try SessionsTool(directory: directory)
+
+        let answer = try await tool.call(
+            arguments: GeneratedContent(
+                json: #"{"op": "list sessions", "includeRecorded": null, "include_recorded": true}"#))
+
+        #expect(answer.contains(archived.id.ulidString), "answer: \(answer)")
+    }
+
+    @Test("an empty list is a value: it hides another spelling of the tags")
+    func anEmptyListIsAValue() async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        directory.register(Fixtures.summary(id: Self.targetID, tags: ["old"]))
+
+        let json = #"{"op": "edit session", "id": "\#(Self.targetID.ulidString)", "tags": [], "Tags": ["new"]}"#
+        let answer = try await Fixtures.asCaller(in: directory) { _ in
+            try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
+        }
+
+        #expect(try await Fixtures.summary(of: Self.targetID, in: directory).tags == [], "answer: \(answer)")
+    }
+
     @Test("a call with no op does not lose a blank key that no fitting operation reads")
     func aCallWithNoOpKeepsItsCorrective() async throws {
         let blank = try await Self.call(#"{"folder": "", "cwd": "/b"}"#)
         let given = try await Self.call(#"{"folder": "/a", "cwd": "/b"}"#)
 
         #expect(blank.answer == given.answer)
+    }
+
+    /// The payload of a list of the sessions with a tag that no session has.
+    private static let filteredList = #"{"op": "show sessions", "tag": "review"}"#
+
+    @Test(
+        "the reader reads a payload in one wrapper as it reads the payload",
+        arguments: [
+            filteredList, #"{"arguments": {"op": "show sessions", "tag": "review"}}"#,
+            #"{"arguments": "{\"op\": \"show sessions\", \"tag\": \"review\"}"}"#,
+            #"{"Arguments": {"OP": "list sessions", "tag": "review"}}"#,
+        ])
+    func aPayloadInOneWrapperIsThePayload(_ json: String) async throws {
+        let plain = try await Self.call(#"{"op": "list sessions", "tag": "review"}"#)
+        let read = try await Self.call(json)
+
+        #expect(!plain.answer.contains(Self.targetID.ulidString), "answer: \(plain.answer)")
+        #expect(read.answer == plain.answer)
+    }
+
+    @Test("a payload with no op in one wrapper runs as the payload does")
+    func aWrappedPayloadWithNoOpRuns() async throws {
+        let renamed = try await Self.call(
+            #"{"arguments": {"id": "", "sessionId": "\#(Self.targetID.ulidString)", "title": "\#(Self.newTitle)"}}"#)
+
+        #expect(renamed.title == Self.newTitle, "answer: \(renamed.answer)")
+    }
+
+    @Test(
+        "a payload in two wrappers names no operation",
+        arguments: [
+            #"{"arguments": {"arguments": {"op": "show sessions", "tag": "review"}}}"#,
+            #"{"arguments": {"arguments": {"op": "list sessions"}}}"#,
+            #"{"arguments": {"arguments": {"id": "\#(targetID.ulidString)", "title": "\#(newTitle)"}}}"#,
+        ])
+    func aPayloadInTwoWrappersNamesNoOperation(_ json: String) async throws {
+        let unnamed = try await Self.call(#"{"arguments": {"unknown": "value"}}"#)
+        let called = try await Self.call(json)
+
+        #expect(called.answer == unnamed.answer)
+        #expect(called.title != Self.newTitle)
     }
 }

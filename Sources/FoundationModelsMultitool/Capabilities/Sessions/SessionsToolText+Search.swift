@@ -89,14 +89,19 @@ extension SessionsToolText {
         This server cannot search the sessions: its host gives no transcript searcher. \(searchInUISentence)
         """
 
+    /// The name of a `folder:` token of a search query, for a corrective.
+    static let folderToken = "\(queryParameter) token folder:"
+
     /// The corrective of the folder `.` in a call with no caller session.
     ///
-    /// - Parameter outcome: The sentence that tells what the call did not do.
+    /// - Parameters:
+    ///   - outcome: The sentence that tells what the call did not do.
+    ///   - parameter: The name of the argument or of the token.
     /// - Returns: The corrective.
-    static func noCallerFolder(_ outcome: String) -> String {
+    static func noCallerFolder(_ outcome: String, parameter: String) -> String {
         """
-        The folder . is the folder of your session, and this call runs in no session. \(outcome) Give the absolute \
-        path of a folder.
+        The \(parameter) . is the folder of your session, and this call runs in no session. \(outcome) \
+        Give the absolute path of a folder.
         """
     }
 

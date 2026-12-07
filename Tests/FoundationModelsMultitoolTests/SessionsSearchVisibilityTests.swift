@@ -56,14 +56,30 @@ struct SessionsSearchVisibilityTests {
     /// The sessions that the client cannot see.
     private static let hidden = [Fixtures.summary(folder: hiddenFolder), Fixtures.summary(folder: hiddenFolder)]
 
-    /// Runs a search of an external client that owns ``owned``.
+    /// Sessions that the client sees through ``owned``: a recorded session, an
+    /// archived session, and a child of a recorded session.
+    private static let reachable: [SessionSummary] = {
+        var recorded = Fixtures.summary(title: "recorded", startedBy: owned.id)
+        recorded.isLive = false
+        var archived = Fixtures.summary(title: "archived", startedBy: owned.id)
+        archived.isLive = false
+        archived.state = .archived
+        let child = Fixtures.summary(title: "child", kind: .subagent, parentID: recorded.id)
+        return [recorded, archived, child]
+    }()
+
+    /// Runs a search of an external client.
     ///
     /// - Parameters:
     ///   - arguments: The arguments of `searchSessions` but the query.
     ///   - sessions: The sessions of the server.
+    ///   - ownedSessions: The sessions that the client owns. The default is
+    ///     only ``owned``.
     /// - Returns: The `data` of the response as JSON, and its codes.
     /// - Throws: What the endpoint throws.
-    private static func answer(to arguments: String, of sessions: [SessionSummary]) async throws -> [String] {
+    private static func answer(
+        to arguments: String, of sessions: [SessionSummary], owning ownedSessions: [SessionSummary] = [owned]
+    ) async throws -> [String] {
         let directory = InMemorySessionDirectory()
         sessions.forEach(directory.register)
         let reply = try await GraphQLReply.run(
@@ -75,7 +91,7 @@ struct SessionsSearchVisibilityTests {
               }
             }
             """,
-            viewer: .external(owning: [owned.id.ulidString]),
+            viewer: .external(owning: Set(ownedSessions.map(\.id.ulidString))),
             on: SessionsGraph.endpoint(of: directory, searcher: PagingSearcher(indexed: sessions)))
         let data = try JSONSerialization.data(withJSONObject: try #require(reply.data), options: .sortedKeys)
         return [String(decoding: data, as: UTF8.self)] + reply.codes + reply.messages
@@ -96,6 +112,27 @@ struct SessionsSearchVisibilityTests {
 
         #expect(withHidden == without)
         #expect(withHidden.count == 1)
+    }
+
+    @Test("an external client that can see no session gets the answer of an empty server", arguments: searches)
+    func aClientWithNoSessionLearnsNothing(_ arguments: String) async throws {
+        let withHidden = try await Self.answer(to: arguments, of: Self.hidden + [Self.owned], owning: [])
+        let without = try await Self.answer(to: arguments, of: [], owning: [])
+
+        #expect(withHidden == without)
+        #expect(withHidden.count == 1)
+    }
+
+    @Test("a search finds the recorded session, the archived session and the child that the client can see")
+    func theSearchFindsTheReachableSessions() async throws {
+        let sessions = Self.hidden + [Self.owned] + Self.reachable
+        let answer = try await Self.answer(to: "", of: sessions).joined()
+
+        for session in Self.reachable {
+            #expect(answer.contains(session.id.ulidString), "\(session.title ?? "")")
+            let hits = try await Self.answer(to: ", session: \"\(session.id.ulidString)\"", of: sessions).joined()
+            #expect(hits.contains(session.id.ulidString), "\(session.title ?? "")")
+        }
     }
 
     @Test("the first page of a search still gives the sessions of other agents and the session of the client")
