@@ -253,8 +253,8 @@ struct SessionsGraphExternalSession: Sendable {
     let displayDate: DateTime
 
     /// The sessions of this server that a continue made from this session,
-    /// the oldest first.
-    let continuedSessions: [SessionsGraphExternalSessionContinuation]
+    /// the oldest first. A viewer gets only the sessions that it can see.
+    private let continuations: [ExternalSessionContinuation]
 
     /// Makes the object of an entry of the index.
     ///
@@ -278,7 +278,30 @@ struct SessionsGraphExternalSession: Sendable {
         state = SessionsGraphExternalSessionState(summary.state)
         displayText = summary.displayText
         displayDate = DateTime(summary.displayDate)
-        continuedSessions = summary.continuedSessions.map(SessionsGraphExternalSessionContinuation.init)
+        continuations = summary.continuedSessions
+    }
+
+    /// Resolves `ExternalSession.continuedSessions`.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: No argument.
+    /// - Returns: The sessions that a continue made from this session, the
+    ///   oldest first. An external client gets only those that it can see.
+    /// - Throws: An error of the directory.
+    func continuedSessions(
+        context: SessionsGraphContext, arguments _: NoArguments
+    ) async throws -> [SessionsGraphExternalSessionContinuation] {
+        guard context.viewerIsExternal else {
+            return continuations.map(SessionsGraphExternalSessionContinuation.init)
+        }
+        var visible: [SessionsGraphExternalSessionContinuation] = []
+        // A loop and not a `filter`: each check awaits the directory.
+        for continuation in continuations
+        where try await context.sessions.summary(of: continuation.sessionID) != nil {
+            visible.append(SessionsGraphExternalSessionContinuation(continuation))
+        }
+        return visible
     }
 }
 
@@ -747,7 +770,7 @@ extension SessionsGraphAPI {
                         + "the session has none: then the name of the row is displayDate.")
             Field("displayDate", at: \.displayDate)
                 .description("The date of a row: lastDate, else modified.")
-            Field("continuedSessions", at: \.continuedSessions)
+            Field("continuedSessions", at: SessionsGraphExternalSession.continuedSessions)
                 .description(
                     "The sessions of this server that continueExternalSession made from this session, the oldest "
                         + "first. Empty when no continue made a session.")
