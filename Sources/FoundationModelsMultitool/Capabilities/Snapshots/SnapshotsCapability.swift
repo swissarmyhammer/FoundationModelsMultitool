@@ -123,16 +123,18 @@ public struct SnapshotsCapability: Capability {
     ///   - accessSource: Gives the sessions of an external client at each
     ///     event of a subscription, or `nil` — the default — to keep the
     ///     sessions of the start of the subscription.
+    ///   - directory: The session directory of the `sessions` endpoint, or `nil`
+    ///     — the default — when the host has none. See ``SnapshotsGraph``.
     public init(
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
         hostSession: @escaping @Sendable (String) async -> String? = { _ in nil },
         storeOwner: @escaping @Sendable (String) async -> String? = { _ in nil },
-        accessSource: (any SessionAccessSource)? = nil
+        accessSource: (any SessionAccessSource)? = nil, directory: (any SessionDirectory)? = nil
     ) {
         let context = SnapshotsContext(store: store, hostSession: hostSession)
         tools = [ListSnapshots(context: context), TakeSnapshot(context: context), RollbackSnapshot(context: context)]
         graph = SnapshotsGraph(
             store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner,
-            accessSource: accessSource)
+            accessSource: accessSource, directory: directory)
     }
 }

@@ -98,6 +98,9 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// subscription, or `nil`.
     private let accessSource: (any SessionAccessSource)?
 
+    /// The directory of the anchors of the sessions, for the visibility rule.
+    private let directory: any SessionDirectory
+
     /// Makes the endpoint over a store.
     ///
     /// Each change of the store goes to every session of its key — the
@@ -129,15 +132,21 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///   - accessSource: Gives the sessions of an external client at each
     ///     event of a subscription, or `nil` — the default — to keep the
     ///     sessions of the start of the subscription.
+    ///   - directory: The session directory of the `sessions` endpoint, so that
+    ///     an external client sees the same sessions in the two endpoints: also
+    ///     the subagents of its sessions. With `nil` — the default — the
+    ///     endpoint knows no subagent, and the client sees only the sessions
+    ///     that it owns or that its connection started. The change log of a
+    ///     store reads the directory of the first endpoint over the store.
     public init(
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
         hostSession: @escaping @Sendable (String) async -> String? = { _ in nil },
         storeOwner: @escaping @Sendable (String) async -> String? = { _ in nil },
-        accessSource: (any SessionAccessSource)? = nil
+        accessSource: (any SessionAccessSource)? = nil, directory: (any SessionDirectory)? = nil
     ) {
         self.init(
             store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner,
-            accessSource: accessSource, changeLogCapacity: Self.changeLogCapacity)
+            accessSource: accessSource, directory: directory, changeLogCapacity: Self.changeLogCapacity)
     }
 
     /// Makes the endpoint over a store, with a change log of a given
@@ -152,6 +161,8 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///     or `nil` to use the host session.
     ///   - accessSource: Gives the sessions of an external client at each
     ///     event of a subscription, or `nil`.
+    ///   - directory: The session directory of the `sessions` endpoint, or
+    ///     `nil`.
     ///   - changeLogCapacity: The number of the newest changes that a new
     ///     change log of the store keeps.
     ///   - diff: Reads the diff of one file of one checkpoint for
@@ -161,13 +172,17 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
         hostSession: @escaping @Sendable (String) async -> String? = { _ in nil },
         storeOwner: @escaping @Sendable (String) async -> String? = { _ in nil },
-        accessSource: (any SessionAccessSource)? = nil, changeLogCapacity: Int,
+        accessSource: (any SessionAccessSource)? = nil, directory: (any SessionDirectory)? = nil, changeLogCapacity: Int,
         diff: SnapshotsGraphDiffProvider? = nil
     ) {
         resolver = SnapshotsGraphResolver(
             store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner)
+        // An empty directory has no anchor, thus each chain is the session alone.
+        let directory = directory ?? InMemorySessionDirectory()
+        self.directory = directory
         changes = SnapshotsGraphChangeFeed.feed(
-            of: store, sessionKey: sessionKey, hostSession: hostSession, capacity: changeLogCapacity)
+            of: store, sessionKey: sessionKey, hostSession: hostSession,
+            sessions: SessionsVisibility(directory: directory, viewer: nil), capacity: changeLogCapacity)
         self.accessSource = accessSource
         self.diff = diff ?? { key, index, path in try await store.diff(sessionKey: key, index: index, path: path) }
     }
@@ -232,7 +247,8 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// - Parameter client: The client that makes the call.
     /// - Returns: The context.
     private func context(of client: GraphQLClient) -> SnapshotsGraphContext {
-        SnapshotsGraphContext(client: client, changes: changes, diff: diff)
+        SnapshotsGraphContext(
+            sessions: SessionsVisibility(directory: directory, client: client), changes: changes, diff: diff)
     }
 
     /// The Graphiti engine of a call: the schema of the process and the

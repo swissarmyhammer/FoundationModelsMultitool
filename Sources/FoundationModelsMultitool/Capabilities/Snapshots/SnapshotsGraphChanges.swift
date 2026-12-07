@@ -33,6 +33,13 @@ struct SnapshotsGraphChangeEvent: Sendable {
     /// The session that made the checkpoint: ``sessionId`` itself, or another
     /// session of the same key.
     let owner: String
+
+    /// The chain of anchors of ``sessionId``, which the visibility rule reads
+    /// for each viewer, with no read of the directory.
+    let sessionChain: [String]
+
+    /// The chain of anchors of ``owner``.
+    let ownerChain: [String]
 }
 
 /// The change log of one ``SnapshotStore``, and the task that feeds it with
@@ -45,7 +52,7 @@ struct SnapshotsGraphChangeEvent: Sendable {
 /// in the log. The log has a random epoch, so a cursor of another feed, for
 /// example of an earlier run, gives `RESYNC_REQUIRED`.
 ///
-/// One store has one feed (EXTRAS-9 rule 1): ``feed(of:sessionKey:hostSession:capacity:)``
+/// One store has one feed (EXTRAS-9 rule 1): ``feed(of:sessionKey:hostSession:sessions:capacity:)``
 /// gives the same instance for each endpoint over the same store. Each
 /// endpoint and the context of each call hold the feed, so a running
 /// subscription keeps its feed. The task holds the log
@@ -64,7 +71,7 @@ final class SnapshotsGraphChangeFeed: Sendable {
 
     /// Makes the feed of a store, subscribes to the change stream of the
     /// store, and starts to read it. A caller outside this type gets the feed
-    /// with ``feed(of:sessionKey:hostSession:capacity:)``, which makes one for each store.
+    /// with ``feed(of:sessionKey:hostSession:sessions:capacity:)``, which makes one for each store.
     ///
     /// - Parameters:
     ///   - store: The store.
@@ -72,19 +79,21 @@ final class SnapshotsGraphChangeFeed: Sendable {
     ///     session that the host does not know.
     ///   - hostSession: Gives the host session of an owner of the store, or
     ///     `nil` to keep the owner.
+    ///   - sessions: The directory, read with no viewer, for the chains of
+    ///     anchors of each change.
     ///   - capacity: The number of the newest changes that the log holds, so
     ///     that a subscription resumes after a cursor at most this many
     ///     changes old.
     private init(
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
-        hostSession: @escaping @Sendable (String) async -> String?, capacity: Int
+        hostSession: @escaping @Sendable (String) async -> String?, sessions: SessionsVisibility, capacity: Int
     ) {
         let log = ChangeLog<SnapshotsGraphChangeEvent>(capacity: capacity)
         let subscription = Task { await store.changes() }
         self.log = log
         self.subscription = subscription
         task = Task {
-            await Self.record(await subscription.value, into: log, knowing: sessionKey, hosting: hostSession)
+            await Self.record(await subscription.value, into: log, knowing: sessionKey, hosting: hostSession, sessions: sessions)
         }
     }
 
@@ -118,11 +127,12 @@ final class SnapshotsGraphChangeFeed: Sendable {
     ///   - sessionKey: Gives the session key of a session ID, or `nil`.
     ///   - hostSession: Gives the host session of an owner of the store, or
     ///     `nil` to keep the owner.
+    ///   - sessions: The directory, for the chains of anchors.
     private static func record(
         _ changes: AsyncStream<SnapshotChange>,
         into log: ChangeLog<SnapshotsGraphChangeEvent>,
         knowing sessionKey: @Sendable (String) async -> String?,
-        hosting hostSession: @Sendable (String) async -> String?
+        hosting hostSession: @Sendable (String) async -> String?, sessions visibility: SessionsVisibility
     ) async {
         for await change in changes {
             var sessions: Set<String> = []
@@ -130,9 +140,12 @@ final class SnapshotsGraphChangeFeed: Sendable {
                 sessions.insert(await hostSession(owner) ?? owner)
             }
             let maker = await hostSession(change.owner) ?? change.owner
+            let makerChain = await visibility.anchorChain(ofSessionText: maker)
             for session in sessions.sorted() where await sessionKey(session) != nil {
                 await log.append(
-                    SnapshotsGraphChangeEvent(sessionId: session, index: change.checkpoint.index, owner: maker))
+                    SnapshotsGraphChangeEvent(
+                        sessionId: session, index: change.checkpoint.index, owner: maker,
+                        sessionChain: await visibility.anchorChain(ofSessionText: session), ownerChain: makerChain))
             }
         }
     }
@@ -142,9 +155,9 @@ final class SnapshotsGraphChangeFeed: Sendable {
     /// Gives the one feed of `store` (EXTRAS-9 rule 1).
     ///
     /// The first call for a store makes the feed with `sessionKey`,
-    /// `hostSession` and `capacity`, and each later call gives the same
-    /// instance while a caller holds it; the later call's `sessionKey`,
-    /// `hostSession` and `capacity` are not read. A host gives each endpoint
+    /// `hostSession`, `sessions` and `capacity`, and each later call gives the
+    /// same instance while a caller holds it; the values of the later call are
+    /// not read. A host gives each endpoint
     /// over one store the same resolvers. This call does no I/O.
     ///
     /// - Parameters:
@@ -153,11 +166,14 @@ final class SnapshotsGraphChangeFeed: Sendable {
     ///     session that the host does not know.
     ///   - hostSession: Gives the host session of an owner of the store, or
     ///     `nil` to keep the owner.
+    ///   - sessions: The directory, read with no viewer, for the chains of
+    ///     anchors of each change.
     ///   - capacity: The number of the newest changes that the log holds.
     /// - Returns: The feed.
     static func feed(
         of store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
-        hostSession: @escaping @Sendable (String) async -> String? = { _ in nil }, capacity: Int
+        hostSession: @escaping @Sendable (String) async -> String? = { _ in nil }, sessions: SessionsVisibility,
+        capacity: Int
     ) -> SnapshotsGraphChangeFeed {
         let key = ObjectIdentifier(store)
         return feeds.withLock { feeds in
@@ -166,7 +182,7 @@ final class SnapshotsGraphChangeFeed: Sendable {
                 return feed
             }
             let feed = SnapshotsGraphChangeFeed(
-                store: store, sessionKey: sessionKey, hostSession: hostSession, capacity: capacity)
+                store: store, sessionKey: sessionKey, hostSession: hostSession, sessions: sessions, capacity: capacity)
             feeds[key] = WeakFeed(feed: feed, store: store)
             return feed
         }
@@ -241,7 +257,7 @@ struct SnapshotsGraphChange: Sendable {
         cursor = entry.cursor
         at = DateTime(entry.at)
         sessionId = ToolkitID(entry.event.sessionId)
-        owner = context.visibleOwner(entry.event.owner)
+        owner = context.sessions.sees(anchorChain: entry.event.ownerChain) ? ToolkitID(entry.event.owner) : nil
         added = [SnapshotsGraphCheckpoint.id(sessionId: entry.event.sessionId, index: entry.event.index)]
     }
 }
@@ -283,7 +299,7 @@ extension SnapshotsGraphResolver {
     ) async -> ChangeLog<SnapshotsGraphChangeEvent>.Changes {
         let named = arguments.sessionId?.text
         return await context.changes.readyLog.changes(after: arguments.after) { change in
-            context.canSee(change.sessionId) && (named ?? change.sessionId) == change.sessionId
+            context.sessions.sees(anchorChain: change.sessionChain) && (named ?? change.sessionId) == change.sessionId
         }
     }
 }

@@ -242,7 +242,70 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     ///   ``anchorChain(of:)`` gives them.
     /// - Returns: `true` when the viewer can see the session.
     func sees(anchorChain chain: [ULID]) -> Bool {
-        admits { client in chain.contains { client.isOwnerOrStarter(of: $0.ulidString) } }
+        sees(anchorChain: chain.map(\.ulidString))
+    }
+
+    /// Tells if the viewer can see a session, from the texts of its chain of
+    /// anchors. This is the one place of the rule, for each endpoint.
+    ///
+    /// - Parameter chain: The texts of the ids of the chain, as
+    ///   ``anchorChain(ofSessionText:)`` gives them.
+    /// - Returns: `true` when the viewer can see the session.
+    func sees(anchorChain chain: [String]) -> Bool {
+        admits { client in chain.contains(where: client.isOwnerOrStarter(of:)) }
+    }
+
+    /// Tells if the viewer can see the session that a text names, for an
+    /// endpoint that has the ids of the host. For the agent and a device of the
+    /// user, the call does not read the directory.
+    ///
+    /// - Parameter text: The session id.
+    /// - Returns: `true` when the viewer can see the session.
+    func sees(sessionText text: String) async -> Bool {
+        guard externalViewer != nil else {
+            return true
+        }
+        return sees(anchorChain: await anchorChain(ofSessionText: text))
+    }
+
+    /// The chain of anchors of the session that a text names, as texts.
+    ///
+    /// - Parameter text: The session id. A text that is not a ULID has a chain
+    ///   of the text alone.
+    /// - Returns: The ids of the chain, the session first.
+    func anchorChain(ofSessionText text: String) async -> [String] {
+        guard let id = ULID(ulidString: text) else {
+            return [text]
+        }
+        return [text] + (await anchorChain(ofSession: id)).dropFirst().map(\.ulidString)
+    }
+
+    /// The chain of anchors of a session, for a reader that goes on when the
+    /// directory cannot give it.
+    ///
+    /// A session that the directory does not hold has a chain of the session
+    /// alone. A directory that fails to read the chain is not expected: the
+    /// chain is then the session alone, which an external client sees only
+    /// when it owns or started the session, and an error record tells of the
+    /// failure.
+    ///
+    /// - Parameter id: The session id.
+    /// - Returns: The session and its anchors, the session first.
+    func anchorChain(ofSession id: ULID) async -> [ULID] {
+        do {
+            guard let summary = try await directory.summary(of: id) else {
+                return [id]
+            }
+            return try await anchorChain(of: summary)
+        } catch  where Task.isCancelled {
+            // The reader is gone, and no client reads this answer.
+            return [id]
+        } catch {
+            assertionFailure("The anchor chain of the session \(id) could not be read: \(error)")
+            MultitoolTelemetry.logger.log(
+                .sessionAnchorChainReadFailed, level: .error, metadata: MultitoolTelemetry.errorMetadata(of: error))
+            return [id]
+        }
     }
 
     /// The chain of anchors of a session: the session first, then its

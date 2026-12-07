@@ -99,7 +99,7 @@ struct SessionsGraphChangeRecorder: Sendable {
     ///   - kind: How the change touched the session.
     ///   - sessionID: The session that changed.
     func record(_ kind: SessionsGraphChangeEvent.Kind, of sessionID: ULID) async {
-        let chain = await anchorChain(of: sessionID)
+        let chain = await sessions.anchorChain(ofSession: sessionID)
         await log.append(SessionsGraphChangeEvent(sessionID: sessionID, kind: kind, anchorChain: chain))
     }
 
@@ -110,33 +110,6 @@ struct SessionsGraphChangeRecorder: Sendable {
     func recordChanges(of ids: AsyncStream<ULID>) async {
         for await id in ids {
             await record(.changed, of: id)
-        }
-    }
-
-    /// The chain of anchors of a changed session.
-    ///
-    /// A session that the directory does not hold has a chain of the session
-    /// alone. A directory that fails to read the chain is not expected: the
-    /// chain is then the session alone, which an external client sees only
-    /// when it owns the session, and an error record tells of the failure.
-    ///
-    /// - Parameter id: The session id.
-    /// - Returns: The session and its anchors, the session first.
-    private func anchorChain(of id: ULID) async -> [ULID] {
-        do {
-            guard let summary = try await sessions.directory.summary(of: id) else {
-                return [id]
-            }
-            return try await sessions.anchorChain(of: summary)
-        } catch  where Task.isCancelled {
-            // The feed is gone: the loop that records ends, and no subscriber
-            // reads this change.
-            return [id]
-        } catch {
-            assertionFailure("The anchor chain of the changed session \(id) could not be read: \(error)")
-            MultitoolTelemetry.logger.log(
-                .sessionAnchorChainReadFailed, level: .error, metadata: MultitoolTelemetry.errorMetadata(of: error))
-            return [id]
         }
     }
 }

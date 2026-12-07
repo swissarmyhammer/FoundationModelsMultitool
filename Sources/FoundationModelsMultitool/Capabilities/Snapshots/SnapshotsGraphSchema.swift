@@ -136,12 +136,15 @@ struct SnapshotsGraphContext: GraphQLRunContext, GraphQLViewerScoping {
     /// The warnings of the call.
     let warnings = ResponseWarnings()
 
-    /// The client of the call or the subscription.
-    let client: GraphQLClient
+    /// The sessions that the client of the call or the subscription can see:
+    /// the rule of the `sessions` endpoint (EXTRAS-9 rule 4). The queries,
+    /// `Checkpoint.changes`, the `changes` subscription and each `owner` read
+    /// this one rule.
+    let sessions: SessionsVisibility
 
     /// The client with the sessions that it has now, or `nil` for the agent.
     var viewer: GraphQLViewer? {
-        client.viewer
+        sessions.viewer
     }
 
     /// The change feed of the store, for the `cursor` query and the
@@ -150,28 +153,6 @@ struct SnapshotsGraphContext: GraphQLRunContext, GraphQLViewerScoping {
 
     /// Reads the diff of one file of one checkpoint, for `Checkpoint.changes`.
     let diff: SnapshotsGraphDiffProvider
-
-    /// Tells if the client of the call can see a session (EXTRAS-9 rule 4):
-    /// the agent and a device of the user see each session, and an external
-    /// client sees only the sessions that it owns or that its connection
-    /// started. The queries, `Checkpoint.changes` and the `changes`
-    /// subscription read this rule.
-    ///
-    /// - Parameter sessionId: The session ID.
-    /// - Returns: `true` when the client can see the session.
-    func canSee(_ sessionId: String) -> Bool {
-        admits { $0.isOwnerOrStarter(of: sessionId) }
-    }
-
-    /// The session that made a checkpoint, for the `owner` fields. The sessions
-    /// of one working directory share their checkpoints, so a visible session
-    /// can have a checkpoint of a hidden one.
-    ///
-    /// - Parameter sessionId: The host session that made the checkpoint.
-    /// - Returns: The id, or `nil` when the client cannot see the session.
-    func visibleOwner(_ sessionId: String) -> ToolkitID? {
-        canSee(sessionId) ? ToolkitID(sessionId) : nil
-    }
 
     /// Tells if the client of the call can roll a session back: the agent
     /// and a device of the user roll back each session, and an external
@@ -206,21 +187,17 @@ struct SnapshotsGraphResolver: Sendable {
     /// the host session as the owner.
     let storeOwner: @Sendable (String) async -> String?
 
-    /// The object of a checkpoint of the store, with its owner mapped to the
-    /// host session.
+    /// The `owner` of a checkpoint: its owner in the store, mapped to the host
+    /// session. The sessions of one working directory share their checkpoints,
+    /// so a visible session can have a checkpoint of a hidden one.
     ///
     /// - Parameters:
-    ///   - checkpoint: The checkpoint of the store.
-    ///   - sessionId: The session whose timeline holds the checkpoint.
-    ///   - sessionKey: The session key of `sessionId`.
+    ///   - storeOwner: The owner of the checkpoint in the store.
     ///   - context: The context of the call, which gives the viewer.
-    /// - Returns: The object.
-    private func object(
-        of checkpoint: Checkpoint, sessionId: String, sessionKey: String, context: SnapshotsGraphContext
-    ) async -> SnapshotsGraphCheckpoint {
-        SnapshotsGraphCheckpoint(
-            checkpoint, sessionId: sessionId, sessionKey: sessionKey,
-            owner: context.visibleOwner(await hostSession(checkpoint.owner) ?? checkpoint.owner))
+    /// - Returns: The host session, or `nil` when the viewer cannot see it.
+    private func visibleOwner(_ storeOwner: String, context: SnapshotsGraphContext) async -> ToolkitID? {
+        let owner = await hostSession(storeOwner) ?? storeOwner
+        return await context.sessions.sees(sessionText: owner) ? ToolkitID(owner) : nil
     }
 
     /// Resolves `Query.checkpoints`.
@@ -281,7 +258,9 @@ struct SnapshotsGraphResolver: Sendable {
             else {
                 return nil
             }
-            return await object(of: checkpoint, sessionId: sessionId, sessionKey: key, context: context)
+            return SnapshotsGraphCheckpoint(
+                checkpoint, sessionId: sessionId, sessionKey: key,
+                owner: await visibleOwner(checkpoint.owner, context: context))
         } catch {
             throw SnapshotsGraphError.codedFailure(error, sessionId: sessionId)
         }
@@ -301,15 +280,20 @@ struct SnapshotsGraphResolver: Sendable {
     private func timeline(of sessionId: String, context: SnapshotsGraphContext) async throws
         -> [SnapshotsGraphCheckpoint]?
     {
-        guard context.canSee(sessionId), let key = await sessionKey(sessionId) else {
+        guard await context.sessions.sees(sessionText: sessionId), let key = await sessionKey(sessionId) else {
             return nil
         }
         do {
-            var objects: [SnapshotsGraphCheckpoint] = []
-            for checkpoint in try await store.timelineCheckpoints(sessionKey: key) {
-                objects.append(await object(of: checkpoint, sessionId: sessionId, sessionKey: key, context: context))
+            let checkpoints = try await store.timelineCheckpoints(sessionKey: key)
+            // A timeline has many checkpoints of few owners.
+            var owners: [String: ToolkitID] = [:]
+            for owner in Set(checkpoints.map(\.owner)) {
+                owners[owner] = await visibleOwner(owner, context: context)
             }
-            return objects
+            return checkpoints.map { checkpoint in
+                SnapshotsGraphCheckpoint(
+                    checkpoint, sessionId: sessionId, sessionKey: key, owner: owners[checkpoint.owner])
+            }
         } catch SnapshotError.noTimeline {
             return nil
         } catch {
