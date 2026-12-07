@@ -165,6 +165,12 @@ extension MultiTool {
     /// exists).
     static let voidGlobalNames = ["notify", "progress"]
 
+    /// The name of the global that gives the full text of a cut result.
+    static let fullTextGlobalName = "fullText"
+
+    /// The globals that a snippet does not await.
+    static let synchronousGlobalNames = voidGlobalNames + [fullTextGlobalName]
+
     // MARK: - The docs() page: the contract, reached on demand
 
     /// The `docs(name)` topic the whole ambient-globals page is filed under.
@@ -236,7 +242,7 @@ extension MultiTool {
     static func sandboxGlobalsPage(asksUser: Bool) -> String {
         let sections = runGlobalDocs.map(\.block)
             + (asksUser ? elicitationPageSections : [])
-            + noticeGlobalDocs.map(\.block)
+            + (noticeGlobalDocs + [fullTextGlobalDoc]).map(\.block)
         return ([sandboxGlobalsPreface(for: sandboxGlobalDocs(asksUser: asksUser))] + sections)
             .joined(separator: "\n\n")
     }
@@ -261,9 +267,10 @@ extension MultiTool {
     ///
     /// - Parameter asksUser: tells if the sandbox has the `elicit` global.
     /// - Returns: the entries of the run globals, of the elicitation globals
-    ///   when `asksUser` is `true`, and of the notice globals, in that order.
+    ///   when `asksUser` is `true`, of the notice globals, and of `fullText`,
+    ///   in that order.
     private static func sandboxGlobalDocs(asksUser: Bool) -> [SandboxGlobalDoc] {
-        runGlobalDocs + (asksUser ? elicitationGlobalDocs : []) + noticeGlobalDocs
+        runGlobalDocs + (asksUser ? elicitationGlobalDocs : []) + noticeGlobalDocs + [fullTextGlobalDoc]
     }
 
     /// The page's preface: what the ambient globals are, the one rule saying
@@ -271,7 +278,7 @@ extension MultiTool {
     /// object shapes the installed globals hand back.
     ///
     /// The promise globals that the preface tells a snippet to await are the
-    /// names of `docs` that are not in ``voidGlobalNames``, thus the text and
+    /// names of `docs` that are not in ``synchronousGlobalNames``, thus the text and
     /// the entries cannot drift apart. The `ElicitationAnswer` type is
     /// declared only when `docs` holds the `elicit` entry.
     ///
@@ -280,9 +287,7 @@ extension MultiTool {
     /// discriminators and the ones the globals really stamp cannot drift
     /// apart.
     ///
-    /// Kept tight on purpose: the whole page has to fit inside `runCode`'s
-    /// own return cap (``ResultRendererLimits/returnValueCharacterLimit``),
-    /// or the snippet that asked for it reads a truncated contract. Facts a
+    /// Kept short on purpose: the page uses tokens of the model. Facts a
     /// snippet already learns at the moment it needs them — chiefly the
     /// no-session rejection, which ``SandboxGlobalError/noSession``
     /// states in full — belong there rather than here.
@@ -290,7 +295,7 @@ extension MultiTool {
     /// - Parameter docs: the doc entries of the installed globals.
     /// - Returns: the preface.
     private static func sandboxGlobalsPreface(for docs: [SandboxGlobalDoc]) -> String {
-        let promiseNames = docs.map(\.name).filter { !voidGlobalNames.contains($0) }
+        let promiseNames = docs.map(\.name).filter { !synchronousGlobalNames.contains($0) }
         let awaited = promiseNames.map { "`\($0)()`" }.joined(separator: ", ")
         let elicitationAnswer = promiseNames.contains(elicitGlobalName) ? "\n" + elicitationAnswerDeclaration : ""
         return """
@@ -301,7 +306,7 @@ extension MultiTool {
              * in a searchTools result and nothing has to be discovered before
              * calling them. Await the ones that return a promise:
              * \(awaited). `notify()` and `progress()` return nothing, so never
-             * await those.
+             * await those. `\(fullTextGlobalName)()` returns its text at once.
              *
              * Two fields tell the shapes apart, and an object carries one or the
              * other, never both: `state` says what a run is doing — "error" means
@@ -317,15 +322,16 @@ extension MultiTool {
 
     /// The `docs(name)` entries of the two run verbs, which open the page.
     /// The entries of the elicitation globals come next, from their table
-    /// (see ``elicitationGlobalDocs``), and the two notice calls close the
-    /// page (see ``noticeGlobalDocs``). ``sandboxGlobalDocs(asksUser:)``
+    /// (see ``elicitationGlobalDocs``), then the two notice calls (see
+    /// ``noticeGlobalDocs``), and ``fullTextGlobalDoc`` closes the page.
+    /// ``sandboxGlobalDocs(asksUser:)``
     /// selects the entries of the globals that one sandbox installs.
     ///
     /// No `@param` trailers, unlike ``APISurface/Entry/block``: a wrapped
     /// tool's `args` fields carry meaning only its author's `@Guide` prose
     /// states, whereas each global's own parameter is named and typed in the
-    /// declaration right below. Repeating it would spend the page's budget
-    /// (see ``sandboxGlobalsPreface(for:)``) on text the reader already has.
+    /// declaration right below. Repeating it would spend tokens on text the
+    /// reader already has.
     private static let runGlobalDocs: [SandboxGlobalDoc] = [
         SandboxGlobalDoc(
             name: "status",
@@ -357,8 +363,8 @@ extension MultiTool {
         ),
     ]
 
-    /// The `docs(name)` entries of the two notice calls, which close the
-    /// page. Written as ``runGlobalDocs`` is.
+    /// The `docs(name)` entries of the two notice calls. Written as
+    /// ``runGlobalDocs`` is.
     private static let noticeGlobalDocs: [SandboxGlobalDoc] = [
         SandboxGlobalDoc(
             name: "notify",
@@ -388,6 +394,44 @@ extension MultiTool {
                 """
         ),
     ]
+
+    // MARK: - fullText()
+
+    /// The `docs(name)` entry of `fullText`, which is the last one of the page.
+    private static let fullTextGlobalDoc = SandboxGlobalDoc(
+        name: fullTextGlobalName,
+        block: """
+            // \(fullTextGlobalName)
+            /**
+             * Gives the full text of a runCode result that did not fit in your context. The
+             * mark at the end of that result names the id and the offset of the rest. It
+             * throws when this session does not have the text now. Run the snippet that made
+             * the result again.
+             * @returns string
+             * @example return \(fullTextGlobalName)(id).slice(5120);
+             */
+            declare function \(fullTextGlobalName)(id: string): string;
+            """
+    )
+
+    /// Builds the synchronous global that gives the full text of a cut result.
+    ///
+    /// A string is kept in the form that the model got: the string itself, or
+    /// its JSON text when only that form fits (see ``SnippetAnswer``). Each other
+    /// value is kept as its JSON text, thus a snippet can also use
+    /// `JSON.parse(fullText(id))`.
+    ///
+    /// - Parameter store: The store of the session (see ``FullTextStore``).
+    /// - Returns: one host function, named ``fullTextGlobalName``.
+    static func makeFullTextHostFunctions(reading store: FullTextStore) -> [HostFunction] {
+        [
+            HostFunction(name: fullTextGlobalName) { arguments in
+                guard case .string(let id)? = arguments.first else { throw SandboxGlobalError.malformedFullTextID }
+                guard let text = store.text(withID: id) else { throw SandboxGlobalError.fullTextGone(id: id) }
+                return .string(text)
+            },
+        ]
+    }
 
     // MARK: - The removed wait()
 
@@ -734,6 +778,12 @@ enum SandboxGlobalError: Error, Equatable, CustomStringConvertible {
     /// of that global.
     case undecodableElicitationRequest(reason: String, usage: String)
 
+    /// The argument of `fullText()` was missing or was not a string.
+    case malformedFullTextID
+
+    /// The session does not have the full text of this id.
+    case fullTextGone(id: String)
+
     /// A human-readable description of the failure, satisfying
     /// `CustomStringConvertible`.
     ///
@@ -753,6 +803,11 @@ enum SandboxGlobalError: Error, Equatable, CustomStringConvertible {
             return "wait() does not exist. Do not wait for a run inside a snippet. "
                 + "Return the completion token of the run. "
                 + PendingRunEnvelope.pendingWorkInstruction
+        case .malformedFullTextID:
+            return "\(MultiTool.fullTextGlobalName)(id) needs the id string that the mark at the end of a cut result names."
+        case .fullTextGone(let id):
+            return "no full text has the id \"\(id)\" in this session now. "
+                + "Run the snippet that made the result again."
         case .malformedElicitationRequest(let usage):
             return usage
         case .undecodableElicitationRequest(let reason, let usage):

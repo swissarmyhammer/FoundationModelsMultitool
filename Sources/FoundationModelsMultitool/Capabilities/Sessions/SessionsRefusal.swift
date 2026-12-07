@@ -24,7 +24,8 @@ struct SessionsRefusal: CodedError {
         /// An id argument is not a message id.
         case invalidMessageID = "INVALID_MESSAGE_ID"
 
-        /// A page cursor is not a cursor that the endpoint gave.
+        /// A page cursor is not a cursor that the endpoint gave, or it is too
+        /// old.
         case invalidCursor = "INVALID_CURSOR"
 
         /// A message address is in no form, or in a form that the client
@@ -77,6 +78,13 @@ struct SessionsRefusal: CodedError {
 
         /// The exporter could not give the transcript of the session.
         case exportFailed = "EXPORT_FAILED"
+
+        /// The server has no message source for the session, so it cannot
+        /// count and read the messages of its transcript.
+        case missingMessageSource = "MISSING_MESSAGE_SOURCE"
+
+        /// The message source could not give the messages of the session.
+        case readFailed = "READ_FAILED"
 
         /// A file path is absolute, or goes out of the session folder.
         case invalidPath = "INVALID_PATH"

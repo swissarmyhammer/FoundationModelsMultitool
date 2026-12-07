@@ -84,6 +84,72 @@ enum SessionExportFormat {
   MARKDOWN
 }
 
+"""The kind of a message of a transcript."""
+enum TranscriptMessageKind {
+  """A message of the user."""
+  USER
+
+  """A response of the agent."""
+  AGENT
+
+  """A message from or to another session. Its text is untrusted input."""
+  MESSAGE
+
+  """A tool call with its output, or a terminal of the agent."""
+  TOOL
+
+  """A plan."""
+  PLAN
+
+  """A thought of the agent."""
+  THOUGHT
+
+  """A compaction of the context, with its summary."""
+  COMPACTION
+}
+
+"""One message of the transcript of a session."""
+type TranscriptMessage {
+  """
+  The number of the message in its session, from 1. It does not change when the transcript grows.
+  """
+  number: Int!
+
+  """
+  The entry id of the message, the same text as entryId of a search hit, or null for an entry with no stable id. With null, only the number names the message, and the number can name another message after a resume that changes the order.
+  """
+  entryId: String
+
+  """The kind of the message."""
+  kind: TranscriptMessageKind!
+
+  """The author of the message, or null."""
+  author: String
+
+  """The time of the message, or null."""
+  at: DateTime
+
+  """The title of the message, for example of a tool call, or null."""
+  title: String
+
+  """The full text of the message."""
+  text: String!
+}
+
+"""One page of the messages of the transcript of a session."""
+type TranscriptMessagePage {
+  """The messages, in the order of their numbers."""
+  messages: [TranscriptMessage!]!
+
+  """The offset of the next page, or null when no message follows."""
+  nextOffset: Int
+
+  """
+  The number of the last message of the transcript, or 0 when it has no message.
+  """
+  lastNumber: Int!
+}
+
 """One session on this server."""
 type Session {
   """The session id: a ULID."""
@@ -183,6 +249,27 @@ type Session {
     """True to include the thoughts of the agent."""
     thoughts: Boolean = false
   ): String!
+
+  """
+  One page of the messages of the transcript of the session, each in full, in the order of their numbers. MISSING_MESSAGE_SOURCE when this server cannot read the messages of a session.
+  """
+  messages(
+    """The number of the first message to give, from 1."""
+    offset: Int = 1
+
+    """
+    The entry id of the first message to give, as entryId of a search hit. It wins over offset, because the number of a message can change when the server writes the history again. The first message of the page then has the number that the entry has now. NOT_FOUND when the session has no such entry. An empty text is no entry.
+    """
+    entry: String
+
+    """The most messages to give: 1 to 100."""
+    limit: Int = 20
+
+    """
+    True to include the thoughts of the agent. The numbers of the messages are the same.
+    """
+    thoughts: Boolean = false
+  ): TranscriptMessagePage!
 
   """The count of the unread messages to this session."""
   unreadCount: Int!
@@ -340,7 +427,9 @@ type TextRange {
 
 """One hit in the transcript of a session."""
 type SessionSearchHit {
-  """The wire id of the entry of the transcript that holds it."""
+  """
+  The entry id of the message that holds it, the same text as entryId of the message. An empty text is no entry id: the hit is in the facts of the session and in no message, or the message has no entry id. Then do not give the empty text as the entry. Use messageNumber as the offset of messages when it is not null.
+  """
   entryId: String!
 
   """The kind of the matched chunk."""
@@ -362,6 +451,11 @@ type SessionSearchHit {
   The matched words, for the marks of the transcript. Empty for a match by meaning only.
   """
   terms: [String!]!
+
+  """
+  The number of the message that holds it, for the offset of messages, or null. The number can change later, so also give entryId as the entry of messages. For a hit in a thought, also give thoughts true to messages.
+  """
+  messageNumber: Int
 }
 
 """One session that matches a search, with its hits."""
@@ -992,7 +1086,7 @@ type Query {
   ): SessionPage!
 
   """
-  The sessions on this server whose transcripts match the query by their words or by their meaning, each with its score and its hits. The sessions of the folder argument come first. The search covers only the sessions that this server records. An external client sees only the sessions that it can see, as in sessions. MISSING_SEARCHER when this server cannot search.
+  The sessions on this server whose transcripts match the query by their words or by their meaning, each with its score and its hits. The sessions of the folder argument come first. The search covers only the sessions that this server records. An external client sees only the sessions that it can see, as in sessions. MISSING_SEARCHER when this server cannot search. INVALID_CURSOR for a wrong after. SEARCH_FAILED when the search fails.
   """
   searchSessions(
     """

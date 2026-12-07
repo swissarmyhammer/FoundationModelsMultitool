@@ -36,7 +36,10 @@ import Synchronization
 ///   `parent`, its `startedBy`, its `children` (the subagent tree of a client)
 ///   and its `unreadCount`. Its `export(format:thoughts:)` gives the text
 ///   of its transcript from the exporter of the endpoint, and writes no file
-///   (D202 (g)); with no exporter it gives `MISSING_EXPORTER`.
+///   (D202 (g)); with no exporter it gives `MISSING_EXPORTER`. Its
+///   `messages(offset:entry:limit:thoughts:)` gives one page of the messages of
+///   its transcript, with the rules of the `read session` op of the tool;
+///   with no message source it gives `MISSING_MESSAGE_SOURCE`.
 /// - `Query.searchSessions(query:folder:session:archived:first:after:)` gives
 ///   the sessions whose transcripts match a query, each with its `Session`
 ///   from the directory, its score and its hits (D207 (h)). The `folder` is
@@ -107,7 +110,7 @@ import Synchronization
 /// and the sessions that they started, to any depth. A mutation on a session
 /// that the viewer cannot see gives the `NOT_FOUND` of the toolkit.
 ///
-/// One directory has one endpoint (EXTRAS-9 rule 1): ``endpoint(of:exporter:searcher:sharer:externalSessionHost:accessSource:)`` gives
+/// One directory has one endpoint (EXTRAS-9 rule 1): ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` gives
 /// the same instance for each call over the same directory, thus each copy of
 /// ``SessionsTool``, of each session and each fork, gives the same endpoint,
 /// with one change log and one cursor.
@@ -137,6 +140,8 @@ public final class SessionsGraph: GraphQLEndpoint {
             "Session": [
                 "agentId": ["agent"], "cwd": ["folder"], "shortId": ["short_id", "shortID"],
                 "export": SessionNames.session.fieldAliases(of: "export", for: ExportSession.self),
+                "messages": SessionNames.session.fieldAliases(of: "messages", for: ReadSession.self)
+                    + ["transcript", "read"],
                 "recap": ["sessionRecap"], "recapAt": ["recapTime"], "importedFrom": ["imported_from", "provenance"],
             ],
             "SessionImportProvenance": [
@@ -148,6 +153,8 @@ public final class SessionsGraph: GraphQLEndpoint {
             "SessionPage": ["sessions": ["items", "nodes"], "nextCursor": ["endCursor"]],
             "SessionSearchConnection": ["results": ["items", "nodes", "sessions"], "nextCursor": ["endCursor"]],
             "SessionSearchHit": ["at": ["date"]],
+            "TranscriptMessagePage": ["messages": ["items", "nodes"]],
+            "TranscriptMessage": ["at": ["date"]],
             "ExternalSessionPage": ["sessions": ["items", "nodes"], "nextCursor": ["endCursor"]],
             "ExternalSession": [
                 "sourceId": ["sourceID", "source_id"], "cwd": ["folder"],
@@ -171,8 +178,10 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// - `INVALID_SESSION_ID` is `NOT_FOUND` for a reference that names no
     ///   session, and `INVALID_SESSION` for an argument that takes only a full
     ///   id.
-    /// - `INVALID_VALUE`, `INVALID_TAG`, `MISSING_TAGS` and `INVALID_FOLDER`
-    ///   are `INVALID_SESSION`.
+    /// - `INVALID_VALUE`, `INVALID_TAG` and `MISSING_TAGS` are
+    ///   `INVALID_SESSION`.
+    /// - `INVALID_FOLDER` is `INVALID_QUERY` for a `folder:` token of the query
+    ///   of a search, and `INVALID_SESSION` for each folder argument.
     /// - `BLANK_TEXT` is `INVALID_QUERY` for the query of a search, and
     ///   `INVALID_SESSION` for each other text.
     /// - `UNTRUSTED_CLIENT` is `EXTERNAL_CLIENT_READ_ONLY`.
@@ -190,26 +199,30 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// feed from the moment the endpoint is made.
     private let changes: SessionsGraphChangeFeed
 
-    /// The exporter that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:accessSource:)`` keeps, or `nil`.
+    /// The exporter that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
     private let storedExporter = Mutex<(any SessionTranscriptExporter)?>(nil)
 
-    /// The searcher that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:accessSource:)`` keeps, or `nil`.
+    /// The searcher that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
     private let storedSearcher = Mutex<(any SessionTranscriptSearcher)?>(nil)
 
-    /// The sharer that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:accessSource:)`` keeps, or `nil`: a
+    /// The sharer that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`: a
     /// ``SessionsGraphRecordingSharer`` over the sharer of the host.
     private let storedSharer = Mutex<(any SessionSharer)?>(nil)
 
     /// The external session host that
-    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:accessSource:)`` keeps, or `nil`.
+    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
     private let storedExternalSessionHost = Mutex<(any ExternalSessionHost)?>(nil)
 
+    /// The message source that
+    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
+    private let storedMessageSource = Mutex<(any SessionTranscriptMessageSource)?>(nil)
+
     /// The access source that
-    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:accessSource:)`` keeps, or `nil`.
+    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
     private let storedAccessSource = Mutex<(any SessionAccessSource)?>(nil)
 
     /// Makes the endpoint over a directory, and starts its change feed. A
-    /// caller outside this type gets the endpoint with ``endpoint(of:exporter:searcher:sharer:externalSessionHost:accessSource:)``,
+    /// caller outside this type gets the endpoint with ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``,
     /// which makes one for each directory.
     ///
     /// - Parameter directory: The directory that the `sessions` tool also
@@ -220,8 +233,8 @@ public final class SessionsGraph: GraphQLEndpoint {
     }
 
     /// Gives the one endpoint of `directory` (EXTRAS-9 rule 1), and keeps
-    /// `exporter`, `searcher`, `sharer`, `externalSessionHost` and
-    /// `accessSource` with it.
+    /// `exporter`, `searcher`, `sharer`, `externalSessionHost`,
+    /// `messageSource` and `accessSource` with it.
     ///
     /// The first call for a directory makes the endpoint, and each later call
     /// gives the same instance while a caller holds it. A directory with no
@@ -232,8 +245,8 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// exporter that an earlier call gave. A call with no exporter keeps the
     /// exporter of the endpoint. Thus a tool that a host makes with no
     /// exporter does not remove the exporter of the directory. The searcher,
-    /// the sharer, the external session host and the access source follow the
-    /// same rule.
+    /// the sharer, the external session host, the message source and the
+    /// access source follow the same rule.
     ///
     /// The endpoint keeps these values only while a caller holds it. After the
     /// last caller releases it, the next call makes a new endpoint with only
@@ -256,6 +269,8 @@ public final class SessionsGraph: GraphQLEndpoint {
     ///     of the endpoint.
     ///   - externalSessionHost: The host of the sessions of other agents in
     ///     its index (D212), or `nil` to keep the host of the endpoint.
+    ///   - messageSource: The source of the messages of the transcripts, or
+    ///     `nil` to keep the source of the endpoint.
     ///   - accessSource: Gives the sessions of an external client at each
     ///     event of a subscription, or `nil` to keep the source of the
     ///     endpoint. With no source, a subscription keeps the sessions of its
@@ -265,13 +280,15 @@ public final class SessionsGraph: GraphQLEndpoint {
     public static func endpoint(
         of directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
         searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
-        externalSessionHost: (any ExternalSessionHost)? = nil, accessSource: (any SessionAccessSource)? = nil
+        externalSessionHost: (any ExternalSessionHost)? = nil,
+        messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource: (any SessionAccessSource)? = nil
     ) -> SessionsGraph {
         let endpoint = sharedEndpoint(of: directory)
         storeIfPresent(exporter, in: endpoint.storedExporter)
         storeIfPresent(searcher, in: endpoint.storedSearcher)
         endpoint.keep(sharer)
         storeIfPresent(externalSessionHost, in: endpoint.storedExternalSessionHost)
+        storeIfPresent(messageSource, in: endpoint.storedMessageSource)
         storeIfPresent(accessSource, in: endpoint.storedAccessSource)
         return endpoint
     }
@@ -364,6 +381,13 @@ public final class SessionsGraph: GraphQLEndpoint {
         Self.read(storedExternalSessionHost)
     }
 
+    /// The message source that a host gave for the directory, or `nil` when
+    /// no host gave one: the `read session` operation of the `sessions` tool
+    /// and the `messages` field of a session read it.
+    var messageSource: (any SessionTranscriptMessageSource)? {
+        Self.read(storedMessageSource)
+    }
+
     /// The schema of the endpoint in SDL. The schema is built once for each
     /// process; when that build fails, the text is empty and each call throws
     /// the error of the build.
@@ -425,14 +449,16 @@ public final class SessionsGraph: GraphQLEndpoint {
 
     /// The context of one call: the directory, read with the visibility of
     /// the viewer, the change feed, and the exporter, the searcher, the
-    /// sharer and the external session host of the endpoint.
+    /// sharer, the external session host and the message source of the
+    /// endpoint.
     ///
     /// - Parameter client: The client that makes the call.
     /// - Returns: The context.
     private func context(of client: GraphQLClient) -> SessionsGraphContext {
         SessionsGraphContext(
-            sessions: SessionsVisibility(directory: directory, client: client), changes: changes,
-            exporter: exporter, searcher: searcher, sharer: sharer, externalSessionHost: externalSessionHost)
+            sessions: SessionsVisibility(directory: directory, client: client), changes: changes, exporter: exporter,
+            searcher: searcher, sharer: sharer, externalSessionHost: externalSessionHost,
+            messageSource: messageSource)
     }
 
     /// The Graphiti engine of a call: the schema of the process.

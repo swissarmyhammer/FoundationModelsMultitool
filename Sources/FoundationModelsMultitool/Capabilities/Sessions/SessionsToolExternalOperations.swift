@@ -7,7 +7,7 @@
 // Code or Codex. The host gives the index of these files through an
 // ``ExternalSessionHost`` of FoundationModelsExtras. `list external sessions`
 // reads the index, `read external session` reads the text of a range of
-// turns of one session with no copy, and `continue external session` copies
+// turns or of messages of one session with no copy, and `continue external session` copies
 // one session into a new session of this server. Each continue makes a new
 // session (Q85). `count external sessions` counts the typed and the
 // automated sessions of the index with no pages, and
@@ -147,16 +147,12 @@ struct ExternalSessionReading: Sendable {
     /// The first turn that the call asked for.
     let fromTurn: Int
 
-    /// The turns of the range, in order. The last turn can be cut at the
-    /// size limit.
+    /// The turns of the range, in order, each in full.
     let turns: [Turn]
 
     /// The number of the last turn of the session, when the read got to the
     /// end of the session. `nil` when more turns follow the range.
     let lastTurnOfSession: Int?
-
-    /// True when the size limit cut the text of the range.
-    let isCut: Bool
 
     /// The first turn that a next call reads, or `nil` when no turn follows.
     var nextTurn: Int? {
@@ -178,7 +174,7 @@ struct ExternalSessionReading: Sendable {
     verb: "list", noun: "external sessions",
     description: """
         List the sessions of other agents, such as Claude Code or Codex, from the index of this server, the newest \
-        first. Gives for each session its source, its id, its text, its folder and its date. It never reads a \
+        first. Gives for each session its source, its id, its date, its folder and its text. It never reads a \
         session file. To read a session, use read external session. To continue one, use continue external session.
         """)
 struct ListExternalSessions {
@@ -281,8 +277,9 @@ extension CountExternalSessions {
     verb: "read", noun: "external session",
     description: """
         Read the text of a range of turns of a session of another agent, such as Claude Code or Codex, with no copy. \
-        Gives the prompts, the answers and the tool calls of each turn, with a size limit. It does not give the \
-        thoughts. It does not change the session.
+        Gives the prompts, the answers and the tool calls of each turn in full. With an offset or an entry, it \
+        counts messages in place of turns, as read session does. It does not give the thoughts. It does not change \
+        the session.
         """)
 struct ReadExternalSession {
     /// The source agent.
@@ -300,23 +297,62 @@ struct ReadExternalSession {
     /// The most turns to give.
     @Guide(description: "Optional. The most turns to give: 1 to 50. The default is 10.")
     var turns: Int?
+
+    /// The number of the first message to give, in place of turns.
+    @Guide(
+        description: """
+            Optional. The number of the first message to give, from 1. Use it with limit, and not with fromTurn or \
+            turns.
+            """)
+    var offset: Int?
+
+    /// The entry id of the first message to give, in place of turns.
+    @Guide(description: SessionsToolText.entryGuide)
+    var entry: String?
+
+    /// The most messages to give with an `offset` or an `entry`, else the most
+    /// turns.
+    @Guide(description: SessionsToolText.externalReadLimit)
+    var limit: Int?
 }
 
 extension ReadExternalSession {
-    /// Reads the text of the turns.
+    /// Reads the text of the turns, or of the messages for a call with an
+    /// `offset` or an `entry`. With none of the two, `limit` is another name
+    /// of `turns`.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: The text of each turn of the range, and the next turn to
-    ///   read. A corrective for a server with no host, a blank source or id,
-    ///   a source with no access, an unknown session, and a host that fails.
+    /// - Returns: The text of each turn or message of the range, and the next
+    ///   turn or offset to read. A corrective for a server with no host, a
+    ///   blank source or id, an `offset` that is not valid, an `entry` that the
+    ///   session does not have, one of the two with turns, a source with no access, an unknown session, and a host that
+    ///   fails or cannot count the messages.
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
+            guard offset != nil || TranscriptPageRequest.entry(entry) != nil else {
+                return try await turnText(in: context)
+            }
             let arguments = ExternalSessionReadArguments(source: source, id: id, fromTurn: fromTurn, turns: turns)
-            return SessionsToolText.externalSessionText(
-                try await SessionsToolContext.readExternalSession(arguments, with: context.externalSessionHost))
+            return SessionsToolText.transcript(
+                try await SessionsToolContext.readExternalMessages(
+                    arguments,
+                    for: try TranscriptPageRequest(offset: offset, entry: entry, limit: limit, thoughts: false),
+                    with: context.externalSessionHost, from: context.messageSource))
         } catch {
             return SessionsToolText.corrective(for: error)
         }
+    }
+
+    /// The text of the turns of the range.
+    ///
+    /// - Parameter context: The shared context of the tool.
+    /// - Returns: The text.
+    /// - Throws: What ``SessionsToolContext/readExternalSession(_:with:)`` throws.
+    private func turnText(in context: SessionsToolContext) async throws -> String {
+        let arguments = ExternalSessionReadArguments(
+            source: source, id: id, fromTurn: fromTurn, turns: turns ?? limit)
+        return SessionsToolText.externalSessionText(
+            try await SessionsToolContext.readExternalSession(arguments, with: context.externalSessionHost))
     }
 }
 
@@ -425,13 +461,6 @@ extension SessionsToolContext {
 
     /// The most turns of one `read external session`.
     static let maximumExternalTurnCount = 50
-
-    /// The most characters of the text of one `read external session`.
-    static let maximumExternalReadLength = 16_000
-
-    /// The most characters of the text of one tool call or tool result in
-    /// the text of a `read external session`.
-    static let maximumExternalToolTextLength = 300
 
     /// The kind of an entry that holds a part of a user prompt (D209 (c)).
     static let userMessageKind = "user_message_chunk"
@@ -597,11 +626,10 @@ extension SessionsToolContext {
                 }
             }
         }
-        let (kept, isCut) = cut(turns, toLength: maximumExternalReadLength)
         let summary = try await externalSessionSummary(of: updates.session, with: try requiredExternalSessionHost(host))
         return ExternalSessionReading(
-            session: updates.session, summary: summary, fromTurn: fromTurn, turns: kept,
-            lastTurnOfSession: readsToTheEnd && !isCut ? turnNumber : nil, isCut: isCut)
+            session: updates.session, summary: summary, fromTurn: fromTurn, turns: turns,
+            lastTurnOfSession: readsToTheEnd ? turnNumber : nil)
     }
 
     /// The entry of one external session in the index: one lookup of the
@@ -725,53 +753,6 @@ extension SessionsToolContext {
             return nil
         }
         return try SessionsVisibility.requestFolder(path, callerFolder: callerFolder, outcome: outcome)
-    }
-
-    /// The turns that fit in a length, with the last turn cut when the first
-    /// turn alone does not fit.
-    ///
-    /// - Parameters:
-    ///   - turns: The turns, in order.
-    ///   - length: The most characters of the text of the turns.
-    /// - Returns: The turns that fit, and true when the length cut the
-    ///   turns.
-    private static func cut(
-        _ turns: [ExternalSessionReading.Turn], toLength length: Int
-    ) -> ([ExternalSessionReading.Turn], Bool) {
-        var kept: [ExternalSessionReading.Turn] = []
-        var used = 0
-        for turn in turns {
-            let size = turn.lines.reduce(0) { $0 + $1.count + 1 }
-            guard used + size <= length else {
-                guard kept.isEmpty else {
-                    return (kept, true)
-                }
-                return ([ExternalSessionReading.Turn(number: turn.number, lines: lines(turn.lines, toLength: length))], true)
-            }
-            kept.append(turn)
-            used += size
-        }
-        return (kept, false)
-    }
-
-    /// The lines that fit in a length, with the last line cut.
-    ///
-    /// - Parameters:
-    ///   - lines: The lines, in order.
-    ///   - length: The most characters of the lines.
-    /// - Returns: The lines that fit.
-    private static func lines(_ lines: [String], toLength length: Int) -> [String] {
-        var kept: [String] = []
-        var used = 0
-        for line in lines {
-            guard used + line.count + 1 <= length else {
-                kept.append(String(line.prefix(max(length - used, 0))))
-                break
-            }
-            kept.append(line)
-            used += line.count + 1
-        }
-        return kept
     }
 
     /// The result of one call of the host. An ``ExternalSessionError``

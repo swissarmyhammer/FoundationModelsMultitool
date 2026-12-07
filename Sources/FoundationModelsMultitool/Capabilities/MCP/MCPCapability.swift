@@ -3,10 +3,10 @@
 //
 // eventplan.md § "Consolidation of the siblings": "MCP (`Capabilities/MCP`)
 // gets `MCPServer`, `StdioServerProcess`, the `SchemaConverter` /
-// `GeneratedContentCodec` pair, `ToolContentRenderer` with its
-// `RenderBudget`, and the `ToolCatalog`. Each connected server registers as
-// its own top-level group: `tools.github.createIssue`, never
-// `tools.mcp.github.createIssue`. The model must not see the transport."
+// `GeneratedContentCodec` pair, `ToolContentRenderer` [...], and the
+// `ToolCatalog`. Each connected server registers as its own top-level group:
+// `tools.github.createIssue`, never `tools.mcp.github.createIssue`. The model
+// must not see the transport."
 //
 // **One capability for each server.** eventplan.md § "The capability
 // contract" names the short form: "The modules are opt-in: `withShell()`,
@@ -32,8 +32,8 @@
 //   `Value+ScalarString.swift` — a JSON Schema from `tools/list` becomes a
 //   `GenerationSchema`, and the model's `GeneratedContent` becomes the
 //   `[String: MCP.Value]` of `tools/call`.
-// - `ToolContentRenderer.swift` and `RenderBudget.swift` — a `CallTool.Result`
-//   becomes the one string the model reads.
+// - `ToolContentRenderer.swift` — a `CallTool.Result`
+//   becomes one string.
 // - `MCPToolCatalog.swift` and `MCPServerIdentity.swift` — the catalog of a
 //   server's tools, and the identity and state the catalog carries.
 // - `StdioServerProcess.swift` — the stdio transport over a server

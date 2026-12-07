@@ -150,6 +150,7 @@ struct DuckDuckGoHTMLProviderTests {
     func nameAndSupports() {
         #expect(Self.provider.name == WebSearchProvider.duckDuckGoHTML.name)
         #expect(Self.provider.supports == [.freshness, .site, .count])
+        #expect(!Self.provider.sendsCount)
     }
 
     // MARK: - The recorded pages

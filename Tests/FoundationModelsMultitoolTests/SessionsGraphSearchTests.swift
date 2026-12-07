@@ -56,6 +56,13 @@ struct SessionsGraphSearchTests {
     /// The matched words of the transcript hit.
     private static let terms = ["retry", "budget"]
 
+    /// The number of the message of the first hit.
+    private static let messageNumber = 12
+
+    /// The query of the message number of each hit.
+    private static let messageNumberQuery =
+        "query($query: String!) { searchSessions(query: $query) { results { hits { messageNumber } } } }"
+
     /// The cursor of the next page that the fake searcher gives.
     private static let nextCursor = "page-2"
 
@@ -220,7 +227,7 @@ struct SessionsGraphSearchTests {
             hits: [
                 SessionSearchHit(
                     entryID: entryID, kind: .agent, author: author, date: Fixtures.fixedDate, snippet: snippet,
-                    ranges: [rangeStart..<rangeEnd], terms: terms),
+                    ranges: [rangeStart..<rangeEnd], terms: terms, messageNumber: messageNumber),
                 SessionSearchHit(
                     entryID: id.ulidString, kind: .session, author: nil, date: nil, snippet: foundTitle,
                     ranges: [], terms: []),
@@ -313,6 +320,13 @@ struct SessionsGraphSearchTests {
         let hit = try #require(try Self.firstHits(of: try await setup.run(Self.fullQuery)).first)
 
         #expect(hit["terms"] as? [String] == Self.terms)
+    }
+
+    @Test("searchSessions gives the message number of a hit, and null for a hit with no number")
+    func searchSessionsGivesTheMessageNumber() async throws {
+        let hits = try Self.firstHits(of: try await Setup().run(Self.messageNumberQuery))
+
+        #expect(hits.map { $0["messageNumber"] as? Int } == [Self.messageNumber, nil])
     }
 
     @Test("searchSessions gives a SESSION hit with no author, no date, no range and no term")

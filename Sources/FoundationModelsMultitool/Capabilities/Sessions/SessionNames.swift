@@ -66,6 +66,7 @@ enum SessionNames {
     /// The table of the noun `session`.
     static let session: NounAliasTable = {
         let parameters = sessionKey
+            .merging(entryKey, uniquingKeysWith: +)
             .merging(
                 swapping([
                     "agent": "agentId", "parent": "parentId", "startedBy": "startedById",
@@ -95,6 +96,7 @@ enum SessionNames {
                         uniquingKeysWith: +),
                 "Subscription.changes": ["after": ["since"]],
                 "Session.export": parameters,
+                "Session.messages": parameters,
                 "Mutation.\(SessionsGraphMutation.add.name)": NounAliasTable.argumentAliases(of: AddSession.self),
                 "Mutation.\(SessionsGraphMutation.start.name)": NounAliasTable.argumentAliases(of: AddSession.self)
                     .merging(["cwd": ["folder"]], uniquingKeysWith: +),
@@ -152,10 +154,11 @@ enum SessionNames {
         var table = NounAliasTable(
             singular: "externalSession", plural: "externalSessions",
             parameters: externalSource.merging(swapping(["limit": "first"]), uniquingKeysWith: +)
+                .merging(entryKey, uniquingKeysWith: +)
                 .merging(
                     [
                         "id": ["sourceId", "sourceID"], "folder": ["cwd"], "automated": ["includeAutomated"],
-                        "name": ["title"], "fromTurn": ["from_turn", "start"], "turns": ["limit", "count"],
+                        "name": ["title"], "fromTurn": ["from_turn", "start"], "turns": ["count"],
                     ], uniquingKeysWith: +),
             arguments: ["Query.externalSessions": pageArguments])
         table.rootFields = [
@@ -194,6 +197,10 @@ enum SessionNames {
 
     /// The key of a session, with its aliases.
     private static let sessionKey = [sessionKeyName: sessionKeyAliases]
+
+    /// The entry id that a read of messages starts at, with the name of the
+    /// id in a search hit of the endpoint.
+    private static let entryKey = ["entry": ["entryId", "entryID"]]
 
     /// The agent that an external session comes from.
     private static let externalSource = ["source": ["agent", "from"]]

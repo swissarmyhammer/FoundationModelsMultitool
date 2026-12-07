@@ -273,7 +273,7 @@ struct SessionsToolReadTests {
 
         let output = try await tool.call(arguments: GeneratedContent(json: json))
 
-        #expect(output.contains("Title: \(Self.reviewTitle)"), "output was: \(output)")
+        #expect(output.contains("Title: \"\(Self.reviewTitle)\""), "output was: \(output)")
     }
 
     /// Puts a payload into one `arguments` key, as an object and as JSON text.

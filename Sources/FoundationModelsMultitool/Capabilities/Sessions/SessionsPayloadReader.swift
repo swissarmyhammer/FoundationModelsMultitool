@@ -18,7 +18,7 @@
 //   the call reach `list sessions`.
 //
 // A field has no value when it is null, or a text with only space. This is the
-// same for each parameter. An empty list is a value: `tags: []` of
+// same for each parameter and for the op: an op with no value is no op. An empty list is a value: `tags: []` of
 // `edit session` removes each tag.
 
 import Foundation
@@ -79,12 +79,14 @@ struct SessionsPayloadReader: Sendable {
     ///   key, or `arguments` with no change when it names no operation.
     func payload(of arguments: GeneratedContent) -> GeneratedContent {
         let content = OperationResolver.unwrappingArguments(arguments)
-        guard case .structure(var fields, _) = content.kind,
-            var opString = opString(of: content, fields: fields)
-        else {
+        guard case .structure(let given, _) = content.kind else {
             return arguments
         }
-        fields = fields.filter { key, _ in VerbSynonyms.normalized(key) != OperationKeys.opFieldName }
+        var fields = given.filter { key, value in !(Self.isOpKey(key) && Self.isBlank(value)) }
+        guard var opString = opString(of: fields) else {
+            return fields.count == given.count ? arguments : Self.payload(of: fields)
+        }
+        fields = fields.filter { key, _ in !Self.isOpKey(key) }
         var read = read(fields, of: opString)
         if opString == ShowSession.opString, read[SessionNames.sessionKeyName].map(Self.isBlank) ?? true {
             opString = ListSessions.opString
@@ -145,17 +147,24 @@ struct SessionsPayloadReader: Sendable {
 
     // MARK: - The operation
 
+    /// Tells if a key is a spelling of the op key.
+    ///
+    /// - Parameter key: A key of the payload.
+    /// - Returns: `true` for the op key.
+    private static func isOpKey(_ key: String) -> Bool {
+        VerbSynonyms.normalized(key) == OperationKeys.opFieldName
+    }
+
     /// The op string of the operation that a call runs.
     ///
     /// A call with no op runs the operation that reads each of its keys. Two
     /// names of one parameter fit no operation. So a key with no value goes out
     /// before the match when another key of a parameter has the value.
     ///
-    /// - Parameters:
-    ///   - content: The payload.
-    ///   - fields: The fields of the payload.
+    /// - Parameter fields: The fields of the payload, with no blank op.
     /// - Returns: The op string, or `nil` when the call names no operation.
-    private func opString(of content: GeneratedContent, fields: [String: GeneratedContent]) -> String? {
+    private func opString(of fields: [String: GeneratedContent]) -> String? {
+        let content = OperationResolver.unwrappingArguments(Self.payload(of: fields))
         if let op = OperationResolver.explicitOpString(of: content) {
             return opString(named: op)
         }

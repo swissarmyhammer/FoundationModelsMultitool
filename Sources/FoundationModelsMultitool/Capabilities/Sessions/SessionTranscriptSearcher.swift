@@ -21,8 +21,8 @@ import ULID
 
 /// Searches the transcripts of the sessions that this server records.
 ///
-/// A host gives one to ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:accessSource:)``
-/// and to ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:accessSource:)``. With no searcher, the
+/// A host gives one to ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``
+/// and to ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``. With no searcher, the
 /// `search sessions` operation gives a corrective that names the UI command
 /// Search (⌘F).
 ///
@@ -31,14 +31,39 @@ import ULID
 /// the tokens of the query to the matches, in their order (D207 (c), (e)). A
 /// query with no ranking text lists the hits that pass the filters, newest
 /// first.
+///
+/// A page has two lists: the sessions of this server
+/// (``SessionSearchPage/sessions``) and the sessions of other agents
+/// (``SessionSearchPage/externalSessions``). The searcher obeys these rules:
+///
+/// - ``SessionSearchRequest/limit`` is the maximum of each list.
+/// - ``SessionSearchRequest/includesExternalSessions`` alone decides if the
+///   page has sessions of other agents, on the first page and on a page that a
+///   cursor names.
+/// - ``SessionSearchRequest/sessions`` filters only the sessions of this server.
+/// - ``SessionSearchPage/nextCursor`` has the place in the two lists. It is
+///   `nil` only when the two lists have no more. On a later page, a list that is
+///   at its end is empty.
+/// - Results with equal scores have a fixed order.
+/// - The same request, with the same cursor and the same limit, gives the same
+///   page while the index does not change.
 public protocol SessionTranscriptSearcher: Sendable {
     /// One page of the sessions that match a query.
     ///
     /// - Parameter request: The query, the session filter of the directory,
     ///   and the page.
     /// - Returns: The page of sessions, each one with its hits.
-    /// - Throws: An error when the searcher cannot search.
+    /// - Throws: ``SessionSearchError/invalidCursor(_:)`` for a cursor that the
+    ///   searcher cannot use, which the endpoint gives as `INVALID_CURSOR`.
+    ///   Each other error is `SEARCH_FAILED`.
     func search(_ request: SessionSearchRequest) async throws -> SessionSearchPage
+}
+
+/// An error of a ``SessionTranscriptSearcher`` that has its own error code.
+public enum SessionSearchError: Error, Sendable, Equatable {
+    /// The searcher cannot use the cursor: it cannot read it, the cursor is too
+    /// old, or the cursor belongs to a different query.
+    case invalidCursor(String)
 }
 
 /// One search of the session transcripts.
@@ -46,7 +71,8 @@ public struct SessionSearchRequest: Sendable, Equatable, Codable {
     /// The parsed query.
     public var query: SessionSearchQuery
 
-    /// The sessions to search: only these sessions can be in the page.
+    /// The sessions of this server to search: no other session of this server
+    /// can be in the page. The set does not filter the sessions of other agents.
     ///
     /// They are the sessions that the caller can see and that the `@<session>`,
     /// `#tag`, `agent:` and `folder:` tokens of the query keep. For an external
@@ -57,9 +83,8 @@ public struct SessionSearchRequest: Sendable, Equatable, Codable {
     ///   in the set takes no place in a page, and does not make a
     ///   ``SessionSearchPage/nextCursor``.
     /// - An empty set is no session. It is not the absence of a filter.
-    /// - `nil` is each session of the server, with no filter. Then the first
-    ///   page also gives ``SessionSearchPage/externalSessions``. For the first
-    ///   page of an external client, a second request has `nil`, and only the
+    /// - `nil` is each session of the server, with no filter. For the first page
+    ///   of an external client, a second request can have `nil`, and only the
     ///   external sessions of its page are used.
     public var sessions: Set<ULID>?
 
@@ -75,12 +100,22 @@ public struct SessionSearchRequest: Sendable, Equatable, Codable {
     /// searches each session of ``sessions``.
     public var session: ULID?
 
-    /// The most sessions that one page gives. With ``session``, the most hits.
+    /// The most sessions that each list of the page gives. With ``session``, the
+    /// most hits.
     public var limit: Int
 
     /// The cursor of the page, as the last page gave it in
     /// ``SessionSearchPage/nextCursor``. `nil` is the first page.
     public var cursor: String?
+
+    /// True when the page also gives the sessions of other agents that match
+    /// (``SessionSearchPage/externalSessions``), and false when it gives none.
+    ///
+    /// It is true when the query has no `@<session>`, `#tag`, `agent:` or
+    /// `folder:` token, the call has no folder filter, and ``session`` is `nil`.
+    /// It does not depend on ``sessions``: an external client has a set there
+    /// with no token too.
+    public var includesExternalSessions: Bool
 
     /// Makes a request.
     ///
@@ -91,8 +126,10 @@ public struct SessionSearchRequest: Sendable, Equatable, Codable {
     ///   - includeArchived: True to include the archived sessions.
     ///   - preferredFolder: The folder whose sessions come first.
     ///   - session: The one session whose hits the search gives, or `nil`.
-    ///   - limit: The most sessions of the page.
+    ///   - limit: The most sessions of each list of the page.
     ///   - cursor: The cursor of the page, or `nil` for the first page.
+    ///   - includesExternalSessions: True when the page also gives the sessions
+    ///     of other agents. The default is false.
     public init(
         query: SessionSearchQuery,
         sessions: Set<ULID>?,
@@ -100,7 +137,8 @@ public struct SessionSearchRequest: Sendable, Equatable, Codable {
         preferredFolder: URL?,
         session: ULID?,
         limit: Int,
-        cursor: String?
+        cursor: String?,
+        includesExternalSessions: Bool = false
     ) {
         self.query = query
         self.sessions = sessions
@@ -109,6 +147,25 @@ public struct SessionSearchRequest: Sendable, Equatable, Codable {
         self.session = session
         self.limit = limit
         self.cursor = cursor
+        self.includesExternalSessions = includesExternalSessions
+    }
+
+    /// Decodes a request. A request with no `includesExternalSessions` key, as
+    /// an older client writes it, asks for no session of another agent.
+    ///
+    /// - Parameter decoder: The decoder.
+    /// - Throws: Each error of the decoder.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        query = try container.decode(SessionSearchQuery.self, forKey: .query)
+        sessions = try container.decodeIfPresent(Set<ULID>.self, forKey: .sessions)
+        includeArchived = try container.decode(Bool.self, forKey: .includeArchived)
+        preferredFolder = try container.decodeIfPresent(URL.self, forKey: .preferredFolder)
+        session = try container.decodeIfPresent(ULID.self, forKey: .session)
+        limit = try container.decode(Int.self, forKey: .limit)
+        cursor = try container.decodeIfPresent(String.self, forKey: .cursor)
+        includesExternalSessions =
+            try container.decodeIfPresent(Bool.self, forKey: .includesExternalSessions) ?? false
     }
 }
 
@@ -118,7 +175,8 @@ public struct SessionSearchPage: Sendable, Equatable, Codable {
     /// sessions of the preferred folder, then the others.
     public var sessions: [SessionSearchResult]
 
-    /// The cursor of the next page, or `nil` when this page is the last one.
+    /// The cursor of the next page, or `nil` when ``sessions`` and
+    /// ``externalSessions`` have no more.
     public var nextCursor: String?
 
     /// The folders of matched sessions that the server cannot read now
@@ -128,12 +186,14 @@ public struct SessionSearchPage: Sendable, Equatable, Codable {
     /// The sessions of other agents whose index fields match, the best score
     /// first (D212, design section 5.2).
     ///
-    /// Only the first page of a search gives them, at most
-    /// ``ExternalSessionSearchResult/maximumCount``. A page that a cursor
-    /// names gives none. A search with a session filter
-    /// (``SessionSearchRequest/sessions`` or ``SessionSearchRequest/session``)
-    /// gives none, because the filter names sessions of this server: the
-    /// `@<session>`, `#tag`, `agent:` and `folder:` tokens make a filter.
+    /// Only ``SessionSearchRequest/includesExternalSessions`` decides if the
+    /// page gives them. The page gives at most ``SessionSearchRequest/limit`` of
+    /// them, and a later page continues the list.
+    ///
+    /// A host that does not read that field yet gives them only on the first
+    /// page, and only for a request with no ``SessionSearchRequest/sessions``
+    /// and no ``SessionSearchRequest/session``, at most
+    /// ``ExternalSessionSearchResult/maximumCount``.
     public var externalSessions: [ExternalSessionSearchResult]
 
     /// Makes a page.
@@ -187,7 +247,8 @@ public struct SessionSearchPage: Sendable, Equatable, Codable {
 /// search the text of the turns. To read the session, a client uses
 /// `read external session` or `externalSessionUpdates`.
 public struct ExternalSessionSearchResult: Sendable, Equatable, Codable {
-    /// The most external sessions that one search gives.
+    /// The most external sessions that one search gives from a host that does
+    /// not read ``SessionSearchRequest/includesExternalSessions`` yet.
     public static let maximumCount = 20
 
     /// The index field of the title.
@@ -291,7 +352,15 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
         case session
     }
 
-    /// The wire id of the entry that holds the snippet.
+    /// The entry id of the message that holds the snippet:
+    /// `SessionEntry.ID.searchHitID` of FoundationModelsACP, the same text as
+    /// ``SessionTranscriptMessage/entryID``. A read that starts at the hit gives
+    /// it as `entry`, and it wins over ``messageNumber``.
+    ///
+    /// An empty text is no entry id: the hit is of the kind ``Kind/session``,
+    /// which is in no message, or the message has no entry id. Then a client
+    /// does not give the empty text as `entry`. It uses ``messageNumber`` as the
+    /// offset of the read when the hit has one.
     public var entryID: String
 
     /// The kind of the matched chunk.
@@ -315,16 +384,25 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
     /// with only the cosine signal.
     public var terms: [String]
 
+    /// The number of the message that holds the snippet, with the rule of
+    /// ``SessionTranscriptMessageSource``, so a read can start at the hit. A
+    /// read gives a hit in a thought only when it includes the thoughts. `nil`
+    /// when the searcher does not know the number, and for the session item.
+    public var messageNumber: Int?
+
     /// Makes a hit.
     ///
     /// - Parameters:
-    ///   - entryID: The wire id of the entry that holds the snippet.
+    ///   - entryID: The entry id of the message that holds the snippet, or an
+    ///     empty text for none.
     ///   - kind: The kind of the matched chunk.
     ///   - author: The author of the chunk, or `nil`.
     ///   - date: The date of the chunk, or `nil`.
     ///   - snippet: The text around the matched words.
     ///   - ranges: The ranges of the matched words in `snippet`.
     ///   - terms: The matched words.
+    ///   - messageNumber: The number of the message that holds the snippet, or
+    ///     `nil`. The default is `nil`.
     public init(
         entryID: String,
         kind: Kind,
@@ -332,7 +410,8 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
         date: Date?,
         snippet: String,
         ranges: [Range<Int>],
-        terms: [String]
+        terms: [String],
+        messageNumber: Int? = nil
     ) {
         self.entryID = entryID
         self.kind = kind
@@ -341,5 +420,6 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
         self.snippet = snippet
         self.ranges = ranges
         self.terms = terms
+        self.messageNumber = messageNumber
     }
 }

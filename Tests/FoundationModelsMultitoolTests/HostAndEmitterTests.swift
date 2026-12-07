@@ -23,7 +23,8 @@ private let renderedRecorderResult = "\"\(recorderResult)\""
 
 /// Phase-1 coverage for eventplan.md § "MultiTool is a host and an emitter".
 ///
-/// `MultiTool` wires no emitter protocol, and it forks by identity.
+/// `MultiTool` wires no emitter protocol, and its fork is a copy with the same
+/// registry and its own store of full texts.
 ///
 /// The emitter half is the ambient route. A registered tool posts through
 /// `ToolContext.current` and the event arrives at whichever sink the host bound
@@ -34,10 +35,9 @@ private let renderedRecorderResult = "\"\(recorderResult)\""
 /// pending envelope and the inner tool posts from the remainder.
 ///
 /// The host half is `ForkableTool`, and what is pinned there is the discovery
-/// shape, not fork semantics. `MultiTool` takes the protocol's blanket identity
-/// `forked()` (see `MultiTool+Forking.swift` for why), so the value handed back
-/// is the original and no assertion can tell the two apart. What can still
-/// regress is the casting a host does to reach that value: the conformance
+/// shape, not fork semantics. `RunCodeBudgetTests` pins the one state that a fork
+/// does not share, the store of the full texts (see `MultiTool+Forking.swift`).
+/// What can regress here is the casting a host does to reach the fork: the conformance
 /// staying visible off an `any Tool` existential, and the erased `forked()`
 /// return still downcasting to the `runCode` tool type a host mounts and runs.
 @Suite("HostAndEmitter", .ownsTemporaryDirectories)
@@ -119,9 +119,8 @@ struct HostAndEmitterTests {
         // Exactly how a host derives a child session's instance: a conformance
         // cast against the `any Tool` existential — the shape `ForkableTool`
         // declares no associated types to support — and then `forked()`. The
-        // blanket `forked()` is identity, so `forked` IS `registered`; what the
-        // assertions below can see is that both casts hold and that the value
-        // they yield still runs the registry under the ambient context.
+        // assertions below see that both casts hold and that the value they
+        // yield still runs the registry under the ambient context.
         let registered: any Tool = MultiTool(registry: registry)
         let forkable = try #require(registered as? any ForkableTool)
         let forked = try #require(forkable.forked() as? any Tool<RunCodeArguments, String>)

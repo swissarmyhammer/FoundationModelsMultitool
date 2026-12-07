@@ -65,8 +65,10 @@ struct ListSessions {
     /// The most sessions to give.
     @Guide(
         description: """
-            Optional. The most sessions to give, 1 or more. The default is 20. `list sessions` gives at most 100, and \
-            `list external sessions` at most 50.
+            Optional. The most items to give, 1 or more. The items are messages for `read session` and for \
+            `read external session` with an offset or an entry, turns for another `read external session`, and \
+            sessions for each other operation. The default is 20, and 10 for turns. `list sessions` and messages have \
+            a maximum of 100. `list external sessions` and turns have a maximum of 50.
             """)
     var limit: Int?
 }

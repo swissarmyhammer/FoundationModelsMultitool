@@ -19,11 +19,8 @@ struct SerperKagiRequestTests {
     /// A count that each provider accepts as it is.
     private static let smallCount = 7
 
-    /// A count above the documented maximum of each provider.
+    /// A count above each documented maximum.
     private static let hugeCount = 5000
-
-    /// The documented maximum count of Serper.
-    private static let serperMaximum = 100
 
     /// The documented maximum count of Kagi.
     private static let kagiMaximum = 1024
@@ -60,10 +57,10 @@ struct SerperKagiRequestTests {
         #expect(body == SerperBody(query: "\(Self.text) site:\(Self.site)", num: Self.smallCount, tbs: "qdr:w"))
     }
 
-    @Test("a Serper request keeps the count at the documented maximum")
-    func serperCountMaximum() throws {
+    @Test("a Serper request sends a large count as it is, because the service documents no maximum")
+    func serperSendsALargeCount() throws {
         let query = SearchQuery(text: Self.text, count: Self.hugeCount)
-        #expect(try Self.body(SerperBody.self, of: SerperProvider(), query).num == Self.serperMaximum)
+        #expect(try Self.body(SerperBody.self, of: SerperProvider(), query).num == Self.hugeCount)
     }
 
     @Test(

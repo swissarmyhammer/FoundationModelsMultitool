@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -59,6 +60,42 @@ struct SiblingToolPathTests {
         )
 
         #expect(output == #"["undefined","undefined","outer"]"#)
+    }
+
+    /// The free tokens of the two tests of a long nested value: more than the
+    /// mark of a cut, and less than the value.
+    private static let budgetTokens = 200
+
+    /// A snippet that returns a JSON value longer than ``budgetTokens``.
+    private static let longValueSnippet = "return { items: [\"x\".repeat(\(budgetTokens)), \"last\"] };"
+
+    /// No model reads the value of a nested run, thus the budget of the
+    /// model does not cut it (task `^f06gyk4`).
+    @Test("a nested runCode gives its full value, also when it is longer than the budget of the model")
+    func nestedRunCodeGivesItsFullValue() async throws {
+        let multiTool = MultiTool(registry: try Self.registry())
+
+        let output = try await withModelTextBudget(.units(Self.budgetTokens)) {
+            try await multiTool.call(
+                arguments: RunCodeArguments(
+                    code: "const r = await tools.runCode(\(Self.jsString(Self.longValueSnippet))); return r.items[1];"))
+        }
+
+        #expect(output == "\"last\"")
+    }
+
+    @Test("the outer result that holds the value of a nested runCode fits in the budget of the model")
+    func outerResultOfANestedValueFitsInTheBudget() async throws {
+        let multiTool = MultiTool(registry: try Self.registry())
+
+        let output = try await withModelTextBudget(.units(Self.budgetTokens)) {
+            try await multiTool.call(
+                arguments: RunCodeArguments(
+                    code: "return await tools.runCode(\(Self.jsString(Self.longValueSnippet)));"))
+        }
+
+        #expect(shownPart(of: output)?.hasPrefix("{") == true, "output was: \(output)")
+        #expect(output.utf16.count <= Self.budgetTokens)
     }
 
     @Test("recursion past the depth cap ends in a repairable error naming the cap, rather than running away")

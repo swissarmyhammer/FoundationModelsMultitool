@@ -1,74 +1,5 @@
 import Foundation
 
-/// The size caps `ResultRenderer` enforces when it turns an `InterpreterResult`
-/// into the text handed back to the model, so a fat tool result or noisy
-/// console output can never flood the model's context.
-///
-/// Both caps count `Character`s — Swift's extended grapheme clusters, not raw
-/// UTF-8 bytes or UTF-16 code units — so that truncation always cuts at a
-/// `String.prefix(_:)` boundary. That boundary never splits a multi-byte UTF-8
-/// sequence or a combined grapheme cluster, which a byte-offset cap could do to
-/// a snippet's return value or console output. Both are arbitrary,
-/// model/tool-derived text this renderer must never corrupt while it trims.
-public struct ResultRendererLimits: Sendable, Equatable {
-    /// Maximum length, in characters, the serialized `return` value may
-    /// reach before `ResultRenderer` truncates it.
-    public let returnValueCharacterLimit: Int
-
-    /// Maximum length, in characters, the joined `console.log` output may reach
-    /// before `ResultRenderer` truncates it. It is capped independently of
-    /// ``returnValueCharacterLimit``, so a chatty snippet's logging can never
-    /// crowd out its actual result.
-    public let consoleCharacterLimit: Int
-
-    /// The stock cap on the serialized return value — the answer the snippet
-    /// was run for. Generous enough to carry an ordinary tool result whole,
-    /// while a pathological result stays bounded.
-    ///
-    /// Twice ``defaultConsoleCharacterLimit``, because this is the value the
-    /// model asked for and console output is only the trace of how the snippet
-    /// reached it. When a snippet pushes on both caps at once, the answer keeps
-    /// the larger share of the model's context.
-    ///
-    /// `internal`, not `public`: the value already reaches another module
-    /// through ``default``, which is the spelling a host that overrides one cap
-    /// and keeps the other wants anyway, so `public` here would add a second
-    /// cross-module name for the same number.
-    static let defaultReturnValueCharacterLimit = 4_000
-
-    /// The stock cap on the joined `console.log` output — the trace of how the
-    /// snippet reached its return value.
-    ///
-    /// Half of ``defaultReturnValueCharacterLimit``, and enforced separately,
-    /// so a chatty snippet's logging is bounded on its own terms instead of
-    /// competing for room with the result it logs about. `internal` for the
-    /// same reason as its sibling.
-    static let defaultConsoleCharacterLimit = 2_000
-
-    /// The limits `ResultRenderer.render` enforces when the caller supplies
-    /// none.
-    public static let `default` = ResultRendererLimits(
-        returnValueCharacterLimit: defaultReturnValueCharacterLimit,
-        consoleCharacterLimit: defaultConsoleCharacterLimit
-    )
-
-    /// Creates a set of render limits, clamping either bound up to `0` if given
-    /// a negative value.
-    ///
-    /// `capped(_:limit:label:)` feeds these limits straight into
-    /// `String.prefix(_:)`, whose documented precondition is `maxLength >= 0`:
-    /// it traps on a negative length rather than throwing. The clamp here keeps
-    /// a stray negative configuration value from crashing a `runCode` call, and
-    /// matches this package's posture of degrading at a boundary rather than
-    /// trapping (`ArgumentMarshaler` degrades a non-finite number to `null`).
-    /// A clamped `0` limit still renders correctly: `capped` truncates to an
-    /// empty prefix and appends its usual truncation note.
-    public init(returnValueCharacterLimit: Int, consoleCharacterLimit: Int) {
-        self.returnValueCharacterLimit = max(0, returnValueCharacterLimit)
-        self.consoleCharacterLimit = max(0, consoleCharacterLimit)
-    }
-}
-
 /// The action a repairable `runCode` error closes by naming — the last thing
 /// the model reads before it decides what to do next.
 ///
@@ -130,11 +61,8 @@ extension InterpreterError.Kind {
 /// or a thrown `InterpreterError` — into the text handed back to the model, per
 /// plan.md's "Output: intermediates stay in the sandbox":
 ///
-/// - the `return` value is JSON-serialized under
-///   `ResultRendererLimits.returnValueCharacterLimit`, with a visible
-///   truncation note appended when it is cut;
-/// - captured `console.log` output is appended under its own, independent
-///   `consoleCharacterLimit`;
+/// - the `return` value is JSON-serialized;
+/// - captured `console.log` output is appended;
 /// - a failure renders as a **repairable error** — what kind of failure it was,
 ///   the exact underlying message, and the ``RepairDirective`` that names what
 ///   to do next. For a `ToolInvoker` validation failure that `JSCInterpreter
@@ -144,59 +72,31 @@ extension InterpreterError.Kind {
 /// A clean run with no console output renders as the return value alone, with
 /// no error scaffolding, so the common case stays the smallest possible payload
 /// back to the model.
+///
+/// This type has no size limit, and it always gives the full text. The host owns
+/// the limit of the text that a model reads, and `SnippetAnswer` makes the text
+/// fit in it.
 public enum ResultRenderer {
-    /// The word a truncation note opens with.
-    ///
-    /// The only place it is written: ``capped(_:limit:label:)`` builds its note
-    /// from it, and `FoundationModelsMultitoolTests` reads it here rather than
-    /// restating it. That matters most for the expectations that assert a note
-    /// is *absent* — a copy of the word in a test would go on satisfying
-    /// `!output.contains(_:)` after a reword, and hold whether or not anything
-    /// was truncated. `internal` is the right access level: the word reaches
-    /// the model inside rendered text, so no other module needs to read it.
-    static let truncationMarker = "truncated"
-
     /// The text between the return value and the console output of a rendered
     /// result.
     ///
-    /// The only place it is written: ``render(_:limits:notice:)`` puts it in,
-    /// and `FoundationModelsMultitoolTests` reads it here to split a rendered
-    /// result into its two capped sections. `internal` for the reason
-    /// ``truncationMarker`` gives.
+    /// The only place it is written: `SnippetAnswer` puts it in, and
+    /// `FoundationModelsMultitoolTests` reads it here. `internal` is the right
+    /// access level: the text reaches the model inside rendered text, so no
+    /// other module needs to read it.
     static let consoleSectionSeparator = "\n\nConsole output:\n"
 
-    /// Renders a successful `InterpreterResult` as the text handed back to the
-    /// model.
+    /// Renders a successful `InterpreterResult` as the full text of the model.
     ///
     /// `result` carries the snippet's return value and its captured console
-    /// lines. `limits` are the size caps to enforce, and default to
-    /// `ResultRendererLimits.default`. `notice` is an in-band notice about the
-    /// run itself — see ``ToolReturnLedger/uncarriedReturnNotice``.
+    /// lines. `notice` is an in-band notice about the run itself — see
+    /// ``ToolReturnLedger/uncarriedReturnNotice``.
     ///
-    /// - Returns: the serialized, and possibly truncated, return value; then a
-    ///   `Console output:` section when `result.consoleLines` is not empty;
-    ///   then `notice` when there is one. It holds no error scaffolding.
-    public static func render(
-        _ result: InterpreterResult,
-        limits: ResultRendererLimits = .default,
-        notice: String? = nil
-    ) -> String {
-        let returnValueText = capped(
-            serialize(result.returnValue),
-            limit: limits.returnValueCharacterLimit,
-            label: "return value"
-        )
-        // Last, for `RepairDirective.closingLine`'s reason: what to do next is
-        // what the model reads immediately before deciding what to do next.
-        let noticeSection = notice.map { "\n\n\($0)" } ?? ""
-        guard !result.consoleLines.isEmpty else { return returnValueText + noticeSection }
-
-        let consoleText = capped(
-            result.consoleLines.joined(separator: "\n"),
-            limit: limits.consoleCharacterLimit,
-            label: "console output"
-        )
-        return returnValueText + Self.consoleSectionSeparator + consoleText + noticeSection
+    /// - Returns: the serialized return value; then a `Console output:` section
+    ///   when `result.consoleLines` is not empty; then `notice` when there is
+    ///   one. It holds no error scaffolding.
+    public static func render(_ result: InterpreterResult, notice: String? = nil) -> String {
+        SnippetAnswer(.result(result, notice: notice)).wholeText
     }
 
     /// Renders a thrown `InterpreterError` as a repairable error: what kind of
@@ -216,9 +116,18 @@ public enum ResultRenderer {
         hint: String? = nil,
         directive: RepairDirective = .repairSnippet
     ) -> String {
-        let hintSection = hint.map { "\($0)\n\n" } ?? ""
-        return "\(error.kind.repairableErrorSummary): \(error.description)\n\n"
-            + "\(hintSection)\(directive.closingLine)"
+        SnippetAnswer(.failure(error, toolErrors: nil, closing: closing(hint: hint, directive: directive))).wholeText
+    }
+
+    /// The end of a repairable error: the hint, and then the action to take
+    /// next.
+    ///
+    /// - Parameters:
+    ///   - hint: The repair hint, or `nil`.
+    ///   - directive: The action to take next.
+    /// - Returns: The text.
+    static func closing(hint: String?, directive: RepairDirective) -> String {
+        [hint, directive.closingLine].compactMap { $0 }.joined(separator: "\n\n")
     }
 
     // MARK: - Serialization
@@ -249,22 +158,5 @@ public enum ResultRenderer {
             return "null"
         }
         return text
-    }
-
-    // MARK: - Truncation
-
-    /// Truncates `text` to at most `limit` characters, and appends a visible
-    /// truncation note that names `label` when it cuts. A no-op when `text` is
-    /// already at or under `limit`. `label` says what `text` is, for the note —
-    /// a caller passes `"return value"` or `"console output"`.
-    ///
-    /// Cuts with `String.prefix(_:)`, which counts `Character`s — always a safe
-    /// boundary, for the reason ``ResultRendererLimits`` gives.
-    private static func capped(_ text: String, limit: Int, label: String) -> String {
-        let originalLength = text.count
-        guard originalLength > limit else { return text }
-        let truncated = String(text.prefix(limit))
-        return "\(truncated)\n[\(Self.truncationMarker): \(label) is \(originalLength) characters, "
-            + "exceeding the \(limit)-character cap; showing the first \(limit)]"
     }
 }

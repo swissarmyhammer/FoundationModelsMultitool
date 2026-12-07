@@ -111,6 +111,7 @@ struct SessionsAliasTests {
         ParameterCase(
             op: "search sessions", scope: .argument(coordinate: "Query.searchSessions"), renamed: ["limit": "first"]),
         ParameterCase(op: "export session", scope: .argument(coordinate: "Session.export")),
+        ParameterCase(op: "read session", scope: .argument(coordinate: "Session.messages")),
         ParameterCase(
             op: "list external sessions", scope: .argument(coordinate: "Query.externalSessions"),
             renamed: ["limit": "first"]),
@@ -148,6 +149,10 @@ struct SessionsAliasTests {
     private static let parameterAliases: [String: [String: Set<String>]] = [
         "list sessions": ["agent": ["agentId"], "parent": ["parentId"], "startedBy": ["startedById"]],
         "show session": ["id": ["sessionId", "sessionID", "session"]],
+        "read session": [
+            "id": ["sessionId", "sessionID", "session"], "entry": ["entryId", "entryID"],
+            "thoughts": ["includeThoughts"],
+        ],
         "search sessions": [
             "query": ["text", "q"], "folder": ["cwd"], "archived": ["includeArchived"], "limit": ["first"],
         ],
@@ -184,7 +189,7 @@ struct SessionsAliasTests {
         "count external sessions": ["source": ["agent", "from"], "folder": ["cwd"]],
         "read external session": [
             "source": ["agent", "from"], "id": ["sourceId", "sourceID"], "fromTurn": ["from_turn", "start"],
-            "turns": ["limit", "count"],
+            "turns": ["count"], "limit": ["first"], "entry": ["entryId", "entryID"],
         ],
         "continue external session": [
             "source": ["agent", "from"], "id": ["sourceId", "sourceID"], "folder": ["cwd"], "name": ["title"],
@@ -390,7 +395,7 @@ struct SessionsAliasTests {
 
         let expected = try await setup.call("show session", [("id", setup.id)])
 
-        #expect(expected.contains("Title: Fix the parser"), "answer: \(expected)")
+        #expect(expected.contains("Title: \"Fix the parser\""), "answer: \(expected)")
         #expect(try await setup.call(op, [("id", setup.id)]) == expected)
     }
 

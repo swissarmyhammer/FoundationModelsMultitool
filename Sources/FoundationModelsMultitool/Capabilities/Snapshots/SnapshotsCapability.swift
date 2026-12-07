@@ -36,7 +36,7 @@ import FoundationModelsHooks
 ///
 /// **The session key is read at call time.** The capability gets no session
 /// key when it is built: the registry is built before the session exists, and
-/// `MultiTool.forked()` gives the same tool to a fork. Each verb reads
+/// `MultiTool.forked()` gives the same registry to a fork. Each verb reads
 /// `HookSession.current` when it runs: the `sessionKey` names the timeline,
 /// and the `sessionID` is the owner that the store checks. Router binds
 /// `HookSession.current` for each model call. Thus a fork in a different

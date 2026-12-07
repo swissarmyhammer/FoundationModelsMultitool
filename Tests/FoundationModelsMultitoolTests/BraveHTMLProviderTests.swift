@@ -180,6 +180,7 @@ struct BraveHTMLProviderTests {
     func nameAndSupports() {
         #expect(Self.provider.name == WebSearchProvider.braveHTML.name)
         #expect(Self.provider.supports == [.freshness, .site, .count])
+        #expect(!Self.provider.sendsCount)
     }
 
     // MARK: - The recorded pages

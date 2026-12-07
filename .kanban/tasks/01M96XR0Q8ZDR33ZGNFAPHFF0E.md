@@ -41,6 +41,21 @@ comments:
     - review: findings — by hand, 9 items; item 2 has no finding; the engine part is open
     - decisions: the source of the viewers gives only session ids and never a trust; it is a parameter of the endpoint as the other ports; an external client gets an event only when its visible answer changed; a failed read holds the event back
   timestamp: 2026-12-07T00:51:39.299846+00:00
+- actor: claude-code
+  id: 01m971xpa299343xm6mr985743
+  text: |-
+    ### implement — changed (the nine findings of the security review)
+    - evidence: branch older-leaks, with origin/main 73c22ce3 merged. swift test: 3739 tests in 313 suites passed. With the old filter, the new cases gave 7 issues: the progress, the start, two files with one id, the removal and the failed read.
+    - access: SessionAccessSource gives only a set of session ids. The client id and the trust of the start stay. The source is a parameter of SessionsGraph.endpoint and of SessionsTool, as the other ports. A test releases the endpoint and makes it again.
+    - externalSessionChanges: one rule. A row goes to an external client when it is different, as the client sees it now, from its last answer and from the last row of the same file. The second part is necessary: after a change of the access, a hidden continue would else give an event.
+    - The key of a row is the id and the path. The host tells a removal only by id. When the id has more files than the change removes, the filter asks the index which files stay.
+    - The stream starts before the start state. A change that is in the two gives no event, so a client must subscribe first and read after that.
+    - A failed read of the directory holds only the rows that need the directory. The next change compares them again, and the log gets a record.
+    - snapshots: the changes subscription reads the same source at each event. The host gives the source to SnapshotsGraph or to SnapshotsCapability.
+    - tests: the order is fixed with a read of the cursor, the side with no continue has no hidden session, and the cases with two continues are there.
+    - open: the cursor that counts all sessions (design only), and the host must give the source
+    - next: review
+  timestamp: 2026-12-07T01:29:34.274164+00:00
 position_column: review
 position_ordinal: '9080'
 title: An external client learns nothing about a hidden session from cursors, filters and change feeds

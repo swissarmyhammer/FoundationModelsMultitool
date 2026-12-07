@@ -181,6 +181,64 @@ struct SessionsErrorCodeTests {
         #expect(reply.messages.allSatisfy { $0.contains("folder") }, "errors: \(reply.messages)")
     }
 
+    /// A searcher whose each search fails.
+    private struct FailingSearcher: SessionTranscriptSearcher {
+        /// The error of each search.
+        let error: any Error
+
+        func search(_ request: SessionSearchRequest) async throws -> SessionSearchPage {
+            throw error
+        }
+    }
+
+    /// An error of a host that has no code of its own.
+    private struct HostError: Error {}
+
+    @Test(
+        "only a wrong cursor that the caller gave is INVALID_CURSOR, and each other error is SEARCH_FAILED",
+        arguments: [nil, GraphQLViewer.external()])
+    func theErrorsOfTheSearcherHaveTheirCodes(_ viewer: GraphQLViewer?) async throws {
+        let cases: [(arguments: String, error: any Error, code: String)] = [
+            (#", after: "bad""#, SessionSearchError.invalidCursor("bad"), "INVALID_CURSOR"),
+            ("", SessionSearchError.invalidCursor("bad"), "SEARCH_FAILED"),
+            (#", after: "bad""#, HostError(), "SEARCH_FAILED"),
+        ]
+        for (arguments, error, code) in cases {
+            let reply = try await GraphQLReply.run(
+                "{ searchSessions(query: \"retry\"\(arguments)) { nextCursor } }", viewer: viewer,
+                on: SessionsGraph.endpoint(of: InMemorySessionDirectory(), searcher: FailingSearcher(error: error)))
+
+            #expect(reply.codes == [code], "errors: \(reply.messages)")
+        }
+    }
+
+    @Test("the tool text of a wrong search cursor starts with the code")
+    func theToolTextOfAWrongCursorStartsWithTheCode() async throws {
+        let query = try SessionSearchQuery(parsing: "retry", timeZone: .gmt)
+        let request = SessionSearchRequest(
+            query: query, sessions: nil, includeArchived: false, preferredFolder: nil, session: nil, limit: 1,
+            cursor: "bad")
+        let searcher = FailingSearcher(error: SessionSearchError.invalidCursor("bad"))
+
+        let refusal = await #expect(throws: SessionsRefusal.self) {
+            try await SessionsToolContext.page(of: request, from: searcher)
+        }
+
+        let answer = SessionsToolText.corrective(for: try #require(refusal))
+        #expect(answer.hasPrefix("INVALID_CURSOR: ") && answer.contains("bad"), "answer: \(answer)")
+    }
+
+    @Test("a search of the tool has no cursor, so an error of the searcher is a failed search")
+    func theToolGivesAFailedSearch() async throws {
+        for error in [SessionSearchError.invalidCursor("bad"), HostError()] as [any Error] {
+            let answer = try await SessionsTool(
+                directory: InMemorySessionDirectory(), searcher: FailingSearcher(error: error)
+            ).call(arguments: GeneratedContent(json: #"{"op": "search sessions", "query": "retry"}"#))
+
+            #expect(answer == SessionsToolText.searchFailed(error))
+        }
+    }
+
     @Test("a reply to a message that does not exist has the code NOT_FOUND in the tool and in the endpoint")
     func aReplyToAnUnknownMessageStartsWithTheCode() async throws {
         let directory = Fixtures.directoryWithLauncher()

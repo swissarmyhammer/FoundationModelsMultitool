@@ -125,7 +125,7 @@ struct MCPServerCallTests {
 
     /// A scripted server that serves `tools`, connected to a fresh
     /// `MCPServer` named ``serverName`` over the in-memory transport — the
-    /// shared ``MCPTestSupport/connectedMCPServer(serving:name:connectAttemptClock:callTimeoutClock:callTimeout:renderBudget:)``
+    /// shared ``MCPTestSupport/connectedMCPServer(serving:name:connectAttemptClock:callTimeoutClock:callTimeout:)``
     /// under this suite's own name.
     ///
     /// - Parameters:
@@ -435,7 +435,7 @@ struct MCPServerCallTests {
 
                 #expect(result.isError == true)
                 #expect(
-                    ToolContentRenderer.render(result: result, budget: RenderBudget.default)
+                    ToolContentRenderer.render(result: result)
                         .contains(Self.serverName))
             }
         }

@@ -39,7 +39,7 @@ struct MCPCallProbeTool: FoundationModels.Tool {
 
     func call(arguments: NoArguments) async throws -> String {
         let result = try await server.call(name: toolName, arguments: callArguments)
-        return ToolContentRenderer.render(result: result, budget: RenderBudget.default)
+        return ToolContentRenderer.render(result: result)
     }
 }
 

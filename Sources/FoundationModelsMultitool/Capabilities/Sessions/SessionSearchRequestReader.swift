@@ -93,14 +93,16 @@ extension SessionsVisibility {
     ///   directory.
     func searchRequest(for arguments: SessionSearchArguments) async throws -> SessionSearchRequest {
         let query = try SessionSearchQuery(parsing: arguments.text, timeZone: arguments.timeZone)
+        let filter = try await sessionFilter(of: query, arguments: arguments)
         return SessionSearchRequest(
             query: query,
-            sessions: try await sessionFilter(of: query, arguments: arguments),
+            sessions: filter,
             includeArchived: arguments.includeArchived || query.includesArchived,
             preferredFolder: arguments.callerFolder,
             session: arguments.session,
             limit: Self.limit(arguments.limit, defaultLimit: Self.defaultSearchLimit),
-            cursor: arguments.cursor)
+            cursor: arguments.cursor,
+            includesExternalSessions: filter == nil && arguments.session == nil)
     }
 
     /// The limit of one page: `requested` brought into `1...maximumLimit`,

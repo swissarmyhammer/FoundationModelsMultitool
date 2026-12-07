@@ -115,7 +115,7 @@ struct SessionsSharedParameterTests {
             try directory.startUserTurn(of: caller)
             let tool = try SessionsTool(
                 directory: directory, exporter: RecordingTranscriptExporter(text: "text"),
-                sharer: RecordingSessionSharer())
+                sharer: RecordingSessionSharer(), messageSource: FakeTranscriptMessageSource())
             let id: [(String, any ConvertibleToGeneratedContent)] = givesID ? [("id", caller.ulidString)] : []
             return try await tool.call(
                 arguments: SessionsToolFixtures.payload(

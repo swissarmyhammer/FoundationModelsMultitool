@@ -8,13 +8,10 @@ import FoundationModelsExtras
 // result in that session's own layers. Declaring the conformance here is how
 // `runCode` answers that question deliberately rather than by omission.
 
-/// `runCode` forks by identity.
+/// A fork of `runCode` is a copy with its own store of the full texts.
 ///
-/// It inherits `ForkableTool`'s blanket `forked()`, which returns `self`, and
-/// declares no `forked()` of its own. The protocol documents that default as
-/// the correct one for a value-semantics tool, and `MultiTool` is a `struct`.
-/// What makes it correct here in substance, rather than only in form, is where
-/// this tool keeps its state:
+/// The store is the one state that belongs to a session: see ``FullTextStore``
+/// for its rule. The fork shares all the other state, for these reasons:
 ///
 /// - **Nothing derived from the registry can drift.** The registry, and the
 ///   host functions, live tools and preamble precomputed from it, live as one
@@ -35,7 +32,14 @@ import FoundationModelsExtras
 ///   `interpreter`, and each `run` of it makes a sandbox and a job queue of
 ///   its own (see `JSCInterpreter`), so two sessions that share it never
 ///   share a run.
-///
-/// A real `forked()` would therefore have to copy a box whose whole job is to
-/// be shared.
-extension MultiTool: ForkableTool {}
+extension MultiTool: ForkableTool {
+    /// Makes the tool of a fork of the session.
+    ///
+    /// - Returns: A copy of this tool, with its own store. The store starts with
+    ///   the full texts of this moment.
+    public func forked() -> any Tool {
+        var fork = self
+        fork.fullTexts = fullTexts.copy()
+        return fork
+    }
+}

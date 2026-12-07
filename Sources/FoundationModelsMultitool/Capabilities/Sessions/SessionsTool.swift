@@ -16,6 +16,7 @@ import FoundationModelsExtras
 import Operations
 
 /// The `sessions` tool: find the sessions of the server, check one of them,
+/// read its transcript message by message,
 /// read the messages that other sessions sent to the caller session, send a
 /// message and reply to one, start a new session, edit, tag, untag, rename, pin
 /// and unpin a session, archive and unarchive a session, fork a session from
@@ -24,7 +25,7 @@ import Operations
 /// external sessions of the index of the host: the sessions of other agents,
 /// such as Claude Code or Codex, and rebuild the index of one source (D212).
 ///
-/// The operations are `list sessions`, `show session`, `read inbox`,
+/// The operations are `list sessions`, `show session`, `read session`, `read inbox`,
 /// `send message`, `reply message`, `add session`, `edit session`, `tag session`,
 /// `untag session`, `rename session`, `pin session`, `unpin session`,
 /// `remove session`, `archive session`, `unarchive session`, `fork session`,
@@ -33,7 +34,7 @@ import Operations
 /// `read external session`,
 /// `continue external session` and `rebuild external session index`. In
 /// code mode each one is a verb
-/// of `tools.sessions`: `listSessions`, `showSession`, `readInbox`,
+/// of `tools.sessions`: `listSessions`, `showSession`, `readSession`, `readInbox`,
 /// `sendMessage`, `replyMessage`, `addSession`, `editSession`, `tagSession`,
 /// `untagSession`, `renameSession`, `pinSession`, `unpinSession`,
 /// `removeSession`, `archiveSession`, `unarchiveSession`, `forkSession`, `exportSession`,
@@ -52,10 +53,10 @@ import Operations
 /// **The tool is a value type, and a host copies it** (EXTRAS-9 rule 1): to
 /// the top-level tools of a session, to the registry of `runCode`, and to a
 /// forked session. Each copy shares the directory, the exporter, the
-/// searcher, the sharer and the external session host that
-/// ``init(directory:exporter:searcher:sharer:externalSessionHost:accessSource:)``
+/// searcher, the sharer, the external session host and the message source that
+/// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``
 /// gets, and the record of the messages that `read inbox` gave, which
-/// ``init(directory:exporter:searcher:sharer:externalSessionHost:accessSource:)`` makes one time and `reply message`
+/// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` makes one time and `reply message`
 /// reads.
 ///
 /// The tool is also a `GraphQLEndpointTool`: its `graphQLEndpoints` is one
@@ -81,6 +82,7 @@ public struct SessionsTool: Tool, OperationDescribing {
     static let operations: [AnyOperation<SessionsToolContext>] = [
         AnyOperation(ListSessions.self),
         AnyOperation(ShowSession.self),
+        AnyOperation(ReadSession.self),
         AnyOperation(ReadInbox.self),
         AnyOperation(SendMessage.self),
         AnyOperation(ReplyMessage.self),
@@ -118,14 +120,14 @@ public struct SessionsTool: Tool, OperationDescribing {
 
     /// Makes the `sessions` tool over `directory`.
     ///
-    /// The tool keeps `exporter`, `searcher`, `sharer`,
-    /// `externalSessionHost` and `accessSource` with the one endpoint of the directory
-    /// (``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:accessSource:)``).
+    /// The tool keeps `exporter`, `searcher`, `sharer`, `externalSessionHost`,
+    /// `messageSource` and `accessSource` with the one endpoint of the directory
+    /// (``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``).
     /// With no exporter, the tool uses the exporter that an earlier tool over
     /// the same directory gave, if the endpoint is still alive. The searcher,
-    /// the sharer, the external session host and the access source follow the
-    /// same rule. The endpoint lives only while a tool or a different caller
-    /// holds it, so a host gives each value to each tool.
+    /// the sharer, the external session host, the message source and the
+    /// access source follow the same rule. The endpoint lives only while a tool
+    /// or a different caller holds it, so a host gives each value to each tool.
     ///
     /// - Parameters:
     ///   - directory: The session directory that each operation reads. The
@@ -142,6 +144,9 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///     its index, for `list external sessions`, `read external session`
     ///     and `continue external session`, or `nil` when the host has no
     ///     index (D212).
+    ///   - messageSource: The source of the messages of the transcripts, for
+    ///     `read session` and the `offset` and the `entry` of `read external session`, or
+    ///     `nil` when the host cannot give them.
     ///   - accessSource: Gives the sessions of an external client at each
     ///     event of a subscription of the endpoint, or `nil` when a
     ///     subscription keeps the sessions of its start.
@@ -150,18 +155,20 @@ public struct SessionsTool: Tool, OperationDescribing {
     public init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
         searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
-        externalSessionHost: (any ExternalSessionHost)? = nil, accessSource: (any SessionAccessSource)? = nil
+        externalSessionHost: (any ExternalSessionHost)? = nil,
+        messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource: (any SessionAccessSource)? = nil
     ) throws {
         endpoint = SessionsGraph.endpoint(
             of: directory, exporter: exporter, searcher: searcher, sharer: sharer,
-            externalSessionHost: externalSessionHost, accessSource: accessSource)
+            externalSessionHost: externalSessionHost, messageSource: messageSource,
+            accessSource: accessSource)
         operationTool = try OperationTool(
             name: Self.toolName,
             description: SessionsToolText.toolDescription,
             context: SessionsToolContext(
                 directory: directory, exporter: endpoint.exporter, searcher: endpoint.searcher,
                 sharer: endpoint.sharer,
-                externalSessionHost: endpoint.externalSessionHost),
+                externalSessionHost: endpoint.externalSessionHost, messageSource: endpoint.messageSource),
             operations: Self.operations,
             resolver: OperationResolver(
                 nouns: SessionNames.tables, verbAliases: SessionNames.toolVerbAliases,

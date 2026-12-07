@@ -253,14 +253,14 @@ struct SessionsGraphExternalSession: Sendable {
     let displayDate: DateTime
 
     /// The sessions of this server that a continue made from this session,
-    /// the oldest first. ``SessionsVisibility/hidingContinuations(of:)``
-    /// removed the sessions that the viewer cannot see.
+    /// the oldest first, and only the sessions that the viewer can see.
     let continuedSessions: [SessionsGraphExternalSessionContinuation]
 
     /// Makes the object of an entry of the index.
     ///
-    /// - Parameter summary: The entry.
-    init(_ summary: ExternalSessionSummary) {
+    /// - Parameter session: The entry, as the viewer can see it.
+    init(_ session: SessionsVisibleExternalSession) {
+        let summary = session.summary
         source = summary.source
         sourceId = summary.sourceID
         path = summary.path
@@ -376,11 +376,12 @@ struct SessionsGraphExternalSessionChange: Sendable {
 
     /// Makes the object of a change of the host.
     ///
-    /// - Parameter change: The change, as ``SessionsGraphExternalChanges``
-    ///   gives it: each row has only the continued sessions that the client
-    ///   can see.
-    init(_ change: ExternalSessionChange) {
-        changed = change.changed.map(SessionsGraphExternalSession.init)
+    /// - Parameters:
+    ///   - change: The change.
+    ///   - visibility: The sessions that the viewer can see.
+    /// - Throws: The error of the directory.
+    init(_ change: ExternalSessionChange, visibleTo visibility: SessionsVisibility) async throws {
+        changed = try await visibility.hidingContinuations(of: change.changed).map(SessionsGraphExternalSession.init)
         removed = change.removed.map(SessionsGraphExternalSessionKey.init)
         indexState = SessionsGraphExternalIndexState(change.indexState)
         folderIndexState = change.folderIndexState.map(SessionsGraphExternalIndexState.init)
@@ -676,9 +677,9 @@ extension SessionsGraphAPI {
         SubscriptionField(
             "externalSessionChanges",
             at: { (change: ExternalSessionChange) in
-                { (_: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
+                { (context: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
                     -> SessionsGraphExternalSessionChange in
-                    SessionsGraphExternalSessionChange(change)
+                    try await SessionsGraphExternalSessionChange(change, visibleTo: context.sessions.now)
                 }
             },
             atSub: SessionsGraphResolver.externalSessionChanges

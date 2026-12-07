@@ -183,8 +183,6 @@ enum MCPTestSupport {
     ///     Defaults to a `GatedClock` that no test opens.
     ///   - callTimeout: The bound of a call made with no ambient
     ///     `ToolContext`. Defaults to `nil`, no bound, as `MCPServer` does.
-    ///   - renderBudget: The render budget every rendered result of the
-    ///     server obeys. Defaults to `RenderBudget.default`.
     ///   - elicitationHandler: The host's answerer for an elicitation that
     ///     arrives under no `ToolContext`. Defaults to `nil`.
     ///   - userPresence: Whether a person is present to answer an
@@ -199,7 +197,6 @@ enum MCPTestSupport {
         connectAttemptClock: any Clock<Duration> = GatedClock(),
         callTimeoutClock: any Clock<Duration> = GatedClock(),
         callTimeout: Duration? = nil,
-        renderBudget: RenderBudget = .default,
         elicitationHandler: MCPServer.ElicitationHandler? = nil,
         userPresence: UserPresence = .interactive,
         logger: Logger = MCPServer.defaultLogger
@@ -211,7 +208,6 @@ enum MCPTestSupport {
             connectAttemptClock: connectAttemptClock,
             callTimeoutClock: callTimeoutClock,
             callTimeout: callTimeout,
-            renderBudget: renderBudget,
             elicitationHandler: elicitationHandler,
             userPresence: userPresence,
             logger: logger)
@@ -232,17 +228,14 @@ enum MCPTestSupport {
     ///   - clock: The clock the server sleeps on — between retries, and for
     ///     the `tools/list_changed` coalesce window. Defaults to a
     ///     `ManualClock`, whose sleeps end at once — see
-    ///     ``makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:renderBudget:elicitationHandler:userPresence:logger:)``.
+    ///     ``makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:elicitationHandler:userPresence:logger:)``.
     ///   - connectAttemptClock: The clock the per-attempt timeout of a
     ///     connect or a reconnect sleeps on. Defaults to a `GatedClock` that
-    ///     no test opens — see ``makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:renderBudget:elicitationHandler:userPresence:logger:)``.
+    ///     no test opens — see ``makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:elicitationHandler:userPresence:logger:)``.
     ///   - callTimeoutClock: The clock the timer of a bare call sleeps on.
     ///     Defaults to a `GatedClock` that no test opens.
     ///   - callTimeout: The bound of a call made with no ambient
     ///     `ToolContext`. Defaults to `nil`, no bound, as `MCPServer` does.
-    ///   - renderBudget: The render budget every rendered result of the
-    ///     server obeys. Defaults to `RenderBudget.default`; a suite of the
-    ///     verb passes a tight one.
     ///   - elicitationHandler: The host's answerer for an elicitation that
     ///     arrives under no `ToolContext`. Defaults to `nil`; a suite of the
     ///     bare-session path passes one.
@@ -264,14 +257,13 @@ enum MCPTestSupport {
         connectAttemptClock: any Clock<Duration> = GatedClock(),
         callTimeoutClock: any Clock<Duration> = GatedClock(),
         callTimeout: Duration? = nil,
-        renderBudget: RenderBudget = .default,
         elicitationHandler: MCPServer.ElicitationHandler? = nil,
         userPresence: UserPresence = .interactive,
         logger: Logger = MCPServer.defaultLogger
     ) async throws -> MCPServer {
         let server = makeServer(
             name: name, clock: clock, connectAttemptClock: connectAttemptClock,
-            callTimeoutClock: callTimeoutClock, callTimeout: callTimeout, renderBudget: renderBudget,
+            callTimeoutClock: callTimeoutClock, callTimeout: callTimeout,
             elicitationHandler: elicitationHandler, userPresence: userPresence, logger: logger)
         let transport = try await clientTransport(serving: scripted, over: kind)
         try await closingOnFailure(transport) {
@@ -299,7 +291,7 @@ enum MCPTestSupport {
     ///     of `MCPServer`.
     ///   - connectAttemptClock: The clock the per-attempt timeout of a
     ///     connect or a reconnect sleeps on. Defaults to a `GatedClock` that
-    ///     no test opens — see ``makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:renderBudget:elicitationHandler:userPresence:logger:)``.
+    ///     no test opens — see ``makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:elicitationHandler:userPresence:logger:)``.
     ///   - callTimeoutClock: The clock the timer of a bare call sleeps on.
     ///     Defaults to a `GatedClock` that no test opens.
     /// - Returns: The connected server, and the recording transport it
@@ -327,7 +319,7 @@ enum MCPTestSupport {
     /// the verb starts from.
     ///
     /// - Important: The caller keeps the returned `ScriptedServer` alive for
-    ///   the whole test, as ``connectedMCPServer(to:over:name:clock:connectAttemptClock:callTimeoutClock:callTimeout:renderBudget:elicitationHandler:userPresence:logger:)``
+    ///   the whole test, as ``connectedMCPServer(to:over:name:clock:connectAttemptClock:callTimeoutClock:callTimeout:elicitationHandler:userPresence:logger:)``
     ///   requires.
     ///
     /// - Parameters:
@@ -335,13 +327,11 @@ enum MCPTestSupport {
     ///   - name: The name of the `MCPServer`, and so its identity.
     ///   - connectAttemptClock: The clock the per-attempt timeout of a
     ///     connect or a reconnect sleeps on. Defaults to a `GatedClock` that
-    ///     no test opens — see ``makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:renderBudget:elicitationHandler:userPresence:logger:)``.
+    ///     no test opens — see ``makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:elicitationHandler:userPresence:logger:)``.
     ///   - callTimeoutClock: The clock the timer of a bare call sleeps on.
     ///     Defaults to a `GatedClock` that no test opens.
     ///   - callTimeout: The bound of a bare call of the server. Defaults to
     ///     `nil`, no bound, as `MCPServer` does.
-    ///   - renderBudget: The render budget of the server. Defaults to
-    ///     `RenderBudget.default`.
     /// - Returns: The scripted server, which the test keeps alive, and the
     ///   connected server.
     /// - Throws: What the connect throws.
@@ -350,8 +340,7 @@ enum MCPTestSupport {
         name: String,
         connectAttemptClock: any Clock<Duration> = GatedClock(),
         callTimeoutClock: any Clock<Duration> = GatedClock(),
-        callTimeout: Duration? = nil,
-        renderBudget: RenderBudget = .default
+        callTimeout: Duration? = nil
     ) async throws -> (scripted: ScriptedServer, server: MCPServer) {
         let scripted = ScriptedServer()
         for tool in tools {
@@ -359,7 +348,7 @@ enum MCPTestSupport {
         }
         let server = try await connectedMCPServer(
             to: scripted, over: .inMemory, name: name, connectAttemptClock: connectAttemptClock,
-            callTimeoutClock: callTimeoutClock, callTimeout: callTimeout, renderBudget: renderBudget)
+            callTimeoutClock: callTimeoutClock, callTimeout: callTimeout)
         return (scripted, server)
     }
 
@@ -370,7 +359,7 @@ enum MCPTestSupport {
     /// parameterized case runs over both transports.
     ///
     /// - Important: The caller keeps the returned `ScriptedServer` alive for
-    ///   the whole test, as ``connectedMCPServer(to:over:name:clock:connectAttemptClock:callTimeoutClock:callTimeout:renderBudget:elicitationHandler:userPresence:logger:)``
+    ///   the whole test, as ``connectedMCPServer(to:over:name:clock:connectAttemptClock:callTimeoutClock:callTimeout:elicitationHandler:userPresence:logger:)``
     ///   requires.
     ///
     /// - Parameters:
@@ -379,7 +368,7 @@ enum MCPTestSupport {
     ///     noun its verbs render under.
     ///   - connectAttemptClock: The clock the per-attempt timeout of a
     ///     connect or a reconnect sleeps on. Defaults to a `GatedClock` that
-    ///     no test opens — see ``makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:renderBudget:elicitationHandler:userPresence:logger:)``.
+    ///     no test opens — see ``makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:elicitationHandler:userPresence:logger:)``.
     ///   - elicitationHandler: The host's answerer for an elicitation that
     ///     arrives under no `ToolContext`. Defaults to `nil`.
     ///   - userPresence: Whether a person is present to answer an
