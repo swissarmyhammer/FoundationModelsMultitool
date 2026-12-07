@@ -150,8 +150,15 @@ extension SessionsVisibility {
         guard !filter.keepsEachSession else {
             return nil
         }
-        let candidates = try await sessions(matching: SessionQuery(includesRecorded: true, limit: Self.unboundedLimit))
-        return Set(candidates.filter(filter.admits).map(\.id))
+        return Set(try await eachSession().filter(filter.admits).map(\.id))
+    }
+
+    /// Each session that the viewer can see, also the recorded ones.
+    ///
+    /// - Returns: The sessions.
+    /// - Throws: Each error of the directory.
+    func eachSession() async throws -> [SessionSummary] {
+        try await sessions(matching: SessionQuery(includesRecorded: true, limit: Self.unboundedLimit))
     }
 
     /// The session that each `@<session>` token names, through the one

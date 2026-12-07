@@ -7,6 +7,10 @@
 // costs one read and gives a correct change. FSEvents joins the events of
 // ``FolderTreeWatch/latency`` into one call.
 //
+// The system decides when it gives an event. On a busy machine, a program with
+// only FSEvents streams got no event for a new file in 75 seconds (measured on
+// 2026-12-06, task `^2rh1e53`).
+//
 // The system gives a limited number of FSEvents streams to all processes, so
 // the endpoint starts its stream only at the first `cursor` or `changes`
 // call: a session that no client reads has no stream.
@@ -49,13 +53,22 @@ final class FolderTreeWatch: @unchecked Sendable {  // swiftlint:disable:this no
     }
 
     /// The running stream.
-    private let stream: FSEventStreamRef
+    let stream: FSEventStreamRef
+
+    /// The serial queue on which FSEvents calls the callback.
+    private let queue = DispatchQueue(label: "FoundationModelsMultitool.FolderTreeWatch")
 
     /// The callback that the stream holds, retained until the stream stops.
     private let callback: Unmanaged<Callback>
 
-    /// Starts a stream over a folder tree. The stream gives only the events
-    /// after its start.
+    /// Starts a stream over a folder tree. The stream asks for each event after
+    /// the call of this initializer.
+    ///
+    /// The stream starts at the id of the newest event, and not at
+    /// `kFSEventStreamEventIdSinceNow`. With an id, the system first gives the
+    /// events from the id to the moment when it is ready, and then tells that
+    /// they are complete. Thus the start has no time with no watch. The last call
+    /// is not a change, and the feed finds no difference for it.
     ///
     /// - Parameters:
     ///   - root: The folder tree.
@@ -68,14 +81,14 @@ final class FolderTreeWatch: @unchecked Sendable {  // swiftlint:disable:this no
             version: 0, info: callback.toOpaque(), retain: nil, release: nil, copyDescription: nil)
         let created = FSEventStreamCreate(
             kCFAllocatorDefault, Self.handleEvents, &context, [root.path] as CFArray,
-            FSEventStreamEventId(kFSEventStreamEventIdSinceNow), Self.latency,
+            FSEventsGetCurrentEventId(), Self.latency,
             FSEventStreamCreateFlags(kFSEventStreamCreateFlagNoDefer))
         guard let stream = created else {
             callback.release()
             MultitoolTelemetry.logger.error("FSEvents cannot make a stream; the files endpoint gives no change.")
             return nil
         }
-        FSEventStreamSetDispatchQueue(stream, DispatchQueue(label: "FoundationModelsMultitool.FolderTreeWatch"))
+        FSEventStreamSetDispatchQueue(stream, queue)
         guard FSEventStreamStart(stream) else {
             FSEventStreamInvalidate(stream)
             FSEventStreamRelease(stream)
@@ -88,11 +101,14 @@ final class FolderTreeWatch: @unchecked Sendable {  // swiftlint:disable:this no
     }
 
     /// Stops the stream, and releases the callback.
+    ///
+    /// A call of the callback can be in progress on ``queue``. Thus the release
+    /// is a later step of the same serial queue.
     deinit {
         FSEventStreamStop(stream)
         FSEventStreamInvalidate(stream)
         FSEventStreamRelease(stream)
-        callback.release()
+        queue.async { [callback] in callback.release() }
     }
 
     /// The C callback of each stream: it calls the change handler of the
