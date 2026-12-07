@@ -60,10 +60,11 @@ extension SessionsToolText {
     ///   - error: The error of the sharer.
     /// - Returns: The corrective, which names the error and the UI command.
     static func shareFailed(_ id: ULID, error: any Error) -> String {
-        """
-        The share of session \(id.ulidString) failed: \(error). The user can share a session with the command \
-        \(shareUICommand) of the Session menu.
-        """
+        singleLine(
+            """
+            The share of session \(id) failed: \(error: error). The user can share a session with the command \
+            \(own: shareUICommand) of the Session menu.
+            """)
     }
 
     /// The first sentence of a share answer: what the call did.
@@ -89,12 +90,13 @@ extension SessionsToolText {
     /// - Returns: One sentence for each fact of the state.
     private static func shareState(_ share: SessionShare) -> String {
         let access = share.anyoneWithLink ? "anyone with the link" : "only the invited people"
-        return """
-            Link: \(share.url.absoluteString). Who can open it: \(access). \
-            Thoughts: \(inShare(share.options.includeThoughts)). \
-            Tool output: \(inShare(share.options.includeToolOutput)). \
-            Updated: \(share.updatedAt.formatted(.iso8601)).
+        return singleLine(
             """
+            Link: \(word: share.url.absoluteString). Who can open it: \(own: access). \
+            Thoughts: \(own: inShare(share.options.includeThoughts)). \
+            Tool output: \(own: inShare(share.options.includeToolOutput)). \
+            Updated: \(share.updatedAt).
+            """)
     }
 
     /// The words that tell whether a part of the session is in the share.

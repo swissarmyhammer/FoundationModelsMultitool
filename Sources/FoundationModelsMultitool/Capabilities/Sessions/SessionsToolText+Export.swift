@@ -52,11 +52,12 @@ extension SessionsToolText {
     ///   - text: The text that the export wrote.
     /// - Returns: The answer, which does not hold `text`.
     static func exported(_ summary: SessionSummary, to file: URL, text: String) -> String {
-        let title = summary.title.map { "Title: \"\($0)\"." } ?? "The session has no title."
-        return """
-            Exported session \(summary.id.ulidString) to \(file.path): \(lineCount(of: text)) lines. \(title) \
-            To see the text, read the file.
+        let title: SessionsToolLine = summary.title.map { "Title: \($0)." } ?? "The session has no title."
+        return singleLine(
             """
+            Exported session \(summary.id), \(lineCount(of: text)) lines, to \(word: file.path). \(title) To see the \
+            text, read the file.
+            """)
     }
 
     /// The corrective of a `path` that is absolute or goes out of the
@@ -67,10 +68,11 @@ extension SessionsToolText {
     ///   - folder: The session folder.
     /// - Returns: The corrective.
     static func pathOutOfFolder(_ path: String, folder: URL) -> String {
-        """
-        The path "\(path)" is not in the session folder \(folder.path). Nothing was written. Give a file name or a \
-        relative path in the session folder.
-        """
+        singleLine(
+            """
+            The path \(path) is not in the session folder \(word: folder.path). Nothing was written. Give a file \
+            name or a relative path in the session folder.
+            """)
     }
 
     /// The corrective of an export to a file that exists, with no
@@ -79,10 +81,11 @@ extension SessionsToolText {
     /// - Parameter file: The file.
     /// - Returns: The corrective, which names the path and `replace`.
     static func exportFileExists(_ file: URL) -> String {
-        """
-        The file \(file.path) exists already. Nothing was written. Give \(replaceParameter): true to replace it, \
-        or give a different path.
-        """
+        singleLine(
+            """
+            The file \(word: file.path) exists already. Nothing was written. Give \(own: replaceParameter): true to \
+            replace it, or give a different path.
+            """)
     }
 
     /// The corrective of an exporter that could not give the transcript.
@@ -92,10 +95,11 @@ extension SessionsToolText {
     ///   - error: The error of the exporter.
     /// - Returns: The corrective, which names the UI command.
     static func exportFailed(_ id: ULID, error: any Error) -> String {
-        """
-        The transcript of session \(id.ulidString) could not be exported: \(error). Nothing was written. \
-        \(exportInUISentence)
-        """
+        singleLine(
+            """
+            The transcript of session \(id) could not be exported: \(error: error). Nothing was written. \
+            \(own: exportInUISentence)
+            """)
     }
 
     /// The corrective of an export whose file could not be written.
@@ -105,7 +109,7 @@ extension SessionsToolText {
     ///   - error: The error of the write.
     /// - Returns: The corrective.
     static func exportWriteFailed(_ file: URL, error: any Error) -> String {
-        "The export could not write the file \(file.path): \(error). Give a different path."
+        singleLine("The export could not write the file \(word: file.path): \(error: error). Give a different path.")
     }
 
     /// The number of lines of `text`. A line feed at the end of the text

@@ -47,8 +47,8 @@ struct SessionsGraphSearchArguments: Codable, Sendable {
     func searchArguments() throws(SessionsRefusal) -> SessionSearchArguments {
         SessionSearchArguments(
             text: query, includeArchived: archived ?? false, limit: first,
-            callerFolder: try SessionsToolInput.folder(folder),
-            session: try session.map { id throws(SessionsRefusal) in try SessionsGraphInput.sessionID(id) },
+            callerFolder: try SessionsToolInput.folder(folder, parameter: SessionsToolText.folderParameter),
+            session: try SessionsToolInput.sessionID(session?.text, parameter: "session"),
             cursor: after)
     }
 }
@@ -134,6 +134,9 @@ struct SessionsGraphSearchHit: Sendable {
     /// The matched words.
     let terms: [String]
 
+    /// The number of the message that holds the snippet, or `nil`.
+    let messageNumber: Int?
+
     /// Makes the object of a hit of the searcher.
     ///
     /// - Parameter hit: The hit.
@@ -145,6 +148,7 @@ struct SessionsGraphSearchHit: Sendable {
         snippet = hit.snippet
         ranges = hit.ranges.map(SessionsGraphTextRange.init)
         terms = hit.terms
+        messageNumber = hit.messageNumber
     }
 }
 
@@ -188,11 +192,12 @@ struct SessionsGraphExternalSearchResult: Sendable {
 
     /// Makes the object of one external result of the searcher.
     ///
-    /// - Parameter result: The result.
-    init(_ result: ExternalSessionSearchResult) {
-        session = SessionsGraphExternalSession(result.session)
-        score = result.score
-        field = result.field
+    /// - Parameter match: The result and its session, as the viewer can see
+    ///   it.
+    init(_ match: ExternalSessionSearchMatch) {
+        session = SessionsGraphExternalSession(match.session)
+        score = match.result.score
+        field = match.result.field
     }
 }
 
@@ -225,7 +230,7 @@ struct SessionsGraphSearchConnection: Sendable {
         results = outcome.matches.map(SessionsGraphSearchResult.init)
         nextCursor = outcome.page.nextCursor
         unavailableFolders = outcome.page.unavailableFolders.map(Self.path(of:)).filter(visibleFolders.contains)
-        externalSessions = outcome.page.externalSessions.map(SessionsGraphExternalSearchResult.init)
+        externalSessions = outcome.externalMatches.map(SessionsGraphExternalSearchResult.init)
     }
 
     /// The path of a folder, in one form for each spelling of the folder.
@@ -293,7 +298,8 @@ extension SessionsGraphAPI {
             "The sessions on this server whose transcripts match the query by their words or by their meaning, "
                 + "each with its score and its hits. The sessions of the folder argument come first. The search "
                 + "covers only the sessions that this server records. An external client sees only the sessions "
-                + "that it can see, as in sessions. MISSING_SEARCHER when this server cannot search.")
+                + "that it can see, as in sessions. MISSING_SEARCHER when this server cannot search. "
+                + "INVALID_CURSOR for a wrong after. SEARCH_FAILED when the search fails.")
     }
 
     /// The `SessionSearchHitKind` enum.
@@ -330,7 +336,14 @@ extension SessionsGraphAPI {
     /// - Returns: The type.
     static func searchHitType() -> SchemaType {
         Type(SessionsGraphSearchHit.self, as: "SessionSearchHit") {
-            Field("entryId", at: \.entryId).description("The wire id of the entry of the transcript that holds it.")
+            Field("entryId", at: \.entryId)
+                .description(
+                    """
+                    The entry id of the message that holds it, the same text as entryId of the message. An \
+                    empty text is no entry id: the hit is in the facts of the session and in no message, or the \
+                    message has no entry id. Then do not give the empty text as the entry. Use messageNumber as the \
+                    offset of messages when it is not null.
+                    """)
             Field("kind", at: \.kind).description("The kind of the matched chunk.")
             Field("author", at: \.author).description("The author of the chunk, or null.")
             Field("at", at: \.at).description("The time of the chunk, or null.")
@@ -339,6 +352,13 @@ extension SessionsGraphAPI {
                 .description("The matched words in the snippet. Empty for a match by meaning only.")
             Field("terms", at: \.terms)
                 .description("The matched words, for the marks of the transcript. Empty for a match by meaning only.")
+            Field("messageNumber", at: \.messageNumber)
+                .description(
+                    """
+                    The number of the message that holds it, for the offset of messages, or null. The number can \
+                    change later, so also give entryId as the entry of messages. For a hit in a thought, also give \
+                    thoughts true to messages.
+                    """)
         }
         .description("One hit in the transcript of a session.")
     }

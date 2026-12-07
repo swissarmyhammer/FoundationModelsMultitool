@@ -326,13 +326,13 @@ struct SessionsGraphExternalTests {
         #expect(setup.host.queries.map(\.folder?.path) == [Fixtures.workingFolder.path])
     }
 
-    @Test("externalSessions with folder . from a client gives INVALID_FOLDER and asks the host nothing")
+    @Test("externalSessions with folder . from a client gives INVALID_SESSION and asks the host nothing")
     func theDotFolderOfAClientIsInvalid() async throws {
         let setup = Setup()
 
         let reply = try await setup.run("{ externalSessions(folder: \".\") { sessions { sourceId } } }")
 
-        #expect(reply.codes == [SessionsRefusal.Kind.invalidFolder.rawValue])
+        #expect(reply.codes == ["INVALID_SESSION"])
         #expect(setup.host.queries.isEmpty)
     }
 
@@ -516,7 +516,7 @@ struct SessionsGraphExternalTests {
 
         let reply = try await setup.run(Self.continueMutation, viewer: .external())
 
-        #expect(reply.codes == [SessionsRefusal.Kind.untrustedClient.rawValue])
+        #expect(reply.codes == ["EXTERNAL_CLIENT_READ_ONLY"])
         #expect(reply.messages == [SessionsGraphText.externalContinue])
         #expect(setup.host.continueRequests.isEmpty)
     }
@@ -573,7 +573,7 @@ struct SessionsGraphExternalTests {
 
         let reply = try await setup.run(Self.rebuildMutation, viewer: .external())
 
-        #expect(reply.codes == [SessionsRefusal.Kind.untrustedClient.rawValue])
+        #expect(reply.codes == ["EXTERNAL_CLIENT_READ_ONLY"])
         #expect(reply.messages == [SessionsGraphText.externalRebuild])
         #expect(setup.host.rebuildSources.isEmpty)
     }
@@ -605,12 +605,74 @@ struct SessionsGraphExternalTests {
     @Test("continuedSessions gives an external client only the sessions that it can see")
     func continuedSessionsHidesTheHiddenSessions() async throws {
         let setup = Setup(host: FakeExternalSessionHost(sessions: [Host.continuedSession]))
+        let hidden = Host.firstContinuation.sessionID
+        let owned = Host.secondContinuation.sessionID
+        setup.directory.register(Fixtures.summary(id: hidden))
+        setup.directory.register(Fixtures.summary(id: owned))
 
         let reply = try await setup.run(
-            "{ externalSessions(automated: true) { sessions { continuedSessions { id } } } }", viewer: .external())
+            "{ externalSessions(automated: true) { sessions { continuedSessions { id } } } }",
+            viewer: .external(owning: [owned.ulidString]))
 
         let sessions = try #require(try reply.object("externalSessions")["sessions"] as? [[String: Any]])
-        #expect(sessions.map { ($0["continuedSessions"] as? [Any])?.count } == [0], "errors: \(reply.messages)")
+        let continued = sessions.flatMap { $0["continuedSessions"] as? [[String: Any]] ?? [] }
+        #expect(continued.map { $0["id"] as? String } == [owned.ulidString], "errors: \(reply.messages)")
+    }
+
+    @Test("a change of an external session gives an external client only the continued sessions that it can see")
+    func aChangeHidesTheHiddenSessions() async throws {
+        let setup = Setup()
+        let owned = Host.secondContinuation.sessionID
+        setup.directory.register(Fixtures.summary(id: Host.firstContinuation.sessionID))
+        setup.directory.register(Fixtures.summary(id: owned))
+        let responses = try await setup.graph.subscribe(
+            query: "subscription { externalSessionChanges { changed { continuedSessions { id } } } }", variables: [:],
+            operationName: nil, viewer: .external(owning: [owned.ulidString]))
+
+        setup.host.add(
+            Host.continuedSession,
+            indexState: ExternalSessionIndexState(filesFound: 1, filesRead: 1, isComplete: true))
+        let reply = try await Self.firstReply(of: responses)
+
+        let changed = try #require(try reply.object("externalSessionChanges")["changed"] as? [[String: Any]])
+        let continued = changed.flatMap { $0["continuedSessions"] as? [[String: Any]] ?? [] }
+        #expect(continued.map { $0["id"] as? String } == [owned.ulidString], "errors: \(reply.messages)")
+    }
+
+    @Test("the number of directory reads of a page does not increase with the number of continued sessions")
+    func theReadsOfAPageDoNotIncrease() async throws {
+        let owned = Fixtures.summary()
+        var counts: [Int] = []
+        for size in [1, 40] {
+            let backing = InMemorySessionDirectory()
+            backing.register(owned)
+            let rows = (0..<size).map { index in
+                var continuation = Fixtures.summary(startedBy: owned.id)
+                continuation.isLive = false
+                backing.register(continuation)
+                var row = ExternalSessionSummary(
+                    source: Host.codex, sourceID: "row-\(index)", path: "\(index).jsonl", size: 1,
+                    modified: Fixtures.fixedDate, state: .read)
+                row.continuedSessions = [
+                    ExternalSessionContinuation(sessionID: continuation.id, createdAt: Fixtures.fixedDate)
+                ]
+                return row
+            }
+            let reads = SessionDirectoryReads()
+            let graph = SessionsGraph.endpoint(
+                of: ForwardingSessionDirectory(backing: backing, reads: reads),
+                externalSessionHost: FakeExternalSessionHost(sessions: rows))
+            let reply = try await GraphQLReply.run(
+                "{ externalSessions { sessions { continuedSessions { id } } } }",
+                viewer: .external(owning: [owned.id.ulidString]), on: graph)
+
+            let sessions = try #require(try reply.object("externalSessions")["sessions"] as? [[String: Any]])
+            #expect(sessions.allSatisfy { ($0["continuedSessions"] as? [Any])?.count == 1 })
+            #expect(!sessions.isEmpty)
+            counts.append(reads.count)
+        }
+
+        #expect(counts.first == counts.last, "reads: \(counts)")
     }
 
     @Test("continuedSessions takes the aliases continuations and sessionId")
@@ -682,13 +744,13 @@ struct SessionsGraphExternalTests {
         #expect(setup.host.countScopes.map(\.folder?.path) == [Self.otherFolder.path])
     }
 
-    @Test("externalSessionCounts with folder . from a client gives INVALID_FOLDER and asks the host nothing")
+    @Test("externalSessionCounts with folder . from a client gives INVALID_SESSION and asks the host nothing")
     func theCountsQueryWithTheDotFolderOfAClientIsInvalid() async throws {
         let setup = Setup()
 
         let reply = try await setup.run("{ externalSessionCounts(folder: \".\") { typedCount } }")
 
-        #expect(reply.codes == [SessionsRefusal.Kind.invalidFolder.rawValue])
+        #expect(reply.codes == ["INVALID_SESSION"])
         #expect(setup.host.countScopes.isEmpty)
     }
 

@@ -398,7 +398,7 @@ struct SessionsGraphMutationTests {
     /// One case for each refusal that the tool and the endpoint share.
     static let refusalCases: [RefusalCase] = [
         RefusalCase(
-            code: "BLANK_TEXT", fault: "a rename to a blank title",
+            code: "INVALID_SESSION", fault: "a rename to a blank title",
             payload: { scene in
                 Fixtures.payload("rename session", [("id", scene.target.ulidString), ("title", blank)])
             },
@@ -406,7 +406,7 @@ struct SessionsGraphMutationTests {
                 "mutation { renameSession(input: {id: \"\(scene.target.ulidString)\", title: \"\(blank)\"}) { id } }"
             }),
         RefusalCase(
-            code: "INVALID_TAG", fault: "a tag that is not valid",
+            code: "INVALID_SESSION", fault: "a tag that is not valid",
             payload: { scene in
                 Fixtures.payload("tag session", [("id", scene.target.ulidString), ("tags", [invalidTag])])
             },
@@ -414,13 +414,13 @@ struct SessionsGraphMutationTests {
                 "mutation { tagSession(input: {id: \"\(scene.target.ulidString)\", tags: [\"\(invalidTag)\"]}) { id } }"
             }),
         RefusalCase(
-            code: "MISSING_TAGS", fault: "a tag call with no tag",
+            code: "INVALID_SESSION", fault: "a tag call with no tag",
             payload: { scene in Fixtures.payload("tag session", [("id", scene.target.ulidString), ("tags", [blank])]) },
             mutation: { scene in
                 "mutation { tagSession(input: {id: \"\(scene.target.ulidString)\", tags: [\"\(blank)\"]}) { id } }"
             }),
         RefusalCase(
-            code: "INVALID_SESSION_ID", fault: "an id that is not a session id",
+            code: "NOT_FOUND", fault: "an id that is not a session id",
             payload: { _ in Fixtures.payload("tag session", [("id", notAnID), ("tags", [reviewTag])]) },
             mutation: { _ in "mutation { tagSession(input: {id: \"\(notAnID)\", tags: [\"\(reviewTag)\"]}) { id } }" }),
         RefusalCase(
@@ -445,7 +445,7 @@ struct SessionsGraphMutationTests {
                     + "{ id } }"
             }),
         RefusalCase(
-            code: "INVALID_FOLDER", fault: "a start in a relative folder",
+            code: "INVALID_SESSION", fault: "a start in a relative folder",
             payload: { _ in Fixtures.payload("start session", [("cwd", relativeFolder), ("message", firstMessage)]) },
             mutation: { _ in
                 "mutation { startSession(input: {cwd: \"\(relativeFolder)\", message: \"\(firstMessage)\"}) { id } }"
@@ -514,7 +514,7 @@ struct SessionsGraphMutationTests {
         }
 
         #expect(reply.codes == [refusal.code])
-        #expect(reply.messages == [answer])
+        #expect(reply.toolAnswers == [answer])
         #expect(try await Self.facts(of: directory, known: known) == staged)
     }
 
@@ -899,7 +899,7 @@ struct SessionsGraphMutationTests {
     /// session: the mutation refuses it as an id that names no session, so
     /// the response does not tell that the session exists, and nothing
     /// changes.
-    @Test("an external viewer gets INVALID_SESSION_ID for the slug of a session it cannot see")
+    @Test("an external viewer gets NOT_FOUND for the slug of a session it cannot see")
     func anExternalViewerCannotNameAHiddenSessionBySlug() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let scene = try await Self.stageExternal(in: directory)
@@ -911,7 +911,7 @@ struct SessionsGraphMutationTests {
             "mutation { pinSession(input: {id: \"@\(Self.titleSlug)\"}) { id } }", viewer: scene.viewer,
             on: SessionsGraph.endpoint(of: directory))
 
-        #expect(reply.codes == [SessionsRefusal.Kind.invalidSessionID.rawValue])
+        #expect(reply.codes == [Self.notFound])
         #expect(try await Self.facts(of: directory, known: known) == staged)
     }
 
@@ -1073,7 +1073,7 @@ struct SessionsGraphMutationTests {
     }
 
     /// An external client cannot start a session: only a device of the user
-    /// starts one (section 11.3). It gets `UNTRUSTED_CLIENT`, and nothing
+    /// starts one (section 11.3). It gets `EXTERNAL_CLIENT_READ_ONLY`, and nothing
     /// starts.
     @Test("an external viewer cannot start a session", arguments: ["addSession", "startSession"])
     func anExternalViewerCannotStart(_ mutation: String) async throws {
@@ -1084,7 +1084,7 @@ struct SessionsGraphMutationTests {
             "mutation { \(mutation)(input: \(Self.startInput)) { id } }", viewer: viewer,
             on: SessionsGraph.endpoint(of: directory))
 
-        #expect(reply.codes == ["UNTRUSTED_CLIENT"])
+        #expect(reply.codes == ["EXTERNAL_CLIENT_READ_ONLY"])
         #expect(try await directory.sessions(matching: SessionQuery(includesRecorded: true)).isEmpty)
     }
 

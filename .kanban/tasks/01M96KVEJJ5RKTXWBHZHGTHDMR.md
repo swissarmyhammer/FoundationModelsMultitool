@@ -117,8 +117,39 @@ comments:
     ### The decision about the scope (coordinator, 2026-12-06)
     Code mode (ToolInvoker.swift:213) is a card of its own: "One function reads the spellings of a parameter, in code mode and in each tool". On this card, correct the `op` key with only space (SessionsPayloadReader.swift:159). Then the card gets a review of only the reader of the `sessions` tool. The card is not stuck any more.
   timestamp: 2026-12-07T00:45:42.989051+00:00
+- actor: wballard
+  id: 01m970s8cx42g3a6bdq1s4hqzv
+  text: |-
+    ### implement — changed
+    - evidence: 52ecda78 on the branch session-catalog, head 8a8e2327. swift test: 3731 tests in 312 suites passed.
+    - An op that is null, an empty text or a text with only space is no op, in each spelling. It hides no other spelling, and the call chooses its operation as a call with no op. The tests have each spelling, each blank value and the two wrapper forms.
+    - The finding `ToolInvoker.swift:213` (code mode) stays open here. The coordinator said that it has a card of its own.
+    - next: review
+  timestamp: 2026-12-07T01:09:40.381476+00:00
+- actor: claude-code
+  id: 01m971m31wmrfje38s8d48fsqr
+  text: |-
+    ### finish iteration 5 — stuck
+    - implement: changed — 52ecda78, an op with only space is no op
+    - test: green — swift test on 8a8e2327, 3731 tests in 312 suites passed
+    - commit: 52ecda78 (session-catalog), in the branch integration
+    - review: stuck — the same cause as in the iterations 1 to 4: a key with no value hides a key with a value. A blank op next to a wrapper hides the full call: {"op": "", "arguments": {"op": "rename session", ...}} gives "No operation is named", but {"arguments": {...}} runs. The commit is safe to push, and main has the same fault today.
+    - next: no more single correction on this card. The cause goes away at its root on the card 01M96ZDBNBGWP8B8TY0CWFTYJE (one function reads the spellings of a parameter). This card waits for it, and then it gets one review.
+  timestamp: 2026-12-07T01:24:19.644512+00:00
+- actor: claude-code
+  id: 01m971mw0hqq27cw4xervcfps1
+  text: |-
+    ### review — clean (the engine part of a0368afa)
+    - the engine part of a0368afa is complete, 0 findings
+    - evidence: `review sha 605de58b..73c22ce3`, run one time: 35 tasks attempted, 0 failed, 0 skipped. 3 findings confirmed and 7 refuted in the full range. No confirmed finding is on a line of this card.
+    - refuted by the engine, on a line of this card: `SessionsPayloadReader.swift:110` `swift/immutability` (the `var read` accumulator).
+    - The range also has d286c134 of this card, with 0 confirmed findings.
+    - not checked: this pass did not read a0368afa by hand. The findings of the part by hand do not change.
+    - next: the open findings of this card stay open.
+  timestamp: 2026-12-07T01:24:45.201573+00:00
 depends_on:
 - 01M96KVAP4WYMHX221940S4WQ9
+- 01M96ZDBNBGWP8B8TY0CWFTYJE
 position_column: review
 position_ordinal: '8280'
 title: 'Session catalog 2: add session and addSession'
@@ -166,5 +197,5 @@ General rules: no caller breaks (rule 3: an old name stays as an alias when its 
 
 > Scope: a0368afa, the part by hand, on a fixed copy of dac0247c. The lines are those of dac0247c. The engine part is open. The cause "a key with no value hides a key with a value" is gone for each parameter of each operation after the payload reaches the reader. It is still there in two places: the key `op`, and code mode before the reader. It is the same cause as in the iterations 1, 2 and 3, so the card is stuck.
 
-- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsPayloadReader.swift:159` `contract/blank-hides-value` — An `op` key with only space hides another spelling of `op` that has a value. The reader takes the op from `OperationResolver.explicitOpString(of:)`, which skips a null and an empty text, but not a text with only space. Thus `{"op": " ", "OP": "list sessions"}` gives `Unknown operation`, and the same call with `"op": ""` or `"op": null` gives the list. For the same reason, `{"op": " ", "id": "x", "title": "y"}` gives `Unknown operation`, and with `"op": ""` it runs `rename session`. This breaks the two rules at the start of the file: a key with no value never hides a key with a value, and a text with only space is no value. A copy of the reader, linked with the built Extras, gave these answers. Remove each blank spelling of `op` before the reader gets the op, and do the same for the payload that the reader gives back with no change. Add a test for null, an empty text and a text with only space, with a second spelling and with no op.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsPayloadReader.swift:159` `contract/blank-hides-value` — An `op` key with only space hides another spelling of `op` that has a value. The reader takes the op from `OperationResolver.explicitOpString(of:)`, which skips a null and an empty text, but not a text with only space. Thus `{"op": " ", "OP": "list sessions"}` gives `Unknown operation`, and the same call with `"op": ""` or `"op": null` gives the list. For the same reason, `{"op": " ", "id": "x", "title": "y"}` gives `Unknown operation`, and with `"op": ""` it runs `rename session`. This breaks the two rules at the start of the file: a key with no value never hides a key with a value, and a text with only space is no value. A copy of the reader, linked with the built Extras, gave these answers. Remove each blank spelling of `op` before the reader gets the op, and do the same for the payload that the reader gives back with no change. Add a test for null, an empty text and a text with only space, with a second spelling and with no op.
 - [ ] `Sources/FoundationModelsMultitool/Invocation/ToolInvoker.swift:213` `contract/blank-hides-value` — In code mode, `ToolInvoker.invokeNoting` changes and checks the payload before the reader of the sessions gets it, and it does not have the blank rule. So a blank key still hides another spelling with a value. (1) With no message about it: `tools.sessions.addSession({ message: "go", tags: "", Tags: ["new"] })`. The step `wrappingStringsInStringArrays` makes `tags` a list with one empty text, the reader reads this list as a value, and `SessionsToolInput.tagSet` drops the empty text. The session starts with no tag. The same payload in a call of the tool starts the session with the tag `new`. (2) With a refusal: `tools.sessions.renameSession({ id, title: null, Title: "y" })` gives `argument "title" must be string, got null`, but `{ id, Title: "y" }` sets the title. `listSessions({ includeRecorded: "", include_recorded: true })`, `listSessions({ kind: "", Kind: "root" })` and `listSessions({ limit: " ", LIMIT: 5 })` are refused too, and the tool accepts them. The invoker and the verb tool gave these results with a copy of the reader. The finding of iteration 1 asks for code mode too, and its test has only `folder`, which is an optional text. The table test calls the reader only, so it cannot find this. The invoker code is older than this change. Use the blank rule on the payload of a sessions verb before the first step of the invoker, with no change for other tools, and run the table of the parameters through the verb of code mode too.

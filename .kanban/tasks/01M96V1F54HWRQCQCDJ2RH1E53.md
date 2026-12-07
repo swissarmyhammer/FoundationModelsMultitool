@@ -53,6 +53,35 @@ comments:
     - still open: the 1 finding of the check by hand, Sources/FoundationModelsMultitool/Capabilities/Files/FolderTreeWatch.swift:111. Thus the card stays in review.
     - next: implement the finding, then review only the correction.
   timestamp: 2026-12-07T00:26:50.362545+00:00
+- actor: claude-code
+  id: 01m96zh7j98g2ey8nz4xhnc0ka
+  text: |
+    ### implement — changed
+    - evidence: branch other-root-search, commit d6726571. The new test suspends the queue of the watch, releases the watch, and checks that the handler stays until the queue continues. It failed with a direct release, and it passes with the release on the queue. It replaces the older test, because it also checks that the handler is released. One full `swift test`: 3714 tests in 310 suites passed.
+    - next: review
+  timestamp: 2026-12-07T00:47:48.809614+00:00
+- actor: claude-code
+  id: 01m96ztpkxnay56skpbqpd261r
+  text: |-
+    ### review — clean (the part by hand), the engine part is open
+    - evidence: d6726571~1..d6726571, 0 findings. The finding FolderTreeWatch.swift:111 is corrected.
+    - the new test fails with no correction, by reading: with a direct `callback.release()`, the handler is released at the end of the closure, while the queue is stopped, and the first check fails. The implementer also saw this failure in a run.
+    - the order is fixed: the queue is stopped before the release of the watch, the value is read before `resume()`, and the last wait ends only with the release of the handler. The test waits for no event of macOS and for no time.
+    - the older test is gone, and the new test also proves its rule: the handler is released at the end. The queue continues on each path, so no stopped queue is released.
+    - the change of the product is only that `queue` is visible to the tests, as `stream` is.
+    - tool rules: the five scripts gave 0 findings on the 2 changed Swift files.
+    - not checked: no build and no test ran in this review.
+    - next: the engine on d6726571~1..d6726571. The card stays in review until then.
+  timestamp: 2026-12-07T00:52:59.133955+00:00
+- actor: claude-code
+  id: 01m96zvyn77s71vv4qxg7x3av5
+  text: |-
+    ### finish iteration 2 — clean by hand, the engine part is open
+    - implement: changed — the test of the release order
+    - test: filtered run, 851 tests passed; the full run of the branch is open
+    - commit: d6726571 (other-root-search), not pushed
+    - review: 0 findings by hand; the card stays in review until the engine part is clean
+  timestamp: 2026-12-07T00:53:40.135833+00:00
 position_column: review
 position_ordinal: 8a80
 title: The test of the files watch does not depend on when macOS gives an event
@@ -79,4 +108,4 @@ The test "a file written on the disk reaches the subscription through the FSEven
 
 > The five scripts of `code-hygiene` (`disallowed-constructs`, `function-length`, `idioms`, `magic-numbers`, `missing-docs`) were run by hand on the 2 changed Swift files of 9c0c785a: 0 findings.
 
-- [ ] `Sources/FoundationModelsMultitool/Capabilities/Files/FolderTreeWatch.swift:111` `check by hand: missing tests` — No test covers the new order of the release: the callback is released in a later step of the serial queue, after a call that is in progress. The test `theReleaseOfTheWatchReleasesTheHandler` (`FilesGraphChangesTests.swift`) checks only that the handler is released at some time. If the line becomes `callback.release()` again, as before this commit, that test and each other test pass. Then the release can free the callback box while FSEvents is at the start of a call on the queue, and `handleEvents` reads freed memory. Add a test with a fixed order. Make `queue` visible to the tests, as `stream` is now. Stop the queue with `suspend()`, release the watch, and check that the handler is not released. Then call `resume()`, and check that the handler is released. The test waits for no event and for no time. This method was tried in a separate program with a copy of the watch: with the later step, the handler was not released while the queue was stopped; with the direct release, it was released.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/FolderTreeWatch.swift:111` `check by hand: missing tests` — No test covers the new order of the release: the callback is released in a later step of the serial queue, after a call that is in progress. The test `theReleaseOfTheWatchReleasesTheHandler` (`FilesGraphChangesTests.swift`) checks only that the handler is released at some time. If the line becomes `callback.release()` again, as before this commit, that test and each other test pass. Then the release can free the callback box while FSEvents is at the start of a call on the queue, and `handleEvents` reads freed memory. Add a test with a fixed order. Make `queue` visible to the tests, as `stream` is now. Stop the queue with `suspend()`, release the watch, and check that the handler is not released. Then call `resume()`, and check that the handler is released. The test waits for no event and for no time. This method was tried in a separate program with a copy of the watch: with the later step, the handler was not released while the queue was stopped; with the direct release, it was released.

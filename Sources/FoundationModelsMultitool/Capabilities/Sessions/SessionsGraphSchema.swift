@@ -45,6 +45,10 @@ struct SessionsGraphContext: GraphQLRunContext {
     /// `Mutation.continueExternalSession` and
     /// `Mutation.rebuildExternalSessionIndex` read it (D212).
     let externalSessionHost: (any ExternalSessionHost)?
+
+    /// The message source that the host gave the endpoint, or `nil` when no
+    /// host gave one. `Session.messages` reads it.
+    let messageSource: (any SessionTranscriptMessageSource)?
 }
 
 /// The root resolver of the `sessions` endpoint. It holds no state: each
@@ -85,7 +89,7 @@ struct SessionsGraphResolver: Sendable {
     ) async throws -> SessionsGraphSession? {
         do {
             return try await SessionsGraphSession.visible(context.referencedSession(arguments.id), in: context)
-        } catch let refusal as SessionsRefusal where refusal.kind == .invalidSessionID {
+        } catch let refusal as SessionsRefusal where refusal.kind == .notFound {
             return nil
         }
     }
@@ -105,7 +109,8 @@ struct SessionsGraphResolver: Sendable {
     func inbox(
         context: SessionsGraphContext, arguments: SessionsGraphInboxArguments
     ) async throws -> [SessionsGraphMessage] {
-        let id = try SessionsGraphInput.sessionID(arguments.sessionId)
+        let id = try SessionsToolInput.requiredSessionID(
+            arguments.sessionId.text, parameter: SessionsToolText.sessionIDParameter)
         guard let target = try await SessionsGraphSession.visible(id, in: context) else {
             return []
         }
@@ -260,31 +265,17 @@ extension SessionsGraphFilter {
     ///   is not a session id.
     func query() throws(SessionsRefusal) -> SessionQuery {
         let filter = SessionQuery(
-            workingDirectory: try SessionsToolInput.folder(cwd),
+            workingDirectory: try SessionsToolInput.folder(cwd, parameter: SessionsToolText.cwdParameter),
             agentID: agentId,
             tag: tag,
             kind: kind?.kind,
             state: state?.state,
-            parentID: try parentId.map(SessionsGraphInput.sessionID),
-            startedBy: try startedById.map(SessionsGraphInput.sessionID))
+            parentID: try SessionsToolInput.sessionID(parentId?.text, parameter: SessionsToolText.parentParameter),
+            startedBy: try SessionsToolInput.sessionID(
+                startedById?.text, parameter: SessionsToolText.startedByParameter))
         return SessionsToolInput.listQuery(
             filter, includeRecorded: includeRecorded, limit: limit,
             defaultingTo: SessionsGraphResolver.defaultListLimit)
-    }
-}
-
-/// The readers of the arguments of the `sessions` endpoint: the readers of
-/// the `sessions` tool, whose refusals are the coded errors of the endpoint.
-enum SessionsGraphInput {
-    /// The session id of an id argument, in any letter case, as the
-    /// `sessions` tool reads it.
-    ///
-    /// - Parameter id: The id argument.
-    /// - Returns: The session id.
-    /// - Throws: ``SessionsRefusal`` with the code `INVALID_SESSION_ID` when
-    ///   the id is not a session id.
-    static func sessionID(_ id: ToolkitID) throws(SessionsRefusal) -> ULID {
-        try SessionsToolInput.sessionID(id.text)
     }
 }
 
@@ -312,7 +303,8 @@ struct SessionsGraphAPI: API {
     /// in `SessionsGraphMutations.swift`, the `share` field of a session, the
     /// share mutations and their types are in `SessionsGraphShare.swift`,
     /// the `sessionPage` query and its
-    /// type are in `SessionsGraphPages.swift`, the `searchSessions` query and
+    /// type are in `SessionsGraphPages.swift`, the `messages` field of a session and
+    /// its types are in `SessionsGraphTranscript.swift`, the `searchSessions` query and
     /// its types are in `SessionsGraphSearch.swift`, the
     /// `SessionImportProvenance` type of the `importedFrom` field of a session
     /// is in `SessionsGraphProvenance.swift`, the `externalSessions` and
@@ -335,6 +327,9 @@ struct SessionsGraphAPI: API {
                 originEnum()
                 outcomeEnum()
                 exportFormatEnum()
+                transcriptMessageKindEnum()
+                transcriptMessageType()
+                transcriptMessagePageType()
                 sessionType()
                 senderType()
                 messageType()
@@ -554,6 +549,7 @@ struct SessionsGraphAPI: API {
             .description(
                 "The transcript of the session as text. It writes no file: save the text on your own disk. "
                     + "MISSING_EXPORTER when this server cannot export a session.")
+            messagesField()
             Field("unreadCount", at: SessionsGraphSession.unreadCount)
                 .description("The count of the unread messages to this session.")
             Field("ownedByViewer", at: SessionsGraphSession.ownedByViewer)

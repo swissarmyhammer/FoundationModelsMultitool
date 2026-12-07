@@ -1,6 +1,7 @@
 import Foundation
 @testable import FoundationModelsMultitool
 import FoundationModels
+import FoundationModelsExtras
 import FoundationModelsRouter
 import Testing
 
@@ -323,6 +324,22 @@ extension WebVerbArgumentTests {
         #expect(nextOffset == start + shown.count)
         #expect(result.content.contains("with offset \(nextOffset) to"))
         #expect(result.generatedContent.jsonString.utf16.count <= tokens)
+    }
+
+    /// The result of the full page has no `nextOffset`, and the result of a part
+    /// has one.
+    @Test("the result of a cut page fits in the budget of the host together with its nextOffset")
+    func aCutPageFitsWithItsNextOffset() async throws {
+        let fixture = try WebVerbFixture(routes: [
+            WebVerbFixture.pageURL: WebVerbFixture.textReply(
+                contentType: "text/plain", body: String(repeating: "a", count: 1_000))
+        ])
+        let tokens = 900
+
+        let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens)) { try await fixture.fetch() }
+
+        #expect(result.nextOffset != nil)
+        #expect(ModelTextBudget.countWithoutEscapes(result.generatedContent.jsonString) <= tokens)
     }
 
     @Test("a direct call with no budget and no maxCharacters gives the full page")

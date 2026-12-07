@@ -73,6 +73,18 @@ struct ModelTextRoomTests {
         #expect(cut.reduce(0) { $0 + $1.text.utf16.count } <= 400)
     }
 
+    /// A mark is longer than the text, and it would lose the text.
+    @Test("with no free tokens, a text that is smaller than a mark is whole", arguments: ["5", ""])
+    func aSmallTextInNoRoomIsWhole(_ text: String) async throws {
+        let result = try await Self.fitted(text, String(repeating: "b", count: 900), in: 0)
+        let single = try await ModelTextRoom.fit(text, in: .units(0)) { "Read on at \($0)." }
+
+        #expect(result[0].text == text)
+        #expect(!result[0].isCut)
+        #expect(result[1].isCut)
+        #expect(single == text)
+    }
+
     @Test("a second text that is smaller than a mark is never cut")
     func smallSecondText() async throws {
         let cut = try await Self.fitted(String(repeating: "a", count: 900), "ok", in: 400)

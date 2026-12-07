@@ -1311,7 +1311,7 @@ struct ShellExecuteTests {
     /// throws.
     static let callsWithNoCommand = [
         ExecuteArguments(command: " "),
-        ExecuteArguments(command: String(repeating: "a", count: ShellRunner.systemArgumentLimit)),
+        ExecuteArguments(command: String(repeating: "a", count: systemArgumentLimit + 1)),
         ExecuteArguments(command: "true", environment: "not an object"),
         ExecuteArguments(command: "true", environment: #"{"NAME": "a\nb"}"#),
         ExecuteArguments(command: "true", workingDirectory: "/absent-\(UUID().uuidString)"),

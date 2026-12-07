@@ -6,17 +6,23 @@ import ULID
 /// A snippet reads a text with the `fullText(id)` global. The mark of the cut
 /// gives the id to the model.
 ///
-/// **What frees the memory.** The store belongs to the `RegistryHolder` of one
-/// session. Only the tools of the session and its `RegistryStaging` hold that
-/// box. Thus the texts go away when the session ends and the host releases
-/// them. The store has no limit
-/// on the count or on the size: a removed text would be a silent loss. Only a
-/// cut text goes in, and the rest of a text that the store already has does
-/// not go in again.
+/// **What frees the memory.** The `runCode` tool of a session holds the store.
+/// Thus the texts go away when the session ends and the host releases its
+/// tools. The store has no limit on the count or on the size: a removed text
+/// would be a silent loss. Only a cut text goes in, and the rest of a text that
+/// the store already has does not go in again.
 ///
-/// **After a restart of the process** the store is empty. An id is a ULID, thus
-/// an old id never finds another text, and `fullText(id)` throws an error that
-/// says that the text is gone.
+/// **A fork of a session** has a store of its own (`MultiTool.forked()`). It
+/// starts with the texts of that moment, because the copied transcript has their
+/// marks. After the fork, neither session reads a new text of the other. When the
+/// host gives new tools to the fork (the `surface` of FoundationModelsRouter), the
+/// store of the fork is empty, and a mark in the copied transcript finds no text.
+///
+/// **A new `runCode` tool** has an empty store, also when the session and its
+/// transcript are not new. The host makes one after a restart of the process, and
+/// when it closes a session and opens it again in the same process. An id is a
+/// ULID, thus an old id never finds another text. `fullText(id)` then throws an
+/// error that names no cause, because the store cannot know the cause.
 final class FullTextStore: Sendable {
     /// A text of one result, and where it is in a text of the store.
     struct Source: Sendable {
@@ -31,7 +37,27 @@ final class FullTextStore: Sendable {
     }
 
     /// The texts by id.
-    private let texts = Mutex<[String: String]>([:])
+    private let texts: Mutex<[String: String]>
+
+    /// Makes a store.
+    ///
+    /// - Parameter texts: The first texts, by id.
+    private init(texts: [String: String]) {
+        self.texts = Mutex(texts)
+    }
+
+    /// Makes an empty store.
+    convenience init() {
+        self.init(texts: [:])
+    }
+
+    /// Makes a new store with the texts that this store has now. A later text of
+    /// one of the two stores is not in the other.
+    ///
+    /// - Returns: The new store.
+    func copy() -> FullTextStore {
+        FullTextStore(texts: texts.withLock { $0 })
+    }
 
     /// Finds the source of a text: the text of the store that ends with it, or
     /// the text itself with a new id.

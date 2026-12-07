@@ -42,7 +42,7 @@ final class ToolErrorRecord: Sendable {
     /// The record has no size limit of its own. `SnippetAnswer` makes the text
     /// fit in the budget of the host, together with the other text of the
     /// failure.
-    var list: String? {
+    var sentenceText: String? {
         let all = errors.withLock { $0 }
         return all.isEmpty ? nil : all.joined(separator: "; ") + "."
     }

@@ -39,6 +39,9 @@ struct ModelTextRoom: Sendable {
     /// result.
     private static let noRoom = ModelTextBudget(tokensLeft: { 0 }, countTokens: { $0.isEmpty ? 0 : 1 })
 
+    /// Each step of the binary search divides the range by this number.
+    private static let searchDivisor = 2
+
     /// Gives the form of a result that a model reads: the full result when it
     /// has no limit, else what `cutting` makes of it.
     ///
@@ -78,10 +81,10 @@ struct ModelTextRoom: Sendable {
     /// - Returns: The text, with the mark of the cut when it is cut.
     /// - Throws: See ``fit(_:in:cutting:)``.
     static func fit(
-        _ text: String, in budget: ModelTextBudget?, readingRest: (Int) -> String
+        _ text: String, in budget: ModelTextBudget?, readingRest: @escaping (Int) -> String
     ) async throws -> String {
         try await fit(text, in: budget) { room in
-            try await ModelText.fitted(text, in: room.budget, readingRest: readingRest).text
+            try await room.fitting([Part(text: text, readingRest: readingRest)], beside: "")[0].text
         }
     }
 
@@ -105,7 +108,16 @@ struct ModelTextRoom: Sendable {
     /// - Throws: The error of the token counter of the host.
     func holds(_ text: String) async throws -> Bool {
         guard let room = await budget.tokensForOneResult() else { return true }
-        return try await budget.countTokens(text) <= room
+        return try await countTokens(text) <= room
+    }
+
+    /// Counts the tokens of a text.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The tokens.
+    /// - Throws: The error of the token counter of the host.
+    func countTokens(_ text: String) async throws -> Int {
+        try await budget.countTokens(text)
     }
 
     /// Makes the texts of one result fit in the room together.
@@ -136,7 +148,7 @@ struct ModelTextRoom: Sendable {
         var wholeCount = 0
         var high = parts.count
         while wholeCount < high {
-            let middle = (wholeCount + high + 1) / 2
+            let middle = (wholeCount + high + 1) / Self.searchDivisor
             let candidate = whole[..<middle] + smallest[middle...]
             if try await holds(fixed + candidate.map(\.text).joined()) {
                 wholeCount = middle
@@ -145,6 +157,9 @@ struct ModelTextRoom: Sendable {
             }
         }
         guard wholeCount < parts.count else { return whole }
+        // Also the smallest forms do not fit, and the first text is smaller than
+        // its mark. A mark would use more tokens and lose the text.
+        guard smallest[wholeCount].isCut else { return smallest }
         let others = whole[..<wholeCount] + smallest[(wholeCount + 1)...]
         let cut = try await fitted(
             parts[wholeCount], beside: fixed + others.map(\.text).joined(), in: budget)

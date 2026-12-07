@@ -78,9 +78,12 @@ ambient context — there is no session to reach: `status()`,
 `cancel()`, and `elicit()` reject with a named, repairable error, and
 `notify()`/`progress()` are silent no-ops. None of the five traps.
 
-`fullText(id)` gives the full text of a `runCode` result of the same session that
-did not fit in the context of the model. It reaches only the texts that this
-session keeps in memory. An id that the session does not have throws an error.
+`fullText(id)` gives the full text of a `runCode` result that did not fit in the
+context of the model. It reaches only the texts that the `runCode` tool of this
+session keeps in memory. An id that the tool does not have throws an error.
+
+A fork of a session gets a copy of the texts of that moment. After the fork,
+neither session reads a new text of the other. When the host gives new tools to a fork, the fork has no old text.
 
 `wait` reaches nothing. The sandbox `wait()` is removed: a snippet that waits
 for a background run holds the model for every session on it, and a settled
@@ -263,7 +266,7 @@ has no guard. A host that mounts the shell must accept these rights, or use
 - **Memory of `fullText`** — the session keeps the full form of each cut
   `runCode` result until it releases its tools. There is no limit on the count
   or on the size. A text is in memory only, thus it is gone when the process
-  starts again.
+  starts again, and when the host closes the session and opens it again.
 - **Live snippets** — no number limits how many `runCode` snippets run or
   wait at the same time. A snippet executes JS only in short jobs, and a
   snippet that waits for a `tools.*` call holds no thread, only its

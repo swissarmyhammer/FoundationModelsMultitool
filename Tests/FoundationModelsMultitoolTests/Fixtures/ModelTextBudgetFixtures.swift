@@ -6,8 +6,9 @@ import ULID
 
 @testable import FoundationModelsMultitool
 
-// The host of the budget tests. FoundationModelsRouter gives no budget yet, thus
-// these fixtures give one, the same way as a host does.
+// The host of the budget tests. A session of FoundationModelsRouter gives a budget
+// from its context. These fixtures give a budget the same way, with a limit that
+// the test writes exactly.
 
 extension ModelTextBudget {
     /// A budget that counts one token for each UTF-16 unit, thus a test can
@@ -17,6 +18,24 @@ extension ModelTextBudget {
     /// - Returns: The budget.
     static func units(_ left: Int?) -> ModelTextBudget {
         ModelTextBudget(tokensLeft: { left }, countTokens: { $0.utf16.count })
+    }
+
+    /// A budget that counts each UTF-16 unit but the quotes and the escapes of
+    /// JSON. The JSON form of a JSON text then has the same count as the text,
+    /// thus no escape hides a key that a count does not have.
+    ///
+    /// - Parameter left: The free tokens.
+    /// - Returns: The budget.
+    static func unitsWithoutEscapes(_ left: Int) -> ModelTextBudget {
+        ModelTextBudget(tokensLeft: { left }, countTokens: countWithoutEscapes)
+    }
+
+    /// Counts a text as ``unitsWithoutEscapes(_:)`` does.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The count.
+    static func countWithoutEscapes(_ text: String) -> Int {
+        text.utf16.count { !"\"\\".utf16.contains($0) }
     }
 }
 

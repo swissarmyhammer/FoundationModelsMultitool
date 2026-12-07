@@ -18,8 +18,8 @@ struct SessionNamesTests {
 
     // MARK: - The expected tables
 
-    /// The parameters of the noun `session`, which the field `Session.export`
-    /// takes also.
+    /// The parameters of the noun `session`, which the fields `Session.export`
+    /// and `Session.messages` take also.
     private static let sessionParameters = [
         "id": ["sessionId", "sessionID", "session"],
         "agent": ["agentId"],
@@ -28,6 +28,7 @@ struct SessionNamesTests {
         "parentId": ["parent"],
         "startedBy": ["startedById"],
         "startedById": ["startedBy"],
+        "entry": ["entryId", "entryID"],
         "thoughts": ["includeThoughts"],
         "includeThoughts": ["thoughts"],
         "toolOutput": ["includeToolOutput"],
@@ -71,7 +72,7 @@ struct SessionNamesTests {
                 "forkSession": ["fork", "branch", "branchSession"],
                 "shareSession": ["share", "publish", "publishSession"],
             ],
-            "Subscription": ["changes": ["sessionChanges"]],
+            "Subscription": ["changes": ["sessionChanges", "sessionsChanges"]],
         ],
         arguments: [
             "Query.sessionPage": ["after": ["cursor"]],
@@ -79,7 +80,9 @@ struct SessionNamesTests {
                 "after": ["cursor"], "session": ["sessionId", "sessionID"], "archived": ["includeArchived"],
                 "first": ["limit"],
             ],
+            "Subscription.changes": ["after": ["since"]],
             "Session.export": sessionParameters,
+            "Session.messages": sessionParameters,
             "Mutation.addSession": ["message": ["firstMessage", "prompt", "text"]],
             "Mutation.startSession": ["cwd": ["folder"], "message": ["firstMessage", "prompt", "text"]],
             "Mutation.forkSession": ["message": ["firstPrompt", "prompt", "text"]],
@@ -103,12 +106,13 @@ struct SessionNamesTests {
             "source": ["agent", "from"],
             "limit": ["first"],
             "first": ["limit"],
+            "entry": ["entryId", "entryID"],
             "id": ["sourceId", "sourceID"],
             "folder": ["cwd"],
             "automated": ["includeAutomated"],
             "name": ["title"],
             "fromTurn": ["from_turn", "start"],
-            "turns": ["limit", "count"],
+            "turns": ["count"],
         ],
         rootFields: [
             "Query": [

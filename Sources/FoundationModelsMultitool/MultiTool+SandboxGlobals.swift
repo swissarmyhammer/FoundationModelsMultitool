@@ -405,7 +405,8 @@ extension MultiTool {
             /**
              * Gives the full text of a runCode result that did not fit in your context. The
              * mark at the end of that result names the id and the offset of the rest. It
-             * throws when the text is gone, because the process started again.
+             * throws when this session does not have the text now. Run the snippet that made
+             * the result again.
              * @returns string
              * @example return \(fullTextGlobalName)(id).slice(5120);
              */
@@ -415,7 +416,8 @@ extension MultiTool {
 
     /// Builds the synchronous global that gives the full text of a cut result.
     ///
-    /// A string returned to the model is kept as the string itself. Each other
+    /// A string is kept in the form that the model got: the string itself, or
+    /// its JSON text when only that form fits (see ``SnippetAnswer``). Each other
     /// value is kept as its JSON text, thus a snippet can also use
     /// `JSON.parse(fullText(id))`.
     ///
@@ -804,7 +806,7 @@ enum SandboxGlobalError: Error, Equatable, CustomStringConvertible {
         case .malformedFullTextID:
             return "\(MultiTool.fullTextGlobalName)(id) needs the id string that the mark at the end of a cut result names."
         case .fullTextGone(let id):
-            return "no full text has the id \"\(id)\". A full text is gone when the process starts again. "
+            return "no full text has the id \"\(id)\" in this session now. "
                 + "Run the snippet that made the result again."
         case .malformedElicitationRequest(let usage):
             return usage

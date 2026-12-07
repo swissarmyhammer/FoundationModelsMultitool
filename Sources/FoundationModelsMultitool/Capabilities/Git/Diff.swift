@@ -369,7 +369,8 @@ extension Diff {
                     let sentence = restSentence(of: change, isOldSide: field == \.beforeContent, in: mode)
                     contents.append((index, field))
                     parts.append(ModelTextRoom.Part(text: text) { _ in sentence })
-                    fitted.changes[index][keyPath: field] = nil
+                    // An empty text keeps its key in the count.
+                    fitted.changes[index][keyPath: field] = ""
                 }
             }
             let texts = try await room.countingJSON.fitting(parts, beside: fitted.generatedContent.jsonString)

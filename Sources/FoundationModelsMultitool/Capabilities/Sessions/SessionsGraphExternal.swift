@@ -24,7 +24,7 @@
 // subscription.
 //
 // The `folder` of each field: a call with no viewer is the agent of the caller session, so `.` is the folder of that
-// session. A client has no caller session, so `.` gives `INVALID_FOLDER`.
+// session. A client has no caller session, so `.` gives `INVALID_SESSION`.
 //
 // Who acts: a device of the user and the agent continue a session, as for a
 // start. An external client cannot continue a session, as it cannot start
@@ -253,13 +253,14 @@ struct SessionsGraphExternalSession: Sendable {
     let displayDate: DateTime
 
     /// The sessions of this server that a continue made from this session,
-    /// the oldest first. A viewer gets only the sessions that it can see.
-    private let continuations: [ExternalSessionContinuation]
+    /// the oldest first, and only the sessions that the viewer can see.
+    let continuedSessions: [SessionsGraphExternalSessionContinuation]
 
     /// Makes the object of an entry of the index.
     ///
-    /// - Parameter summary: The entry.
-    init(_ summary: ExternalSessionSummary) {
+    /// - Parameter session: The entry, as the viewer can see it.
+    init(_ session: SessionsVisibleExternalSession) {
+        let summary = session.summary
         source = summary.source
         sourceId = summary.sourceID
         path = summary.path
@@ -278,30 +279,7 @@ struct SessionsGraphExternalSession: Sendable {
         state = SessionsGraphExternalSessionState(summary.state)
         displayText = summary.displayText
         displayDate = DateTime(summary.displayDate)
-        continuations = summary.continuedSessions
-    }
-
-    /// Resolves `ExternalSession.continuedSessions`.
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call.
-    ///   - arguments: No argument.
-    /// - Returns: The sessions that a continue made from this session, the
-    ///   oldest first. An external client gets only those that it can see.
-    /// - Throws: An error of the directory.
-    func continuedSessions(
-        context: SessionsGraphContext, arguments _: NoArguments
-    ) async throws -> [SessionsGraphExternalSessionContinuation] {
-        guard context.viewerIsExternal else {
-            return continuations.map(SessionsGraphExternalSessionContinuation.init)
-        }
-        var visible: [SessionsGraphExternalSessionContinuation] = []
-        // A loop and not a `filter`: each check awaits the directory.
-        for continuation in continuations
-        where try await context.sessions.summary(of: continuation.sessionID) != nil {
-            visible.append(SessionsGraphExternalSessionContinuation(continuation))
-        }
-        return visible
+        continuedSessions = summary.continuedSessions.map(SessionsGraphExternalSessionContinuation.init)
     }
 }
 
@@ -346,9 +324,12 @@ struct SessionsGraphExternalSessionPage: Sendable {
 
     /// Makes the object of a page of the host.
     ///
-    /// - Parameter page: The page.
-    init(_ page: ExternalSessionPage) {
-        sessions = page.sessions.map(SessionsGraphExternalSession.init)
+    /// - Parameters:
+    ///   - page: The page.
+    ///   - visibility: The sessions that the viewer can see.
+    /// - Throws: The error of the directory.
+    init(_ page: ExternalSessionPage, visibleTo visibility: SessionsVisibility) async throws {
+        sessions = try await visibility.hidingContinuations(of: page.sessions).map(SessionsGraphExternalSession.init)
         indexState = SessionsGraphExternalIndexState(page.indexState)
         nextCursor = page.nextCursor
         unreadableSources = page.unreadableSources
@@ -395,9 +376,12 @@ struct SessionsGraphExternalSessionChange: Sendable {
 
     /// Makes the object of a change of the host.
     ///
-    /// - Parameter change: The change.
-    init(_ change: ExternalSessionChange) {
-        changed = change.changed.map(SessionsGraphExternalSession.init)
+    /// - Parameters:
+    ///   - change: The change.
+    ///   - visibility: The sessions that the viewer can see.
+    /// - Throws: The error of the directory.
+    init(_ change: ExternalSessionChange, visibleTo visibility: SessionsVisibility) async throws {
+        changed = try await visibility.hidingContinuations(of: change.changed).map(SessionsGraphExternalSession.init)
         removed = change.removed.map(SessionsGraphExternalSessionKey.init)
         indexState = SessionsGraphExternalIndexState(change.indexState)
         folderIndexState = change.folderIndexState.map(SessionsGraphExternalIndexState.init)
@@ -471,7 +455,7 @@ extension SessionsGraphResolver {
     /// - Returns: The page.
     /// - Throws: ``SessionsRefusal`` with the code
     ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host,
-    ///   `INVALID_FOLDER` for a folder that the step cannot read,
+    ///   `INVALID_SESSION` for a folder that the step cannot read,
     ///   `NO_SOURCE_ACCESS` and `EXTERNAL_SESSION_FAILED` for an error of the
     ///   host; `CancellationError`; the coded error of each error of the
     ///   directory.
@@ -480,8 +464,9 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphExternalSessionPage {
         try await Self.coding {
             let listArguments = arguments.listArguments(callerFolder: try await context.callerFolderOfDot())
-            return SessionsGraphExternalSessionPage(
-                try await SessionsToolContext.externalSessions(listArguments, with: context.externalSessionHost))
+            return try await SessionsGraphExternalSessionPage(
+                SessionsToolContext.externalSessions(listArguments, with: context.externalSessionHost),
+                visibleTo: context.sessions)
         }
     }
 
@@ -496,7 +481,7 @@ extension SessionsGraphResolver {
     /// - Returns: The counts.
     /// - Throws: ``SessionsRefusal`` with the code
     ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host,
-    ///   `INVALID_FOLDER` for a folder that the step cannot read, and
+    ///   `INVALID_SESSION` for a folder that the step cannot read, and
     ///   `EXTERNAL_SESSION_FAILED` for an error of the host;
     ///   `CancellationError`; the coded error of each error of the directory.
     func externalSessionCounts(
@@ -521,7 +506,7 @@ extension SessionsGraphResolver {
     ///   subscription.
     /// - Throws: ``SessionsRefusal`` with the code
     ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host, and
-    ///   `INVALID_FOLDER` for a folder that the step cannot read; the coded
+    ///   `INVALID_SESSION` for a folder that the step cannot read; the coded
     ///   error of each error of the directory.
     func externalSessionChanges(
         context: SessionsGraphContext, arguments: SessionsGraphExternalChangesArguments
@@ -545,7 +530,7 @@ extension SessionsGraphResolver {
     ///   `EXTERNAL_SESSION_FAILED`.
     /// - Throws: ``SessionsRefusal`` with the code
     ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host, and
-    ///   `BLANK_TEXT` for a blank source or id.
+    ///   `INVALID_SESSION` for a blank source or id.
     func externalSessionUpdates(
         context: SessionsGraphContext, arguments: SessionsGraphExternalUpdatesArguments
     ) async throws -> ExternalSessionUpdateSequence {
@@ -571,7 +556,7 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphSession {
         try await Self.coding {
             guard !context.viewerIsExternal else {
-                throw SessionsRefusal(.untrustedClient, SessionsGraphText.externalContinue)
+                throw SessionsRefusal(.externalClientReadOnly, SessionsGraphText.externalContinue)
             }
             _ = try context.actor(of: .continueExternalSession)
             let continueArguments = arguments.input.continueArguments(
@@ -592,9 +577,9 @@ extension SessionsGraphResolver {
     ///   - context: The context of the call, which gives the host.
     ///   - arguments: The input object, with the source.
     /// - Returns: True when the host started the rebuild.
-    /// - Throws: ``SessionsRefusal`` with the code `UNTRUSTED_CLIENT` for an
+    /// - Throws: ``SessionsRefusal`` with the code `EXTERNAL_CLIENT_READ_ONLY` for an
     ///   external client, `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint
-    ///   has no host, `BLANK_TEXT` for a blank source, `NO_SOURCE_ACCESS` for
+    ///   has no host, `INVALID_SESSION` for a blank source, `NO_SOURCE_ACCESS` for
     ///   a source that the host does not know or cannot read, and
     ///   `EXTERNAL_SESSION_FAILED` for a different error of the host;
     ///   `CancellationError`.
@@ -603,7 +588,7 @@ extension SessionsGraphResolver {
     ) async throws -> Bool {
         try await Self.coding {
             guard !context.viewerIsExternal else {
-                throw SessionsRefusal(.untrustedClient, SessionsGraphText.externalRebuild)
+                throw SessionsRefusal(.externalClientReadOnly, SessionsGraphText.externalRebuild)
             }
             _ = try await SessionsToolContext.rebuildExternalSessionIndex(
                 source: arguments.input.source, with: context.externalSessionHost)
@@ -617,7 +602,7 @@ extension SessionsGraphResolver {
 extension SessionsGraphAPI {
     /// The text of the rule of the folder `.` of an external session field.
     private static let externalDotFolderRule =
-        "For the agent, . is the folder of its session. A client has no session, so . gives INVALID_FOLDER."
+        "For the agent, . is the folder of its session. A client has no session, so . gives INVALID_SESSION."
 
     /// The text of the rule of each external session field with no host.
     private static let noExternalHostRule =
@@ -680,9 +665,9 @@ extension SessionsGraphAPI {
         SubscriptionField(
             "externalSessionChanges",
             at: { (change: ExternalSessionChange) in
-                { (_: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
+                { (context: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
                     -> SessionsGraphExternalSessionChange in
-                    SessionsGraphExternalSessionChange(change)
+                    try await SessionsGraphExternalSessionChange(change, visibleTo: context.sessions)
                 }
             },
             atSub: SessionsGraphResolver.externalSessionChanges
@@ -770,7 +755,7 @@ extension SessionsGraphAPI {
                         + "the session has none: then the name of the row is displayDate.")
             Field("displayDate", at: \.displayDate)
                 .description("The date of a row: lastDate, else modified.")
-            Field("continuedSessions", at: SessionsGraphExternalSession.continuedSessions)
+            Field("continuedSessions", at: \.continuedSessions)
                 .description(
                     "The sessions of this server that continueExternalSession made from this session, the oldest "
                         + "first. Empty when no continue made a session.")

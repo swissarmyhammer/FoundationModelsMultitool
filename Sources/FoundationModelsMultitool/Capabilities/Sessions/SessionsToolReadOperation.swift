@@ -1,0 +1,311 @@
+// The `read session` operation of the `sessions` tool: a read of a transcript
+// counts messages as a read of a file counts lines.
+//
+// The host gives the messages through a ``SessionTranscriptMessageSource``.
+// The operation, the `messages` field of a session in the `sessions` endpoint
+// and the `offset` of `read external session` select their page with one
+// rule, ``TranscriptPage``. No message is cut. Each error is a corrective
+// text, never a thrown model error.
+
+import FoundationModels
+import FoundationModelsExtras
+import Operations
+import ULID
+
+/// The messages that one read of a transcript asks for.
+struct TranscriptPageRequest: Sendable, Equatable {
+    /// The number of the first message, when the call gives no start.
+    static let defaultOffset = 1
+
+    /// The number of the first message, or `nil` when the call gives none.
+    let offset: Int?
+
+    /// The entry id of the first message, or `nil` when the call gives none.
+    /// It wins over ``offset``: the number of a message can change when the
+    /// host writes the history again, and the number of a search hit can thus
+    /// be old.
+    let entry: String?
+
+    /// The most messages.
+    let limit: Int
+
+    /// True to include the thoughts of the agent.
+    let includesThoughts: Bool
+
+    /// Reads the arguments of a call.
+    ///
+    /// - Parameters:
+    ///   - offset: The number of the first message, or `nil` for
+    ///     ``defaultOffset``.
+    ///   - entry: The entry id of the first message. `nil` and a text with
+    ///     only space are no entry.
+    ///   - limit: The most messages, or `nil` for the default of the list of
+    ///     sessions. A limit out of range is brought into range, as in that
+    ///     list.
+    ///   - thoughts: True to include the thoughts of the agent, or `nil` for
+    ///     false.
+    /// - Throws: ``SessionsRefusal`` with the code `INVALID_SESSION` for an
+    ///   offset less than ``defaultOffset``.
+    init(offset: Int?, entry: String?, limit: Int?, thoughts: Bool?) throws(SessionsRefusal) {
+        if let offset, offset < Self.defaultOffset {
+            throw SessionsRefusal(.invalidSession, SessionsToolText.invalidOffset(offset))
+        }
+        self.offset = offset
+        self.entry = Self.entry(entry)
+        self.limit = SessionsToolInput.listLimit(limit, defaultingTo: SessionQuery.defaultLimit)
+        includesThoughts = thoughts ?? false
+    }
+
+    /// The entry id of an argument.
+    ///
+    /// - Parameter text: The argument, or `nil`.
+    /// - Returns: The entry id as written, or `nil` for a text with only space.
+    static func entry(_ text: String?) -> String? {
+        text.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
+    }
+}
+
+/// A read of a transcript from an entry that the session does not have. The
+/// tool answers its corrective; the endpoint gives the `NOT_FOUND` of the
+/// toolkit.
+struct SessionsUnknownEntry: Error {
+    /// The entry id of the call.
+    let entry: String
+
+    /// The session, as the start of a sentence.
+    let sessionName: SessionsToolLine
+}
+
+/// One page of the messages of a transcript.
+struct TranscriptPage: Sendable, Equatable {
+    /// What the read asked for.
+    let request: TranscriptPageRequest
+
+    /// The messages of the page, in the order of their numbers.
+    let messages: [SessionTranscriptMessage]
+
+    /// The offset of the next page, or `nil` when no message follows.
+    let nextOffset: Int?
+
+    /// The number of the last message of the transcript, or 0 when the
+    /// transcript has no message.
+    let lastNumber: Int
+
+    /// The number that the page starts at: the number of the entry of the
+    /// request, else its offset.
+    let start: Int
+
+    /// True when the message at ``start`` is a thought that the read does not
+    /// give, so that the page starts after the message that the call names.
+    let hidesMessageAtStart: Bool
+
+    /// Selects a page of a transcript.
+    ///
+    /// A message with no entry id is never the entry of the request.
+    ///
+    /// The thoughts option does not change the numbers. When more than one
+    /// message has the entry id of the request, the page starts at the first
+    /// one. The next page starts at a number, also after a start at an entry.
+    ///
+    /// - Parameters:
+    ///   - transcript: Each message of the transcript, in the order of their
+    ///     numbers.
+    ///   - request: What the read asks for.
+    ///   - sessionName: The session, as the start of a sentence.
+    /// - Throws: ``SessionsUnknownEntry`` when no message has the entry id of
+    ///   the request, also when the request has an offset.
+    init(
+        of transcript: [SessionTranscriptMessage], for request: TranscriptPageRequest, sessionName: SessionsToolLine
+    ) throws(SessionsUnknownEntry) {
+        var start = request.offset ?? TranscriptPageRequest.defaultOffset
+        if let entry = request.entry {
+            guard let message = transcript.first(where: { $0.entryID == entry }) else {
+                throw SessionsUnknownEntry(entry: entry, sessionName: sessionName)
+            }
+            start = message.number
+        }
+        let shown = transcript.filter { message in
+            message.number >= start && (request.includesThoughts || message.kind != .thought)
+        }
+        self.start = start
+        self.request = request
+        messages = Array(shown.prefix(request.limit))
+        nextOffset = shown.dropFirst(request.limit).first?.number
+        lastNumber = transcript.last?.number ?? 0
+        hidesMessageAtStart =
+            !request.includesThoughts && transcript.contains { $0.number == start && $0.kind == .thought }
+    }
+}
+
+/// One page of the messages of an external session.
+struct ExternalTranscriptReading: Sendable {
+    /// The session.
+    let session: ExternalSessionID
+
+    /// The entry of the session in the index, or `nil` when the index has no
+    /// such session.
+    let summary: ExternalSessionSummary?
+
+    /// The page.
+    let page: TranscriptPage
+}
+
+/// Reads a range of the messages of the transcript of a session
+/// (`read session`).
+@Generable
+@Operation(
+    verb: "read", noun: "session",
+    description: """
+        Read the transcript of a session of this server, message by message, as you read a file line by line. Gives \
+        each message in full with its number, its kind, its author and its date, then the offset of the next \
+        message. Each user message, agent response, thought, message from another session, tool call and plan is \
+        one message.
+        """)
+struct ReadSession {
+    /// The session to read: its id, its short id or its slug.
+    @Guide(description: SessionsToolText.optionalSessionReference)
+    var id: String?
+
+    /// The number of the first message.
+    @Guide(
+        description: """
+            Optional. The number of the first message to give, from 1. `read session`: the default is 1. \
+            `read external session`: an offset gives messages in place of turns. Do not give it with fromTurn or turns.
+            """)
+    var offset: Int?
+
+    /// The entry id of the first message.
+    @Guide(description: SessionsToolText.entryGuide)
+    var entry: String?
+
+    /// The most messages to give.
+    @Guide(description: SessionsToolText.messageLimit)
+    var limit: Int?
+
+    /// True to include the thoughts of the agent.
+    @Guide(
+        description: """
+            Optional. True to include the thoughts of the agent. The default is false for `read session` and \
+            `export session`, and true for `share session`. The numbers of the messages are the same.
+            """)
+    var thoughts: Bool?
+}
+
+extension ReadSession {
+    /// Reads the messages of the session `id`, or of the caller session.
+    ///
+    /// - Parameter context: The shared context of the tool.
+    /// - Returns: The messages of the page, and the offset of the next
+    ///   message. A corrective for an offset that is not valid, an entry that
+    ///   the session does not have, a server with no message source, a call with no `id` and no caller, an id that
+    ///   names no session that the caller can see, and a source that fails.
+    func execute(in context: SessionsToolContext) async throws -> String {
+        do {
+            let request = try TranscriptPageRequest(offset: offset, entry: entry, limit: limit, thoughts: thoughts)
+            let source = try SessionsToolContext.requiredMessageSource(context.messageSource)
+            let summary = try await context.existingSummary(of: try await target(in: context))
+            return SessionsToolText.transcript(
+                try await SessionsToolContext.transcriptPage(of: summary.id, from: source, for: request), of: summary)
+        } catch {
+            return SessionsToolText.corrective(for: error)
+        }
+    }
+
+    /// The session that the call names, or the caller session for a call with
+    /// no `id`.
+    ///
+    /// - Parameter context: The shared context of the tool.
+    /// - Returns: The session id.
+    /// - Throws: ``SessionsRefusal`` for a call with no `id` and no caller, and
+    ///   what ``SessionsVisibility/sessionID(referencedBy:callerID:scope:)``
+    ///   throws.
+    private func target(in context: SessionsToolContext) async throws -> ULID {
+        guard let id else {
+            return try context.callerID(for: Self.opString)
+        }
+        return try await context.sessions.sessionID(referencedBy: id, callerID: context.callerID)
+    }
+}
+
+extension SessionsToolContext {
+    /// The message source of the host, for a read of a transcript.
+    ///
+    /// The `read session` operation and the `messages` field of the
+    /// `sessions` endpoint refuse a read with no source with this one refusal.
+    ///
+    /// - Parameter source: The message source of the host, or `nil`.
+    /// - Returns: The message source.
+    /// - Throws: ``SessionsRefusal`` with the code `MISSING_MESSAGE_SOURCE`
+    ///   when `source` is `nil`.
+    static func requiredMessageSource(
+        _ source: (any SessionTranscriptMessageSource)?
+    ) throws(SessionsRefusal) -> any SessionTranscriptMessageSource {
+        guard let source else {
+            throw SessionsRefusal(.missingMessageSource, SessionsToolText.noMessageSource)
+        }
+        return source
+    }
+
+    /// One page of the transcript of a session that the viewer can see: the
+    /// one read step of `read session` and of the `messages` field.
+    ///
+    /// - Parameters:
+    ///   - target: The session. The caller of this step checks that the viewer
+    ///     can see it.
+    ///   - source: The message source of the host.
+    ///   - request: What the read asks for.
+    /// - Returns: The page.
+    /// - Throws: ``SessionsRefusal`` with the code `READ_FAILED` when the
+    ///   source fails; ``SessionsUnknownEntry`` when the session does not have
+    ///   the entry of the request; `CancellationError` when the task of the
+    ///   call is cancelled.
+    static func transcriptPage(
+        of target: ULID, from source: any SessionTranscriptMessageSource, for request: TranscriptPageRequest
+    ) async throws -> TranscriptPage {
+        let transcript: [SessionTranscriptMessage]
+        do {
+            transcript = try await source.messages(of: target)
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            throw SessionsRefusal(.readFailed, SessionsToolText.readFailed(target, error: error))
+        }
+        return try TranscriptPage(of: transcript, for: request, sessionName: SessionsToolText.sessionName(target))
+    }
+
+    /// One page of the messages of an external session: the step of
+    /// `read external session` with an `offset` or an `entry`. After the read, the step
+    /// finds the entry of the session in the index, as the read of turns does.
+    ///
+    /// - Parameters:
+    ///   - arguments: What the read asks for.
+    ///   - request: The page. An external read gives no thoughts.
+    ///   - host: The external session host, or `nil` when the host gave none.
+    ///   - source: The message source, or `nil` when the host gave none.
+    /// - Returns: The page, and the facts of the index.
+    /// - Throws: ``SessionsRefusal`` for a server with no host, a blank source
+    ///   or id, a call that also counts turns, a server that cannot count the
+    ///   messages of the session, a source with no access, an unknown session,
+    ///   and a host that fails; ``SessionsUnknownEntry`` when the session does
+    ///   not have the entry of the request; `CancellationError` when the task
+    ///   of the call is cancelled.
+    static func readExternalMessages(
+        _ arguments: ExternalSessionReadArguments, for request: TranscriptPageRequest,
+        with host: (any ExternalSessionHost)?, from source: (any SessionTranscriptMessageSource)?
+    ) async throws -> ExternalTranscriptReading {
+        let host = try requiredExternalSessionHost(host)
+        let session = try externalSessionID(source: arguments.source, id: arguments.id)
+        guard arguments.fromTurn == nil, arguments.turns == nil else {
+            throw SessionsRefusal(.invalidSession, SessionsToolText.mixedMessagesAndTurns)
+        }
+        let messages = try await externalHostResult(failure: { SessionsToolText.externalReadFailed(session, $0) }) {
+            try await source?.messages(ofExternal: session)
+        }
+        guard let messages else {
+            throw SessionsRefusal(.missingMessageSource, SessionsToolText.noExternalMessages(session))
+        }
+        let page = try TranscriptPage(of: messages, for: request, sessionName: SessionsToolText.sessionName(session))
+        return ExternalTranscriptReading(
+            session: session, summary: try await externalSessionSummary(of: session, with: host), page: page)
+    }
+}

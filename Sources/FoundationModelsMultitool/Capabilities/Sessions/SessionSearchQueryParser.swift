@@ -259,7 +259,7 @@ struct SessionSearchQueryParser {
     static func query(of text: String, timeZone: TimeZone) throws(SessionsRefusal) -> SessionSearchQuery {
         let terms = SessionSearchScanner.terms(of: text)
         guard !terms.isEmpty else {
-            throw SessionsRefusal(.blankText, SessionsToolText.blankText(SessionsToolText.queryParameter))
+            throw SessionsRefusal(.invalidQuery, SessionsToolText.blankText(SessionsToolText.queryParameter))
         }
         var parser = SessionSearchQueryParser(timeZone: timeZone)
         for term in terms {

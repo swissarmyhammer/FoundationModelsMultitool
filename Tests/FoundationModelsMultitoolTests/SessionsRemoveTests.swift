@@ -21,6 +21,9 @@ struct SessionsRemoveTests {
     /// The op string of `archive session`.
     private static let archiveOp = "archive session"
 
+    /// The op string of `remove session`.
+    private static let removeOp = "remove session"
+
     /// The session of each case.
     private static let targetID = ULID()
 
@@ -88,24 +91,59 @@ struct SessionsRemoveTests {
     }
 
     /// The references that `archive session` refuses, for a session that is
-    /// archived before the call: that session, an unknown id, and the slug of
-    /// an archived session.
+    /// archived before the call: that session, an unknown id, the slug of an
+    /// archived session, and a blank text.
     static let refusedReferences = [targetID.ulidString, ULID().ulidString, "@build-fix", ""]
 
     @Test("remove session refuses a call as archive session does", arguments: refusedReferences)
     func aRemoveHasTheRefusalsOfAnArchive(_ id: String) async throws {
         let archived = try await Self.session(archived: true) { try await Self.call(Self.archiveOp, id, on: $0) }
-        let removed = try await Self.session(archived: true) { try await Self.call("remove session", id, on: $0) }
+        let removed = try await Self.session(archived: true) { try await Self.call(Self.removeOp, id, on: $0) }
 
         #expect(!archived.answer.hasPrefix("Archived"), "answer: \(archived.answer)")
         #expect(removed.answer == archived.answer)
         #expect(removed.session == archived.session)
     }
 
+    @Test("a remove with no caller session gives the corrective of an operation with no caller, and archives nothing")
+    func aRemoveWithNoCallerIsRefused() async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let target = Fixtures.summary()
+        directory.register(target)
+
+        let answer = try await Self.call(Self.removeOp, target.id.ulidString, on: directory)
+        let reply = try await Self.remove(target.id, on: directory)
+
+        #expect(answer.hasPrefix("\(Self.removeOp) acts for your own session"), "answer: \(answer)")
+        #expect(reply.codes == ["MISSING_CALLER"])
+        #expect(reply.messages == [answer])
+        #expect(try await Fixtures.summary(of: target.id, in: directory).state == .idle)
+    }
+
+    @Test("a remove with a slug of two sessions gives the answer of archive session, and archives nothing")
+    func aRemoveOfTwoSessionsIsRefused() async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let targets = [Fixtures.summary(title: "api tests"), Fixtures.summary(title: "api tests")]
+        targets.forEach(directory.register)
+
+        let (archived, removed) = try await Fixtures.asCaller(in: directory) { _ in
+            (
+                try await Self.call(Self.archiveOp, "@api-tests", on: directory),
+                try await Self.call(Self.removeOp, "@api-tests", on: directory)
+            )
+        }
+
+        #expect(removed == archived)
+        for target in targets {
+            #expect(removed.contains(target.id.ulidString), "answer: \(removed)")
+            #expect(try await Fixtures.summary(of: target.id, in: directory).state == .idle)
+        }
+    }
+
     @Test("unarchive session puts a removed session back")
     func anUnarchivePutsTheSessionBack() async throws {
         let restored = try await Self.session { directory in
-            _ = try await Self.call("remove session", Self.targetID.ulidString, on: directory)
+            _ = try await Self.call(Self.removeOp, Self.targetID.ulidString, on: directory)
             return try await Self.call("unarchive session", Self.targetID.ulidString, on: directory)
         }
 
@@ -128,7 +166,7 @@ struct SessionsRemoveTests {
     @Test("removeSession of an archived session gives ARCHIVED_SESSION with the text of the tool")
     func aSecondRemoveIsRefused() async throws {
         let byTool = try await Self.session(archived: true) { directory in
-            try await Self.call("remove session", Self.targetID.ulidString, on: directory)
+            try await Self.call(Self.removeOp, Self.targetID.ulidString, on: directory)
         }
         let byGraph = try await Self.session(archived: true) { try await Self.remove(Self.targetID, on: $0) }
 
