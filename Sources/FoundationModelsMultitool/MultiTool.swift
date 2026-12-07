@@ -171,7 +171,8 @@ extension MultiTool {
         ///     it, so this call starts nothing and awaits nothing. Give an
         ///     embedder with an `embeddingIdentity`: the open sessions with an
         ///     equal catalog then share one embed. With no identity each
-        ///     searcher embeds the catalog, and this call writes one
+        ///     session embeds the catalog again (the two searchers of one
+        ///     session share one embed), and this call writes one
         ///     `catalog embedding not shared` log record.
         ///   - sampleModel: the model that writes the runnable sample snippet
         ///     of `searchTools`, or `nil` (the default) to leave sample

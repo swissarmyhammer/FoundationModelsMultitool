@@ -47,14 +47,14 @@ struct SessionNamesTests {
         verbs: [
             "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
             "edit": ["update", "change", "rename"], "export": ["save"], "fork": ["branch"],
-            "remove": ["delete", "rm", "del", "archive"], "search": ["grep"],
+            "remove": ["delete", "rm", "del", "archive"], "search": ["grep", "find"],
         ],
         parameters: sessionParameters,
         rootFields: [
             "Query": [
                 "sessions": ["listSessions", "allSessions"],
                 "session": ["showSession", "getSession", "checkSession"],
-                "searchSessions": ["grepSessions"],
+                "searchSessions": ["grepSessions", "findSessions"],
                 "sessionPage": ["sessionsPage", "pagedSessions"],
             ],
             "Mutation": [
@@ -194,7 +194,7 @@ struct SessionNamesTests {
         "sessions.exportSession": ["savesession"],
         "sessions.forkSession": ["branchsession"],
         "sessions.removeSession": ["deletesession", "rmsession", "delsession", "archivesession"],
-        "sessions.searchSessions": ["grepsessions"],
+        "sessions.searchSessions": ["grepsessions", "findsessions"],
         "sessions.showShare": ["getshare"],
         "sessions.addShare": ["createshare", "newshare"],
         "sessions.editShare": ["updateshare", "changeshare", "refreshshare"],
@@ -209,9 +209,9 @@ struct SessionNamesTests {
         #expect(rows.filter { !$0.binds }.isEmpty)
     }
 
-    @Test("only the tool has the verb alias find")
-    func onlyTheToolHasFind() {
-        #expect(SessionNames.toolVerbAliases == ["find": "search"])
+    @Test("find is the search of the sessions, in the tool and in the endpoint")
+    func findIsTheSearch() {
+        #expect(SessionNames.session.verbs["search"] == ["grep", "find"])
     }
 
     @Test("archive is an alias of remove, rename is an alias of edit, and an operation or a mutation names itself")

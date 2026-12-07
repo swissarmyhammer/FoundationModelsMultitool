@@ -108,14 +108,17 @@ struct FilesGraphSearchTests {
         #expect(try Self.match(for: alias, rules: rules) == .notFound)
     }
 
+    /// `find` names a search, never a list (catalog contract, the user
+    /// 2026-12-07). The files endpoint has no search field yet, so a `find`
+    /// name names no list (card 01M98A8VK8FJCHQJPRNJDXGEKT).
     @Test(
-        "each name with the general query verb find names the query of its noun",
+        "a name with the verb find names no list",
         arguments: [
             ("findFiles", "files"), ("filesFind", "files"), ("getFindFiles", "files"), ("findDiffs", "diffs"),
             ("findCursor", "cursor"),
         ])
-    func eachFindNameNamesTheQueryOfItsNoun(name: String, query: String) throws {
-        #expect(try Self.match(for: name) == .found(canonical: query))
+    func eachFindNameNamesNoList(name: String, query: String) throws {
+        #expect(try Self.match(for: name) != .found(canonical: query))
     }
 
     @Test("glob answers a call by each of its aliases", arguments: ["globFiles", "matchFiles"])
@@ -132,13 +135,13 @@ struct FilesGraphSearchTests {
         #expect(try reply.object(alias)["fileCount"] as? Int == 1)
     }
 
-    @Test("findFiles gives the file tree, as files does")
-    func findFilesGivesTheTree() async throws {
-        let items = try await Self.sourceTree().run("{ findFiles { path } }").list("findFiles")
+    @Test("findFiles is not the file tree: find names a search, and the files search comes with its card")
+    func findFilesIsNotTheTree() async throws {
+        let reply = try await Self.sourceTree().run("{ findFiles { path } }")
 
-        #expect(
-            items.map { $0["path"] as? String }
-                == ["README.md", "Sources", "Sources/main.swift", "Sources/util.swift"])
+        withKnownIssue("findFiles is the search of the files: card 01M98A8VK8FJCHQJPRNJDXGEKT") {
+            #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
+        }
     }
 
     // MARK: - The skipped files

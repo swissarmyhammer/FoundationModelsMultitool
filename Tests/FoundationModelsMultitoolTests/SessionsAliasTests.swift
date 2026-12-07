@@ -492,18 +492,17 @@ struct SessionsAliasTests {
         #expect(reply.rewrote(name, to: "sessionPage"), "rewrites: \(reply.rewrites)")
     }
 
-    /// `find` has two older meanings, and no caller may break (D86): the tool
-    /// searches the transcripts, and the general query verb `find` of the
-    /// toolkit lists the sessions.
-    @Test("find keeps its meaning in the tool and in the endpoint")
+    /// `find` is the universal alias of a search (catalog contract): the tool
+    /// and the endpoint search the transcripts.
+    @Test("find is the search in the tool and in the endpoint")
     func findKeepsItsTwoMeanings() async throws {
         let setup = try Setup()
 
         let search = try await setup.call("search sessions", [("query", "parser")])
         let find = try await setup.call("find sessions", [("query", "parser")])
-        let reply = try await setup.run("{ findSessions { id } }")
+        let reply = try await setup.run("{ findSessions(query: \"parser\") { nextCursor } }")
 
         #expect(find == search)
-        #expect(reply.rewrote("findSessions", to: "sessions"), "rewrites: \(reply.rewrites)")
+        #expect(reply.rewrote("findSessions", to: "searchSessions"), "rewrites: \(reply.rewrites)")
     }
 }

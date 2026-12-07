@@ -376,6 +376,8 @@ enum SessionsToolText {
             return "This server cannot fork a session. Start a new session instead."
         case .importUnsupported:
             return "This server cannot import a session. Start a new session instead."
+        case .unknownMessage(let id):
+            return "No message to this session has the id \(id.description). Nothing changed."
         }
     }
 

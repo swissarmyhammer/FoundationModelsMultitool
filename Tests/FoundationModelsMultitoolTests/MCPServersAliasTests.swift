@@ -98,7 +98,7 @@ struct MCPServersAliasTests {
         singular: "mcpServer", plural: "mcpServers",
         verbs: [
             "list": ["all"], "show": ["get"], "add": ["create", "new"], "edit": ["update", "change"],
-            "remove": ["delete", "rm", "del"],
+            "remove": ["delete", "rm", "del"], "search": ["find"],
         ],
         nouns: ["server"],
         rootFields: [

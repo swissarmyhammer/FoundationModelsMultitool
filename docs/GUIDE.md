@@ -129,6 +129,7 @@ same path guard and the same change journal:
   | `pattern` | `query`, `regex`, `regexp`, `search`, `expression` |
   | `find` | `oldText`, `oldString`, `old`, `search`, `from`, `before`, `original` |
   | `replace` | `newText`, `newString`, `new`, `to`, `after`, `replacement` |
+  | `limit` | `first`, for a page of a list or a search (the standard name of the catalog) |
 
   `name` is not an alias of `path`. In `tools.files`, `id` and `fileId` are the
   path only when the call gives no other name for it: `{ file: "a.txt", id: "7" }`
@@ -238,9 +239,11 @@ same path guard and the same change journal:
 
   `add`, `create`, `new`, `update`, `change`, `all` and `allFiles` work only as
   `tools.files.<name>`.
-- `allFiles`, `listFiles` and `findFiles` have two meanings. In the endpoint they
-  are `Query.files`. In `tools.files`, `allFiles` is `list`, and `listFiles` and
-  `findFiles` are `glob`.
+- `allFiles` and `listFiles` have two meanings. In the endpoint they are
+  `Query.files`. In `tools.files`, `allFiles` is `list`, and `listFiles` and
+  `findFiles` are `glob`. In the endpoint, `find` names a search and never a
+  list, so `findFiles` is not `Query.files`; it becomes the search of the files
+  with card 01M98A8VK8FJCHQJPRNJDXGEKT.
 
 ### Web
 
@@ -427,6 +430,10 @@ endpoint to the clients of the host. The two read one table of names
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `mcpServerChanges` |
 
+The table of names (`MCPServerNames`) also has the standard names of the catalog
+that the noun does not use yet: `find` is the alias of the verb `search`, for
+`search mcp servers` of card 01M98AB8EBB3R9A58NEGV0WEKM.
+
 - A client that follows the servers does three steps. First it queries `cursor`,
   then it queries the servers in a second request, then it subscribes to
   `changes(after:)` with that cursor. One request with both is not safe, because
@@ -500,7 +507,7 @@ These are the operations that a session has as each catalog noun has them:
 | `add session` | `create`, `new`, `start` | `Mutation.addSession` | `add`, `create`, `new`, `createSession`, `newSession` |
 | `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` | `edit`, `update`, `change`, `rename`, `editSession`, `changeSession`, `renameSession` |
 | `remove session` | `delete`, `rm`, `del`, `archive` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `archive`, `deleteSession`, `rmSession`, `delSession`, `archiveSession` |
-| `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions` |
+| `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions`, `findSessions` |
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `sessionChanges`, `sessionsChanges` |
 
@@ -523,7 +530,8 @@ These are the operations that a session has as each catalog noun has them:
   `removeTags` removes tags; the other tags stay. A tag in the two lists is
   refused. So two callers
   do not lose a change.
-- `findSessions` of the endpoint is `Query.sessions`, and not a search.
+- `find` is the universal alias of a search: `find sessions` and `findSessions`
+  search the transcripts, as `search sessions` and `searchSessions` do.
 - `Mutation.startSession`, with the alias `start`, is the old form of
   `addSession`. Its input has `agentId` and `cwd`.
 

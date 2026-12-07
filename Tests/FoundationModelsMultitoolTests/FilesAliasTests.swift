@@ -287,7 +287,6 @@ struct FilesAliasTests {
     static let queryNames = [
         ("listFiles", "files", "{ listFiles { path } }"),
         ("allFiles", "files", "{ allFiles { path } }"),
-        ("findFiles", "files", "{ findFiles { path } }"),
         ("tree", "files", "{ tree { path } }"),
         ("fileTree", "files", "{ fileTree { path } }"),
         ("getFile", "file", #"{ getFile(id: "a.txt") { path } }"#),

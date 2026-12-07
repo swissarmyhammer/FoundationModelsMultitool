@@ -155,7 +155,7 @@ public struct SessionsTool: Tool, OperationDescribing {
                 externalSessionHost: endpoint.externalSessionHost, messageSource: endpoint.messageSource),
             operations: Self.operations,
             resolver: OperationResolver(
-                nouns: SessionNames.tables, verbAliases: SessionNames.toolVerbAliases,
+                nouns: SessionNames.tables,
                 defaultOp: SessionNames.defaultOp),
             // Only Extras 8571cd8 and later has this argument: an older Extras, whose schema has false texts, does not
             // compile.

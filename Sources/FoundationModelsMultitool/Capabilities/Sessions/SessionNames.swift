@@ -27,19 +27,6 @@ enum SessionNames {
     /// Each table of the package, for the tool and for the endpoint.
     static let tables = [session, message, inbox, share, externalSession, externalSessionIndex]
 
-    /// The verb aliases that only the tool has.
-    ///
-    /// `find sessions` is `search sessions` in the tool. In the endpoint,
-    /// `findSessions` is `sessions`, because `find` is a general query verb
-    /// of the toolkit. No caller may break (D86), so each side keeps its
-    /// meaning, and `find` is not in the table of the noun.
-    ///
-    /// This difference is a decision of the catalog contract. Do not make the
-    /// two sides the same: the contract wants the same parameters and the
-    /// same parameter aliases on the two sides, but the verb aliases of the
-    /// tool and the root field aliases of the endpoint can be different.
-    static let toolVerbAliases = ["find": SearchSessions.verb]
-
     /// The operation of a call with no `op` whose keys fit more than one
     /// operation: `edit session`. Such a call with an `id` and a `title` ran
     /// `rename session` before, and `edit session` gives the same answer.
@@ -198,6 +185,11 @@ enum SessionNames {
         return table
     }()
 
+    /// The universal alias of a search (catalog contract, the user
+    /// 2026-12-07: "find needs to be a universal alias for search"): `find
+    /// sessions` and `findSessions` are the search, on the two sides.
+    static let findVerb = "find"
+
     /// The old verb of an archive: an alias of ``RemoveSession``.
     static let archiveVerb = "archive"
 
@@ -217,7 +209,7 @@ enum SessionNames {
         AddSession.verb: ["create", "new", startVerb], EditSession.verb: ["update", "change", renameVerb],
         ExportSession.verb: ["save"],
         ForkSession.verb: ["branch"], RemoveSession.verb: ["delete", "rm", "del", archiveVerb],
-        SearchSessions.verb: ["grep"],
+        SearchSessions.verb: ["grep", findVerb],
     ]
 
     /// The verb aliases of the noun `share`.

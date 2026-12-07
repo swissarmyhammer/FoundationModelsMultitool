@@ -25,7 +25,7 @@ sessions: untag session
 sessions: remove session
   Archive a session: stop all its work, also its background runs, and hide it from the lists until an `edit session` with archived false.
 sessions: fork session
-  Copy the history of a session to a new session in the same folder, which starts work at once when you give a message and can change files.
+  Copy the history of a session to a new session in the same folder, which can change files; a source that is not live opens too, and the messages that wait in its inbox can then start a turn of the source.
 sessions: export session
   Write the transcript of a session to a Markdown file in the session folder, over an existing file only with replace true.
 sessions: show share
