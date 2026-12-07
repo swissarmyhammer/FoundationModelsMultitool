@@ -82,6 +82,19 @@ comments:
     - commit: 677b4e08, a8e599e5
     - review: findings — by hand, SessionsToolText+Read.swift:6 (cause in SessionsToolText.swift:236) and SessionsToolText+External.swift:389; the engine part is open
   timestamp: 2026-12-06T23:49:06.835263+00:00
+- actor: claude-code
+  id: 01m96xf30132pshzzh589q08nt
+  text: |-
+    ### New requirement from ACPAgent, accepted by the coordinator (same branch, before the push)
+    The number of a search hit is not always the number of the same message later. A history file from an earlier build gets another order on a resume, and a rebuilt history has new ids.
+    - `read session` also takes the entry id to name the start, beside `offset`. The name is `entry`, unless the contract or another parameter speaks against it. A call with no `op` must not start to mean another operation.
+    - With the two, when they do not agree, the entry id wins, and the answer says which number that entry has now.
+    - When the entry id is not in the session, the answer says so and shows no other message, also when the call gives a valid number.
+    - The number alone stays valid.
+    - The endpoint has the same argument and the same rule on `Session.messages`. A search hit gives `messageNumber` and the entry id, in the tool and in the endpoint.
+    - The documents of the port say the rule, and why a host must give a stable `entryID`.
+    - Cases: the entry is a hidden thought (the text of an offset of a hidden thought); two entries with one id (the first one); an empty entry id is none; the next page continues by number, with no entry lost or given two times. `read external session` gets it only if the host gives the messages with numbers.
+  timestamp: 2026-12-07T00:11:41.441808+00:00
 position_column: review
 position_ordinal: '8680'
 title: 'Session catalog 7: read session, where a line is a message'
