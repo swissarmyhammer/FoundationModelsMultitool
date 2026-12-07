@@ -329,6 +329,8 @@ extension Diff {
     /// - Parameter arguments: The texts, the files, or none.
     /// - Returns: The counts and the changes, or the correction. The contents
     ///   fit in the budget of the call, when the host gives one.
+    /// - Throws: `CancellationError` when the task of the call is cancelled:
+    ///   the call of `runCode` ended, and nobody reads the answer.
     internal func call(arguments: DiffArguments) async throws -> GitDiffResult {
         let budget = ToolContext.current?.modelTextBudget
         let mode = DiffMode(arguments)
@@ -338,6 +340,7 @@ extension Diff {
             case .file: fileDiff(arguments)
             case .automatic: automaticDiff()
             }
+        try Task.checkCancellation()
         return try await Self.fitting(diff, of: mode, in: budget)
     }
 
@@ -479,12 +482,25 @@ extension Diff {
     ///   a root in no repository and for a status that cannot be read.
     private func automaticDiff() -> GitDiffResult {
         context.status().resolve(corrective: Self.corrective) { status in
-            let files = status.allFiles.map { path in
-                automaticChange(ofFile: path, renamedFrom: status.oldPathsOfRenamedFiles[path])
-            }
-            let diff = Self.semanticDiff(of: files)
+            let diff = Self.semanticDiff(of: automaticChanges(of: status))
             return result(of: diff, fileCount: diff.fileCount)
         }
+    }
+
+    /// The changed file of each file of the status, against HEAD.
+    ///
+    /// The loop over the files reads the cancel of its task, thus a call of
+    /// `runCode` that ends stops the reads of the files. The list is then
+    /// partial, and ``call(arguments:)`` reads the cancel. Internal, not
+    /// private, thus a gate test calls it in a cancelled task.
+    ///
+    /// - Parameter status: The status of the root.
+    /// - Returns: The changed files, in the order of the status.
+    func automaticChanges(of status: GitStatus) -> [SemanticFileChange] {
+        Array(
+            status.allFiles.lazy.prefix { _ in !Task.isCancelled }.map { path in
+                automaticChange(ofFile: path, renamedFrom: status.oldPathsOfRenamedFiles[path])
+            })
     }
 
     // MARK: Steps

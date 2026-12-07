@@ -15,6 +15,10 @@
 // ``LibGit2StatusGroup/flags``). A file can be in two groups, for example a
 // staged change with a second change that is not staged.
 //
+// The cancel: `git_status_list_new` has no callback, thus the read of the
+// status runs to its end. The loop over the entries reads the cancel at each
+// entry.
+//
 // git.md § "Spike result", the free table: each entry and each
 // `git_diff_delta` belong to the status list, thus the layer copies each path
 // before it frees the list.
@@ -140,7 +144,8 @@ extension LibGit2Repository {
     ///     entry. The status list owns the entry, thus `copy` must copy each
     ///     path that it keeps.
     /// - Returns: The copied values, in the order of libgit2 (by path).
-    /// - Throws: ``LibGit2Error`` when the status cannot be read.
+    /// - Throws: ``LibGit2Error`` when the status cannot be read;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
     func statusEntries<Value>(
         show: git_status_show_t, flags: UInt32, copying copy: (git_status_entry) -> Value?
     ) throws(LibGit2Error) -> [Value] {
@@ -150,9 +155,11 @@ extension LibGit2Repository {
         options.flags = flags
         let list = try LibGit2.makeHandle { list in git_status_list_new(&list, handle, &options) }
         defer { git_status_list_free(list) }
-        return (0..<git_status_list_entrycount(list)).compactMap { position in
-            git_status_byindex(list, position).flatMap { entry in copy(entry.pointee) }
+        return try (0..<git_status_list_entrycount(list)).map { position throws(LibGit2Error) in
+            try LibGit2.checkCancellation()
+            return git_status_byindex(list, position).flatMap { entry in copy(entry.pointee) }
         }
+        .compactMap(\.self)
     }
 
     /// Copies the paths and the flags of one status entry.

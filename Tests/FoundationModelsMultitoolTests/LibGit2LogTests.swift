@@ -128,6 +128,6 @@ struct LibGit2LogTests {
         limit: Int
     ) throws -> LibGit2Log? {
         try LibGit2Repository(discoveringFrom: repository.workDirectory)
-            .log(fromRevision: revision, touching: path, limit: limit)
+            .log(fromRevision: revision, touching: path, skip: 0, limit: limit)
     }
 }

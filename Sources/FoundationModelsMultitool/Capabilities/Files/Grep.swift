@@ -158,6 +158,9 @@ extension Grep {
     /// - Parameter arguments: What to search for, where, and how to shape
     ///   the answer.
     /// - Returns: The mode-shaped matches, or the correction.
+    /// - Throws: `CancellationError` when the task of the call is cancelled:
+    ///   a cancel stops the git-aware listing of the files, and the answer
+    ///   would hold no file.
     func call(arguments: GrepArguments) async throws -> GrepResult {
         let output = await GrepEngine().run(
             pattern: arguments.pattern,
@@ -169,6 +172,7 @@ extension Grep {
             outputMode: arguments.outputMode,
             in: context
         )
+        try Task.checkCancellation()
         switch output {
         case .content(let matches):
             return GrepResult(
