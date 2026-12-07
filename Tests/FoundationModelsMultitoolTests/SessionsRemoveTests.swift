@@ -18,8 +18,11 @@ import ULID
 struct SessionsRemoveTests {
     private typealias Fixtures = SessionsToolFixtures
 
-    /// The op string of `archive session`.
+    /// The name `archive session`: an alias of `remove session`.
     private static let archiveOp = "archive session"
+
+    /// The op string of `edit session`, which archives with `archived` true.
+    private static let editOp = "edit session"
 
     /// The op string of `remove session`.
     private static let removeOp = "remove session"
@@ -61,6 +64,21 @@ struct SessionsRemoveTests {
         try await SessionsTool(directory: directory).call(arguments: Fixtures.payload(op, [("id", id)]))
     }
 
+    /// Calls `edit session` with `archived` on one session.
+    ///
+    /// - Parameters:
+    ///   - archived: True to archive the session, false to unarchive it.
+    ///   - id: The session reference.
+    ///   - directory: The directory.
+    /// - Returns: The answer of the tool.
+    /// - Throws: What the tool throws.
+    private static func edit(
+        archived: Bool, _ id: String, on directory: InMemorySessionDirectory
+    ) async throws -> String {
+        try await SessionsTool(directory: directory).call(
+            arguments: Fixtures.payload(editOp, [("id", id), ("archived", archived)]))
+    }
+
     /// Runs `removeSession` of one id.
     ///
     /// - Parameters:
@@ -77,12 +95,17 @@ struct SessionsRemoveTests {
             on: SessionsGraph.endpoint(of: directory))
     }
 
-    /// The names of `remove session`.
-    static let removeOps = ["remove session", "delete session", "rm session", "del session", "remove", "delete"]
+    /// The names of `remove session`, also its alias `archive session`.
+    static let removeOps = [
+        "remove session", "delete session", "rm session", "del session", "remove", "delete", "archive session",
+        "archive",
+    ]
 
-    @Test("remove session gives the state and the answer of archive session", arguments: removeOps)
+    @Test("remove session gives the state and the answer of edit session with archived true", arguments: removeOps)
     func aRemoveIsAnArchive(_ op: String) async throws {
-        let archived = try await Self.session { try await Self.call(Self.archiveOp, Self.targetID.ulidString, on: $0) }
+        let archived = try await Self.session {
+            try await Self.edit(archived: true, Self.targetID.ulidString, on: $0)
+        }
         let removed = try await Self.session { try await Self.call(op, Self.targetID.ulidString, on: $0) }
 
         #expect(archived.session.state == .archived)
@@ -90,19 +113,31 @@ struct SessionsRemoveTests {
         #expect(removed.answer == archived.answer)
     }
 
-    /// The references that `archive session` refuses, for a session that is
-    /// archived before the call: that session, an unknown id, the slug of an
-    /// archived session, and a blank text.
-    static let refusedReferences = [targetID.ulidString, ULID().ulidString, "@build-fix", ""]
+    /// The references that an archive refuses, for a session that is
+    /// archived before the call: that session, an unknown id and the slug of
+    /// an archived session.
+    static let refusedReferences = [targetID.ulidString, ULID().ulidString, "@build-fix"]
 
-    @Test("remove session refuses a call as archive session does", arguments: refusedReferences)
+    @Test("remove session refuses a call as edit session with archived true does", arguments: refusedReferences)
     func aRemoveHasTheRefusalsOfAnArchive(_ id: String) async throws {
-        let archived = try await Self.session(archived: true) { try await Self.call(Self.archiveOp, id, on: $0) }
+        let archived = try await Self.session(archived: true) { try await Self.edit(archived: true, id, on: $0) }
         let removed = try await Self.session(archived: true) { try await Self.call(Self.removeOp, id, on: $0) }
 
         #expect(!archived.answer.hasPrefix("Archived"), "answer: \(archived.answer)")
         #expect(removed.answer == archived.answer)
         #expect(removed.session == archived.session)
+    }
+
+    @Test(
+        "archive session, the alias of remove session, gives the answer of remove session",
+        arguments: refusedReferences + [""])
+    func theArchiveAliasGivesTheAnswerOfARemove(_ id: String) async throws {
+        let archived = try await Self.session(archived: true) { try await Self.call(Self.archiveOp, id, on: $0) }
+        let removed = try await Self.session(archived: true) { try await Self.call(Self.removeOp, id, on: $0) }
+
+        #expect(!removed.answer.hasPrefix("Archived"), "answer: \(removed.answer)")
+        #expect(archived.answer == removed.answer)
+        #expect(archived.session == removed.session)
     }
 
     @Test("a remove with no caller session gives the corrective of an operation with no caller, and archives nothing")
@@ -120,7 +155,7 @@ struct SessionsRemoveTests {
         #expect(try await Fixtures.summary(of: target.id, in: directory).state == .idle)
     }
 
-    @Test("a remove with a slug of two sessions gives the answer of archive session, and archives nothing")
+    @Test("a remove with a slug of two sessions gives the answer of an edit with archived true, and archives nothing")
     func aRemoveOfTwoSessionsIsRefused() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let targets = [Fixtures.summary(title: "api tests"), Fixtures.summary(title: "api tests")]
@@ -128,7 +163,7 @@ struct SessionsRemoveTests {
 
         let (archived, removed) = try await Fixtures.asCaller(in: directory) { _ in
             (
-                try await Self.call(Self.archiveOp, "@api-tests", on: directory),
+                try await Self.edit(archived: true, "@api-tests", on: directory),
                 try await Self.call(Self.removeOp, "@api-tests", on: directory)
             )
         }
@@ -140,11 +175,11 @@ struct SessionsRemoveTests {
         }
     }
 
-    @Test("unarchive session puts a removed session back")
+    @Test("edit session with archived false puts a removed session back")
     func anUnarchivePutsTheSessionBack() async throws {
         let restored = try await Self.session { directory in
             _ = try await Self.call(Self.removeOp, Self.targetID.ulidString, on: directory)
-            return try await Self.call("unarchive session", Self.targetID.ulidString, on: directory)
+            return try await Self.edit(archived: false, Self.targetID.ulidString, on: directory)
         }
 
         #expect(restored.session.state == .idle, "answer: \(restored.answer)")
@@ -152,7 +187,9 @@ struct SessionsRemoveTests {
 
     @Test("removeSession gives the id and the archived session")
     func theMutationGivesTheSession() async throws {
-        let archived = try await Self.session { try await Self.call(Self.archiveOp, Self.targetID.ulidString, on: $0) }
+        let archived = try await Self.session {
+            try await Self.edit(archived: true, Self.targetID.ulidString, on: $0)
+        }
         let removed = try await Self.session { try await Self.remove(Self.targetID, on: $0) }
         let payload = try removed.answer.object("removeSession")
         let session = try #require(payload["session"] as? [String: Any])
@@ -174,7 +211,7 @@ struct SessionsRemoveTests {
         #expect(byGraph.answer.messages == [byTool.answer])
     }
 
-    @Test("an external client removes a session that it sees but does not own, as archiveSession does")
+    @Test("an external client removes a session that it sees but does not own, as an archive of updateSession does")
     func anExternalClientRemovesASeenSession() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let owned = Fixtures.summary()

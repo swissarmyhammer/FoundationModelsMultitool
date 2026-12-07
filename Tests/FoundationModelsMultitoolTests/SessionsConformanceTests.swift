@@ -40,10 +40,10 @@ struct SessionsConformanceTests {
     /// `SessionsGraphShareTests`) prove the rules.
     private static let ownAccess = Set(
         [
-            "updateSession", "tagSession", "untagSession", "renameSession", "pinSession", "unpinSession", "forkSession",
-            "shareSession", "updateSessionShare", "stopSharingSession",
+            "updateSession", "tagSession", "untagSession", "forkSession", "addShare", "updateShare",
+            "removeShare",
         ].map { GraphQLCatalogOwnAccess($0, reason: "an external client changes the sessions that it owns") }
-            + ["removeSession", "archiveSession", "unarchiveSession"].map {
+            + ["removeSession"].map {
                 GraphQLCatalogOwnAccess($0, reason: "an external client archives the sessions that it can see")
             }
             + ["sendMessage", "replyMessage"].map {
@@ -62,6 +62,21 @@ struct SessionsConformanceTests {
     private static let filterObjectProblem =
         "The parameter agent of list sessions has no argument of the same name in Query.sessions."
 
+    /// The problems of the page check of Extras dec6769 that stay until
+    /// `Query.sessions` gives a `SessionPage` with `first` and `after` (card
+    /// 01M98A8HVE0Z6WPPV6E1FF5WEC, X9 of 01M98APTVSZE603RZFE4RAPJZJ). The
+    /// change breaks TestudoApp, which reads `sessions` and `sessionPage`. Only
+    /// these exact texts are known: each other problem fails the test, and the
+    /// known issue fails when the page comes.
+    private static let pageProblems: Set = [
+        "The field Query.sessions has no argument first.",
+        "The field Query.sessions has no argument after.",
+        "The field Query.sessions does not give a non-null SessionPage.",
+        "The parameter limit of list sessions has no alias first.",
+        "The argument after of Query.sessions has no alias cursor.",
+        "The argument first of Query.sessions has no alias limit.",
+    ]
+
     @Test("the tool and the endpoint conform to the catalog contract of the noun session")
     func theNounConforms() async throws {
         // The check sends each mutation of `ownAccess`, so this directory is
@@ -74,7 +89,24 @@ struct SessionsConformanceTests {
             noun: SessionNames.session, columns: [], oneSided: Self.oneSided, hostMakesKey: true,
             ownAccess: Self.ownAccess)
 
-        #expect(problems.filter { $0 != Self.filterObjectProblem } == [])
+        #expect(problems.filter { $0 != Self.filterObjectProblem && !Self.pageProblems.contains($0) } == [])
+        withKnownIssue("Query.sessions gives no page yet: card 01M98A8HVE0Z6WPPV6E1FF5WEC") {
+            #expect(problems.filter(Self.pageProblems.contains) == [])
+        }
+    }
+
+    /// `read inbox` is a name that the catalog contract does not have (rule
+    /// 5: a message is a noun, and there is no `read inbox`). It stays until
+    /// `edit message` can mark some messages read: card
+    /// 01M98NHYXFFSG17Z78911DP6EW, which waits for the `markRead(_:of:)` of the
+    /// Router and Extras (decision of the coordinator, 2026-12-07, option A).
+    @Test("read inbox is a stated name outside the contract, until edit message comes")
+    func readInboxIsAStatedName() throws {
+        let opStrings = try SessionsTool(directory: InMemorySessionDirectory()).operationDescriptors.map(\.opString)
+
+        withKnownIssue("read inbox stays until card 01M98NHYXFFSG17Z78911DP6EW") {
+            #expect(!opStrings.contains("read inbox"))
+        }
     }
 
     @Test("the filter of the endpoint has each filter of list sessions, and no more")

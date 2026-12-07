@@ -133,7 +133,7 @@ struct ToolParameterDescriptionTests {
 
     @Test("a description that is a constant is in the schema")
     func aConstantDescriptionIsInTheSchema() throws {
-        let operation = try #require(PinSession.parameterMetadata.first { $0.name == "id" })
+        let operation = try #require(TagSession.parameterMetadata.first { $0.name == "id" })
 
         #expect(operation.description == SessionsToolText.optionalSessionReference)
     }

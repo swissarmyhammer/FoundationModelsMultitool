@@ -405,7 +405,7 @@ struct ShellHistoryOpsTests {
         let gone = try await recordCompletedCommand(in: state, lines: ["word"])
         let folder = try #require(await state.record(commandID: gone)).output.folder
         for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
-            try FileManager.default.removeItem(at: file)
+            try ShellOutputReadFailureTests.Damage.gone.apply(to: file)
         }
         let read = try await recordCompletedCommand(in: state, lines: ["word"])
 
@@ -413,7 +413,7 @@ struct ShellHistoryOpsTests {
 
         #expect(found.matches.map(\.commandID) == [read])
         #expect(found.unreadCommands?.map(\.commandID) == [gone])
-        #expect(found.unreadCommands?.first?.reason == "its files were removed")
+        #expect(found.unreadCommands?.first?.reason == ShellOutputReadFailureTests.Damage.gone.reason)
         let json = found.generatedContent.jsonString
         #expect(json.contains("\"unreadCommands\""), "the result was: \(json)")
     }

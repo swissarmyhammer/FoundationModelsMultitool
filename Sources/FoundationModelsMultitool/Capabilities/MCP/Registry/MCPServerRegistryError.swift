@@ -38,6 +38,10 @@ public enum MCPServerRegistryError: Error, Equatable, Sendable, CustomStringConv
     /// other transport than the transport of the server.
     case conflictingTransport(server: String)
 
+    /// The change gives tags to add and to remove, and a tag is in the two
+    /// lists.
+    case tagsInBothLists(server: String, tags: [String])
+
     /// The text of the refusal, with what to do.
     public var description: String {
         switch self {
@@ -67,6 +71,9 @@ public enum MCPServerRegistryError: Error, Equatable, Sendable, CustomStringConv
         case .conflictingTransport(let server):
             "The change of MCP server \"\(server)\" mixes the two transports. Give a command with args and env "
                 + "(stdio), or a url with headers (http)."
+        case .tagsInBothLists(let server, let tags):
+            "The change of MCP server \"\(server)\" gives the tags \(tags.joined(separator: ", ")) in addTags and in "
+                + "removeTags. Give each tag in one list. Nothing changed."
         }
     }
 

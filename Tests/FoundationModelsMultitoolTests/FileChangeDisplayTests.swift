@@ -252,7 +252,7 @@ struct FileChangeDisplayTests {
         try await Self.withGround(seeding: [("gone.txt", Self.editedBefore)]) { ground in
             let path = ground.path("gone.txt")
             let result = try await Self.mounted(Delete.self, in: ground)
-                .call(arguments: DeleteArguments(path: path, directory: nil))
+                .call(arguments: DeleteArguments(path: path))
 
             #expect(result.correction == nil)
             #expect(

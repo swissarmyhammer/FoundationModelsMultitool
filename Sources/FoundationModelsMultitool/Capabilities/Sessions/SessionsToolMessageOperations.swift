@@ -35,7 +35,7 @@ import ULID
         An agent is a session: @<agent name> reaches the session with that slug, and starts a new session of the \
         agent when no session has it. #tag reaches each live session with the tag. Gives what happened at each \
         target.
-        """)
+        """, facts: [.send, .delegate])
 struct SendMessage {
     /// The address of the message.
     @Guide(
@@ -74,7 +74,7 @@ extension SendMessage {
     description: """
         Reply to the session that sent you a message, with a message that cannot be taken back and can start a turn \
         there. Gives what happened at the target.
-        """)
+        """, facts: [.send, .delegate])
 struct ReplyMessage {
     /// The id of the message to answer.
     @Guide(description: "The id of a message that you got, from readInbox.")

@@ -2,6 +2,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import Graphiti
 import GraphQL
 
@@ -22,12 +23,18 @@ struct MCPServersGraphAPI: API {
     /// One root field of the schema.
     typealias SchemaField = FieldComponent<MCPServersGraphResolver, MCPServersGraphContext>
 
-    /// The text of the name argument of a server.
-    private static let nameDescription = "The name of the MCP server."
+    /// The text of the id of a server.
+    private static let idDescription = "The id of the MCP server: its name. name is an alias."
 
     /// The text of the secret inputs.
     private static let secretDescription =
         "Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference."
+
+    /// The text of the `first` argument of a page.
+    private static let firstDescription = "The most servers of the page. The default is 10."
+
+    /// The text of the `after` argument of a page.
+    private static let afterDescription = "The nextCursor of the page before. None: the first page."
 
     /// Builds the schema.
     ///
@@ -37,25 +44,44 @@ struct MCPServersGraphAPI: API {
         try SchemaBuilder(MCPServersGraphResolver.self, MCPServersGraphContext.self)
             .addToolkitScalars()
             .addToolkitIDScalar()
+            .addDiagnostics(at: MCPServersGraphResolver.diagnostics)
             .add {
                 transportEnum()
-                changeKindEnum()
+                connectionStateEnum()
                 settingType()
+                connectionType()
                 serverType()
+                pageType()
+                searchItemType()
+                searchPageType()
                 changeType()
                 settingInput()
                 addInput()
                 updateInput()
                 removeInput()
-                enableInput()
+                removePayloadType()
             }
             .addQuery {
-                Field("mcpServers", at: MCPServersGraphResolver.mcpServers)
-                    .description("The MCP servers of this Mac, in their stored order.")
-                Field("mcpServer", at: MCPServersGraphResolver.mcpServer) {
-                    Argument("name", at: \.name).description(nameDescription)
+                Field("mcpServers", at: MCPServersGraphResolver.mcpServers) {
+                    Argument("first", at: \.first).defaultValue(MCPServerPages.defaultLimit)
+                        .description(firstDescription)
+                    Argument("after", at: \.after).description(afterDescription)
                 }
-                .description("One MCP server, or null when no server has the name.")
+                .description("One page of the MCP servers of this Mac, in their stored order.")
+                Field("mcpServer", at: MCPServersGraphResolver.mcpServer) {
+                    Argument("id", at: \.id).description(idDescription)
+                }
+                .description("One MCP server, or null when no server has the id.")
+                Field("searchMCPServers", at: MCPServersGraphResolver.searchMCPServers) {
+                    Argument("query", at: \.query)
+                        .description(FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
+                    Argument("first", at: \.first).defaultValue(MCPServerPages.defaultLimit)
+                        .description(firstDescription)
+                    Argument("after", at: \.after).description(afterDescription)
+                }
+                .description(
+                    "One page of the MCP servers that match a query, the best match first. INVALID_QUERY for a "
+                        + "query that does not parse, INVALID_CURSOR for a cursor of another query.")
                 Field("cursor", at: MCPServersGraphResolver.cursor)
                     .description(GraphQLChangeFeedText.cursor)
             }
@@ -68,24 +94,21 @@ struct MCPServersGraphAPI: API {
                     Argument("input", at: \.input).description("The server and the fields to change.")
                 }
                 .description(
-                    "Changes the given fields of one MCP server in its place: a rename, the command, the url, and "
-                        + "the other fields. A field that is not given does not change. Gives the server.")
+                    "Changes the given fields of one MCP server in its place: a rename, the command, the url, the "
+                        + "switch and the other fields. A field that is not given does not change. Gives the server.")
                 Field("removeMCPServer", at: MCPServersGraphResolver.removeMCPServer) {
                     Argument("input", at: \.input).description("The server.")
                 }
-                .description("Removes one MCP server. Gives the server as it was.")
-                Field("setMCPServerEnabled", at: MCPServersGraphResolver.setMCPServerEnabled) {
-                    Argument("input", at: \.input).description("The server and its new switch.")
-                }
-                .description("Turns one MCP server on or off. Gives the server.")
+                .description(
+                    "Removes one MCP server with all its settings, with no undo. Gives the id, and the item that "
+                        + "applies after the remove: always null, because a server has one list and no layer.")
             }
             .addSubscription {
                 SubscriptionField(
                     "changes",
-                    at: { (entry: ChangeLogEntry<MCPServerChange>) in
-                        { (_: MCPServersGraphContext, _: MCPServersGraphChangesArguments) async throws
-                            -> MCPServersGraphChange in
-                            MCPServersGraphChange(entry)
+                    at: { (entry: ChangeLogEntry<ChangedIDs>) in
+                        { (_: MCPServersGraphContext, _: MCPServersGraphChangesArguments) async throws -> IDChange in
+                            IDChange(entry)
                         }
                     },
                     atSub: MCPServersGraphResolver.changes
@@ -94,10 +117,10 @@ struct MCPServersGraphAPI: API {
                         .description("The cursor to resume after, from the cursor query or a change. None: from now.")
                 }
                 .description(
-                    "The changes of the MCP servers after a cursor, one server each. You can get a change "
-                        + "that your state already has: read the server of each change again. "
-                        + "RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and "
-                        + "your state. \(GraphQLChangeFeedText.order)")
+                    "The changes of the MCP servers after a cursor. A change means: read the server of each id "
+                        + "again. You can get a change that your state already has. RESYNC_REQUIRED ends it when a "
+                        + "change after the cursor is lost: forget your cursor and your state. "
+                        + GraphQLChangeFeedText.order)
             }
             .build()
     }
@@ -115,16 +138,17 @@ struct MCPServersGraphAPI: API {
         .description("How the host reaches an MCP server.")
     }
 
-    /// The `MCPServerChangeKind` enum.
+    /// The `MCPServerConnectionState` enum.
     ///
     /// - Returns: The enum.
-    private static func changeKindEnum() -> SchemaType {
-        Enum(MCPServersGraphChangeKind.self, as: "MCPServerChangeKind") {
-            Value(.added).description("A new server.")
-            Value(.updated).description("A changed server: a rename, a switch or another field.")
-            Value(.removed).description("A removed server.")
+    private static func connectionStateEnum() -> SchemaType {
+        Enum(MCPServerConnectionState.self, as: "MCPServerConnectionState") {
+            Value(.connecting).description("The connect runs.")
+            Value(.ready).description("The connection is up, and the session has the tools of the server.")
+            Value(.disconnected).description("The host disconnected the server.")
+            Value(.faulted).description("The last connect failed. The reason tells why.")
         }
-        .description("The kind of a change of an MCP server.")
+        .description("The state of one live connection of an MCP server.")
     }
 
     // MARK: Object types
@@ -141,12 +165,25 @@ struct MCPServersGraphAPI: API {
         .description("One env variable or one header of an MCP server.")
     }
 
+    /// The `MCPServerConnection` type.
+    ///
+    /// - Returns: The type.
+    private static func connectionType() -> SchemaType {
+        Type(MCPServersGraphConnection.self, as: "MCPServerConnection") {
+            Field("sessionId", at: \.sessionId).description("The session that has the connection.")
+            Field("state", at: \.state).description("The state of the connection.")
+            Field("reason", at: \.reason).description("The reason of a fault, or null.")
+        }
+        .description("One live connection of an MCP server in one session.")
+    }
+
     /// The `MCPServer` type.
     ///
     /// - Returns: The type.
     private static func serverType() -> SchemaType {
         Type(MCPServersGraphServer.self, as: "MCPServer") {
-            Field("name", at: \.name).description("The name: the id of the server and the noun of its tools.")
+            Field("id", at: \.id).description("The id: the name of the server and the noun of its tools.")
+            Field("name", at: \.name).description("The name: the same text as the id.")
             Field("enabled", at: \.enabled).description("True when the host connects the server.")
             Field("transport", at: \.transport).description("How the host reaches the server.")
             Field("command", at: \.command).description("The absolute path of the program (STDIO), or null.")
@@ -154,28 +191,62 @@ struct MCPServersGraphAPI: API {
             Field("env", at: \.env).description("The env variables of the program (STDIO), sorted by name.")
             Field("url", at: \.url).description("The url of the endpoint (HTTP), or null.")
             Field("headers", at: \.headers).description("The headers of each request (HTTP), sorted by name.")
+            Field("tags", at: \.tags).description("The tags of the server, sorted.")
+            Field("connections", at: \.connections)
+                .description("The live connections of the server, one for each session that has it.")
+            Field("diagnostics", at: \.diagnostics).description("Each rule that the stored server breaks.")
         }
         .description("One MCP server of this Mac.")
+    }
+
+    /// The `MCPServerPage` type.
+    ///
+    /// - Returns: The type.
+    private static func pageType() -> SchemaType {
+        Type(MCPServersGraphPage.self, as: "MCPServerPage") {
+            Field("items", at: \.items).description("The servers of the page.")
+            Field("nextCursor", at: \.nextCursor).description("The cursor of the next page, or null on the last page.")
+        }
+        .description("One page of the MCP servers.")
+    }
+
+    /// The `MCPServerSearchItem` type.
+    ///
+    /// - Returns: The type.
+    private static func searchItemType() -> SchemaType {
+        Type(MCPServersGraphSearchItem.self, as: "MCPServerSearchItem") {
+            Field("item", at: \.item).description("The server.")
+            Field("snippets", at: \.snippets).description("The parts of the text that match. A server has none.")
+        }
+        .description("One MCP server of a search.")
+    }
+
+    /// The `MCPServerSearchPage` type.
+    ///
+    /// - Returns: The type.
+    private static func searchPageType() -> SchemaType {
+        Type(MCPServersGraphSearchPage.self, as: "MCPServerSearchPage") {
+            Field("items", at: \.items).description("The servers of the page, the best match first.")
+            Field("nextCursor", at: \.nextCursor).description("The cursor of the next page, or null on the last page.")
+            Field("unknownKeys", at: \.unknownKeys)
+                .description("The metadata keys of the query that no server has. Show them when the page is empty.")
+        }
+        .description("One page of a search of the MCP servers.")
     }
 
     /// The `MCPServerChange` type.
     ///
     /// - Returns: The type.
     private static func changeType() -> SchemaType {
-        Type(MCPServersGraphChange.self, as: "MCPServerChange") {
+        Type(IDChange.self, as: "MCPServerChange") {
             Field("cursor", at: \.cursor).description("The cursor that resumes the subscription after this change.")
             Field("at", at: \.at).description("The time of the change.")
-            Field("kind", at: \.kind).description("The kind of the change.")
-            Field("name", at: \.name).description("The name of the server after the change.")
-            Field("previousName", at: \.previousName)
-                .description("The name of the server before the change. It differs after a rename.")
-            Field("server", at: \.server).description("The server after the change, or as it was before a remove.")
-            Field("added", at: \.added).description("The name of the server that the change added, or none.")
+            Field("added", at: \.added).description("The ids of the new servers: read them.")
             Field("changed", at: \.changed)
-                .description("The name of the server that the change changed, after a rename too, or none.")
-            Field("removed", at: \.removed).description("The name of the server that the change removed, or none.")
+                .description("The ids of the servers that changed, also the new id of a rename: read them again.")
+            Field("removed", at: \.removed).description("The ids that went away, also the old id of a rename.")
         }
-        .description("One change of one MCP server, with the whole server, so a client updates one row.")
+        .description("One change of the MCP servers or of their connections. Each id is the name of a server.")
     }
 
     // MARK: Input objects
@@ -196,7 +267,7 @@ struct MCPServersGraphAPI: API {
     /// - Returns: The input object.
     private static func addInput() -> SchemaType {
         Input(MCPServersGraphAddInput.self, as: "AddMCPServerInput") {
-            InputField("name", at: \.name).description(MCPServerRegistry.nameRule)
+            InputField("id", at: \.id).description(MCPServerRegistry.nameRule)
             InputField("command", at: \.command).description("STDIO: the absolute path of the program.")
             InputField("args", at: \.args).description("STDIO: the arguments of the program.")
             InputField("env", at: \.env).description("STDIO: the plain env values. Give a secret in envSecrets.")
@@ -207,6 +278,7 @@ struct MCPServersGraphAPI: API {
             InputField("headerSecrets", at: \.headerSecrets).description("HTTP: \(secretDescription)")
             InputField("envSecrets", at: \.envSecrets).description("STDIO: \(secretDescription)")
             InputField("enabled", at: \.enabled).defaultValue(true).description("True to connect the server.")
+            InputField("tags", at: \.tags).description("The tags of the server.")
         }
         .description("A new MCP server: give a command (STDIO) or a url (HTTP), not both.")
     }
@@ -216,8 +288,8 @@ struct MCPServersGraphAPI: API {
     /// - Returns: The input object.
     private static func updateInput() -> SchemaType {
         Input(MCPServersGraphUpdateInput.self, as: "UpdateMCPServerInput") {
-            InputField("name", at: \.name).description(nameDescription)
-            InputField("newName", at: \.newName).description("The new name.")
+            InputField("id", at: \.id).description(idDescription)
+            InputField("newName", at: \.newName).description("The new name, which is the new id.")
             InputField("command", at: \.command)
                 .description("The new program. On an HTTP server, it changes the server to STDIO.")
             InputField("args", at: \.args).description("The new arguments.")
@@ -226,9 +298,26 @@ struct MCPServersGraphAPI: API {
             InputField("headers", at: \.headers).description("The new headers: they replace all headers.")
             InputField("headerSecrets", at: \.headerSecrets).description(secretDescription)
             InputField("envSecrets", at: \.envSecrets).description(secretDescription)
-            InputField("enabled", at: \.enabled).description("The new switch.")
+            InputField("enabled", at: \.enabled)
+                .description(
+                    "True turns the server on, false turns it off, for the sessions that start after the change; a "
+                        + "session that runs now keeps its connections.")
+            InputField("addTags", at: \.addTags).description("The tags to add. The other tags stay.")
+            InputField("removeTags", at: \.removeTags)
+                .description("The tags to remove. The other tags stay. A tag in the two lists is INVALID_MCP_SERVER.")
         }
         .description("The fields of one MCP server to change. A field that is not given does not change.")
+    }
+
+    /// The `RemoveMCPServerPayload` type.
+    ///
+    /// - Returns: The type.
+    private static func removePayloadType() -> SchemaType {
+        Type(MCPServersGraphRemovePayload.self, as: "RemoveMCPServerPayload") {
+            Field("id", at: \.id).description("The id of the removed server: its name.")
+            Field("item", at: \.item).description("The server that applies after the remove: always null.")
+        }
+        .description("The result of removeMCPServer.")
     }
 
     /// The `RemoveMCPServerInput` input object.
@@ -236,19 +325,8 @@ struct MCPServersGraphAPI: API {
     /// - Returns: The input object.
     private static func removeInput() -> SchemaType {
         Input(MCPServersGraphRemoveInput.self, as: "RemoveMCPServerInput") {
-            InputField("name", at: \.name).description(nameDescription)
+            InputField("id", at: \.id).description(idDescription)
         }
         .description("The MCP server to remove.")
-    }
-
-    /// The `SetMCPServerEnabledInput` input object.
-    ///
-    /// - Returns: The input object.
-    private static func enableInput() -> SchemaType {
-        Input(MCPServersGraphEnableInput.self, as: "SetMCPServerEnabledInput") {
-            InputField("name", at: \.name).description(nameDescription)
-            InputField("enabled", at: \.enabled).description("True to turn the server on, false to turn it off.")
-        }
-        .description("One MCP server and its new switch.")
     }
 }

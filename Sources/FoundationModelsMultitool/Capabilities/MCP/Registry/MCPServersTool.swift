@@ -39,11 +39,11 @@ public struct MCPServersTool: Tool, OperationDescribing {
 
     /// The description that the model reads.
     static let toolDescription = """
-        Manage the MCP servers of this Mac, one at a time: list, show, add, edit, remove, enable and disable. \
-        The user approves each server that you add, and each new command, args or url. Never put a secret in a \
-        field, and never ask the user to type a secret in this conversation: name the header or env variable in \
-        secretHeaders or secretEnv. When the host cannot ask for the value, make the change with no secret, and \
-        ask the user to add the secret to the MCP server in the app.
+        Manage the MCP servers of this Mac, one at a time: list, show, search, add, edit, remove, enable, disable, \
+        tag and untag, and list diagnostics. The user approves each server that you add, and each new command, \
+        args or url. Never put a secret in a field, and never ask the user to type a secret in this conversation: \
+        name the header or env variable in secretHeaderNames or secretEnvNames. When the host cannot ask for the \
+        value, make the change with no secret, and ask the user to add the secret to the MCP server in the app.
         """
 
     /// The approver that asks the user through an elicitation of the
@@ -88,11 +88,15 @@ public struct MCPServersTool: Tool, OperationDescribing {
             operations: [
                 AnyOperation(ListMCPServers.self),
                 AnyOperation(ShowMCPServer.self),
+                AnyOperation(SearchMCPServers.self),
                 AnyOperation(AddMCPServer.self),
                 AnyOperation(EditMCPServer.self),
                 AnyOperation(RemoveMCPServer.self),
                 AnyOperation(EnableMCPServer.self),
                 AnyOperation(DisableMCPServer.self),
+                AnyOperation(TagMCPServer.self),
+                AnyOperation(UntagMCPServer.self),
+                AnyOperation(ListMCPServerDiagnostics.self),
             ],
             resolver: OperationResolver(nouns: MCPServerNames.tables),
             // Only Extras 8571cd8 and later has this argument: an older Extras, whose schema has false texts, does not
@@ -180,6 +184,10 @@ struct MCPServersToolContext: Sendable {
             return refusal.description
         } catch let refusal as MCPServersToolRefusal {
             return refusal.text
+        } catch let refusal as MCPServersPageError {
+            return refusal.description
+        } catch let refusal as PageError {
+            return "\(refusal.code): \(refusal.message)"
         } catch {
             return "The change of the MCP servers failed: \(error.localizedDescription). Nothing changed."
         }
@@ -202,3 +210,4 @@ struct MCPServersToolRefusal: Error {
     /// The corrective text.
     let text: String
 }
+

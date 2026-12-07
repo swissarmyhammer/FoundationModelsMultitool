@@ -311,7 +311,7 @@ enum UnknownToolHint {
     /// - Returns: the resolution, or nil.
     private static func topLevelToolResolution(for failedPath: String, in surface: APISurface) -> Resolution? {
         let name = String(failedPath.prefix { $0 != pathSeparator })
-        guard topLevelToolNames.contains(name), !surface.entries.contains(where: { $0.group == name }) else {
+        guard topLevelToolNames.contains(name), !isGroup(name, in: surface) else {
             return nil
         }
         return Resolution(
@@ -412,7 +412,7 @@ enum UnknownToolHint {
         }
         let group = String(failedPath[..<separatorIndex])
         let verb = String(failedPath[failedPath.index(after: separatorIndex)...])
-        guard surface.entries.contains(where: { $0.group == group }) else {
+        guard isGroup(group, in: surface) else {
             // A made-up group: the verb is the meaning, not the group name
             // (dotask24 django__django-14534 seq 9451: `search.grep` is
             // `files.grep`, not `web.search`).
@@ -580,7 +580,8 @@ enum UnknownToolHint {
     ///
     /// An error of the search gives no entry: the hint is decoration on an
     /// error that the model can already repair, and a thrown tool error would
-    /// lose that repair.
+    /// lose that repair. The error goes to one log record, so that a host sees
+    /// why the hint has no guess.
     ///
     /// - Parameters:
     ///   - failedPath: the unknown dotted path the snippet called.
@@ -594,7 +595,7 @@ enum UnknownToolHint {
     ) async -> [APISurface.Entry] {
         let words = failedPath.split(separator: pathSeparator)
         let group = words.dropLast().joined(separator: String(pathSeparator))
-        let hasRealGroup = surface.entries.contains { $0.group == group }
+        let hasRealGroup = isGroup(group, in: surface)
         let text = hasRealGroup ? failedPath : words.joined(separator: " ")
         let asks = asksAQuestion(failedPath)
         let limit = hasRealGroup ? nearPathLimit : synonymLimit
@@ -604,9 +605,28 @@ enum UnknownToolHint {
         // search. The registry applies the two at the same place, before the
         // rank and the limit.
         let groupPrefix = group + String(pathSeparator)
-        return (try? await searcher.entries(forPlainText: text, limit: limit) { path in
-            (!hasRealGroup || path.hasPrefix(groupPrefix)) && (!asks || !writes(path))
-        }) ?? []
+        do {
+            return try await searcher.entries(forPlainText: text, limit: limit) { path in
+                (!hasRealGroup || path.hasPrefix(groupPrefix)) && (!asks || !writes(path))
+            }
+        } catch {
+            MultitoolTelemetry.logger.log(
+                .hintSearchFailed, level: .notice,
+                metadata: MultitoolTelemetry.errorMetadata(of: error)
+                    .merging([MultitoolTelemetry.LogMetadataKey.imaginedPath.rawValue: "\(failedPath)"]) { $1 })
+            return []
+        }
+    }
+
+    /// Whether a name is a group of the catalog: the group of at least one
+    /// entry.
+    ///
+    /// - Parameters:
+    ///   - name: The name.
+    ///   - surface: The catalog.
+    /// - Returns: `true` when an entry has the group `name`.
+    private static func isGroup(_ name: String, in surface: APISurface) -> Bool {
+        surface.entries.contains { $0.group == name }
     }
 
     /// The first words of a verb that asks a question about what is there.

@@ -119,8 +119,11 @@ struct SessionsRefusal: CodedError {
         /// (D208 (k)).
         case sharingUnavailable = "SHARING_UNAVAILABLE"
 
-        /// The session of an update or a stop of a share has no share.
+        /// The session of a show, an edit or a remove of a share has no share.
         case notShared = "NOT_SHARED"
+
+        /// The session of an add of a share has a share already.
+        case shareExists = "SHARE_EXISTS"
 
         /// The sharer could not read, make, update or stop a share.
         case shareFailed = "SHARE_FAILED"

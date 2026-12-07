@@ -62,12 +62,11 @@ import Synchronization
 /// Its mutations (EXTRAS-9 rule 7) have the names of the code-mode verbs of
 /// the tool ops, and share their work and their correctives:
 /// `addSession` (and `startSession`, its old name), `updateSession` for the
-/// tool op `edit session`, `tagSession`, `untagSession`, `renameSession`,
-/// `removeSession` and `archiveSession`, which do the same archive,
-/// `unarchiveSession`, `forkSession`, `sendMessage`,
-/// `replyMessage`, and `shareSession`, `updateSessionShare` and
-/// `stopSharingSession` for the tool ops `share session`, `update share` and
-/// `stop sharing` (D208 (k)), each with one `input`, and
+/// tool op `edit session`, `tagSession`, `untagSession`, `removeSession`,
+/// `forkSession`, `sendMessage`,
+/// `replyMessage`, and `addShare`, `updateShare` and `removeShare` for the
+/// tool ops `add share`, `edit share` and `remove share` (D208 (k)), each
+/// with one `input`, and
 /// `continueExternalSession` (D212). Each `continueExternalSession` makes a
 /// new session, and gives that `Session`; an external client cannot continue
 /// a session. `rebuildExternalSessionIndex(source:)` makes the index of one
@@ -190,7 +189,17 @@ public final class SessionsGraph: GraphQLEndpoint {
     ///   `searchSessions`, and stays for each other error of the searcher.
     ///
     /// The message of an `INVALID_SESSION` names the argument and its rule.
-    public let version = "2"
+    ///
+    /// Version 3 has the names of TestudoApp D250 (each operation is a verb
+    /// and a noun): the mutations `renameSession`, `pinSession`,
+    /// `unpinSession` and `unarchiveSession` are fields of `updateSession`, and
+    /// `archiveSession` is an alias of `removeSession` with its payload;
+    /// `updateSession` takes `addTags` and `removeTags` in place of the full
+    /// `tags`; the share is a noun (`share(id:)`, `addShare`, `updateShare`,
+    /// `removeShare`) in place of `shareSession`, `updateSessionShare` and
+    /// `stopSharingSession`, `SessionShare` has the flat fields `thoughts` and
+    /// `toolOutput` in place of `options`, and the new code `SHARE_EXISTS`.
+    public let version = "3"
 
     /// The scope of the endpoint: the server.
     public let scope = GraphQLEndpointScope.server

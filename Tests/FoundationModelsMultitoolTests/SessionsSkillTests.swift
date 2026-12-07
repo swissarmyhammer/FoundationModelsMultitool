@@ -3,8 +3,8 @@
 // example names an operation of the tool and only its parameters, each
 // operation of the tool has an example, the parameter list of `read
 // session`, of `export
-// session`, of `fork session`, of `search sessions`, of `share session`, of
-// `update share`, of `stop sharing`, of `list external sessions`, of
+// session`, of `fork session`, of `search sessions`, of `show share`, of
+// `add share`, of `edit share`, of `remove share`, of `list external sessions`, of
 // `count external sessions`, of
 // `read external session`, of `continue external session` and of
 // `rebuild external session index` (D212) in the skill names each parameter, the skill tells the limit of `search
@@ -245,8 +245,8 @@ import Testing
 
     /// The operations whose parameter list the skill must give in full.
     static let listedOperations = [
-        ReadSession.opString, ExportSession.opString, ForkSession.opString, SearchSessions.opString, ShareSession.opString,
-        UpdateShare.opString, StopSharing.opString,
+        ReadSession.opString, ExportSession.opString, ForkSession.opString, SearchSessions.opString, ShowShare.opString,
+        AddShare.opString, EditShare.opString, RemoveShare.opString,
         ListExternalSessions.opString, CountExternalSessions.opString, ReadExternalSession.opString, ContinueExternalSession.opString,
         RebuildExternalSessionIndex.opString,
     ]
@@ -299,10 +299,10 @@ import Testing
     private static let shareWhenAskedRule = "Share a session only when the user asks."
 
     /// A small skill text for the unit test of ``tells(_:in:)`` with
-    /// ``shareWhenAskedRule``: it names `share session` and its link, but not
+    /// ``shareWhenAskedRule``: it names `add share` and its link, but not
     /// when to share.
     private static let shareWithoutWhen = """
-        - `share session` gives the transcript of a session to other people as a read-only link.
+        - `add share` gives the transcript of a session to other people as a read-only link.
         """
 
     @Test("a text with no share rule does not tell when to share")

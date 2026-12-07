@@ -61,7 +61,8 @@ struct GuideNamesTests {
             .union(Self.toolkitCodes)
             .union(["EXTERNAL_CLIENT_READ_ONLY"])
 
-        #expect(try expected.subtracting(Self.codeTexts(ofSection: "Files")).sorted() == [])
+        let missing = try expected.subtracting(Self.codeTexts(ofSection: "Files")).sorted()
+        #expect(missing == [], "the guide does not name: \(missing)")
     }
 
     @Test("the section The MCP server registry lists each operation, field, alias and code of the noun mcpServer")
@@ -73,8 +74,13 @@ struct GuideNamesTests {
             .union(Self.rootFields(of: MCPServersGraph.endpoint(of: registry).schema))
             .union(MCPServersRefusal.codes)
             .union(Self.toolkitCodes)
+            .union([
+                MCPServersPageError.invalidCursorCode, MCPServersPageError.invalidQueryCode,
+                "EXTERNAL_CLIENT_READ_ONLY",
+            ])
 
-        #expect(try expected.subtracting(Self.codeTexts(ofSection: "The MCP server registry")).sorted() == [])
+        let missing = try expected.subtracting(Self.codeTexts(ofSection: "The MCP server registry")).sorted()
+        #expect(missing == [], "the guide does not name: \(missing)")
     }
 
     @Test("the section Sessions lists each operation, field, alias and code of the sessions tool and endpoint")
@@ -88,10 +94,10 @@ struct GuideNamesTests {
         .union(["export", "messages"].flatMap { field in
             ["Session.\(field)"] + SessionsGraph.rules.aliases.aliases(of: field, in: .selection(type: "Session"))
         })
-        .union(SessionNames.toolVerbAliases.keys)
         .union(SessionsRefusal.codes)
         .union(Self.toolkitCodes)
 
-        #expect(try expected.subtracting(Self.codeTexts(ofSection: "Sessions")).sorted() == [])
+        let missing = try expected.subtracting(Self.codeTexts(ofSection: "Sessions")).sorted()
+        #expect(missing == [], "the guide does not name: \(missing)")
     }
 }

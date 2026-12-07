@@ -4,8 +4,8 @@
 // This package does not link FoundationModelsACP and does not name CloudKit.
 // The snapshot of a session is built in FoundationModelsACPAgent, and the
 // app keeps the share in CloudKit. Thus the host gives the share through this
-// protocol, and the `share session`, `update share` and `stop sharing`
-// operations of the `sessions` tool call it.
+// protocol, and the `show share`, `add share`, `edit share` and
+// `remove share` operations of the `sessions` tool call it.
 
 import Foundation
 import ULID
@@ -94,7 +94,7 @@ extension SessionSharer {
 /// The content and the state of the share of a session (D208 (d), (f),
 /// (g)).
 public struct SessionShareOptions: Sendable, Equatable, Codable {
-    /// The options of `share session` when the call gives no option: the
+    /// The options of `add share` when the call gives no option: the
     /// thoughts and the tool output are in the share (Q76), anyone with the
     /// link can open it (Q75), and the share always stays updated (D224 of
     /// TestudoApp). This is the one place of these defaults.

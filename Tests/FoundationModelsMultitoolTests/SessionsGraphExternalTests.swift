@@ -138,11 +138,19 @@ struct SessionsGraphExternalTests {
 
     /// The first response of a subscription.
     ///
-    /// - Parameter responses: The responses.
-    /// - Returns: The first response.
-    /// - Throws: An error when the stream ends with no response.
-    private static func firstReply(of responses: AsyncThrowingStream<String, Error>) async throws -> GraphQLReply {
+    /// - Parameters:
+    ///   - responses: The responses.
+    ///   - skipped: The count of the responses to pass over first. The default
+    ///     is none.
+    /// - Returns: The first response after the skipped ones.
+    /// - Throws: An error when the stream ends before that response.
+    private static func firstReply(
+        of responses: AsyncThrowingStream<String, Error>, skipping skipped: Int = 0
+    ) async throws -> GraphQLReply {
         var iterator = responses.makeAsyncIterator()
+        for _ in 0..<skipped {
+            _ = try #require(try await iterator.next())
+        }
         return try GraphQLReply(json: try #require(try await iterator.next()))
     }
 
@@ -153,9 +161,7 @@ struct SessionsGraphExternalTests {
     /// - Returns: The response of the first change.
     /// - Throws: An error when the stream ends before that response.
     private static func firstChange(of responses: AsyncThrowingStream<String, Error>) async throws -> GraphQLReply {
-        var iterator = responses.makeAsyncIterator()
-        _ = try #require(try await iterator.next())
-        return try GraphQLReply(json: try #require(try await iterator.next()))
+        try await firstReply(of: responses, skipping: 1)
     }
 
     /// The text at `content.text` of the payload of each entry of an update

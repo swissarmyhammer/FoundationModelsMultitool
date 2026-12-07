@@ -1,5 +1,5 @@
 // `MCPServerEntry` — one MCP server of the host, as the host stores it: a
-// name, one transport, and an on or off switch.
+// name, one transport, an on or off switch, and its tags.
 //
 // The registry changes the servers one at a time (`MCPServerRegistry`), and
 // the host stores them through its `MCPServerStorage` port. Multitool does not
@@ -44,16 +44,48 @@ public struct MCPServerEntry: Codable, Equatable, Hashable, Sendable {
     /// True when the host connects the server and mounts its tools.
     public var enabled: Bool
 
+    /// The tags of the server, sorted, each one time.
+    public var tags: [String]
+
     /// Makes a server entry.
     ///
     /// - Parameters:
     ///   - name: The name.
     ///   - transport: The transport.
     ///   - enabled: True to connect the server. The default is true.
-    public init(name: String, transport: Transport, enabled: Bool = true) {
+    ///   - tags: The tags. The entry keeps each tag one time, sorted. The
+    ///     default is none.
+    public init(name: String, transport: Transport, enabled: Bool = true, tags: [String] = []) {
         self.name = name
         self.transport = transport
         self.enabled = enabled
+        self.tags = Self.normalized(tags)
+    }
+
+    /// The keys of the stored form of an entry.
+    private enum CodingKeys: String, CodingKey {
+        case name, transport, enabled, tags
+    }
+
+    /// Reads an entry. An entry that was stored before the tags has none.
+    ///
+    /// - Parameter decoder: The decoder.
+    /// - Throws: A decoding error.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            name: try container.decode(String.self, forKey: .name),
+            transport: try container.decode(Transport.self, forKey: .transport),
+            enabled: try container.decode(Bool.self, forKey: .enabled),
+            tags: try container.decodeIfPresent([String].self, forKey: .tags) ?? [])
+    }
+
+    /// Tags with each tag one time, sorted.
+    ///
+    /// - Parameter tags: The tags.
+    /// - Returns: The tags, sorted, with no copy.
+    static func normalized(_ tags: [String]) -> [String] {
+        Array(Set(tags)).sorted()
     }
 }
 

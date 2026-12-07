@@ -1,13 +1,12 @@
 // `edit session` of the `sessions` tool, and the one code path of each change
 // of the facts of a session (TestudoApp D250).
 //
-// `rename session`, `tag session`, `untag session`, `pin session`,
-// `unpin session`, `archive session` and `unarchive session` each do a part of
-// the work of `edit session`. Each one, and the mutation of each one, makes a
-// ``SessionChanges`` and gives it to
-// ``SessionsToolContext/change(session:with:)``. Thus each one gives the same
-// result as the equal `edit session` call, and refuses a call with the same
-// corrective.
+// `edit session` changes the title, the tags, the pin and the archive state.
+// `tag session`, `untag session` and `remove session` each do a part of its
+// work. Each one, and the mutation of each one, makes a ``SessionChanges`` and
+// gives it to ``SessionsToolContext/change(session:with:)``. Thus each one
+// gives the same result as the equal `edit session` call, and refuses a call
+// with the same corrective.
 
 import Foundation
 import FoundationModels
@@ -16,13 +15,15 @@ import Operations
 import ULID
 
 /// Changes the title, the tags, the pin and the archive state of a session
-/// (`edit session`).
+/// (`edit session`). The verbs `rename`, `update` and `change` are its
+/// aliases.
 @Generable
 @Operation(
     verb: "edit", noun: "session",
     description: """
-        Change the given fields of a session, where tags replaces all its tags and archived true stops all its work \
-        and hides it. The other fields stay.
+        Change the given fields of a session; the other fields stay. archived true stops all its work, also its \
+        background runs, hides it from the lists and deletes nothing. archived false shows it in the lists again: \
+        the work that the archive stopped does not start again, and the messages that wait can start a turn.
         """)
 struct EditSession {
     /// The session to change: its id, its short id or its slug.
@@ -33,23 +34,23 @@ struct EditSession {
     @Guide(description: SessionsToolText.optionalTitle)
     var title: String?
 
-    /// The full list of the tags after the call.
+    /// The tags to add.
+    @Guide(description: "Optional. The tags to add. The other tags stay. \(SessionsToolText.tagRule)")
+    var addTags: [String]?
+
+    /// The tags to remove.
     @Guide(
         description: """
-            Optional. The full list of the tags. It replaces the old list: a tag that is not in it goes away, and an \
-            empty list removes each tag. \(SessionsToolText.tagRule)
+            Optional. The tags to remove. The other tags stay. A tag in addTags and in removeTags is refused.
             """)
-    var tags: [String]?
+    var removeTags: [String]?
 
     /// Whether the session is in the Pinned list.
     @Guide(description: "Optional. True to pin the session, false to unpin it.")
     var pinned: Bool?
 
     /// Whether the session is archived.
-    @Guide(
-        description: """
-            Optional. True to archive the session, as `archive session` does, false to unarchive it. It needs the id.
-            """)
+    @Guide(description: SessionsToolText.archivedField)
     var archived: Bool?
 }
 
@@ -62,7 +63,7 @@ extension EditSession {
     func execute(in context: SessionsToolContext) async throws -> String {
         await context.answerChange(of: id, opString: Self.opString) { caller in
             SessionChanges(
-                title: title, tags: tags.map(SessionChanges.Tags.replace), pinned: pinned,
+                title: title, tags: SessionChanges.Tags(add: addTags, remove: removeTags), pinned: pinned,
                 archive: archived.map { SessionChanges.Archive(archived: $0, actor: caller) })
         }
     }
@@ -71,16 +72,28 @@ extension EditSession {
 /// The changes of the facts of one session, as the call gives them. A field
 /// that is `nil` does not change.
 struct SessionChanges: Sendable {
-    /// A change of the tags of a session.
-    enum Tags: Sendable {
-        /// Adds the tags, at least one.
-        case add([String])
+    /// A change of the tags of a session: the tags to add and the tags to
+    /// remove. A tag in the two lists is refused, because the call does not
+    /// say what it wants.
+    struct Tags: Sendable {
+        /// The tags to add, or `nil` for none. A given list must name a tag.
+        let add: [String]?
 
-        /// Removes the tags, at least one.
-        case remove([String])
+        /// The tags to remove, or `nil` for none. A given list must name a tag.
+        let remove: [String]?
 
-        /// Makes the tags the full list. An empty list removes each tag.
-        case replace([String])
+        /// Makes a change of the tags, or `nil` when the two lists are `nil`.
+        ///
+        /// - Parameters:
+        ///   - add: The tags to add, or `nil`.
+        ///   - remove: The tags to remove, or `nil`.
+        init?(add: [String]?, remove: [String]?) {
+            guard add != nil || remove != nil else {
+                return nil
+            }
+            self.add = add
+            self.remove = remove
+        }
 
         /// The tags to add to a session and the tags to remove from it.
         ///
@@ -90,19 +103,21 @@ struct SessionChanges: Sendable {
         ///
         /// - Parameter current: The tags that the session has.
         /// - Returns: The tags to add and the tags to remove.
-        /// - Throws: ``SessionsRefusal`` for a change that names no tag, but
-        ///   not for an empty full list.
+        /// - Throws: ``SessionsRefusal`` for a given list that names no tag,
+        ///   and for a tag in the two lists.
         func difference(from current: Set<String>) throws(SessionsRefusal) -> (added: Set<String>, removed: Set<String>)
         {
-            switch self {
-            case .add(let texts):
-                return (try SessionsToolInput.tags(texts, of: current).subtracting(current), [])
-            case .remove(let texts):
-                return ([], try SessionsToolInput.tags(texts, of: current))
-            case .replace(let texts):
-                let tags = texts.isEmpty ? [] : try SessionsToolInput.tags(texts, of: current)
-                return (tags.subtracting(current), current.subtracting(tags))
+            let both = Set(add ?? []).intersection(remove ?? [])
+            guard both.isEmpty else {
+                throw SessionsRefusal(.invalidSession, SessionsToolText.tagsInBothLists(both))
             }
+            let added = try add.map { texts throws(SessionsRefusal) in
+                try SessionsToolInput.tags(texts, of: current).subtracting(current)
+            }
+            let removed = try remove.map { texts throws(SessionsRefusal) in
+                try SessionsToolInput.tags(texts, of: current)
+            }
+            return (added ?? [], removed ?? [])
         }
     }
 

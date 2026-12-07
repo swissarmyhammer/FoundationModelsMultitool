@@ -203,18 +203,30 @@ enum ShellStateError: LocalizedError, CustomStringConvertible, Sendable {
         case .invalidRegex(let pattern, let underlyingMessage):
             return "Invalid regex pattern \"\(pattern)\": \(underlyingMessage)"
         case .outputGone(let id):
-            return "The stored output of the command \(id) could not be read: \(readFailureReason). "
-                + "Do not run the command again only for this."
+            return Self.unreadOutput(
+                id, reason: readFailureReason, next: "Do not run the command again only for this.")
         case .outputNotMade(let reason):
             return "The command did not start, because the files for its output cannot be made: \(reason). "
                 + "Nothing was run. Correct this cause on the computer, and run the command again."
         case .outputUnreadable(let id, let reason):
-            return "The stored output of the command \(id) could not be read: \(reason). "
-                + "Read it again. Do not run the command again only for this."
+            return Self.unreadOutput(
+                id, reason: reason, next: "Read it again. Do not run the command again only for this.")
         case .noOutputReadable(let ids, let firstReason):
             return "Not one of the \(ids.count) searched outputs could be read, thus the search has no result. "
                 + "The first reason is: \(firstReason). The commands are: \(ids.joined(separator: ", "))."
         }
+    }
+
+    /// The text of an output that does not read: the command, the reason, and
+    /// the next step.
+    ///
+    /// - Parameters:
+    ///   - id: The command.
+    ///   - reason: Why the output does not read.
+    ///   - next: What the caller does next.
+    /// - Returns: The text.
+    private static func unreadOutput(_ id: String, reason: String, next: String) -> String {
+        "The stored output of the command \(id) could not be read: \(reason). \(next)"
     }
 
     var errorDescription: String? { description }

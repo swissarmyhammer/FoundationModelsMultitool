@@ -125,7 +125,7 @@ final class SnapshotsGraphChangeFeed: Sendable {
     ///   - sessionKey: Gives the session key of a session ID, or `nil`.
     ///   - hostSession: Gives the host session of an owner of the store, or
     ///     `nil` to keep the owner.
-    ///   - sessions: The directory, for the chain of anchors of the maker.
+    ///   - visibility: The directory, for the chain of anchors of the maker.
     private static func record(
         _ changes: AsyncStream<SnapshotChange>,
         into log: ChangeLog<SnapshotsGraphChangeEvent>,

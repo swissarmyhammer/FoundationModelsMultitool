@@ -21,6 +21,25 @@ public protocol MCPServerStorage: Sendable {
     /// - Parameter servers: The servers, in order.
     /// - Throws: An error of the host storage.
     func saveServers(_ servers: [MCPServerEntry]) async throws
+
+    /// The stored entries that do not decode, each as the text of the
+    /// problem with its place, for example the index of the entry in the
+    /// settings and the missing key. A person can edit the settings file, so
+    /// an entry can break the form. ``loadServers()`` gives the other
+    /// entries. The default is none: a storage that cannot tell gives none.
+    ///
+    /// - Returns: One text for each entry that does not decode.
+    /// - Throws: An error of the host storage.
+    func undecodableEntries() async throws -> [String]
+}
+
+extension MCPServerStorage {
+    /// No entry that does not decode: the storage cannot tell.
+    ///
+    /// - Returns: None.
+    public func undecodableEntries() async throws -> [String] {
+        []
+    }
 }
 
 /// A storage in memory, for a test or a host with no persistence.

@@ -1,7 +1,8 @@
 // `MCPServerNames` — the one alias table of the `mcpServers` tool and of the
-// `mcpServers` GraphQL endpoint (TestudoApp D250).
+// `mcpServers` GraphQL endpoint (TestudoApp D250, the catalog contract).
 
 import FoundationModelsExtras
+import Operations
 
 /// The names and the aliases of the `mcpServers` tool and of the `mcpServers`
 /// endpoint.
@@ -16,39 +17,79 @@ enum MCPServerNames {
     /// The short name of the noun, for all the servers.
     private static let shortPluralNoun = "servers"
 
+    /// The key of an item of the catalog contract.
+    private static let idParameter = "id"
+
     /// The table of the noun `mcpServer`.
     ///
-    /// - The verbs are the verbs of the catalog contract, because the tool
-    ///   has the same operations.
-    /// - `server` is another name of the noun.
-    /// - The key of a server is `name`. No parameter has an alias.
-    /// - `enable mcp server` and `disable mcp server` give no alias to
-    ///   `setMCPServerEnabled`, because that mutation needs the `enabled`
-    ///   input also.
+    /// - The verbs, the key and the search are those of the catalog contract
+    ///   (`NounAliasTable.makeCatalog`), which has `find` for `search`. A server
+    ///   has no `layer`, `content` and `path`, so the table has no alias of
+    ///   them.
+    /// - `server` is another name of the noun, and an alias of the key `id`.
+    /// - The fields of the endpoint write the noun as `MCPServer`, so the
+    ///   table names each field so, with the aliases of the contract and of
+    ///   each verb of the tool.
     static let server: NounAliasTable = {
-        let catalog = NounAliasTable.makeCatalog(singular: "mcpServer", plural: "mcpServers")
-        var table = NounAliasTable(
-            singular: catalog.singular, plural: catalog.plural, verbs: catalog.verbs, nouns: [shortNoun])
+        var table = NounAliasTable.makeCatalog(singular: "mcpServer", plural: "mcpServers")
+        table.nouns = [shortNoun]
+        table.parameters = [idParameter: table.parameters[idParameter, default: []] + [shortNoun]]
+        let contract = table.rootFields
+        let field = { (root: String, name: String, operation: any Operations.OperationDefinition.Type, noun: String) in
+            let isSearch = ObjectIdentifier(operation) == ObjectIdentifier(SearchMCPServers.self)
+            let bare = root == "Query" && !isSearch ? [noun] : []
+            let aliases = Self.aliases(
+                of: name, contract: contract[root] ?? [:], in: table, for: operation, noun: noun, bare: bare)
+            return (name, aliases)
+        }
         table.rootFields = [
-            "Query": [
-                "mcpServers": [shortPluralNoun]
-                    + table.fieldAliases(of: "mcpServers", for: ListMCPServers.self, otherNouns: [shortPluralNoun]),
-                "mcpServer": [shortNoun]
-                    + table.fieldAliases(of: "mcpServer", for: ShowMCPServer.self, otherNouns: [shortNoun]),
-            ],
-            "Mutation": [
-                "addMCPServer": table.fieldAliases(
-                    of: "addMCPServer", for: AddMCPServer.self, otherNouns: [shortNoun]),
-                "updateMCPServer": table.fieldAliases(
-                    of: "updateMCPServer", for: EditMCPServer.self, otherNouns: [shortNoun]),
-                "removeMCPServer": table.fieldAliases(
-                    of: "removeMCPServer", for: RemoveMCPServer.self, otherNouns: [shortNoun]),
-            ],
-            "Subscription": ["changes": ["mcpServerChanges"]],
+            "Query": Dictionary(uniqueKeysWithValues: [
+                field("Query", "mcpServers", ListMCPServers.self, shortPluralNoun),
+                field("Query", "mcpServer", ShowMCPServer.self, shortNoun),
+                field("Query", "searchMCPServers", SearchMCPServers.self, shortPluralNoun),
+                ("diagnostics", contract["Query"]?["diagnostics"] ?? []),
+                ("cursor", []),
+            ]),
+            "Mutation": Dictionary(uniqueKeysWithValues: [
+                field("Mutation", "addMCPServer", AddMCPServer.self, shortNoun),
+                field("Mutation", "updateMCPServer", EditMCPServer.self, shortNoun),
+                field("Mutation", "removeMCPServer", RemoveMCPServer.self, shortNoun),
+            ]),
+            "Subscription": contract["Subscription"] ?? [:],
         ]
+        table.arguments = table.arguments.reduce(into: [:]) { arguments, entry in
+            arguments[entry.key.replacingOccurrences(of: "searchMcpServers", with: "searchMCPServers")] = entry.value
+        }
+        // The aliases that only one operation takes, for example `newId` of `newName`, are aliases of the input
+        // fields of its mutation too (rule 1 of the catalog contract).
+        table.arguments["Mutation.updateMCPServer", default: [:]].merge(
+            NounAliasTable.argumentAliases(of: EditMCPServer.self)) { existing, added in existing + added }
         return table
     }()
 
     /// Each table of the noun, for the tool and for the endpoint.
     static let tables = [server]
+
+    /// The aliases of one root field: the aliases of the contract for the
+    /// same words, and each verb of the operation with each name of the noun.
+    /// No alias has the same words as the field.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the field, for example `addMCPServer`.
+    ///   - contract: The root fields of the contract, by name.
+    ///   - table: The table, for the verbs of the operation.
+    ///   - operation: The operation of the tool that does the same work.
+    ///   - noun: The short name of the noun, in the number of the field.
+    ///   - bare: The short name of the noun alone, as an alias of a query
+    ///     (`server`, `servers`), or none.
+    /// - Returns: The aliases, each one time.
+    private static func aliases(
+        of name: String, contract: [String: [String]], in table: NounAliasTable,
+        for operation: any Operations.OperationDefinition.Type, noun: String, bare: [String]
+    ) -> [String] {
+        let fromContract = contract.first { key, _ in NameMatcher.hasSameWords(key, as: name) }?.value ?? []
+        let all = fromContract + bare + table.fieldAliases(of: name, for: operation, otherNouns: [noun])
+        var seen: Set<String> = []
+        return all.filter { alias in !NameMatcher.hasSameWords(alias, as: name) && seen.insert(alias).inserted }
+    }
 }

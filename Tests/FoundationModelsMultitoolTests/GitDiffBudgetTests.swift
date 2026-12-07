@@ -42,7 +42,9 @@ struct GitDiffBudgetTests {
                 forms += forms.map { form in
                     var form = form
                     form.changes[index][keyPath: path] = mark.text
-                    form.changes[index].isContentCapped = mark.isCut
+                    // The same rule as `Diff.showing(_:in:)`: the flag tells
+                    // that one or more texts of the change are cut.
+                    form.changes[index].isContentCapped = form.changes[index].isContentCapped || mark.isCut
                     return form
                 }
             }

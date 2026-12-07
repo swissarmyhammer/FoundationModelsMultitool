@@ -36,7 +36,7 @@ enum SessionsToolText {
     static let optionalSessionReference = "Optional. " + sessionReference + " The default is your session."
 
     /// The `id` guide of `edit session`: a change of the archive state needs
-    /// the `id`, as `archive session` and `unarchive session` do.
+    /// the `id`, as `remove session` does.
     static let editedSessionReference = optionalSessionReference + " A change of archived needs the id."
 
     /// The `id` guide of `show session`.
@@ -50,15 +50,8 @@ enum SessionsToolText {
         the session is forked at its last completed turn.
         """
 
-    /// The `id` guide of `remove session` and `archive session`.
+    /// The `id` guide of `remove session`.
     static let archivedSessionReference = sessionReference + " You can archive any session that you can see."
-
-    /// The `id` guide of `unarchive session`: a short id and a slug name
-    /// only an archived session (D204 (c)).
-    static let unarchivedSessionReference = """
-        The archived session: its id or short id, with or without @, or @ and its slug. A session that is not archived \
-        is refused.
-        """
 
     /// The name of the `cwd` argument of `list sessions`.
     static let cwdParameter = "cwd"
@@ -383,6 +376,8 @@ enum SessionsToolText {
             return "This server cannot fork a session. Start a new session instead."
         case .importUnsupported:
             return "This server cannot import a session. Start a new session instead."
+        case .unknownMessage(let id):
+            return "No message to this session has the id \(id.description). Nothing changed."
         }
     }
 
@@ -429,12 +424,12 @@ enum SessionsToolText {
         singleLine(
             """
             \(text) names no session that you can see. Give the id or the short id of a session, with or without @, \
-            or @ and its slug. An archived session has only its id, except in `\(own: UnarchiveSession.opString)`. \
+            or @ and its slug. An archived session has only its id, except in an unarchive. \
             \(own: findSessionSentence)
             """)
     }
 
-    /// The corrective of the `id` of `unarchive session` that names no
+    /// The corrective of the `id` of an unarchive that names no
     /// archived session that the caller can see (D204 (c)). The operation
     /// changes nothing.
     ///

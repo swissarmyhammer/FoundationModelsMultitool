@@ -1,9 +1,9 @@
-// `SessionsToolUnarchiveTests` — the `unarchive session` operation of the
-// `sessions` tool (D204 (c)).
+// `SessionsToolUnarchiveTests` — `edit session` with `archived` false, the
+// unarchive of the `sessions` tool (D204 (c)).
 //
-// The `id` of `unarchive session` takes `<id>`, `@<id>`, `<short id>`,
+// The `id` of an unarchive takes `<id>`, `@<id>`, `<short id>`,
 // `@<short id>` and `@<slug>` through the one reader of the tool. For this
-// operation only, a short id and a slug match only the archived sessions:
+// change only, a short id and a slug match only the archived sessions:
 // first in the folder of the caller, then in all the sessions. The other
 // operations keep the rule that an archived session matches only its id. Each
 // case uses its own `InMemorySessionDirectory`, and reads the state of the
@@ -19,7 +19,8 @@ import ULID
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// Behavioral tests for `unarchive session` of the `sessions` tool.
+/// Behavioral tests for `edit session` with `archived` false of the `sessions`
+/// tool.
 @Suite("SessionsToolUnarchiveTests", .ownsTemporaryDirectories)
 struct SessionsToolUnarchiveTests {
 
@@ -29,10 +30,7 @@ struct SessionsToolUnarchiveTests {
     private typealias Fixtures = SessionsToolFixtures
 
     /// The op string of the operation under test.
-    private static let unarchiveOp = "unarchive session"
-
-    /// The op string of `archive session`.
-    private static let archiveOp = "archive session"
+    private static let editOp = "edit session"
 
     /// A folder that is not the folder of the caller.
     private static let otherFolder = URL(fileURLWithPath: "/work/other")
@@ -126,38 +124,38 @@ struct SessionsToolUnarchiveTests {
         ReferenceForm(name: "@<id>") { "@\($0.id.ulidString)" },
     ]
 
-    @Test("archive, then unarchive session by each form of a reference, makes the session idle", arguments: referenceForms)
-    func unarchiveSessionByEachFormMakesTheSessionIdle(_ form: ReferenceForm) async throws {
+    @Test("archive, then edit session with archived false by each form of a reference, makes the session idle", arguments: referenceForms)
+    func editSessionUnarchiveByEachFormMakesTheSessionIdle(_ form: ReferenceForm) async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
         directory.register(target)
 
         _ = try await Self.answers(
             to: [
-                Fixtures.payload(Self.archiveOp, [("id", target.id.ulidString)]),
-                Fixtures.payload(Self.unarchiveOp, [("id", form.text(target))]),
+                Fixtures.payload(Self.editOp, [("id", target.id.ulidString), ("archived", true)]),
+                Fixtures.payload(Self.editOp, [("id", form.text(target)), ("archived", false)]),
             ],
             in: directory)
 
         #expect(try await Fixtures.summary(of: target.id, in: directory).state == .idle)
     }
 
-    @Test("unarchive session gives the session, its agent and its folder")
-    func unarchiveSessionGivesTheIdentity() async throws {
+    @Test("edit session with archived false gives the session, its agent and its folder")
+    func editSessionUnarchiveGivesTheIdentity() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(folder: Self.otherFolder)
         directory.register(target)
         try await Self.archive([target], in: directory)
 
-        let output = try await Self.answer(Self.unarchiveOp, [("id", target.id.ulidString)], in: directory)
+        let output = try await Self.answer(Self.editOp, [("id", target.id.ulidString), ("archived", false)], in: directory)
 
         #expect(output.contains(target.id.ulidString), "output was: \(output)")
         #expect(output.contains(Fixtures.agentID), "output was: \(output)")
         #expect(output.contains(Self.otherFolder.path), "output was: \(output)")
     }
 
-    @Test("unarchive session with @<slug> takes the archived session in the folder of the caller first")
-    func unarchiveSessionWithASlugPrefersTheFolderOfTheCaller() async throws {
+    @Test("edit session with archived false with @<slug> takes the archived session in the folder of the caller first")
+    func editSessionUnarchiveWithASlugPrefersTheFolderOfTheCaller() async throws {
         let directory = InMemorySessionDirectory()
         let elsewhere = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
         let local = Fixtures.summary(title: Self.buildTitle)
@@ -165,14 +163,14 @@ struct SessionsToolUnarchiveTests {
         directory.register(local)
         try await Self.archive([elsewhere, local], in: directory)
 
-        _ = try await Self.answer(Self.unarchiveOp, [("id", "@\(Self.buildSlug)")], in: directory)
+        _ = try await Self.answer(Self.editOp, [("id", "@\(Self.buildSlug)"), ("archived", false)], in: directory)
 
         #expect(try await Fixtures.summary(of: local.id, in: directory).state == .idle)
         #expect(try await Fixtures.summary(of: elsewhere.id, in: directory).state == .archived)
     }
 
-    @Test("unarchive session with @<slug> passes over a session with that slug that is not archived")
-    func unarchiveSessionWithASlugPassesOverALiveSession() async throws {
+    @Test("edit session with archived false with @<slug> passes over a session with that slug that is not archived")
+    func editSessionUnarchiveWithASlugPassesOverALiveSession() async throws {
         let directory = InMemorySessionDirectory()
         let live = Fixtures.summary(title: Self.buildTitle)
         let archived = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
@@ -180,15 +178,15 @@ struct SessionsToolUnarchiveTests {
         directory.register(archived)
         try await Self.archive([archived], in: directory)
 
-        _ = try await Self.answer(Self.unarchiveOp, [("id", "@\(Self.buildSlug)")], in: directory)
+        _ = try await Self.answer(Self.editOp, [("id", "@\(Self.buildSlug)"), ("archived", false)], in: directory)
 
         #expect(try await Fixtures.summary(of: archived.id, in: directory).state == .idle)
     }
 
     // MARK: - Refusals
 
-    @Test("unarchive session with a slug of two archived sessions gives AMBIGUOUS_REFERENCE with each match")
-    func unarchiveSessionWithAnAmbiguousSlugListsEachMatch() async throws {
+    @Test("edit session with archived false with a slug of two archived sessions gives AMBIGUOUS_REFERENCE with each match")
+    func editSessionUnarchiveWithAnAmbiguousSlugListsEachMatch() async throws {
         let directory = InMemorySessionDirectory()
         let first = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
         let second = Fixtures.summary(title: Self.buildTitle, folder: Self.thirdFolder)
@@ -196,7 +194,7 @@ struct SessionsToolUnarchiveTests {
         directory.register(second)
         try await Self.archive([first, second], in: directory)
 
-        let output = try await Self.answer(Self.unarchiveOp, [("id", "@\(Self.buildSlug)")], in: directory)
+        let output = try await Self.answer(Self.editOp, [("id", "@\(Self.buildSlug)"), ("archived", false)], in: directory)
 
         #expect(output.contains(Self.ambiguousWords), "output was: \(output)")
         #expect(output.contains(Self.buildTitle), "output was: \(output)")
@@ -207,39 +205,39 @@ struct SessionsToolUnarchiveTests {
         }
     }
 
-    @Test("unarchive session of a session that is not archived gives the NOT_ARCHIVED corrective")
-    func unarchiveSessionOfASessionThatIsNotArchivedIsACorrective() async throws {
+    @Test("edit session with archived false of a session that is not archived gives the NOT_ARCHIVED corrective")
+    func editSessionUnarchiveOfASessionThatIsNotArchivedIsACorrective() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(folder: Self.otherFolder)
         directory.register(target)
 
-        let output = try await Self.answer(Self.unarchiveOp, [("id", target.id.ulidString)], in: directory)
+        let output = try await Self.answer(Self.editOp, [("id", target.id.ulidString), ("archived", false)], in: directory)
 
         #expect(output.contains(Self.notArchivedWords), "output was: \(output)")
         #expect(output.contains(target.id.ulidString), "output was: \(output)")
     }
 
-    @Test("unarchive session with a slug of no archived session gives the corrective that names listSessions")
-    func unarchiveSessionWithASlugOfNoArchivedSessionNamesListSessions() async throws {
+    @Test("edit session with archived false with a slug of no archived session gives the corrective that names listSessions")
+    func editSessionUnarchiveWithASlugOfNoArchivedSessionNamesListSessions() async throws {
         let directory = InMemorySessionDirectory()
         let live = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
         directory.register(live)
 
-        let output = try await Self.answer(Self.unarchiveOp, [("id", "@\(Self.buildSlug)")], in: directory)
+        let output = try await Self.answer(Self.editOp, [("id", "@\(Self.buildSlug)"), ("archived", false)], in: directory)
 
         #expect(output.contains(Self.listSessionsVerb), "output was: \(output)")
         #expect(output.contains(Self.buildSlug), "output was: \(output)")
     }
 
-    @Test("rename session with the slug of an archived session still finds no session")
-    func renameSessionWithTheSlugOfAnArchivedSessionFindsNoSession() async throws {
+    @Test("edit session with a title and the slug of an archived session still finds no session")
+    func editSessionTitleWithTheSlugOfAnArchivedSessionFindsNoSession() async throws {
         let directory = InMemorySessionDirectory()
         let archived = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
         directory.register(archived)
         try await Self.archive([archived], in: directory)
 
         let output = try await Self.answer(
-            "rename session", [("id", "@\(Self.buildSlug)"), ("title", Self.newTitle)], in: directory)
+            Self.editOp, [("id", "@\(Self.buildSlug)"), ("title", Self.newTitle)], in: directory)
 
         #expect(output.contains(Self.listSessionsVerb), "output was: \(output)")
         #expect(try await Fixtures.summary(of: archived.id, in: directory).title == Self.buildTitle)

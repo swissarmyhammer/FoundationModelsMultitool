@@ -43,7 +43,7 @@ struct SessionsSharedParameterTests {
     /// session that the fakes of the host were asked to change or to read.
     ///
     /// The caller session has one completed turn and is in its second turn. The
-    /// directory has one more session, and each of the two has a share. For `share session` they have
+    /// directory has one more session, and each of the two has a share. For `add share` they have
     /// none, because it changes only a session with no share.
     ///
     /// - Parameter operation: The operation. The call gives a value to each
@@ -66,7 +66,7 @@ struct SessionsSharedParameterTests {
             let targets = SessionDirectoryTargets()
             let exporter = RecordingTranscriptExporter(text: "text")
             let options = SessionShareOptions(includeThoughts: true, includeToolOutput: true, anyoneWithLink: true)
-            let sharedSessions = operation.opString == "share session" ? [] : [caller, other.id]
+            let sharedSessions = operation.opString == "add share" ? [] : [caller, other.id]
             let sharer = RecordingSessionSharer(
                 shares: Dictionary(
                     uniqueKeysWithValues: sharedSessions.map {
@@ -81,7 +81,7 @@ struct SessionsSharedParameterTests {
                 arguments: SessionsToolFixtures.payload(
                     operation.opString, fields.filter { names.contains($0.0) }))
 
-            let shared = await sharer.calls.map(\.session)
+            let shared = await sharer.calls.map(\.session) + sharer.reads
             let asked = Set(targets.ids + shared).union(await exporter.requests.map(\.session))
                 .union(await messages.sessions)
             if asked == [caller] {

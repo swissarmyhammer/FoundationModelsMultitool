@@ -40,6 +40,10 @@ extension MultiTool {
         /// `graphQLEndpoints` (EXTRAS-7 / D82).
         public let graphQLEndpoints: [any GraphQLEndpoint]
 
+        /// The check of the host before each call inside a snippet, or `nil`
+        /// for no check — see `Builder.withInnerCallCheck(_:)`.
+        public let innerCallCheck: InnerCallCheck?
+
         /// Creates a registry pairing a rendered surface with its live tool
         /// instances.
         ///
@@ -59,16 +63,20 @@ extension MultiTool {
         ///     (`runCode` only). Defaults to `false`.
         ///   - graphQLEndpoints: the GraphQL endpoints of the capabilities of
         ///     this registry. Defaults to `[]`.
+        ///   - innerCallCheck: the check of the host before each call inside a
+        ///     snippet. Defaults to `nil`: each call runs with no check.
         public init(
             surface: APISurface,
             tools: [String: any Tool],
             isDirectMode: Bool = false,
-            graphQLEndpoints: [any GraphQLEndpoint] = []
+            graphQLEndpoints: [any GraphQLEndpoint] = [],
+            innerCallCheck: InnerCallCheck? = nil
         ) {
             self.surface = surface
             self.tools = tools
             self.isDirectMode = isDirectMode
             self.graphQLEndpoints = graphQLEndpoints
+            self.innerCallCheck = innerCallCheck
         }
 
         /// Returns a copy of this registry in **direct mode**: `runCode` is
@@ -83,7 +91,9 @@ extension MultiTool {
         /// unchanged — only the affordance metadata (`isDirectMode`,
         /// `affordances`, `supportsSearchTools`) flips.
         public func directMode() -> Registry {
-            Registry(surface: surface, tools: tools, isDirectMode: true, graphQLEndpoints: graphQLEndpoints)
+            Registry(
+                surface: surface, tools: tools, isDirectMode: true, graphQLEndpoints: graphQLEndpoints,
+                innerCallCheck: innerCallCheck)
         }
 
         /// The session-facing operations this registry surfaces —
@@ -171,7 +181,8 @@ extension MultiTool {
         ///     it, so this call starts nothing and awaits nothing. Give an
         ///     embedder with an `embeddingIdentity`: the open sessions with an
         ///     equal catalog then share one embed. With no identity each
-        ///     searcher embeds the catalog, and this call writes one
+        ///     session embeds the catalog again (the two searchers of one
+        ///     session share one embed), and this call writes one
         ///     `catalog embedding not shared` log record.
         ///   - sampleModel: the model that writes the runnable sample snippet
         ///     of `searchTools`, or `nil` (the default) to leave sample
@@ -1072,6 +1083,12 @@ public struct MultiTool: GraphQLEndpointTool {
         // `MultitoolTelemetry.Scope`).
         let scope = MultitoolTelemetry.Scope.current
         let logger = scope.logger
+        // The check of the host (card ^drzap7y). A tool checks its final arguments in `ToolInvoker`, just before it
+        // runs; the nested `runCode` checks its code here. `InnerCallCheckTests` calls each path of the registry.
+        let check = bundle.registry.innerCallCheck
+        let gate: @Sendable (InnerCallName) -> InnerCallGate? = { callName in
+            check.map { InnerCallGate(check: $0, callName: callName, logger: logger) }
+        }
         var functions = bundle.liveTools.map { liveTool in
             (
                 liveTool.callName,
@@ -1082,34 +1099,39 @@ public struct MultiTool: GraphQLEndpointTool {
                         binding: binding,
                         journalOp: liveTool.journalOp,
                         path: liveTool.callName.path,
+                        gate: gate(liveTool.callName),
                         logger: logger
                     )
                 }
             )
         }
         if let searchTools {
+            let searchToolsCallName = InnerCallName(
+                path: Self.searchToolsPath, tool: searchTools.name, op: searchTools.name, identifierField: nil)
             functions.append(
                 (
-                    InnerCallName(
-                        path: Self.searchToolsPath, tool: searchTools.name, op: searchTools.name,
-                        identifierField: nil),
+                    searchToolsCallName,
                     AsyncHostFunction(name: Self.searchToolsHostName) { arguments in
                         try await Self.invokeAsync(
                             tool: searchTools,
                             arguments: Self.widenedToObject(arguments, field: Self.searchToolsTaskField),
                             binding: binding,
+                            gate: gate(searchToolsCallName),
                             logger: logger
                         )
                     }
                 )
             )
         }
+        let runCodeCallName = InnerCallName(path: Self.runCodePath, tool: name, op: name, identifierField: nil)
         functions.append(
             (
-                InnerCallName(path: Self.runCodePath, tool: name, op: name, identifierField: nil),
-                makeNestedRunCodeHostFunction(
-                    over: bundle, enclosedBy: EnclosingRun(
-                        binding: binding, pendingCalls: records.pendingCalls, outputLosses: records.outputLosses))
+                runCodeCallName,
+                InnerCallGate.checking(
+                    makeNestedRunCodeHostFunction(
+                        over: bundle, enclosedBy: EnclosingRun(
+                            binding: binding, pendingCalls: records.pendingCalls, outputLosses: records.outputLosses)),
+                    with: gate(runCodeCallName))
             ))
         return functions.map { callName, function in
             scope.bind(Self.recording(function, named: callName, into: records))
@@ -1594,6 +1616,9 @@ public struct MultiTool: GraphQLEndpointTool {
     ///     binding, or `nil` when it has none.
     ///   - journalOp: the `"verb noun"` string this call's run journals as its
     ///     `op`, or `nil` for a tool registered under no noun.
+    ///   - path: the path of the call in the snippet, for the text of an error.
+    ///   - gate: the check of the host before the tool runs, or `nil` for no
+    ///     check (card ^drzap7y).
     ///   - logger: the logger of the run, made in the task of the `runCode`
     ///     call. This call runs in a task that the interpreter starts on its
     ///     own thread, which has no task-local value of that call.
@@ -1612,6 +1637,7 @@ public struct MultiTool: GraphQLEndpointTool {
         binding: RunBinding?,
         journalOp: String? = nil,
         path: String? = nil,
+        gate: InnerCallGate?,
         logger: Logging.Logger
     ) async throws -> InterpreterValue {
         // The completion token is the one of the outer `runCode` run, when a
@@ -1624,11 +1650,14 @@ public struct MultiTool: GraphQLEndpointTool {
             logger.log(.toolInvocationStarted, level: .debug, metadata: toolName)
             do {
                 let value = try await performInvocation(
-                    tool: tool, arguments: arguments, binding: binding, journalOp: journalOp, path: path)
+                    tool: tool, arguments: arguments, binding: binding, journalOp: journalOp, path: path, gate: gate)
                 logger.log(
                     .toolInvocationFinished, level: .debug,
                     metadata: toolName.merging(MultitoolTelemetry.durationMetadata(since: start)) { $1 })
                 return value
+            } catch let denied as InnerCallDenied {
+                // The gate wrote the one record of a denial; a denial is not a failure of the tool.
+                throw denied
             } catch {
                 logInvocationFailure(tool: tool, error: error, to: logger)
                 throw error
@@ -1704,7 +1733,8 @@ public struct MultiTool: GraphQLEndpointTool {
         arguments: [InterpreterValue],
         binding: RunBinding?,
         journalOp: String? = nil,
-        path: String? = nil
+        path: String? = nil,
+        gate: InnerCallGate?
     ) async throws -> InterpreterValue {
         var argumentObject = arguments.first ?? .object([:])
         // `tools.files.read("tox.ini")`: a single string is the main argument
@@ -1741,8 +1771,11 @@ public struct MultiTool: GraphQLEndpointTool {
                     of: ArgumentMarshaler.notAnObjectExample,
                     with: "`tools.\(path ?? tool.name)({ \(mainField ?? "…"): … })`"))
         }
+        let beforeCall = gate.map { gate in
+            { @Sendable (content: GeneratedContent) in try await gate.pass(tool, argumentsJSON: content.jsonString) }
+        }
         let (output, notes) = try await ToolInvoker.invokeNoting(
-            tool, content: content, binding: binding, journalOp: journalOp)
+            tool, content: content, binding: binding, journalOp: journalOp, beforeCall: beforeCall)
         let value = try await SnippetOutput.value(of: output, from: tool)
         // `kind: "class"` read as `"type"`: the result says so in `notes`.
         guard !notes.isEmpty, case .object(var fields) = value else { return value }

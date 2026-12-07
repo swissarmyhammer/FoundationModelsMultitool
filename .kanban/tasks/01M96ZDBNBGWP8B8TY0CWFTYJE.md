@@ -220,6 +220,10 @@ comments:
 
     The 13 cases of `FilesAliasTests` that become the error are accepted. The callers here wait for the commit id of Extras.
   timestamp: 2026-12-07T03:27:57.010613+00:00
+- actor: claude-code
+  id: 01m98a9j96qefrehejrn05b6j7
+  text: 'Order of the user (2026-12-07, contract TestudoApp f06aadeb, rule 5): each verb of each tool has a GraphQL field with the same parameter names and aliases. New endpoints come for git (01M98A3KTCYXXTF03860W0TJ81), shell (01M98A4AH77WS3VATNHZ36S2CR), web (01M98A4N37WCJ03QF9BYTTFSW1), environment (01M98A50TKEVK15XPJF2TVP20W) and the MCP server tools (01M98A5B5Y65BZ9A2N2EWGGPCZ). Each reads one alias table for the tool and the endpoint. The one function of this card must cover these new tools and fields, also the arguments of an MCP server tool, which come from the schema of the server. The alias `find` of `search` is card 01M98A8VK8FJCHQJPRNJDXGEKT. The mcpServers names `secretHeaders` and `headerSecrets` are card 01M98A6J7NZ3YBHAP4D2CMPH0N.'
+  timestamp: 2026-12-07T13:15:06.407+00:00
 position_column: todo
 position_ordinal: 8c80
 title: One function reads the spellings of a parameter, in code mode and in each tool

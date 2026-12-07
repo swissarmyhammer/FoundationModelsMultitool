@@ -114,12 +114,15 @@ struct FilesGraphTests {
         }
 
         /// Tells if two names that differ only in the letter case are two
-        /// items on the volume of the session folder.
+        /// items on the volume of the test folders.
         ///
         /// - Returns: `true` for a volume with case-sensitive names.
-        func hasCaseSensitiveNames() throws -> Bool {
-            let values = try root.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
-            return try #require(values.volumeSupportsCaseSensitiveNames as Bool?)
+        static func hasCaseSensitiveNames() throws -> Bool {
+            let values = try TestRunFolder.temporary.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+            guard let isSensitive = values.volumeSupportsCaseSensitiveNames as Bool? else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            return isSensitive
         }
 
         /// Reads the path of each item of the tree.
@@ -368,7 +371,7 @@ struct FilesGraphTests {
         // On a case-sensitive volume the file of the index is absent, and the
         // file of the disk is a new file.
         let expected =
-            try setup.hasCaseSensitiveNames()
+            try Setup.hasCaseSensitiveNames()
             ? ["Docs", "Docs/Sub", "Docs/Sub/Empty", "Docs/Sub/a.txt"]
             : ["docs", "docs/sub", "docs/sub/Empty", "docs/sub/a.txt"]
         #expect(try await setup.treePaths() == expected)
@@ -382,7 +385,7 @@ struct FilesGraphTests {
         try GitFixture.stageAll(in: setup.root)
         try setup.renameFolder("demo.app", to: "Demo.app")
 
-        let expected = try setup.hasCaseSensitiveNames() ? ["Demo.app"] : ["demo.app"]
+        let expected = try Setup.hasCaseSensitiveNames() ? ["Demo.app"] : ["demo.app"]
         #expect(try await setup.treePaths() == expected)
     }
 

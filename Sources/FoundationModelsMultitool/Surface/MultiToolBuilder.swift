@@ -367,6 +367,31 @@ extension MultiTool {
             try buildRegistry().surface
         }
 
+        /// Gives the check of the host that runs before each call inside a
+        /// `runCode` snippet (card ^drzap7y): each verb of a capability, each
+        /// verb of an operation tool, each tool of an MCP server,
+        /// `searchTools` and the nested `runCode`. The check gets the path,
+        /// the op, the arguments as JSON and the facts of the call. A denied
+        /// call does not run, and the snippet gets ``InnerCallDenied`` with the
+        /// code and the message. With no check, each call runs as before.
+        ///
+        /// The host checks the whole snippet first, and then each call with
+        /// this check, for example with `RuleGate.check(_:inside:)` of
+        /// FoundationModelsRules and the verdict of the whole snippet.
+        ///
+        /// Give the check before you read ``registrySource``: a source is a
+        /// value, so a copy that you read before this call, for example for a
+        /// refresher of the MCP servers, has no check, and a rebuild from it
+        /// mounts each call with no check.
+        ///
+        /// - Parameter check: The check.
+        /// - Returns: This builder.
+        @discardableResult
+        public func withInnerCallCheck(_ check: @escaping InnerCallCheck) -> Self {
+            source.innerCallCheck = check
+            return self
+        }
+
         /// Renders every queued tool and assembles the result into a
         /// `MultiTool.Registry`, which pairs the same rendered `APISurface`
         /// `build()` returns with the live `any Tool` instances a `MultiTool`
