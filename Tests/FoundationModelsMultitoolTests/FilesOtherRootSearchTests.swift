@@ -232,8 +232,10 @@ struct FilesOtherRootSearchTests {
         return repository
     }
 
-    /// The path of a file starts with the folder of the call, as the disk
-    /// names it.
+    /// A path in the session folder has the names of the git index, the same as
+    /// a call with no path and the tree, thus a host pattern sees the names that
+    /// main gives it. A path in another root starts with the folder of the call,
+    /// as the disk names it.
     @Test("a search of a folder gives its tracked files when the git index has another letter case of the folder",
         .enabled(if: try !Setup.hasCaseSensitiveNames()), arguments: Search.allCases)
     func aSearchFindsTheFolderInTheIndex(search: Search) async throws {
@@ -245,7 +247,36 @@ struct FilesOtherRootSearchTests {
             let files = try await search.files(at: repository.path + "/" + folder, in: beside.context).files
             let sessionFiles = try await search.files(at: folder, in: session.context).files
             #expect(files == [repository.path + "/Docs/inner/a.txt"], "folder: \(folder)")
-            #expect(sessionFiles == ["Docs/inner/a.txt"], "folder: \(folder)")
+            #expect(sessionFiles == ["docs/inner/a.txt"], "folder: \(folder)")
+        }
+        #expect(try await search.files(at: nil, in: session.context).files == ["docs/inner/a.txt"])
+        #expect(try await session.treePaths() == ["docs", "docs/inner", "docs/inner/a.txt"])
+    }
+
+    /// The disk name and the name of the index of a folder are one folder, but
+    /// the comparison of the host patterns (as on main) does not join them.
+    /// Main gives the patterns the name of the index. The evidence of the review
+    /// of 2026-12-07 07:29.
+    @Test(
+        "a host pattern sees the name of the git index for a search of a folder in the session folder",
+        .enabled(if: try !Setup.hasCaseSensitiveNames()),
+        arguments: Search.allCases, [("secret", "\u{17F}ecret", "/secret/"), ("\u{1C80}x", "\u{432}x", "/\u{1C80}x/")])
+    func aHostPatternSeesTheNameOfTheIndex(search: Search, names: (index: String, disk: String, pattern: String))
+        async throws
+    {
+        let repository = Self.makeFolder()
+        for name in [names.index + "/k.txt", "keep.txt"] { try Self.write(name, in: repository) }
+        // The untracked name of the disk is ignored, thus the listing has only
+        // the name of the index, as on main.
+        try Self.write(".gitignore", in: repository, text: names.disk + "/\n")
+        try GitFixture.initRepository(at: repository)
+        try GitFixture.stageAll(in: repository)
+        try Setup(folder: repository).renameFolder(names.index, to: names.disk)
+        let setup = Setup(excludePatterns: [names.pattern], folder: repository)
+
+        for path in [nil, names.disk, names.index] {
+            let files = try await search.files(at: path, in: setup.context).files
+            #expect(!files.contains { $0.hasSuffix("k.txt") }, "path \(path ?? "none"): \(files)")
         }
     }
 
