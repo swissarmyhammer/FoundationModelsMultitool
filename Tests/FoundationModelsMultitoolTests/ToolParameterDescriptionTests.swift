@@ -98,9 +98,7 @@ struct ToolParameterDescriptionTests {
     @Test("each tool type of the module is in the check of the descriptions")
     func eachToolTypeIsInTheCheck() throws {
         let declared = ToolConformances.typeNames(in: "FoundationModelsMultitool")
-        let checked = try Self.tools().map { tool in
-            String(String(describing: type(of: tool)).prefix { $0 != "<" })
-        }
+        let checked = try Self.tools().map(ToolConformances.typeName)
 
         #expect(declared.contains("SessionsTool"))
         #expect(declared.subtracting(checked).subtracting(Self.forwardingTypes) == [])
@@ -113,7 +111,9 @@ struct ToolParameterDescriptionTests {
     func theSearchFindsEachForm() {
         let found = ToolConformances.typeNames(in: "FoundationModelsMultitoolTests")
 
-        #expect(found.isSuperset(of: ["NotesOperationTool", "ExtendedTool"]), "found: \(found.sorted())")
+        #expect(
+            found.isSuperset(of: ["NotesOperationTool", "ToolParameterDescriptionTests.ExtendedTool"]),
+            "found: \(found.sorted())")
     }
 
     @Test("a description that is a constant is in the schema")
@@ -121,6 +121,13 @@ struct ToolParameterDescriptionTests {
         let operation = try #require(PinSession.parameterMetadata.first { $0.name == "id" })
 
         #expect(operation.description == SessionsToolText.optionalSessionReference)
+    }
+
+    @Test("the name of the type of a tool is its name in the conformance records")
+    func theTwoNamesAreTheSame() {
+        let name = ToolConformances.typeName(of: ExtendedTool<Int>())
+
+        #expect(name == "ToolParameterDescriptionTests.ExtendedTool")
     }
 }
 
