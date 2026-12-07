@@ -230,6 +230,14 @@ struct SessionsReadTests {
     ]
     .enumerated().map { Source.message($0.offset + 1, $0.element, "text \($0.offset + 1)") }
 
+    /// Gives the offset of the next call that an answer of the tool names.
+    ///
+    /// - Parameter answer: The answer of `read session`.
+    /// - Returns: The offset, or `nil` when the answer names no next call.
+    private static func nextOffset(in answer: String) -> Int? {
+        answer.firstMatch(of: #/, offset (\d+)\.$/#).flatMap { Int($0.output.1) }
+    }
+
     /// The numbers of the messages of each page, from a read with no offset to
     /// the read that gives no next offset.
     ///
@@ -260,8 +268,7 @@ struct SessionsReadTests {
         let toolPages = try await Self.pages { offset in
             let start: [(String, any ConvertibleToGeneratedContent)] = offset.map { [("offset", $0)] } ?? []
             let answer = try await setup.read(start + [("limit", limit), ("thoughts", thoughts)])
-            let next = answer.firstMatch(of: #/, offset (\d+)\.$/#).flatMap { Int($0.output.1) }
-            return (Self.numbers(in: answer), next)
+            return (Self.numbers(in: answer), Self.nextOffset(in: answer))
         }
         let endpointPages = try await Self.pages { offset in
             let start = offset.map { "offset: \($0), " } ?? ""
@@ -395,8 +402,7 @@ struct SessionsReadTests {
         let toolPages = try await Self.pages { offset in
             let start: (String, any ConvertibleToGeneratedContent) = offset.map { ("offset", $0) } ?? ("entry", entry)
             let answer = try await setup.read([start, ("limit", limit)])
-            let next = answer.firstMatch(of: #/, offset (\d+)\.$/#).flatMap { Int($0.output.1) }
-            return (Self.numbers(in: answer), next)
+            return (Self.numbers(in: answer), Self.nextOffset(in: answer))
         }
         let endpointPages = try await Self.pages { offset in
             let start = offset.map { "offset: \($0)" } ?? "entry: \"\(entry)\""

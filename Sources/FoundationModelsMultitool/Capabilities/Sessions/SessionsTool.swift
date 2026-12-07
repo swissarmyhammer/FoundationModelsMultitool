@@ -76,9 +76,10 @@ public struct SessionsTool: Tool, OperationDescribing {
 
     /// The operations of the tool, in the order of the schema.
     ///
-    /// The schema has one text for a parameter that several operations have:
-    /// the text of the first one. Thus the guide of that first operation must
-    /// be true for each operation that has the parameter.
+    /// For a parameter that several operations have, the schema has each
+    /// different text with the names of its operations. Thus the guide of an
+    /// operation tells only about that operation, and operations with the same
+    /// rule use one constant (`SessionsToolText+Parameters.swift`).
     static let operations: [AnyOperation<SessionsToolContext>] = [
         AnyOperation(ListSessions.self),
         AnyOperation(ShowSession.self),
@@ -172,7 +173,10 @@ public struct SessionsTool: Tool, OperationDescribing {
             operations: Self.operations,
             resolver: OperationResolver(
                 nouns: SessionNames.tables, verbAliases: SessionNames.toolVerbAliases,
-                defaultOp: SessionNames.defaultOp))
+                defaultOp: SessionNames.defaultOp),
+            // Only Extras 8571cd8 and later has this argument: an older Extras, whose schema has false texts, does not
+            // compile.
+            namesOperationsInTexts: true)
         payloadReader = SessionsPayloadReader(tool: operationTool)
     }
 

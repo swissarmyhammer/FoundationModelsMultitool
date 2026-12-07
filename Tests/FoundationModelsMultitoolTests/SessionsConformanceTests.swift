@@ -13,11 +13,14 @@ import Testing
 @Suite("SessionsConformanceTests")
 struct SessionsConformanceTests {
     /// The names that only the tool or only the endpoint has.
+    ///
+    /// They are the filters of the list. The contract wants the one query text
+    /// there, and ^5aq3yh1 removes the `SessionFilter` object and these names.
     private static let oneSided = Set(
         listFilterNames.keys.filter { $0 != "agent" }.map { name in
-            GraphQLCatalogOneSidedName(name, onlyIn: .tool, reason: "the endpoint has it in the filter object")
+            GraphQLCatalogOneSidedName(name, onlyIn: .tool, reason: "SessionFilter has it until ^5aq3yh1")
         } + [
-            GraphQLCatalogOneSidedName("filter", onlyIn: .endpoint, reason: "the tool has each filter as a parameter")
+            GraphQLCatalogOneSidedName("filter", onlyIn: .endpoint, reason: "SessionFilter goes away with ^5aq3yh1")
         ])
 
     /// Each parameter of `list sessions`, with its name in the `SessionFilter`
@@ -43,13 +46,15 @@ struct SessionsConformanceTests {
                 GraphQLCatalogOwnAccess($0, reason: "an external client sends to the sessions that it owns")
             })
 
-    /// The one problem that the check gives for a correct shape.
+    /// The one problem that stays until the list takes the query text
+    /// (^5aq3yh1).
     ///
-    /// The contract gives the filters of the list to `Query.sessions`, and the
-    /// endpoint has them in its `filter` object. The check reads only the
-    /// arguments, and a statement of a one-sided name is for each operation.
-    /// `addSession` has an `agent` too, so `agent` cannot have a statement.
-    /// ``theFilterHasEachParameter()`` compares the filter object.
+    /// The contract says that no noun has a filter of its own: the `filter` of a
+    /// list is the one query text. Our endpoint still has a `SessionFilter`
+    /// object, which is the exception. A one-sided name is for each operation of
+    /// the noun, and `addSession` has `agent` too, so `agent` is here and not in
+    /// ``oneSided``. ``theFilterHasEachParameter()`` compares the object with the
+    /// parameters of the tool until it goes away.
     private static let filterObjectProblem =
         "The parameter agent of list sessions has no argument of the same name in Query.sessions."
 

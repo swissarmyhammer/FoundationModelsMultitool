@@ -346,7 +346,8 @@ extension Diff {
     /// Makes the contents of the changes fit in the budget of a direct call.
     ///
     /// The first change has the highest priority. Only the contents are cut:
-    /// the rows and the counts tell the model what changed.
+    /// the rows and the counts tell the model what changed. See
+    /// ``ModelTextRoom/fitting(rows:completing:)`` for the choice and its cost.
     ///
     /// - Parameters:
     ///   - result: The full result.
@@ -355,56 +356,63 @@ extension Diff {
     ///   - budget: The budget of the call, or `nil` for no limit.
     /// - Returns: The result for the reader of the call.
     /// - Throws: `CancellationError` when the task of the call is cancelled.
-    private static func fitting(
+    static func fitting(
         _ result: GitDiffResult, of mode: DiffMode, in budget: ModelTextBudget?
     ) async throws -> GitDiffResult {
         try await ModelTextRoom.fit(result, in: budget) { room in
             guard try await !room.holds(result.generatedContent.jsonString) else { return result }
-            var contents: [ContentPlace] = []
-            var parts: [ModelTextRoom.Part] = []
-            for (index, change) in result.changes.enumerated() {
-                for (text, isOldSide) in [(change.beforeContent, true), (change.afterContent, false)] {
-                    guard let text else { continue }
-                    let sentence = restSentence(of: change, isOldSide: isOldSide, in: mode)
-                    contents.append(ContentPlace(change: index, isOldSide: isOldSide))
-                    parts.append(ModelTextRoom.Part(text: text) { _ in sentence })
+            let rows = result.changes.map { change in
+                ModelTextRoom.Row(parts: parts(of: change, in: mode)) { texts in
+                    showing(texts, in: change).generatedContent.jsonString
                 }
             }
-            let texts = try await room.fitting(parts) { [contents] texts in
-                Self.showing(texts, at: contents, in: result).generatedContent.jsonString
+            let texts = try await room.fitting(rows: rows) { texts in
+                showing(texts, in: result).generatedContent.jsonString
             }
-            return Self.showing(texts, at: contents, in: result)
+            return showing(texts, in: result)
         }
     }
 
-    /// The place of one content in a result.
-    private struct ContentPlace: Sendable {
-        /// The place of the change in the result.
-        let change: Int
-
-        /// Whether the content is the text before the change.
-        let isOldSide: Bool
+    /// The contents of a change that the budget can cut.
+    ///
+    /// - Parameters:
+    ///   - change: The change.
+    ///   - mode: The mode of the call.
+    /// - Returns: The old content and then the new content, when the change has
+    ///   them.
+    private static func parts(of change: DiffChange, in mode: DiffMode) -> [ModelTextRoom.Part] {
+        [(change.beforeContent, true), (change.afterContent, false)].compactMap { text, isOldSide in
+            text.map { text in
+                let sentence = restSentence(of: change, isOldSide: isOldSide, in: mode)
+                return ModelTextRoom.Part(text: text) { _ in sentence }
+            }
+        }
     }
 
     /// Puts the texts that fit in a result.
     ///
     /// - Parameters:
-    ///   - texts: The text of each content.
-    ///   - places: The place of each content, in the same order.
+    ///   - texts: The texts of each change.
     ///   - result: The full result.
     /// - Returns: The result with the texts.
-    private static func showing(
-        _ texts: [ModelTextRoom.Fitted], at places: [ContentPlace], in result: GitDiffResult
-    ) -> GitDiffResult {
+    private static func showing(_ texts: [[ModelTextRoom.Fitted]], in result: GitDiffResult) -> GitDiffResult {
         var shown = result
-        for (place, text) in zip(places, texts) {
-            if place.isOldSide {
-                shown.changes[place.change].beforeContent = text.text
-            } else {
-                shown.changes[place.change].afterContent = text.text
-            }
-            if text.isCut { shown.changes[place.change].isContentCapped = true }
-        }
+        shown.changes = zip(texts, result.changes).map(showing)
+        return shown
+    }
+
+    /// Puts the texts that fit in a change.
+    ///
+    /// - Parameters:
+    ///   - texts: The texts, in the order of ``parts(of:in:)``.
+    ///   - change: The full change.
+    /// - Returns: The change with the texts.
+    private static func showing(_ texts: [ModelTextRoom.Fitted], in change: DiffChange) -> DiffChange {
+        var shown = change
+        var rest = texts[...]
+        if change.beforeContent != nil { shown.beforeContent = rest.popFirst()?.text }
+        if change.afterContent != nil { shown.afterContent = rest.popFirst()?.text }
+        shown.isContentCapped = texts.contains(where: \.isCut)
         return shown
     }
 
@@ -606,7 +614,7 @@ extension Diff {
 }
 
 /// The mode of one call of `tools.git.diff`, from its arguments.
-private enum DiffMode {
+internal enum DiffMode {
 
     /// Two texts and a language.
     case inline

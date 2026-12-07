@@ -13,6 +13,15 @@ comments:
     - Extras has OperationResolver.unwrappingArguments(_:). If the first step belongs there, send the coordinator the signature before code.
     - ^hgthdmr waits for this card.
   timestamp: 2026-12-07T01:24:24.754416+00:00
+- actor: claude-code
+  id: 01m972wr10g3at30tf6ddby1sa
+  text: |-
+    ### Two cases of ^hgthdmr that this card must correct (2026-12-06)
+    A reviewer ran many calls through a copy of the reader (SessionsPayloadReader.swift at 8a8e2327). These two groups have faults, and they are good input for the table test:
+    - Line 81: a blank op next to a wrapper. {"op": "", "arguments": {"op": "rename session", ...}} gives "No operation is named", but the same call with no outer op runs. 7680 of 8415 calls failed.
+    - Line 87: a call with no op where a blank spelling is there and no single operation fits. {"ID": null, "id": "x"} gives the list of all operations, and not the list of the operations that fit. No wrong operation runs; only the text is worse.
+    The other groups had no fault: a blank op in the same payload, an op with a blank spelling of a parameter, and no op with one operation that fits.
+  timestamp: 2026-12-07T01:46:31.840206+00:00
 position_column: todo
 position_ordinal: 8c80
 title: One function reads the spellings of a parameter, in code mode and in each tool
