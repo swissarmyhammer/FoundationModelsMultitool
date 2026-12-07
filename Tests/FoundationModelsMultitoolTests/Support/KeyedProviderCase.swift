@@ -50,6 +50,22 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
     /// The number of hits in `searxng-results.json`.
     private static let searxngGoldenHitCount = 4
 
+    /// The largest value that the documentation states for
+    /// the `count` field of the Brave Search API.
+    private static let braveAPIDocumentedMaximum = 20
+
+    /// The largest value that the documentation states for
+    /// the `max_results` field of Tavily.
+    private static let tavilyDocumentedMaximum = 20
+
+    /// The largest value that the documentation states for
+    /// the `numResults` field of Exa.
+    private static let exaDocumentedMaximum = 100
+
+    /// The largest value that the documentation states for
+    /// the `limit` field of Kagi.
+    private static let kagiDocumentedMaximum = 1024
+
     /// The base URL of the SearXNG instance of the suite, from the example
     /// of the SearXNG documentation.
     static let searxngBase = "https://searx.example.org"
@@ -97,6 +113,14 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
     /// the provider.
     let responseBody: @Sendable ([FixtureResult]) -> String
 
+    /// The largest count that the documentation of the service states, or
+    /// `nil` when it states none. The default is `nil`.
+    var maximumCount: Int?
+
+    /// `false` when the provider reads one results page and its request has no
+    /// count. The default is `true`.
+    var sendsCount = true
+
     /// `true` when the adapter must declare its request URL as host
     /// configuration. The default is `false`.
     var isHostConfiguration = false
@@ -130,7 +154,8 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
             }
             return "{\"type\": \"search\", \"web\": {\"type\": \"search\", \"results\": ["
                 + items.joined(separator: ", ") + "]}}"
-        })
+        },
+        maximumCount: braveAPIDocumentedMaximum)
 
     /// The row of `tavily`.
     static let tavily = KeyedProviderCase(
@@ -155,7 +180,8 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
                     + "\"content\": \(json(result.snippet)), \"score\": 0.5}"
             }
             return "{\"query\": \"q\", \"results\": [" + items.joined(separator: ", ") + "]}"
-        })
+        },
+        maximumCount: tavilyDocumentedMaximum)
 
     /// The row of `exa`.
     static let exa = KeyedProviderCase(
@@ -180,7 +206,8 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
                     + "\"highlights\": [\(json(result.snippet))]}"
             }
             return "{\"requestId\": \"r\", \"results\": [" + items.joined(separator: ", ") + "]}"
-        })
+        },
+        maximumCount: exaDocumentedMaximum)
 
     /// The row of `serper`.
     static let serper = KeyedProviderCase(
@@ -220,7 +247,8 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
                     + "\"snippet\": \(json(result.snippet))}"
             }
             return "{\"meta\": {\"trace\": \"t\"}, \"data\": {\"search\": [" + items.joined(separator: ", ") + "]}}"
-        })
+        },
+        maximumCount: kagiDocumentedMaximum)
 
     /// The row of `searxng`. SearXNG takes no key, thus the key fields are
     /// empty, and the row is not in ``keyed``.
@@ -242,6 +270,7 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
             }
             return "{\"query\": \"q\", \"results\": [" + items.joined(separator: ", ") + "], \"answers\": []}"
         },
+        sendsCount: false,
         isHostConfiguration: true)
 
     /// The URL of ``searxngBase``. The text is a literal URL, thus the

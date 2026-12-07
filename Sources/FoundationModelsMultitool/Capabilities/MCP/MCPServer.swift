@@ -85,11 +85,11 @@ import ULID
 /// `buildRegistry()`; `MCPCapability` then registers the tools of the
 /// connected server, through `MultiTool.Builder.withMCP(servers:)`.
 public actor MCPServer {
-    /// The version ``init(name:version:clock:callTimeout:renderBudget:elicitationHandler:userPresence:logger:)``
+    /// The version ``init(name:version:clock:callTimeout:elicitationHandler:userPresence:logger:)``
     /// reports at `initialize` when the host names none.
     public static let defaultClientVersion = "1.0"
 
-    /// The logger ``init(name:version:clock:callTimeout:renderBudget:elicitationHandler:userPresence:logger:)``
+    /// The logger ``init(name:version:clock:callTimeout:elicitationHandler:userPresence:logger:)``
     /// takes when the host supplies none: the swift-log logger of the library.
     ///
     /// A new logger for each read, not a stored value: a logger keeps the
@@ -161,11 +161,6 @@ public actor MCPServer {
     /// The name of this connection: the client name sent at `initialize`, and
     /// the ``identity`` once the first connect succeeds.
     public let name: String
-
-    /// The render budget every rendered result of this server obeys — see
-    /// `RenderBudget`. Stored at construction for `MCPTool`, the verb that
-    /// renders a `CallTool.Result` for the model.
-    public let renderBudget: RenderBudget
 
     /// The bound of a call made with no ambient `ToolContext` — a bare host
     /// call, outside any hosted run — measured from the moment the
@@ -458,8 +453,6 @@ public actor MCPServer {
     ///     timeout win at once against an attempt in flight.
     ///   - callTimeout: The bound of a call made with no ambient
     ///     `ToolContext` — see ``callTimeout``. Defaults to `nil`, no bound.
-    ///   - renderBudget: The render budget every rendered result of this
-    ///     server obeys. Defaults to `RenderBudget.default`.
     ///   - elicitationHandler: The host's answerer for a server-initiated
     ///     elicitation that arrives under no `ToolContext` — see
     ///     ``elicitationHandler``. Defaults to `nil`, which answers `cancel`.
@@ -476,7 +469,6 @@ public actor MCPServer {
         version: String = MCPServer.defaultClientVersion,
         clock: any Clock<Duration> = ContinuousClock(),
         callTimeout: Duration? = nil,
-        renderBudget: RenderBudget = .default,
         elicitationHandler: ElicitationHandler? = nil,
         userPresence: UserPresence,
         logger: Logger = MCPServer.defaultLogger
@@ -488,7 +480,6 @@ public actor MCPServer {
             connectAttemptClock: ContinuousClock(),
             callTimeoutClock: ContinuousClock(),
             callTimeout: callTimeout,
-            renderBudget: renderBudget,
             elicitationHandler: elicitationHandler,
             userPresence: userPresence,
             logger: logger)
@@ -511,7 +502,6 @@ public actor MCPServer {
     ///   - callTimeoutClock: The clock the timer of a bare call sleeps on —
     ///     see ``callTimeoutClock``.
     ///   - callTimeout: See the public initializer.
-    ///   - renderBudget: See the public initializer.
     ///   - elicitationHandler: See the public initializer.
     ///   - userPresence: See the public initializer.
     ///   - logger: See the public initializer.
@@ -522,7 +512,6 @@ public actor MCPServer {
         connectAttemptClock: any Clock<Duration>,
         callTimeoutClock: any Clock<Duration>,
         callTimeout: Duration?,
-        renderBudget: RenderBudget,
         elicitationHandler: ElicitationHandler?,
         userPresence: UserPresence,
         logger: Logger
@@ -533,7 +522,6 @@ public actor MCPServer {
         self.connectAttemptClock = connectAttemptClock
         self.callTimeoutClock = callTimeoutClock
         self.callTimeout = callTimeout
-        self.renderBudget = renderBudget
         self.elicitationHandler = elicitationHandler
         self.userPresence = userPresence
         self.logger = logger

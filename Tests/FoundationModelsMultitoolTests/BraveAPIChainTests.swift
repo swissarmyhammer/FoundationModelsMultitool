@@ -43,22 +43,28 @@ struct BraveAPIChainTests {
     /// The hit that ``fallbackLine`` gives.
     private static let fallbackHit = WebHit(rank: 1, title: "Fallback", url: "https://result.example/1", snippet: "")
 
-    /// Runs the query `swift` over `braveAPI` with ``key``, then a fake
+    /// Runs a query over `braveAPI` with ``key``, then a fake
     /// `duckDuckGoHTML` provider that gives ``fallbackHit``.
     ///
-    /// - Parameter braveReply: The reply to the Brave Search API request.
+    /// - Parameters:
+    ///   - braveReply: The reply to the Brave Search API request of `swift`.
+    ///   - query: The query. The default is `swift`.
+    ///   - fallbackBody: The body of the second provider.
     /// - Returns: The outcome of the search.
-    private static func searchAfterBrave(gets braveReply: WebStubReply) async -> SearchOutcome {
+    private static func searchAfterBrave(
+        gets braveReply: WebStubReply, for query: SearchQuery = SearchQuery(text: "swift"),
+        fallbackBody: String = fallbackLine
+    ) async -> SearchOutcome {
         let fallback = FakeSearchAdapter(name: "duckDuckGoHTML", endpoint: URL(string: fallbackURL))
         let stub = WebStub(routes: [
             braveSearchURL: braveReply,
             fallbackURL: .respond(
-                status: WebStub.okStatus, headers: ["Content-Type": "text/plain"], body: Data(fallbackLine.utf8))
+                status: WebStub.okStatus, headers: ["Content-Type": "text/plain"], body: Data(fallbackBody.utf8))
         ])
         let chain = WebSearchChain(
             providers: [(.braveAPI(.literal(key)), BraveAPIProvider()), (.duckDuckGoHTML, fallback)],
             fetcher: stub.makeFetcher(), environment: [:])
-        return await chain.search(SearchQuery(text: "swift"))
+        return await chain.search(query)
     }
 
     /// A JSON reply with ``invalidTokenStatus`` and `body`.
@@ -67,6 +73,45 @@ struct BraveAPIChainTests {
     /// - Returns: The reply.
     private static func invalidTokenStatusReply(_ body: String) -> WebStubReply {
         .respond(status: invalidTokenStatus, headers: ["Content-Type": "application/json"], body: Data(body.utf8))
+    }
+
+    /// Queries over a documented maximum of Brave, each with its size. Brave gets
+    /// the site as a term of the query, thus the term counts too.
+    private static let longQueries: [(query: SearchQuery, characters: Int, words: Int)] = [
+        (SearchQuery(text: String(repeating: "q", count: 601)), 601, 1),
+        (SearchQuery(text: Array(repeating: "q", count: 76).joined(separator: " ")), 151, 76),
+        (SearchQuery(text: String(repeating: "q", count: 590), site: "swift.org"), 605, 2),
+    ]
+
+    @Test("a query over a documented maximum of Brave skips braveAPI with a note", arguments: longQueries.indices)
+    func longQuerySkipsBrave(index: Int) async {
+        let (query, characters, words) = Self.longQueries[index]
+        let outcome = await Self.searchAfterBrave(gets: Self.invalidTokenStatusReply(""), for: query)
+        #expect(
+            outcome.hitNotes?.first
+                == "braveAPI: skipped, the query has \(characters) characters and \(words) words, and the service "
+                + "accepts at most 600 characters and 75 words.")
+        #expect(outcome.hitList == [Self.fallbackHit])
+    }
+
+    @Test("a query of the documented maximum of Brave goes to Brave")
+    func longestQueryGoesToBrave() throws {
+        let texts = [
+            String(repeating: "q", count: 600), Array(repeating: "q", count: 75).joined(separator: " "),
+        ]
+        for text in texts {
+            let request = try BraveAPIProvider().request(for: SearchQuery(text: text), key: Self.key)
+            #expect(try ProviderRequestReading.queryItems(of: request)["q"] == text)
+        }
+    }
+
+    @Test("when the query is too long and no other provider gives hits, the correction asks for fewer words")
+    func longQueryCorrectionAsksForFewerWords() async {
+        let outcome = await Self.searchAfterBrave(
+            gets: Self.invalidTokenStatusReply(""), for: Self.longQueries[0].query,
+            fallbackBody: FakeSearchAdapter.challengeMarker)
+        #expect(outcome.correctionText?.contains("at most 600 characters and 75 words") == true)
+        #expect(outcome.correctionText?.hasSuffix(WebSearchChain.correctionNextStep) == true)
     }
 
     @Test("a Brave answer of HTTP 422 SUBSCRIPTION_TOKEN_INVALID skips braveAPI with the refused-key note")

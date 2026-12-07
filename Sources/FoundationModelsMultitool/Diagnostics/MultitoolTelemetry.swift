@@ -141,7 +141,8 @@ enum MultitoolTelemetry {
         /// The size of a prompt, in characters.
         case promptCharacters = "FoundationModelsMultitool.agent_session.prompt_characters"
 
-        /// The size of the output of a tool call, in characters.
+        /// The size of the full output of a tool call, in characters. The model
+        /// can read less: see `ToolContext.modelTextBudget`.
         case outputCharacters = "FoundationModelsMultitool.tool.output_characters"
 
         /// The id of an MCP request. For a `tools/call` it is also the
@@ -359,6 +360,10 @@ enum MultitoolTelemetry {
         /// that its model expects.
         case imaginedTool = "imaginedTool"
 
+        /// The token counter of the host failed for the result of a call. The
+        /// model then reads the full result. Level: `error`.
+        case modelTokenCountFailed = "model token count failed"
+
         /// The interpreter started one snippet. Level: `debug`.
         case snippetStarted = "runCode snippet started"
 
@@ -413,6 +418,11 @@ enum MultitoolTelemetry {
         /// client that sees the session only through an anchor gets no
         /// change of it. Level: `error`.
         case sessionAnchorChainReadFailed = "session anchor chain read failed"
+
+        /// The report of a `shell` `execute` call is not a JSON object. The
+        /// snippet then gets the text of the report and no fields. Level:
+        /// `error`.
+        case shellReportDecodeFailed = "shell report decode failed"
 
         /// A rebuild of the surface after a change of an MCP server failed,
         /// and the old surface stays. Level: `warning`.

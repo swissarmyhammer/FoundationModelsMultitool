@@ -999,6 +999,22 @@ struct ShellRunnerTests {
         #expect(record.completedAt != nil)
     }
 
+    /// The refused command has no record. A cancel that comes after the refusal
+    /// must not wait for a process that never comes.
+    @Test("a cancel after a refusal for the length ends, and no record stays")
+    func aCancelAfterARefusalForTheLengthEnds() async throws {
+        let (runner, state, _) = try makeRunner()
+        let token = ToolContext.makeCompletionToken()
+        let command = "#" + String(repeating: "a", count: ShellRunner.systemArgumentLimit)
+
+        await #expect(throws: (any Error).self) {
+            _ = try await runner.run(.init(command: command, completionToken: token))
+        }
+
+        #expect(await state.listCommands().isEmpty)
+        #expect(await runner.canceler(completionToken: token)() == .stopped)
+    }
+
     /// The child spawns and writes output, but the output pipeline itself throws
     /// while the run goes on — here `state.appendLines` fails, because the log
     /// file it writes to is gone. That is the "died after a failed log write"

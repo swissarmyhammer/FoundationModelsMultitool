@@ -94,6 +94,8 @@ struct KeyedProviderTests {
         #expect(provider.adapter.name == provider.name)
         #expect(provider.adapter.supports == provider.supports)
         #expect(provider.adapter.isHostConfiguration == provider.isHostConfiguration)
+        #expect(provider.adapter.maximumCount == provider.maximumCount)
+        #expect(provider.adapter.sendsCount == provider.sendsCount)
     }
 
     // MARK: - The recorded response

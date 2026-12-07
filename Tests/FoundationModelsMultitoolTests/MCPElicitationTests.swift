@@ -527,7 +527,7 @@ struct MCPElicitationTests {
     /// - Parameter result: The result to render.
     /// - Returns: The text.
     private static func rendered(_ result: CallTool.Result) -> String {
-        ToolContentRenderer.render(result: result, budget: RenderBudget.default)
+        ToolContentRenderer.render(result: result)
     }
 
     /// The bare call of `tool` with no arguments and no ambient context.

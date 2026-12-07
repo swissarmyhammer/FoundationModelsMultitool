@@ -126,9 +126,6 @@ struct RouterSessionMountTests {
                 // It prescribes no snippet (task `^cf57dtd`).
                 #expect(!words.contains("Call this tool again"))
                 #expect(!words.contains("return await wait"))
-                // The envelope is a short report: shorter than one capped `runCode`
-                // return value.
-                #expect(rendered.count < MultiToolConfiguration.default.returnValueCharacterLimit)
 
                 // Open the gate the snippet waits on; the background snippet then
                 // finishes, and the token the envelope names resolves to a result.

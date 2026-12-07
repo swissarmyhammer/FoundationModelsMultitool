@@ -1,6 +1,7 @@
 import Foundation
 @testable import FoundationModelsMultitool
 import FoundationModels
+import FoundationModelsExtras
 import FoundationModelsRouter
 import Testing
 
@@ -14,17 +15,13 @@ import Testing
 struct WebVerbArgumentTests {
     // MARK: Search bounds
 
-    /// The largest number of characters in a query.
-    private static let maximumQueryLength = 500
+    /// A query length over 500, the old maximum of the verb.
+    private static let longQueryLength = 501
 
-    /// The largest `count`.
-    private static let maximumCount = 20
+    /// A `count` that is more than the maximum of some providers.
+    private static let largeCount = 21
 
-    /// The `count` of a search that omits it.
-    private static let defaultCount = 10
-
-    /// The number of results in the reply that proves the default count. It
-    /// is more than ``defaultCount``.
+    /// The number of results in the reply to a search with no `count`.
     private static let manyResults = 12
 
     /// The site of the accepted site test.
@@ -32,10 +29,10 @@ struct WebVerbArgumentTests {
 
     /// The correction for a bad `query`.
     private static let queryCorrection =
-        "The `query` parameter must have 1 to 500 characters after the white space at each end is removed."
+        "The `query` parameter must have 1 character or more after the white space at each end is removed."
 
     /// The correction for a bad `count`.
-    private static let countCorrection = "The `count` parameter must be a result count between 1 and 20."
+    private static let countCorrection = "The `count` parameter must be a result count of 1 or more."
 
     /// The correction for a bad `freshness`.
     private static let freshnessCorrection = "The `freshness` parameter must be one of: day, month, week, year."
@@ -47,10 +44,10 @@ struct WebVerbArgumentTests {
     // MARK: Fetch bounds
 
     /// The smallest `maxCharacters`.
-    private static let minimumMaxCharacters = 500
+    private static let minimumMaxCharacters = 1
 
-    /// The largest `maxCharacters`.
-    private static let maximumMaxCharacters = 200_000
+    /// A `maxCharacters` that is more than the old maximum, 200000.
+    private static let largeMaxCharacters = 200_001
 
     /// The correction for a bad `url`, before the value.
     private static let urlCorrectionLead = "The `url` parameter must be an absolute http or https URL: "
@@ -63,7 +60,7 @@ struct WebVerbArgumentTests {
 
     /// The correction for a bad `maxCharacters`.
     private static let maxCharactersCorrection =
-        "The `maxCharacters` parameter must be a character count between 500 and 200000."
+        "The `maxCharacters` parameter must be a character count of 1 or more."
 
     /// The HTTP status of a rate limit.
     private static let tooManyRequestsStatus = 429
@@ -105,16 +102,16 @@ struct WebVerbArgumentTests {
 
     @Test(
         "a bad query gives the query correction",
-        arguments: ["", "   ", String(repeating: "q", count: maximumQueryLength + 1)])
+        arguments: ["", "   "])
     func badQueryIsCorrected(query: String) async throws {
         let result = try await WebVerbFixture().search(query)
         #expect(result.correction == Self.queryCorrection)
         #expect(result.results.isEmpty)
     }
 
-    @Test("a query of 500 characters goes to the provider")
-    func longestQueryIsAccepted() async throws {
-        let query = String(repeating: "q", count: Self.maximumQueryLength)
+    @Test("a long query goes to a provider that documents no maximum")
+    func longQueryIsAccepted() async throws {
+        let query = String(repeating: "q", count: Self.longQueryLength)
         let result = try await Self.searchFixture(for: SearchQuery(text: query), resultCount: 1).search(query)
         #expect(result.correction == nil)
         #expect(result.results.count == 1)
@@ -126,25 +123,25 @@ struct WebVerbArgumentTests {
         #expect(result.correction == nil)
     }
 
-    @Test("a count out of 1 to 20 gives the count correction", arguments: [0, maximumCount + 1])
+    @Test("a count of less than 1 gives the count correction", arguments: [0, -1])
     func badCountIsCorrected(count: Int) async throws {
         let result = try await WebVerbFixture().search(count: count)
         #expect(result.correction == Self.countCorrection)
     }
 
-    @Test("a count of 1 or 20 limits the results", arguments: [1, maximumCount])
+    @Test("each count of 1 or more limits the results", arguments: [1, largeCount])
     func boundCountIsAccepted(count: Int) async throws {
         let query = SearchQuery(text: WebVerbFixture.query, count: count)
-        let fixture = try Self.searchFixture(for: query, resultCount: Self.maximumCount + 1)
+        let fixture = try Self.searchFixture(for: query, resultCount: Self.largeCount + 1)
         let result = try await fixture.search(count: count)
         #expect(result.correction == nil)
         #expect(result.results.count == count)
     }
 
-    @Test("a search with no count gives at most 10 results")
-    func defaultCountIsTen() async throws {
+    @Test("a search with no count gives each result that the provider gives")
+    func searchWithNoCountGivesEachResult() async throws {
         let result = try await Self.searchFixture().search()
-        #expect(result.results.count == Self.defaultCount)
+        #expect(result.results.count == Self.manyResults)
     }
 
     @Test(
@@ -291,17 +288,65 @@ extension WebVerbArgumentTests {
     }
 
     @Test(
-        "a maxCharacters out of 500 to 200000 gives the maxCharacters correction",
-        arguments: [minimumMaxCharacters - 1, maximumMaxCharacters + 1])
+        "a maxCharacters of less than 1 gives the maxCharacters correction",
+        arguments: [minimumMaxCharacters - 1, -1])
     func badMaxCharactersIsCorrected(maxCharacters: Int) async throws {
         let result = try await WebVerbFixture().fetch(maxCharacters: maxCharacters)
         #expect(result.correction == Self.maxCharactersCorrection)
     }
 
-    @Test("a maxCharacters of 500 or 200000 is accepted", arguments: [minimumMaxCharacters, maximumMaxCharacters])
+    @Test(
+        "each maxCharacters of 1 or more gives a window of that size",
+        arguments: [minimumMaxCharacters, largeMaxCharacters])
     func boundMaxCharactersIsAccepted(maxCharacters: Int) async throws {
         let result = try await Self.pageFixture().fetch(maxCharacters: maxCharacters)
         #expect(result.correction == nil)
+        #expect(result.content == String(Self.pageText.prefix(maxCharacters)))
+    }
+
+    /// A host can mount the verb on a session with no `runCode`. A model then
+    /// reads the result, thus the content fits in the budget of the host. One
+    /// emoji has two UTF-16 units, and `nextOffset` counts characters.
+    @Test("the content of a direct call fits in the budget of the host, and nextOffset tells where the rest starts")
+    func directCallFitsInTheBudget() async throws {
+        let body = String(repeating: "\u{1F389}", count: 1_000)
+        let tokens = 900
+        let start = 5
+        let fixture = try WebVerbFixture(routes: [
+            WebVerbFixture.pageURL: WebVerbFixture.textReply(contentType: "text/plain; charset=utf-8", body: body)
+        ])
+
+        let result = try await withModelTextBudget(.units(tokens)) { try await fixture.fetch(offset: start) }
+
+        let shown = try #require(shownPart(of: result.content), "the content was: \(result.content)")
+        let nextOffset = try #require(result.nextOffset)
+        #expect(!shown.isEmpty)
+        #expect(nextOffset == start + shown.count)
+        #expect(result.content.contains("with offset \(nextOffset) to"))
+        #expect(result.generatedContent.jsonString.utf16.count <= tokens)
+    }
+
+    /// The result of the full page has no `nextOffset`, and the result of a part
+    /// has one.
+    @Test("the result of a cut page fits in the budget of the host together with its nextOffset")
+    func aCutPageFitsWithItsNextOffset() async throws {
+        let fixture = try WebVerbFixture(routes: [
+            WebVerbFixture.pageURL: WebVerbFixture.textReply(
+                contentType: "text/plain", body: String(repeating: "a", count: 1_000))
+        ])
+        let tokens = 900
+
+        let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens)) { try await fixture.fetch() }
+
+        #expect(result.nextOffset != nil)
+        #expect(ModelTextBudget.countWithoutEscapes(result.generatedContent.jsonString) <= tokens)
+    }
+
+    @Test("a direct call with no budget and no maxCharacters gives the full page")
+    func directCallWithNoBudgetIsWhole() async throws {
+        let result = try await Self.pageFixture().fetch()
+        #expect(result.content == Self.pageText)
+        #expect(result.nextOffset == nil)
     }
 
     @Test("a stubbed HTML page gives the URL, the status, the type, the title, and the content")
@@ -404,10 +449,10 @@ extension WebVerbArgumentTests {
         try ToolAPIRenderer.render(tool).doc
     }
 
-    @Test("the search schema bounds count to the range the verb accepts")
+    @Test("the search schema bounds count to the minimum the verb accepts")
     func searchSchemaBoundsCount() throws {
         let doc = try Self.renderedDoc(of: Search(context: try WebVerbFixture().context))
-        #expect(doc.contains("(range \(Self.minimumCount)…\(Self.maximumCount))"), "doc was: \(doc)")
+        #expect(doc.contains("(minimum \(Self.minimumCount))"), "doc was: \(doc)")
     }
 
     @Test("the fetch schema bounds offset to the minimum the verb accepts")
@@ -416,10 +461,10 @@ extension WebVerbArgumentTests {
         #expect(doc.contains("(minimum \(Self.minimumOffset))"), "doc was: \(doc)")
     }
 
-    @Test("the fetch schema bounds maxCharacters to the range the verb accepts")
+    @Test("the fetch schema bounds maxCharacters to the minimum the verb accepts")
     func fetchSchemaBoundsMaxCharacters() throws {
         let doc = try Self.renderedDoc(of: Fetch(context: try WebVerbFixture().context))
-        #expect(doc.contains("(range \(Self.minimumMaxCharacters)…\(Self.maximumMaxCharacters))"), "doc was: \(doc)")
+        #expect(doc.contains("(minimum \(Self.minimumMaxCharacters))"), "doc was: \(doc)")
     }
 
     /// The one time limit of a fetch is the tool-level timeout of the

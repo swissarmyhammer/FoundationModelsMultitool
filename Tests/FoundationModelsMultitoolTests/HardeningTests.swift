@@ -2,12 +2,12 @@ import Foundation
 import Testing
 
 import FoundationModels
+import FoundationModelsExtras
 import FoundationModelsRouter
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
 /// M10 coverage: cancellation reaching into an in-flight `runCode` snippet,
-/// each character limit of `MultiToolConfiguration` enforced at its boundary,
 /// the sandbox's reachable-global surface, and the machine-checked
 /// README↔code sync of that surface's documented list (plan.md M10
 /// acceptance criteria). `RunCodeToolTimeoutTests` covers the boundary of
@@ -16,26 +16,21 @@ import FoundationModelsRouter
 struct HardeningTests {
     // MARK: - MultiToolConfiguration itself
 
-    @Test("MultiToolConfiguration.default carries no work clock and each renderer default")
-    func defaultConfigurationMatchesTheEngineAndRendererDefaults() {
+    @Test("MultiToolConfiguration.default carries no work clock and the default settle period")
+    func defaultConfigurationMatchesTheEngineDefaults() {
         let configuration = MultiToolConfiguration.default
         // A background `runCode` call has no clock unless the host sets one:
         // the caller cancels — see `MultiToolConfiguration.executionTimeLimit`.
         #expect(configuration.executionTimeLimit == nil)
-        #expect(configuration.returnValueCharacterLimit == ResultRendererLimits.default.returnValueCharacterLimit)
-        #expect(configuration.consoleCharacterLimit == ResultRendererLimits.default.consoleCharacterLimit)
+        #expect(configuration.inlineSettleGrace == ToolMount.defaultInlineSettleGrace)
     }
 
     @Test("MultiToolConfiguration clamps every limit to its valid range")
     func configurationClampsInvalidLimits() {
         let configuration = MultiToolConfiguration(
-            executionTimeLimit: -1,
-            returnValueCharacterLimit: -5,
-            consoleCharacterLimit: -5
+            executionTimeLimit: -1
         )
         #expect(configuration.executionTimeLimit == 0)
-        #expect(configuration.returnValueCharacterLimit == 0)
-        #expect(configuration.consoleCharacterLimit == 0)
     }
 
     // MARK: - Cancellation (plan.md M10 acceptance: "no leaked JS thread or semaphore deadlock")
@@ -209,66 +204,6 @@ struct HardeningTests {
         }
     }
 
-    // MARK: - Configuration limits enforced at their boundary
-
-    @Test("a return value serialized to exactly the configured returnValueCharacterLimit is not truncated")
-    func returnValueCharacterLimitBoundaryAtLimitIsNotTruncated() async throws {
-        let limit = 20
-        let configuration = MultiToolConfiguration(returnValueCharacterLimit: limit, consoleCharacterLimit: 1000)
-        let multiTool = MultiTool(registry: Self.emptyRegistry, configuration: configuration)
-
-        // A plain-ASCII JS string of `limit - 2` characters serializes to
-        // exactly `limit` JSON characters (the two surrounding quotes).
-        let value = String(repeating: "a", count: limit - 2)
-        let output = try await multiTool.call(arguments: RunCodeArguments(code: "return \"\(value)\";"))
-
-        #expect(!output.contains(ResultRenderer.truncationMarker))
-        #expect(output == "\"\(value)\"")
-    }
-
-    @Test("a return value serialized to one character over the configured returnValueCharacterLimit is truncated")
-    func returnValueCharacterLimitBoundaryOverLimitIsTruncated() async throws {
-        let limit = 20
-        let configuration = MultiToolConfiguration(returnValueCharacterLimit: limit, consoleCharacterLimit: 1000)
-        let multiTool = MultiTool(registry: Self.emptyRegistry, configuration: configuration)
-
-        // One character longer than the previous test's boundary case —
-        // serializes to `limit + 1` JSON characters.
-        let value = String(repeating: "a", count: limit - 1)
-        let output = try await multiTool.call(arguments: RunCodeArguments(code: "return \"\(value)\";"))
-
-        #expect(output.contains(ResultRenderer.truncationMarker))
-    }
-
-    @Test("console output at exactly the configured consoleCharacterLimit is not truncated")
-    func consoleCharacterLimitBoundaryAtLimitIsNotTruncated() async throws {
-        let limit = 15
-        let configuration = MultiToolConfiguration(returnValueCharacterLimit: 1000, consoleCharacterLimit: limit)
-        let multiTool = MultiTool(registry: Self.emptyRegistry, configuration: configuration)
-
-        let value = String(repeating: "b", count: limit)
-        let output = try await multiTool.call(
-            arguments: RunCodeArguments(code: "console.log(\"\(value)\"); return null;")
-        )
-
-        #expect(!output.contains(ResultRenderer.truncationMarker))
-        #expect(output.contains(value))
-    }
-
-    @Test("console output one character over the configured consoleCharacterLimit is truncated")
-    func consoleCharacterLimitBoundaryOverLimitIsTruncated() async throws {
-        let limit = 15
-        let configuration = MultiToolConfiguration(returnValueCharacterLimit: 1000, consoleCharacterLimit: limit)
-        let multiTool = MultiTool(registry: Self.emptyRegistry, configuration: configuration)
-
-        let value = String(repeating: "b", count: limit + 1)
-        let output = try await multiTool.call(
-            arguments: RunCodeArguments(code: "console.log(\"\(value)\"); return null;")
-        )
-
-        #expect(output.contains(ResultRenderer.truncationMarker))
-    }
-
     // MARK: - Sandbox surface & README↔code sync
 
     @Test("the injected globals reachable in a fresh MultiTool run, beyond JavaScriptCore's own standard environment, are exactly the documented set")
@@ -277,7 +212,7 @@ struct HardeningTests {
         #expect(
             injected == [
                 "console", "tools", "help", "docs",
-                "status", "wait", "cancel", "elicit", "notify", "progress",
+                "status", "wait", "cancel", "elicit", "notify", "progress", "fullText",
             ]
         )
     }
@@ -306,7 +241,7 @@ struct HardeningTests {
     }
 
     /// A registry with no wrapped tools — enough for `MultiTool` to install
-    /// its always-present `tools`/`help`/`docs` globals and the six ambient
+    /// its always-present `tools`/`help`/`docs`/`fullText` globals and the ambient
     /// background-run/notice globals, with no per-tool positional bindings to
     /// complicate the enumeration.
     private static var emptyRegistry: MultiTool.Registry {

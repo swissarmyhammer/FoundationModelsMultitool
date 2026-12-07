@@ -20,9 +20,6 @@ struct ExaProvider: SearchProviderAdapter {
     /// The header that holds the key.
     static let keyHeader = "x-api-key"
 
-    /// The counts that the service accepts.
-    private static let countRange = 1...100
-
     /// The text between two highlights of one snippet.
     private static let highlightSeparator = " "
 
@@ -32,6 +29,13 @@ struct ExaProvider: SearchProviderAdapter {
     /// The query fields that the provider sends: `startPublishedDate`,
     /// `includeDomains`, and `numResults`.
     let supports: Set<SearchFeature> = [.freshness, .site, .count]
+
+    /// 100. The documentation of `numResults` states: "The maximum
+    /// public limit is 100 results." (read on 2026-12-06).
+    let maximumCount: Int? = 100
+
+    /// `true`: the request has the `numResults` field.
+    let sendsCount = true
 
     /// `false`: the endpoint is fixed, thus the guard checks the search
     /// request.
@@ -63,7 +67,7 @@ struct ExaProvider: SearchProviderAdapter {
         let key = try SearchProviderSupport.requiredKey(key, provider: name)
         let body = ExaRequestBody(
             query: query.text,
-            numResults: SearchProviderSupport.clampedCount(query.count, to: Self.countRange),
+            numResults: sentCount(of: query),
             includeDomains: query.site.map { [$0] },
             startPublishedDate: try query.freshness.map(startPublishedDate(for:)),
             contents: ExaRequestBody.Contents(highlights: true))

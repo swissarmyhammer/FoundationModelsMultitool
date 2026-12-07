@@ -19,13 +19,6 @@ import os
 /// ``ToolReturnLedger`` gives.
 final class ToolErrorRecord: Sendable {
 
-    /// The most errors the section names. A snippet that collected more is
-    /// told how many it left out.
-    static let maximumShownErrors = 5
-
-    /// The longest error message the section carries, in characters.
-    static let maximumMessageLength = 300
-
     /// The sentence the section opens with.
     static let sectionLead = "A tool call in this snippet returned errors:"
 
@@ -43,15 +36,15 @@ final class ToolErrorRecord: Sendable {
         errors.withLock { $0.append(contentsOf: found.map { "tools.\(path): \($0)" }) }
     }
 
-    /// The section a failed snippet shows, or `nil` when no call returned an
-    /// error.
-    var section: String? {
+    /// Each error in full, as the text that follows ``sectionLead``, or `nil`
+    /// when no call returned an error.
+    ///
+    /// The record has no size limit of its own. `SnippetAnswer` makes the text
+    /// fit in the budget of the host, together with the other text of the
+    /// failure.
+    var sentenceText: String? {
         let all = errors.withLock { $0 }
-        guard !all.isEmpty else { return nil }
-        let shown = all.prefix(Self.maximumShownErrors).joined(separator: "; ")
-        let more = all.count > Self.maximumShownErrors
-            ? " (and \(all.count - Self.maximumShownErrors) more)" : ""
-        return "\(Self.sectionLead) \(shown)\(more)."
+        return all.isEmpty ? nil : all.joined(separator: "; ") + "."
     }
 
     // MARK: - Reading an error out of a value
@@ -75,7 +68,7 @@ final class ToolErrorRecord: Sendable {
             found.append(contentText(fields["content"]) ?? "the call reported an error")
         }
         if case .string(let correction)? = fields["correction"], !correction.isEmpty {
-            found.append(capped(correction))
+            found.append(correction)
         }
         return found
     }
@@ -97,8 +90,8 @@ final class ToolErrorRecord: Sendable {
     /// no code.
     private static func message(of error: InterpreterValue) -> String {
         guard case .object(let fields) = error else {
-            if case .string(let text) = error { return capped(text) }
-            return capped(ResultRenderer.serialize(error))
+            if case .string(let text) = error { return text }
+            return ResultRenderer.serialize(error)
         }
         var code: InterpreterValue? = fields["code"]
         if code == nil, case .object(let extensions)? = fields["extensions"] { code = extensions["code"] }
@@ -109,9 +102,9 @@ final class ToolErrorRecord: Sendable {
         default: prefix = ""
         }
         guard case .string(let text)? = fields["message"] else {
-            return prefix + capped(ResultRenderer.serialize(error))
+            return prefix + ResultRenderer.serialize(error)
         }
-        return prefix + capped(text)
+        return prefix + text
     }
 
     /// The text blocks of an MCP `content` list, joined, or `nil`.
@@ -121,11 +114,6 @@ final class ToolErrorRecord: Sendable {
             guard case .object(let fields) = block, case .string(let text)? = fields["text"] else { return nil }
             return text
         }
-        return texts.isEmpty ? nil : capped(texts.joined(separator: " "))
-    }
-
-    /// `text` cut to ``maximumMessageLength`` characters.
-    private static func capped(_ text: String) -> String {
-        text.count > maximumMessageLength ? String(text.prefix(maximumMessageLength)) + "…" : text
+        return texts.isEmpty ? nil : texts.joined(separator: " ")
     }
 }

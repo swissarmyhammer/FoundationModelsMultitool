@@ -5,23 +5,11 @@ import Testing
 
 @testable import FoundationModelsMultitool
 
-/// The checks that the detail of a finished background run stays within the
-/// caps of `ResultRenderer`.
+/// The reads of the end of a background run.
 ///
 /// The detail of a terminal event comes back to the model as mail, and Router
-/// carries it whole. Thus the caps of this package are the only bound on it,
-/// and the tests of task `^v6en6ba` use these helpers to prove that bound for
-/// `runCode` and for `tools.shell.execute`.
+/// carries it whole.
 enum TerminalDetail {
-
-    /// The text that starts the note `ResultRenderer` adds after a cut.
-    ///
-    /// Built from ``ResultRenderer/truncationMarker``, the one place the word
-    /// is written, thus a reword of the note cannot make this check pass
-    /// against text that was not cut.
-    private static var truncationNoteStart: String {
-        "\n[\(ResultRenderer.truncationMarker):"
-    }
 
     /// Waits for the terminal event of one background run.
     ///
@@ -99,17 +87,6 @@ enum TerminalDetail {
         let completionToken = try JSONDecoder().decode(PendingRunEnvelope.self, from: Data(rendered.utf8))
             .completionToken
         return { await waitForEnd(of: completionToken, in: context) }
-    }
-
-    /// The part of `section` in front of the truncation note.
-    ///
-    /// - Parameter section: One section of a rendered result: the return
-    ///   value, or the console output.
-    /// - Returns: The text that `ResultRenderer` kept, or `nil` when it did not
-    ///   cut `section`.
-    static func keptText(of section: String) -> Substring? {
-        guard let note = section.range(of: truncationNoteStart) else { return nil }
-        return section[..<note.lowerBound]
     }
 }
 

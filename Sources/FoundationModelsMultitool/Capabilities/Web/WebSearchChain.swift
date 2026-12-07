@@ -23,7 +23,8 @@ import Foundation
 enum SearchOutcome: Sendable, Equatable {
     /// The hits of the provider that won, and the notes: first one note for
     /// each provider that the chain skipped, then one note for each query
-    /// field that the winner ignored. Hits of a relaxed run have the relaxed
+    /// field that the winner ignored, then one note when the count is more than
+    /// the maximum of the winner. Hits of a relaxed run have the relaxed
     /// note before these notes.
     case hits(provider: String, hits: [WebHit], notes: [String])
 
@@ -39,7 +40,8 @@ struct WebSearchChain: Sendable {
     static let correctionLead = "No search provider gave results."
 
     /// The last sentence of the correction when one or more providers gave
-    /// no results: the next step for the model.
+    /// no results, or refused the length of the query: the next step for the
+    /// model.
     ///
     /// A provider that gave no results read the query and found nothing. A
     /// wider query can find results, thus the step tells the model to make
@@ -48,8 +50,8 @@ struct WebSearchChain: Sendable {
     /// it keeps each word, so fewer words can still help.
     static let correctionNextStep = "Search again with fewer words, with no quote marks and no names of persons."
 
-    /// The last sentence of the correction when no provider gave no results:
-    /// the next step for the model.
+    /// The last sentence of the correction when the query is not the cause of
+    /// a failure: the next step for the model.
     ///
     /// Decision: the step is about the providers, not about the query. Each
     /// failure is then a block (HTTP 429, a skip in the cooldown after HTTP
@@ -156,9 +158,10 @@ struct WebSearchChain: Sendable {
     /// - Parameter skipped: The providers that the run of the exact query
     ///   skipped, in order.
     /// - Returns: ``correctionNextStep`` when one or more providers gave no
-    ///   results, else ``correctionWaitStep``.
+    ///   results or refused the length of the query, else
+    ///   ``correctionWaitStep``.
     private static func nextStep(after skipped: [SkippedProvider]) -> String {
-        skipped.contains(where: \.gaveNoResults) ? correctionNextStep : correctionWaitStep
+        skipped.contains { $0.gaveNoResults || $0.refusedQueryLength } ? correctionNextStep : correctionWaitStep
     }
 
     /// Makes the relaxed text of a query text: the text with no quote marks
@@ -228,15 +231,17 @@ struct WebSearchChain: Sendable {
     ///
     /// - Parameter query: The query.
     /// - Returns: The hits of the first provider that gives hits, with one
-    ///   note for each skipped provider and then one note for each ignored
-    ///   field; else each skipped provider, in order. The notes are not
-    ///   redacted.
+    ///   note for each skipped provider, then one note for each ignored
+    ///   field, then the note of ``countNotes(of:adapter:hitCount:)``; else
+    ///   each skipped provider, in order. The notes are not redacted.
     private func run(_ query: SearchQuery) async -> ChainRun {
         var skipped: [SkippedProvider] = []
         for (provider, adapter) in providers {
             switch await attempt(query, provider: provider, adapter: adapter) {
             case .success(let hits):
-                let notes = skipped.map(\.note) + Self.ignoredFieldNotes(of: query, adapter: adapter)
+                let notes =
+                    skipped.map(\.note) + Self.ignoredFieldNotes(of: query, adapter: adapter)
+                    + Self.countNotes(of: query, adapter: adapter, hitCount: hits.count)
                 return .hits(provider: adapter.name, hits: hits, notes: notes)
             case .failure(let skip):
                 skipped.append(SkippedProvider(name: adapter.name, skip: skip))
@@ -302,7 +307,9 @@ struct WebSearchChain: Sendable {
     ///   - adapter: The adapter that makes the request.
     /// - Returns: The request.
     /// - Throws: ``ProviderSkip/keyNotSet(variable:)`` when the provider has
-    ///   a key and the key has no value now, and
+    ///   a key and the key has no value now,
+    ///   ``ProviderSkip/queryTooLong(_:)`` when the query is over the
+    ///   documented maximum of the service, and
     ///   ``ProviderSkip/requestFailed(_:)`` when the adapter cannot make the
     ///   request.
     private func makeRequest(
@@ -317,6 +324,8 @@ struct WebSearchChain: Sendable {
         }
         do {
             return try adapter.request(for: query, key: key)
+        } catch let error as SearchQueryTooLong {
+            throw .queryTooLong(error)
         } catch {
             throw .requestFailed(String(describing: error))
         }
@@ -324,8 +333,9 @@ struct WebSearchChain: Sendable {
 
     /// Reads the hits of one response.
     ///
-    /// The status comes first: 401, 403, 429, and 5xx are failures before
-    /// the adapter reads the body. The adapter reads each other status, thus
+    /// The status comes first: 401, 403, 414, 429, and 5xx are failures before
+    /// the adapter reads the body. Thus an adapter that reads only the page
+    /// does not report such an answer as no results. The adapter reads each other status, thus
     /// it can map a status that only its service uses, for example the HTTP
     /// 422 of a refused Brave Search API key. An adapter that gives an empty
     /// list gives ``ProviderFailure/noResults``.
@@ -379,6 +389,35 @@ struct WebSearchChain: Sendable {
             .filter { !adapter.supports.contains($0) }
             .map { "\($0.rawValue) is not supported by \(adapter.name) and was ignored." }
     }
+
+    /// Makes the note that tells that the provider cannot give the count that
+    /// the caller set.
+    ///
+    /// A service with a maximum gets a smaller count. A provider that reads one
+    /// results page gives the hits of that page, and the note has their real
+    /// number: the size of a page is not a number of this package.
+    ///
+    /// - Parameters:
+    ///   - query: The query.
+    ///   - adapter: The adapter of the provider that won.
+    ///   - hitCount: The number of hits that the provider gave.
+    /// - Returns: One note, or no note when the service got the count of the
+    ///   query, or when the page has that number of hits.
+    private static func countNotes(
+        of query: SearchQuery, adapter: any SearchProviderAdapter, hitCount: Int
+    ) -> [String] {
+        guard let count = query.count else { return [] }
+        guard adapter.sendsCount else {
+            guard hitCount < count else { return [] }
+            return [
+                "\(adapter.name) reads one results page, and that page gave \(hitCount) results, not count \(count)."
+            ]
+        }
+        guard let sent = adapter.sentCount(of: query), sent < count else { return [] }
+        return [
+            "\(adapter.name) gives at most \(sent) results for one search, thus count \(count) was sent as \(sent)."
+        ]
+    }
 }
 
 /// The result of one run of the chain over all providers, before the chain
@@ -405,6 +444,15 @@ private struct SkippedProvider {
         return true
     }
 
+    /// `true` when the query is over the documented maximum of the service, or
+    /// when the service itself refused its length.
+    var refusedQueryLength: Bool {
+        switch skip {
+        case .queryTooLong, .provider(.queryTooLong): true
+        default: false
+        }
+    }
+
     /// The note of the skip, for example
     /// `braveAPI: skipped, BRAVE_SEARCH_API_KEY is not set.`
     var note: String { "\(name): skipped, \(skip.reason.endingSentence)" }
@@ -420,6 +468,10 @@ private enum ProviderSkip: Error {
     /// the name of the environment variable, or `nil` for an empty literal
     /// key.
     case keyNotSet(variable: String?)
+
+    /// The query is over the documented maximum of the service. The chain sent
+    /// no request.
+    case queryTooLong(SearchQueryTooLong)
 
     /// The adapter could not make the request, with the text of its error.
     case requestFailed(String)
@@ -440,6 +492,7 @@ private enum ProviderSkip: Error {
     var reason: String {
         switch self {
         case .keyNotSet(let variable): variable.map { "\($0) is not set" } ?? "the API key is empty"
+        case .queryTooLong(let error): error.description
         case .requestFailed(let text): "the request could not be made: \(text)"
         case .fetch(let failure): failure.correctiveMessage.startingLowercase
         case .provider(let failure): failure.reason
@@ -468,6 +521,7 @@ private extension ProviderFailure {
         switch self {
         case .badKey(let status): "the API key was refused (HTTP \(status))"
         case .rateLimited: "blocked (HTTP 429)"
+        case .queryTooLong: "the service refused the length of the query (HTTP 414)"
         case .serverError(let status): "server error (HTTP \(status))"
         case .challenge: "blocked by a challenge page"
         case .noResults: "no results"

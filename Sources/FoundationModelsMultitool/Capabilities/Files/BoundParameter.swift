@@ -1,9 +1,9 @@
 // `BoundParameter` — the shared corrective vocabulary of a bounded integer
 // verb parameter.
 //
-// The read verb's `offset` and `limit`, and the web verbs' `count`,
-// `maxCharacters`, and `timeout`, are integer parameters with an inclusive
-// range. Each one rejects a value out of its range with one corrective
+// The read verb's `offset` and `limit`, and the web verbs' `count`, `offset`
+// and `maxCharacters`, are integer parameters with a minimum, and some have a
+// maximum. Each one rejects a value out of its range with one corrective
 // message that names the range. This type is that one code path, thus the
 // verbs do not drift out of step with each other.
 

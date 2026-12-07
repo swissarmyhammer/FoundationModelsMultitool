@@ -214,7 +214,8 @@ actor ShellState {
     private var pidWaiters: [String: [CheckedContinuation<ProcessGroupKill?, Never>]] = [:]
 
     /// The completion tokens of the calls that ended with no record of a
-    /// command: no process will ever come for them, thus a cancel does not wait.
+    /// command, and of the commands that the system refused to start for their
+    /// length: no process will ever come for them, thus a cancel does not wait.
     private var unstartedCommandIDs: Set<String> = []
 
     /// What one wait of ``waitForStoredLines(commandID:atLeast:)`` waits for:
@@ -698,6 +699,21 @@ actor ShellState {
             commands[index].status == .running
         else { return }
         completeCommand(commandID: commandID, status: status, exitCode: exitCode)
+    }
+
+    /// Removes the record of a command that the system refused to start for
+    /// its length. The command did not run, thus no reader of the history must
+    /// count it as a run.
+    ///
+    /// The call ends each wait for the command first, as the end of a command
+    /// does. It also removes a record that a cancel made `.killed` before the
+    /// refusal came.
+    ///
+    /// - Parameter commandID: The completion token of the run.
+    func removeRefusedCommand(commandID: String) {
+        unstartedCommandIDs.insert(commandID)
+        completeCommand(commandID: commandID)
+        commands.removeAll { $0.id == commandID }
     }
 
     /// Each command record, in the order the commands started.
