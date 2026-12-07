@@ -71,7 +71,10 @@ private enum MCPServersParameterText {
 
 /// Lists the MCP servers (`list mcp servers`).
 @Generable
-@Operation(verb: "list", noun: "mcp servers", description: "List the MCP servers of this Mac, with their state.")
+@Operation(
+    verb: "list", noun: "mcp servers",
+    description: "List the MCP servers of this Mac, with their state.",
+    isReadOnly: true)
 struct ListMCPServers {}
 
 extension ListMCPServers {
@@ -92,7 +95,7 @@ extension ListMCPServers {
 
 /// Shows one MCP server (`show mcp server`).
 @Generable
-@Operation(verb: "show", noun: "mcp server", description: "Show one MCP server.")
+@Operation(verb: "show", noun: "mcp server", description: "Show one MCP server.", isReadOnly: true)
 struct ShowMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.name)
@@ -121,8 +124,8 @@ extension ShowMCPServer {
 @Operation(
     verb: "add", noun: "mcp server",
     description: """
-        Add an MCP server: give a command (a program on this Mac) or a url (a remote server), not both. \
-        The user approves it first.
+        Add an MCP server, whose program runs or whose url connects in later sessions, after the user approves it. \
+        Give a command (a program on this Mac) or a url (a remote server), not both.
         """)
 struct AddMCPServer {
     /// The name of the new server.
@@ -178,8 +181,9 @@ extension AddMCPServer {
 @Operation(
     verb: "edit", noun: "mcp server",
     description: """
-        Change the given fields of one MCP server; the other fields stay. A new command, args or url needs the \
-        approval of the user.
+        Change the given fields of one MCP server, where a given env removes the whole old env, also its secrets, \
+        and a change between command and url removes the old settings. The other fields stay. A new command, args or \
+        url needs the approval of the user.
         """)
 struct EditMCPServer {
     /// The name of the server.
@@ -242,7 +246,12 @@ extension EditMCPServer {
 
 /// Removes one MCP server (`remove mcp server`).
 @Generable
-@Operation(verb: "remove", noun: "mcp server", description: "Remove one MCP server from this Mac.")
+@Operation(
+    verb: "remove", noun: "mcp server",
+    description: """
+        Delete one MCP server with all its settings from this Mac, with no undo. To keep the settings, use `disable \
+        mcp server`. Sessions that run now do not change.
+        """)
 struct RemoveMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.name)
@@ -264,7 +273,11 @@ extension RemoveMCPServer {
 
 /// Turns one MCP server on (`enable mcp server`).
 @Generable
-@Operation(verb: "enable", noun: "mcp server", description: "Turn on one MCP server: the host connects it.")
+@Operation(
+    verb: "enable", noun: "mcp server",
+    description: """
+        Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval.
+        """)
 struct EnableMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.name)
@@ -286,7 +299,9 @@ extension EnableMCPServer {
 
 /// Turns one MCP server off (`disable mcp server`).
 @Generable
-@Operation(verb: "disable", noun: "mcp server", description: "Turn off one MCP server: the host does not connect it.")
+@Operation(
+    verb: "disable", noun: "mcp server",
+    description: "Turn off one MCP server and keep its settings, so that later sessions do not have its tools.")
 struct DisableMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.name)

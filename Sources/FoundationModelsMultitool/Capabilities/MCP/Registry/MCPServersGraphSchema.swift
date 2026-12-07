@@ -57,8 +57,7 @@ struct MCPServersGraphAPI: API {
                 }
                 .description("One MCP server, or null when no server has the name.")
                 Field("cursor", at: MCPServersGraphResolver.cursor)
-                    .description(
-                        "The cursor of the newest change. Read the servers, then subscribe to changes after it.")
+                    .description(GraphQLChangeFeedText.cursor)
             }
             .addMutation {
                 Field("addMCPServer", at: MCPServersGraphResolver.addMCPServer) {
@@ -95,8 +94,10 @@ struct MCPServersGraphAPI: API {
                         .description("The cursor to resume after, from the cursor query or a change. None: from now.")
                 }
                 .description(
-                    "The changes of the MCP servers after a cursor, one server each. RESYNC_REQUIRED ends it when a "
-                        + "change after the cursor is lost: read the servers and the cursor again, then subscribe.")
+                    "The changes of the MCP servers after a cursor, one server each. You can get a change "
+                        + "that your state already has: read the server of each change again. "
+                        + "RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and "
+                        + "your state. \(GraphQLChangeFeedText.order)")
             }
             .build()
     }
