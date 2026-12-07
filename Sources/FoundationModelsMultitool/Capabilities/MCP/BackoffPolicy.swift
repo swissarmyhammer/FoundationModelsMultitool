@@ -29,6 +29,14 @@ import MCP
 /// last connected with.
 public struct BackoffPolicy: Sendable, Equatable {
     /// How many seconds ``defaultConnectTimeout`` lasts.
+    ///
+    /// **This value has no measurement.** It came with the port of this type,
+    /// and no test of real servers gives it. A slow server that needs more
+    /// time to start is not broken. The value is still here because a server
+    /// that stays alive and never answers has no other end: the callers of
+    /// today wait for the connect, and a connect with no time limit holds them
+    /// with no end. A caller that owns its time cancels the task of the
+    /// connect in place of this limit.
     private static let defaultConnectTimeoutSeconds = 10
 
     /// How many milliseconds ``defaultBackoffBaseDelay`` lasts.
@@ -37,7 +45,8 @@ public struct BackoffPolicy: Sendable, Equatable {
     /// How many seconds ``defaultBackoffMaxDelay`` lasts.
     private static let defaultBackoffMaxDelaySeconds = 30
 
-    /// The default ``connectTimeout`` — see that property.
+    /// The default ``connectTimeout`` — see that property. The value has no
+    /// measurement: give your own value when you know your server.
     public static let defaultConnectTimeout = Duration.seconds(defaultConnectTimeoutSeconds)
 
     /// The default ``baseDelay`` — see that property.
@@ -51,7 +60,8 @@ public struct BackoffPolicy: Sendable, Equatable {
     public static let defaultBackoffMaxAttempts = 5
 
     /// The maximum wall-clock time one connect attempt may take before it is
-    /// abandoned in favor of the next retry. Defaults to 10 seconds.
+    /// abandoned in favor of the next retry. Defaults to 10 seconds, a value
+    /// with no measurement — see ``defaultConnectTimeout``.
     public var connectTimeout: Duration
 
     /// The delay before the second attempt; every attempt after that doubles
@@ -64,7 +74,7 @@ public struct BackoffPolicy: Sendable, Equatable {
     public var maxDelay: Duration
 
     /// The maximum number of connect attempts before the connect fails with
-    /// ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:)``.
+    /// ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:reason:)``.
     /// Defaults to 5.
     public var maxAttempts: Int
 
@@ -136,9 +146,13 @@ public enum MCPServerError: Error, Sendable, Equatable, LostRunError {
     /// `StdioServerProcess` threw it, and `nil` for each other failure. Thus a
     /// host identifies a spawn failure, and reads its `errno`, with no parse
     /// of a string.
+    ///
+    /// `reason` is the cause of that last failure as a typed value: a timeout,
+    /// a process that did not start, a connection that ended, a refused
+    /// connection, or an error of the protocol.
     case backoffExhausted(
         serverName: String, attempts: Int, lastError: String,
-        stdioError: StdioServerProcess.StdioServerProcessError?)
+        stdioError: StdioServerProcess.StdioServerProcessError?, reason: ConnectFailureReason)
 
     /// A `MCPServer.connect(via:backoffPolicy:)` factory call failed with an
     /// error whose `NonRetryableConnectError` conformance answers
@@ -147,7 +161,7 @@ public enum MCPServerError: Error, Sendable, Equatable, LostRunError {
     /// connection. Carries the name of the server and a human-readable
     /// description of the underlying failure.
     ///
-    /// Unlike ``backoffExhausted(serverName:attempts:lastError:stdioError:)``, this fires
+    /// Unlike ``backoffExhausted(serverName:attempts:lastError:stdioError:reason:)``, this fires
     /// after exactly one attempt: the connect never retries, and never sleeps
     /// between attempts for, an error classified this way.
     ///

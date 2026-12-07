@@ -152,6 +152,13 @@ struct ResilienceTests {
             name: Self.serverName, clock: clock, connectAttemptClock: connectAttemptClock, logger: logger)
     }
 
+    /// The messages of the records that tell that a stale connect attempt
+    /// discarded its late result: a late success or a late failure.
+    private static let discardMessages: Set<String> = [
+        MultitoolTelemetry.LogMessage.mcpStaleSuccessDiscarded.rawValue,
+        MultitoolTelemetry.LogMessage.mcpStaleFailureDiscarded.rawValue,
+    ]
+
     /// Makes a logger that opens a gate when `MCPServer` records that it
     /// discarded the late result of a stale connect attempt — the last step
     /// that such an attempt makes before it tears its own client down — and
@@ -167,8 +174,13 @@ struct ResilienceTests {
     private func makeStaleConnectDiscardLogger() -> (logger: Logger, discarded: TestGate, applied: TestGate) {
         let discarded = TestGate()
         let applied = TestGate()
-        let logger = Logger(label: "resilience-test.stale-connect-discard") { _ in
-            StaleConnectDiscardLogHandler(discarded: discarded, applied: applied)
+        let logger = RecordHookLogHandler.makeLogger(label: "resilience-test.stale-connect-discard") { message in
+            if Self.discardMessages.contains(message) {
+                discarded.open()
+            }
+            if message == MultitoolTelemetry.LogMessage.mcpServerInitialized.rawValue {
+                applied.open()
+            }
         }
         return (logger, discarded, applied)
     }
@@ -242,8 +254,8 @@ struct ResilienceTests {
     /// Builds a `RespawningTransport` whose first `connect()` succeeds
     /// against a real `ScriptedServer`, and whose every later `connect()` —
     /// every reconnect attempt — hangs until its task is cancelled, the hang
-    /// of `HangingTransport`. Nothing cancels the task of a connect attempt,
-    /// thus each such attempt hangs until its timeout abandons it.
+    /// of `HangingTransport`. No test of this suite cancels a connect, thus
+    /// each such attempt hangs until its timeout abandons it.
     ///
     /// - Parameters:
     ///   - counter: Records every `makePair` call, so a test asserts how many
@@ -415,7 +427,7 @@ struct ResilienceTests {
         do {
             try await body()
             Issue.record("expected MCPServerError.backoffExhausted, and nothing was thrown")
-        } catch let MCPServerError.backoffExhausted(serverName, attemptCount, _, _) {
+        } catch let MCPServerError.backoffExhausted(serverName, attemptCount, _, _, _) {
             #expect(serverName == Self.serverName)
             #expect(attemptCount == attempts)
         } catch {
@@ -1147,61 +1159,5 @@ struct ResilienceTests {
             #expect(throws: CancellationError.self) { try outcome.get() }
         }
         withExtendedLifetime(scripted) {}
-    }
-}
-
-/// A `LogHandler` that opens a gate when `MCPServer` records that it
-/// discarded the late result of a stale connect attempt: a late success or a
-/// late failure. That record is the last step of an orphaned attempt before
-/// it tears its own client down. Thus a test waits on the gate in place of a
-/// fixed sleep, and then reads the state that the attempt left.
-///
-/// It opens a second gate when `MCPServer` records that an attempt reached
-/// `.ready`: the record that a late success writes when it is not
-/// discarded. It ignores every other record.
-private struct StaleConnectDiscardLogHandler: LogHandler {
-    /// The messages of the records that open the gate.
-    private static let discardMessages: Set<String> = [
-        MultitoolTelemetry.LogMessage.mcpStaleSuccessDiscarded.rawValue,
-        MultitoolTelemetry.LogMessage.mcpStaleFailureDiscarded.rawValue,
-    ]
-
-    /// The message of the record of an attempt that reached `.ready`.
-    private static let appliedMessage = MultitoolTelemetry.LogMessage.mcpServerInitialized.rawValue
-
-    /// The gate that a discard record opens.
-    let discarded: TestGate
-
-    /// The gate that the record of an attempt that reached `.ready` opens.
-    let applied: TestGate
-
-    /// The metadata of the handler. The handler does not read it.
-    var metadata: Logger.Metadata = [:]
-
-    /// The lowest level that the handler gets: each level, so that no
-    /// discard record is filtered out.
-    var logLevel: Logger.Level = .trace
-
-    /// Reads or writes one value of ``metadata``.
-    ///
-    /// - Parameter key: The key of the value.
-    subscript(metadataKey key: String) -> Logger.Metadata.Value? {
-        get { metadata[key] }
-        set { metadata[key] = newValue }
-    }
-
-    /// Opens ``discarded`` when the message of `event` is one of
-    /// ``discardMessages``, and opens ``applied`` when it is
-    /// ``appliedMessage``.
-    ///
-    /// - Parameter event: The record.
-    func log(event: LogEvent) {
-        let message = event.message.description
-        if Self.discardMessages.contains(message) {
-            discarded.open()
-        }
-        if message == Self.appliedMessage {
-            applied.open()
-        }
     }
 }

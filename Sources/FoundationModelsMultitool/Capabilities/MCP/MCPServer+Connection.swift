@@ -2,7 +2,7 @@
 // retry loop of one `MCPServer`.
 //
 // A behavioral port of `connect(via:)` in its four forms, `disconnect()`,
-// `reconnectAfterFault()`, `performConnectAttempt(factory:timeout:)`,
+// `reconnectAfterFault()`, `performConnectAttempt(factory:generation:timeout:)`,
 // `applyConnect(via:generation:)`, `setupHandlers()` and the helpers of each
 // of them, of `../FoundationModelsMCP/Sources/FoundationModelsMCP/MCPServer.swift`.
 //
@@ -38,6 +38,15 @@
 // soon as the attempt or the timeout resumes the shared `SingleResume` first;
 // the loser keeps running on its own client, and the generation guard
 // discards its late result.
+//
+// **A cancel is the third side of the race.** The task of the attempt is not
+// the task of the caller, thus a cancel of the caller does not reach it on its
+// own. The cancel handler of the caller resumes the shared `SingleResume` with
+// `CancellationError`, thus no transport can hold the caller. The connect then
+// closes each transport that it opened, also the transport of an attempt that
+// timed out before, and only then throws. The connect reads the cancel of its
+// task after each attempt and after each delay, not the error: a cancel that
+// comes at the same time as a success, a failure or a timeout is a cancel.
 
 import Logging
 import MCP
@@ -65,6 +74,10 @@ extension MCPServer {
         /// The attempt failed with a `NonRetryableConnectError`; the loop
         /// gives up at once — no further attempt, no backoff sleep.
         case permanentFailure(any Error)
+
+        /// The task of the connect is cancelled; the loop closes what it
+        /// opened and gives up, whatever the attempt gave.
+        case cancelled
     }
 
     // MARK: - The public connect surface
@@ -98,20 +111,32 @@ extension MCPServer {
     /// first such success. On failure ``state`` becomes `.faulted`,
     /// ``identity`` stays as it was, and the error is rethrown.
     ///
+    /// A cancel of the calling task ends the connect at once, as
+    /// ``connect(via:backoffPolicy:)-(TransportFactory,_)`` states.
+    ///
     /// - Parameter factory: Builds (and, for a subprocess-backed transport,
     ///   spawns) a fresh `Transport` on demand.
-    /// - Throws: What `factory` throws, or what `MCP.Client.connect(transport:)`
-    ///   throws.
+    /// - Throws: What `factory` throws, what `MCP.Client.connect(transport:)`
+    ///   throws, or `CancellationError` when the calling task is cancelled.
     public func connect(via factory: @escaping TransportFactory) async throws {
+        try Task.checkCancellation()
         transportFactory = factory
-        recordConnectStart()
         // The generation moves first, thus an attempt still in flight is
         // stale before the current client is torn down. The factory runs
         // only after the transport of the current client closed.
-        connectGeneration += 1
-        let generation = connectGeneration
-        await retireCurrentClient()
-        try await applyConnect(via: factory, generation: generation)
+        let generation = beginGeneration()
+        var failure: (any Error)?
+        do {
+            try await performConnectAttempt(factory: factory, generation: generation, timeout: nil)
+        } catch {
+            failure = error
+        }
+        if Task.isCancelled {
+            try await failCancelledConnect(ofGeneration: generation)
+        }
+        if let failure {
+            throw failure
+        }
     }
 
     /// Connects to `transport` with automatic retry under `backoffPolicy`.
@@ -126,7 +151,7 @@ extension MCPServer {
     ///   - transport: The transport to connect over, retried on every attempt.
     ///   - backoffPolicy: The per-attempt timeout, the delay schedule, and the
     ///     maximum number of attempts.
-    /// - Throws: ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:)``
+    /// - Throws: ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:reason:)``
     ///   once every attempt failed — never the raw error of the last attempt.
     public func connect(via transport: any Transport, backoffPolicy: BackoffPolicy) async throws {
         try await connect(via: { transport }, backoffPolicy: backoffPolicy)
@@ -148,36 +173,56 @@ extension MCPServer {
     /// Records `factory` and `backoffPolicy` up front, so a later
     /// ``reconnect()`` calls `factory` again under this same policy.
     ///
+    /// A cancel of the calling task ends the connect at once: during an
+    /// attempt, between two attempts, and also when it comes at the same time
+    /// as the success. The connect then closes each transport that it opened,
+    /// moves ``state`` to `.disconnected`, and throws `CancellationError`. A
+    /// stdio transport kills and reaps its process in its close, thus no
+    /// process stays behind. Only a factory that did not return is not waited
+    /// for: the server releases its transport when it returns, and a
+    /// `disconnect()` waits for that. A task that is cancelled before the call
+    /// changes nothing. When a newer connect replaced this one, the cancel
+    /// does not touch the newer connection.
+    ///
     /// - Parameters:
     ///   - factory: Builds a fresh `Transport` on demand — one call per
     ///     attempt.
     ///   - backoffPolicy: The per-attempt timeout, the delay schedule, and the
     ///     maximum number of attempts.
-    /// - Throws: ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:)``
+    /// - Throws: ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:reason:)``
     ///   once every attempt failed, or
     ///   ``MCPServerError/connectConfigurationFailed(serverName:underlying:stdioError:)``
-    ///   after one non-retryable failure — never the raw error of an attempt.
+    ///   after one non-retryable failure — never the raw error of an attempt —
+    ///   or `CancellationError` when the calling task is cancelled.
     public func connect(
         via factory: @escaping TransportFactory, backoffPolicy: BackoffPolicy
     ) async throws {
+        try Task.checkCancellation()
         activeBackoffPolicy = backoffPolicy
         transportFactory = factory
         var lastError: any Error = MCPServerError.notReady(.connecting)
 
         for attempt in 1...backoffPolicy.maxAttempts {
+            let generation = beginGeneration()
             let outcome = await attemptConnectionWithLogging(
-                factory: factory, attempt: attempt, policy: backoffPolicy)
+                factory: factory, generation: generation, attempt: attempt, policy: backoffPolicy)
             switch outcome {
             case .connected:
                 return
             case .retryAfter(let delay):
-                try await clock.sleep(for: delay)
+                // Only a cancel ends this sleep early, and the check reads it.
+                try? await clock.sleep(for: delay)
+                if Task.isCancelled {
+                    try await failCancelledConnect(ofGeneration: generation)
+                }
+            case .cancelled:
+                try await failCancelledConnect(ofGeneration: generation)
             case .exhausted(let error):
                 lastError = error
             case .permanentFailure(let error):
                 // No generation bump here, unlike the exhausted path below:
                 // the factory of THIS attempt already ran to completion, and
-                // `performConnectAttempt` bumped the generation at its start.
+                // `beginGeneration()` bumped the generation at its start.
                 throw MCPServerError.connectConfigurationFailed(
                     serverName: identityNameForDiagnostics, underlying: String(describing: error),
                     stdioError: error as? StdioServerProcess.StdioServerProcessError)
@@ -197,7 +242,8 @@ extension MCPServer {
             serverName: identityNameForDiagnostics,
             attempts: backoffPolicy.maxAttempts,
             lastError: String(describing: lastError),
-            stdioError: lastError as? StdioServerProcess.StdioServerProcessError)
+            stdioError: lastError as? StdioServerProcess.StdioServerProcessError,
+            reason: ConnectFailureReason(of: lastError))
     }
 
     /// Reconnects through the factory and under the policy of the most recent
@@ -263,16 +309,7 @@ extension MCPServer {
         await cancellationNotices.drain()
         connectGeneration += 1
         let teardownGeneration = connectGeneration
-        coalescingTask?.cancel()
-        failInFlightCalls(underlying: Self.hostDisconnectedDescription)
-        endHeldHostElicitations()
-        await endOldContextElicitations()
-        // The teardown of the current client starts here. `endAttempts`
-        // waits until that teardown stopped the message loop of the client,
-        // and only then closes the transport of the client itself.
-        if let retired = currentClient {
-            dropAttemptClient(retired)
-        }
+        await releaseConnection()
         await endAttempts(before: teardownGeneration)
         transition(to: .disconnected)
         // After the state moved: a wait of a connection test hook that
@@ -288,19 +325,23 @@ extension MCPServer {
     ///
     /// - Parameters:
     ///   - factory: Builds the fresh transport to connect over.
+    ///   - generation: The generation of this attempt.
     ///   - attempt: The 1-based number of this attempt.
     ///   - policy: The policy of the loop.
     /// - Returns: What the loop does next.
     private func attemptConnectionWithLogging(
-        factory: @escaping TransportFactory, attempt: Int, policy: BackoffPolicy
+        factory: @escaping TransportFactory, generation: Int, attempt: Int, policy: BackoffPolicy
     ) async -> ConnectAttemptOutcome {
         do {
-            try await performConnectAttempt(factory: factory, timeout: policy.connectTimeout)
+            try await performConnectAttempt(
+                factory: factory, generation: generation, timeout: policy.connectTimeout)
+            guard !Task.isCancelled else { return .cancelled }
             record(
                 .mcpConnectAttemptSucceeded, level: .info,
                 metadata: Self.attemptMetadata(attempt, policy: policy))
             return .connected
         } catch {
+            guard !Task.isCancelled else { return .cancelled }
             return failedAttemptOutcome(error, attempt: attempt, policy: policy)
         }
     }
@@ -372,14 +413,28 @@ extension MCPServer {
 
     // MARK: - One attempt
 
-    /// Makes one connect attempt bounded by `timeout` on
-    /// ``connectAttemptClock`` — the real clock for a host — and never on
-    /// ``clock``, which is for the delay BETWEEN attempts.
+    /// The wait of one connect for the result of its current attempt.
+    struct ConnectRace {
+        /// The task that makes the attempt.
+        let attempt: Task<Void, Never>
+
+        /// The resumption that the attempt, its timeout and a cancel share.
+        let resume: SingleResume<Void, any Error>
+    }
+
+    /// Starts a connect attempt: records it, and makes each older attempt
+    /// stale.
     ///
-    /// See the header of this file for why this races two un-joined tasks
-    /// instead of a task group. `factory` runs inside the same race as the
-    /// handshake it feeds: a factory that spawns a subprocess and hangs is as
-    /// bounded by `timeout` as a transport whose own `connect()` hangs.
+    /// - Returns: The ``connectGeneration`` of the new attempt.
+    private func beginGeneration() -> Int {
+        recordConnectStart()
+        connectGeneration += 1
+        return connectGeneration
+    }
+
+    /// Makes one connect attempt. With a `timeout`, the attempt is bounded by
+    /// it on ``connectAttemptClock`` — the real clock for a host — and never
+    /// on ``clock``, which is for the delay BETWEEN attempts.
     ///
     /// The current client is torn down before the race, and the race starts
     /// only after its transport closed. An earlier attempt that still runs
@@ -387,30 +442,126 @@ extension MCPServer {
     ///
     /// - Parameters:
     ///   - factory: Builds the fresh transport to connect over.
-    ///   - timeout: The maximum real wall-clock time this attempt may take.
-    /// - Throws: What `factory` or the handshake throws, or
+    ///   - generation: The generation that `beginGeneration()` gave.
+    ///   - timeout: The maximum real wall-clock time this attempt may take, or
+    ///     `nil` for no limit.
+    /// - Throws: What `factory` or the handshake throws,
     ///   ``MCPServerError/connectAttemptTimedOut`` when `timeout` elapses
-    ///   first.
+    ///   first, or `CancellationError` when the task is cancelled first. The
+    ///   caller then ends the connect with
+    ///   `failCancelledConnect(ofGeneration:)`.
     private func performConnectAttempt(
-        factory: @escaping TransportFactory, timeout: Duration
+        factory: @escaping TransportFactory, generation: Int, timeout: Duration?
     ) async throws {
-        recordConnectStart()
-        connectGeneration += 1
-        let generation = connectGeneration
         await retireCurrentClient()
-
-        try await withCheckedThrowingContinuation {
-            (continuation: CheckedContinuation<Void, any Error>) in
-            let resume = SingleResume(continuation)
-            Task {
-                await self.applyConnectResuming(
-                    factory: factory, generation: generation, resume: resume)
-            }
-            Task { await self.failConnectAttemptAfterTimeout(timeout, resume: resume) }
+        defer { connectRaces[generation] = nil }
+        try await withTaskCancellationHandler {
+            try await raceConnectAttempt(factory: factory, generation: generation, timeout: timeout)
+        } onCancel: {
+            Task { await self.cancelConnectRace(ofGeneration: generation) }
         }
     }
 
-    /// One side of the race of `performConnectAttempt(factory:timeout:)`:
+    /// Races the attempt against `timeout` and against a cancel, and returns
+    /// when the first of them ended.
+    ///
+    /// See the header of this file for why this races un-joined tasks instead
+    /// of a task group. `factory` runs inside the same race as the handshake
+    /// it feeds: a factory that spawns a subprocess and hangs is as bounded by
+    /// `timeout` as a transport whose own `connect()` hangs.
+    ///
+    /// A cancel that came before this call starts no attempt. A later cancel
+    /// finds the race in ``connectRaces``, because the race goes in with no
+    /// suspension after the check.
+    ///
+    /// - Parameters:
+    ///   - factory: Builds the fresh transport to connect over.
+    ///   - generation: The generation of the attempt.
+    ///   - timeout: The time limit of the attempt, or `nil` for no limit.
+    /// - Throws: What `performConnectAttempt(factory:generation:timeout:)`
+    ///   throws.
+    private func raceConnectAttempt(
+        factory: @escaping TransportFactory, generation: Int, timeout: Duration?
+    ) async throws {
+        try await withCheckedThrowingContinuation {
+            (continuation: CheckedContinuation<Void, any Error>) in
+            let resume = SingleResume(continuation)
+            guard !Task.isCancelled else {
+                resume.resume(with: .failure(CancellationError()))
+                return
+            }
+            let attempt = Task {
+                await self.applyConnectResuming(
+                    factory: factory, generation: generation, resume: resume)
+            }
+            connectRaces[generation] = ConnectRace(attempt: attempt, resume: resume)
+            if let timeout {
+                Task { await self.failConnectAttemptAfterTimeout(timeout, resume: resume) }
+            }
+        }
+    }
+
+    // MARK: - A cancel
+
+    /// Ends the wait of the connect for the attempt of `generation`, and
+    /// cancels the task of that attempt, so that a factory and a transport
+    /// that read a cancel end too. A no-op when the wait ended before.
+    ///
+    /// - Parameter generation: The generation of the attempt.
+    private func cancelConnectRace(ofGeneration generation: Int) {
+        guard let race = connectRaces[generation] else { return }
+        race.resume.resume(with: .failure(CancellationError()))
+        race.attempt.cancel()
+    }
+
+    /// Ends a connect whose task is cancelled: closes each transport of the
+    /// connect, and throws `CancellationError`.
+    ///
+    /// When `generation` is still current, the server also moves to
+    /// `.disconnected`, and a connection that the attempt made at the same
+    /// time as the cancel closes. When a newer connect or a `disconnect()`
+    /// moved the generation on, its state and its connection stay.
+    ///
+    /// This method waits until each of those transports closed: a stdio
+    /// transport killed and reaped its process. It does not wait for a factory
+    /// that did not return, thus no code of a host can hold the cancel there.
+    /// The attempt of that factory is stale, and it releases the transport
+    /// when the factory returns.
+    ///
+    /// - Parameter generation: The generation of the last attempt of the
+    ///   connect.
+    /// - Throws: `CancellationError`, always.
+    private func failCancelledConnect(ofGeneration generation: Int) async throws -> Never {
+        record(.mcpConnectCancelled, level: .info)
+        if generation == connectGeneration {
+            connectGeneration += 1
+            transition(to: .disconnected)
+            await releaseConnection()
+        }
+        await endAttempts(before: generation + 1, waitingForFactories: false)
+        throw CancellationError()
+    }
+
+    /// Ends the work on the current connection, and starts the teardown of its
+    /// client: the part that `disconnect()` and a cancelled connect share. The
+    /// caller moved the generation on before.
+    private func releaseConnection() async {
+        let retired = currentClient
+        coalescingTask?.cancel()
+        failInFlightCalls(underlying: Self.hostDisconnectedDescription)
+        endHeldHostElicitations()
+        await endOldContextElicitations()
+        // The teardown of the current client starts here. `endAttempts`
+        // waits until that teardown stopped the message loop of the client,
+        // and only then closes the transport of the client itself.
+        if let retired {
+            dropAttemptClient(retired)
+        }
+    }
+
+    // MARK: - The two sides of the race
+
+    /// One side of the race of `performConnectAttempt(factory:generation:timeout:)`:
     /// makes the attempt and resumes `resume` with its outcome.
     ///
     /// - Parameters:
@@ -474,7 +625,7 @@ extension MCPServer {
     /// - Throws: What `factory`, `MCP.Client.connect(transport:)` or
     ///   `discoverAllTools(on:)` throws — even when `generation` turns out to
     ///   be stale, so the detached task of
-    ///   `performConnectAttempt(factory:timeout:)` still observes failure
+    ///   `performConnectAttempt(factory:generation:timeout:)` still observes failure
     ///   against success correctly.
     private func applyConnect(via factory: TransportFactory, generation: Int) async throws {
         guard

@@ -357,6 +357,38 @@ struct StdioServerProcessTests {
         Self.confirmNoLeaks()
     }
 
+    /// The child reads a FIFO that no one writes, thus it never answers the
+    /// `initialize` request, and only a kill ends it. The clock of the time
+    /// limit opens after the cancel. Thus a connect that does not read the
+    /// cancel ends with a timeout, and the test fails and does not hang.
+    @Test func aCancelledConnectKillsAndReapsTheProcess() async throws {
+        let stdio = try makeHeldChild(named: "cancelled-connect-test")
+        let attemptClock = GatedClock()
+        let server = MCPTestSupport.makeServer(name: "cancelled-connect-test", connectAttemptClock: attemptClock)
+        let spawned = TestGate()
+
+        try await ensuring({ await server.disconnect() }) {
+            let connecting = try await EventRace.watch(
+                {
+                    try await server.connect(
+                        via: {
+                            let transport = try await stdio.respawn()
+                            spawned.open()
+                            return transport
+                        }, backoffPolicy: BackoffPolicy(maxAttempts: 1))
+                }, untilOpen: spawned, orFail: "the connect ended before it started its process"
+            ).task
+            let pid = try #require(Self.sharedRegistry.registeredPids.first)
+            connecting.cancel()
+            attemptClock.open()
+            let outcome = await connecting.result
+
+            #expect(throws: CancellationError.self) { try outcome.get() }
+            #expect(Self.isGone(pid))
+        }
+        Self.confirmNoLeaks()
+    }
+
     /// A pure classification test, with no spawn: `commandNotAbsolute` is
     /// permanent, but `pipeCreationFailed` stays retryable — fd exhaustion in
     /// this process is plausibly transient.

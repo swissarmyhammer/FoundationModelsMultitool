@@ -144,7 +144,7 @@ struct TransportFactoryTests {
         await #expect(
             throws: MCPServerError.backoffExhausted(
                 serverName: Self.serverName, attempts: Self.exhaustionMaxAttempts,
-                lastError: spawnFailure.description, stdioError: spawnFailure)
+                lastError: spawnFailure.description, stdioError: spawnFailure, reason: .processNotStarted)
         ) {
             try await server.connect(via: factory, backoffPolicy: policy)
         }

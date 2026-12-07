@@ -263,11 +263,18 @@ public actor MCPServer {
 
     /// Incremented at the start of every connect attempt, and captured by
     /// that attempt as the generation it must still match before it mutates
-    /// ``state`` or ``identity`` — see `performConnectAttempt(factory:timeout:)`
+    /// ``state`` or ``identity`` — see `performConnectAttempt(factory:generation:timeout:)`
     /// for why an abandoned, still-running attempt can otherwise resolve long
     /// after the retry loop moved on. `disconnect()` increments it too, so no
     /// straggler moves a disconnected server back to `.ready`.
     var connectGeneration = 0
+
+    /// Each connect attempt whose connect waits for its result, by the
+    /// ``connectGeneration`` of the attempt — see
+    /// `raceConnectAttempt(factory:generation:timeout:)` in
+    /// `MCPServer+Connection.swift`. A cancel of the task of the connect ends
+    /// the wait through it.
+    var connectRaces: [Int: ConnectRace] = [:]
 
     /// The backoff policy `connect(via:backoffPolicy:)` was last called with,
     /// reused by ``reconnect()`` — a server reconnects with the same policy it
