@@ -75,6 +75,11 @@ struct GetLinesResult {
     /// The last line number the read covered, or `0` when it covered none.
     var last: Int
 
+    /// What a failed write did to the stored output of the run, or `nil` when
+    /// nothing is lost. The text is `ShellOutputLoss.note`. It is before the
+    /// lines, thus a cut of a long answer keeps it. See ``Execute/lossField``.
+    var incompleteOutput: String?
+
     /// The lines the read covered, each one formatted `"{lineNumber}: {text}"`.
     var lines: [String]
 
@@ -120,9 +125,9 @@ extension GetLines {
     /// - Parameter arguments: The run to read, and the lines of it.
     /// - Returns: The lines the read covered, or the correction that says why
     ///   it covered none.
-    /// - Throws: What `ShellState.getLines` throws for an output that does not
-    ///   read. A token no command ran under does not reach it, and an output
-    ///   whose files were removed is a correction.
+    /// - Throws: Nothing that the store throws. A token no command ran under, an
+    ///   output whose files were removed and an output that does not read are
+    ///   each a correction.
     func call(arguments: GetLinesArguments) async throws -> GetLinesResult {
         let start = arguments.start ?? Self.firstLineNumber
         if let correction = Self.rangeCorrection(start: start, end: arguments.end) {
@@ -153,6 +158,7 @@ extension GetLines {
             commandID: record.id,
             first: lines.first?.lineNumber ?? Self.emptyRangeBound,
             last: lines.last?.lineNumber ?? Self.emptyRangeBound,
+            incompleteOutput: record.output.loss?.note,
             lines: lines.map { "\($0.lineNumber): \($0.text)" },
             status: record.status.rawValue,
             sessionID: record.owner,
@@ -216,6 +222,7 @@ extension GetLines {
             commandID: commandID,
             first: emptyRangeBound,
             last: emptyRangeBound,
+            incompleteOutput: nil,
             lines: [],
             status: nil,
             sessionID: nil,
@@ -246,7 +253,8 @@ struct GetLines: Tool {
         and the file verbs cannot. It reads the captured output of one shell command, by line \
         number. commandID is the completion token of that command. It reads a command that is \
         still going and a command that ended alike: the status field says which, and `running` \
-        means more output is still to come. Omit start and end to read the whole output. A token \
+        means more output is still to come. When incompleteOutput is there, a part of the output \
+        is lost because it could not be stored, and the text tells why. Omit start and end to read the whole output. A token \
         no command of this session ran under, and a range that reads nothing, each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.
         """

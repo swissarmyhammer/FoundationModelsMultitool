@@ -21,6 +21,8 @@ extension MultiTool.Builder {
     ///   - storeDirectory: the directory the captured output of each run is
     ///     written into. Defaults to `.shell` in the temporary folder of the
     ///     user.
+    ///     The host removes the output in a directory that it gives. See
+    ///     `ShellStore.init(storeDirectory:)`.
     ///   - outputChunkStream: the live view of the output a subscribed host
     ///     reads. Defaults to teeing nothing.
     ///   - defaultWorkingDirectory: the directory a `tools.shell.execute`

@@ -19,10 +19,18 @@
 // gives one, and in `<store>/output/` in each other case. One command keeps the
 // folder that its start used.
 //
-// WHAT REMOVES THEM: the host removes its own folder, and this package removes
-// nothing there. `ShellState` removes its folder in `<store>/output/` at its
-// end. After a crash, the next `ShellStore` on the same directory removes each
-// folder whose process is not alive. See `ShellOutputFolder`.
+// WHAT REMOVES THEM: the owner of the place.
+//
+//   - The host owns the folder of a call and the store directory that it gives.
+//     This package removes no output there, also not at the end of a state and
+//     not after a crash. A session of the host can need the output later.
+//   - This package owns the default store directory, `.shell` in the temporary
+//     folder. `ShellState` removes its folder there at its end. After a crash,
+//     the next `ShellStore` on the default directory removes each folder whose
+//     process is not alive. See `ShellOutputFolder`.
+//
+// The file `log` in a store directory is from an earlier version of this
+// package. Nothing reads it now, and no code removes it.
 //
 // A reader can read while the child writes. It takes the counts first, and it
 // reads only what the counts cover. After `finish()` the counts do not change,
@@ -76,10 +84,16 @@ final class ShellCommandOutput: Sendable {
     ///   - commandID: The completion token of the command.
     ///   - folder: The folder of the files.
     ///   - maxSize: The cap on the stored bytes of the two streams together.
-    /// - Throws: `POSIXError` when the folder or a file cannot be made.
+    /// - Throws: ``ShellStateError/outputNotMade(reason:)`` when the folder or a
+    ///   file cannot be made.
     init(commandID: String, in folder: URL, maxSize: Int) throws {
         func create(_ pathExtension: String) throws -> ToolOutputFile {
-            try ToolOutputFile.create(in: folder, named: Self.fileLabel, pathExtension: pathExtension)
+            do {
+                return try ToolOutputFile.create(in: folder, named: Self.fileLabel, pathExtension: pathExtension)
+            } catch {
+                Self.log(error, at: folder)
+                throw ShellStateError.outputNotMade(reason: ShellOutputLoss.systemReason(of: error))
+            }
         }
         let stdout = try create(Self.bytesExtension)
         let stderr = try create(Self.bytesExtension)
@@ -111,12 +125,12 @@ final class ShellCommandOutput: Sendable {
     ///   - bytes: The bytes, exactly as the child wrote them.
     ///   - stream: The stream that they came from.
     /// - Throws: The error of the write, one time. The output is then at its
-    ///   end: the stored lines stay readable, and ``writeFailure`` has the
-    ///   reason.
+    ///   end: the stored lines stay readable, and ``loss`` tells what is
+    ///   missing.
     func append(_ bytes: [UInt8], from stream: ShellOutputStream) throws {
         let isWritable = state.withLock { state in
             state.streams[stream].arrived += bytes.count
-            return state.writeFailure == nil
+            return state.failure == nil
         }
         guard isWritable else { return }
         try write { state, handles in
@@ -171,31 +185,66 @@ final class ShellCommandOutput: Sendable {
     /// - Throws: The error of a write, or `EBADF` when the output is at its
     ///   end.
     private func write(_ step: (inout State, Handles) throws -> [LineRecord]) throws {
-        try state.withLock { state in
-            guard let handles = state.handles else { throw POSIXError(.EBADF) }
-            do {
-                let records = try step(&state, handles)
-                guard !records.isEmpty else { return }
-                try handles.lines.write(contentsOf: Data(records.flatMap(\.bytes)))
-                state.lineCount += records.count
-            } catch {
-                state.handles = nil
-                state.writeFailure = error.localizedDescription
-                throw error
+        do {
+            try state.withLock { state in
+                guard let handles = state.handles else { throw POSIXError(.EBADF) }
+                let before = state.streams
+                do {
+                    let records = try step(&state, handles)
+                    guard !records.isEmpty else { return }
+                    try handles.lines.write(contentsOf: Data(records.flatMap(\.bytes)))
+                    state.lineCount += records.count
+                } catch {
+                    // The index does not have the lines of this step, thus they
+                    // are a part of the loss.
+                    for stream in ShellOutputStream.allCases {
+                        state.streams[stream].lineStart = before[stream].lineStart
+                    }
+                    state.handles = nil
+                    state.failure = Failure(reason: ShellOutputLoss.systemReason(of: error))
+                    throw error
+                }
             }
+        } catch {
+            Self.log(error, at: folder)
+            throw error
         }
+    }
+
+    /// Keeps the fact whether the runner stopped the command because of the
+    /// failed write. It does nothing when no write failed.
+    ///
+    /// - Parameter stopped: `true` when this was the cause of the end.
+    func setStoppedByLoss(_ stopped: Bool) {
+        state.withLock { $0.failure?.stoppedCommand = stopped }
+    }
+
+    /// Writes the failure of a file operation to the log. The log is the one
+    /// place that gets the path.
+    ///
+    /// - Parameters:
+    ///   - error: The error of the system.
+    ///   - url: The file or the folder.
+    private static func log(_ error: any Error, at url: URL) {
+        var metadata = MultitoolTelemetry.errorMetadata(of: error)
+        metadata[MultitoolTelemetry.LogMetadataKey.shellOutputPath.rawValue] = "\(url.path)"
+        MultitoolTelemetry.logger.log(.shellOutputFileFailed, level: .error, metadata: metadata)
     }
 
     /// Makes each later write fail, as a full disk does.
     ///
-    /// This is an internal hook for the tests. It closes one file, thus the
-    /// system refuses the next write to it.
+    /// This is an internal hook for the tests. It puts a file that is open only
+    /// for reading in place of one file, thus the system refuses the next write
+    /// with `EBADF`.
     ///
-    /// - Parameter isIndex: `true` to close the index of the lines, and `false`
-    ///   to close the file of the standard output.
+    /// - Parameter isIndex: `true` for the index of the lines, and `false` for
+    ///   the file of the standard output.
+    /// - Throws: `POSIXError` when the hook does not work.
     func failWrites(ofIndex isIndex: Bool = false) throws {
         try state.withLock { state in
-            try (isIndex ? state.handles?.lines : state.handles?.streams.stdout)?.close()
+            guard let handle = isIndex ? state.handles?.lines : state.handles?.streams.stdout else { return }
+            let readOnly = try FileHandle(forReadingFrom: URL(filePath: "/dev/null"))
+            guard dup2(readOnly.fileDescriptor, handle.fileDescriptor) >= 0 else { throw POSIXError(.EBADF) }
         }
     }
 
@@ -204,8 +253,9 @@ final class ShellCommandOutput: Sendable {
     /// The count of the lines that a reader can read now.
     var lineCount: Int { state.withLock { $0.lineCount } }
 
-    /// Why a write stopped the output, or `nil` when no write failed.
-    var writeFailure: String? { state.withLock { $0.writeFailure } }
+    /// What a failed write did to the output, or `nil` when no write failed.
+    /// Each reader of the output must tell it. See `ShellOutputLoss`.
+    var loss: ShellOutputLoss? { state.withLock { $0.loss } }
 
     /// The byte counts and the flags of the output now.
     var info: ShellOutputInfo {
@@ -215,9 +265,12 @@ final class ShellCommandOutput: Sendable {
                     storedByteCount: state.streams[stream].stored,
                     arrivedByteCount: state.streams[stream].arrived)
             }
+            let loss = state.loss
             return ShellOutputInfo(
                 stdout: info(of: .stdout), stderr: info(of: .stderr),
-                binaryDetected: state.cap.binaryDetected, truncated: state.cap.truncated)
+                binaryDetected: state.cap.binaryDetected,
+                truncated: state.cap.truncated || (loss?.unstoredByteCount ?? 0) > 0,
+                outputLoss: loss)
         }
     }
 
@@ -235,7 +288,8 @@ final class ShellCommandOutput: Sendable {
     ///     is there.
     ///   - body: What gets each line.
     /// - Throws: ``ShellStateError/outputGone(_:)`` when the files do not exist
-    ///   now, the error of a read, or what `body` throws.
+    ///   now, ``ShellStateError/outputUnreadable(_:reason:)`` when they do not
+    ///   read, or what `body` throws.
     func forEachLine(from first: Int = 1, to last: Int? = nil, _ body: (LogLine) throws -> Void) throws {
         let count = lineCount
         let lower = max(1, first)
@@ -246,9 +300,12 @@ final class ShellCommandOutput: Sendable {
         let streams = StreamPair(
             stdout: try reader(of: streamURLs.stdout), stderr: try reader(of: streamURLs.stderr))
         for number in lower...upper {
-            let record = try LineRecord(
-                bytes: index.read(count: LineRecord.byteCount, at: (number - 1) * LineRecord.byteCount))
-            try body(LogLine(lineNumber: number, text: text(of: record, in: streams)))
+            let line = try reading(linesURL) {
+                let record = try LineRecord(
+                    bytes: index.read(count: LineRecord.byteCount, at: (number - 1) * LineRecord.byteCount))
+                return LogLine(lineNumber: number, text: try text(of: record, in: streams))
+            }
+            try body(line)
         }
     }
 
@@ -275,11 +332,13 @@ final class ShellCommandOutput: Sendable {
     /// - Returns: The bytes. There are fewer than `count` bytes at the end of
     ///   the stored bytes, and none after it.
     /// - Throws: ``ShellStateError/outputGone(_:)`` when the files do not exist
-    ///   now, or the error of a read.
+    ///   now, or ``ShellStateError/outputUnreadable(_:reason:)`` when they do not
+    ///   read.
     func bytes(of stream: ShellOutputStream, from offset: Int, count: Int) throws -> [UInt8] {
         let stored = state.withLock { $0.streams[stream].stored }
         guard offset >= 0, offset < stored, count > 0 else { return [] }
-        return try reader(of: streamURLs[stream]).read(count: min(count, stored - offset), at: offset)
+        let file = try reader(of: streamURLs[stream])
+        return try reading(streamURLs[stream]) { try file.read(count: min(count, stored - offset), at: offset) }
     }
 
     /// The text of one line.
@@ -307,12 +366,27 @@ final class ShellCommandOutput: Sendable {
     /// - Parameter url: The file.
     /// - Returns: The open file.
     /// - Throws: ``ShellStateError/outputGone(_:)`` when the file does not
-    ///   exist, or the error of the system.
+    ///   exist, or ``ShellStateError/outputUnreadable(_:reason:)``.
     private func reader(of url: URL) throws -> FileReader {
+        try reading(url) { try FileReader(url) }
+    }
+
+    /// Does one read, and gives its failure as an error with no path.
+    ///
+    /// - Parameters:
+    ///   - url: The file of the read, for the log.
+    ///   - read: The read.
+    /// - Returns: What `read` gives.
+    /// - Throws: ``ShellStateError/outputGone(_:)`` when the file does not
+    ///   exist, or ``ShellStateError/outputUnreadable(_:reason:)``.
+    private func reading<Value>(_ url: URL, _ read: () throws -> Value) throws -> Value {
         do {
-            return try FileReader(url)
+            return try read()
         } catch let error as POSIXError where error.code == .ENOENT {
             throw ShellStateError.outputGone(commandID)
+        } catch {
+            Self.log(error, at: url)
+            throw ShellStateError.outputUnreadable(commandID, reason: ShellOutputLoss.systemReason(of: error))
         }
     }
 }
@@ -355,6 +429,14 @@ extension ShellCommandOutput {
         var lineStart = 0
     }
 
+    /// A write that failed.
+    private struct Failure {
+        /// The reason of the system, with no path.
+        let reason: String
+        /// Tells if the runner stopped the command because of this.
+        var stoppedCommand = false
+    }
+
     /// The files that are open for writing.
     private struct Handles {
         /// The file of each stream.
@@ -373,8 +455,18 @@ extension ShellCommandOutput {
         var streams = StreamPair(stdout: StreamCounts(), stderr: StreamCounts())
         /// The count of the records in the index.
         var lineCount = 0
-        /// Why a write stopped the output, or `nil`.
-        var writeFailure: String?
+        /// The write that ended the output, or `nil`.
+        var failure: Failure?
+
+        /// What the failed write did to the output, or `nil`.
+        var loss: ShellOutputLoss? {
+            guard let failure else { return nil }
+            let counts = [streams.stdout, streams.stderr]
+            return ShellOutputLoss(
+                reason: failure.reason, stoppedCommand: failure.stoppedCommand,
+                missingByteCount: counts.reduce(0) { $0 + $1.arrived - $1.lineStart },
+                unstoredByteCount: counts.reduce(0) { $0 + $1.arrived - $1.stored })
+        }
 
         /// Ends the line of `stream` that is open now.
         ///
@@ -467,8 +559,7 @@ extension ShellCommandOutput {
         init(_ url: URL) throws {
             let opened = open(url.path, O_RDONLY | O_CLOEXEC)
             guard opened >= 0 else {
-                throw POSIXError(
-                    POSIXErrorCode(rawValue: errno) ?? .EIO, userInfo: [NSFilePathErrorKey: url.path])
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
             descriptor = opened
         }

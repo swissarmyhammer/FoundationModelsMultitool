@@ -1027,14 +1027,14 @@ struct ShellRunnerTests {
         #expect(await runner.canceler(completionToken: token)() == .stopped)
     }
 
-    /// The text of the note of a report.
+    /// The text of a report about the loss of output.
     ///
     /// - Parameters:
     ///   - token: The completion token of the run.
     ///   - state: The store of the run.
-    /// - Returns: The note, or an empty text when the report has none.
-    private static func outputNote(of token: String, in state: ShellState) async -> String {
-        guard case .string(let note)? = await Execute.reportFields(of: token, in: state)["outputNote"] else {
+    /// - Returns: The text, or an empty text when the report has none.
+    private static func lossNote(of token: String, in state: ShellState) async -> String {
+        guard case .string(let note)? = await Execute.reportFields(of: token, in: state)[Execute.lossField] else {
             return ""
         }
         return note
@@ -1084,7 +1084,7 @@ struct ShellRunnerTests {
         #expect(record.status.rawValue == "output_failed")
         #expect(record.completedAt != nil)
         #expect(try await state.getLines(commandID: token).map(\.text) == ["first"])
-        #expect(await Self.outputNote(of: token, in: state).contains("was stopped"))
+        #expect(await Self.lossNote(of: token, in: state).contains("was stopped"))
         #expect(await Execute.outcome(of: token, in: state) == .failed)
     }
 
@@ -1101,8 +1101,8 @@ struct ShellRunnerTests {
         #expect(outcome.status == .outputFailed)
         #expect(outcome.exitCode == code)
         #expect(await state.record(commandID: token)?.exitCode == code)
-        let note = await Self.outputNote(of: token, in: state)
-        #expect(note.contains("ended by itself") && note.contains("is lost") && !note.contains("stopped"), "note: \(note)")
+        let note = await Self.lossNote(of: token, in: state)
+        #expect(note.contains("is lost") && !note.contains("stopped"), "note: \(note)")
         #expect(await Execute.outcome(of: token, in: state) == (code == 0 ? .succeeded : .failed))
         #expect(Execute.failureValue(of: outcome) == (code == 0 ? nil : .int(code)))
     }
@@ -1168,7 +1168,7 @@ struct ShellRunnerTests {
         try Data().write(to: state.directory.appendingPathComponent("output"))
         let token = ToolContext.makeCompletionToken()
 
-        await #expect(throws: POSIXError.self) {
+        await #expect(throws: ShellStateError.self) {
             _ = try await runner.run(.init(command: "echo hi", completionToken: token))
         }
 

@@ -88,6 +88,8 @@ public struct ShellCapability: Capability {
     ///     folder of the user. A store that cannot prepare in the given
     ///     directory takes that default rather than throwing, so this
     ///     initializer throws only when neither prepares.
+    ///     The host removes the output in a directory that it gives. See
+    ///     `ShellStore.init(storeDirectory:)`.
     ///   - outputChunkStream: The live view of the output a subscribed host
     ///     reads. The default, `nil`, tees nothing.
     ///   - defaultWorkingDirectory: The directory a `tools.shell.execute` call

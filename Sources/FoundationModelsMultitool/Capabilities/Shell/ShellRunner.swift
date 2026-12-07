@@ -52,8 +52,10 @@
 // slow the consumer down and a host cannot starve it.
 //
 // A write that fails, for example on a full disk, stops the command: the runner
-// kills the process group, and the record gets the status `output_failed`. The
-// lines before the failure stay readable.
+// kills the process group. The lines before the failure stay readable. The end
+// of the command and the lost output are two facts: the end keeps its exit code
+// or its time limit, and `ShellOutputLoss` tells what is lost, and whether the
+// failed write is the cause of the end.
 //
 // There are TWO such views, and a run tees into both: the one a host configured
 // on the runner (`outputChunkStream`), which outlives every run, and the one the
@@ -417,7 +419,8 @@ struct ShellRunner {
     /// - Parameter request: The command to run.
     /// - Returns: The status and the exit code of the run.
     /// - Throws: What `Subprocess.run` throws for a child that never started,
-    ///   or `POSIXError` when the files of the output cannot be made.
+    ///   or `ShellStateError.outputNotMade` when the files of the output cannot
+    ///   be made.
     func run(_ request: Request) async throws -> Outcome {
         let commandID = request.completionToken
         let context = ToolContext.current
@@ -475,8 +478,7 @@ struct ShellRunner {
             }
 
             let outcome = finalizeResult(
-                timedOut: result.closureResult, outputFailed: output.writeFailure != nil,
-                terminationStatus: result.terminationStatus)
+                of: output, stoppedBy: result.closureResult, terminationStatus: result.terminationStatus)
             await state.completeIfRunning(
                 commandID: commandID, status: outcome.status, exitCode: outcome.exitCode)
             return outcome
@@ -640,15 +642,23 @@ struct ShellRunner {
     ///   - output: The files that get the output.
     ///   - timeout: The time limit on the wall clock, or `nil` for no limit.
     ///   - group: The right to kill the process group of the child.
-    /// - Returns: `true` when the time limit fired, and `false` otherwise.
+    /// - Returns: Why this runner stopped the child, or `nil` when it did not.
+    ///   The first cause counts.
     private func waitForCompletion(
         stdout: SubprocessOutputSequence,
         stderr: SubprocessOutputSequence,
         output: ShellCommandOutput,
         timeout: Duration?,
         group processGroup: ProcessGroupKill
-    ) async -> Bool {
-        let timedOutFlag = Mutex<Bool>(false)
+    ) async -> StopCause? {
+        let stopCause = Mutex<StopCause?>(nil)
+        let claim: @Sendable (StopCause) -> Bool = { cause in
+            stopCause.withLock { first in
+                guard first == nil else { return false }
+                first = cause
+                return true
+            }
+        }
         let (chunkStream, chunkContinuation) = AsyncStream<StreamChunk>.makeStream()
         await withTaskGroup(of: BodyEvent.self) { group in
             // The two output streams of the child, one reader task for each,
@@ -668,12 +678,12 @@ struct ShellRunner {
                 }
             }
             group.addTask {
-                await consume(chunkStream, into: output, stopping: processGroup)
+                await consume(chunkStream, into: output, stopping: processGroup, claim: claim)
                 return .consumerFinished
             }
             if let timeout {
                 addTimeoutTask(to: &group, after: timeout, processGroup: processGroup) {
-                    timedOutFlag.withLock { $0 = true }
+                    _ = claim(.timeLimit)
                 }
             }
 
@@ -681,7 +691,7 @@ struct ShellRunner {
                 group: &group, readerCount: readers.count, chunkContinuation: chunkContinuation)
         }
 
-        return timedOutFlag.withLock { $0 }
+        return stopCause.withLock { $0 }
     }
 
     /// Drains the task group of `waitForCompletion` until the two readers
@@ -832,60 +842,85 @@ struct ShellRunner {
     ///   - stream: The shared queue of chunks.
     ///   - output: The files of the command.
     ///   - processGroup: The right to kill the process group of the child.
+    ///   - claim: Sets the cause of the stop, and gives `true`. It gives `false`
+    ///     when a different cause came first.
     private func consume(
-        _ stream: AsyncStream<StreamChunk>, into output: ShellCommandOutput, stopping processGroup: ProcessGroupKill
+        _ stream: AsyncStream<StreamChunk>, into output: ShellCommandOutput, stopping processGroup: ProcessGroupKill,
+        claim: @Sendable (StopCause) -> Bool
     ) async {
+        let commandID = output.commandID
         let liveViews = outputChunkStreams
-        func store(_ write: () throws -> Void) async {
+        for await chunk in stream {
             do {
-                try write()
+                try output.append(chunk.bytes, from: chunk.stream)
             } catch {
-                // `output.writeFailure` keeps the reason for the record.
+                // `output.loss` keeps the reason. The failed write is the cause
+                // of the end only when no cancel came first and the child is
+                // alive. The kernel gives no identity for a child that ended.
+                if await state.record(commandID: commandID)?.status == .running,
+                    ProcessIdentity.of(pid: processGroup.pid) != nil, claim(.failedWrite)
+                {
+                    output.setStoppedByLoss(true)
+                }
                 processGroup.kill()
             }
-            await state.outputGrew(commandID: output.commandID)
-        }
-        for await chunk in stream {
-            await store { try output.append(chunk.bytes, from: chunk.stream) }
+            await state.outputGrew(commandID: commandID)
             for live in liveViews {
-                live.send(commandID: output.commandID, from: chunk.stream, bytes: chunk.bytes)
+                live.send(commandID: commandID, from: chunk.stream, bytes: chunk.bytes)
             }
         }
-        await store { try output.finish() }
+        // The two streams are at their end, thus a failure here stops nothing.
+        // `output.loss` keeps it.
+        try? output.finish()
+        await state.outputGrew(commandID: commandID)
     }
 
     // MARK: - The end of a run
 
-    /// Turns the two flags and the termination status of a child into the
-    /// outcome that `run` records and gives back.
+    /// Why this runner stopped a child.
+    private enum StopCause {
+        /// The time limit of the request came.
+        case timeLimit
+        /// A write of the output failed.
+        case failedWrite
+    }
+
+    /// Turns the end of a child into the outcome that `run` records and gives
+    /// back.
     ///
-    /// A failed write of the output gives the status: the output is not
-    /// complete, whatever way the process ended. The exit code stays the true
-    /// one. A short command can end by itself before the write fails, and a
-    /// caller must not run a completed command again.
+    /// The end and the lost output are two facts, and a loss does not hide the
+    /// end:
     ///
-    /// A time limit always reports `.timedOut` with `absentExitCode`, whatever
-    /// way the process truly died — the `SIGKILL` of this runner killed it. A
-    /// normal end reports the code the child gave, and a death by signal reports
-    /// `absentExitCode`, and both are `.completed`.
+    ///   - A time limit always reports `.timedOut` with `absentExitCode`,
+    ///     whatever way the process truly died.
+    ///   - A normal end reports the code the child gave. A caller must not run a
+    ///     completed command again. The status is `.completed`, or
+    ///     `.outputFailed` when a part of the output is lost.
+    ///   - A death by signal reports `.completed` with `absentExitCode`. Only
+    ///     when this runner killed the child because of a failed write, the
+    ///     status is `.outputFailed`.
     ///
     /// - Parameters:
-    ///   - timedOut: Tells if the time limit fired.
-    ///   - outputFailed: Tells if a write of the output failed.
+    ///   - output: The files of the command. They get the fact whether the
+    ///     failed write is the cause of the end.
+    ///   - cause: Why this runner stopped the child, or `nil` when it did not.
     ///   - terminationStatus: How the child ended.
     /// - Returns: The status and the exit code of the run.
     private func finalizeResult(
-        timedOut: Bool, outputFailed: Bool, terminationStatus: TerminationStatus
+        of output: ShellCommandOutput, stoppedBy cause: StopCause?, terminationStatus: TerminationStatus
     ) -> Outcome {
-        if timedOut, !outputFailed {
+        if cause == .timeLimit {
             return Outcome(status: .timedOut, exitCode: Self.absentExitCode)
         }
-        let status: CommandStatus = outputFailed ? .outputFailed : .completed
         switch terminationStatus {
         case .exited(let code):
-            return Outcome(status: status, exitCode: Int(code))
-        case .signaled:
-            return Outcome(status: status, exitCode: Self.absentExitCode)
+            // The child ended by itself before the kill came.
+            output.setStoppedByLoss(false)
+            return Outcome(status: output.loss == nil ? .completed : .outputFailed, exitCode: Int(code))
+        case .signaled(let signal):
+            let stoppedByLoss = cause == .failedWrite && signal == SIGKILL
+            output.setStoppedByLoss(stoppedByLoss)
+            return Outcome(status: stoppedByLoss ? .outputFailed : .completed, exitCode: Self.absentExitCode)
         }
     }
 }

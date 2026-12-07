@@ -100,7 +100,12 @@ struct ShellCommandOutputTests {
         }
 
         #expect(try output.lines(from: 1, to: 1).map(\.text) == ["first"])
-        #expect(throws: POSIXError.self) { try output.lines(from: 2) }
+        #expect {
+            try output.lines(from: 2)
+        } throws: { error in
+            guard case ShellStateError.outputUnreadable = error else { return false }
+            return true
+        }
     }
 
     @Test("each byte value comes back unchanged")
@@ -212,7 +217,7 @@ struct ShellCommandOutputTests {
     func aFailedWriteEndsTheOutput() throws {
         let output = try makeOutput()
         try output.append(bytes("before\n"), from: .stdout)
-        #expect(output.writeFailure == nil)
+        #expect(output.loss == nil)
         try output.failWrites()
 
         #expect(throws: (any Error).self) { try output.append(bytes("lost\n"), from: .stdout) }
@@ -222,7 +227,27 @@ struct ShellCommandOutputTests {
         #expect(output.info.stdout == .init(storedByteCount: 7, arrivedByteCount: 12))
         #expect(output.info.stderr == .init(storedByteCount: 0, arrivedByteCount: 5))
 
-        #expect(output.writeFailure != nil)
+        let loss = try #require(output.loss)
+        #expect(loss.missingByteCount == 10 && loss.unstoredByteCount == 10)
+        #expect(loss.reason == "Bad file descriptor (POSIX error 9)")
+        #expect(!loss.stoppedCommand)
+        #expect(try texts(of: output) == ["before"])
+    }
+
+    /// The bytes of the line are in the file of the stream. Only the record of
+    /// the line is missing.
+    @Test("a failed write of the index loses the line, and not the bytes")
+    func aFailedIndexLosesTheLine() throws {
+        let output = try makeOutput()
+        try output.append(bytes("before\n"), from: .stdout)
+        try output.failWrites(ofIndex: true)
+
+        #expect(throws: (any Error).self) { try output.append(bytes("line\n"), from: .stdout) }
+
+        let loss = try #require(output.loss)
+        #expect(loss.missingByteCount == 5 && loss.unstoredByteCount == 0)
+        #expect(!output.info.truncated)
+        #expect(try output.bytes(of: .stdout, from: 0, count: 100) == bytes("before\nline\n"))
         #expect(try texts(of: output) == ["before"])
     }
 

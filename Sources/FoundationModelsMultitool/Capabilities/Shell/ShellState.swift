@@ -8,7 +8,9 @@
 // hold the actor.
 //
 // The output of each command is in files. `ShellCommandOutput` says what makes
-// them, where they are and what removes them.
+// them, where they are and what removes them. In short: this state removes its
+// output only in the default directory, and the host removes the output in each
+// directory that it gives.
 //
 // eventplan.md § "Consolidation of the siblings" states the identity rule of a
 // run: the `commandID` of a shell run is its `correlationID` is its
@@ -39,10 +41,14 @@ enum CommandStatus: String, Sendable {
     case killed
     /// The command went past its time limit (on the wire: "timed_out").
     case timedOut = "timed_out"
-    /// The output of the command could not be written, for example on a full
-    /// disk (on the wire: "output_failed"). The lines before the failure stay
+    /// A part of the output could not be written, for example on a full disk,
+    /// and the command ended with an exit code or the runner stopped it for this
+    /// (on the wire: "output_failed"). The lines before the failure stay
     /// readable. The record has the exit code when the command ended by itself.
-    /// When it has none, the runner stopped the command.
+    ///
+    /// Each other end keeps its own status, also when output is lost: a time
+    /// limit is ``timedOut``, a cancel is ``killed``, and a signal is
+    /// ``completed`` with no exit code. `ShellOutputLoss` is there in addition.
     case outputFailed = "output_failed"
 }
 
@@ -145,6 +151,17 @@ struct GrepResults: Sendable {
     /// The completion tokens of the commands that the scan could not search,
     /// because their files do not exist now.
     let gone: [String]
+    /// The searched commands that lost a part of their output. A match can be in
+    /// the lost part.
+    let losses: [CommandLoss]
+
+    /// The loss of one command.
+    struct CommandLoss: Sendable {
+        /// The completion token of the command.
+        let commandID: String
+        /// What is lost.
+        let loss: ShellOutputLoss
+    }
 }
 
 /// The errors `ShellState` gives back, each one recoverable.
@@ -162,6 +179,13 @@ enum ShellStateError: LocalizedError, CustomStringConvertible, Sendable {
     /// The files with the output of the command with this completion token do
     /// not exist now. The host that owns their folder can remove it.
     case outputGone(String)
+    /// The files for the output of a command cannot be made, thus the command
+    /// did not start. It carries the reason of the system, and no path.
+    case outputNotMade(reason: String)
+    /// The files with the output of the command with this completion token are
+    /// there, but they do not read. It carries the reason of the system, and no
+    /// path.
+    case outputUnreadable(String, reason: String)
 
     var description: String {
         switch self {
@@ -172,6 +196,12 @@ enum ShellStateError: LocalizedError, CustomStringConvertible, Sendable {
         case .outputGone(let id):
             return "The output of the command \(id) is gone: its files were removed. "
                 + "Run the command again to get its output."
+        case .outputNotMade(let reason):
+            return "The command did not start, because the files for its output cannot be made: \(reason). "
+                + "Nothing was run. Correct this cause on the computer, and run the command again."
+        case .outputUnreadable(let id, let reason):
+            return "The stored output of the command \(id) cannot be read: \(reason). "
+                + "Read it again, or run the command again to get its output."
         }
     }
 
@@ -193,6 +223,10 @@ actor ShellState {
     /// directory kills the leftovers of a host that crashed — see
     /// `ProcessLedger`.
     nonisolated let processLedger: ProcessLedger
+
+    /// Tells if the store uses its own default directory. Only there does this
+    /// state remove output. In a directory of the host, the host removes it.
+    private nonisolated let ownsDirectory: Bool
 
     private var commands: [CommandRecord] = []
     /// The commands that run now: the completion token of each one, and the
@@ -302,16 +336,19 @@ actor ShellState {
     init(preferredDirectory: URL?, defaultDirectory: URL = ShellState.defaultDirectory) throws {
         let session = UUID().uuidString
         self.sessionID = session
-        self.directory = try Self.resolveDirectory(preferred: preferredDirectory, default: defaultDirectory)
+        (self.directory, self.ownsDirectory) = try Self.resolveDirectory(
+            preferred: preferredDirectory, default: defaultDirectory)
         self.outputFolderName = ShellOutputFolder.name(sessionID: session, owner: ProcessIdentity.own)
         self.processLedger = ProcessLedger(
             directory: directory.appendingPathComponent(Self.processRecordsDirectoryName, isDirectory: true))
     }
 
-    /// Removes the folder of this state in the store directory, with the output
-    /// of its commands. The last reference to the state went, so no command of
-    /// this state writes to it now. A folder of the host stays.
+    /// Removes the folder of this state in the default directory, with the
+    /// output of its commands. The last reference to the state went, so no
+    /// command of this state writes to it now. All output in a directory of the
+    /// host stays, and the host removes it.
     deinit {
+        guard ownsDirectory else { return }
         try? FileManager.default.removeItem(at: outputFolder(in: nil))
     }
 
@@ -330,8 +367,10 @@ actor ShellState {
         directory.appendingPathComponent(Self.outputDirectoryName, isDirectory: true)
     }
 
-    /// Kills the leftover children of hosts that crashed, and removes their
-    /// records and the output of their commands.
+    /// Kills the leftover children of hosts that crashed, and removes the
+    /// process records of these children. In the default directory, it also
+    /// removes the output of each process that is not alive. All output in a
+    /// directory of the host stays.
     ///
     /// This reads directories, removes files and sends signals, thus it is slow
     /// work, and the initializer does not do it. The owner of the store calls
@@ -340,7 +379,7 @@ actor ShellState {
     /// - Returns: How many process groups it killed.
     @discardableResult
     nonisolated func reapLeftovers() -> Int {
-        ShellOutputFolder.removeLeftovers(in: allOutputDirectory)
+        if ownsDirectory { ShellOutputFolder.removeLeftovers(in: allOutputDirectory) }
         return processLedger.reapLeftovers()
     }
 
@@ -369,7 +408,7 @@ actor ShellState {
     ///     has its own folder.
     ///   - maxOutputSize: The cap on the stored output, in bytes.
     /// - Returns: The files that get the output of the command.
-    /// - Throws: `POSIXError` when the files cannot be made.
+    /// - Throws: `ShellStateError.outputNotMade` when the files cannot be made.
     @discardableResult
     func startCommand(
         _ command: String, commandID: String, owner: String? = nil, holdingRunToken: String? = nil,
@@ -694,7 +733,8 @@ actor ShellState {
     /// - Returns: The lines inside the range, in order.
     /// - Throws: `ShellStateError.unknownCommand` for a token no command
     ///   started under, `ShellStateError.outputGone` when the files of the
-    ///   output do not exist now, or a file error when they do not read.
+    ///   output do not exist now, or `ShellStateError.outputUnreadable` when
+    ///   they do not read.
     nonisolated func getLines(commandID: String, start: Int? = nil, end: Int? = nil) async throws -> [LogLine] {
         guard let record = await record(commandID: commandID) else {
             throw ShellStateError.unknownCommand(commandID)
@@ -720,10 +760,11 @@ actor ShellState {
     ///   - commandID: The completion token to search inside, or `nil` for each
     ///     command of this store.
     ///   - limit: The cap on the results, or `nil` for the default.
-    /// - Returns: The capped matches, the full count, and the commands whose
-    ///   output does not exist now.
+    /// - Returns: The capped matches, the full count, the commands whose output
+    ///   does not exist now, and the commands that lost a part of their output.
     /// - Throws: `ShellStateError.invalidRegex` for a pattern that does not
-    ///   compile, or a file error when an output does not read.
+    ///   compile, or `ShellStateError.outputUnreadable` when an output does not
+    ///   read.
     nonisolated func grep(
         pattern: String, literal: Bool = false, commandID: String? = nil, limit: Int? = nil
     ) async throws -> GrepResults {
@@ -745,6 +786,7 @@ actor ShellState {
         var results: [ShellGrepMatch] = []
         var total = 0
         var gone: [String] = []
+        var losses: [GrepResults.CommandLoss] = []
         for record in records {
             do {
                 try record.output.forEachLine { line in
@@ -760,11 +802,14 @@ actor ShellState {
                             ShellGrepMatch(commandID: record.id, lineNumber: line.lineNumber, text: String(text)))
                     }
                 }
+                if let loss = record.output.loss {
+                    losses.append(GrepResults.CommandLoss(commandID: record.id, loss: loss))
+                }
             } catch ShellStateError.outputGone(let id) {
                 gone.append(id)
             }
         }
-        return GrepResults(results: results, total: total, gone: gone)
+        return GrepResults(results: results, total: total, gone: gone, losses: losses)
     }
 
     // MARK: - The store directory
@@ -804,20 +849,23 @@ actor ShellState {
     ///   - preferred: The directory to try first, or `nil` to go directly to
     ///     the default directory.
     ///   - defaultDirectory: The default directory.
-    /// - Returns: The prepared store directory.
+    /// - Returns: The prepared store directory, and `true` when it is the
+    ///   default directory.
     /// - Throws: When the default directory does not prepare either.
-    private static func resolveDirectory(preferred: URL?, default defaultDirectory: URL) throws -> URL {
+    private static func resolveDirectory(
+        preferred: URL?, default defaultDirectory: URL
+    ) throws -> (directory: URL, isDefault: Bool) {
         if let preferred {
             do {
                 try prepareDirectory(preferred)
-                return preferred
+                return (preferred, false)
             } catch {
                 // The preferred location is not usable — a read-only working
                 // directory, for example. Take the default.
             }
         }
         try prepareDirectory(defaultDirectory)
-        return defaultDirectory
+        return (defaultDirectory, true)
     }
 
     /// Makes `directory`, and seeds its `.gitignore` when that file is absent.

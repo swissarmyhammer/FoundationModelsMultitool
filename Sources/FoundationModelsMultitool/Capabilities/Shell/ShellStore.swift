@@ -43,8 +43,17 @@ public final class ShellStore: Sendable {
     /// prepare has nowhere to record a run.
     ///
     /// The store kills the shell children that a crashed host left in the same
-    /// directory, and removes the output of its commands, one time, before the
-    /// initializer returns.
+    /// directory, one time, before the initializer returns.
+    ///
+    /// **Who removes the output.** In a directory that the caller gives, the
+    /// store removes no output: not at its end, and not after a crash. The
+    /// caller removes it. In the default directory, the store removes its own
+    /// output at its end, and the next store removes the output of each process
+    /// that is not alive. This is also the case when the given directory did not
+    /// prepare and the store took the default.
+    ///
+    /// The file `log` of an earlier version can be in the directory. Nothing
+    /// reads it now, and no code removes it.
     ///
     /// - Parameter storeDirectory: The directory the output of each run is
     ///   written into. The default, `nil`, takes `.shell` in the temporary

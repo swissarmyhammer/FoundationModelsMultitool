@@ -49,8 +49,8 @@ enum ShellOutputFolder {
     /// Removes each folder in `parent` whose process is not alive. A folder
     /// with a different name stays.
     ///
-    /// - Parameter parent: The `output` folder of a store. Never a folder of
-    ///   the host.
+    /// - Parameter parent: The `output` folder of the default store directory.
+    ///   Never a folder that the host gives: the host removes its own output.
     static func removeLeftovers(in parent: URL) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
         for name in names {

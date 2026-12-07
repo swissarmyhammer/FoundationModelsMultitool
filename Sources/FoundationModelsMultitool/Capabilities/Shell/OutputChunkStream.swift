@@ -143,7 +143,9 @@ public struct ShellRawOutput: Sendable, Equatable {
     /// Information only: the bytes continue to come back after the flag is set.
     public let binaryDetected: Bool
 
-    /// Tells if the store dropped output to stay under its own cap.
+    /// Tells if output is not stored: the store dropped it to stay under its own
+    /// cap, or a write failed, for example on a full disk.
+    /// `ShellOutputSnapshot.outputLoss` tells of a failed write.
     ///
     /// After it is `true`, `bytes` holds a part of what the child wrote, and
     /// that part is **not necessarily the first part**: a cut can store fewer
@@ -177,7 +179,7 @@ public struct ShellRawOutput: Sendable, Equatable {
     /// - Parameters:
     ///   - bytes: The bytes of the stream, exactly as the child wrote them.
     ///   - binaryDetected: Tells if this capture saw binary content.
-    ///   - truncated: Tells if the store hit its own cap.
+    ///   - truncated: Tells if output is not stored. See ``truncated``.
     ///   - storedByteCount: The cumulative stored bytes of the two streams.
     ///   - arrivedByteCount: The bytes of this stream that arrived, the
     ///     dropped bytes included.
@@ -202,7 +204,7 @@ public struct ShellRawOutput: Sendable, Equatable {
     /// - Parameters:
     ///   - bytes: The bytes of the stream, exactly as the child wrote them.
     ///   - binaryDetected: Tells if this capture saw binary content.
-    ///   - truncated: Tells if the store hit its own cap.
+    ///   - truncated: Tells if output is not stored. See ``truncated``.
     ///   - storedByteCount: The cumulative stored bytes of the two streams.
     public init(bytes: [UInt8], binaryDetected: Bool, truncated: Bool, storedByteCount: Int) {
         self.init(
@@ -220,14 +222,22 @@ public struct ShellOutputSnapshot: Sendable, Equatable {
     /// The stored bytes of the standard error, with the state of the capture.
     public let stderr: ShellRawOutput
 
+    /// What a failed write did to this output, or `nil` when no write failed. A
+    /// host that replaces its live text with this snapshot must tell it: the
+    /// live text can have more than the snapshot.
+    public let outputLoss: ShellOutputLoss?
+
     /// Puts the two streams of one run into one snapshot.
     ///
     /// - Parameters:
     ///   - stdout: The stored bytes and state of the standard output.
     ///   - stderr: The stored bytes and state of the standard error.
-    public init(stdout: ShellRawOutput, stderr: ShellRawOutput) {
+    ///   - outputLoss: What a failed write did to the output. The default is
+    ///     `nil`: no write failed.
+    public init(stdout: ShellRawOutput, stderr: ShellRawOutput, outputLoss: ShellOutputLoss? = nil) {
         self.stdout = stdout
         self.stderr = stderr
+        self.outputLoss = outputLoss
     }
 }
 
@@ -255,9 +265,12 @@ public struct ShellOutputInfo: Sendable, Equatable {
     /// Tells if a chunk of this output carried binary content (a null byte).
     public let binaryDetected: Bool
 
-    /// Tells if the store dropped output to stay under its cap. See
-    /// `ShellRawOutput.truncated`.
+    /// Tells if output is not stored, because of the cap of the store or because
+    /// of a failed write. See `ShellRawOutput.truncated`.
     public let truncated: Bool
+
+    /// What a failed write did to this output, or `nil` when no write failed.
+    public let outputLoss: ShellOutputLoss?
 }
 
 /// The live view a host takes of the output of each shell run of the runner it
@@ -401,7 +414,8 @@ public final class ShellOutputChunkStream: AsyncSequence, Sendable {
     ///
     /// This is the "replace" half of the contract the header of this file
     /// states. It answers with everything that is stored for the run, up to the
-    /// cap of the store (see `ShellRawOutput.truncated`), and it pays no
+    /// cap of the store (see `ShellRawOutput.truncated`) or to a failed write
+    /// (see `ShellOutputSnapshot.outputLoss`), and it pays no
     /// attention to what the live view let go under backpressure. Call it at any
     /// point in the life of a run — while the child still runs, after a gap, or
     /// after the completion marker.
@@ -426,7 +440,7 @@ public final class ShellOutputChunkStream: AsyncSequence, Sendable {
                 arrivedByteCount: counts.arrivedByteCount)
         }
         guard let stdout = raw(.stdout, info.stdout), let stderr = raw(.stderr, info.stderr) else { return nil }
-        return ShellOutputSnapshot(stdout: stdout, stderr: stderr)
+        return ShellOutputSnapshot(stdout: stdout, stderr: stderr, outputLoss: info.outputLoss)
     }
 
     /// The byte counts and the flags of the stored output of the run with
@@ -510,8 +524,12 @@ public final class ShellOutputChunkStream: AsyncSequence, Sendable {
 
     // MARK: - The producer side
 
-    /// Makes the stored output of a run readable from this stream. The runner
-    /// calls this before the child starts. After `finish()` it does nothing.
+    /// Makes the stored output of a run readable from this stream. After
+    /// `finish()` it does nothing.
+    ///
+    /// The runner calls this only after the child started, and before it reads
+    /// the first chunk. This stream keeps the output for its full life, thus the
+    /// output of a command that did not start would keep its files open.
     ///
     /// - Parameter output: The files of the run.
     func follow(_ output: ShellCommandOutput) {

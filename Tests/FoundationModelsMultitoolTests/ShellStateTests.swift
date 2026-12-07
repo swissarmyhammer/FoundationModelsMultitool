@@ -491,21 +491,31 @@ struct ShellStateTests {
                 == FileManager.default.temporaryDirectory.standardizedFileURL)
     }
 
-    /// The process of the store cannot read the log of another tool in the same
-    /// folder, and it must not touch it.
-    @Test("The end of a state removes its output and keeps the store directory and an old log")
-    func theEndOfAStateRemovesItsOutput() async throws {
+    /// Makes a state that has `directory` as its own default directory, or as
+    /// the directory of the host.
+    private func makeState(in directory: URL, ofHost: Bool) throws -> ShellState {
+        ofHost
+            ? try ShellState(preferredDirectory: directory)
+            : try ShellState(preferredDirectory: nil, defaultDirectory: directory)
+    }
+
+    /// The host can need the output later, for example for a session that it
+    /// resumes. The file `log` is from an earlier version.
+    @Test(
+        "The end of a state removes its output only in the default directory, and keeps an old log",
+        arguments: [false, true])
+    func theEndOfAStateRemovesItsOutput(ofHost: Bool) async throws {
         let directory = try makeTempDirectory().appendingPathComponent(Self.shellStoreDirectoryName)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let oldLog = directory.appendingPathComponent("log")
         try Data("old".utf8).write(to: oldLog)
-        var state: ShellState? = try ShellState(preferredDirectory: directory)
+        var state: ShellState? = try makeState(in: directory, ofHost: ofHost)
         try await state?.startCommand("echo", commandID: ToolContext.makeCompletionToken())
         #expect(outputFolders(of: directory).count == 1)
 
         state = nil
 
-        #expect(outputFolders(of: directory).isEmpty)
+        #expect(outputFolders(of: directory).count == (ofHost ? 1 : 0))
         #expect(try Data(contentsOf: oldLog) == Data("old".utf8))
     }
 
@@ -522,10 +532,12 @@ struct ShellStateTests {
         }
     }
 
-    @Test("A new store removes the output of a process that is not alive, and no other folder")
-    func aNewStoreRemovesTheOutputOfADeadProcess() async throws {
+    @Test(
+        "The sweep removes the output of a process that is not alive, only in the default directory",
+        arguments: [false, true])
+    func theSweepRemovesTheOutputOfADeadProcess(ofHost: Bool) async throws {
         let directory = try makeTempDirectory().appendingPathComponent(Self.shellStoreDirectoryName)
-        let alive = try ShellState(preferredDirectory: directory)
+        let alive = try makeState(in: directory, ofHost: ofHost)
         try await alive.startCommand("echo", commandID: ToolContext.makeCompletionToken())
         let dead = ShellOutputFolder.name(sessionID: UUID().uuidString, owner: CrashReapFixture.deadOwner)
         let noOwner = ShellOutputFolder.name(sessionID: UUID().uuidString, owner: nil)
@@ -534,9 +546,37 @@ struct ShellStateTests {
                 at: directory.appendingPathComponent("output/\(name)"), withIntermediateDirectories: true)
         }
 
-        _ = try ShellStore(storeDirectory: directory)
+        try makeState(in: directory, ofHost: ofHost).reapLeftovers()
 
-        #expect(outputFolders(of: directory) == [alive.outputFolderName, noOwner, "notes"].sorted())
+        let kept = [alive.outputFolderName, noOwner, "notes"] + (ofHost ? [dead] : [])
+        #expect(outputFolders(of: directory) == kept.sorted())
+    }
+
+    /// The store that a host opens on its own directory, and the folder that a
+    /// host gives to a call.
+    @Test("A new store keeps the output of a dead process in each folder of the host")
+    func aNewStoreKeepsTheOutputOfTheHost() async throws {
+        let temporary = try makeTempDirectory()
+        let directory = temporary.appendingPathComponent(Self.shellStoreDirectoryName)
+        let callFolder = temporary.appendingPathComponent("call", isDirectory: true)
+        let dead = ShellOutputFolder.name(sessionID: UUID().uuidString, owner: CrashReapFixture.deadOwner)
+        let leftovers = [directory.appendingPathComponent("output"), callFolder].map {
+            $0.appendingPathComponent("\(dead)/shell.log")
+        }
+        for file in leftovers {
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("text".utf8).write(to: file)
+        }
+
+        var store: ShellStore? = try ShellStore(storeDirectory: directory)
+        try await store?.state.startCommand(
+            "echo", commandID: ToolContext.makeCompletionToken(), hostFolder: callFolder)
+        store = nil
+
+        for file in leftovers {
+            #expect(try Data(contentsOf: file) == Data("text".utf8))
+        }
     }
 
     @Test("Two commands in two folders of the host have their output there, and the state removes nothing")

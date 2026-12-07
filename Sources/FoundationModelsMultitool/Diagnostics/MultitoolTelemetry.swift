@@ -275,6 +275,10 @@ enum MultitoolTelemetry {
         /// The code of an error.
         case errorCode = "FoundationModelsMultitool.error.code"
 
+        /// The file or the folder of the output of a shell command. An answer
+        /// to a caller never has this path, thus only the log has it.
+        case shellOutputPath = "FoundationModelsMultitool.shell.output_path"
+
         /// The name of an MCP method, for example `tools/call`.
         case methodName = "FoundationModelsMultitool.mcp.method"
 
@@ -423,6 +427,11 @@ enum MultitoolTelemetry {
         /// snippet then gets the text of the report and no fields. Level:
         /// `error`.
         case shellReportDecodeFailed = "shell report decode failed"
+
+        /// The files with the output of a shell command could not be made,
+        /// written or read. The answer to the caller has the reason and no
+        /// path, and this record has the path. Level: `error`.
+        case shellOutputFileFailed = "shell output file failed"
 
         /// A rebuild of the surface after a change of an MCP server failed,
         /// and the old surface stays. Level: `warning`.
