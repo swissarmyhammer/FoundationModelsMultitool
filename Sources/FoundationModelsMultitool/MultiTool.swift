@@ -490,21 +490,30 @@ public struct MultiTool: GraphQLEndpointTool {
     ///     ``maxRunCodeDepth`` is where nesting stops.
     ///   - enclosingRun: the run whose `tools.runCode` call this tool serves,
     ///     or `nil` for a tool the model calls. Defaults to `nil`.
+    ///   - fullTexts: the store of the full texts. Defaults to a new store. A
+    ///     nested run gets the store of the outer run.
     init(
         holder: RegistryHolder,
         configuration: MultiToolConfiguration = .default,
         interpreter: (any Interpreter)? = nil,
         searchTools: (any Tool)? = nil,
         depth: Int = 0,
-        enclosingRun: EnclosingRun? = nil
+        enclosingRun: EnclosingRun? = nil,
+        fullTexts: FullTextStore = FullTextStore()
     ) {
         self.holder = holder
+        self.fullTexts = fullTexts
         self.configuration = configuration
         self.interpreter = interpreter ?? JSCInterpreter()
         self.searchTools = searchTools
         self.depth = depth
         self.enclosingRun = enclosingRun
     }
+
+    /// The full text of each result that the budget of the model cut. Each copy
+    /// of this tool shares the store, and a fork gets a store of its own (see
+    /// ``forked()``).
+    var fullTexts: FullTextStore
 
     /// The mounted discovery tool a snippet reaches as `tools.searchTools`, or
     /// `nil` when this registry mounts none.
@@ -595,7 +604,7 @@ public struct MultiTool: GraphQLEndpointTool {
         let context = ToolContext.current
         return try await run(arguments) { answer in
             let rendered = try await answer.text(
-                in: context?.modelTextBudget, keepingFullTextsIn: holder.fullTexts)
+                in: context?.modelTextBudget, keepingFullTextsIn: fullTexts)
             // The model still gets the text as the output of the call. The
             // report only changes the outcome of the terminal event of the
             // run. A nested run does not come here: the snippet that started
@@ -732,7 +741,7 @@ public struct MultiTool: GraphQLEndpointTool {
             code: Self.wrappingSnippet(arguments.code, after: bundle.preamble),
             installing: Self.makeHelpDocsHostFunctions(for: bundle.registry, asksUser: asksUser)
                 + Self.makeNoticeHostFunctions(outbox: notices)
-                + Self.makeFullTextHostFunctions(reading: holder.fullTexts)
+                + Self.makeFullTextHostFunctions(reading: fullTexts)
                 + Self.makeRemovedGlobalHostFunctions() + [Self.makeSnippetEndHostFunction(marking: inFlight)],
             installingAsync: makeAsyncHostFunctions(over: bundle, binding: binding, reportingTo: records)
                 + Self.makeBackgroundRunHostFunctions(binding: binding, asksUser: asksUser),
@@ -823,7 +832,7 @@ public struct MultiTool: GraphQLEndpointTool {
             // The errors the tool calls returned come before the hint: they
             // are most often the cause of the JS error (planner24
             // django__django-14411).
-            return SnippetAnswer(.failure(interpreterError, toolErrors: toolErrors.list, closing: closing))
+            return SnippetAnswer(.failure(interpreterError, toolErrors: toolErrors.sentenceText, closing: closing))
         case .failure(let error):
             throw error
         }
@@ -1364,12 +1373,13 @@ public struct MultiTool: GraphQLEndpointTool {
     ) -> AsyncHostFunction {
         let depth = depth
         let nested = MultiTool(
-            holder: RegistryHolder(current: bundle, fullTexts: holder.fullTexts),
+            holder: RegistryHolder(current: bundle),
             configuration: configuration,
             interpreter: interpreter,
             searchTools: searchTools,
             depth: depth + 1,
-            enclosingRun: enclosingRun
+            enclosingRun: enclosingRun,
+            fullTexts: fullTexts
         )
         return AsyncHostFunction(name: Self.runCodeHostName) { arguments in
             guard depth + 1 < Self.maxRunCodeDepth else {

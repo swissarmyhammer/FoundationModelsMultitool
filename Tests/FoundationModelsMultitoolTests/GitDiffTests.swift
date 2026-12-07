@@ -10,6 +10,7 @@
 // `parse_file_ref`, `language_to_extension`, and the inline mode.
 
 import Foundation
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -368,7 +369,31 @@ struct GitDiffTests {
             try await Self.inlineDiff(left: left, right: right, language: "rust").changes.first)
 
         #expect(!modified.isContentCapped)
-        #expect(modified.afterContent.map { right.hasPrefix($0) && $0.count > Self.budgetTokens } == true)
+        let trimmed = { (text: String) in text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        #expect(modified.beforeContent.map(trimmed) == trimmed(left))
+        #expect(modified.afterContent.map(trimmed) == trimmed(right))
+    }
+
+    /// The result has the keys of the two contents in each row. A count with no
+    /// keys gives an error that grows with the number of rows.
+    @Test("the result of a direct call with many rows fits in the budget of the host")
+    func aDirectCallWithManyRowsFitsInTheBudget() async throws {
+        let rowCount = 30
+        let version = { (value: Int) in
+            (0..<rowCount).map { row in
+                "fn function\(row)() {\n" + String(repeating: "    let value = \(value);\n", count: 20) + "}\n"
+            }.joined(separator: "\n")
+        }
+        let whole = try await Self.inlineDiff(left: version(1), right: version(2), language: "rust")
+        let tokens = ModelTextBudget.countWithoutEscapes(whole.generatedContent.jsonString) - 1
+
+        let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens)) {
+            try await Self.inlineDiff(left: version(1), right: version(2), language: "rust")
+        }
+
+        #expect(result.changes.count == rowCount)
+        #expect(result.changes.last?.isContentCapped == true)
+        #expect(ModelTextBudget.countWithoutEscapes(result.generatedContent.jsonString) <= tokens)
     }
 
     // MARK: - File mode

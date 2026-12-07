@@ -62,12 +62,12 @@ struct SiblingToolPathTests {
         #expect(output == #"["undefined","undefined","outer"]"#)
     }
 
-    /// The budget of the two tests of a long nested value, less than the
-    /// length of the value.
-    private static let smallBudget = ModelTextBudget.units(20)
+    /// The free tokens of the two tests of a long nested value: more than the
+    /// mark of a cut, and less than the value.
+    private static let budgetTokens = 200
 
-    /// A snippet that returns a JSON value longer than ``smallBudget``.
-    private static let longValueSnippet = #"return { items: ["first item", "last"] };"#
+    /// A snippet that returns a JSON value longer than ``budgetTokens``.
+    private static let longValueSnippet = "return { items: [\"x\".repeat(\(budgetTokens)), \"last\"] };"
 
     /// No model reads the value of a nested run, thus the budget of the
     /// model does not cut it (task `^f06gyk4`).
@@ -75,7 +75,7 @@ struct SiblingToolPathTests {
     func nestedRunCodeGivesItsFullValue() async throws {
         let multiTool = MultiTool(registry: try Self.registry())
 
-        let output = try await withModelTextBudget(Self.smallBudget) {
+        let output = try await withModelTextBudget(.units(Self.budgetTokens)) {
             try await multiTool.call(
                 arguments: RunCodeArguments(
                     code: "const r = await tools.runCode(\(Self.jsString(Self.longValueSnippet))); return r.items[1];"))
@@ -88,13 +88,14 @@ struct SiblingToolPathTests {
     func outerResultOfANestedValueFitsInTheBudget() async throws {
         let multiTool = MultiTool(registry: try Self.registry())
 
-        let output = try await withModelTextBudget(Self.smallBudget) {
+        let output = try await withModelTextBudget(.units(Self.budgetTokens)) {
             try await multiTool.call(
                 arguments: RunCodeArguments(
                     code: "return await tools.runCode(\(Self.jsString(Self.longValueSnippet)));"))
         }
 
-        #expect(shownPart(of: output) == "", "output was: \(output)")
+        #expect(shownPart(of: output)?.hasPrefix("{") == true, "output was: \(output)")
+        #expect(output.utf16.count <= Self.budgetTokens)
     }
 
     @Test("recursion past the depth cap ends in a repairable error naming the cap, rather than running away")

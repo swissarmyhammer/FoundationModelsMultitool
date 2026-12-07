@@ -13,7 +13,7 @@ struct SnippetAnswer {
         /// the run that closes the text of the model, or `nil`.
         case result(InterpreterResult, notice: String?)
 
-        /// The snippet failed. `toolErrors` is the list of the errors that the
+        /// The snippet failed. `toolErrors` is the text of the errors that the
         /// `tools.*` calls returned, or `nil`. `closing` tells the model what
         /// to do next.
         case failure(InterpreterError, toolErrors: String?, closing: String)
@@ -41,6 +41,10 @@ struct SnippetAnswer {
 
     /// The text between two parts of the text of the model.
     private static let partSeparator = "\n\n"
+
+    /// The fixed text before a returned string that has no quotes in the text of
+    /// the model. Without it, the string `5` and the number `5` look the same.
+    static let stringLead = "[The return value is a string. It follows with no quotes.]\n"
 
     /// Makes an answer.
     ///
@@ -98,15 +102,16 @@ struct SnippetAnswer {
         let whole = wholeText
         return try await ModelTextRoom.fit(whole, in: budget) { room in
             guard !sections.isEmpty, try await !room.holds(whole) else { return whole }
-            let cut = try await fitting(sections.map(\.text), in: room, using: store)
+            let cut = try await fitting(sections, in: room, using: store)
             guard cut[0].text.isCut, case .result(let result, _) = content, case .string(let string) = result.returnValue
-            else { return keeping(cut, in: store) }
+            else { return keeping(cut, of: sections, in: store) }
             // A string that does not fit goes to the model as itself, and not
             // as JSON. The model reads a long text in parts, and each part is
             // the return value of a snippet. With JSON, each part would add
-            // one more level of escapes.
-            let texts = [string] + sections.dropFirst().map(\.text)
-            return keeping(try await fitting(texts, in: room, using: store), in: store)
+            // one more level of escapes. The lead tells the model that it
+            // reads a string.
+            let plain = [Section(lead: Self.stringLead, text: string)] + sections.dropFirst()
+            return keeping(try await fitting(plain, in: room, using: store), of: plain, in: store)
         }
     }
 
@@ -117,15 +122,15 @@ struct SnippetAnswer {
     /// the answer.
     ///
     /// - Parameters:
-    ///   - texts: The text of each section.
+    ///   - sections: The sections.
     ///   - room: The room.
     ///   - store: The store that gives the id of each text.
     /// - Returns: The text of each section for the model.
     /// - Throws: The error of the token counter of the host.
     private func fitting(
-        _ texts: [String], in room: ModelTextRoom, using store: FullTextStore
+        _ sections: [Section], in room: ModelTextRoom, using store: FullTextStore
     ) async throws -> [FittedSection] {
-        let sources = texts.map(store.source(of:))
+        let sources = sections.map { store.source(of: $0.text) }
         let parts = sources.map { source in
             ModelTextRoom.Part(text: source.text, offset: source.offset) {
                 "Read the rest in a runCode snippet: "
@@ -140,9 +145,10 @@ struct SnippetAnswer {
     ///
     /// - Parameters:
     ///   - texts: The text of each section for the model.
+    ///   - sections: The sections.
     ///   - store: The store.
     /// - Returns: The text of the model.
-    private func keeping(_ texts: [FittedSection], in store: FullTextStore) -> String {
+    private func keeping(_ texts: [FittedSection], of sections: [Section], in store: FullTextStore) -> String {
         for (source, text) in texts where text.isCut { store.keep(source) }
         return zip(sections, texts).map { $0.lead + $1.text.text }.joined() + closing
     }

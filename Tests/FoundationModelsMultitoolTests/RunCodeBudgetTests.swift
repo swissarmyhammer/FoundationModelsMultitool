@@ -34,6 +34,15 @@ struct RunCodeBudgetTests {
         }
     }
 
+    /// Reads the string of a result that says that its value is a string.
+    ///
+    /// - Parameter text: The text that the model reads, or its shown part.
+    /// - Returns: The string after ``SnippetAnswer/stringLead``.
+    private static func string(in text: String) throws -> String {
+        try #require(text.hasPrefix(SnippetAnswer.stringLead), "the text was: \(text)")
+        return String(text.dropFirst(SnippetAnswer.stringLead.count))
+    }
+
     /// The id and the offset that the mark of a cut names.
     private static func rest(in text: some StringProtocol) throws -> (id: String, offset: Int) {
         let match = try #require(
@@ -52,6 +61,29 @@ struct RunCodeBudgetTests {
         #expect(whole == "[\"" + String(repeating: "x", count: 496) + "\"]")
         #expect(shownPart(of: cut)?.isEmpty == false, "the text was: \(cut)")
         #expect(cut.utf16.count <= 499)
+    }
+
+    @Test("with a full context, a short value is whole", arguments: ["5", #""abc""#, "null"])
+    func aShortValueInAFullContext(_ value: String) async throws {
+        #expect(try await Self.run("return \(value);", on: try Self.makeRunCode(), in: 0) == value)
+    }
+
+    /// A string that does not fit as JSON has no quotes. The model must not read
+    /// it as the object or the number that its text can be.
+    @Test("a string that has no quotes in the result comes after a text that says that it is a string")
+    func theModelSeesAString() async throws {
+        let runCode = try Self.makeRunCode()
+        // Each quote has an escape in the JSON text, thus only the string fits.
+        let string = #"{"a":"# + String(repeating: "\"", count: 400) + "}"
+        let code = "return \(ToolAPIRenderer.jsStringLiteral(string));"
+        let tokens = SnippetAnswer.stringLead.count + string.count
+
+        let whole = try await Self.run(code, on: runCode, in: tokens)
+        let cut = try await Self.run(code, on: runCode, in: tokens - 1)
+
+        #expect(whole == SnippetAnswer.stringLead + string)
+        #expect(string.hasPrefix(try Self.string(in: #require(shownPart(of: cut)))))
+        #expect(cut.utf16.count <= tokens - 1)
     }
 
     @Test("with no budget, and with a room that is not known, the text is whole")
@@ -92,7 +124,7 @@ struct RunCodeBudgetTests {
 
         let sections = text.components(separatedBy: ResultRenderer.consoleSectionSeparator)
         try #require(sections.count == 2)
-        #expect(shownPart(of: sections[0])?.isEmpty == false)
+        #expect(try Self.string(in: #require(shownPart(of: sections[0]))).isEmpty == false)
         #expect(shownPart(of: sections[1]) == "")
         #expect(text.utf16.count <= 600)
         let console = try Self.rest(in: sections[1])
@@ -109,7 +141,7 @@ struct RunCodeBudgetTests {
 
         let text = try await Self.run("return \(original);", on: runCode, in: 900)
 
-        let shown = try #require(shownPart(of: text), "the text was: \(text)")
+        let shown = try Self.string(in: #require(shownPart(of: text), "the text was: \(text)"))
         let rest = try Self.rest(in: text)
         #expect(shown.utf16.count == rest.offset)
         let isEqual = try await Self.run(
@@ -133,14 +165,15 @@ struct RunCodeBudgetTests {
         while let shown = shownPart(of: text) {
             try #require(!shown.isEmpty)
             let rest = try Self.rest(in: text)
-            read += shown
+            // The first result is the object. Each later one is a string.
+            read += read.isEmpty ? shown : try Self.string(in: shown)
             ids.insert(rest.id)
             text = try await Self.run(
                 "return fullText(\"\(rest.id)\").slice(\(rest.offset));", on: runCode, in: 500)
         }
-        // The last part fits, thus it is the JSON text of a string. A part
-        // whose JSON text does not fit, but that fits as itself, has no mark.
-        read += (try? JSONDecoder().decode(String.self, from: Data(text.utf8))) ?? text
+        // The last part fits, as the JSON text of a string or as the string
+        // itself.
+        read += try (try? JSONDecoder().decode(String.self, from: Data(text.utf8))) ?? Self.string(in: text)
 
         #expect(read == original)
         #expect(ids.count == 1)
@@ -158,7 +191,24 @@ struct RunCodeBudgetTests {
             "return await tools.runCode(\(ToolAPIRenderer.jsStringLiteral(code)));", on: runCode, in: nil)
         #expect(nested.hasPrefix("900"), "the text was: \(nested)")
         let other = try await Self.run(code, on: try Self.makeRunCode(), in: nil)
-        #expect(other.contains("A full text is gone when the process starts again."), "the text was: \(other)")
+        #expect(other.contains("or another session made the result"), "the text was: \(other)")
+    }
+
+    @Test("a fork reads the full texts from before the fork, and no session reads the later texts of the other")
+    func aForkHasItsOwnStore() async throws {
+        let source = try Self.makeRunCode()
+        let fullText = { (id: String) in #"return fullText("\#(id)").length;"# }
+        let before = try Self.rest(in: await Self.run(#"return "a".repeat(901);"#, on: source, in: 300)).id
+        let fork = try #require(source.forked() as? MultiTool)
+        let ofSource = try Self.rest(in: await Self.run(#"return "b".repeat(902);"#, on: source, in: 300)).id
+        let ofFork = try Self.rest(in: await Self.run(#"return "c".repeat(903);"#, on: fork, in: 300)).id
+
+        #expect(try await Self.run(fullText(before), on: source, in: nil) == "901")
+        #expect(try await Self.run(fullText(before), on: fork, in: nil) == "901")
+        #expect(try await Self.run(fullText(ofSource), on: source, in: nil) == "902")
+        #expect(try await Self.run(fullText(ofSource), on: fork, in: nil).contains("no full text has the id"))
+        #expect(try await Self.run(fullText(ofFork), on: fork, in: nil) == "903")
+        #expect(try await Self.run(fullText(ofFork), on: source, in: nil).contains("no full text has the id"))
     }
 
     @Test("the store goes away with the tools of the session")
@@ -166,7 +216,7 @@ struct RunCodeBudgetTests {
         weak var store: FullTextStore?
         do {
             let runCode = try Self.makeRunCode()
-            store = runCode.holder.fullTexts
+            store = runCode.fullTexts
             #expect(store != nil)
         }
         #expect(store == nil)
@@ -260,13 +310,13 @@ struct RunCodeBudgetTests {
     func theMailFits() async throws {
         let runCode = try Self.makeRunCode(configuration: MultiToolConfiguration(inlineSettleGrace: 0))
 
-        for code in [#"return "x".repeat(5000);"#, #"throw new Error("x".repeat(5000));"#] {
+        for (code, isFailure) in [(#"return "x".repeat(5000);"#, false), (#"throw new Error("x".repeat(5000));"#, true)] {
             let mail = try await settledMail(
                 of: runCode, calledWith: RunCodeArguments(code: code), budget: .units(700))
 
             #expect(shownPart(of: mail.detail)?.contains("xxx") == true, "the mail was: \(mail.detail)")
             #expect(mail.detail.utf16.count <= 700)
-            #expect(mail.value == nil || mail.value == .string(mail.detail))
+            #expect(mail.value == (isFailure ? .string(mail.detail) : nil))
         }
     }
 

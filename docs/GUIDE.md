@@ -472,9 +472,15 @@ context of the model. The host gives the limit (`ToolContext.modelTextBudget`),
 and with no limit there is no cut. The mark at the end of a cut result gives the
 call that reads the rest, for example `return fullText("01K…").slice(5120);`. The
 offset counts UTF-16 units, the same as a JavaScript string. A returned string is
-kept as it is, and each other value is kept as its JSON text. The texts belong to
-the session. They are gone when the process starts again, and `fullText(id)` then
-throws an error.
+kept as it is, and each other value is kept as its JSON text. When the JSON text of
+a returned string does not fit, the model gets the string with no quotes, after a
+line that says that it is a string. A text that is smaller than its mark is never
+cut, also when the context is full.
+
+The texts belong to the session, and they are gone when the process starts again. A
+fork starts with a copy of the texts of that moment, and then has its own texts. When
+the host gives new tools to the fork, the fork has none of the old texts. `fullText(id)`
+throws an error for a text that the session does not have.
 
 A tool cuts a text only when it knows the free tokens of the context. When
 `ToolContext.modelTextBudget` is `nil`, or when its `tokensLeft()` gives `nil`,

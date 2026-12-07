@@ -208,11 +208,14 @@ extension Fetch {
                 offset + content[..<String.Index(utf16Offset: end, in: content)].count
             }
             var fitted = result
+            // The count has the keys of the result of a part, with the largest
+            // offset that it can have.
             fitted.content = ""
+            fitted.nextOffset = offset + content.count
             let part = ModelTextRoom.Part(text: content) { "Call \(verb) with offset \(pageOffset($0)) to read on." }
             let text = try await room.countingJSON.fitting([part], beside: fitted.generatedContent.jsonString)[0]
             fitted.content = text.text
-            if text.isCut { fitted.nextOffset = pageOffset(text.end) }
+            fitted.nextOffset = text.isCut ? pageOffset(text.end) : result.nextOffset
             return fitted
         }
     }

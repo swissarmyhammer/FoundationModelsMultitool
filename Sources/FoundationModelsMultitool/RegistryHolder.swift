@@ -47,21 +47,12 @@ extension MultiTool {
         /// the top of a `runCode` call with nothing to await.
         private let state: Mutex<State>
 
-        /// The full text of each result that the budget of the model cut. It
-        /// is here because this box lives as long as the tools of one session
-        /// (see ``FullTextStore``).
-        let fullTexts: FullTextStore
-
         /// Creates a holder whose first bundle is `current`.
         ///
-        /// - Parameters:
-        ///   - current: The bundle every run reads until a staged registry is
-        ///     applied.
-        ///   - fullTexts: The store of the full texts. The default is a new
-        ///     store. A nested run gets the store of the outer run.
-        init(current: RegistryBundle, fullTexts: FullTextStore = FullTextStore()) {
+        /// - Parameter current: The bundle every run reads until a staged
+        ///   registry is applied.
+        init(current: RegistryBundle) {
             self.state = Mutex(State(current: current, staged: nil))
-            self.fullTexts = fullTexts
         }
 
         /// The bundle a run starting now reads. A run reads this one time,

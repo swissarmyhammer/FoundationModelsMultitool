@@ -405,7 +405,8 @@ extension MultiTool {
             /**
              * Gives the full text of a runCode result that did not fit in your context. The
              * mark at the end of that result names the id and the offset of the rest. It
-             * throws when the text is gone, because the process started again.
+             * throws when this session does not have the text, because the process started
+             * again or another session made the result.
              * @returns string
              * @example return \(fullTextGlobalName)(id).slice(5120);
              */
@@ -804,7 +805,8 @@ enum SandboxGlobalError: Error, Equatable, CustomStringConvertible {
         case .malformedFullTextID:
             return "\(MultiTool.fullTextGlobalName)(id) needs the id string that the mark at the end of a cut result names."
         case .fullTextGone(let id):
-            return "no full text has the id \"\(id)\". A full text is gone when the process starts again. "
+            return "no full text has the id \"\(id)\" in this session. The process started again, "
+                + "or another session made the result, for example the session that this one is a fork of. "
                 + "Run the snippet that made the result again."
         case .malformedElicitationRequest(let usage):
             return usage
