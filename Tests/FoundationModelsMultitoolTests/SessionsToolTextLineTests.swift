@@ -171,7 +171,7 @@ struct SessionsToolTextLineTests {
             return transcriptAnswer([Source.message(1, .user, "Fix"), message], of: summary(text), entry: "a \(text)")
         },
         Answer("search sessions, no match") {
-            SessionsToolText.searchAnswer([], externalSessions: [], query: $0, timeZone: .gmt)
+            SessionsToolText.searchAnswer([], externalSessions: [], unknownKeys: [$0], query: $0, timeZone: .gmt)
         },
     ]
 
@@ -290,8 +290,9 @@ struct SessionsToolTextLineTests {
             entryID: text, kind: .agent, author: "a \(text)", date: Fixtures.fixedDate, snippet: text, ranges: [],
             terms: [], messageNumber: messageNumber)
         let match = SessionSearchMatch(
-            result: SessionSearchResult(session: id, score: 1, hitCount: 1, hits: [hit]), summary: summary(text))
-        return SessionsToolText.searchAnswer([match], externalSessions: [], query: "parser", timeZone: .gmt)
+            result: SessionQueryResult(session: id, hitCount: 1, hits: [hit]), score: nil, summary: summary(text))
+        return SessionsToolText.searchAnswer(
+            [match], externalSessions: [], unknownKeys: [], query: "parser", timeZone: .gmt)
     }
 
     /// A page of messages.

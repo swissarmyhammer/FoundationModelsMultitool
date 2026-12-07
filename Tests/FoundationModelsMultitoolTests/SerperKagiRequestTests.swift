@@ -37,7 +37,7 @@ struct SerperKagiRequestTests {
     /// - Returns: The body.
     /// - Throws: When the request cannot be made, or the body does not decode.
     private static func body<Body: Decodable>(
-        _ type: Body.Type, of adapter: any SearchProviderAdapter, _ query: SearchQuery
+        _ type: Body.Type, of adapter: any SearchProviderAdapter, _ query: WebSearchQuery
     ) throws -> Body {
         try ProviderRequestReading.jsonBody(type, of: adapter.request(for: query, key: KeyedProviderCase.fakeKey))
     }
@@ -46,20 +46,20 @@ struct SerperKagiRequestTests {
 
     @Test("a Serper request sends only q when the query sets no other field")
     func serperDefaultBody() throws {
-        let body = try Self.body(SerperBody.self, of: SerperProvider(), SearchQuery(text: Self.text))
+        let body = try Self.body(SerperBody.self, of: SerperProvider(), WebSearchQuery(text: Self.text))
         #expect(body == SerperBody(query: Self.text))
     }
 
     @Test("a Serper request sends the site as a site: term, the count as num, and the age limit as tbs")
     func serperFullBody() throws {
-        let query = SearchQuery(text: Self.text, count: Self.smallCount, freshness: .week, site: Self.site)
+        let query = WebSearchQuery(text: Self.text, count: Self.smallCount, freshness: .week, site: Self.site)
         let body = try Self.body(SerperBody.self, of: SerperProvider(), query)
         #expect(body == SerperBody(query: "\(Self.text) site:\(Self.site)", num: Self.smallCount, tbs: "qdr:w"))
     }
 
     @Test("a Serper request sends a large count as it is, because the service documents no maximum")
     func serperSendsALargeCount() throws {
-        let query = SearchQuery(text: Self.text, count: Self.hugeCount)
+        let query = WebSearchQuery(text: Self.text, count: Self.hugeCount)
         #expect(try Self.body(SerperBody.self, of: SerperProvider(), query).num == Self.hugeCount)
     }
 
@@ -67,7 +67,7 @@ struct SerperKagiRequestTests {
         "a Serper freshness is the documented tbs value",
         arguments: [(SearchFreshness.day, "qdr:d"), (.week, "qdr:w"), (.month, "qdr:m"), (.year, "qdr:y")])
     func serperTimeFilter(freshness: SearchFreshness, value: String) throws {
-        let query = SearchQuery(text: Self.text, freshness: freshness)
+        let query = WebSearchQuery(text: Self.text, freshness: freshness)
         #expect(try Self.body(SerperBody.self, of: SerperProvider(), query).tbs == value)
     }
 
@@ -88,13 +88,13 @@ struct SerperKagiRequestTests {
 
     @Test("a Kagi request sends only the query when the query sets no other field")
     func kagiDefaultBody() throws {
-        let body = try Self.body(KagiBody.self, of: KagiProvider(), SearchQuery(text: Self.text))
+        let body = try Self.body(KagiBody.self, of: KagiProvider(), WebSearchQuery(text: Self.text))
         #expect(body == KagiBody(query: Self.text))
     }
 
     @Test("a Kagi request sends the count as limit, and the site in the lens")
     func kagiCountAndSite() throws {
-        let query = SearchQuery(text: Self.text, count: Self.smallCount, site: Self.site)
+        let query = WebSearchQuery(text: Self.text, count: Self.smallCount, site: Self.site)
         let body = try Self.body(KagiBody.self, of: KagiProvider(), query)
         let expected = KagiBody(
             query: Self.text, limit: Self.smallCount, lens: KagiLensBody(sitesIncluded: [Self.site]))
@@ -103,7 +103,7 @@ struct SerperKagiRequestTests {
 
     @Test("a Kagi request keeps the count at the documented maximum")
     func kagiCountMaximum() throws {
-        let query = SearchQuery(text: Self.text, count: Self.hugeCount)
+        let query = WebSearchQuery(text: Self.text, count: Self.hugeCount)
         #expect(try Self.body(KagiBody.self, of: KagiProvider(), query).limit == Self.kagiMaximum)
     }
 
@@ -114,7 +114,7 @@ struct SerperKagiRequestTests {
         ])
     func kagiAfterDate(freshness: SearchFreshness, date: String) throws {
         let adapter = KagiProvider(now: { Self.fixedNow })
-        let body = try Self.body(KagiBody.self, of: adapter, SearchQuery(text: Self.text, freshness: freshness))
+        let body = try Self.body(KagiBody.self, of: adapter, WebSearchQuery(text: Self.text, freshness: freshness))
         #expect(body.filters == KagiBody.Filters(after: date))
     }
 

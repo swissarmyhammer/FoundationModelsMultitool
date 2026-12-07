@@ -17,10 +17,8 @@ struct ImaginedToolPath: Sendable {
     /// files-and-shell surface does not define.
     let imaginedPath: String
 
-    /// The tier that must answer ``imaginedPath``, which is what says *which*
-    /// ranker the case measures: `.nameResemblance` is the dependency-free
-    /// tier 1, and `.catalogRelevance` is the hint searcher this card is
-    /// about.
+    /// What must answer ``imaginedPath``: `.verbAlias` is the table of the
+    /// other names, and `.catalogRelevance` is the hint searcher.
     let tier: UnknownToolHint.SuggestionTier
 
     /// The catalog path the hint must name first, or `nil` when the shape
@@ -37,19 +35,13 @@ struct ImaginedToolPath: Sendable {
 /// that must answer it and the entry it must name.
 ///
 /// **Why exactly these three shapes.** A model gets a `tools.*` name wrong in
-/// three ways, and the two tiers of `UnknownToolHint` divide them:
+/// three ways:
 ///
-/// 1. **A spelling mistake.** `files.raed` shares its stem with `files.read`,
-///    so tier 1's trigram overlap settles it with no model at all. This case
-///    measures that tier 2 is not reached where tier 1 can answer.
+/// 1. **A spelling mistake.** `files.raed` has a real group and almost the verb
+///    of `files.read`, so the trigram signal of the registry settles it.
 /// 2. **A wrong noun.** `process.spawn` is the right work — start a program
-///    and let it run — under a noun the catalog never uses. It shares no
-///    trigram with any entry, so tier 1 rejects it, and the hint searcher of
-///    this card is the only tier that can reach `shell.execute`. It reaches it
-///    through what the entry is *for*: card `^p06rh7z` rewrote that
-///    description to open "execute runs one command, and it is how you do
-///    everything the file verbs cannot", which is the text this case ranks
-///    against.
+///    and let it run — under a noun the catalog never uses. The search reaches
+///    `shell.execute` through what the entry is *for*.
 /// 3. **Nothing of this surface.** `weather.getForecast` is a real-looking
 ///    name for work no entry of a files-and-shell surface does. No path is
 ///    declared for it, because no reader can declare one. What the package
@@ -64,35 +56,12 @@ struct ImaginedToolPath: Sendable {
 /// second time. They are wrong-noun cases like `process.spawn`, and they are
 /// listed apart because each one holds the fix of that card.
 ///
-/// **What the tier-2 ranking answered, measured 2026-09-10 on the shipped
-/// embedder.** Eight guesses were driven to choose the wrong-noun case, and
-/// the readings are recorded here rather than thrown away. The middle column
-/// is what the searcher answered while it fused three signals, and the right
-/// column is what it answers now that `MultiTool.hintSearchWeights` drops the
-/// trigram signal:
-///
-///     guess                       named before    names now
-///     process.spawn               shell.execute   shell.execute
-///     terminal.runShellCommand    shell.execute   (not driven)
-///     terminal.runCommand         shell.getLines  shell.execute
-///     bash.run                    shell.getLines  shell.execute
-///     terminal.runTests           shell.getLines  shell.execute
-///     document.fetchText          files.patch     (not driven)
-///     weather.getForecast         shell.getLines  shell.getLines
-///
-/// Every one named a real entry, which is the promise this suite holds. Three
-/// of them named the wrong entry of the right capability, and card `^pwn02m4`
-/// measured why: the trigram list ranked the shortest block first, and it
-/// outvoted the BM25 list and the cosine list, which both named
-/// `shell.execute`. See ``MultiTool/hintSearchWeights`` for the reading of
-/// each signal.
-///
 /// **Why the two made-up verbs stand here too.** Card `^dj4egen` added them
 /// from a SWE-bench run, where the model called `tools.files.find` and
 /// `tools.shell.run`. Each one is a real group and a verb that the group does
-/// not have, so tier 1 sees the group prefix and never reaches tier 2. The
-/// alias table of `UnknownToolHint` answers them, and no ranker runs. Thus
-/// these two lines measure the table over the real surface, not a model.
+/// not have. The alias table of `UnknownToolHint` answers them, and no ranker
+/// runs. Thus these two lines measure the table over the real surface, not a
+/// model.
 ///
 /// **Why two run-a-command guesses now name the alias tier.** Since the
 /// dotask24 hint fix, a made-up group is read through its verb before the
@@ -104,7 +73,7 @@ let imaginedToolPaths = [
     ImaginedToolPath(
         shape: "a spelling mistake",
         imaginedPath: "files.raed",
-        tier: .nameResemblance,
+        tier: .catalogRelevance,
         bestPath: "files.read"),
     ImaginedToolPath(
         shape: "a wrong noun",
@@ -155,7 +124,7 @@ let imaginedToolPaths = [
 /// eight wrong paths against it.
 ///
 /// **It never goes through `searchTools`.** That tool forwards to the other
-/// searcher of the bundle — `.auto` mode with a selection tier — and the
+/// searcher of the bundle — the one with a selection tier — and the
 /// suite that grades it over this surface is `AgentSurfaceDiscoveryTests`.
 /// The searcher here is the retrieval-only one
 /// a repair costs, and it is reached the one way a run reaches it:
@@ -170,10 +139,9 @@ let imaginedToolPaths = [
 /// wrong name.
 ///
 /// **A guess that resembles nothing still gets a name, and the suite records
-/// that.** The retrieval tier carries no absolute floor — the type
-/// documentation of `UnknownToolHint` says so at `relevanceSuggestionLimit` —
-/// so tier 2 answers its best-ranked entry rather than nothing, and
-/// `weather.getForecast` was answered with `shell.getLines` on 2026-09-10.
+/// that.** The retrieval tier has no absolute floor, so it answers its
+/// best-ranked entry rather than nothing, and `weather.getForecast` was
+/// answered with `shell.getLines` on 2026-09-10.
 /// `noMatch` is therefore what a *failed ranking* reads as here, and what the
 /// third shape holds is the promise a host can rely on: whatever the hint
 /// names is a path the surface really defines.
@@ -206,6 +174,9 @@ struct UnknownToolHintLiveTests {
             let surface = try makeFilesAndShellSurface(over: fixture)
             let catalogPathSet = Set(surface.registry.surface.entries.map(\.path))
             reportCatalogSize(of: surface.registry, reportedAs: unknownToolHintScenarioName)
+
+            // No search waits for the embeddings, and this suite measures them.
+            await surface.hintSearcher.waitForEmbeddings()
 
             for imagined in imaginedToolPaths {
                 let resolution = try #require(

@@ -430,9 +430,9 @@ type TextRange {
 """One hit in the transcript of a session."""
 type SessionSearchHit {
   """
-  The entry id of the message that holds it, the same text as entryId of the message. An empty text is no entry id: the hit is in the facts of the session and in no message, or the message has no entry id. Then do not give the empty text as the entry. Use messageNumber as the offset of messages when it is not null.
+  The entry id of the message that holds it, the same text as entryId of the message, or null. Null is no entry id: the hit is in the facts of the session and in no message, or the message has no entry id. Then use messageNumber as the offset of messages when it is not null.
   """
-  entryId: String!
+  entryId: String
 
   """The kind of the matched chunk."""
   kind: SessionSearchHitKind!
@@ -468,9 +468,9 @@ type SessionSearchResult {
   session: Session!
 
   """
-  The score from 0 to 1 of the first match of the session. A client fuses lists with it.
+  The score from 0 to 1 of the first match of the session, or null when the search of this server gives only an order. The results are always in their order.
   """
-  score: Float!
+  score: Float
 
   """The number of hits. It can be more than the hits given."""
   hitCount: Int!
@@ -487,9 +487,9 @@ type ExternalSessionSearchResult {
   session: ExternalSession!
 
   """
-  The score from 0 to 1 of the match, on the scale of the score of SessionSearchResult.
+  The score from 0 to 1 of the match, on the scale of the score of SessionSearchResult, or null when the search of this server gives only an order.
   """
-  score: Float!
+  score: Float
 
   """
   The index field of the best match: title, firstPrompt, lastPrompt, cwd or gitBranch. Null for a match by meaning only.
@@ -500,7 +500,7 @@ type ExternalSessionSearchResult {
 """One page of the sessions that match a search."""
 type SessionSearchConnection {
   """
-  The sessions that match: first the sessions of the folder argument, then the others.
+  The sessions that match: first each session of the folder argument, over all the pages, then the others, the best one of each group first.
   """
   results: [SessionSearchResult!]!
 
@@ -513,9 +513,14 @@ type SessionSearchConnection {
   unavailableFolders: [String!]!
 
   """
-  The sessions of other agents whose title, prompts, folder or branch match, the best score first. Only the first page gives them, at most 20. A query with a @<session>, #<tag>, agent: or folder: token, or with the session argument, gives none.
+  The sessions of other agents whose title, prompts, folder or branch match: first each session of the folder argument, over all the pages, then the others, the best one of each group first. A query with a @<session>, #<tag>, agent: or folder: token, or with the session argument, gives none.
   """
   externalSessions: [ExternalSessionSearchResult!]!
+
+  """
+  The keys of the query, as in key:value, that no session has which you can see. A term key:value with such a key matches no session, and not:key matches each session. To search for the text, write the term in quotes.
+  """
+  unknownKeys: [String!]!
 }
 
 """A new root session of an agent, with its first message."""
@@ -1088,7 +1093,7 @@ type Query {
   ): SessionPage!
 
   """
-  The sessions on this server whose transcripts match the query by their words or by their meaning, each with its score and its hits. The sessions of the folder argument come first. The search covers only the sessions that this server records. An external client sees only the sessions that it can see, as in sessions. MISSING_SEARCHER when this server cannot search. INVALID_CURSOR for a wrong after. SEARCH_FAILED when the search fails.
+  The sessions on this server whose transcripts match the query by their words or by their meaning, each with its hits. The sessions of the folder argument come first. The search covers only the sessions that this server records. An external client sees only the sessions that it can see, as in sessions. MISSING_SEARCHER when this server cannot search. INVALID_CURSOR for a wrong after. SEARCH_FAILED when the search fails.
   """
   searchSessions(
     """
@@ -1097,7 +1102,7 @@ type Query {
     query: String!
 
     """
-    The absolute path of the folder of your tab. Its sessions come first, and folder:. names it. ~ expands.
+    The absolute path of the folder of your tab. Each of its sessions comes before the sessions of the other folders, over all the pages, and folder:. names it. A cursor is only for the folder of its first page. ~ expands.
     """
     folder: String
 

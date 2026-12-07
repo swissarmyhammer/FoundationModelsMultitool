@@ -80,7 +80,7 @@ struct GitSearchTests {
         for query: String, in registry: MultiTool.Registry, limit: Int
     ) async throws -> [String] {
         let searcher = SearchToolsTool.makeSearcher(over: registry.surface.entries, selection: nil, embedder: nil)
-        return try await searcher.search(intent: query, limit: limit).map(\.id)
+        return try await searcher.entries(forPlainText: query, limit: limit).map(\.id)
     }
 
     // MARK: - Tests

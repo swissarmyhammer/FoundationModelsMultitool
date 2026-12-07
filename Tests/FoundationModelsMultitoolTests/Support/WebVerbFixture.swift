@@ -71,7 +71,7 @@ struct WebVerbFixture {
     ///   other field.
     /// - Returns: The absolute URL text.
     /// - Throws: When the adapter cannot make the request.
-    static func searxngSearchURL(for searchQuery: SearchQuery = SearchQuery(text: query)) throws -> String {
+    static func searxngSearchURL(for searchQuery: WebSearchQuery = WebSearchQuery(text: query)) throws -> String {
         let request = try searxngProvider().searchAdapter.request(for: searchQuery, key: nil)
         return try #require(request.url?.absoluteString)
     }

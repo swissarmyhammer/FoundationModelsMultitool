@@ -29,8 +29,9 @@ struct MetadataRegistrySmokeTests {
         ]
 
         let searcher = MetadataSearcher(items: commands, mode: .retrieval)
-        let matches = try await searcher.search(intent: "commit changes to git", limit: 3)
+        let query = try SearchQuery(parsing: "commit changes to git", timeZone: .current)
+        let page = try await searcher.search(query: query, limit: 3, snippetLength: nil)
 
-        #expect(matches.first?.id == "commit")
+        #expect(page.hits.first?.id == "commit")
     }
 }

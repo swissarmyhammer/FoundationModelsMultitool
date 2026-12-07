@@ -1,11 +1,13 @@
 // `VerbSynonyms` — the other names a model uses for a verb of a
-// package-owned capability, in one table that two readers share.
+// package-owned capability, in one table that three readers share.
 //
 // The `tools.*` preamble binds a synonym as a hidden alias of its verb, thus
 // `tools.files.search(...)` runs `tools.files.grep(...)` ("Postel's rule": be
 // liberal in what you accept — SWE-bench run bench24-1023b). The
 // unknown-tool hint reads the same table, by meaning, before it compares
-// names, thus a synonym that is not bound still names the right verb.
+// names, thus a synonym that is not bound still names the right verb. And the
+// names are metadata of the catalog entry (`APISurface.Entry.searchMetadata`),
+// thus the search of the catalog finds an entry by them.
 
 /// One row: a real path, and the verb names a model uses for it.
 struct VerbSynonym: Sendable {
@@ -109,5 +111,14 @@ enum VerbSynonyms {
     static func rows(for verb: String) -> [VerbSynonym] {
         let name = normalized(verb)
         return rows.filter { $0.verbs.contains(name) }
+    }
+
+    /// The other names of the entry at `path`, for its search metadata.
+    ///
+    /// - Parameter path: the catalog path.
+    /// - Returns: the names in alphabetical order, so that equal catalogs have
+    ///   equal metadata. None when no row has the path.
+    static func names(ofPath path: String) -> [String] {
+        rows.filter { $0.path == path }.flatMap(\.verbs).sorted()
     }
 }

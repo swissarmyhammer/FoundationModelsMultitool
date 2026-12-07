@@ -134,7 +134,7 @@ extension Search {
     ///
     /// - Parameter arguments: The arguments of the call.
     /// - Returns: The query, or the rejection with its correction.
-    private static func query(from arguments: SearchArguments) -> Result<SearchQuery, CorrectiveRejection> {
+    private static func query(from arguments: SearchArguments) -> Result<WebSearchQuery, CorrectiveRejection> {
         let text = arguments.query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             return .failure(CorrectiveRejection(correctiveMessage: queryCorrection))
@@ -146,7 +146,8 @@ extension Search {
             if let site = arguments.site, !isHostName(site) {
                 return .failure(CorrectiveRejection(correctiveMessage: siteCorrection(site)))
             }
-            return .success(SearchQuery(text: text, count: arguments.count, freshness: freshness, site: arguments.site))
+            return .success(
+                WebSearchQuery(text: text, count: arguments.count, freshness: freshness, site: arguments.site))
         }
     }
 

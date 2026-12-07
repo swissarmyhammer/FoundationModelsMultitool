@@ -169,17 +169,25 @@ public struct APISurface: Sendable, Equatable {
         /// on text that is far outside what a description is for.
         public static let summaryDescriptionCharacterLimit = 2_000
 
-        /// The text ``summaryBlock`` puts under the banner: the description,
-        /// cut to ``summaryDescriptionCharacterLimit``, or the sentence that
-        /// stands in for a description the tool does not give.
+        /// The text ``summaryBlock`` puts under the banner:
+        /// ``searchDescription``, cut to ``summaryDescriptionCharacterLimit``.
         private var summaryDescription: String {
-            let described = qualify(descriptor.description)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !described.isEmpty else { return argumentSentence }
-            return Self.cut(described)
+            Self.cut(searchDescription)
         }
 
-        /// What ``summaryDescription`` reads when the tool gives no
+        /// The description that the search of the catalog reads: the complete
+        /// description of the tool, with its call paths qualified, or the
+        /// sentence that stands in for a description the tool does not give.
+        ///
+        /// It has no cut. The registry divides a long text by the token limit
+        /// of the embedder, so a search finds also the end of it.
+        var searchDescription: String {
+            let described = qualify(descriptor.description)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return described.isEmpty ? argumentSentence : described
+        }
+
+        /// What ``searchDescription`` reads when the tool gives no
         /// description: one sentence that names the verb and the names of the
         /// arguments its schema declares.
         ///

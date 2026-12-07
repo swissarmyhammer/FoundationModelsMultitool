@@ -275,7 +275,7 @@ struct Write: Tool {
     /// The usage instructions, as the model reads them.
     let description = """
         write puts the whole contents of a file in place: use it to create a new file, and to \
-        replace everything an existing file holds. It does not make an absent folder: \
+        rewrite everything an existing file holds. It does not make an absent folder: \
         tools.files.makeDirectory makes one. It never removes a file: tools.files.patch \
         deletes one, and tools.files.removeDirectory removes a whole directory. It writes \
         content to a file atomically, \
