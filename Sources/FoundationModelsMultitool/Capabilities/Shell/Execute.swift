@@ -304,7 +304,30 @@ extension Execute {
     func call(arguments: ExecuteArguments) async throws -> String {
         let context = ToolContext.current
         let commandID = context?.completionToken ?? RunPlane.makeCompletionToken()
+        // The one way out of the call. The store must know the end of each call:
+        // a cancel waits for the process of its run (`ShellState.callEnded`).
+        let answer: Result<String, any Error>
+        do {
+            answer = .success(try await run(arguments, as: commandID, in: context))
+        } catch {
+            answer = .failure(error)
+        }
+        await runner.state.callEnded(commandID: commandID)
+        return try answer.get()
+    }
 
+    /// Examines the arguments of one call, and runs its command.
+    ///
+    /// - Parameters:
+    ///   - arguments: What to run, and how.
+    ///   - commandID: The completion token of the call.
+    ///   - context: The session context captured at the start of the call, or
+    ///     `nil` on a bare session.
+    /// - Returns: The rendered report, or the correction.
+    /// - Throws: What `ShellRunner.run(_:)` throws.
+    private func run(
+        _ arguments: ExecuteArguments, as commandID: String, in context: ToolContext?
+    ) async throws -> String {
         if arguments.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return corrected(Self.blankCommandCorrection)
         }

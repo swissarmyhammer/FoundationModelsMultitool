@@ -93,6 +93,7 @@ enum SessionNames {
                     .merging(
                         NounAliasTable.argumentAliases(of: SearchSessions.self, renaming: ["limit": "first"]),
                         uniquingKeysWith: +),
+                "Subscription.changes": ["after": ["since"]],
                 "Session.export": parameters,
                 "Mutation.\(SessionsGraphMutation.add.name)": NounAliasTable.argumentAliases(of: AddSession.self),
                 "Mutation.\(SessionsGraphMutation.start.name)": NounAliasTable.argumentAliases(of: AddSession.self)
@@ -107,7 +108,7 @@ enum SessionNames {
                 "sessionPage": ["sessionsPage", "pagedSessions"],
             ],
             "Mutation": mutationFields(of: table),
-            "Subscription": ["changes": ["sessionChanges"]],
+            "Subscription": ["changes": ["sessionChanges", "sessionsChanges"]],
         ]
         return table
     }()

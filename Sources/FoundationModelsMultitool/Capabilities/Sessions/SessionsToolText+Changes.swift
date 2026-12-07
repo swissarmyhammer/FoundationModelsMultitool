@@ -51,7 +51,7 @@ extension SessionsToolText {
         """
 
     /// The corrective of a `tag session` or `untag session` call with no tag.
-    static let noTags = "Give at least one tag. \(tagRule)"
+    static let noTags = "Give at least one tag in \(tagsParameter). \(tagRule)"
 
     /// The code-mode verb of `unarchive session`, which the corrective of a
     /// session that is archived already names (D204).

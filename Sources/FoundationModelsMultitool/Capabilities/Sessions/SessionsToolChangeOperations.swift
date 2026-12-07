@@ -115,7 +115,7 @@ struct SessionStartArguments: Codable, Sendable {
     func request(by starter: SessionMessageSender) throws(SessionsRefusal) -> SessionStartRequest {
         var request = SessionStartRequest(
             agentID: SessionsToolInput.agentID(agent),
-            workingDirectory: try SessionsToolInput.folder(folder),
+            workingDirectory: try SessionsToolInput.folder(folder, parameter: SessionsToolText.folderParameter),
             firstMessage: try SessionsToolInput.requiredText(message, parameter: SessionsToolText.messageParameter),
             tags: SessionsToolInput.tagSet(tags),
             title: SessionsToolInput.nonBlank(title),

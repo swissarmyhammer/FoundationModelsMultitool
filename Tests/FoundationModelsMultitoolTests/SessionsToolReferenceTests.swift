@@ -210,6 +210,6 @@ struct SessionsToolReferenceTests {
             try await sessions.sessionID(referencedBy: "@\(Self.apiSlug)", lookupFolder: nil)
         }
 
-        #expect(error?.kind == .invalidSessionID)
+        #expect(error?.code == "NOT_FOUND")
     }
 }

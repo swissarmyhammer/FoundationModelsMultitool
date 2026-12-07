@@ -1304,4 +1304,53 @@ struct ShellExecuteTests {
         #expect(
             message.contains("holds a carriage return or a line feed"), "message was: \(message)")
     }
+
+    // MARK: - A cancel of a call that starts no command
+
+    /// Calls that start no command: each refusal of the verb, and a spawn that
+    /// throws.
+    static let callsWithNoCommand = [
+        ExecuteArguments(command: " "),
+        ExecuteArguments(command: String(repeating: "a", count: systemArgumentLimit + 1)),
+        ExecuteArguments(command: "true", environment: "not an object"),
+        ExecuteArguments(command: "true", environment: #"{"NAME": "a\nb"}"#),
+        ExecuteArguments(command: "true", workingDirectory: "/absent-\(UUID().uuidString)"),
+    ]
+
+    /// A cancel waits for the process of its run, thus the store must know the
+    /// end of each call that starts no process.
+    ///
+    /// The order is fixed, and no run can hang. The cancel waits before the
+    /// call, or it starts after the call. Then the test registers a group that
+    /// sends nothing. A cancel that still waits gets that group, and the check
+    /// fails.
+    @Test("a cancel of a call that starts no command ends, before and after the call",
+        arguments: callsWithNoCommand.indices, [true, false])
+    func aCancelOfACallWithNoCommandEnds(index: Int, cancelsFirst: Bool) async throws {
+        let state = try makeState()
+        let verb = makeVerb(over: state)
+        try await withStubRun { run in
+            let token = run.context.completionToken
+            var cancel = cancelsFirst ? await state.waitingCancel(of: token) : nil
+
+            _ = try? await Self.call(verb, Self.callsWithNoCommand[index], under: run.context)
+            if cancel == nil { cancel = await state.waitingCancel(of: token) }
+            await state.registerProcess(
+                commandID: token, group: ProcessGroupKill(pid: getpid(), signal: { _ in }))
+
+            let group = await cancel?.value
+            #expect(group == nil, "the cancel waited for a process that never comes")
+        }
+    }
+}
+
+extension ShellState {
+    /// Starts the wait of a cancel for the process of a run. When the function
+    /// returns, the wait is in the store, or the cancel has its answer.
+    ///
+    /// - Parameter commandID: The completion token of the run.
+    /// - Returns: The task of the wait, with the process group to kill.
+    fileprivate func waitingCancel(of commandID: String) -> Task<ProcessGroupKill?, Never> {
+        Task.immediate { await self.groupToCancel(commandID: commandID) }
+    }
 }

@@ -83,11 +83,7 @@ context of the model. It reaches only the texts that the `runCode` tool of this
 session keeps in memory. An id that the tool does not have throws an error.
 
 A fork of a session gets a copy of the texts of that moment. After the fork,
-neither session reads a new text of the other. There is one exception: for a fork of
-a fork, when the host gives no tools (the `surface` of FoundationModelsRouter), Router
-makes the tools from the tools of the first session again. The second fork can then
-also read the texts that the first session made after the first fork, up to the moment
-of the second fork. When the host gives new tools to a fork, the fork has no old text.
+neither session reads a new text of the other. When the host gives new tools to a fork, the fork has no old text.
 
 `wait` reaches nothing. The sandbox `wait()` is removed: a snippet that waits
 for a background run holds the model for every session on it, and a settled

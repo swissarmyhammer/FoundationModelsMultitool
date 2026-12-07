@@ -38,9 +38,8 @@ struct SessionsGraphChangesTests {
     private static let changesDocument =
         "subscription($after: String) { changes(after: $after) { cursor at added changed removed } }"
 
-    /// The subscription with the alias `sessionChanges` of `changes`.
-    private static let aliasDocument =
-        "subscription($after: String) { sessionChanges(after: $after) { cursor changed } }"
+    /// The aliases of the subscription `changes`.
+    static let changesAliases = ["sessionChanges", "sessionsChanges"]
 
     /// The tag that a tag case adds.
     private static let reviewTag = "review"
@@ -659,24 +658,24 @@ struct SessionsGraphChangesTests {
 
     // MARK: - The alias
 
-    /// `sessionChanges` is an alias of `changes`: the subscription runs, and
-    /// the response reports the rewrite.
-    @Test("sessionChanges works through the alias")
-    func sessionChangesWorksThroughTheAlias() async throws {
+    /// Each alias of `changes` with the alias `since` of `after`: the
+    /// subscription runs, and the response reports the rewrites.
+    @Test("each alias of changes works, with the alias since of after", arguments: changesAliases)
+    func eachAliasOfChangesWorks(_ alias: String) async throws {
         let directory = Fixtures.directoryWithLauncher()
         let marker = Fixtures.summary()
         directory.register(marker)
         let graph = SessionsGraph.endpoint(of: directory)
         var subscription = try await Self.subscribe(
             to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer),
-            document: Self.aliasDocument)
+            document: "subscription($after: String) { \(alias)(since: $after) { cursor at added changed removed } }")
 
         try await Self.mark(marker, in: directory)
         let reply = try await subscription.nextReply()
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote("sessionChanges", to: "changes"))
-        #expect(try reply.object("sessionChanges")["changed"] as? [String] == [marker.id.ulidString])
+        #expect(reply.rewrote(alias, to: "changes"))
+        #expect(try reply.object(alias)["changed"] as? [String] == [marker.id.ulidString])
     }
 
     // MARK: - One change log for each directory

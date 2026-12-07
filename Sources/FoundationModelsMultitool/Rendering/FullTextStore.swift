@@ -14,16 +14,9 @@ import ULID
 ///
 /// **A fork of a session** has a store of its own (`MultiTool.forked()`). It
 /// starts with the texts of that moment, because the copied transcript has their
-/// marks. After the fork, neither session reads a new text of the other. There
-/// are two cases with another rule:
-///
-/// - The host gives new tools to the fork (the `surface` of
-///   FoundationModelsRouter). The store of the fork is then empty, and a mark in
-///   the copied transcript finds no text.
-/// - A fork of a fork with no `surface`. Router makes its tools from the tools of
-///   the first session again. Thus the second fork can read each text that the
-///   first session has at that moment, also a text from after the first fork. It
-///   cannot read the texts that the first fork made.
+/// marks. After the fork, neither session reads a new text of the other. When the
+/// host gives new tools to the fork (the `surface` of FoundationModelsRouter), the
+/// store of the fork is empty, and a mark in the copied transcript finds no text.
 ///
 /// **A new `runCode` tool** has an empty store, also when the session and its
 /// transcript are not new. The host makes one after a restart of the process, and

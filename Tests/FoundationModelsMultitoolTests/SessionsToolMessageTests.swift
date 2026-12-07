@@ -429,7 +429,8 @@ struct SessionsToolMessageTests {
         arguments: [otherFolder.path, "~/\(homeRelativePath)"])
     func sendMessageToAFolderPathIsACorrective(_ path: String) async throws {
         let directory = InMemorySessionDirectory()
-        let target = Fixtures.summary(folder: try SessionsToolInput.absoluteFolder(path))
+        let target = Fixtures.summary(
+            folder: try SessionsToolInput.absoluteFolder(path, parameter: SessionsToolText.folderParameter))
         directory.register(target)
         let tool = try SessionsTool(directory: directory)
 
