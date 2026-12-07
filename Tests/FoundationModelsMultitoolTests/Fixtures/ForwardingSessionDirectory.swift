@@ -84,8 +84,10 @@ struct ForwardingSessionDirectory: SessionDirectory {
     ///
     /// - Parameter id: The session id.
     /// - Returns: The summary, or `nil`.
-    /// - Throws: The error of the backing directory.
+    /// - Throws: The error of ``readFailure``, else the error of the backing
+    ///   directory.
     func summary(of id: ULID) async throws -> SessionSummary? {
+        try readFailure?.throwOnce()
         reads?.add()
         return try await backing.summary(of: id)
     }

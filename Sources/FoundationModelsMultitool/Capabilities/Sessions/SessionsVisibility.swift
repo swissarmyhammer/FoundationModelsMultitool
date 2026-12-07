@@ -284,10 +284,9 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     /// directory cannot give it.
     ///
     /// A session that the directory does not hold has a chain of the session
-    /// alone. A directory that fails to read the chain is not expected: the
-    /// chain is then the session alone, which an external client sees only
-    /// when it owns or started the session, and an error record tells of the
-    /// failure.
+    /// alone. When the directory fails to read the chain, the chain is also the
+    /// session alone. An external client then sees the session only when it owns
+    /// or started it, and an error record tells of the failure.
     ///
     /// - Parameter id: The session id.
     /// - Returns: The session and its anchors, the session first.
@@ -301,7 +300,6 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
             // The reader is gone, and no client reads this answer.
             return [id]
         } catch {
-            assertionFailure("The anchor chain of the session \(id) could not be read: \(error)")
             MultitoolTelemetry.logger.log(
                 .sessionAnchorChainReadFailed, level: .error, metadata: MultitoolTelemetry.errorMetadata(of: error))
             return [id]

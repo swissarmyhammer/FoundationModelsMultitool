@@ -164,6 +164,11 @@ struct SessionsGraphExternalIndex: Sendable {
 /// and the row of the index decides. This ends when the stream gives the row that
 /// the index has.
 ///
+/// This does not hide each hidden continue (card 01M977DHX0FX332ZPD7CDS1QEX). In
+/// the sequences that `docs/SECURITY.md` names, a client can get a row one more
+/// time, and can guess that a hidden continue is probable. It never gets an id of
+/// a hidden session, and the last row that it gets is correct.
+///
 /// A failed read of the directory or of the index does not end the subscription.
 /// The rows that need the read wait, and the filter compares them again at the
 /// next change.

@@ -34,11 +34,8 @@ struct SnapshotsGraphChangeEvent: Sendable {
     /// session of the same key.
     let owner: String
 
-    /// The chain of anchors of ``sessionId``, which the visibility rule reads
-    /// for each viewer, with no read of the directory.
-    let sessionChain: [String]
-
-    /// The chain of anchors of ``owner``.
+    /// The chain of anchors of ``owner``, which the visibility rule reads for
+    /// each viewer, with no read of the directory.
     let ownerChain: [String]
 }
 
@@ -79,8 +76,8 @@ final class SnapshotsGraphChangeFeed: Sendable {
     ///     session that the host does not know.
     ///   - hostSession: Gives the host session of an owner of the store, or
     ///     `nil` to keep the owner.
-    ///   - sessions: The directory, read with no viewer, for the chains of
-    ///     anchors of each change.
+    ///   - sessions: The directory, read with no viewer, for the chain of
+    ///     anchors of the maker of each change.
     ///   - capacity: The number of the newest changes that the log holds, so
     ///     that a subscription resumes after a cursor at most this many
     ///     changes old.
@@ -128,7 +125,7 @@ final class SnapshotsGraphChangeFeed: Sendable {
     ///   - sessionKey: Gives the session key of a session ID, or `nil`.
     ///   - hostSession: Gives the host session of an owner of the store, or
     ///     `nil` to keep the owner.
-    ///   - sessions: The directory, for the chains of anchors.
+    ///   - sessions: The directory, for the chain of anchors of the maker.
     private static func record(
         _ changes: AsyncStream<SnapshotChange>,
         into log: ChangeLog<SnapshotsGraphChangeEvent>,
@@ -145,8 +142,7 @@ final class SnapshotsGraphChangeFeed: Sendable {
             for session in sessions.sorted() where await sessionKey(session) != nil {
                 await log.append(
                     SnapshotsGraphChangeEvent(
-                        sessionId: session, index: change.checkpoint.index, owner: maker,
-                        sessionChain: await visibility.anchorChain(ofSessionText: session), ownerChain: makerChain))
+                        sessionId: session, index: change.checkpoint.index, owner: maker, ownerChain: makerChain))
             }
         }
     }
@@ -167,8 +163,8 @@ final class SnapshotsGraphChangeFeed: Sendable {
     ///     session that the host does not know.
     ///   - hostSession: Gives the host session of an owner of the store, or
     ///     `nil` to keep the owner.
-    ///   - sessions: The directory, read with no viewer, for the chains of
-    ///     anchors of each change.
+    ///   - sessions: The directory, read with no viewer, for the chain of
+    ///     anchors of the maker of each change.
     ///   - capacity: The number of the newest changes that the log holds.
     /// - Returns: The feed.
     static func feed(
@@ -300,7 +296,7 @@ extension SnapshotsGraphResolver {
     ) async -> ChangeLog<SnapshotsGraphChangeEvent>.Changes {
         let named = arguments.sessionId?.text
         return await context.changes.readyLog.changes(after: arguments.after) { change in
-            context.sessions.sees(anchorChain: change.sessionChain) && (named ?? change.sessionId) == change.sessionId
+            context.canReadTimeline(of: change.sessionId) && (named ?? change.sessionId) == change.sessionId
         }
     }
 }

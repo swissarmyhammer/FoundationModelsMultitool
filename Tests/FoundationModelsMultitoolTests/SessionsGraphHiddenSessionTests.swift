@@ -393,9 +393,12 @@ struct SessionsGraphHiddenSessionTests {
         /// Makes a case with one phase.
         init(
             _ name: String, _ steps: [Pair] = [], owned: Set<String> = [],
-            sessions: [ExternalSessionSummary] = [Host.typedSession], start: [Pair] = []
+            sessions: [ExternalSessionSummary] = [Host.typedSession], beforeStream: [Pair] = [], start: [Pair] = []
         ) {
-            self.init(name, [Phase(steps: steps, owned: owned)], sessions: sessions, start: start)
+            self.name = name
+            script = Script(
+                sessions: sessions, beforeStream: beforeStream, inStream: start,
+                phases: [Phase(steps: steps, owned: owned)])
         }
     }
 
@@ -509,6 +512,45 @@ struct SessionsGraphHiddenSessionTests {
                 sessions: [first, other]),
         ]
     }()
+
+    /// Sequences where an external client still gets a different result, from the
+    /// list of the card ``openCard``: a row that goes back to its first value
+    /// before the filter read the older rows of the stream.
+    static let knownDifferences: [ContinueCase] = [
+        ContinueCase(
+            "before a change during the start, and then the return to the first row",
+            [.both(row(Host.typedSession))],
+            start: [.hidden(continued(Host.typedSession)), .both(row(renamedSession))]),
+        ContinueCase(
+            "between a change before the stream and the return to the first row in the stream",
+            beforeStream: [.both(row(renamedSession))],
+            start: [.hidden(continued(renamedSession)), .both(row(Host.typedSession))]),
+    ]
+
+    /// The card of the sequences of ``knownDifferences``.
+    static let openCard = "01M977DHX0FX332ZPD7CDS1QEX"
+
+    /// The index does all the steps before the filter can read it again, so the
+    /// order is fixed. The client can guess that a hidden continue is probable.
+    /// It must get no id of the hidden session, and its last row must be the row
+    /// of the index.
+    @Test("in some sequences a hidden continue gives one more row, but no id", arguments: knownDifferences)
+    func aKnownDifferenceGivesNoIDAndLosesNoRow(_ testCase: ContinueCase) async throws {
+        let with = try await Self.externalEvents(testCase.script, order: .together)
+        let without = try await Self.externalEvents(testCase.script, isWith: false, order: .together)
+
+        withKnownIssue("Card \(Self.openCard): the feed does not hide the hidden continue.") {
+            #expect(with == without)
+        }
+        for event in with {
+            #expect(!event.contains(Self.newSessionID.ulidString))
+        }
+        for events in [with, without] {
+            let titles = events.flatMap { event in ["Fix the parser", "Fix the lexer"].filter(event.contains) }
+            // With no event of the row, the client has the first row.
+            #expect((titles.last ?? "Fix the parser") == "Fix the parser", "\(events)")
+        }
+    }
 
     /// A file of the id of the typed session.
     private static func file(_ path: String, title: String) -> ExternalSessionSummary {

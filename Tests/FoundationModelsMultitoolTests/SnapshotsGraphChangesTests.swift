@@ -675,29 +675,34 @@ struct SnapshotsGraphChangesTests {
         #expect(owners == [nil, nil, Self.firstSessionId, Self.firstSessionId])
     }
 
-    /// The number of sessions of each chain of
-    /// ``theOwnerFollowsTheSessionsEndpoint(isOwnedRoot:)``: a root session, its
-    /// subagent, and the subagent of that one.
+    /// The number of sessions of each chain of a visibility case: a root session,
+    /// its subagent, and the subagent of that one.
     private static let depths = 3
+
+    /// A root session, its subagent, and the subagent of that one, in a directory.
+    ///
+    /// - Parameter directory: The directory that gets the sessions.
+    /// - Returns: The sessions, the root session first.
+    private static func chain(in directory: InMemorySessionDirectory) -> [SessionSummary] {
+        var chain: [SessionSummary] = []
+        for _ in 0..<depths {
+            let parent = chain.last
+            let session = SessionsToolFixtures.summary(
+                kind: parent == nil ? .root : .subagent, parentID: parent?.id)
+            directory.register(session)
+            chain.append(session)
+        }
+        return chain
+    }
 
     /// The client owns one root session. The folder has the checkpoints of that
     /// session, of a hidden root session, and of a subagent and a subagent of a
-    /// subagent of each one. The `snapshots` endpoint gives each owner, and each
-    /// timeline, that `session(id:)` gives to the same client.
+    /// subagent of each one. The `snapshots` endpoint gives each owner that
+    /// `session(id:)` gives to the same client, and no other one.
     @Test("an external client gets each owner that the sessions endpoint shows", arguments: [false, true])
     func theOwnerFollowsTheSessionsEndpoint(isOwnedRoot: Bool) async throws {
         let directory = InMemorySessionDirectory()
-        var chains: [[SessionSummary]] = []
-        for _ in 0..<2 {
-            var chain: [SessionSummary] = []
-            for _ in 0..<Self.depths {
-                let parent = chain.last
-                chain.append(
-                    SessionsToolFixtures.summary(kind: parent == nil ? .root : .subagent, parentID: parent?.id))
-            }
-            chain.forEach(directory.register)
-            chains.append(chain)
-        }
+        let chains = [Self.chain(in: directory), Self.chain(in: directory)]
         let root = chains[0][0].id.ulidString
         let viewer = GraphQLViewer.external(owning: [root])
         let keys = Dictionary(
@@ -727,19 +732,100 @@ struct SnapshotsGraphChangesTests {
             let list = try await GraphQLReply.run(
                 "query($id: ID!) { checkpoints(sessionId: $id) { owner } }", variables: ["id": .string(root)],
                 viewer: viewer, on: graph)
-            let ownTimeline = try await GraphQLReply.run(
-                "query($id: ID!) { checkpoints(sessionId: $id) { index } }", variables: ["id": .string(maker)],
-                viewer: viewer, on: graph)
             let rollback = try await GraphQLReply.run(
                 "mutation($input: RollbackTimelineInput!) { rollbackTimeline(input: $input) { owner } }",
                 variables: ["input": ["sessionId": .string(root), "index": 0]], viewer: viewer, on: graph)
+            // The next turn starts after the change of the rollback.
+            let rollbackChange = try GraphQLReply(json: try #require(try await responses.next()))
 
             #expect(try change.object("changes")["owner"] as? String == expected)
             #expect(try query.object("checkpoint")["owner"] as? String == expected)
             #expect(try list.list("checkpoints").last?["owner"] as? String == expected)
             #expect(try rollback.object("rollbackTimeline")["owner"] as? String == expected)
-            #expect(try ownTimeline.list("checkpoints").isEmpty == (expected == nil))
+            #expect(try rollbackChange.object("changes")["owner"] as? String == expected)
         }
+    }
+
+    /// The client owns a root session, and can see its subagent, the subagent of
+    /// that one, and a session that the root session started in a different
+    /// folder. It reads only the timeline of the session that it owns, with and
+    /// without the directory: the timeline of the other folder has the files of
+    /// hidden sessions.
+    @Test("the session directory opens no timeline to an external client", arguments: [false, true])
+    func theDirectoryOpensNoTimeline(hasDirectory: Bool) async throws {
+        let directory = InMemorySessionDirectory()
+        let chain = Self.chain(in: directory)
+        let started = SessionsToolFixtures.summary(startedBy: chain[0].id)
+        directory.register(started)
+        let root = chain[0].id.ulidString
+        let others = (chain.dropFirst() + [started]).map(\.id.ulidString)
+        var keys = Dictionary(uniqueKeysWithValues: chain.map { ($0.id.ulidString, Self.sharedSessionKey) })
+        keys[started.id.ulidString] = Self.secondSessionKey
+        let fixture = try await Fixture(keys: keys)
+        let graph = Self.graph(of: fixture, keys: keys, directory: hasDirectory ? directory : nil)
+        let viewer = GraphQLViewer.external(owning: [root])
+        let sessions = SessionsGraph.endpoint(of: directory)
+        var external = try await graph.subscribe(
+            query: "subscription { changes { sessionId } }", variables: [:], operationName: nil, viewer: viewer
+        ).makeAsyncIterator()
+
+        // The last checkpoint is of the root session, so its change comes last.
+        for maker in others + [root] {
+            let index = try await fixture.take(owner: maker, key: try #require(keys[maker]))
+            for id in [maker, root] {
+                let variables: [String: Map] = ["sessionId": .string(id), "index": .number(Number(index))]
+                let list = try await GraphQLReply.run(
+                    "query($sessionId: ID!) { checkpoints(sessionId: $sessionId) { index } }",
+                    variables: ["sessionId": .string(id)], viewer: viewer, on: graph)
+                let one = try await GraphQLReply.run(
+                    Self.checkpointQuery, variables: variables, viewer: viewer, on: graph)
+                let isReadable = id == root
+                #expect(try list.list("checkpoints").isEmpty == !isReadable)
+                if !isReadable { #expect(one.isNull("checkpoint")) }
+            }
+            let shown = try await GraphQLReply.run(
+                "query($id: ID!) { session(id: $id) { id } }", variables: ["id": .string(maker)], viewer: viewer,
+                on: sessions)
+            #expect(!shown.isNull("session"))
+        }
+        // Each take of the shared key gives one change to the root session.
+        for _ in chain {
+            let change = try GraphQLReply(json: try #require(try await external.next()))
+            #expect(try change.object("changes")["sessionId"] as? String == root)
+        }
+    }
+
+    /// A read of the directory that fails is a fault of the machine. The client
+    /// then sees less, and the query gives its answer.
+    @Test("a directory that fails gives no owner to an external client, and the checkpoint stays")
+    func aFailedDirectoryGivesNoOwner() async throws {
+        let backing = InMemorySessionDirectory()
+        let chain = Self.chain(in: backing)
+        let (root, subagent) = (chain[0].id.ulidString, chain[1].id.ulidString)
+        let keys = [root: Self.sharedSessionKey, subagent: Self.sharedSessionKey]
+        let fixture = try await Fixture(keys: keys)
+        let failure = SessionReadFailure()
+        let graph = Self.graph(
+            of: fixture, keys: keys, directory: ForwardingSessionDirectory(backing: backing, readFailure: failure))
+        var device = try await Self.subscribe(
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer))
+        let index = try await fixture.take(owner: subagent, key: Self.sharedSessionKey)
+        // The feed read the directory before it gave the change.
+        _ = try await device.nextChange()
+
+        var owners: [String?] = []
+        for fails in [true, false] {
+            if fails { failure.arm() }
+            let reply = try await GraphQLReply.run(
+                Self.checkpointOwnerQuery,
+                variables: ["sessionId": .string(root), "index": .number(Number(index))],
+                viewer: .external(owning: [root]), on: graph)
+            #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
+            owners.append(try reply.object("checkpoint")["owner"] as? String)
+        }
+
+        #expect(!failure.isWaiting)
+        #expect(owners == [nil, subagent])
     }
 
     // MARK: - Host sessions over Router sessions

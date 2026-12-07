@@ -46,10 +46,18 @@ import GraphQL
 /// gives its checkpoints and their diffs. A session that the resolver does not
 /// know, or whose session key has no timeline, gives no checkpoint. A rollback
 /// needs the session key open for the session: a released or unknown session
-/// gives the `NOT_FOUND` of the toolkit. An external client sees and gets the
-/// changes of only the sessions that it owns or that its connection started,
-/// and rolls back only the sessions that it owns; the agent and a device of
-/// the user see and roll back each session.
+/// gives the `NOT_FOUND` of the toolkit.
+///
+/// The agent and a device of the user read and roll back each session. An
+/// external client has these three rules:
+///
+/// - It reads the timeline, and gets the changes, of only the sessions that it
+///   owns or that its connection started.
+/// - It rolls back only the sessions that it owns.
+/// - It gets the `owner` of a checkpoint only when it can see that session in
+///   the `sessions` endpoint: also a subagent of its session, or a session that
+///   its session started. This rule needs the session directory of the host, and
+///   it opens no timeline.
 ///
 /// The name rewrite takes `rollback` for `rollbackTimeline`, `snapshotChanges`
 /// for `changes`, and the general query verbs, for example `listCheckpoints`
@@ -98,7 +106,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// subscription, or `nil`.
     private let accessSource: (any SessionAccessSource)?
 
-    /// The directory of the anchors of the sessions, for the visibility rule.
+    /// The directory of the anchors of the sessions, for the rule of `owner`.
     private let directory: any SessionDirectory
 
     /// Makes the endpoint over a store.
@@ -133,11 +141,13 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///     event of a subscription, or `nil` — the default — to keep the
     ///     sessions of the start of the subscription.
     ///   - directory: The session directory of the `sessions` endpoint, so that
-    ///     an external client sees the same sessions in the two endpoints: also
-    ///     the subagents of its sessions. With `nil` — the default — the
-    ///     endpoint knows no subagent, and the client sees only the sessions
-    ///     that it owns or that its connection started. The change log of a
-    ///     store reads the directory of the first endpoint over the store.
+    ///     an external client gets each `owner` that the `sessions` endpoint
+    ///     shows to it, for example a subagent of its session. With `nil` — the
+    ///     default — the `owner` is null for a session that the client does not
+    ///     own and that its connection did not start. The directory opens no
+    ///     timeline: the client reads the same checkpoints with and without it.
+    ///     The change log of a store reads the directory of the first endpoint
+    ///     over the store.
     public init(
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
         hostSession: @escaping @Sendable (String) async -> String? = { _ in nil },

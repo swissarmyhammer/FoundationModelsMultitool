@@ -307,6 +307,55 @@ session sets the limit. This loop is the shipped main loop. It runs in the
 `RoutedSession` that a host mounts the vended tools on. It sets how many
 `searchTools` and `runCode` calls one answer to a message can use.
 
+## What an external client can see
+
+A client with the trust `external` sees only a part of the sessions of the
+server. The agent and a device of the user see each session.
+
+- **May the client know the id of a session?** The `sessions` endpoint answers
+  this question. The client sees the sessions that it owns or that its connection
+  started, their subagents, and the sessions that they started, to any depth. The
+  `owner` of a checkpoint in the `snapshots` endpoint has the same rule, and is
+  null for a session that the client cannot see. For this rule, the host must give
+  the session directory to the `snapshots` endpoint. With no directory, `owner` is
+  also null for a subagent of a session of the client.
+- **May the client read the timeline of a session?** This question has a smaller
+  answer: only the sessions that the client owns or that its connection started.
+  The rule applies to the checkpoints, their diffs and their changes. The session
+  directory does not change it. The sessions of one folder share one timeline, so
+  a timeline also shows the files, the diffs, the labels and the times of hidden
+  sessions in that folder. A session that a visible session started can be in a
+  different folder, and its timeline must not open that folder.
+
+### What the feed of the external sessions does not hide
+
+`externalSessionChanges` gives the rows of the sessions of other agents. When a
+hidden session continues one of them, the host sends the row again, and the feed
+hides this from an external client. In rare sequences the feed still gives a
+different result (card 01M977DHX0FX332ZPD7CDS1QEX).
+
+The client can then learn that a hidden continue of this row is **probable**. The
+client never gets the id of the hidden session, and it never loses a row: the last
+row that it gets is the row of the index. But it can get a row one more time, for
+example the old value and then the new value again.
+
+All these conditions must be true:
+
+- The feed reads the index while older rows are still in the stream of the host.
+  This occurs at the start of a subscription. It also occurs when the index
+  removes a file whose session id a different file has too.
+- The hidden continue comes in that short time.
+- One of these sequences comes in the same time:
+  - The row of a file changes, and then goes back to its earlier value.
+  - The index removes a file, and the file then comes back.
+  - The index removes one of two files with the same session id, and the other
+    file changes, and the index then removes that file too.
+
+A program tried each sequence of at most three steps with two files of one
+session id, with one hidden continue. 67 of 1850 sequences gave a difference, and
+no sequence lost a row. `SessionsGraphHiddenSessionTests` has two of them as a
+known issue.
+
 ## What is NOT guaranteed
 
 - **In-snippet tool-call arguments are not token-constrained.** Once the

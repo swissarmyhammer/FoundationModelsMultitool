@@ -420,7 +420,9 @@ final class FakeExternalSessionHost: ExternalSessionHost {
             defer { state.queryGates = [] }
             return state.queryGates
         }
-        gates.forEach { $0.finish() }
+        for gate in gates {
+            gate.finish()
+        }
     }
 
     // MARK: - ExternalSessionHost

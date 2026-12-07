@@ -136,10 +136,10 @@ struct SnapshotsGraphContext: GraphQLRunContext, GraphQLViewerScoping {
     /// The warnings of the call.
     let warnings = ResponseWarnings()
 
-    /// The sessions that the client of the call or the subscription can see:
-    /// the rule of the `sessions` endpoint (EXTRAS-9 rule 4). The queries,
-    /// `Checkpoint.changes`, the `changes` subscription and each `owner` read
-    /// this one rule.
+    /// The sessions whose id the client of the call or the subscription can
+    /// know: the rule of the `sessions` endpoint. Only each `owner` reads it. It
+    /// does not decide which timeline the client can read: see
+    /// ``canReadTimeline(of:)``.
     let sessions: SessionsVisibility
 
     /// The client with the sessions that it has now, or `nil` for the agent.
@@ -153,6 +153,22 @@ struct SnapshotsGraphContext: GraphQLRunContext, GraphQLViewerScoping {
 
     /// Reads the diff of one file of one checkpoint, for `Checkpoint.changes`.
     let diff: SnapshotsGraphDiffProvider
+
+    /// Tells if the client of the call can read the timeline of a session
+    /// (EXTRAS-9 rule 4): the agent and a device of the user read each one, and
+    /// an external client reads only those of the sessions that it owns or that
+    /// its connection started. The queries, `Checkpoint.changes` and the
+    /// `changes` subscription read this rule.
+    ///
+    /// This is not the rule of ``sessions``. A session that a visible session
+    /// started can be in a different folder, and the timeline of that folder
+    /// also has the files and the diffs of hidden sessions.
+    ///
+    /// - Parameter sessionId: The session ID.
+    /// - Returns: `true` when the client can read the timeline.
+    func canReadTimeline(of sessionId: String) -> Bool {
+        admits { $0.isOwnerOrStarter(of: sessionId) }
+    }
 
     /// Tells if the client of the call can roll a session back: the agent
     /// and a device of the user roll back each session, and an external
@@ -280,7 +296,7 @@ struct SnapshotsGraphResolver: Sendable {
     private func timeline(of sessionId: String, context: SnapshotsGraphContext) async throws
         -> [SnapshotsGraphCheckpoint]?
     {
-        guard await context.sessions.sees(sessionText: sessionId), let key = await sessionKey(sessionId) else {
+        guard context.canReadTimeline(of: sessionId), let key = await sessionKey(sessionId) else {
             return nil
         }
         do {
