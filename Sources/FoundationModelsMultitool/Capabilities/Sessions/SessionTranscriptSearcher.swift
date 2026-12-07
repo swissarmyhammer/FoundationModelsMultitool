@@ -37,8 +37,16 @@ public protocol SessionTranscriptSearcher: Sendable {
     /// - Parameter request: The query, the session filter of the directory,
     ///   and the page.
     /// - Returns: The page of sessions, each one with its hits.
-    /// - Throws: An error when the searcher cannot search.
+    /// - Throws: ``SessionSearchError/invalidCursor(_:)`` for a cursor that the
+    ///   searcher cannot use, which the endpoint gives as `INVALID_CURSOR`.
+    ///   Each other error is `SEARCH_FAILED`.
     func search(_ request: SessionSearchRequest) async throws -> SessionSearchPage
+}
+
+/// An error of a ``SessionTranscriptSearcher`` that has its own error code.
+public enum SessionSearchError: Error, Sendable, Equatable {
+    /// The searcher cannot read the cursor, or the cursor is too old.
+    case invalidCursor(String)
 }
 
 /// One search of the session transcripts.

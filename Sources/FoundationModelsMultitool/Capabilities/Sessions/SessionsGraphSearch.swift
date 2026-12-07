@@ -294,7 +294,8 @@ extension SessionsGraphAPI {
             "The sessions on this server whose transcripts match the query by their words or by their meaning, "
                 + "each with its score and its hits. The sessions of the folder argument come first. The search "
                 + "covers only the sessions that this server records. An external client sees only the sessions "
-                + "that it can see, as in sessions. MISSING_SEARCHER when this server cannot search.")
+                + "that it can see, as in sessions. MISSING_SEARCHER when this server cannot search. "
+                + "INVALID_CURSOR for a wrong after. SEARCH_FAILED when the search fails.")
     }
 
     /// The `SessionSearchHitKind` enum.

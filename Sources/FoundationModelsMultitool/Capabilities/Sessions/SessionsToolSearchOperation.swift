@@ -159,13 +159,17 @@ extension SessionsToolContext {
     ///   - request: The request.
     ///   - searcher: The searcher of the host.
     /// - Returns: The page.
-    /// - Throws: ``SessionsRefusal`` with the code `SEARCH_FAILED` when the
-    ///   searcher fails.
+    /// - Throws: ``SessionsRefusal`` with the code `INVALID_CURSOR` when the
+    ///   searcher cannot use the cursor of the request, and with the code
+    ///   `SEARCH_FAILED` for each other error. A request with no cursor never
+    ///   gives `INVALID_CURSOR`, because the caller gave no cursor to correct.
     static func page(
         of request: SessionSearchRequest, from searcher: any SessionTranscriptSearcher
     ) async throws(SessionsRefusal) -> SessionSearchPage {
         do {
             return try await searcher.search(request)
+        } catch SessionSearchError.invalidCursor(let cursor) where request.cursor != nil {
+            throw SessionsRefusal(.invalidCursor, SessionsToolText.externalInvalidCursor(cursor))
         } catch {
             throw SessionsRefusal(.searchFailed, SessionsToolText.searchFailed(error))
         }
