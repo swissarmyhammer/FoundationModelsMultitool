@@ -765,7 +765,10 @@ the output is not in the stored lines: a write failed (for example on a full
 disk), the output is longer than the size limit of the store, or it has binary
 content. Its text tells the cause. This does not change `r.exitCode`.
 `tools.shell.getLines` and `tools.shell.grepHistory` have the same field, and a
-host reads `outputLoss` of `ShellOutputChunkStream.snapshot(for:)`.
+host reads `outputLoss` of `ShellOutputChunkStream.snapshot(for:)`. That
+function gives `nil` also for an output whose files do not read;
+`storedSnapshot(for:)` gives `nil` only for a token with no output, and throws
+for an output that does not read.
 
 A stored output that cannot be read (its files were removed, or the system
 refuses the read) is never an empty result. `tools.shell.getLines` and

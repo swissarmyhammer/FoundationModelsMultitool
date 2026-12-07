@@ -458,23 +458,36 @@ public final class ShellOutputChunkStream: AsyncSequence, Sendable {
     /// `outputInfo(for:)` and `readOutput(for:stream:from:count:)`.
     ///
     /// - Parameter commandID: The completion token of the run to read back.
-    /// - Returns: The stored raw output of that run, or `nil` for a token this
-    ///   stream never saw, and for an output whose files do not read. The files
-    ///   go away with the shell store, or with the folder of the host.
+    /// - Returns: The stored raw output of that run, or `nil`. `nil` has two
+    ///   meanings here: a token this stream never saw, and an output whose files
+    ///   do not read. The files go away with the shell store, or with the folder
+    ///   of the host. ``storedSnapshot(for:)`` tells the two apart.
     public func snapshot(for commandID: String) -> ShellOutputSnapshot? {
+        (try? storedSnapshot(for: commandID)) ?? nil
+    }
+
+    /// The stored raw stdout and stderr of the run with `commandID`, as
+    /// ``snapshot(for:)`` gives them, but an output that does not read is an
+    /// error and not `nil`.
+    ///
+    /// - Parameter commandID: The completion token of the run to read back.
+    /// - Returns: The stored raw output of that run, or `nil` only for a token
+    ///   this stream never saw.
+    /// - Throws: An error with a clear text and no path when the files of the
+    ///   output do not exist now or do not read.
+    public func storedSnapshot(for commandID: String) throws -> ShellOutputSnapshot? {
         guard let output = followedOutput(for: commandID) else { return nil }
         let info = output.info
-        func raw(_ stream: ShellOutputStream, _ counts: ShellOutputInfo.Stream) -> ShellRawOutput? {
-            guard let bytes = try? output.bytes(of: stream, from: 0, count: counts.storedByteCount) else {
-                return nil
-            }
-            return ShellRawOutput(
-                bytes: bytes, binaryDetected: info.binaryDetected, truncated: info.truncated,
+        func raw(_ stream: ShellOutputStream, _ counts: ShellOutputInfo.Stream) throws -> ShellRawOutput {
+            ShellRawOutput(
+                bytes: try output.bytes(of: stream, from: 0, count: counts.storedByteCount),
+                binaryDetected: info.binaryDetected, truncated: info.truncated,
                 storedByteCount: info.stdout.storedByteCount + info.stderr.storedByteCount,
                 arrivedByteCount: counts.arrivedByteCount)
         }
-        guard let stdout = raw(.stdout, info.stdout), let stderr = raw(.stderr, info.stderr) else { return nil }
-        return ShellOutputSnapshot(stdout: stdout, stderr: stderr, outputLoss: info.outputLoss)
+        return ShellOutputSnapshot(
+            stdout: try raw(.stdout, info.stdout), stderr: try raw(.stderr, info.stderr),
+            outputLoss: info.outputLoss)
     }
 
     /// The byte counts and the flags of the stored output of the run with
