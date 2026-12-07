@@ -30,8 +30,18 @@ import ULID
 /// - ``SessionQueryRequest/visible`` filters only the sessions of this server. It
 ///   applies before the limit, the cursor and
 ///   ``SessionQueryPage/unknownKeys``.
-/// - One cursor has the place in the two lists. On a later page, a list that is
-///   at its end is empty.
+/// - With a ``SessionQueryRequest/preferredFolder``, each of the two lists is two
+///   groups: first the sessions of that folder, then the others. The order in a
+///   group is the order of the registry. A session is in one group only, and it
+///   never comes two times, also not on two pages. The groups are over all the
+///   pages: no session of the second group comes before the last session of the
+///   first group. So a searcher does not sort each page, and one page can have the
+///   end of the first group and the start of the second group. With no preferred
+///   folder, a list is one group.
+/// - One cursor has the place in the two lists: the group and the place in the
+///   group. On a later page, a list that is at its end is empty.
+/// - A cursor of a different query or of a different preferred folder gives
+///   ``SessionSearchError/invalidCursor(_:)``.
 /// - The same request gives the same page while the index does not change.
 /// - A cross reference of an item to a session has the id of that session and no
 ///   moniker. The query has ids in the place of the names of sessions, so a
@@ -56,7 +66,7 @@ public struct SessionQueryRequest: Sendable, Equatable, Codable {
     ///
     /// The value of each `folder` term is an absolute path, and the name of each
     /// `@` term is a full session id in upper case. The `folder` argument and
-    /// the `archived` argument of the call are terms of the query.
+    /// the `archived` argument of `search sessions` are terms of the query.
     public var query: SearchQuery
 
     /// The sessions of this server that the caller can see. `nil` is each
@@ -67,8 +77,12 @@ public struct SessionQueryRequest: Sendable, Equatable, Codable {
     /// of other agents.
     public var visible: Set<ULID>?
 
-    /// The folder of the tab or of the caller session. Its sessions come first
-    /// in the page, D207 (d).
+    /// The folder of the tab or of the caller session, or `nil` for none. Its
+    /// sessions are the first group of each list, before the sessions of each
+    /// other folder, D207 (d).
+    ///
+    /// It only orders, and it removes no session. A `folder` term of ``query``
+    /// is the filter, and a request can have the two.
     public var preferredFolder: URL?
 
     /// The one session whose hits the search gives, for Find Next Hit. `nil`
@@ -88,8 +102,8 @@ public struct SessionQueryRequest: Sendable, Equatable, Codable {
     ///
     /// It is true when the query can match a session of another agent. This
     /// means: the query has no `@` term and no term with the key `tags`, `agent`
-    /// or `folder`, in any position; the call has no folder argument; and
-    /// ``session`` is `nil`. A session of another agent has none of these facts
+    /// or `folder`, in any position, and ``session`` is `nil`. A
+    /// ``preferredFolder`` does not change it. A session of another agent has none of these facts
     /// as a session of this server has them.
     ///
     /// Each key that the metadata of a session gets later needs a decision: can
@@ -133,11 +147,13 @@ public struct SessionQueryRequest: Sendable, Equatable, Codable {
 /// a client must not make one (`QUERY.md`, "Short metadata and long text").
 public struct SessionQueryPage: Sendable, Equatable, Codable {
     /// The sessions that match: first the sessions of the preferred folder, then
-    /// the others.
+    /// the others. This package gives them in this order, and it only removes the
+    /// sessions that the caller cannot see.
     public var sessions: [SessionQueryResult]
 
-    /// The sessions of other agents whose index fields match, the best one first
-    /// (D212, design section 5.2).
+    /// The sessions of other agents whose index fields match (D212, design section
+    /// 5.2): first the sessions of the preferred folder, then the others, the best
+    /// one of each group first. This package gives them in this order.
     public var externalSessions: [ExternalSessionQueryResult]
 
     /// The cursor of the next page, or `nil` when ``sessions`` and
@@ -149,8 +165,11 @@ public struct SessionQueryPage: Sendable, Equatable, Codable {
     public var unavailableFolders: [URL]
 
     /// The metadata keys that the query names and that no item has which the
-    /// caller can see. A term with such a key matches nothing, so the caller can
-    /// tell why a page is empty.
+    /// caller can see. A `key:value` term with such a key matches nothing, so the
+    /// caller can tell why a page is empty. `not:<key>` matches each item.
+    ///
+    /// The answer of this package has only the keys that the caller wrote. The
+    /// keys that an argument added to the query are not in it.
     public var unknownKeys: [String]
 
     /// Makes a page.

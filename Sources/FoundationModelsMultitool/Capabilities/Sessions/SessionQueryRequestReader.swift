@@ -14,6 +14,7 @@
 //   never a term of the query.
 
 import Foundation
+import FoundationModelsExtras
 import FoundationModelsMetadataRegistry
 import ULID
 
@@ -35,6 +36,8 @@ extension SessionsVisibility {
     /// - A name after `@` looks only at the sessions that the viewer can see.
     ///   So the name of a hidden session gives the same refusal as a name that
     ///   no session has.
+    ///   All the names of a query use one read of the directory, so the number of
+    ///   the reads tells nothing about a name.
     /// - A full id is not a name, and it gives no refusal. The id of a hidden
     ///   session becomes ``noSessionID`` in each term.
     ///
@@ -51,7 +54,10 @@ extension SessionsVisibility {
     ///   of the directory.
     func query(of text: String, callerFolder: URL?, timeZone: TimeZone) async throws -> SearchQuery {
         let query = try Self.parsedQuery(of: text, timeZone: timeZone)
-        let expression = try await resolved(query.expression, callerFolder: callerFolder, isExcluded: false)
+        let candidates = try await nameCandidates(for: query.expression)
+        let expression = try await query.expression.mappingTerms { term, isExcluded in
+            try await resolved(term, callerFolder: callerFolder, isExcluded: isExcluded, among: candidates)
+        }
         return SearchQuery(expression: expression, timeZone: timeZone)
     }
 
@@ -76,47 +82,21 @@ extension SessionsVisibility {
         }
     }
 
-    /// An expression with a full value in each term whose value depends on the
-    /// caller. The form of the expression stays.
+    /// The sessions that the names of an expression can name: each session that
+    /// the viewer can see.
     ///
-    /// - Parameters:
-    ///   - expression: The expression.
-    ///   - callerFolder: The folder of the caller, or `nil`.
-    ///   - isExcluded: True below a "not".
-    /// - Returns: The expression.
-    /// - Throws: What ``query(of:callerFolder:timeZone:)`` throws, but the parse.
-    private func resolved(
-        _ expression: SearchQuery.Expression, callerFolder: URL?, isExcluded: Bool
-    ) async throws -> SearchQuery.Expression {
-        switch expression {
-        case .term(let term):
-            .term(try await resolved(term, callerFolder: callerFolder, isExcluded: isExcluded))
-        case .and(let parts):
-            .and(try await resolved(parts, callerFolder: callerFolder, isExcluded: isExcluded))
-        case .or(let parts):
-            .or(try await resolved(parts, callerFolder: callerFolder, isExcluded: isExcluded))
-        case .not(let inner):
-            .not(try await resolved(inner, callerFolder: callerFolder, isExcluded: true))
+    /// - Parameter expression: The expression.
+    /// - Returns: The sessions. None for an expression with no name after `@`,
+    ///   which needs no read of the directory.
+    /// - Throws: Each error of the directory.
+    private func nameCandidates(for expression: SearchQuery.Expression) async throws -> [SessionSummary] {
+        let hasName = expression.terms.contains { term in
+            guard case .reference(let name) = term.test else {
+                return false
+            }
+            return SessionsToolInput.fullSessionID(name) == nil
         }
-    }
-
-    /// Each expression of a list with its full values.
-    ///
-    /// - Parameters:
-    ///   - parts: The expressions.
-    ///   - callerFolder: The folder of the caller, or `nil`.
-    ///   - isExcluded: True below a "not".
-    /// - Returns: The expressions, in their order.
-    /// - Throws: What ``query(of:callerFolder:timeZone:)`` throws, but the parse.
-    private func resolved(
-        _ parts: [SearchQuery.Expression], callerFolder: URL?, isExcluded: Bool
-    ) async throws -> [SearchQuery.Expression] {
-        var resolvedParts: [SearchQuery.Expression] = []
-        // A loop and not a `map`: each lookup awaits the directory.
-        for part in parts {
-            resolvedParts.append(try await resolved(part, callerFolder: callerFolder, isExcluded: isExcluded))
-        }
-        return resolvedParts
+        return hasName ? try await eachSession() : []
     }
 
     /// A term with its full value: a `folder` term, an `@` term and a term with
@@ -126,10 +106,11 @@ extension SessionsVisibility {
     ///   - term: The term.
     ///   - callerFolder: The folder of the caller, or `nil`.
     ///   - isExcluded: True below a "not".
+    ///   - candidates: The sessions that a name can name.
     /// - Returns: The term.
     /// - Throws: What ``query(of:callerFolder:timeZone:)`` throws, but the parse.
     private func resolved(
-        _ term: SearchQuery.Term, callerFolder: URL?, isExcluded: Bool
+        _ term: SearchQuery.Term, callerFolder: URL?, isExcluded: Bool, among candidates: [SessionSummary]
     ) async throws -> SearchQuery.Term {
         switch term.test {
         case .field(key: SearchQuery.Term.folderKey, value: let path):
@@ -140,7 +121,9 @@ extension SessionsVisibility {
         case .field(let key, let value):
             return try await isHidden(value) ? .field(key, Self.noSessionID) : term
         case .reference(let name):
-            let id = try await sessionID(named: name, callerFolder: callerFolder, isExcluded: isExcluded).ulidString
+            let id = try sessionID(
+                named: name, callerFolder: callerFolder, isExcluded: isExcluded, among: candidates
+            ).ulidString
             return .reference(to: try await isHidden(id) ? Self.noSessionID : id)
         case .word, .phrase, .dates, .isTrue, .isNotTrue:
             return term
@@ -170,16 +153,23 @@ extension SessionsVisibility {
     ///     or `nil`.
     ///   - isExcluded: True below a "not": the corrective of a name that names
     ///     no session then also gives the form that excludes the text.
+    ///   - candidates: The sessions that a name can name.
     /// - Returns: The id.
     /// - Throws: ``SessionsRefusal`` for a name that names no session or more
-    ///   than one session; each error of the directory.
-    private func sessionID(named name: String, callerFolder: URL?, isExcluded: Bool) async throws -> ULID {
+    ///   than one session.
+    private func sessionID(
+        named name: String, callerFolder: URL?, isExcluded: Bool, among candidates: [SessionSummary]
+    ) throws(SessionsRefusal) -> ULID {
         let reference = "@\(name)"
         do {
-            return try await sessionID(
-                referencedBy: reference, lookupFolder: callerFolder, outcome: SessionsToolText.searchNotRunSentence)
-        } catch let refusal as SessionsRefusal where isExcluded && refusal.kind == .notFound {
-            throw SessionsRefusal(refusal.kind, "\(refusal.message) \(SessionsToolText.excludedText(reference))")
+            return try Self.sessionID(
+                referencedBy: reference, lookupFolder: callerFolder, among: candidates,
+                outcome: SessionsToolText.searchNotRunSentence)
+        } catch {
+            guard isExcluded, error.kind == .notFound else {
+                throw error
+            }
+            throw SessionsRefusal(error.kind, "\(error.message) \(SessionsToolText.excludedText(reference))")
         }
     }
 }
@@ -190,13 +180,14 @@ extension SessionsVisibility {
     /// The request of one session search with the query of the registry, as the
     /// viewer sees the sessions.
     ///
-    /// - Parameter arguments: What the search asks for.
+    /// - Parameters:
+    ///   - arguments: What the search asks for.
+    ///   - query: The query of the text of the arguments, from
+    ///     ``query(of:callerFolder:timeZone:)``.
     /// - Returns: The request for the searcher of the host.
-    /// - Throws: What ``query(of:callerFolder:timeZone:)`` throws, and
-    ///   ``SessionsRefusal`` for a folder argument that is not absolute.
-    func queryRequest(for arguments: SessionSearchArguments) async throws -> SessionQueryRequest {
-        let query = try await query(
-            of: arguments.text, callerFolder: arguments.callerFolder, timeZone: arguments.timeZone)
+    /// - Throws: ``SessionsRefusal`` for a folder argument that is not absolute,
+    ///   and each error of the directory.
+    func queryRequest(for arguments: SessionSearchArguments, query: SearchQuery) async throws -> SessionQueryRequest {
         let expression = query.expression.adding(try Self.addedTerms(of: arguments))
         return SessionQueryRequest(
             query: SearchQuery(expression: expression, timeZone: query.timeZone),
@@ -230,7 +221,26 @@ extension SessionsVisibility {
     }
 }
 
+extension SearchQuery {
+    /// Whether a term of the query names a metadata key.
+    ///
+    /// - Parameter key: The key, in lower case.
+    /// - Returns: False for a key that the query does not have.
+    func names(key: String) -> Bool {
+        expression.terms.contains { $0.key == key }
+    }
+}
+
 extension SearchQuery.Term {
+    /// The metadata key that the term tests, or `nil` for a word, a phrase and a
+    /// cross reference.
+    fileprivate var key: String? {
+        switch test {
+        case .word, .phrase, .reference: nil
+        case .field(let key, _), .dates(let key, _), .isTrue(let key), .isNotTrue(let key): key
+        }
+    }
+
     /// The metadata key of the folder of a session.
     fileprivate static let folderKey = "folder"
 
@@ -298,11 +308,7 @@ extension SearchQuery.Expression {
 
     /// Whether each term can match a session of another agent.
     fileprivate var canMatchExternalSession: Bool {
-        switch self {
-        case .term(let term): term.canMatchExternalSession
-        case .and(let parts), .or(let parts): parts.allSatisfy(\.canMatchExternalSession)
-        case .not(let inner): inner.canMatchExternalSession
-        }
+        terms.allSatisfy(\.canMatchExternalSession)
     }
 
     /// This expression and each of `terms`, in one "and".
@@ -322,5 +328,75 @@ extension SearchQuery.Expression {
             return .and([self] + terms)
         }
         return .and(parts + terms)
+    }
+}
+
+// MARK: - The walks with no recursion
+
+/// A client writes the query, so its depth has no limit, and a recursion can end
+/// the stack of the process. Each walk of this package over an expression is here,
+/// and has a list of its own in the place of the stack.
+extension SearchQuery.Expression {
+    /// Each term, also an excluded one. The order is not the order of the query.
+    fileprivate var terms: [SearchQuery.Term] {
+        var terms: [SearchQuery.Term] = []
+        var remaining = [self]
+        while let expression = remaining.popLast() {
+            switch expression {
+            case .term(let term): terms.append(term)
+            case .and(let parts), .or(let parts): remaining += parts
+            case .not(let inner): remaining.append(inner)
+            }
+        }
+        return terms
+    }
+
+    /// One step of ``mappingTerms(_:)``.
+    private enum MapStep {
+        /// Maps an expression, which is below a "not" when `isExcluded` is true.
+        case map(SearchQuery.Expression, isExcluded: Bool)
+
+        /// Makes an "and" from this number of mapped parts.
+        case and(Int)
+
+        /// Makes an "or" from this number of mapped parts.
+        case or(Int)
+
+        /// Makes a "not" from the last mapped part.
+        case not
+    }
+
+    /// This expression with each term replaced. The form of the expression stays.
+    ///
+    /// - Parameter transform: Gives the new term. Its second argument is true for
+    ///   a term below a "not". The calls are in the order of the query.
+    /// - Returns: The expression.
+    /// - Throws: The first error of `transform`.
+    fileprivate func mappingTerms(
+        _ transform: (SearchQuery.Term, _ isExcluded: Bool) async throws -> SearchQuery.Term
+    ) async throws -> Self {
+        var steps = [MapStep.map(self, isExcluded: false)]
+        var mapped: [Self] = []
+        while let step = steps.popLast() {
+            switch step {
+            case .map(.term(let term), let isExcluded):
+                mapped.append(.term(try await transform(term, isExcluded)))
+            case .map(.and(let parts), let isExcluded):
+                steps.append(.and(parts.count))
+                steps += parts.reversed().map { .map($0, isExcluded: isExcluded) }
+            case .map(.or(let parts), let isExcluded):
+                steps.append(.or(parts.count))
+                steps += parts.reversed().map { .map($0, isExcluded: isExcluded) }
+            case .map(.not(let inner), _):
+                steps += [.not, .map(inner, isExcluded: true)]
+            case .and(let count):
+                mapped.replaceSubrange((mapped.count - count)..., with: [.and(Array(mapped.suffix(count)))])
+            case .or(let count):
+                mapped.replaceSubrange((mapped.count - count)..., with: [.or(Array(mapped.suffix(count)))])
+            case .not:
+                mapped.append(.not(mapped.removeLast()))
+            }
+        }
+        return mapped[0]
     }
 }

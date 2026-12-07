@@ -253,8 +253,7 @@ struct SessionsGraphSearchConnection: Sendable {
 
 extension SessionsGraphResolver {
     /// Resolves `Query.searchSessions`: the sessions whose transcripts match
-    /// the query and that the viewer can see, each with its score and its
-    /// hits.
+    /// the query and that the viewer can see, each with its hits.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the visibility and
@@ -288,8 +287,9 @@ extension SessionsGraphAPI {
                         + "before:YYYY-MM-DD and is:archived.")
             Argument("folder", at: \.folder)
                 .description(
-                    "The absolute path of the folder of your tab. Its sessions come first, and folder:. names it. "
-                        + "~ expands.")
+                    "The absolute path of the folder of your tab. Each of its sessions comes before the sessions of "
+                        + "the other folders, over all the pages, and folder:. names it. A cursor is only for the "
+                        + "folder of its first page. ~ expands.")
             Argument("session", at: \.session)
                 .description("One session id. The field then gives each hit of that session, up to first.")
             Argument("archived", at: \.archived)
@@ -303,7 +303,7 @@ extension SessionsGraphAPI {
         }
         .description(
             "The sessions on this server whose transcripts match the query by their words or by their meaning, "
-                + "each with its score and its hits. The sessions of the folder argument come first. The search "
+                + "each with its hits. The sessions of the folder argument come first. The search "
                 + "covers only the sessions that this server records. An external client sees only the sessions "
                 + "that it can see, as in sessions. MISSING_SEARCHER when this server cannot search. "
                 + "INVALID_CURSOR for a wrong after. SEARCH_FAILED when the search fails.")
@@ -415,20 +415,24 @@ extension SessionsGraphAPI {
     static func searchConnectionType() -> SchemaType {
         Type(SessionsGraphSearchConnection.self, as: "SessionSearchConnection") {
             Field("results", at: \.results)
-                .description("The sessions that match: first the sessions of the folder argument, then the others.")
+                .description(
+                    "The sessions that match: first each session of the folder argument, over all the pages, then the "
+                        + "others, the best one of each group first.")
             Field("nextCursor", at: \.nextCursor)
                 .description("The cursor of the next page, or null when this page is the last.")
             Field("unavailableFolders", at: \.unavailableFolders)
                 .description("The paths of the folders of the results that this server cannot read now.")
             Field("externalSessions", at: \.externalSessions)
                 .description(
-                    "The sessions of other agents whose title, prompts, folder or branch match, the best one first. A "
-                        + "query with a @<session>, #<tag>, agent: or folder: token, or with the session argument, "
+                    "The sessions of other agents whose title, prompts, folder or branch match: first each session "
+                        + "of the folder argument, over all the pages, then the others, the best one of each group "
+                        + "first. A query with a @<session>, #<tag>, agent: or folder: token, or with the session argument, "
                         + "gives none.")
             Field("unknownKeys", at: \.unknownKeys)
                 .description(
-                    "The keys of the query, as in key:value, that no session has which you can see. A term with such a "
-                        + "key matches nothing. To search for the text, write the term in quotes.")
+                    "The keys of the query, as in key:value, that no session has which you can see. A term "
+                        + "key:value with such a key matches no session, and not:key matches each session. "
+                        + "To search for the text, write the term in quotes.")
         }
         .description("One page of the sessions that match a search.")
     }

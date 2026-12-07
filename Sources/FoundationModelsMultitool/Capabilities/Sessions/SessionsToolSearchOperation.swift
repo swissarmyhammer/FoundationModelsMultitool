@@ -257,7 +257,8 @@ extension SessionsVisibility {
     ///     none.
     /// - Returns: The page of the searcher and its visible results.
     /// - Throws: ``SessionsRefusal`` for a server with no searcher, each error
-    ///   of ``queryRequest(for:)`` or ``searchRequest(for:)`` and of
+    ///   of ``query(of:callerFolder:timeZone:)``,
+    ///   ``queryRequest(for:query:)`` or ``searchRequest(for:)`` and of
     ///   ``SessionsToolContext/page(after:of:)``, and each error of the
     ///   directory.
     func search(
@@ -288,12 +289,19 @@ extension SessionsVisibility {
         for arguments: SessionSearchArguments, from searcher: any SessionTranscriptSearcher
     ) async throws -> SessionSearcherPage {
         if let querySearcher = searcher as? any SessionQuerySearcher {
-            let request = try await queryRequest(for: arguments)
+            let query = try await query(
+                of: arguments.text, callerFolder: arguments.callerFolder, timeZone: arguments.timeZone)
+            let request = try await queryRequest(for: arguments, query: query)
             guard try await canSearch(request.session) else {
                 return .empty
             }
-            return SessionSearcherPage(
-                try await SessionsToolContext.page(after: request.cursor) { try await querySearcher.search(request) })
+            var page = try await SessionsToolContext.page(after: request.cursor) {
+                try await querySearcher.search(request)
+            }
+            // The request also has the keys of the folder and the archived
+            // arguments, which the caller did not write in the query.
+            page.unknownKeys.removeAll { !query.names(key: $0) }
+            return SessionSearcherPage(page)
         }
         let request = try await searchRequest(for: arguments)
         guard try await canSearch(request.session) else {

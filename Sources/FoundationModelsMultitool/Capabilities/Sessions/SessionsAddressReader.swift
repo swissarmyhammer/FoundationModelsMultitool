@@ -183,11 +183,56 @@ extension SessionsVisibility {
             SessionsToolInput.isAtReference(text)
             ? try await resolution(of: text, lookupFolder: lookupFolder, scope: scope)
             : try await shortIDResolution(of: text, lookupFolder: lookupFolder, scope: scope)
+        return try Self.sessionID(of: resolution, referencedBy: text, scope: scope, outcome: outcome)
+    }
+
+    /// The session id that a reference with `@` names among given sessions, with
+    /// no read of the directory. An archived session is found only by its full
+    /// id.
+    ///
+    /// - Parameters:
+    ///   - text: The reference, as written: `@<id>`, `@<short id>` or `@<slug>`.
+    ///   - lookupFolder: The folder in which a short id or a slug looks first, or
+    ///     `nil` to look in all the sessions at once.
+    ///   - candidates: The sessions that the viewer can see.
+    ///   - outcome: The sentence of the ambiguous corrective that tells what the
+    ///     call did not do.
+    /// - Returns: The session id. A full id gives its id, also when it is not the
+    ///   id of a candidate.
+    /// - Throws: ``SessionsRefusal`` for a reference that names no session or more
+    ///   than one session.
+    static func sessionID(
+        referencedBy text: String, lookupFolder: URL?, among candidates: [SessionSummary], outcome: String
+    ) throws(SessionsRefusal) -> ULID {
+        if let id = SessionsToolInput.fullSessionID(text) {
+            return id
+        }
+        let scope = SessionsReferenceScope.unarchived
+        return try sessionID(
+            of: scope.resolve(text, lookupFolder: lookupFolder, among: candidates), referencedBy: text, scope: scope,
+            outcome: outcome)
+    }
+
+    /// The session id of a resolution.
+    ///
+    /// - Parameters:
+    ///   - resolution: The resolution.
+    ///   - text: The reference, as written.
+    ///   - scope: The sessions that the resolution looked at.
+    ///   - outcome: The sentence of the ambiguous corrective that tells what the
+    ///     call did not do.
+    /// - Returns: The session id.
+    /// - Throws: ``SessionsRefusal`` for a resolution with no session and with more
+    ///   than one session.
+    private static func sessionID(
+        of resolution: SessionReferenceResolution, referencedBy text: String, scope: SessionsReferenceScope,
+        outcome: String
+    ) throws(SessionsRefusal) -> ULID {
         switch resolution {
         case .session(let summary):
             return summary.id
         case .ambiguous(let matches):
-            throw Self.ambiguity(of: text, among: matches, outcome: outcome)
+            throw ambiguity(of: text, among: matches, outcome: outcome)
         case .none:
             throw SessionsRefusal(.notFound, scope.noMatch(text))
         }

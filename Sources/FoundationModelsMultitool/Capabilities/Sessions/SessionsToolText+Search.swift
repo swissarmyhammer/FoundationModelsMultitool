@@ -67,11 +67,13 @@ extension SessionsToolText {
         guard error.problem != .empty else {
             return blankText(queryParameter)
         }
+        // The range is half-open, and the text names the last character. Each
+        // problem but `empty` has a part with one character or more.
+        let last = error.position.upperBound - 1
         return singleLine(
             """
             The query is not correct: \(error.localizedDescription) The wrong part is \(error.term), from character \
-            \(error.position.lowerBound) to character \(error.position.upperBound), where the first character of the \
-            query is 0.
+            \(error.position.lowerBound) to character \(last), where the first character of the query is 0.
             """)
     }
 
@@ -96,7 +98,7 @@ extension SessionsToolText {
         return singleLine(
             """
             No session has the metadata of these keys of the query: \(names). A term key:value with such a key \
-            matches nothing. To search for the text, write the term in quotes.
+            matches no session, and not:key matches each session. To search for the text, write the term in quotes.
             """)
     }
 

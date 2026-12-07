@@ -94,7 +94,10 @@ struct SessionQueryRequestTests {
     ) async throws -> SessionQueryRequest {
         var arguments = SessionSearchArguments(text: text, callerFolder: Fixtures.workingFolder, timeZone: .gmt)
         change(&arguments)
-        return try await SessionsVisibility(directory: directory, viewer: viewer).queryRequest(for: arguments)
+        let visibility = SessionsVisibility(directory: directory, viewer: viewer)
+        let query = try await visibility.query(
+            of: arguments.text, callerFolder: arguments.callerFolder, timeZone: arguments.timeZone)
+        return try await visibility.queryRequest(for: arguments, query: query)
     }
 
     /// A page of the query port.
@@ -144,14 +147,30 @@ struct SessionQueryRequestTests {
     private static func found(
         by request: SessionQueryRequest, among items: [SessionItem]
     ) async throws -> Set<String> {
+        Set(try await registryPage(of: request, among: items).hits.map(\.id))
+    }
+
+    /// A page of a keyword search of the registry for a request, in a catalog
+    /// that hides the archived items by default.
+    ///
+    /// - Parameters:
+    ///   - request: The request.
+    ///   - items: The items of the catalog.
+    ///   - limit: The most items of the page.
+    ///   - cursor: The cursor of the page, or `nil` for the first page.
+    /// - Returns: The page.
+    /// - Throws: The error of the search.
+    private static func registryPage(
+        of request: SessionQueryRequest, among items: [SessionItem], limit: Int = registryLimit,
+        cursor: SearchCursor? = nil
+    ) async throws -> SearchPage<SessionItem> {
         let searcher = MetadataSearcher(
             items: items, mode: .retrieval,
             defaultQuery: try SearchQuery(parsing: "not:archived", timeZone: .gmt))
         let visible = request.visible.map { Set($0.map(\.ulidString)) }
-        let page = try await searcher.search(
-            query: request.query, limit: registryLimit, snippetLength: nil,
+        return try await searcher.search(
+            query: request.query, limit: limit, snippetLength: nil, cursor: cursor,
             visible: { visible?.contains($0) ?? true })
-        return Set(page.hits.map(\.id))
     }
 
     /// One session as an item of a catalog of the registry.
@@ -165,8 +184,15 @@ struct SessionQueryRequestTests {
         /// True for an archived session.
         var isArchived = false
 
+        /// The tags of the session.
+        var tags: [String] = []
+
         /// The session that this session refers to as its parent, or `nil`.
         var parent: ULID?
+
+        /// The moniker of the reference to ``parent``, or `nil` for none, which
+        /// is the rule of ``SessionQuerySearcher``.
+        var parentMoniker: String?
 
         /// The id of the item.
         var id: String { session.ulidString }
@@ -174,10 +200,12 @@ struct SessionQueryRequestTests {
         /// The metadata of the item, with a reference to its session.
         var searchMetadata: SearchMetadata {
             SearchMetadata(
-                ["folder": .text(folder.path), "archived": .bool(isArchived)],
+                [
+                    "folder": .text(folder.path), "archived": .bool(isArchived), "tags": .list(tags.map { .text($0) }),
+                ],
                 references: ([session] + (parent.map { [$0] } ?? [])).map {
                     MetadataReference(
-                        noun: "session", id: $0.ulidString,
+                        noun: "session", id: $0.ulidString, moniker: $0 == parent ? parentMoniker : nil,
                         role: $0 == parent ? MetadataReference.Role.parent : nil)
                 })
         }
@@ -513,30 +541,173 @@ struct SessionQueryRequestTests {
         #expect(try await Self.found(by: request, among: items).isSubset(of: [own.id.ulidString]))
     }
 
+    /// What a client sees of the search for one target.
+    private struct TargetOutcome: Equatable {
+        /// The places in the catalog of the items that match.
+        var places: [Int] = []
+
+        /// The unknown keys of the page.
+        var unknownKeys: [String] = []
+
+        /// The text of the refusal, with the target replaced, or `nil` for none.
+        var refusal: String?
+
+        /// Whether the query with ``otherTarget`` accepts the cursor of this query.
+        /// `nil` when the first page is the last one.
+        var otherQueryAcceptsCursor: Bool?
+    }
+
+    /// One form of a query with a target.
+    struct TargetForm: Sendable, CustomTestStringConvertible {
+        /// The query, with `%` in the place of the target.
+        let text: String
+
+        /// Whether the target has the Kelvin sign (U+212A) in the place of each K.
+        /// The registry reads the two as equal.
+        var hasKelvinSign = false
+
+        /// Whether a client can tell a hidden target from a missing one now.
+        var isFault = false
+
+        /// The form, as the test report names the case.
+        var testDescription: String { hasKelvinSign ? "\(text) with the Kelvin sign" : text }
+    }
+
+    /// The id of the hidden session. It has the letter K.
+    private static let hiddenTarget = "01KKKKKKKKKKKKKKKKKKKKKKKK"
+
+    /// An id that no session has. It has the letter K.
+    private static let missingTarget = "01KKKKKKKKKKKKKKKKKKKKKKKM"
+
+    /// A different id that no session has, for the use of a cursor with a
+    /// different query.
+    private static let otherTarget = "00000000000000000000000000"
+
+    /// What an external client sees of the search for a target. The catalog has two
+    /// sessions of the client. The first one refers to the hidden session and has
+    /// the two targets as tags.
+    ///
+    /// - Parameters:
+    ///   - target: The target.
+    ///   - form: The form of the query.
+    /// - Returns: What the client sees.
+    /// - Throws: Each error that is not a refusal.
+    private static func outcome(of target: String, in form: TargetForm) async throws -> TargetOutcome {
+        let directory = InMemorySessionDirectory()
+        let hidden = Fixtures.summary(id: try #require(ULID(ulidString: hiddenTarget)))
+        let own = [Fixtures.summary(), Fixtures.summary()]
+        ([hidden] + own).forEach(directory.register)
+        let items = [
+            SessionItem(session: own[0].id, tags: [hiddenTarget, missingTarget], parent: hidden.id),
+            SessionItem(session: own[1].id),
+        ]
+        let viewer = GraphQLViewer.external(owning: Set(own.map(\.id.ulidString)))
+        let written = form.hasKelvinSign ? target.replacingOccurrences(of: "K", with: "\u{212A}") : target
+        do {
+            let request = try await request(
+                of: form.text.replacingOccurrences(of: "%", with: written), in: directory, viewer: viewer)
+            let other = try await Self.request(
+                of: form.text.replacingOccurrences(of: "%", with: otherTarget), in: directory, viewer: viewer)
+            let page = try await registryPage(of: request, among: items)
+            let next = try await registryPage(of: request, among: items, limit: 1).next
+            // The ids of the sessions of the client are new in each call.
+            let places = page.hits.compactMap { hit in items.firstIndex { $0.id == hit.id } }
+            return TargetOutcome(
+                places: places.sorted(), unknownKeys: page.unknownKeys,
+                otherQueryAcceptsCursor: try await accepts(next, by: other, among: items))
+        } catch let refusal as SessionsRefusal {
+            return TargetOutcome(refusal: refusal.message.replacingOccurrences(of: written, with: "%"))
+        }
+    }
+
+    /// Whether a request accepts a cursor.
+    ///
+    /// - Parameters:
+    ///   - cursor: The cursor, or `nil`.
+    ///   - request: The request.
+    ///   - items: The items of the catalog.
+    /// - Returns: `nil` for no cursor.
+    /// - Throws: Each error that is not a wrong cursor.
+    private static func accepts(
+        _ cursor: SearchCursor?, by request: SessionQueryRequest, among items: [SessionItem]
+    ) async throws -> Bool? {
+        guard let cursor else {
+            return nil
+        }
+        do {
+            _ = try await registryPage(of: request, among: items, cursor: cursor)
+            return true
+        } catch is SearchCursorMismatch {
+            return false
+        }
+    }
+
+    /// A case with `isFault` is a known issue. The one protection is a test of the
+    /// registry for the target of a reference (^3szpszn). With it, the replacement of
+    /// a hidden id in the reader goes away. Then these cases fail because they have
+    /// no issue. Remove `isFault` and `withKnownIssue`.
     @Test(
-        "the id of a hidden session matches as an id that no session has, in each position",
+        "a client cannot tell a hidden target from a target that does not exist",
         arguments: [
-            "@%", "-@%", "x || @%", "budget -(#bug || @%)", "parent:%", "-parent:%", "^%", "id:%", "session:%",
+            TargetForm(text: "@%"), TargetForm(text: "x || @%"), TargetForm(text: "parent:%"),
+            TargetForm(text: "session:%"), TargetForm(text: "^%"), TargetForm(text: "id:%"),
+            TargetForm(text: "-@%", isFault: true), TargetForm(text: "-parent:%", isFault: true),
+            TargetForm(text: "budget -(#bug || @%)", isFault: true), TargetForm(text: "#%", isFault: true),
+            TargetForm(text: "@%", hasKelvinSign: true),
+            TargetForm(text: "parent:%", hasKelvinSign: true, isFault: true),
+            TargetForm(text: "-parent:%", hasKelvinSign: true, isFault: true),
         ])
-    func aHiddenIDMatchesAsAnUnknownID(form: String) async throws {
+    func aHiddenTargetIsAsAMissingOne(form: TargetForm) async throws {
+        let hidden = try await Self.outcome(of: Self.hiddenTarget, in: form)
+        let missing = try await Self.outcome(of: Self.missingTarget, in: form)
+
+        #expect(missing.otherQueryAcceptsCursor != true)
+        withKnownIssue("^3szpszn: the registry does not test if the viewer can see the target of a reference") {
+            #expect(hidden == missing)
+        } when: {
+            form.isFault
+        }
+    }
+
+    @Test("a full id in lower case finds the sessions that refer to it", arguments: ["@%", "parent:%"])
+    func aLowerCaseIDIsTheSameID(form: String) async throws {
+        let parent = ULID()
+        let child = SessionItem(session: ULID(), parent: parent)
+
+        let request = try await Self.request(
+            of: form.replacingOccurrences(of: "%", with: parent.ulidString.lowercased()))
+
+        #expect(try await Self.found(by: request, among: [child, SessionItem(session: ULID())]) == [child.id])
+    }
+
+    /// The fault is not corrected yet: a host that gives a moniker to a
+    /// reference lets an external client test the name of a hidden session. The
+    /// correction is a test of the registry for the target of a reference
+    /// (^3szpszn). When `found(by:among:)` uses it, this test fails because it
+    /// has no issue. Then remove `withKnownIssue`.
+    @Test(
+        "the name of a hidden parent matches as a name that no session has, also when the host gives a moniker",
+        arguments: ["parent:%", "-parent:%", "session:%"])
+    func aHiddenMonikerMatchesAsAnUnknownName(form: String) async throws {
         let directory = InMemorySessionDirectory()
         let own = Fixtures.summary()
-        let hidden = Fixtures.summary()
+        let hidden = Fixtures.summary(title: Self.title)
         directory.register(own)
         directory.register(hidden)
-        // The session of the client refers to the hidden session, so only the
-        // value of the term can keep the client from the answer.
-        let items = [SessionItem(session: own.id, parent: hidden.id)]
+        let items = [SessionItem(session: own.id, parent: hidden.id, parentMoniker: Self.slug)]
         let viewer = GraphQLViewer.external(owning: [own.id.ulidString])
 
-        for id in [hidden.id.ulidString, hidden.id.ulidString.lowercased()] {
-            let request = try await Self.request(
-                of: form.replacingOccurrences(of: "%", with: id), in: directory, viewer: viewer)
-            let unknown = try await Self.request(
-                of: form.replacingOccurrences(of: "%", with: ULID().ulidString), in: directory, viewer: viewer)
-            #expect(
-                try await Self.found(by: request, among: items) == (try await Self.found(by: unknown, among: items)))
-            #expect(!"\(request.query)".uppercased().contains(hidden.id.ulidString))
+        let request = try await Self.request(
+            of: form.replacingOccurrences(of: "%", with: Self.slug), in: directory, viewer: viewer)
+        let unknown = try await Self.request(
+            of: form.replacingOccurrences(of: "%", with: Self.unknownName), in: directory, viewer: viewer)
+        let foundByName = try await Self.found(by: request, among: items)
+        let foundByUnknownName = try await Self.found(by: unknown, among: items)
+
+        #expect(request.visible == [own.id])
+        #expect(foundByUnknownName == (form.hasPrefix("-") ? [own.id.ulidString] : []))
+        withKnownIssue("^3szpszn: the registry does not test if the viewer can see the target of a reference") {
+            #expect(foundByName == foundByUnknownName)
         }
     }
 
@@ -553,13 +724,50 @@ struct SessionQueryRequestTests {
         #expect(try await Self.found(by: request, among: [child, SessionItem(session: ULID())]) == [child.id])
     }
 
-    @Test("an id that no session has stays in the query of an external client")
-    func anUnknownIDStays() async throws {
-        let id = ULID().ulidString
+    @Test("an id stays in the query of an external client, also the id of a hidden session", arguments: [false, true])
+    func anIDStays(isHidden: Bool) async throws {
+        let directory = InMemorySessionDirectory()
+        let session = Fixtures.summary()
+        if isHidden {
+            directory.register(session)
+        }
+        let text = "@\(session.id.ulidString)"
 
-        let request = try await Self.request(of: "@\(id)", viewer: .external())
+        let request = try await Self.request(of: text, in: directory, viewer: .external())
 
-        #expect(request.query.expression == (try Self.expression(of: "@\(id)")))
+        let expected = try Self.expression(of: text)
+        withKnownIssue("^3szpszn: the reader replaces a hidden id until the registry tests the target") {
+            #expect(request.query.expression == expected)
+        } when: {
+            isHidden
+        }
+    }
+
+    @Test(
+        "a hidden name and a missing name need one read of the directory",
+        arguments: ["@%", "budget -(@% || #bug)", "@% || @%"])
+    func theNamesNeedOneRead(form: String) async throws {
+        let directory = InMemorySessionDirectory()
+        // The client sees its session only through an archived anchor, which a
+        // lookup of only the open sessions must read apart.
+        let anchor = Fixtures.summary()
+        let own = Fixtures.summary(startedBy: anchor.id)
+        for summary in [anchor, own, Fixtures.summary(title: Self.title)] {
+            directory.register(summary)
+        }
+        _ = try await directory.archive(anchor.id, by: .user(clientID: "user"))
+
+        for name in [Self.slug, Self.unknownName] {
+            let reads = SessionDirectoryReads()
+            let visibility = SessionsVisibility(
+                directory: ForwardingSessionDirectory(backing: directory, reads: reads),
+                viewer: .external(owning: [anchor.id.ulidString]))
+            let text = form.replacingOccurrences(of: "%", with: name)
+            await #expect(throws: SessionsRefusal.self) {
+                _ = try await visibility.query(of: text, callerFolder: nil, timeZone: .gmt)
+            }
+            #expect(reads.count == 1, "name: \(name)")
+        }
     }
 
     @Test("the slug of a session that an external client cannot see names no session")
@@ -619,11 +827,31 @@ struct SessionQueryRequestTests {
 
         #expect(error.problem == problem)
         #expect(refusal.kind == .invalidQuery)
-        let place = "from character \(error.position.lowerBound) to character \(error.position.upperBound)"
+        let place = "from character \(error.position.lowerBound) to character \(error.position.upperBound - 1),"
         for part in [error.localizedDescription, error.term] {
             #expect(refusal.message.contains(SessionsToolText.quoted(part)), "message: \(refusal.message)")
         }
         #expect(refusal.message.contains(place), "message: \(refusal.message)")
+    }
+
+    /// The number of groups of a very deep query. A parser that is recursive needs
+    /// more than the stack of a thread for it.
+    static let deepGroupCount = 100_000
+
+    /// The parser of the registry is recursive, so the query stops the process. The
+    /// body is an exit test, so that only its own process stops. When the registry
+    /// has the correction, this test fails because it has no issue. Then remove
+    /// `withKnownIssue` (^3szpszn).
+    @Test("a query with very many groups does not stop the process")
+    func aDeepQueryDoesNotStopTheProcess() async {
+        await withKnownIssue("^3szpszn: the parser of the registry is recursive") {
+            await #expect(processExitsWith: .success) {
+                let count = SessionQueryRequestTests.deepGroupCount
+                let text = String(repeating: "(", count: count) + "budget" + String(repeating: ")", count: count)
+                let visibility = SessionsVisibility(directory: InMemorySessionDirectory(), viewer: nil)
+                _ = try await visibility.query(of: text, callerFolder: nil, timeZone: .gmt)
+            }
+        }
     }
 
     // MARK: - The sessions of other agents
@@ -699,16 +927,109 @@ struct SessionQueryRequestTests {
         #expect((externalResult["session"] as? [String: Any])?["sourceId"] as? String == external.sourceID)
     }
 
+    /// The number of bytes of a ULID.
+    private static let idByteCount = 16
+
+    /// A page with two groups in each list, whose order is not the order of an
+    /// id, a date, a folder or a title.
+    ///
+    /// - Parameter directory: The directory, which gets each session of the page.
+    /// - Returns: The page, and the sessions of this server in its order.
+    /// - Throws: An error when the fixture cannot make an id.
+    private static func groupedPage(
+        in directory: InMemorySessionDirectory
+    ) throws -> (page: SessionQueryPage, sessions: [SessionSummary]) {
+        // The numbers 2, 3, 1 are in no sorted order, up or down.
+        let order: [(number: UInt8, folder: URL)] = [
+            (2, Fixtures.workingFolder), (3, Fixtures.workingFolder), (1, Fixtures.workingFolder),
+            (5, otherFolder), (6, otherFolder), (4, otherFolder),
+        ]
+        let sessions = try order.map { entry in
+            Fixtures.summary(
+                id: try #require(ULID(ulidData: Data(repeating: entry.number, count: idByteCount))),
+                title: "Title \(entry.number)", folder: entry.folder,
+                lastUsedAt: Fixtures.fixedDate.addingTimeInterval(Double(entry.number)))
+        }
+        sessions.forEach(directory.register)
+        let externalSessions = order.map { entry in
+            ExternalSessionQueryResult(
+                session: ExternalSessionSummary(
+                    source: "codex", sourceID: "external-\(entry.number)", path: "\(entry.number).jsonl",
+                    size: Int64(entry.number), modified: Fixtures.fixedDate.addingTimeInterval(Double(entry.number)),
+                    cwd: entry.folder, state: .read),
+                field: nil)
+        }
+        let page = page(
+            sessions: sessions.map { SessionQueryResult(session: $0.id, hitCount: 1, hits: []) },
+            externalSessions: externalSessions)
+        return (page, sessions)
+    }
+
+    @Test("the endpoint keeps the order of the two groups of each list, also for an external client")
+    func theEndpointKeepsTheOrderOfTheGroups() async throws {
+        let directory = InMemorySessionDirectory()
+        let (page, sessions) = try Self.groupedPage(in: directory)
+        let ids = sessions.map(\.id.ulidString)
+        // The client cannot see a session in the middle of the first group.
+        var visibleIDs = ids
+        visibleIDs.remove(at: 1)
+        let graph = SessionsGraph.endpoint(of: directory, searcher: RecordingQuerySearcher(page: page))
+
+        for (viewer, expected) in [(nil, ids), (GraphQLViewer.external(owning: Set(visibleIDs)), visibleIDs)] {
+            let reply = try await GraphQLReply.run(
+                Self.pageDocument, variables: ["query": .string(Self.word)], viewer: viewer, on: graph)
+
+            let answer = try reply.object("searchSessions")
+            let results = try #require(answer["results"] as? [[String: Any]])
+            let externalResults = try #require(answer["externalSessions"] as? [[String: Any]])
+            #expect(results.compactMap { ($0["session"] as? [String: Any])?["id"] as? String } == expected)
+            #expect(
+                externalResults.compactMap { ($0["session"] as? [String: Any])?["sourceId"] as? String }
+                    == page.externalSessions.map(\.session.sourceID))
+        }
+    }
+
+    @Test("the tool keeps the order of the two groups of each list")
+    func theToolKeepsTheOrderOfTheGroups() async throws {
+        let directory = InMemorySessionDirectory()
+        let (page, sessions) = try Self.groupedPage(in: directory)
+        let tool = try SessionsTool(directory: directory, searcher: RecordingQuerySearcher(page: page))
+
+        let answer = try await tool.call(arguments: Fixtures.payload("search sessions", [("query", Self.word)]))
+
+        let names = sessions.compactMap(\.title) + page.externalSessions.map(\.session.sourceID)
+        let places = names.compactMap { answer.range(of: $0)?.lowerBound }
+        #expect(places.count == names.count, "answer: \(answer)")
+        #expect(places == places.sorted(), "answer: \(answer)")
+    }
+
+    /// The host also gives a key that the query does not have. The answer does not
+    /// have it, so a host cannot add a line to the answer.
     @Test("the tool names the unknown keys in one line, also when no session matches")
     func theToolNamesTheUnknownKeys() async throws {
-        let searcher = RecordingQuerySearcher(page: Self.page(unknownKeys: ["error", "a\nb"]))
+        let searcher = RecordingQuerySearcher(page: Self.page(unknownKeys: ["error", "a\nb", "trace"]))
         let tool = try SessionsTool(directory: InMemorySessionDirectory(), searcher: searcher)
 
-        let answer = try await tool.call(arguments: Fixtures.payload("search sessions", [("query", "error:x")]))
+        let answer = try await tool.call(arguments: Fixtures.payload("search sessions", [("query", "error:x trace:y")]))
 
         let lines = answer.split(separator: "\n").filter { $0.contains("these keys of the query") }
         #expect(lines.count == 1, "answer: \(answer)")
-        #expect(lines.first?.contains(#"error, "a\nb""#) == true, "answer: \(answer)")
+        #expect(lines.first?.contains("of the query: error, trace. ") == true, "answer: \(answer)")
+    }
+
+    @Test("a key that only an argument added is not an unknown key of the query")
+    func theKeyOfAnArgumentIsNotUnknown() async throws {
+        let directory = InMemorySessionDirectory()
+        let searcher = RecordingQuerySearcher(page: Self.page(unknownKeys: ["error", "folder", "archived"]))
+        let visibility = SessionsVisibility(directory: directory, viewer: nil)
+        func unknownKeys(of text: String) async throws -> [String] {
+            let arguments = SessionSearchArguments(
+                text: text, folder: ".", includeArchived: true, callerFolder: Fixtures.workingFolder, timeZone: .gmt)
+            return try await visibility.search(arguments, with: searcher).page.unknownKeys
+        }
+
+        #expect(try await unknownKeys(of: "error:x") == ["error"])
+        #expect(try await unknownKeys(of: "-(Error:x || not:archived)") == ["error", "archived"])
     }
 
     @Test("with no unknown key the tool has no line for them")
