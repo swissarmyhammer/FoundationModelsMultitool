@@ -75,8 +75,8 @@ struct GetLinesResult {
     /// The last line number the read covered, or `0` when it covered none.
     var last: Int
 
-    /// What a failed write did to the stored output of the run, or `nil` when
-    /// nothing is lost. The text is `ShellOutputLoss.note`. It is before the
+    /// The part of the output of the run that is not in the stored lines, or
+    /// `nil` when each line is there. The text is `ShellOutputLoss.note`. It is before the
     /// lines, thus a cut of a long answer keeps it. See ``Execute/lossField``.
     var incompleteOutput: String?
 
@@ -240,7 +240,7 @@ extension GetLines {
 ///
 /// The store it reads is the store the capability owns, thus each verb of one
 /// capability answers for the same session.
-struct GetLines: Tool {
+struct GetLines: Tool, OutputLossTelling {
 
     /// The verb this tool renders as, which the shell noun stands in front of:
     /// `tools.shell.getLines`.
@@ -254,13 +254,19 @@ struct GetLines: Tool {
         number. commandID is the completion token of that command. It reads a command that is \
         still going and a command that ended alike: the status field says which, and `running` \
         means more output is still to come. When incompleteOutput is there, a part of the output \
-        is lost because it could not be stored, and the text tells why. Omit start and end to read the whole output. A token \
+        is missing from the stored lines, and the text tells why. Omit start and end to read \
+        the whole output. A token \
         no command of this session ran under, and a range that reads nothing, each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.
         """
 
     /// The store this verb reads, which the shell capability owns.
     let state: ShellState
+
+    /// The loss of the output of the command.
+    func lossNotes(in fields: [String: InterpreterValue]) -> [String] {
+        Execute.commandLossNotes(in: fields)
+    }
 
     /// Makes the verb over one store.
     ///

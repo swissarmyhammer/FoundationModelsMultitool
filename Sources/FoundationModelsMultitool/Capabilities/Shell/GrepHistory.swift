@@ -89,9 +89,10 @@ struct GrepHistoryMatch {
         + "there are none.")
 struct GrepHistoryResult {
 
-    /// Which of the searched commands lost a part of their output, or `nil`
-    /// when nothing is lost. A match can be in the lost part, thus the text is
-    /// also there when the search found no match. See ``Execute/lossField``.
+    /// Which of the searched commands have output that the search did not see,
+    /// because it is not in the stored lines, or `nil` when there is none. A
+    /// match can be in that part, thus the text is also there when the search
+    /// found no match. See ``Execute/lossField``.
     var incompleteOutput: String?
 
     /// The matching lines, capped at the limit the caller gave.
@@ -155,8 +156,8 @@ extension GrepHistory {
                     sessionID: owners[$0.commandID] ?? nil)
             }
             return GrepHistoryResult(
-                incompleteOutput: Self.lossNote(found.losses), matches: matches, shown: matches.count, total: found.total, correction: nil,
-                note: Self.goneNote(found.gone))
+                incompleteOutput: Self.lossNote(found.losses), matches: matches, shown: matches.count,
+                total: found.total, correction: nil, note: Self.goneNote(found.gone))
         } catch let error as ShellStateError {
             // The pattern is the model's own text, thus it can rephrase it
             // inside the same answer. The correction carries the message of the
@@ -171,7 +172,7 @@ extension GrepHistory {
     /// - Returns: The text, or `nil` when there is none.
     private static func lossNote(_ losses: [GrepResults.CommandLoss]) -> String? {
         guard !losses.isEmpty else { return nil }
-        return losses.map { "Command \($0.commandID): \($0.loss.note)" }.joined(separator: " ")
+        return losses.map { OutputLossRecord.note($0.loss.note, ofCommand: $0.commandID) }.joined(separator: " ")
     }
 
     /// What the answer says about the commands whose output is gone.
@@ -212,7 +213,7 @@ extension GrepHistory {
 ///
 /// The store it searches is the store the capability owns, thus each verb of
 /// one capability answers for the same session.
-struct GrepHistory: Tool {
+struct GrepHistory: Tool, OutputLossTelling {
 
     /// The verb this tool renders as, which the shell noun stands in front of:
     /// `tools.shell.grepHistory`.
@@ -226,14 +227,24 @@ struct GrepHistory: Tool {
         regular expression — or with exact text when literal is true. Give commandID to search \
         inside one command, and omit it to search every command. shown is how many matches came \
         back and total is how many there are, thus a total over shown means a higher limit shows \
-        more. When incompleteOutput is there, a part of the output of a searched command is lost \
-        because it could not be stored, and a match can be in that part. A pattern that does not compile, and a token no command of this session ran under, \
+        more. When incompleteOutput is there, a part of the output of a searched command was not \
+        searched, because it is not stored as lines, and a match can be in that part. A pattern \
+        that does not compile, and a token no command of this session ran under, \
         each come back as a correction rather than as an error — read it, correct the call, and \
         ask again.
         """
 
     /// The store this verb searches, which the shell capability owns.
     let state: ShellState
+
+    /// The commands that lost output, and the commands that the search left out.
+    /// The notes name their commands.
+    func lossNotes(in fields: [String: InterpreterValue]) -> [String] {
+        [Execute.lossField, "note"].compactMap {
+            guard case .string(let note)? = fields[$0] else { return nil }
+            return note
+        }
+    }
 
     /// Makes the verb over one store.
     ///

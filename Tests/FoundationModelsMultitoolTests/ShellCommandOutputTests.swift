@@ -138,6 +138,9 @@ struct ShellCommandOutputTests {
 
         #expect(try texts(of: output) == ["line1", "line2", Self.marker])
         #expect(output.info.stdout == .init(storedByteCount: 12, arrivedByteCount: 18))
+        #expect(
+            output.loss == ShellOutputLoss(cause: .sizeLimit(byteCount: 14), missingByteCount: 6, unstoredByteCount: 6))
+        #expect(!output.hasFailedWrite)
     }
 
     @Test("a cut with no line end does not cut a code point")
@@ -183,7 +186,8 @@ struct ShellCommandOutputTests {
         #expect(try texts(of: output) == ["text"])
         try output.finish()
 
-        #expect(output.info.binaryDetected)
+        #expect(output.info.binaryDetected && !output.info.truncated)
+        #expect(output.loss == ShellOutputLoss(cause: .binaryContent, missingByteCount: 14, unstoredByteCount: 0))
         #expect(try texts(of: output) == ["text", "[Binary content: 19 bytes]"])
         #expect(try stored(.stdout, of: output) == bytes("text\npart") + [0] + bytes("bin\n"))
     }
@@ -229,8 +233,7 @@ struct ShellCommandOutputTests {
 
         let loss = try #require(output.loss)
         #expect(loss.missingByteCount == 10 && loss.unstoredByteCount == 10)
-        #expect(loss.reason == "Bad file descriptor (POSIX error 9)")
-        #expect(!loss.stoppedCommand)
+        #expect(loss.cause == .failedWrite(reason: "Bad file descriptor (POSIX error 9)", stoppedCommand: false))
         #expect(try texts(of: output) == ["before"])
     }
 

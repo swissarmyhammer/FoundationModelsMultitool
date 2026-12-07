@@ -68,11 +68,8 @@ final class ShellCommandOutput: Sendable {
     /// The folder of the files.
     let folder: URL
 
-    /// The file with the bytes of each stream.
-    private let streamURLs: StreamPair<URL>
-
-    /// The index of the lines.
-    private let linesURL: URL
+    /// The place of each file.
+    private let urls: [OutputFile: URL]
 
     /// What the writer and the readers share.
     private let state: Mutex<State>
@@ -87,21 +84,21 @@ final class ShellCommandOutput: Sendable {
     /// - Throws: ``ShellStateError/outputNotMade(reason:)`` when the folder or a
     ///   file cannot be made.
     init(commandID: String, in folder: URL, maxSize: Int) throws {
-        func create(_ pathExtension: String) throws -> ToolOutputFile {
+        func create(_ file: OutputFile) throws -> ToolOutputFile {
+            let pathExtension = file == .index ? Self.linesExtension : Self.bytesExtension
             do {
                 return try ToolOutputFile.create(in: folder, named: Self.fileLabel, pathExtension: pathExtension)
             } catch {
-                Self.log(error, at: folder)
+                Self.log(error, of: commandID, at: file, doing: .make)
                 throw ShellStateError.outputNotMade(reason: ShellOutputLoss.systemReason(of: error))
             }
         }
-        let stdout = try create(Self.bytesExtension)
-        let stderr = try create(Self.bytesExtension)
-        let lines = try create(Self.linesExtension)
+        let stdout = try create(.stdout)
+        let stderr = try create(.stderr)
+        let lines = try create(.index)
         self.commandID = commandID
         self.folder = folder
-        self.streamURLs = StreamPair(stdout: stdout.url, stderr: stderr.url)
-        self.linesURL = lines.url
+        self.urls = [.stdout: stdout.url, .stderr: stderr.url, .index: lines.url]
         self.state = Mutex(
             State(
                 cap: OutputCap(maxSize: maxSize),
@@ -133,11 +130,11 @@ final class ShellCommandOutput: Sendable {
             return state.failure == nil
         }
         guard isWritable else { return }
-        try write { state, handles in
+        try write { state, handles throws(WriteError) in
             let wasBinary = state.cap.binaryDetected
             let admitted = bytes.prefix(state.cap.admit(bytes))
             guard !admitted.isEmpty else { return [] }
-            try handles.streams[stream].write(contentsOf: Data(admitted))
+            try handles.write(Data(admitted), to: OutputFile(stream))
 
             let start = state.streams[stream].stored
             state.streams[stream].stored += admitted.count
@@ -184,15 +181,15 @@ final class ShellCommandOutput: Sendable {
     /// - Parameter step: The step. It gives the records of the new lines.
     /// - Throws: The error of a write, or `EBADF` when the output is at its
     ///   end.
-    private func write(_ step: (inout State, Handles) throws -> [LineRecord]) throws {
-        do {
-            try state.withLock { state in
-                guard let handles = state.handles else { throw POSIXError(.EBADF) }
+    private func write(_ step: (inout State, Handles) throws(WriteError) -> [LineRecord]) throws {
+        do throws(WriteError) {
+            try state.withLock { state throws(WriteError) in
+                guard let handles = state.handles else { throw WriteError(file: .index, cause: POSIXError(.EBADF)) }
                 let before = state.streams
-                do {
+                do throws(WriteError) {
                     let records = try step(&state, handles)
                     guard !records.isEmpty else { return }
-                    try handles.lines.write(contentsOf: Data(records.flatMap(\.bytes)))
+                    try handles.write(Data(records.flatMap(\.bytes)), to: .index)
                     state.lineCount += records.count
                 } catch {
                     // The index does not have the lines of this step, thus they
@@ -201,13 +198,13 @@ final class ShellCommandOutput: Sendable {
                         state.streams[stream].lineStart = before[stream].lineStart
                     }
                     state.handles = nil
-                    state.failure = Failure(reason: ShellOutputLoss.systemReason(of: error))
+                    state.failure = Failure(reason: ShellOutputLoss.systemReason(of: error.cause))
                     throw error
                 }
             }
         } catch {
-            Self.log(error, at: folder)
-            throw error
+            Self.log(error.cause, of: commandID, at: error.file, doing: .write)
+            throw error.cause
         }
     }
 
@@ -219,15 +216,24 @@ final class ShellCommandOutput: Sendable {
         state.withLock { $0.failure?.stoppedCommand = stopped }
     }
 
-    /// Writes the failure of a file operation to the log. The log is the one
-    /// place that gets the path.
+    /// Writes the failure of a file operation to the log, with no path. The log
+    /// leaves the process, and a path has the name of the user.
     ///
     /// - Parameters:
     ///   - error: The error of the system.
-    ///   - url: The file or the folder.
-    private static func log(_ error: any Error, at url: URL) {
+    ///   - commandID: The completion token of the command.
+    ///   - file: The file that the operation was for.
+    ///   - action: The operation.
+    private static func log(
+        _ error: any Error, of commandID: String, at file: OutputFile, doing action: FileAction
+    ) {
         var metadata = MultitoolTelemetry.errorMetadata(of: error)
-        metadata[MultitoolTelemetry.LogMetadataKey.shellOutputPath.rawValue] = "\(url.path)"
+        metadata[MultitoolTelemetry.AttributeKey.completionToken.rawValue] = "\(commandID)"
+        metadata[MultitoolTelemetry.LogMetadataKey.shellOutputFile.rawValue] = "\(file.rawValue)"
+        metadata[MultitoolTelemetry.LogMetadataKey.shellOutputAction.rawValue] = "\(action.rawValue)"
+        if let code = ShellOutputLoss.posixCode(of: error as NSError) {
+            metadata[MultitoolTelemetry.LogMetadataKey.posixCode.rawValue] = "\(code)"
+        }
         MultitoolTelemetry.logger.log(.shellOutputFileFailed, level: .error, metadata: metadata)
     }
 
@@ -253,9 +259,14 @@ final class ShellCommandOutput: Sendable {
     /// The count of the lines that a reader can read now.
     var lineCount: Int { state.withLock { $0.lineCount } }
 
-    /// What a failed write did to the output, or `nil` when no write failed.
-    /// Each reader of the output must tell it. See `ShellOutputLoss`.
+    /// The part of the output that is not in the stored lines, or `nil` when
+    /// each line is there. Each reader of the output must tell it. See
+    /// `ShellOutputLoss`.
     var loss: ShellOutputLoss? { state.withLock { $0.loss } }
+
+    /// Tells if a write failed. A size limit or binary content is also a
+    /// ``loss``, but it is not a failure.
+    var hasFailedWrite: Bool { state.withLock { $0.failure != nil } }
 
     /// The byte counts and the flags of the output now.
     var info: ShellOutputInfo {
@@ -269,7 +280,7 @@ final class ShellCommandOutput: Sendable {
             return ShellOutputInfo(
                 stdout: info(of: .stdout), stderr: info(of: .stderr),
                 binaryDetected: state.cap.binaryDetected,
-                truncated: state.cap.truncated || (loss?.unstoredByteCount ?? 0) > 0,
+                truncated: state.cap.truncated || state.failure != nil && (loss?.unstoredByteCount ?? 0) > 0,
                 outputLoss: loss)
         }
     }
@@ -296,11 +307,11 @@ final class ShellCommandOutput: Sendable {
         let upper = min(count, last ?? count)
         guard lower <= upper else { return }
 
-        let index = try reader(of: linesURL)
+        let index = try reader(of: .index)
         let streams = StreamPair(
-            stdout: try reader(of: streamURLs.stdout), stderr: try reader(of: streamURLs.stderr))
+            stdout: try reader(of: .stdout), stderr: try reader(of: .stderr))
         for number in lower...upper {
-            let line = try reading(linesURL) {
+            let line = try reading(.index) {
                 let record = try LineRecord(
                     bytes: index.read(count: LineRecord.byteCount, at: (number - 1) * LineRecord.byteCount))
                 return LogLine(lineNumber: number, text: try text(of: record, in: streams))
@@ -337,8 +348,8 @@ final class ShellCommandOutput: Sendable {
     func bytes(of stream: ShellOutputStream, from offset: Int, count: Int) throws -> [UInt8] {
         let stored = state.withLock { $0.streams[stream].stored }
         guard offset >= 0, offset < stored, count > 0 else { return [] }
-        let file = try reader(of: streamURLs[stream])
-        return try reading(streamURLs[stream]) { try file.read(count: min(count, stored - offset), at: offset) }
+        let file = try reader(of: OutputFile(stream))
+        return try reading(OutputFile(stream)) { try file.read(count: min(count, stored - offset), at: offset) }
     }
 
     /// The text of one line.
@@ -363,29 +374,33 @@ final class ShellCommandOutput: Sendable {
 
     /// Opens one file of this output for reading.
     ///
-    /// - Parameter url: The file.
+    /// - Parameter file: The file.
     /// - Returns: The open file.
     /// - Throws: ``ShellStateError/outputGone(_:)`` when the file does not
     ///   exist, or ``ShellStateError/outputUnreadable(_:reason:)``.
-    private func reader(of url: URL) throws -> FileReader {
-        try reading(url) { try FileReader(url) }
+    private func reader(of file: OutputFile) throws -> FileReader {
+        try reading(file) {
+            guard let url = urls[file] else { throw POSIXError(.ENOENT) }
+            return try FileReader(url)
+        }
     }
 
     /// Does one read, and gives its failure as an error with no path.
     ///
     /// - Parameters:
-    ///   - url: The file of the read, for the log.
+    ///   - file: The file of the read, for the log. A line is the index and the
+    ///     bytes together, and the log names the index.
     ///   - read: The read.
     /// - Returns: What `read` gives.
     /// - Throws: ``ShellStateError/outputGone(_:)`` when the file does not
     ///   exist, or ``ShellStateError/outputUnreadable(_:reason:)``.
-    private func reading<Value>(_ url: URL, _ read: () throws -> Value) throws -> Value {
+    private func reading<Value>(_ file: OutputFile, _ read: () throws -> Value) throws -> Value {
         do {
             return try read()
         } catch let error as POSIXError where error.code == .ENOENT {
             throw ShellStateError.outputGone(commandID)
         } catch {
-            Self.log(error, at: url)
+            Self.log(error, of: commandID, at: file, doing: .read)
             throw ShellStateError.outputUnreadable(commandID, reason: ShellOutputLoss.systemReason(of: error))
         }
     }
@@ -394,6 +409,42 @@ final class ShellCommandOutput: Sendable {
 // MARK: - The parts
 
 extension ShellCommandOutput {
+
+    /// One of the three files of a command, as the log names it.
+    private enum OutputFile: String {
+        /// The bytes of the standard output.
+        case stdout
+        /// The bytes of the standard error.
+        case stderr
+        /// The index of the lines.
+        case index
+
+        /// The file with the bytes of `stream`.
+        init(_ stream: ShellOutputStream) {
+            switch stream {
+            case .stdout: self = .stdout
+            case .stderr: self = .stderr
+            }
+        }
+    }
+
+    /// An operation on a file, as the log names it.
+    private enum FileAction: String {
+        /// The file or its folder is made.
+        case make
+        /// Bytes go into the file.
+        case write
+        /// The file is opened or read.
+        case read
+    }
+
+    /// The error of a write, with the file that did not take the bytes.
+    private struct WriteError: Error {
+        /// The file.
+        let file: OutputFile
+        /// The error of the system.
+        let cause: any Error
+    }
 
     /// One value for each of the two streams.
     private struct StreamPair<Value: Sendable>: Sendable {
@@ -443,6 +494,26 @@ extension ShellCommandOutput {
         let streams: StreamPair<FileHandle>
         /// The index of the lines.
         let lines: FileHandle
+
+        /// Writes bytes to the end of a file.
+        ///
+        /// - Parameters:
+        ///   - data: The bytes.
+        ///   - file: The file.
+        /// - Throws: ``WriteError`` when the system refuses the write.
+        func write(_ data: Data, to file: OutputFile) throws(WriteError) {
+            let handle =
+                switch file {
+                case .stdout: streams.stdout
+                case .stderr: streams.stderr
+                case .index: lines
+                }
+            do {
+                try handle.write(contentsOf: data)
+            } catch {
+                throw WriteError(file: file, cause: error)
+            }
+        }
     }
 
     /// What the writer and the readers share.
@@ -458,14 +529,27 @@ extension ShellCommandOutput {
         /// The write that ended the output, or `nil`.
         var failure: Failure?
 
-        /// What the failed write did to the output, or `nil`.
+        /// The part that is not in the stored lines, or `nil`.
         var loss: ShellOutputLoss? {
-            guard let failure else { return nil }
+            let cause: ShellOutputLoss.Cause
+            if let failure {
+                cause = .failedWrite(reason: failure.reason, stoppedCommand: failure.stoppedCommand)
+            } else if cap.truncated {
+                cause = .sizeLimit(byteCount: cap.maxSize)
+            } else if cap.binaryDetected {
+                cause = .binaryContent
+            } else {
+                return nil
+            }
+            // A failed write and a null byte end the records, thus the bytes
+            // from the last record are missing. A cut alone does not.
+            let recordsEnded = failure != nil || cap.binaryDetected
             let counts = [streams.stdout, streams.stderr]
+            let unstored = counts.reduce(0) { $0 + $1.arrived - $1.stored }
             return ShellOutputLoss(
-                reason: failure.reason, stoppedCommand: failure.stoppedCommand,
-                missingByteCount: counts.reduce(0) { $0 + $1.arrived - $1.lineStart },
-                unstoredByteCount: counts.reduce(0) { $0 + $1.arrived - $1.stored })
+                cause: cause,
+                missingByteCount: recordsEnded ? counts.reduce(0) { $0 + $1.arrived - $1.lineStart } : unstored,
+                unstoredByteCount: unstored)
         }
 
         /// Ends the line of `stream` that is open now.

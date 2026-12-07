@@ -895,7 +895,7 @@ struct ShellRunner {
     ///     whatever way the process truly died.
     ///   - A normal end reports the code the child gave. A caller must not run a
     ///     completed command again. The status is `.completed`, or
-    ///     `.outputFailed` when a part of the output is lost.
+    ///     `.outputFailed` when a write of the output failed.
     ///   - A death by signal reports `.completed` with `absentExitCode`. Only
     ///     when this runner killed the child because of a failed write, the
     ///     status is `.outputFailed`.
@@ -916,7 +916,7 @@ struct ShellRunner {
         case .exited(let code):
             // The child ended by itself before the kill came.
             output.setStoppedByLoss(false)
-            return Outcome(status: output.loss == nil ? .completed : .outputFailed, exitCode: Int(code))
+            return Outcome(status: output.hasFailedWrite ? .outputFailed : .completed, exitCode: Int(code))
         case .signaled(let signal):
             let stoppedByLoss = cause == .failedWrite && signal == SIGKILL
             output.setStoppedByLoss(stoppedByLoss)

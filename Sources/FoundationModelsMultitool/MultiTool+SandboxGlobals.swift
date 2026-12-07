@@ -480,16 +480,20 @@ extension MultiTool {
     ///   - asksUser: tells if a user can answer a question (see
     ///     ``asksUser(_:)``). When it is `false`, no elicitation global is
     ///     installed.
+    ///   - outputLosses: the record of the missing output of this run. The
+    ///     report of an ended command is in the `detail` of its run.
     /// - Returns: the async host functions named `"status"` and `"cancel"`,
     ///   and the host function of each elicitation global (see
     ///   ``elicitationGlobals``) when `asksUser` is `true`.
-    static func makeBackgroundRunHostFunctions(binding: RunBinding?, asksUser: Bool) -> [AsyncHostFunction] {
+    static func makeBackgroundRunHostFunctions(
+        binding: RunBinding?, asksUser: Bool, reportingTo outputLosses: OutputLossRecord
+    ) -> [AsyncHostFunction] {
         let runFunctions = [
             AsyncHostFunction(name: "status") { arguments in
-                try await reportStatus(of: arguments.first, binding: binding)
+                outputLosses.recordingReport(in: try await reportStatus(of: arguments.first, binding: binding))
             },
             AsyncHostFunction(name: "cancel") { arguments in
-                try await requestCancellation(of: arguments.first, binding: binding)
+                outputLosses.recordingReport(in: try await requestCancellation(of: arguments.first, binding: binding))
             },
         ]
         return runFunctions + (asksUser ? makeElicitationHostFunctions(binding: binding) : [])

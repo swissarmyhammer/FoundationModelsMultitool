@@ -275,9 +275,16 @@ enum MultitoolTelemetry {
         /// The code of an error.
         case errorCode = "FoundationModelsMultitool.error.code"
 
-        /// The file or the folder of the output of a shell command. An answer
-        /// to a caller never has this path, thus only the log has it.
-        case shellOutputPath = "FoundationModelsMultitool.shell.output_path"
+        /// The POSIX code of an error, or of the error below it.
+        case posixCode = "FoundationModelsMultitool.error.posix_code"
+
+        /// Which file of the output of a shell command an operation was for:
+        /// `stdout`, `stderr` or `index`. It is a name, and not a path.
+        case shellOutputFile = "FoundationModelsMultitool.shell.output_file"
+
+        /// The operation on a file of the output of a shell command: `make`,
+        /// `write` or `read`.
+        case shellOutputAction = "FoundationModelsMultitool.shell.output_action"
 
         /// The name of an MCP method, for example `tools/call`.
         case methodName = "FoundationModelsMultitool.mcp.method"

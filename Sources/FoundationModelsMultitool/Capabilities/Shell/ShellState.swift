@@ -151,8 +151,8 @@ struct GrepResults: Sendable {
     /// The completion tokens of the commands that the scan could not search,
     /// because their files do not exist now.
     let gone: [String]
-    /// The searched commands that lost a part of their output. A match can be in
-    /// the lost part.
+    /// The searched commands that have output with no stored line. A match can
+    /// be in that part.
     let losses: [CommandLoss]
 
     /// The loss of one command.

@@ -572,10 +572,13 @@ and `r.commandID` are values. `r.lines` is the same array as `r.output` (the
 last lines of the output, each `N: text`), as `lines` is in
 `tools.shell.getLines` and `tools.files.read`. `r.lineCount` is the count of
 lines the command printed. `r.incompleteOutput` is there only when a part of
-the output is lost because it could not be stored, for example on a full disk.
-Its text tells the cause. The loss does not change `r.exitCode`.
+the output is not in the stored lines: a write failed (for example on a full
+disk), the output is longer than the size limit of the store, or it has binary
+content. Its text tells the cause. This does not change `r.exitCode`.
 `tools.shell.getLines` and `tools.shell.grepHistory` have the same field, and a
-host reads `outputLoss` of `ShellOutputChunkStream.snapshot(for:)`. A call that the snippet started and did not
+host reads `outputLoss` of `ShellOutputChunkStream.snapshot(for:)`. The result
+of `runCode` closes with the same text, thus the model also gets it when the
+snippet returns only a text of the output. A call that the snippet started and did not
 await is named in the result, and the result tells the model not to run it
 again.
 

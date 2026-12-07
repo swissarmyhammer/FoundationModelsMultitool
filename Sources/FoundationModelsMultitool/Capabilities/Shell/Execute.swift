@@ -272,6 +272,39 @@ extension Execute: SnippetOutputShaping {
     static let commandIDField = "commandID"
 }
 
+extension Execute: OutputLossTelling {
+
+    /// The loss of the stored output, and the failed read of the store: a
+    /// snippet that returns `r.stdout` leaves the two out.
+    func lossNotes(in fields: [String: InterpreterValue]) -> [String] {
+        Self.lossNotes(inReport: fields)
+    }
+
+    /// The notes about the missing output in the fields of a report.
+    ///
+    /// - Parameter fields: The fields.
+    /// - Returns: The notes, or an empty list.
+    static func lossNotes(inReport fields: [String: InterpreterValue]) -> [String] {
+        var notes = commandLossNotes(in: fields)
+        if case .string(let note)? = fields[outputNoteField], note.hasPrefix(unreadableOutputLead),
+            case .string(let commandID)? = fields[commandIDField]
+        {
+            notes.append(OutputLossRecord.note(note, ofCommand: commandID))
+        }
+        return notes
+    }
+
+    /// The note in ``lossField`` of a result about one command.
+    ///
+    /// - Parameter fields: The fields of the result.
+    /// - Returns: The note with the name of the command, or an empty list.
+    static func commandLossNotes(in fields: [String: InterpreterValue]) -> [String] {
+        guard case .string(let note)? = fields[lossField], case .string(let commandID)? = fields[commandIDField]
+        else { return [] }
+        return [OutputLossRecord.note(note, ofCommand: commandID)]
+    }
+}
+
 // MARK: - Running one command
 
 extension Execute {
@@ -692,7 +725,7 @@ extension Execute {
     /// none, and `outputNote` is absent unless the stored output ran past the
     /// tail or does not read. When it does not read, the count of its lines is
     /// not known, thus `lineCount` is absent. ``lossField`` is absent unless a
-    /// failed write lost a part of the output. An absent field is
+    /// part of the output is not in the stored lines. An absent field is
     /// left out of the object rather than written as null, which is what makes
     /// the rendered JSON read the way the sibling verbs' results read.
     ///
@@ -750,9 +783,10 @@ extension Execute {
             lineCount > tailLineCount ? .string(tailNote(shown: tailLineCount, of: lineCount)) : nil
     }
 
-    /// The name of the field that tells that a part of the output is lost. It
-    /// is absent when nothing is lost, thus a script can test it. Its text is
-    /// `ShellOutputLoss.note`.
+    /// The name of the field that tells that a part of the output is not in the
+    /// stored lines: a write failed, the output is longer than the size limit,
+    /// or it has binary content. It is absent when each line is there, thus a
+    /// script can test it. Its text is `ShellOutputLoss.note`.
     ///
     /// The results of `getLines` and `grepHistory` have a field with the same
     /// name. In the alphabet, the name is before `lineCount`, `lines` and
@@ -764,13 +798,16 @@ extension Execute {
     /// not the whole output.
     private static let outputNoteField = "outputNote"
 
+    /// The start of ``unreadableOutputNote(_:)``.
+    private static let unreadableOutputLead =
+        "The stored output of this command could not be read, thus the output here is not the whole output:"
+
     /// What the answer says when the store does not give the output of the run.
     ///
     /// - Parameter error: Why the store does not read.
     /// - Returns: The note.
     private static func unreadableOutputNote(_ error: any Error) -> String {
-        "The stored output of this command could not be read, thus the output here is not the whole output: "
-            + "\(error.localizedDescription)"
+        "\(unreadableOutputLead) \(error.localizedDescription)"
     }
 
     /// What the answer says when it carries the tail of a longer output.
@@ -1014,8 +1051,8 @@ struct Execute: Tool {
         r.lines is the same lines, each "N: text"; r.text is the output as one string; and \
         r.lineCount is how many lines it printed in all. A report you return or read shows only \
         the last 32 lines, so filter in the snippet and return what you found. \
-        When r.incompleteOutput is there, a part of the output is lost because it could not be \
-        stored, and the text tells why; r.exitCode is still correct. \
+        When r.incompleteOutput is there, a part of the output is missing from these lines, for \
+        example because it is too long to store, and the text tells why; r.exitCode is still correct. \
         A pending result is {pending: true, commandID}. \
         commandID is the run's completion token: \
         pass it to tools.shell.getLines to read everything the command printed so far, and to \

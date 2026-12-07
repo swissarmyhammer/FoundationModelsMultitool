@@ -1,28 +1,44 @@
-// `ShellOutputLoss` — what a failed write did to the stored output of a command.
+// `ShellOutputLoss` — the part of the output of a command that is not in its
+// stored lines.
 //
 // The end of a command and a loss of its output are two facts. A command can end
 // with exit code 0, at its time limit or by a signal, and a part of its output
-// can be lost in each case, for example on a full disk.
+// can be missing in each case.
 //
 // `ShellCommandOutput` makes this value, and it is the one source of the loss.
 // Each reader of the output gets its field or its text from it: the report of
 // `execute`, the value of a snippet, `getLines`, `grepHistory`, and the
-// `outputInfo(for:)` and the `snapshot(for:)` of `ShellOutputChunkStream`.
+// `outputInfo(for:)` and the `snapshot(for:)` of `ShellOutputChunkStream`. The
+// answer of `runCode` tells it too, because a snippet can return only a text of
+// the output. See `OutputLossTelling`.
 
 import Foundation
 
-/// The loss of a part of the stored output of one command, because a write
-/// failed.
+/// The part of the output of one command that is not in its stored lines.
 public struct ShellOutputLoss: Sendable, Equatable {
 
-    /// The reason of the system, for example `No space left on device (POSIX
-    /// error 28)`. It has no path.
-    public let reason: String
+    /// Why a part of the output is not in the stored lines.
+    public enum Cause: Sendable, Equatable {
+        /// A write failed, for example on a full disk.
+        ///
+        /// `reason` is the reason of the system, for example `No space left on
+        /// device (POSIX error 28)`. It has no path. `stoppedCommand` tells if
+        /// the shell stopped the command because of the failed write. It is
+        /// `false` when the command ended in a different way, for example with
+        /// an exit code, by a signal, at its time limit or by a cancel.
+        case failedWrite(reason: String, stoppedCommand: Bool)
 
-    /// Tells if the shell stopped the command because of the failed write. It
-    /// is `false` when the command ended in a different way, for example with an
-    /// exit code, by a signal, at its time limit or by a cancel.
-    public let stoppedCommand: Bool
+        /// The output is longer than the size limit of the store, in bytes.
+        case sizeLimit(byteCount: Int)
+
+        /// The output has a null byte. The store keeps the bytes after it, but
+        /// it makes no lines of them.
+        case binaryContent
+    }
+
+    /// Why a part is missing. When there is more than one cause, this is the
+    /// first one in the order of ``Cause``.
+    public let cause: Cause
 
     /// The bytes that arrived and that are in no stored line. A verb that reads
     /// lines does not give them.
@@ -34,18 +50,26 @@ public struct ShellOutputLoss: Sendable, Equatable {
     public let unstoredByteCount: Int
 
     /// The short text that the mark of a cut report has.
-    static let shortNote = "A part of the output of this command is lost."
+    static let shortNote = "A part of the output of this command is missing."
 
     /// The text about the loss, for a person or a model.
     public var note: String {
-        let cause =
-            stoppedCommand
-            ? "The command was stopped, because its output could not be written: \(reason)."
-            : "A part of the output of this command is lost, because it could not be written: \(reason). "
-                + "The loss did not change how the command ended."
+        let text =
+            switch cause {
+            case .failedWrite(let reason, stoppedCommand: true):
+                "The command was stopped, because its output could not be written: \(reason)."
+            case .failedWrite(let reason, stoppedCommand: false):
+                "A part of the output of this command is lost, because it could not be written: \(reason). "
+                    + "The loss did not change how the command ended."
+            case .sizeLimit(let byteCount):
+                "The output of this command is longer than the limit of \(byteCount) bytes, thus a part of it "
+                    + "is not stored."
+            case .binaryContent:
+                "The output of this command has binary content, thus the part from the line with the first null "
+                    + "byte is not stored as lines."
+            }
         let count = missingByteCount > 0 ? " \(missingByteCount) bytes of the output are not in the stored lines." : ""
-        return cause + count
-            + " The lines before that point are stored. A line that is not there can be in the lost part."
+        return text + count + " A line that is not in the stored lines can be in the missing part."
     }
 
     /// The reason of the system for an error, with no path.
@@ -66,7 +90,7 @@ public struct ShellOutputLoss: Sendable, Equatable {
     ///
     /// - Parameter error: The error.
     /// - Returns: The code, or `nil` for none.
-    private static func posixCode(of error: NSError) -> Int32? {
+    static func posixCode(of error: NSError) -> Int32? {
         if error.domain == NSPOSIXErrorDomain { return Int32(error.code) }
         return error.underlyingErrors.lazy.compactMap { posixCode(of: $0 as NSError) }.first
     }

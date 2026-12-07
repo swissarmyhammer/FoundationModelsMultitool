@@ -145,7 +145,7 @@ public struct ShellRawOutput: Sendable, Equatable {
 
     /// Tells if output is not stored: the store dropped it to stay under its own
     /// cap, or a write failed, for example on a full disk.
-    /// `ShellOutputSnapshot.outputLoss` tells of a failed write.
+    /// `ShellOutputSnapshot.outputLoss` tells the cause.
     ///
     /// After it is `true`, `bytes` holds a part of what the child wrote, and
     /// that part is **not necessarily the first part**: a cut can store fewer
@@ -222,8 +222,9 @@ public struct ShellOutputSnapshot: Sendable, Equatable {
     /// The stored bytes of the standard error, with the state of the capture.
     public let stderr: ShellRawOutput
 
-    /// What a failed write did to this output, or `nil` when no write failed. A
-    /// host that replaces its live text with this snapshot must tell it: the
+    /// The part of this output that is not in its stored lines, or `nil` when
+    /// each line is there. For binary content, the bytes here are complete, and
+    /// `unstoredByteCount` is 0. A host that replaces its live text with this snapshot must tell it: the
     /// live text can have more than the snapshot.
     public let outputLoss: ShellOutputLoss?
 
@@ -232,8 +233,8 @@ public struct ShellOutputSnapshot: Sendable, Equatable {
     /// - Parameters:
     ///   - stdout: The stored bytes and state of the standard output.
     ///   - stderr: The stored bytes and state of the standard error.
-    ///   - outputLoss: What a failed write did to the output. The default is
-    ///     `nil`: no write failed.
+    ///   - outputLoss: The part that is not in the stored lines. The default is
+    ///     `nil`: each line is there.
     public init(stdout: ShellRawOutput, stderr: ShellRawOutput, outputLoss: ShellOutputLoss? = nil) {
         self.stdout = stdout
         self.stderr = stderr
@@ -269,7 +270,8 @@ public struct ShellOutputInfo: Sendable, Equatable {
     /// of a failed write. See `ShellRawOutput.truncated`.
     public let truncated: Bool
 
-    /// What a failed write did to this output, or `nil` when no write failed.
+    /// The part of this output that is not in its stored lines, or `nil` when
+    /// each line is there.
     public let outputLoss: ShellOutputLoss?
 }
 

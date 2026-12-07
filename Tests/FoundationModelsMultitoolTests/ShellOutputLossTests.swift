@@ -127,6 +127,8 @@ struct ShellOutputLossTests {
         ]
 
         #expect(Set(readers.keys) == Set(run.capability.tools.map(\.name)), "a verb has no entry in the table")
+        // The answer of `runCode` reads the loss through this protocol.
+        #expect(run.capability.tools.allSatisfy { $0 is any OutputLossTelling })
         for (name, read) in readers {
             let text = try await read()
             #expect(text.contains("\"\(Self.lossField)\""), "\(name) gave: \(text)")
@@ -172,6 +174,152 @@ struct ShellOutputLossTests {
         let shown = try #require(shownPart(of: run.report), "the report was: \(run.report)")
         #expect(shown.contains("could not be written"), "the report was: \(run.report)")
         #expect(!shown.contains("\"status\""), "the cut must lose the end of the report")
+    }
+
+    // MARK: - A part that the store does not keep as lines
+
+    /// The cap of the stored output of ``cutCapability(size:)``, in bytes.
+    private static let smallCap = 14
+
+    /// Makes a capability whose store keeps only `size` bytes of a command.
+    private static func cutCapability(size: Int = smallCap) throws -> (ShellCapability, ShellRunner) {
+        let directory = TestSupport.makeTemporaryDirectory(named: "ShellOutputLossTests")
+        let state = try ShellState(preferredDirectory: directory.appendingPathComponent(".shell"))
+        var runner = ShellRunner(state: state, registry: ProcessRegistry())
+        runner.maxOutputSize = size
+        runner.defaultWorkingDirectory = directory.path
+        return (ShellCapability(runner: runner), runner)
+    }
+
+    /// The search gives no match, and the line that it looks for was printed.
+    @Test(
+        "a verb tells the part that is not in the lines, and the status stays completed",
+        arguments: [
+            ("printf 'line1\\nline2\\nline3\\n'", "limit of 14 bytes"),
+            ("printf 'a\\n\\000\\nline3\\n'", "binary content"),
+        ])
+    func eachVerbTellsAPartWithNoLines(command: String, cause: String) async throws {
+        let (_, runner) = try Self.cutCapability()
+        let report = try await Execute(runner: runner).call(arguments: ExecuteArguments(command: command))
+        let record = try #require(await runner.state.listCommands().first)
+        let lines = try await GetLines(state: runner.state).call(arguments: GetLinesArguments(commandID: record.id))
+        let found = try await GrepHistory(state: runner.state).call(arguments: GrepHistoryArguments(pattern: "line3"))
+
+        #expect(record.status == .completed && record.exitCode == 0)
+        #expect(found.total == 0)
+        #expect(report.contains("\"\(Self.lossField)\"") && report.contains(cause), "the report was: \(report)")
+        for note in [lines.incompleteOutput, found.incompleteOutput] {
+            #expect(note?.contains(cause) == true, "the note was: \(note ?? "none")")
+        }
+    }
+
+    // MARK: - A snippet that returns only a text
+
+    /// Each way a snippet gives the output of a command and leaves the field of
+    /// the loss out. The command `C` prints more than ``smallCap`` bytes.
+    private static let snippets: [String] = [
+        "const r = await tools.shell.execute({ command: C }); return r.stdout;",
+        "const r = await tools.shell.execute({ command: C }); return r.text;",
+        "const r = await tools.shell.execute({ command: C }); return r.output.filter((l) => /line3/.test(l)).length;",
+        "const r = await tools.shell.execute({ command: C }); console.log(r.stdout);",
+        "const r = await tools.shell.execute({ command: C }); throw new Error(r.stdout);",
+        "const r = await tools.shell.run({ command: C }); return r.stdout;",
+        "const r = await tools.bash({ command: C }); return r.stdout;",
+        "const r = await tools.console.exec({ command: C }); return r.stdout;",
+        "tools.shell.execute({ command: C }); return 1;",
+        "return await tools.runCode('const r = await tools.shell.execute({ command: ' + JSON.stringify(C) + ' }); return r.text;');",
+        "const r = await tools.shell.execute({ command: C }); "
+            + "return (await tools.shell.getLines({ commandID: r.commandID })).lines.join();",
+        "await tools.shell.execute({ command: C }); return (await tools.shell.grepHistory({ pattern: 'line3' })).total;",
+        // Python: a value before the cut, a value line that the cut divides, no
+        // value line, and a failure.
+        "import atexit\natexit.register(lambda: print('x' * 500))\nreturn 1",
+        "import os\nreturn 'x' * 500",
+        "import os\nprint('x' * 500)\nreturn 1",
+        "import os\nprint('x' * 500)\nraise ValueError('boom')",
+    ]
+
+    @Test("the answer of runCode tells the loss, also when the snippet returns only a text", arguments: snippets)
+    func theAnswerOfASnippetTellsTheLoss(snippet: String) async throws {
+        let isPython = snippet.hasPrefix("import")
+        // The line with the value of the Python program is shorter than 60 bytes.
+        let (capability, _) = try Self.cutCapability(size: isPython ? 60 : Self.smallCap)
+        let tool = MultiTool(registry: try MultiTool.Builder(mode: .open).withCapability(capability).buildRegistry())
+        let code = isPython ? snippet : "const C = \"printf 'line1\\\\nline2\\\\nline3\\\\n'\"; " + snippet
+
+        let answer = try await tool.call(arguments: RunCodeArguments(code: code))
+
+        #expect(answer.contains("is longer than the limit of"), "the answer was: \(answer)")
+        #expect(answer.contains(PythonSnippet.note) == isPython, "the answer was: \(answer)")
+        // Only the snippet that throws has a JavaScript error.
+        #expect(answer.contains("The snippet failed") == snippet.contains("throw new"), "the answer was: \(answer)")
+    }
+
+    @Test("a Python snippet whose first write fails tells the loss, with no stored line")
+    func aPythonSnippetWithNoStoredLineTellsTheLoss() async throws {
+        let (capability, runner) = try Self.cutCapability(size: ShellRunner.defaultMaxOutputSize)
+        let tool = MultiTool(registry: try MultiTool.Builder(mode: .open).withCapability(capability).buildRegistry())
+        let gate = try ShellCommandGate()
+        // The encoded command has no word that looks like JavaScript.
+        let wait = Data(gate.waitCommand.utf8).base64EncodedString()
+        let code = """
+            import base64, subprocess
+            subprocess.run(base64.b64decode('\(wait)'), shell=True)
+            return 'lost'
+            """
+
+        async let answer = tool.call(arguments: RunCodeArguments(code: code))
+        let token = try #require(await runner.state.waitForCommand(holding: "base64 --decode"))
+        let pid = try #require(await runner.state.groupToCancel(commandID: token)).pid
+        try #require(await runner.state.record(commandID: token)).output.failWrites()
+        try #require(try await gate.release(whileAlive: pid) == .reached)
+
+        let text = try await answer
+        #expect(text.contains("could not be written"), "the answer was: \(text)")
+        #expect(text.hasSuffix(PythonSnippet.note), "the answer was: \(text)")
+        #expect(try await runner.state.getLines(commandID: token).isEmpty)
+    }
+
+    @Test("a snippet with no loss has no note about one")
+    func aSnippetWithNoLossHasNoNote() async throws {
+        let (capability, _) = try Self.cutCapability()
+        let tool = MultiTool(registry: try MultiTool.Builder(mode: .open).withCapability(capability).buildRegistry())
+        let answer = try await tool.call(
+            arguments: RunCodeArguments(code: "return (await tools.shell.execute({ command: 'echo whole' })).stdout;"))
+
+        #expect(answer == "\"whole\"")
+    }
+
+    /// `status(token)` and `cancel(token)` give the report of a command as a
+    /// text, and a snippet can take only the lines of it.
+    @Test("the report in the status of an ended run tells the loss")
+    func theStatusOfARunTellsTheLoss() throws {
+        func notice(token: String) -> String? {
+            let record = OutputLossRecord()
+            let report = #"{"commandID":"run","incompleteOutput":"cut","output":[]}"#
+            let status = InterpreterValue.object(["completionToken": .string(token), "detail": .string(report)])
+            #expect(record.recordingReport(in: status) == status)
+            return record.notice
+        }
+
+        #expect(notice(token: "run")?.contains("Command run: cut") == true)
+        #expect(notice(token: "other") == nil, "the detail is not the report of this run")
+    }
+
+    /// The files of the first command are removed, thus its whole output does
+    /// not read, and the snippet returns only a text.
+    @Test("the answer of runCode tells the commands that a search left out")
+    func theAnswerTellsTheCommandsThatASearchLeftOut() async throws {
+        let (capability, runner) = try Self.cutCapability()
+        let tool = MultiTool(registry: try MultiTool.Builder(mode: .open).withCapability(capability).buildRegistry())
+        _ = try await Execute(runner: runner).call(arguments: ExecuteArguments(command: "echo hi"))
+        let record = try #require(await runner.state.listCommands().first)
+        try FileManager.default.removeItem(at: record.output.folder)
+
+        let answer = try await tool.call(
+            arguments: RunCodeArguments(code: "return (await tools.shell.grepHistory({ pattern: 'hi' })).total;"))
+
+        #expect(answer.contains("left them out: \(record.id)"), "the answer was: \(answer)")
     }
 
     // MARK: - No loss hides the end
@@ -244,16 +392,17 @@ struct ShellOutputLossTests {
         // A file where the folder must be.
         try Data().write(to: state.directory.appendingPathComponent("output"))
 
-        // The log is the one place that gets the path.
-        let error = try await TelemetryCapture.run(forbidding: []) { context in
+        let error = try await TelemetryCapture.run(forbidding: [directory.lastPathComponent]) { context in
             let error = try #require(
                 await #expect(throws: (any Error).self) {
                     _ = try await Execute(runner: ShellRunner(state: state)).call(
                         arguments: ExecuteArguments(command: "echo hi"))
                 })
-            let records = LogReadback.records(.shellOutputFileFailed, in: context)
-            let path = records.first?.metadataText(MultitoolTelemetry.LogMetadataKey.shellOutputPath)
-            #expect(path?.contains(directory.lastPathComponent) == true)
+            let record = try #require(LogReadback.records(.shellOutputFileFailed, in: context).first)
+            #expect(record.metadataText(MultitoolTelemetry.AttributeKey.completionToken)?.isEmpty == false)
+            #expect(record.metadataText(MultitoolTelemetry.LogMetadataKey.shellOutputFile) == "stdout")
+            #expect(record.metadataText(MultitoolTelemetry.LogMetadataKey.shellOutputAction) == "make")
+            #expect(record.metadataText(MultitoolTelemetry.LogMetadataKey.posixCode) == "\(ENOTDIR)")
             return error
         }
 
