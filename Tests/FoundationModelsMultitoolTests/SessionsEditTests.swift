@@ -279,10 +279,9 @@ struct SessionsEditTests {
         #expect(!called.answer.codes.isEmpty)
     }
 
-    @Test("an edit that must remove a stored tag outside the tag rule changes no field")
-    func aStoredTagOutsideTheRuleChangesNothing() async throws {
+    @Test("an edit of the tags removes a stored tag outside the tag rule")
+    func aStoredTagOutsideTheRuleGoesAway() async throws {
         let storedTags: Set<String> = ["my tag"]
-        let start = try await Self.session(tags: storedTags) { _ in }
         let byTool = try await Self.session(tags: storedTags) { directory in
             try await Self.call(Self.editOp, [("title", Self.newTitle), ("tags", ["new"])], on: directory)
         }
@@ -291,10 +290,25 @@ struct SessionsEditTests {
                 "updateSession(input: {id: $id, title: \"\(Self.newTitle)\", tags: [\"new\"]})", on: directory)
         }
 
-        #expect(byTool.answer.contains("\"my tag\" in tags is not a valid tag"), "answer: \(byTool.answer)")
-        #expect(byGraph.answer.toolAnswers == [byTool.answer])
-        #expect(byTool.session == start.session)
-        #expect(byGraph.session == start.session)
+        #expect(byTool.session.tags == ["new"], "answer: \(byTool.answer)")
+        #expect(byTool.session.title == Self.newTitle)
+        #expect(byGraph.session.tags == ["new"], "errors: \(byGraph.answer.messages)")
+        #expect(byGraph.session.title == Self.newTitle)
+    }
+
+    @Test("untag session removes a stored tag outside the rule, and ignores a tag that the session does not have")
+    func anUntagHasNoTagRule() async throws {
+        let storedTags: Set<String> = ["my tag", "kept"]
+        let byTool = try await Self.session(tags: storedTags) { directory in
+            try await Self.call("untag session", [("tags", ["my tag", "not here"])], on: directory)
+        }
+        let byGraph = try await Self.session(tags: storedTags) { directory in
+            try await Self.mutate("untagSession(input: {id: $id, tags: [\"my tag\", \"not here\"]})", on: directory)
+        }
+
+        #expect(byTool.session.tags == ["kept"], "answer: \(byTool.answer)")
+        #expect(byGraph.session.tags == ["kept"], "errors: \(byGraph.answer.messages)")
+        #expect(byGraph.answer.codes.isEmpty)
     }
 
     /// The blank values of a key, as JSON.

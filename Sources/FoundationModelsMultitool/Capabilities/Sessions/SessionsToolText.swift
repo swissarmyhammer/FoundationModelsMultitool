@@ -90,7 +90,7 @@ enum SessionsToolText {
 
     /// The rule of a valid tag, for each corrective about a tag.
     static let tagRule =
-        "A tag has 1 to \(SessionsToolInput.maximumTagLength) characters: letters, digits, -, _, : and ."
+        "A tag has 1 to \(SessionTagRule.lengthLimit) characters: letters, digits, -, _, : and ."
 
     /// The mark of the caller session in a listing and in the facts.
     static let callerMark = "(you)"

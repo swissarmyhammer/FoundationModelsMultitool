@@ -172,9 +172,8 @@ extension SessionsToolContext {
             throw SessionsRefusal(.invalidSession, SessionsToolText.nothingToChange)
         }
 
-        if let tags, !tags.added.isEmpty, !tags.removed.isEmpty {
-            try SessionsToolInput.requireValidTags(tags.added.union(tags.removed))
-        }
+        // The add is the first write, and it refuses a tag outside the rule. So
+        // an edit with such a tag changes nothing.
         if let tags, !tags.added.isEmpty {
             summary = try await directory.addTags(tags.added, to: target)
         }
