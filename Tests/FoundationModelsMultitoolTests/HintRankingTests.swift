@@ -6,25 +6,17 @@ import Testing
 /// Holds the did-you-mean ranker to naming the RUNNER for a guess that asks to
 /// run a command, over the nine-entry files-and-shell surface.
 ///
-/// **Why this suite exists.** `UnknownToolHint` answers a guess that resembles
-/// no catalog name with `MultiTool.RegistryBundle.hintSearcher`, and that
-/// searcher fuses three ranked lists: BM25, character-trigram Dice, and cosine.
-/// The trigram list is a list of SPELLING, and it is measured over the whole
-/// rendered block. A guess spelled out as a plain-language intent shares its
-/// trigrams with every block that holds the words, so that list falls to an
-/// order by the size of the block: `shell.execute` renders the largest block of
-/// the nine and `shell.getLines` the smallest. Card `^pwn02m4` measured the
-/// result — `terminal.runCommand`, `bash.run` and `terminal.runTests` were each
-/// answered with the verb that READS what a command printed, although BM25 and
-/// cosine both named the runner first — and dropped the trigram weight for this
-/// searcher alone. See ``MultiTool/hintSearchWeights``.
+/// **Why this suite exists.** Card `^pwn02m4` measured that
+/// `terminal.runCommand`, `bash.run` and `terminal.runTests` were each answered
+/// with the verb that READS what a command printed. The old registry compared
+/// the trigrams of the guess with the whole block, so the shortest block won.
+/// The registry now compares them with each short text of an entry, and this
+/// package has no weights of its own (^ze55bj7). This suite holds the result.
 ///
 /// **What it holds, and what it cannot.** This suite builds the bundle with no
-/// embedder, so it reads the BM25 list alone and the reading is exact and
-/// costs no model. The gated `UnknownToolHintLiveTests` holds the same three
-/// guesses with the shipped embedder behind them, where cosine ranks as well.
-/// This suite is the fast guard that the weights are still the shipped ones,
-/// and that the reader verbs do not take the word `run` back from the runner.
+/// embedder, so the reading is exact and costs no model. The gated
+/// `UnknownToolHintLiveTests` holds the same three guesses with the shipped
+/// embedder behind them.
 @Suite("HintRankingTests")
 struct HintRankingTests {
 
@@ -45,13 +37,9 @@ struct HintRankingTests {
     /// The wrong `tools.*` paths that each ask to run a command, and that the
     /// keyword ranking answers with the runner.
     ///
-    /// `bash.run` and `terminal.runTests` each spell out to one matching word,
-    /// `run`. BM25 names the runner for them only because `run` is the runner's
-    /// word alone: the two reader verbs call a shell command a "command", and
-    /// never a "run". When the readers called it a "run", they held the word as
-    /// often as the runner did in shorter blocks, and BM25 ranked
-    /// `shell.getLines` first for both guesses (card `^hd8266a`, measured
-    /// 2026-09-28). These two guesses guard that wording.
+    /// `bash.run` and `terminal.runTests` have one word that matches, `run`. It
+    /// is another name of the runner, and the two reader verbs call a shell
+    /// command a "command", and never a "run" (card `^hd8266a`).
     private static let runACommandGuesses = [
         "terminal.runCommand", "bash.run", "terminal.runTests",
     ]
@@ -100,6 +88,30 @@ struct HintRankingTests {
                 \(resolution.suggestedPaths), and \(Self.runnerPath) is the verb that runs one
                 """
             )
+        }
+    }
+
+    /// Each wrong path in a real group, with the paths its hint names. The last
+    /// one asks a question, and a question never gets a verb that writes.
+    private static let nearPaths = [
+        ("files.raed", ["files.read", "files.edit", "files.list"]),
+        ("files.exists", ["files.list", "files.glob", "files.read"]),
+    ]
+
+    @Test("a wrong path in a real group gets each near path of the search, and not only one")
+    func aWrongPathInARealGroupGetsTheNearPaths() async throws {
+        let (registry, bundle) = try makeBundle()
+        for (guess, expected) in Self.nearPaths {
+            let resolution = try #require(
+                await UnknownToolHint.hint(
+                    message: "TypeError: tools.\(guess) is not a function",
+                    snippet: "const answer = await tools.\(guess)();",
+                    surface: registry.surface,
+                    searcher: bundle.hintSearcher
+                )
+            )
+
+            #expect(resolution.suggestedPaths == expected, "guess: \(guess)")
         }
     }
 }

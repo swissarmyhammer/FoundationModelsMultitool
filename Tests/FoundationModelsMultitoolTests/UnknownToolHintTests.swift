@@ -49,19 +49,10 @@ struct UnknownToolHintTests {
     /// Every hint opens with `tools.<the guess>` followed by
     /// ``UnknownToolHint/missingPathPhrase``, so asserting
     /// that the output contains the *suggested* name passes on that echo alone
-    /// whenever the guess spells the real name inside itself — which every
-    /// containment-tier guess does, by definition. The tests below assert on
+    /// whenever the guess spells the real name inside itself. The tests below
+    /// assert on
     /// the rendered `declare function` line instead: that text appears only in
     /// a real suggestion block.
-    ///
-    /// The guess itself is `getCitiesVisited` rather than `getCitiesOnTrip`
-    /// for margin. `getCitiesOnTrip` scores exactly 0.2000 against `getTrip`
-    /// — `similarityThreshold` itself, cleared only because the comparison is
-    /// `>=` — and `getTrip` is a name this very file's `travelCatalog()`
-    /// carries, so adding it to any catalog here would have made a
-    /// zero-margin pair live and re-tiered a test silently. `getCitiesVisited`
-    /// contains `getCities` (score 1.0) and scores at most 0.0556 against
-    /// every other name in this file, 0.144 clear of the threshold.
     private static let citiesGuess = "getCitiesVisited"
 
     @Test("calling an unknown tools.* name suggests the closest real path")
@@ -143,15 +134,9 @@ struct UnknownToolHintTests {
         #expect(output.contains("declare function getWeather("))
     }
 
-    /// The catalog-relevance tier's own coverage — the only test that reaches
-    /// it, so the pair has to be one tier 1 genuinely cannot settle.
-    ///
-    /// `getItinerary` is contained by no catalog name and contains none, and
-    /// its best character-trigram Jaccard against any entry is ≈0.07 (against
-    /// `getTrip`, sharing only the `get` trigram) — far under
-    /// `similarityThreshold`. So tier 1 finds nothing and ranking falls
-    /// through to what the entries are *for*, where `getTrip`'s rendered
-    /// block is the only one that says "itinerary".
+    /// A guess that is a synonym and not a spelling mistake: `getItinerary`
+    /// shares only the word `get` with each name of the catalog, and only the
+    /// block of `getTrip` says "itinerary".
     @Test("an invented name resembling nothing still resolves by catalog relevance")
     func inventedGetItineraryResolvesToGetTrip() async throws {
         let registry = try MultiTool.Builder(mode: .open).addTools(Self.travelCatalog()).buildRegistry()
@@ -170,15 +155,10 @@ struct UnknownToolHintTests {
 
         let output = try await multiTool.call(arguments: RunCodeArguments(code: "return tools.getItinerary();"))
 
-        // Measured 2026-08-07: asked for its full ranking, the searcher
-        // answers `get itinerary` over this catalog with exactly
-        // `["getTrip", "getWeather"]`, in that order, and adds nothing at a
-        // higher limit. `relevanceSuggestionLimit` is 1, so a hint from this
-        // tier shows only the first — and this assertion is what holds that
-        // cut in place. `getWeather` has nothing to do with looking up a
-        // trip; it ranks only because tier 2's ordering is relative, with no
-        // absolute floor, and naming it hands a model that just guessed a
-        // function name one more name to guess.
+        // `getWeather` also ranks for `get itinerary`, after `getTrip`. It has
+        // nothing to do with a trip: an order has no absolute floor, and a
+        // second name hands a model that just guessed a function name one more
+        // name to guess.
         #expect(!output.contains("tools.getWeather"))
     }
 
@@ -283,9 +263,7 @@ struct UnknownToolHintTests {
             message: message,
             snippet: snippet,
             surface: registry.surface,
-            searcher: MetadataSearcher(
-                index: MetadataIndex(items: registry.surface.entries), mode: .retrieval,
-                embedder: nil, selection: nil)
+            searcher: MetadataSearcher(items: registry.surface.entries, mode: .retrieval)
         )
     }
 
@@ -304,20 +282,20 @@ struct UnknownToolHintTests {
         )
     }
 
-    @Test("a guess that resembles a real name is recorded against the resemblance tier")
-    func resemblanceTierIsRecordedInTheLogMessage() async throws {
+    @Test("a guess that is almost a real name is recorded with that name")
+    func anAlmostRealNameIsRecordedInTheLogMessage() async throws {
         let resolution = try #require(await Self.resolve("getWeatherOutlook"))
 
         #expect(resolution.imaginedPath == "getWeatherOutlook")
-        #expect(resolution.tier == .nameResemblance)
+        #expect(resolution.tier == .catalogRelevance)
         #expect(resolution.suggestedPaths == ["getWeather"])
         #expect(
             ImaginedToolLogRecord(metadata: resolution.logMetadata)
-                == ImaginedToolLogRecord(imagined: "getWeatherOutlook", tier: "resemblance", suggested: ["getWeather"])
+                == ImaginedToolLogRecord(imagined: "getWeatherOutlook", tier: "relevance", suggested: ["getWeather"])
         )
     }
 
-    @Test("a guess that resembles nothing is recorded against the relevance tier")
+    @Test("a guess that is a synonym is recorded with the entry that the search found")
     func relevanceTierIsRecordedInTheLogMessage() async throws {
         let resolution = try #require(await Self.resolve("getItinerary"))
 
@@ -377,7 +355,7 @@ struct UnknownToolHintTests {
             records == [
                 ImaginedToolLogRecord(
                     imagined: Self.emittedGuess,
-                    tier: "resemblance",
+                    tier: "relevance",
                     suggested: ["getWeather"]
                 )
             ]

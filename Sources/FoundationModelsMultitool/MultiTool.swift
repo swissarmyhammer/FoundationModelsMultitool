@@ -166,9 +166,13 @@ extension MultiTool {
         ///   - embedder: the embedder both `searchTools`'s searcher and
         ///     `runCode`'s did-you-mean ranker rank with, or `nil` (the
         ///     default) for keyword-only ranking. Without it the registry
-        ///     reports `no embedder configured` on every search. The catalog
-        ///     is embedded at the first search, so this call still starts
-        ///     nothing and awaits nothing.
+        ///     reports `no embedder configured` on every search. The first
+        ///     search starts the embed of the catalog and does not wait for
+        ///     it, so this call starts nothing and awaits nothing. Give an
+        ///     embedder with an `embeddingIdentity`: the open sessions with an
+        ///     equal catalog then share one embed. With no identity each
+        ///     searcher embeds the catalog, and this call writes one
+        ///     `catalog embedding not shared` log record.
         ///   - sampleModel: the model that writes the runnable sample snippet
         ///     of `searchTools`, or `nil` (the default) to leave sample
         ///     generation unconfigured, so `searchTools` answers with
@@ -221,36 +225,7 @@ extension MultiTool {
             embedder: (any PooledEmbedding)? = nil,
             sampleModel: (any LanguageModel)? = nil
         ) throws -> (tools: [any Tool], staging: any RegistryStaging) {
-            try makeSessionToolsAndStaging(
-                selection: selection, embedder: embedder, sampleModel: sampleModel, indexCache: .shared)
-        }
-
-        /// ``makeSessionToolsAndStaging(selection:embedder:sampleModel:)``
-        /// with the cache that gives the search index and the shared catalog
-        /// embed. Each session over an equal catalog uses the index that the
-        /// cache built one time. Each open session with an equal catalog and
-        /// the same embedder shares one catalog embed. A host uses the form
-        /// with no cache, which uses ``SearchIndexCache/shared``. A test gives
-        /// a cache of its own, so that no other test changes what the cache
-        /// holds, and reads ``SearchIndexCache/builds`` and
-        /// ``SearchIndexCache/sharedEmbeddings``.
-        ///
-        /// - Parameters:
-        ///   - selection: see ``makeSessionTools(selection:embedder:sampleModel:)``.
-        ///   - embedder: see ``makeSessionTools(selection:embedder:sampleModel:)``.
-        ///   - sampleModel: see
-        ///     ``makeSessionTools(selection:embedder:sampleModel:)``.
-        ///   - indexCache: the cache of the search index.
-        /// - Returns: the tools in mount order, and the staging half of the
-        ///   holder they share.
-        /// - Throws: what ``makeSessionTools(selection:embedder:sampleModel:)``
-        ///   throws.
-        public func makeSessionToolsAndStaging(
-            selection: SearchToolsTool.SelectionFactory?,
-            embedder: (any PooledEmbedding)?,
-            sampleModel: (any LanguageModel)?,
-            indexCache: SearchIndexCache
-        ) throws -> (tools: [any Tool], staging: any RegistryStaging) {
+            CatalogEmbedding.reportIfNotShared(embedder)
             // No `wait` tool in either mode. A wait inside a submission holds
             // the model for every session on it, and a settled background run
             // comes back to the session as mail (Router `generation-queue.md`
@@ -260,7 +235,7 @@ extension MultiTool {
                     current: RegistryBundle(
                         registry: self,
                         shape: RegistryBundleShape(
-                            bindsSearchTools: false, discovery: .none, embedder: embedder, indexCache: indexCache)))
+                            bindsSearchTools: false, discovery: .none, embedder: embedder)))
                 return ([MultiTool(holder: holder)], holder)
             }
             let holder = RegistryHolder(
@@ -271,8 +246,7 @@ extension MultiTool {
                         discovery: .configured(
                             selection: try SearchToolsTool.makeSelection(
                                 selection, ids: surface.entries.map(\.path))),
-                        embedder: embedder,
-                        indexCache: indexCache)))
+                        embedder: embedder)))
             let searchTools = SearchToolsTool(
                 holder: holder,
                 sample: SearchToolsTool.makeSample(model: sampleModel)

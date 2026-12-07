@@ -38,7 +38,7 @@ private let overBudgetQueries = [
 /// the size today is not that number; each under-budget run prints the size
 /// it assembled, and the surface stays far under the budget. Every run of it
 /// therefore takes the under-budget path of
-/// `SelectionTier.search(intent:limit:)`. This suite takes the other path.
+/// the selection tier of the registry. This suite takes the other path.
 /// It mounts the files and shell capabilities beside
 /// four connected MCP servers of ten verbs each — the shape a host builds
 /// when it connects an issue tracker, a database, an observability stack and

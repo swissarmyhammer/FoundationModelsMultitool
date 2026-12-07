@@ -34,7 +34,7 @@ public struct SearchToolsArguments: Sendable {
 /// The selection tier, when one is configured, answers only *what* is
 /// relevant — ids, which the tier holds to the current candidate set.
 /// `SearchToolsTool` owns how that answer reaches the caller: each selected
-/// entry's `Match.item.block` spliced **verbatim**, never re-derived or
+/// entry's `block` spliced **verbatim**, never re-derived or
 /// re-rendered, plus its runnable, namespace-qualified example.
 public struct SearchToolsTool: Tool {
     /// This tool's `Tool`-protocol name, always `"searchTools"`.
@@ -56,7 +56,8 @@ public struct SearchToolsTool: Tool {
         way to see them. Call searchTools before you answer any request, passing the
         user's own request as the query; describe the task in plain language and you
         get back the relevant tool-functions, each with its typed signature, purpose,
-        and a runnable example. Search again for every further capability the request
+        and a runnable example. The task is plain words about the work, not a query
+        with operators. Search again for every further capability the request
         needs, and say so and name the capability when nothing relevant comes back.
         Never name a function yourself, and never ask the user for data a function can
         fetch.
@@ -134,60 +135,36 @@ public struct SearchToolsTool: Tool {
         self.sample = sample
     }
 
-    /// The searcher over `entries` a `searchTools` tool forwards to, in
-    /// `.auto` mode: selection when `selection` is configured, retrieval
-    /// alone otherwise. The index of `entries` comes from
-    /// ``SearchIndexCache/shared``, so an equal catalog is not indexed again.
+    /// The searcher over `entries` that a `searchTools` tool forwards to: the
+    /// selection tier when `selection` is configured, retrieval alone
+    /// otherwise.
     ///
     /// The one place a discovery searcher is built. `init(registry:...)`
     /// builds one here for a fixed catalog, and `MultiTool.RegistryBundle`
     /// builds one here for each bundle of a shared holder.
     ///
-    /// **Why the catalog is not embedded here.** A bundle is built
-    /// synchronously: `RegistryBundle.init` runs under the holder's lock at
-    /// every surface swap, and `makeSessionToolsAndStaging` starts no task of
-    /// its own (`SurfaceRefresher.swift` states that rule). Embedding a
-    /// catalog is an `async` call on a model. The registry reconciles the two
-    /// itself: a `MetadataSearcher` built synchronously with an embedder
-    /// embeds every not-yet-embedded entry inside its **first** `search`, one
-    /// time, and every later search finds the work done. Until that first
-    /// search the catalog is keyword-searchable, which is what the registry
-    /// promises of an index that is still catching up.
+    /// **The mode is `.selection` or `.retrieval`, and not `.auto`.** With
+    /// `.auto`, a selection session that fails gives the order of the
+    /// retrieval tier, and the model reads a list that nothing selected as if
+    /// it were selected. With `.selection`, the error goes to the caller.
     ///
-    /// A searcher built with no embedder skips the step and stays what it
-    /// was: BM25 and trigram alone, with the registry reporting
-    /// `.embeddingUnavailable` on each search. A transient embed failure
-    /// leaves the searcher keyword-only for the life of its bundle — the
-    /// registry marks the catch-up done on every exit — and the next surface
-    /// swap builds a fresh bundle that embeds again.
+    /// **No search waits for the embeddings.** The first search starts the
+    /// embed of the catalog. Until it ends, the retrieval tier ranks with the
+    /// keyword signals, and the registry reports `.embeddingUnavailable`. A
+    /// failed embed is tried again by the next searcher.
     ///
     /// - Parameters:
     ///   - entries: the catalog to index.
     ///   - selection: the selection tier, or `nil` for retrieval alone.
-    ///   - embedder: the embedder the searcher ranks with from its first
-    ///     search on, or `nil` for keyword-only ranking.
+    ///   - embedder: the embedder the searcher ranks with, or `nil` for
+    ///     keyword-only ranking.
     /// - Returns: the searcher.
     static func makeSearcher(
         over entries: [APISurface.Entry], selection: SelectionConfig?, embedder: (any PooledEmbedding)?
     ) -> MetadataSearcher<APISurface.Entry> {
-        makeSearcher(over: SearchIndexCache.shared.index(for: entries), selection: selection, embedder: embedder)
-    }
-
-    /// The searcher over a built `index` that a `searchTools` tool forwards
-    /// to, as ``makeSearcher(over:selection:embedder:)`` describes. A
-    /// `MultiTool.RegistryBundle` gives the index that its hint searcher also
-    /// uses, so the bundle builds its index one time.
-    ///
-    /// - Parameters:
-    ///   - index: the built index of the catalog.
-    ///   - selection: the selection tier, or `nil` for retrieval alone.
-    ///   - embedder: the embedder the searcher ranks with from its first
-    ///     search on, or `nil` for keyword-only ranking.
-    /// - Returns: the searcher.
-    static func makeSearcher(
-        over index: MetadataIndex<APISurface.Entry>, selection: SelectionConfig?, embedder: (any PooledEmbedding)?
-    ) -> MetadataSearcher<APISurface.Entry> {
-        MetadataSearcher(index: index, mode: .auto, embedder: embedder, selection: selection)
+        MetadataSearcher(
+            items: entries, mode: selection == nil ? .retrieval : .selection, embedder: embedder,
+            selection: selection)
     }
 
     /// The searcher and the limit one call uses, read at the call.
@@ -210,10 +187,9 @@ public struct SearchToolsTool: Tool {
     /// Creates a `searchTools` tool over a registry, with the models the host
     /// picked.
     ///
-    /// This path builds its searcher in `.auto` mode, never `.selection`. With
-    /// no selection tier configured, `.auto` answers by retrieval alone, with
-    /// no session and no tokens. Discovery then degrades, instead of requiring
-    /// a second model call by construction.
+    /// With no selection tier configured, the searcher answers by retrieval
+    /// alone, with no session and no tokens. Discovery then degrades, instead
+    /// of requiring a second model call by construction.
     ///
     /// The selection tier is made here, one time, for the ids of the whole
     /// catalog. Over budget, the tier prompts one slice of the catalog at a
@@ -225,13 +201,15 @@ public struct SearchToolsTool: Tool {
     ///   - registry: the catalog whose entries become the searcher's
     ///     catalog, and whose ids `selection` receives.
     ///   - selection: makes the selection tier for the catalog ids, or `nil`
-    ///     to leave the selection tier unconfigured — `.auto` then always
+    ///     to leave the selection tier unconfigured: the searcher then
     ///     answers via retrieval alone. See ``SelectionFactory``.
     ///   - embedder: the embedder the searcher ranks with, or `nil` (the
     ///     default) for keyword-only ranking, which the registry reports on
-    ///     every search as `no embedder configured`. The catalog is embedded
-    ///     at the first search, never at this call — see
-    ///     ``makeSearcher(over:selection:embedder:)``.
+    ///     every search as `no embedder configured`. The first search starts
+    ///     the embed of the catalog, never this call — see
+    ///     ``makeSearcher(over:selection:embedder:)``. An embedder with no
+    ///     `embeddingIdentity` gives one `catalog embedding not shared` log
+    ///     record.
     ///   - limit: the maximum number of matches to request per call. Defaults
     ///     to `nil`, which resolves to `registry.surface.entries.count` — so
     ///     nothing the searcher legitimately matched is ever truncated.
@@ -248,6 +226,7 @@ public struct SearchToolsTool: Tool {
         limit: Int? = nil,
         sampleModel: (any LanguageModel)? = nil
     ) throws {
+        CatalogEmbedding.reportIfNotShared(embedder)
         self.init(
             searcher: Self.makeSearcher(
                 over: registry.surface.entries,
@@ -263,8 +242,8 @@ public struct SearchToolsTool: Tool {
     /// - Parameter arguments: the plain-language goal to search for.
     /// - Returns: the text describing the matched tool-functions, led by a
     ///   validated runnable snippet when one was generated — see
-    ///   `format(task:matches:sample:)`.
-    /// - Throws: whatever `searcher.search(intent:limit:)` throws, and
+    ///   `format(task:entries:sample:)`.
+    /// - Throws: whatever the search of the registry throws, and
     ///   ``DiscoverySearcherMissing`` from a shared holder with no discovery
     ///   searcher. An error of the selection session comes out of the search
     ///   unchanged, so the model reads it as the error of this call, and not
@@ -289,19 +268,19 @@ public struct SearchToolsTool: Tool {
             // swap at the next submission boundary, and this call searches the one
             // current when it started.
             let (searcher, limit) = try resolveCatalog()
-            let matches = try await MultitoolTelemetry.traced(
+            let entries = try await MultitoolTelemetry.traced(
                 .searchToolsSearch, attributes: [.searchLimit: limit]
             ) { span in
-                let found = try await searcher.search(intent: arguments.task, limit: limit)
+                let found = try await searcher.entries(forPlainText: arguments.task, limit: limit)
                 span.attributes[MultitoolTelemetry.AttributeKey.matchCount.rawValue] = found.count
                 return found
             }
             let sample = try await MultitoolTelemetry.traced(
-                .searchToolsSample, attributes: [.matchCount: matches.count]
+                .searchToolsSample, attributes: [.matchCount: entries.count]
             ) { _ in
-                await generateSample(forTask: arguments.task, over: matches.map(\.item))
+                await generateSample(forTask: arguments.task, over: entries)
             }
-            return Self.format(task: arguments.task, matches: matches, sample: sample)
+            return Self.format(task: arguments.task, entries: entries, sample: sample)
         }
     }
 
@@ -410,7 +389,7 @@ public struct SearchToolsTool: Tool {
     /// Formats a search result into the text the model reads.
     ///
     /// One block per matched function, each entry's
-    /// verbatim `Match.item.block` — the `// tools.<path>` banner naming its
+    /// verbatim `block` — the `// tools.<path>` banner naming its
     /// fully-qualified call path, followed by its unmodified `declare
     /// function`/JSDoc source (`ToolDescriptor` fields are always
     /// unqualified; `path`/`block` carry the namespace — see
@@ -420,7 +399,7 @@ public struct SearchToolsTool: Tool {
     /// embedded `@example` line just displayed.
     ///
     /// **The order of the blocks, and it is a rule.** The blocks stand in the
-    /// order `matches` arrives in, and this function sorts nothing. The model
+    /// order `entries` arrives in, and this function sorts nothing. The model
     /// reaches for the first tool it reads, so that order is the answer this
     /// package gives, and it is this:
     ///
@@ -435,16 +414,8 @@ public struct SearchToolsTool: Tool {
     ///    spliced one time, and the list is cut to the limit of the call
     ///    after every slice has answered.
     ///
-    /// **The score is not the order key, and it cannot be.** A tier match is
-    /// scored `1 / rank` by its position *in its own slice*
-    /// (`SelectionTier.orderScore(rank:)`), so the first pick of every slice
-    /// scores `1.0` and a sort by score could not tell the slices apart. The
-    /// order above is the tier's merge order carried through
-    /// `MetadataSearcher`, which maps the tier's matches one for one and
-    /// never re-sorts them. `OverBudgetSelectionOrderTests` holds the rule
-    /// over a real above-budget surface, and no change in the ranker is
-    /// needed for it: catalog order between slices is what the tier already
-    /// does.
+    /// `OverBudgetSelectionOrderTests` holds the rule over a real above-budget
+    /// surface.
     ///
     /// When `sample` is a snippet the runnable snippet **leads**, and the
     /// signature blocks follow it as supporting material: the deliverable is
@@ -459,18 +430,18 @@ public struct SearchToolsTool: Tool {
     /// - Parameters:
     ///   - task: the plain-language goal passed to `searchTools`, echoed in the
     ///     header line.
-    ///   - matches: the searcher's decoded result.
+    ///   - entries: the matched entries, in the order of the search.
     ///   - sample: what the sample step gave. Defaults to
     ///     ``SampleOutcome/absent``, the signatures-only result.
     /// - Returns: the formatted text.
     static func format(
-        task: String, matches: [Match<APISurface.Entry>], sample: SampleOutcome = .absent
+        task: String, entries: [APISurface.Entry], sample: SampleOutcome = .absent
     ) -> String {
-        guard !matches.isEmpty else {
+        guard !entries.isEmpty else {
             return "searchTools(\"\(task)\") found no matching functions."
         }
-        let blocks = matches
-            .map { match in "\(match.item.block)\nExample: \(match.item.qualifiedExample)" }
+        let blocks = entries
+            .map { entry in "\(entry.block)\nExample: \(entry.qualifiedExample)" }
             .joined(separator: "\n\n")
         let signaturesOnly = "searchTools(\"\(task)\") found:\n" + blocks + "\n\n"
         switch sample {

@@ -296,13 +296,17 @@ enum MultitoolTelemetry {
         /// up. It is a name, not an argument and not a value.
         case imaginedPath = "FoundationModelsMultitool.hint.imagined_path"
 
-        /// The tier that answered an imagined path: `resemblance`,
-        /// `relevance`, `none`, `group` or `alias`.
+        /// What answered an imagined path: `relevance`, `none`, `group`,
+        /// `alias` or `top-level`.
         case suggestionTier = "FoundationModelsMultitool.hint.tier"
 
         /// The catalog paths that the hint of an imagined path names, as an
         /// array of names.
         case suggestedPaths = "FoundationModelsMultitool.hint.suggested_paths"
+
+        /// The type name of the embedder of a ``LogMessage/catalogEmbeddingNotShared``
+        /// record. The name is a constant of the host code.
+        case embedderType = "FoundationModelsMultitool.search.embedder_type"
 
         /// Where and why a schema element widened to `any`. The text holds
         /// schema names only: the property path, the `$ref` name or the type
@@ -359,6 +363,11 @@ enum MultitoolTelemetry {
         /// Level: `notice`. A host collects these records to learn the names
         /// that its model expects.
         case imaginedTool = "imaginedTool"
+
+        /// The embedder of a session has no `embeddingIdentity`, thus the
+        /// vectors of the tool catalog are not shared, and each session embeds
+        /// the catalog again. Level: `notice`.
+        case catalogEmbeddingNotShared = "catalog embedding not shared"
 
         /// The token counter of the host failed for the result of a call. The
         /// model then reads the full result. Level: `error`.

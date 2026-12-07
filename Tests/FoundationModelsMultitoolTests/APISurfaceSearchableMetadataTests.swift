@@ -10,6 +10,9 @@ import Testing
 /// same identity the plan's "conform, don't wrap" approach calls for.
 @Suite("APISurfaceSearchableMetadata")
 struct APISurfaceSearchableMetadataTests {
+    /// Owns the temporary directories of one test.
+    private let scratch = TestScratch()
+
     @Test("a standalone entry's id and renderBlock() are its path and block")
     func standaloneEntryIdAndRenderBlockMatchPathAndBlock() throws {
         let surface = try MultiTool.Builder(mode: .open).addTool(WeatherTool()).build()
@@ -78,23 +81,43 @@ struct APISurfaceSearchableMetadataTests {
         }
     }
 
-    @Test("renderIndexedText(from:) is the full block, so BM25 and the trigram index read the signature")
-    func indexedTextIsTheFullBlock() throws {
-        let entry = try Self.githubCreateIssueEntry()
+    @Test("the search metadata has the name and the complete description of the tool")
+    func searchMetadataHasNameAndDescription() throws {
+        let values = try Self.githubCreateIssueEntry().searchMetadata.values
 
-        #expect(entry.renderIndexedText(from: entry.renderBlock()) == entry.block)
+        #expect(values[SearchMetadata.Key.name] == [.text("createIssue")])
+        #expect(values[SearchMetadata.Key.description] == [.text(GithubCreateIssueTool().description)])
+        #expect(values[SearchMetadata.Key.aliases] == nil)
     }
 
-    @Test("renderEmbeddedText(from:) is the summary block, so the embedder reads the banner and the description only")
-    func embeddedTextIsTheSummaryBlock() throws {
+    @Test("the body that the search reads is the full block, with the signature")
+    func theBodyIsTheFullBlock() throws {
         let entry = try Self.githubCreateIssueEntry()
 
-        let embedded = entry.renderEmbeddedText(from: entry.renderBlock())
+        #expect(entry.renderBody(from: entry.renderBlock()) == entry.block)
+    }
 
-        #expect(embedded == entry.summaryBlock)
-        for signatureText in Self.signatureOnlyTexts {
-            #expect(!embedded.contains(signatureText), "embedded text holds \(signatureText): \(embedded)")
-        }
+    /// The surface of the files capability, whose verbs have other names.
+    private func filesSurface() throws -> APISurface {
+        let root = try scratch.makeDirectory(prefix: "search-metadata-tests")
+        return try MultiTool.Builder(mode: .open).withFiles(root: root, readOnly: false).build()
+    }
+
+    @Test("the other names of a package verb are the aliases of its search metadata")
+    func searchMetadataHasTheOtherNames() throws {
+        let entry = try #require(try filesSurface().entries.first { $0.path == "files.grep" })
+        let row = try #require(VerbSynonyms.rows.first { $0.path == entry.path })
+
+        #expect(
+            entry.searchMetadata.values[SearchMetadata.Key.aliases]
+                == row.verbs.sorted().map { MetadataScalar.text($0) })
+    }
+
+    @Test("a search finds a package verb by another name of it")
+    func aSearchFindsAVerbByAnotherName() async throws {
+        let searcher = MetadataSearcher(items: try filesSurface().entries, mode: .retrieval)
+
+        #expect(try await searcher.entries(forPlainText: "unlink", limit: 1).map(\.path) == ["files.delete"])
     }
 
     @Test("a MetadataSearcher over a real built surface ranks the expected tool first for a keyword query")
@@ -106,7 +129,7 @@ struct APISurfaceSearchableMetadataTests {
             .build()
 
         let searcher = MetadataSearcher(items: surface.entries, mode: .retrieval)
-        let matches = try await searcher.search(intent: "current weather conditions for a city", limit: 3)
+        let matches = try await searcher.entries(forPlainText: "current weather conditions for a city", limit: 3)
 
         #expect(matches.first?.id == "getWeather")
     }

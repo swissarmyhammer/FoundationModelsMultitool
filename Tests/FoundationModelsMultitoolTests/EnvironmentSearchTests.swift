@@ -84,7 +84,7 @@ struct EnvironmentSearchTests {
         let registry = try Self.makeRegistry(over: repository)
         let searcher = SearchToolsTool.makeSearcher(over: registry.surface.entries, selection: nil, embedder: nil)
 
-        let paths = try await searcher.search(intent: verbQuery.query, limit: Self.firstMatchOnly).map(\.id)
+        let paths = try await searcher.entries(forPlainText: verbQuery.query, limit: Self.firstMatchOnly).map(\.id)
 
         #expect(paths == [verbQuery.firstPath], "the matches for \"\(verbQuery.query)\" were \(paths)")
     }
