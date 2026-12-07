@@ -73,6 +73,12 @@ enum SessionsToolText {
     /// The name of the `sessionId` argument of the endpoint.
     static let sessionIDParameter = "sessionId"
 
+    /// The name of the `tags` argument.
+    static let tagsParameter = "tags"
+
+    /// The name of the `to` argument of `send message`.
+    static let toParameter = "to"
+
     /// The name of the `kind` argument of `list sessions`.
     static let kindParameter = "kind"
 
@@ -302,7 +308,7 @@ enum SessionsToolText {
         case let refusal as SessionsRefusal:
             return text(of: refusal.message, kind: refusal.kind)
         case let unknown as SessionsUnknownMessage:
-            return unknownMessage(unknown.id)
+            return text(of: unknownMessage(unknown.id), kind: .notFound)
         case let directoryError as SessionDirectoryError:
             return text(
                 of: corrective(for: directoryError), kind: SessionsGraphResolver.refusalKind(of: directoryError))
@@ -333,7 +339,7 @@ enum SessionsToolText {
         case .messageTooLong(let limit):
             return "The message is longer than the limit of \(limit). Send a shorter message."
         case .invalidTag(let tag):
-            return "\"\(tag)\" in tags is not a valid tag. \(tagRule)"
+            return invalidTag(tag, parameter: tagsParameter)
         case .noLauncher:
             return """
                 This server cannot start a session: it has no launcher. Give the work to a live session instead. \
@@ -348,6 +354,16 @@ enum SessionsToolText {
         case .importUnsupported:
             return "This server cannot import a session. Start a new session instead."
         }
+    }
+
+    /// The corrective of a tag that breaks the tag rule.
+    ///
+    /// - Parameters:
+    ///   - tag: The tag.
+    ///   - parameter: The name of the argument that has the tag.
+    /// - Returns: The corrective, which names the argument and the rule.
+    static func invalidTag(_ tag: String, parameter: String) -> String {
+        "\"\(tag)\" in \(parameter) is not a valid tag. \(tagRule)"
     }
 
     /// The text of the tool for a corrective.

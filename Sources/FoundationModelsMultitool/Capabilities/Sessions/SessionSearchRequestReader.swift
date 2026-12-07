@@ -140,27 +140,24 @@ extension SessionsVisibility {
     private func sessionFilter(
         of query: SessionSearchQuery, arguments: SessionSearchArguments
     ) async throws -> Set<ULID>? {
-        let folderPaths = query.folders + [arguments.folder].compactMap { $0 }
+        let tokenFolders = try query.folders.map { path throws(SessionsRefusal) in
+            try Self.requestFolder(
+                path, callerFolder: arguments.callerFolder, outcome: SessionsToolText.searchNotRunSentence,
+                parameter: SessionsToolText.folderToken, kind: .invalidQuery)
+        }
+        let argumentFolder = try arguments.folder.map { path throws(SessionsRefusal) in
+            try Self.requestFolder(
+                path, callerFolder: arguments.callerFolder, outcome: SessionsToolText.searchNotRunSentence)
+        }
         let filter = SessionSearchFilter(
             sessions: try await sessionIDs(referencedBy: query.sessionReferences, lookupFolder: arguments.callerFolder),
             tags: query.tags,
             agents: query.agents,
-            folders: try folderPaths.map { path throws(SessionsRefusal) in
-                try Self.requestFolder(
-                    path, callerFolder: arguments.callerFolder, outcome: SessionsToolText.searchNotRunSentence)
-            })
+            folders: tokenFolders + [argumentFolder].compactMap(\.self))
         guard !filter.keepsEachSession else {
             return nil
         }
         return Set(try await eachSession().filter(filter.admits).map(\.id))
-    }
-
-    /// Each session that the viewer can see, also the recorded ones.
-    ///
-    /// - Returns: The sessions.
-    /// - Throws: Each error of the directory.
-    func eachSession() async throws -> [SessionSummary] {
-        try await sessions(matching: SessionQuery(includesRecorded: true, limit: Self.unboundedLimit))
     }
 
     /// The session that each `@<session>` token names, through the one
@@ -194,15 +191,21 @@ extension SessionsVisibility {
     ///   - callerFolder: The folder of the caller, or `nil`.
     ///   - outcome: The sentence of the corrective that tells what the call
     ///     did not do.
+    ///   - parameter: The name of the argument or of the token. The default is
+    ///     the `folder` argument.
+    ///   - kind: The kind of the refusal. The default is `invalidSession`.
     /// - Returns: The folder.
     /// - Throws: ``SessionsRefusal`` for ``callerFolderPath`` in a call with
     ///   no caller folder, and for a relative path.
-    static func requestFolder(_ path: String, callerFolder: URL?, outcome: String) throws(SessionsRefusal) -> URL {
+    static func requestFolder(
+        _ path: String, callerFolder: URL?, outcome: String, parameter: String = SessionsToolText.folderParameter,
+        kind: SessionsRefusal.Kind = .invalidSession
+    ) throws(SessionsRefusal) -> URL {
         guard path.trimmingCharacters(in: .whitespacesAndNewlines) == callerFolderPath else {
-            return try SessionsToolInput.absoluteFolder(path, parameter: SessionsToolText.folderParameter)
+            return try SessionsToolInput.absoluteFolder(path, parameter: parameter, kind: kind)
         }
         guard let callerFolder else {
-            throw SessionsRefusal(.invalidSession, SessionsToolText.noCallerFolder(outcome))
+            throw SessionsRefusal(kind, SessionsToolText.noCallerFolder(outcome, parameter: parameter))
         }
         return callerFolder
     }

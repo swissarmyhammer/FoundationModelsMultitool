@@ -378,10 +378,11 @@ public final class SessionsGraph: GraphQLEndpoint {
             formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
-    /// Starts one GraphQL subscription: `changes(after:)`, or its alias
-    /// `sessionChanges`. The stream gives one response for each change that
-    /// the viewer can see, and ends with one `RESYNC_REQUIRED` response when
-    /// a change after the cursor is lost.
+    /// Starts one GraphQL subscription: `changes(after:)`, or its aliases
+    /// `sessionChanges` and `sessionsChanges`. `since` is an alias of `after`.
+    /// The stream gives one response for each change that the viewer can see,
+    /// and ends with one `RESYNC_REQUIRED` response when a change after the
+    /// cursor is lost.
     ///
     /// - Parameters:
     ///   - query: The subscription document.

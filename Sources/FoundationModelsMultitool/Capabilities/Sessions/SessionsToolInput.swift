@@ -189,13 +189,16 @@ enum SessionsToolInput {
     /// - Parameters:
     ///   - path: An absolute path, or a path that starts with `~`.
     ///   - parameter: The name of the argument, for the corrective.
+    ///   - kind: The kind of the refusal. The default is `invalidSession`.
     /// - Returns: The folder.
     /// - Throws: ``SessionsRefusal`` for a relative path.
-    static func absoluteFolder(_ path: String, parameter: String) throws(SessionsRefusal) -> URL {
+    static func absoluteFolder(
+        _ path: String, parameter: String, kind: SessionsRefusal.Kind = .invalidSession
+    ) throws(SessionsRefusal) -> URL {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         let expanded = trimmed.hasPrefix(homePrefix) ? NSString(string: trimmed).expandingTildeInPath : trimmed
         guard expanded.hasPrefix(rootPrefix) else {
-            throw SessionsRefusal(.invalidSession, SessionsToolText.relativeFolder(path, parameter: parameter))
+            throw SessionsRefusal(kind, SessionsToolText.relativeFolder(path, parameter: parameter))
         }
         return URL(fileURLWithPath: expanded, isDirectory: true)
     }

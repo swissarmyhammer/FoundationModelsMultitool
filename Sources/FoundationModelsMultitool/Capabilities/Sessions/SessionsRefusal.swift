@@ -1,18 +1,19 @@
 // `SessionsRefusal` — a call that the shared rules of the `sessions` tool and
 // of the `sessions` GraphQL endpoint refuse (MT-2, MT-10).
 //
-// The tool answers the corrective text of a refusal. The endpoint gives the
-// same text as the message of a coded error, with the code of the refusal in
-// `extensions.code`. Thus the tool op and its mutation refuse a call with one
-// text (session.md section 11.4).
+// The endpoint gives the corrective text of a refusal as the message of a coded
+// error, with the code of the refusal in `extensions.code`. The tool answers
+// the same text (session.md section 11.4). A code that each noun of the catalog
+// contract has comes before the text of the tool, because an answer of a tool
+// has no other place for it.
 
 import FoundationModelsExtras
 
 /// A call that the shared rules of the `sessions` tool and endpoint refuse,
 /// with the corrective text that tells how to correct the call.
 ///
-/// The tool catches it and answers ``message``; the endpoint gives it as a
-/// coded error.
+/// The tool catches it and answers ``message``, after the code when
+/// ``Kind/startsToolText`` is true; the endpoint gives it as a coded error.
 struct SessionsRefusal: CodedError {
     /// What the call does wrong. The raw value is the code of the endpoint.
     enum Kind: String, CaseIterable, Sendable {
@@ -139,7 +140,10 @@ struct SessionsRefusal: CodedError {
         /// Whether the text of the tool starts with the code: the code is a
         /// code of the catalog contract, which each noun has.
         var startsToolText: Bool {
-            self == .notFound || self == .invalidSession
+            switch self {
+            case .notFound, .invalidSession, .invalidQuery, .invalidCursor: true
+            default: false
+            }
         }
     }
 
@@ -169,7 +173,7 @@ struct SessionsRefusal: CodedError {
 }
 
 /// A reply to a message that the session did not get. The tool answers its
-/// corrective; the endpoint gives the `NOT_FOUND` of the toolkit, so the
+/// corrective after `NOT_FOUND`; the endpoint gives the `NOT_FOUND` of the toolkit, so the
 /// response does not tell that the message exists.
 struct SessionsUnknownMessage: Error {
     /// The id of the message that the reply names.

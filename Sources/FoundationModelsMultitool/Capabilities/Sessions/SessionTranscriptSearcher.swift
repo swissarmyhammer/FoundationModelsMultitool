@@ -46,9 +46,21 @@ public struct SessionSearchRequest: Sendable, Equatable, Codable {
     /// The parsed query.
     public var query: SessionSearchQuery
 
-    /// The sessions that the directory keeps for the `@<session>`, `#tag`,
-    /// `agent:` and `folder:` tokens of the query. `nil` is each session that
-    /// the caller can see.
+    /// The sessions to search: only these sessions can be in the page.
+    ///
+    /// They are the sessions that the caller can see and that the `@<session>`,
+    /// `#tag`, `agent:` and `folder:` tokens of the query keep. For an external
+    /// client, the set is there with no token too. The searcher must obey these
+    /// rules, because a caller must learn nothing about another session:
+    ///
+    /// - The set applies before ``limit`` and ``cursor``: a session that is not
+    ///   in the set takes no place in a page, and does not make a
+    ///   ``SessionSearchPage/nextCursor``.
+    /// - An empty set is no session. It is not the absence of a filter.
+    /// - `nil` is each session of the server, with no filter. Then the first
+    ///   page also gives ``SessionSearchPage/externalSessions``. For the first
+    ///   page of an external client, a second request has `nil`, and only the
+    ///   external sessions of its page are used.
     public var sessions: Set<ULID>?
 
     /// True to include the archived sessions (`is:archived`, or the
@@ -74,8 +86,8 @@ public struct SessionSearchRequest: Sendable, Equatable, Codable {
     ///
     /// - Parameters:
     ///   - query: The parsed query.
-    ///   - sessions: The sessions that the directory keeps, or `nil` for each
-    ///     visible session.
+    ///   - sessions: The sessions to search, or `nil` for each session of the
+    ///     server.
     ///   - includeArchived: True to include the archived sessions.
     ///   - preferredFolder: The folder whose sessions come first.
     ///   - session: The one session whose hits the search gives, or `nil`.

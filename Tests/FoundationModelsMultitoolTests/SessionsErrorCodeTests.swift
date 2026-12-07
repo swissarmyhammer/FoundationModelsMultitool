@@ -14,7 +14,7 @@ import ULID
 
 extension GraphQLReply {
     /// The codes that start the text of the tool.
-    private static let toolCodes: Set = ["NOT_FOUND", "INVALID_SESSION"]
+    private static let toolCodes: Set = ["NOT_FOUND", "INVALID_SESSION", "INVALID_QUERY", "INVALID_CURSOR"]
 
     /// The answer of the tool for each error of the response: the message, with
     /// a code of the catalog contract at its start.
@@ -107,6 +107,22 @@ struct SessionsErrorCodeTests {
             oldCode: "BLANK_TEXT", code: "INVALID_SESSION", words: ["message", "with text"],
             payload: #"{"op": "send message", "to": "\#(targetID.ulidString)", "message": " "}"#,
             document: #"mutation { sendMessage(input: {to: "\#(targetID.ulidString)", message: " "}) { outcome } }"#),
+        CodeCase(
+            oldCode: "INVALID_TAG", code: "INVALID_SESSION", words: ["in to is not a valid tag", "my tag"],
+            payload: ##"{"op": "send message", "to": "#my tag", "message": "go"}"##,
+            document: ##"mutation { sendMessage(input: {to: "#my tag", message: "go"}) { outcome } }"##),
+        CodeCase(
+            oldCode: "BLANK_TEXT", code: "INVALID_QUERY", words: ["query", "with text"],
+            payload: #"{"op": "search sessions", "query": " "}"#,
+            document: #"{ searchSessions(query: " ") { nextCursor } }"#),
+        CodeCase(
+            oldCode: "INVALID_FOLDER", code: "INVALID_QUERY", words: ["folder:", "absolute path"],
+            payload: #"{"op": "search sessions", "query": "retry folder:wrong"}"#,
+            document: #"{ searchSessions(query: "retry folder:wrong") { nextCursor } }"#),
+        CodeCase(
+            oldCode: "INVALID_FOLDER", code: "INVALID_SESSION", words: ["folder", "absolute path"],
+            payload: #"{"op": "search sessions", "query": "retry", "folder": "wrong"}"#,
+            document: #"{ searchSessions(query: "retry", folder: "wrong") { nextCursor } }"#),
     ]
 
     @Test(
@@ -115,15 +131,18 @@ struct SessionsErrorCodeTests {
     func aRefusalHasTheCodeOfTheContract(_ codeCase: CodeCase) async throws {
         let directory = Fixtures.directoryWithLauncher()
         directory.register(Fixtures.summary(id: Self.targetID))
+        let searcher = RecordingTranscriptSearcher()
 
         let (answer, reply) = try await Fixtures.asCaller(in: directory) { _ in
             var answer: String?
             var reply: GraphQLReply?
             if let json = codeCase.payload {
-                answer = try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
+                answer = try await SessionsTool(directory: directory, searcher: searcher)
+                    .call(arguments: GeneratedContent(json: json))
             }
             if let document = codeCase.document {
-                reply = try await GraphQLReply.run(document, on: SessionsGraph.endpoint(of: directory))
+                reply = try await GraphQLReply.run(
+                    document, on: SessionsGraph.endpoint(of: directory, searcher: searcher))
             }
             return (answer, reply)
         }
@@ -148,6 +167,38 @@ struct SessionsErrorCodeTests {
         let answer = SessionsToolText.corrective(for: error as any Error)
 
         #expect(answer.hasPrefix("INVALID_SESSION: The folder \"/work/none\""), "answer: \(answer)")
+    }
+
+    @Test(
+        "the folder . with no caller has the code of its place: the query or the folder argument",
+        arguments: [("retry folder:.", "", "INVALID_QUERY"), ("retry", ", folder: \".\"", "INVALID_SESSION")])
+    func theCallerFolderWithNoCaller(_ query: String, _ folder: String, _ code: String) async throws {
+        let reply = try await GraphQLReply.run(
+            "{ searchSessions(query: \"\(query)\"\(folder)) { nextCursor } }",
+            on: SessionsGraph.endpoint(of: InMemorySessionDirectory(), searcher: RecordingTranscriptSearcher()))
+
+        #expect(reply.codes == [code], "errors: \(reply.messages)")
+        #expect(reply.messages.allSatisfy { $0.contains("folder") }, "errors: \(reply.messages)")
+    }
+
+    @Test("a reply to a message that does not exist has the code NOT_FOUND in the tool and in the endpoint")
+    func aReplyToAnUnknownMessageStartsWithTheCode() async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let message = ULID().ulidString
+
+        let (answer, reply) = try await Fixtures.asCaller(in: directory) { caller in
+            let answer = try await SessionsTool(directory: directory).call(
+                arguments: GeneratedContent(
+                    json: #"{"op": "reply message", "inReplyTo": "\#(message)", "message": "go"}"#))
+            let document = """
+                mutation { replyMessage(input: {sessionId: "\(caller.ulidString)", inReplyTo: "\(message)", \
+                message: "go"}) { outcome } }
+                """
+            return (answer, try await GraphQLReply.run(document, on: SessionsGraph.endpoint(of: directory)))
+        }
+
+        #expect(answer.hasPrefix("NOT_FOUND: ") && answer.contains(message), "answer: \(answer)")
+        #expect(reply.codes == ["NOT_FOUND"], "errors: \(reply.messages)")
     }
 
     @Test("no refusal has a code that version 2 of the endpoint does not have")
@@ -177,6 +228,11 @@ struct SessionsErrorCodeTests {
         let full = Fixtures.directoryWithLauncher()
         full.register(owned)
         full.register(hidden)
+        if mutation == "unarchiveSession" {
+            _ = try await empty.archive(owned.id, by: .user(clientID: "test"))
+            _ = try await full.archive(owned.id, by: .user(clientID: "test"))
+            _ = try await full.archive(hidden.id, by: .user(clientID: "test"))
+        }
 
         let missingReply = try await GraphQLReply.run(
             document, viewer: viewer, on: SessionsGraph.endpoint(of: empty))

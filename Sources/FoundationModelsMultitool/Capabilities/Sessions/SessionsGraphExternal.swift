@@ -253,8 +253,9 @@ struct SessionsGraphExternalSession: Sendable {
     let displayDate: DateTime
 
     /// The sessions of this server that a continue made from this session,
-    /// the oldest first. A viewer gets only the sessions that it can see.
-    private let continuations: [ExternalSessionContinuation]
+    /// the oldest first. ``SessionsVisibility/hidingContinuations(of:)``
+    /// removed the sessions that the viewer cannot see.
+    let continuedSessions: [SessionsGraphExternalSessionContinuation]
 
     /// Makes the object of an entry of the index.
     ///
@@ -278,30 +279,7 @@ struct SessionsGraphExternalSession: Sendable {
         state = SessionsGraphExternalSessionState(summary.state)
         displayText = summary.displayText
         displayDate = DateTime(summary.displayDate)
-        continuations = summary.continuedSessions
-    }
-
-    /// Resolves `ExternalSession.continuedSessions`.
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call.
-    ///   - arguments: No argument.
-    /// - Returns: The sessions that a continue made from this session, the
-    ///   oldest first. An external client gets only those that it can see.
-    /// - Throws: An error of the directory.
-    func continuedSessions(
-        context: SessionsGraphContext, arguments _: NoArguments
-    ) async throws -> [SessionsGraphExternalSessionContinuation] {
-        guard context.viewerIsExternal else {
-            return continuations.map(SessionsGraphExternalSessionContinuation.init)
-        }
-        var visible: [SessionsGraphExternalSessionContinuation] = []
-        // A loop and not a `filter`: each check awaits the directory.
-        for continuation in continuations
-        where try await context.sessions.summary(of: continuation.sessionID) != nil {
-            visible.append(SessionsGraphExternalSessionContinuation(continuation))
-        }
-        return visible
+        continuedSessions = summary.continuedSessions.map(SessionsGraphExternalSessionContinuation.init)
     }
 }
 
@@ -346,9 +324,12 @@ struct SessionsGraphExternalSessionPage: Sendable {
 
     /// Makes the object of a page of the host.
     ///
-    /// - Parameter page: The page.
-    init(_ page: ExternalSessionPage) {
-        sessions = page.sessions.map(SessionsGraphExternalSession.init)
+    /// - Parameters:
+    ///   - page: The page.
+    ///   - visibility: The sessions that the viewer can see.
+    /// - Throws: The error of the directory.
+    init(_ page: ExternalSessionPage, visibleTo visibility: SessionsVisibility) async throws {
+        sessions = try await visibility.hidingContinuations(of: page.sessions).map(SessionsGraphExternalSession.init)
         indexState = SessionsGraphExternalIndexState(page.indexState)
         nextCursor = page.nextCursor
         unreadableSources = page.unreadableSources
@@ -395,9 +376,12 @@ struct SessionsGraphExternalSessionChange: Sendable {
 
     /// Makes the object of a change of the host.
     ///
-    /// - Parameter change: The change.
-    init(_ change: ExternalSessionChange) {
-        changed = change.changed.map(SessionsGraphExternalSession.init)
+    /// - Parameters:
+    ///   - change: The change.
+    ///   - visibility: The sessions that the viewer can see.
+    /// - Throws: The error of the directory.
+    init(_ change: ExternalSessionChange, visibleTo visibility: SessionsVisibility) async throws {
+        changed = try await visibility.hidingContinuations(of: change.changed).map(SessionsGraphExternalSession.init)
         removed = change.removed.map(SessionsGraphExternalSessionKey.init)
         indexState = SessionsGraphExternalIndexState(change.indexState)
         folderIndexState = change.folderIndexState.map(SessionsGraphExternalIndexState.init)
@@ -480,8 +464,9 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphExternalSessionPage {
         try await Self.coding {
             let listArguments = arguments.listArguments(callerFolder: try await context.callerFolderOfDot())
-            return SessionsGraphExternalSessionPage(
-                try await SessionsToolContext.externalSessions(listArguments, with: context.externalSessionHost))
+            return try await SessionsGraphExternalSessionPage(
+                SessionsToolContext.externalSessions(listArguments, with: context.externalSessionHost),
+                visibleTo: context.sessions)
         }
     }
 
@@ -680,9 +665,9 @@ extension SessionsGraphAPI {
         SubscriptionField(
             "externalSessionChanges",
             at: { (change: ExternalSessionChange) in
-                { (_: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
+                { (context: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
                     -> SessionsGraphExternalSessionChange in
-                    SessionsGraphExternalSessionChange(change)
+                    try await SessionsGraphExternalSessionChange(change, visibleTo: context.sessions)
                 }
             },
             atSub: SessionsGraphResolver.externalSessionChanges
@@ -770,7 +755,7 @@ extension SessionsGraphAPI {
                         + "the session has none: then the name of the row is displayDate.")
             Field("displayDate", at: \.displayDate)
                 .description("The date of a row: lastDate, else modified.")
-            Field("continuedSessions", at: SessionsGraphExternalSession.continuedSessions)
+            Field("continuedSessions", at: \.continuedSessions)
                 .description(
                     "The sessions of this server that continueExternalSession made from this session, the oldest "
                         + "first. Empty when no continue made a session.")
