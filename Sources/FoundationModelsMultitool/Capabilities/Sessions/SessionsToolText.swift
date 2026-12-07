@@ -39,9 +39,6 @@ enum SessionsToolText {
     /// the `id`, as `archive session` and `unarchive session` do.
     static let editedSessionReference = optionalSessionReference + " A change of archived needs the id."
 
-    /// The `id` guide of `show session`.
-    static let shownSessionReference = "Optional. \(sessionReference) With no id, you get the list of the sessions."
-
     /// The `id` guide of `fork session` (D205).
     static let forkSourceReference = """
         Optional. \(sessionReference) The default is your session, forked at this call. Another session is forked \
