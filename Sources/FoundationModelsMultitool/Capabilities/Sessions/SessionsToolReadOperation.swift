@@ -160,7 +160,8 @@ struct ExternalTranscriptReading: Sendable {
         each message in full with its number, its kind, its author and its date, then the offset of the next \
         message. Each user message, agent response, thought, message from another session, tool call and plan is \
         one message.
-        """)
+        """,
+    isReadOnly: true)
 struct ReadSession {
     /// The session to read: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)

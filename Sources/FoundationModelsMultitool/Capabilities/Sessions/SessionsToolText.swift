@@ -15,7 +15,7 @@ enum SessionsToolText {
     /// The description of the tool that the model reads.
     static let toolDescription = """
         Find the other sessions on this server, check their state, and read the messages that other sessions \
-        sent to your session. Send a message to a session, an agent, a folder or a tag, and reply to a message. \
+        sent to your session. Send a message to a session, an agent or a tag, and reply to a message. \
         Start a new session of an agent, edit a session (its title, tags, pin and archive state), tag, untag and \
         rename a session, and archive and unarchive a session. \
         `\(ForkSession.opString)` forks a session from here: the fork has the history up to this call and then works \
@@ -46,8 +46,8 @@ enum SessionsToolText {
 
     /// The `id` guide of `fork session` (D205).
     static let forkSourceReference = """
-        Optional. \(sessionReference) The default is your session, forked at this call. Another session is forked \
-        at its last completed turn.
+        Optional. \(sessionReference) The default is your session, forked at this call. With an id, also your own, \
+        the session is forked at its last completed turn.
         """
 
     /// The `id` guide of `remove session` and `archive session`.

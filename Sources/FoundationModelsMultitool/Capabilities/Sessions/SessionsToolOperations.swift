@@ -22,7 +22,8 @@ import ULID
 @Generable
 @Operation(
     verb: "list", noun: "sessions",
-    description: "List the sessions on this server, the newest first. Each filter that you give must match.")
+    description: "List the sessions on this server, the newest first. Each filter that you give must match.",
+    isReadOnly: true)
 struct ListSessions {
     /// The working folder of the sessions.
     @Guide(description: "Optional. The absolute path of the working folder of the sessions. ~ expands.")
@@ -109,7 +110,8 @@ extension ListSessions {
     description: """
         Give the state, the agent, the folder, the tags, the recap and the last summary of a session. It never waits. \
         With no id, it gives the list of the sessions, as `list sessions` does.
-        """)
+        """,
+    isReadOnly: true)
 struct ShowSession {
     /// The session to show: its id, its short id or its slug, or `nil` for
     /// the list of the sessions.
@@ -171,9 +173,7 @@ extension ShowSession {
 @Generable
 @Operation(
     verb: "read", noun: "inbox",
-    description: """
-        Read the unread messages to your session. They become read: a read message never starts a turn.
-        """)
+    description: "Read the unread messages to your session and mark them read, after which they never start a turn.")
 struct ReadInbox {}
 
 extension ReadInbox {

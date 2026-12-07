@@ -176,7 +176,8 @@ struct ExternalSessionReading: Sendable {
         List the sessions of other agents, such as Claude Code or Codex, from the index of this server, the newest \
         first. Gives for each session its source, its id, its date, its folder and its text. It never reads a \
         session file. To read a session, use read external session. To continue one, use continue external session.
-        """)
+        """,
+    isReadOnly: true)
 struct ListExternalSessions {
     /// The source agent.
     @Guide(description: SessionsToolText.optionalSource)
@@ -228,7 +229,8 @@ extension ListExternalSessions {
         Count the sessions of other agents, such as Claude Code or Codex, in the index of this server: the sessions \
         that a person typed and the sessions that a program started. It gives no list. When the index is not \
         complete, it tells the progress, and a later call can give larger counts.
-        """)
+        """,
+    isReadOnly: true)
 struct CountExternalSessions {
     /// The source agent.
     @Guide(description: SessionsToolText.optionalSource)
@@ -268,7 +270,8 @@ extension CountExternalSessions {
         Gives the prompts, the answers and the tool calls of each turn in full. With an offset or an entry, it \
         counts messages in place of turns, as read session does. It does not give the thoughts. It does not change \
         the session.
-        """)
+        """,
+    isReadOnly: true)
 struct ReadExternalSession {
     /// The source agent.
     @Guide(description: SessionsToolText.requiredSource)
@@ -350,9 +353,9 @@ extension ReadExternalSession {
 @Operation(
     verb: "continue", noun: "external session",
     description: """
-        Continue a session of another agent, such as Claude Code or Codex, in a new session of this server. The new \
-        session gets the full history. The source does not change. Each call makes a new session, also when the \
-        session was continued before.
+        Make a new session of this server from a copy of a session of another agent, which does not change. The \
+        other agent is for example Claude Code or Codex. The new session gets the full history. Each call makes a \
+        new session, also when the session was continued before.
         """)
 struct ContinueExternalSession {
     /// The source agent.
@@ -404,10 +407,9 @@ extension ContinueExternalSession {
 @Operation(
     verb: "rebuild", noun: "external session index",
     description: """
-        Rebuild the index of the sessions of one other agent, such as Claude Code or Codex. The index removes the \
-        sessions of the source, and then finds and reads each session file of the source again. The call returns when \
-        the new find starts, not when the read ends. Use it when the user asks, or when the index gives sessions that \
-        are wrong or old.
+        Delete the index of the sessions of one other agent and build it again, so that lists and searches miss \
+        sessions until it is complete. No session file changes. The call returns when the new find starts, not when \
+        the read ends. Use it when the user asks, or when the index gives sessions that are wrong or old.
         """)
 struct RebuildExternalSessionIndex {
     /// The source agent.

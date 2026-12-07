@@ -77,7 +77,7 @@ sessions.id
     edit session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session. A change of archived needs the id.
     remove session, archive session: The session: its id or short id, with or without @, or @ and its slug. You can archive any session that you can see.
     unarchive session: The archived session: its id or short id, with or without @, or @ and its slug. A session that is not archived is refused.
-    fork session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session, forked at this call. Another session is forked at its last completed turn.
+    fork session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session, forked at this call. With an id, also your own, the session is forked at its last completed turn.
     read external session, continue external session: The id of the session that `list external sessions` gives.
 
 sessions.limit
