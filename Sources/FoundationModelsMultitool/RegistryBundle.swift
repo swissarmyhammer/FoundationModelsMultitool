@@ -8,6 +8,7 @@
 // run see a preamble from one registry and live tools from another. One
 // value, built by one initializer, is what makes the swap atomic.
 
+import Foundation
 import FoundationModelsExtras
 import FoundationModelsMetadataRegistry
 
@@ -87,7 +88,10 @@ extension MultiTool {
         /// The registry keeps the built index, and the vectors of an embedder
         /// with an `embeddingIdentity`, while a searcher with an equal catalog
         /// lives. Thus the two searchers of a bundle, and each session with an
-        /// equal catalog, share them, and this package keeps no cache.
+        /// equal catalog, share them, and this package keeps no cache. An
+        /// embedder with no identity gets one for this bundle
+        /// (``BundleEmbedding``), so the two searchers of the bundle still
+        /// share one catalog embed.
         ///
         /// - Parameters:
         ///   - registry: the catalog + live tool instances to expose as
@@ -99,14 +103,64 @@ extension MultiTool {
             self.liveTools = MultiTool.makeLiveTools(for: registry)
             self.preamble = MultiTool.makePreamble(for: registry, bindsSearchTools: shape.bindsSearchTools)
             let entries = registry.surface.entries
-            self.hintSearcher = MetadataSearcher(items: entries, mode: .retrieval, embedder: shape.embedder)
+            let embedder = shape.embedder.map(BundleEmbedding.init)
+            self.hintSearcher = MetadataSearcher(items: entries, mode: .retrieval, embedder: embedder)
             switch shape.discovery {
             case .none:
                 self.discoverySearcher = nil
             case .configured(let selection):
                 self.discoverySearcher = SearchToolsTool.makeSearcher(
-                    over: entries, selection: selection, embedder: shape.embedder)
+                    over: entries, selection: selection, embedder: embedder)
             }
         }
+    }
+}
+
+/// The embedder of one bundle: the embedder of the host, with an identity.
+///
+/// The registry shares the vectors of a catalog only between embedders with an
+/// equal `embeddingIdentity`. An embedder of the host with an identity keeps
+/// it, so each session with that embedder shares one embed. An embedder with no
+/// identity gets a new one for each bundle, so the two searchers of the bundle
+/// share one embed, and no other bundle shares it.
+struct BundleEmbedding: PooledEmbedding {
+    /// The embedder of the host.
+    let embedder: any PooledEmbedding
+
+    /// The identity of ``embedder``, or a new one for this bundle.
+    let embeddingIdentity: EmbeddingIdentity?
+
+    /// Makes the embedder of one bundle.
+    ///
+    /// - Parameter embedder: The embedder of the host.
+    init(_ embedder: any PooledEmbedding) {
+        self.embedder = embedder
+        embeddingIdentity = embedder.embeddingIdentity ?? EmbeddingIdentity(UUID())
+    }
+
+    /// The vectors of ``embedder`` for the texts.
+    ///
+    /// - Parameter texts: The texts.
+    /// - Returns: One vector for each text.
+    /// - Throws: The error of ``embedder``.
+    func embed(texts: [String]) async throws -> [[Float]] {
+        try await embedder.embed(texts: texts)
+    }
+
+    /// The token limit of ``embedder``.
+    ///
+    /// - Returns: The limit, or `nil` when it does not know it.
+    /// - Throws: The error of ``embedder``.
+    func tokenLimit() async throws -> Int? {
+        try await embedder.tokenLimit()
+    }
+
+    /// The token counts of ``embedder`` for the texts.
+    ///
+    /// - Parameter texts: The texts.
+    /// - Returns: One count for each text.
+    /// - Throws: The error of ``embedder``.
+    func tokenCounts(of texts: [String]) async throws -> [Int] {
+        try await embedder.tokenCounts(of: texts)
     }
 }

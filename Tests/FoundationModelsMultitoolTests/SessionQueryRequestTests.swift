@@ -142,12 +142,13 @@ struct SessionQueryRequestTests {
     /// - Parameters:
     ///   - request: The request.
     ///   - items: The items of the catalog.
-    /// - Returns: The ids.
+    /// - Returns: The ids of the sessions of the items, for a message the id of
+    ///   its session.
     /// - Throws: The error of the search.
     private static func found(
         by request: SessionQueryRequest, among items: [SessionItem]
     ) async throws -> Set<String> {
-        Set(try await registryPage(of: request, among: items).hits.map(\.id))
+        Set(try await registryPage(of: request, among: items).hits.map(\.item.session.ulidString))
     }
 
     /// A page of a keyword search of the registry for a request, in a catalog
@@ -170,12 +171,19 @@ struct SessionQueryRequestTests {
         let visible = request.visible.map { Set($0.map(\.ulidString)) }
         return try await searcher.search(
             query: request.query, limit: limit, snippet: nil, cursor: cursor,
-            visible: { visible?.contains($0) ?? true }, canSeeTarget: request.canSeeTarget)
+            visible: { id in visible?.contains(SessionItem.session(ofItem: id)) ?? true },
+            canSeeTarget: request.canSeeTarget)
     }
 
-    /// One session as an item of a catalog of the registry.
+    /// One session, or one message of it, as an item of a catalog of the
+    /// registry, in the form of the steps for a host: a session item has no
+    /// reference to itself, and a message refers to its session as its parent.
     private struct SessionItem: SearchableMetadata {
-        /// The id of the session.
+        /// The text between the id of a session and the number of a message in
+        /// the id of a message item.
+        private static let messageSeparator = "/"
+
+        /// The id of the session of the item.
         let session: ULID
 
         /// The folder of the session.
@@ -194,19 +202,41 @@ struct SessionQueryRequestTests {
         /// is the rule of ``SessionQuerySearcher``.
         var parentMoniker: String?
 
-        /// The id of the item.
-        var id: String { session.ulidString }
+        /// True for a message of the session, false for the session item.
+        var isMessage = false
 
-        /// The metadata of the item, with a reference to its session.
+        /// The id of the item: the id of the session, or for a message the id
+        /// of the session and the number of the message.
+        var id: String { isMessage ? session.ulidString + Self.messageSeparator + "1" : session.ulidString }
+
+        /// The id of the session of an item, from the id of the item.
+        ///
+        /// - Parameter id: The id of the item.
+        /// - Returns: The id of the session.
+        static func session(ofItem id: String) -> String {
+            String(id.prefix { String($0) != messageSeparator })
+        }
+
+        /// The message of this session, with its facts.
+        var message: SessionItem {
+            var message = self
+            message.isMessage = true
+            message.parent = nil
+            return message
+        }
+
+        /// The metadata of the item. A message refers to its session as its
+        /// parent, and a session refers only to ``parent``.
         var searchMetadata: SearchMetadata {
-            SearchMetadata(
+            let targets = isMessage ? [(session, nil as String?)] : parent.map { [($0, parentMoniker)] } ?? []
+            return SearchMetadata(
                 [
                     "folder": .text(folder.path), "archived": .bool(isArchived), "tags": .list(tags.map { .text($0) }),
                 ],
-                references: ([session] + (parent.map { [$0] } ?? [])).map {
+                references: targets.map { target, moniker in
                     MetadataReference(
-                        noun: "session", id: $0.ulidString, moniker: $0 == parent ? parentMoniker : nil,
-                        role: $0 == parent ? MetadataReference.Role.parent : nil)
+                        noun: SessionQueryRequest.sessionNoun, id: target.ulidString, moniker: moniker,
+                        role: MetadataReference.Role.parent)
                 })
         }
 
@@ -310,7 +340,7 @@ struct SessionQueryRequestTests {
 
     @Test(
         "the limit is the limit of the call, at least 1, or the default",
-        arguments: [(nil, SessionsVisibility.defaultSearchLimit), (0, 1), (5000, 5000)])
+        arguments: [(nil, SessionsToolInput.defaultPageSize), (0, 1), (5000, 5000)])
     func theLimitHasTheRuleOfTheSearch(limit: Int?, expected: Int) async throws {
         let request = try await Self.request(of: Self.word) { $0.limit = limit }
 
@@ -521,10 +551,12 @@ struct SessionQueryRequestTests {
         for summary in [own, hidden, hiddenArchived] {
             directory.register(summary)
         }
-        let items = [
+        let sessions = [
             SessionItem(session: own.id), SessionItem(session: hidden.id, folder: Self.otherFolder),
             SessionItem(session: hiddenArchived.id, folder: Self.otherFolder, isArchived: true),
         ]
+        // A session item does not refer to itself. Its message refers to it.
+        let items = sessions + sessions.map(\.message)
         let query = text.replacingOccurrences(of: "HIDDEN", with: hidden.id.ulidString)
         let viewer = GraphQLViewer.external(owning: [own.id.ulidString])
 
