@@ -162,7 +162,7 @@ struct FilesGraphDiffsTests {
         }
 
         /// The text that the message must have: what cannot be read.
-        var name: String {
+        var subject: String {
             switch self {
             case .index: "the status of the repository"
             case .fileOfHead: "the file a.txt of HEAD"
@@ -187,7 +187,7 @@ struct FilesGraphDiffsTests {
         // The name of the folder is in each form of its path, for example with
         // /var and with /private/var.
         #expect(!message.contains(repository.workDirectory.lastPathComponent), "message: \(message)")
-        #expect(message.contains(part.name), "message: \(message)")
+        #expect(message.contains(part.subject), "message: \(message)")
     }
 
     @Test("diff gives the diff of one changed file")

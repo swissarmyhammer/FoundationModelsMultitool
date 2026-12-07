@@ -11,10 +11,92 @@ comments:
     - Condition: for each old code that becomes INVALID_SESSION, the message names the parameter and the rule that it broke, and a test proves it.
     - The list of old and new codes is in the documentation of the endpoint version in the code, and on this card. The version goes from "1" to "2". The feed gets the aliases `sessionsChanges` and `since`.
   timestamp: 2026-12-06T22:45:30.392004+00:00
+- actor: wballard
+  id: 01m96vwz9va6rz3zf3q2ces1pa
+  text: |-
+    ### The decisions on the codes (version 1 to version 2 of the endpoint)
+    | old code | new code | where |
+    |
+- actor: wballard
+  id: 01m96vwzgyravngsvmgp6mzqm6
+  text: |-
+    ### implement — changed
+    - evidence: 5383e306. New `SessionsErrorCodeTests.swift`. The tests failed before the code. Full run: 3701 tests in 309 suites pass.
+    - next: review
+  timestamp: 2026-12-06T23:44:19.486231+00:00
+- actor: claude-code
+  id: 01m96wqmcqx3zrcyav416gs42d
+  text: |-
+    ### review — findings
+    - evidence: the part by hand of 5383e306~1..5383e306. 7 findings: SessionsToolText.swift:336, SessionSearchRequestReader.swift:193, SessionsToolText.swift:304, SessionsGraphSearch.swift:51, SessionsErrorCodeTests.swift:169, SessionsRefusal.swift:4, SessionsGraph.swift:381. The five rule scripts give no finding on the 31 changed files (Swift files only).
+    - the card file: the comment with the code table has a table line of hyphens, and the kanban tool read it as the end of the front matter. The title is now "Untitled", the dependency on 00qd8cw is lost, and the old front matter is in the description. This review did not repair it.
+    - next: implement corrects the 7 findings. The engine part of the review is open.
+  timestamp: 2026-12-06T23:58:52.823122+00:00
+- actor: claude-code
+  id: 01m96wryhtygqjt8wh89rkchwd
+  text: |-
+    ### review — findings
+    - evidence: this record replaces the count of the record before it. The part by hand has 8 findings. The new one is SessionsRefusal.swift:141: the contract changed at TestudoApp d3296ea2, after the commit, and the text of the tool must start with INVALID_QUERY.
+    - next: implement corrects the 8 findings. The engine part of the review is open.
+  timestamp: 2026-12-06T23:59:35.994294+00:00
+- actor: claude-code
+  id: 01m96wtb1a3sb31bjgnwevjy0s
+  text: |-
+    ### The code table, written again as a list (2026-12-06)
+    A line of hyphens in the first comment with this table damaged the card file. The title, the dependency and the description are repaired. Do not write a table with a line of hyphens in a comment.
+    - INVALID_SESSION_ID, a reference with no match: NOT_FOUND, for `id` of each operation and mutation, and `@session` of a search.
+    - INVALID_SESSION_ID, a text that is not a full id: INVALID_SESSION, for `parent`, `startedBy`, `fromSession`, `sessionId` and `searchSessions(session:)`.
+    - INVALID_VALUE, INVALID_TAG, MISSING_TAGS, INVALID_FOLDER: INVALID_SESSION, for a value of a session.
+    - BLANK_TEXT: INVALID_SESSION, and INVALID_QUERY for the query of a search.
+    - UNTRUSTED_CLIENT: EXTERNAL_CLIENT_READ_ONLY, for start, continue and rebuild by an external client.
+    - All other codes stay. The message of each INVALID_SESSION names the argument and its rule. A hidden session and a missing session give the same code and the same text.
+    - `SessionChange` has the five fields of `IDChange` with the same types. It is our own type until Extras has a public init of `IDChange`.
+
+    ### finish iteration 1 — findings
+    - implement: changed
+    - test: green — swift test on 5383e306, 3701 tests in 309 suites passed
+    - commit: 5383e306
+    - review: findings — by hand, 8 items, on the card; the engine part is in progress
+    - decision for SessionSearchRequestReader.swift:193: a wrong `folder:` token of the query gives INVALID_QUERY, and a wrong `folder` argument gives INVALID_SESSION
+  timestamp: 2026-12-07T00:00:21.546724+00:00
+- actor: claude-code
+  id: 01m96xpz3nr0k7p5s9wj4xe4zf
+  text: |-
+    ### review — findings
+    Scope: 89e1803f..ad24d61d (950b9ee0 and ad24d61d), by hand, for the finding `SessionsGraphSearch.swift:51`. The commits close the leak of that finding and break no answer that was correct: push. The findings below stay open. Each path is below `Sources/FoundationModelsMultitool/Capabilities/Sessions/` or `Tests/FoundationModelsMultitoolTests/`.
+
+    New with these commits
+    1. `SessionsToolSearchOperation.swift:216` The visible set is slow with the Router directory. `eachSession()` examines each session of the server, and `anchor(of:)` calls `directory.summary(of:)` for each session that has an anchor. In Router, `summary(of:)` of a session that is not live reads each `index.md` again (`recordedSummaries()`, no cache). Failure: a server with 1000 recorded sessions, of which 200 have a recorded starter, does about 200 full reads of 1000 files for one `searchSessions` of an external client, and again for each page. A call with `session` of a visible session does this work too, but the set of that one id is sufficient. The first page also ranks the full index two times (line 219). Find the anchors in the list that the directory gave, and use the one id for a call with `session`.
+    2. `SessionsGraphExternal.swift:300` The same cause: each continuation that is not live does one full read of the recorded sessions. Failure: a page of 50 rows with one recorded continuation each does 50 full reads.
+    3. `SessionTranscriptSearcher.swift:49` The public documentation of `SessionSearchRequest.sessions` is not correct now. It says that the set is for the tokens of the query and that `nil` is each session that the caller can see. For an external client the set is now the visible sessions with no token, and the second search gives `nil` for a caller that cannot see each session. It also does not say that an empty set is no session, or that the searcher applies the set before the limit and the cursor. The correction needs these two rules. Failure: a host that reads an empty set as no filter, or that filters after the limit, obeys the text and opens the leak again.
+    4. `SessionsSearchVisibilityTests.swift:78` No test has an external client that can see no session. The client always owns one session. Failure: code that gives `nil` in place of an empty set passes each case, and the cursor of the hidden sessions is in the answer again. There is also no case for a visible recorded session, a visible archived session or a visible child: remove `includesRecorded: true` from `eachSession()`, and the tests of this file still pass.
+    5. `SessionsGraphExternalTests.swift:606` The test of `continuedSessions` has no hidden session and no visible session. The two continuation ids are not in the directory. Failure: code that checks only that the session exists, with no visibility rule, passes, and code that always gives an empty list to an external client passes. Register one hidden and one owned continuation, and expect only the owned id.
+
+    Older faults against the rule "an external client learns nothing about a hidden session"
+    6. `SessionsGraphChanges.swift:279` `Query.cursor` gives the cursor of the newest change of all the sessions. The text is `<epoch>:<sequence>` (`ChangeLog` of Extras), and the sequence increases by one for each change, also of a hidden session. Failure: a client that can see no session reads `cursor` each second, and learns the number and the time of the changes of the hidden sessions. The `cursor` of two visible changes tells the same count.
+    7. `SessionsGraphSchema.swift:268` and `SessionsGraphSchema.swift:269` The filters `parentId` and `startedById` of `sessions` and `sessionPage` take a hidden id. Failure: a client owns a fork whose original is hidden. `Session.parent` is null, but `sessions(filter: {parentId: "<hidden id>"})` gives the fork, and an id that does not exist gives an empty list. The client thus learns that the hidden id is the original. `startedById` has the same fault for a session that a hidden session started.
+    8. `SessionsGraphExternal.swift:526` `externalSessionChanges` tells an external client about a new hidden session. After a continue, the importer of ACPAgent calls `index.republish`, which sends the row of the source again because it has one more copy. ad24d61d removes the copy from the row, but not the event. Failure: the client gets a `changed` row with no change of a field, and learns that a continue made a session from this source, and when.
+    9. `SessionsGraphChanges.swift:297` The subscription `changes` uses the viewer of its start until it ends. `forwardEvents` of ACPAgent reads the viewer one time. Failure: a client owns a session that it did not start, and subscribes. A different client takes the session. `session(id:)` is now null for the first client, but its subscription still gives the id and the time of each change, also of new subagents.
+    10. `SessionsGraphTypes.swift:232` The title of a visible session can tell the name of a hidden session. The default name and the fork name of Router (`SessionDefaultTitle.usedNames`) avoid the names of all the sessions of the folder that are not archived. Failure: an external client renames its session to `alpha` and forks it. The fork has the name `alpha-fork`, or `alpha-fork-2` when a hidden session of the folder has the name `alpha-fork`. The cause is in Router.
+
+    Verified with no finding
+    - The visible set has the live, recorded and archived sessions: `includesRecorded: true`, no limit, and `nil` for each other filter. The searcher of ACPAgent uses the same directory query, so no visible session is lost. The archive flag stays in the request.
+    - The searcher of ACPAgent (origin/main ac8139cf) applies the set before it counts for the limit and the cursor. An empty set admits no session.
+    - A set that comes from the query has only visible sessions: `sessionFilter` is its one source, and it filters `eachSession()`. A hidden full id in the query gives an empty set, as a missing id does.
+    - The cursor of a search is only an offset. A cursor of a different viewer gives no hidden session. A change of the visible set between two pages can repeat or skip a visible session, as each change of the index does.
+    - The second search gives only its external sessions. Its results, cursor and unavailable folders are not used, and its error is the same SEARCH_FAILED.
+    - `session`, `inbox`, `parent`, `startedBy`, `children`, `pinnedSessions`, `recentSessions`, the sender of a message, the references, the send, the reply, the share and the change mutations give the same answer for a hidden and a missing session.
+    - By a read of the tests: without 950b9ee0, five of the seven search cases fail, and the case of the owned session and the case with no argument are controls. The test of `continuedSessions` fails without ad24d61d. The comparison has each field of the page, but not the fields below `hits`, which are empty in the fake searcher.
+
+    Step record
+    - evidence: 10 findings, 5 new and 5 older: SessionsToolSearchOperation.swift:216, SessionsGraphExternal.swift:300, SessionTranscriptSearcher.swift:49, SessionsSearchVisibilityTests.swift:78, SessionsGraphExternalTests.swift:606, SessionsGraphChanges.swift:279, SessionsGraphSchema.swift:268, SessionsGraphExternal.swift:526, SessionsGraphChanges.swift:297, SessionsGraphTypes.swift:232. The five rule scripts give no finding on the 5 changed files.
+    - not checked: no build and no test run, the engine part, the `snapshots` endpoint, the time of an answer as a signal, and the text of each error of the searcher.
+    - next: push. Then implement corrects the findings. Findings 8, 9 and 10 can need a change in ACPAgent or Router.
+  timestamp: 2026-12-07T00:15:59.605193+00:00
 depends_on:
 - 01M96KVKJSZGD0TSFJP00QD8CW
-position_column: doing
-position_ordinal: '9880'
+position_column: review
+position_ordinal: '8880'
 title: 'Session catalog 5: the change feed names and the shared error codes'
 ---
 ## Context
@@ -37,3 +119,16 @@ Send the coordinator the table "old code, new code, reason" before code. Continu
 
 - Each changed code, in the tool and in the endpoint.
 - The `version` test. #tool-consistency
+
+## Review Findings (2026-12-06 17:58)
+
+Scope: 5383e306~1..5383e306, the part by hand. The engine part is open. Each path is below `Sources/FoundationModelsMultitool/Capabilities/Sessions/`, or below `Tests/FoundationModelsMultitoolTests/` for a test file.
+
+- [ ] `SessionsToolText.swift:336` (and `SessionsGraphMutations.swift:802`) The message of INVALID_SESSION names a parameter that the operation does not have. `send message` and `sendMessage` read an address that starts with a hash sign as a tag (`SessionsToolInput.addressForm`), with no check of the tag rule. `InMemorySessionDirectoryState.send` of Extras then checks the tag and throws `invalidTag`. Failure: `to` is a hash sign and then `my tag`. The answer is `INVALID_SESSION: "my tag" in tags is not a valid tag.`, but the parameter is `to`, and a send has no `tags`. This breaks the accepted condition "the message names the parameter". The send of the Router directory does not check the tag today, so the failure shows with a directory that checks it. Make the refusal of a send name `to`, and add a test for the tool and the endpoint.
+- [ ] `SessionSearchRequestReader.swift:193` and `SessionSearchRequestReader.swift:196` A `folder:` token with a wrong value gives the wrong code. The new documentation of `invalidQuery` in `SessionsRefusal.swift:98` says that INVALID_QUERY is for a query in which a token has a wrong value, and the tokens `is:`, `from:`, `after:` and `before:` obey this. `sessionFilter(of:arguments:)` gives the folders of the query to `requestFolder`, which throws INVALID_SESSION and names `folder`. Failure: `search sessions` with the query `retry folder:work/other` and no `folder` argument gives `INVALID_SESSION: The folder "work/other" is not an absolute path.`, but the wrong parameter is `query`. The query `retry folder:.` with no caller folder has the same fault. Give INVALID_QUERY for a token of the query, and INVALID_SESSION for the `folder` argument. Add a test for the two.
+- [ ] `SessionsToolText.swift:304` The tool gives no NOT_FOUND for a reply to a message that does not exist. The changed documentation at line 298 says that the text starts with the code when the code is a code of the catalog contract. For the same `SessionsUnknownMessage`, the endpoint gives the code NOT_FOUND (`SessionsGraphMutations.swift:770`), but the tool answers only `unknownMessage`. Failure: `reply message` with a correct ULID that names no message gives `You got no message with the id ...`, with no code at its start, and `replyMessage` gives NOT_FOUND. Put the code at the start of this text too, and add a test.
+- [ ] `SessionsGraphSearch.swift:51` A hidden session and a missing session give a different field. `searchSessions(session:)` reads the full id and gives it to the searcher with no check that the viewer can see the session. `SessionsVisibility.search` removes the hidden result, but `SessionsGraphSearchConnection` gives `outcome.page.nextCursor` as it is. The searcher of ACPAgent (`hitPage` in `TranscriptSearchIndex+Search.swift`) gives a cursor when the session has more hits than `first`. Failure: an external client sends `searchSessions(query: "retry", session: "<hidden id>", first: 1)`. A hidden session with two hits gives no result and a `nextCursor`; an id that does not exist gives no result and null. The client thus learns that the session exists, and that its transcript has the word. The fault is older than this commit, but the commit changes this line and the card says that the two answers are the same. Check the session before the search, and add a test that compares the two full answers.
+- [ ] `SessionsErrorCodeTests.swift:169` The test of the hidden sessions proves nothing for three of the four forms of `unarchiveSession`. The hidden session is `idle` (`SessionsToolFixtures.summary` always gives that state), and `unarchiveSession` looks for a short id and a slug only in the archived sessions (`SessionChanges.scope`). So the session is not a candidate for any viewer. Failure: remove the visibility filter from the candidates of the archived scope; the cases of the short id, of the short id with the at sign, and of the slug still pass. Archive the hidden session for the `unarchiveSession` cases.
+- [ ] `SessionsRefusal.swift:4` and `SessionsRefusal.swift:14` The documentation is not correct after this change. It says that the tool answers `message`, that the endpoint gives the same text, and that the two refuse a call with one text. Now `SessionsToolText.corrective(for:)` puts the code at the start for NOT_FOUND and INVALID_SESSION (`startsToolText`), so the two texts are different. Failure: a reader compares the answer of the tool with `message` for a blank title, and they are not equal. Write the new rule in the two comments.
+- [ ] `SessionsGraph.swift:381` The documentation of the public `subscribe` names only `sessionChanges` as the alias of `changes(after:)`. This commit adds the alias `sessionsChanges`, and `since` for `after` (`SessionNames.swift:96` and `SessionNames.swift:111`). Failure: a host developer who reads the public documentation does not find the two new names. Add them.
+- [ ] `SessionsRefusal.swift:141` The text of the tool does not start with INVALID_QUERY. The contract (TestudoApp `d3296ea2`, 2026-12-06 17:58, which is later than this commit) says that the error codes of a search are the same for each noun, and "In the tool, the text starts with the same code." `startsToolText` is true only for NOT_FOUND and INVALID_SESSION. Failure: `search sessions` with a blank query gives `The query is empty. Give a query with text.`, with no code, and the endpoint gives INVALID_QUERY. Add INVALID_QUERY to `startsToolText` and to `toolCodes` of `SessionsErrorCodeTests.swift:17`, and add the blank query to the cases of the tool and the endpoint.
