@@ -391,19 +391,35 @@ public actor MCPServerRegistry {
     /// - Throws: An error of the storage.
     public func diagnostics() async throws -> [CatalogDiagnostic] {
         let undecodable = try await storage.undecodableEntries().map(MCPServerFinding.undecodable)
-        let findings = try await storage.loadServers().flatMap { entry -> [CatalogDiagnostic] in
-            var findings: [CatalogDiagnostic] = []
-            do {
-                try check(entry)
-            } catch {
-                findings.append(MCPServerFinding(error).diagnostic(of: entry.name))
-            }
-            if !canRunPrograms, case .stdio = entry.transport {
-                findings.append(MCPServerFinding.stdioUnavailable(entry.name))
-            }
-            return findings
+        let findings = try await storage.loadServers().flatMap { entry in
+            [ruleFinding(of: entry), stdioFinding(of: entry)].compactMap(\.self)
         }
         return undecodable + findings
+    }
+
+    /// The finding of the first rule that a stored server breaks.
+    ///
+    /// - Parameter entry: The server.
+    /// - Returns: The diagnostic, or `nil` when the server breaks no rule.
+    private func ruleFinding(of entry: MCPServerEntry) -> CatalogDiagnostic? {
+        do {
+            try check(entry)
+            return nil
+        } catch {
+            return MCPServerFinding(error).diagnostic(of: entry.name)
+        }
+    }
+
+    /// The finding of a stdio server in a host that cannot start a program.
+    ///
+    /// - Parameter entry: The server.
+    /// - Returns: The diagnostic, or `nil` when the host can start the
+    ///   program or the server has a url.
+    private func stdioFinding(of entry: MCPServerEntry) -> CatalogDiagnostic? {
+        guard !canRunPrograms, case .stdio = entry.transport else {
+            return nil
+        }
+        return MCPServerFinding.stdioUnavailable(entry.name)
     }
 
     // MARK: - Connections

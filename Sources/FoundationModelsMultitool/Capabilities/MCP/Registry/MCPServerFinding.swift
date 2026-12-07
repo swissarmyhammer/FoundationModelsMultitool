@@ -33,7 +33,10 @@ struct MCPServerFinding {
         case .relativeCommand: (code, severity) = ("RELATIVE_COMMAND", .error)
         case .invalidURL: (code, severity) = ("INVALID_URL", .error)
         case .literalSecret: (code, severity) = ("LITERAL_SECRET", .warning)
-        default: (code, severity) = ("INVALID_MCP_SERVER", .error)
+        // Each case is named, so a new error of the registry is a compile error here: it needs its own code.
+        case .duplicateName, .unknownServer, .secretDeclined, .noSecretStore, .conflictingTransport,
+            .tagsInBothLists:
+            (code, severity) = ("INVALID_MCP_SERVER", .error)
         }
     }
 

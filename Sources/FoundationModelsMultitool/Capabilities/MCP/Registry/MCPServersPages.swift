@@ -61,6 +61,20 @@ enum MCPServerPages {
     /// (2026-12-07, "these gets should all be in nice normal pages of 10 with a cursor").
     static let defaultLimit = 10
 
+    /// The size of a page of the list and of the search: the limit of the
+    /// call, or ``defaultLimit``. One rule for the two.
+    ///
+    /// - Parameter limit: The limit of the call, or `nil`.
+    /// - Returns: The size.
+    /// - Throws: ``MCPServersPageError`` for a limit below 1.
+    static func size(_ limit: Int?) throws -> Int {
+        let count = limit ?? defaultLimit
+        guard count >= 1 else {
+            throw MCPServersPageError.invalidLimit(count)
+        }
+        return count
+    }
+
     /// One page of `servers`, after the item that `cursor` names.
     ///
     /// The cursor of a page is the id of its last item. The next page starts
@@ -74,10 +88,7 @@ enum MCPServerPages {
     /// - Throws: ``MCPServersPageError`` for a limit below 1, or a cursor that
     ///   names no server of the list.
     static func page(of servers: [MCPServerEntry], limit: Int?, cursor: String?) throws -> MCPServerPage {
-        let count = limit ?? defaultLimit
-        guard count >= 1 else {
-            throw MCPServersPageError.invalidLimit(count)
-        }
+        let count = try size(limit)
         var start = servers.startIndex
         if let cursor {
             guard let index = servers.firstIndex(where: { $0.name == cursor }) else {
@@ -156,10 +167,7 @@ enum MCPServerSearch {
                 message: "\(error.localizedDescription) The place in the query is "
                     + "\(error.position.lowerBound)..\(error.position.upperBound).")
         }
-        let count = limit ?? MCPServerPages.defaultLimit
-        guard count >= 1 else {
-            throw MCPServersPageError.invalidLimit(count)
-        }
+        let count = try MCPServerPages.size(limit)
         let place = cursor.map(SearchCursor.init)
         if case .some(.none) = place {
             throw MCPServersPageError.invalidCursor
