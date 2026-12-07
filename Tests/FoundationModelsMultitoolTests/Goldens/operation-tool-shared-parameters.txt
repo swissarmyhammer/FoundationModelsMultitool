@@ -1,0 +1,134 @@
+mcpServers.args
+  operations: add mcp server, edit mcp server
+  reason: An edit replaces the old arguments.
+  text:
+    add mcp server: Optional. The arguments of the program.
+    edit mcp server: Optional. The new arguments of the program. They replace all the old arguments.
+
+mcpServers.command
+  operations: add mcp server, edit mcp server
+  reason: An edit can remove the url and the headers.
+  text:
+    add mcp server: Optional. The absolute path of the program, for example /opt/homebrew/bin/npx.
+    edit mcp server: Optional. The new absolute path of the program. On a server with a url, it removes the url and each header, also the secret ones.
+
+mcpServers.env
+  operations: add mcp server, edit mcp server
+  reason: An edit removes each variable that the call does not give, also each secret one.
+  text:
+    add mcp server: Optional. The env variables that are not secret, each as NAME=value.
+    edit mcp server: Optional. The new env variables that are not secret, each as NAME=value. They replace the WHOLE env: each old variable that you do not give is removed, also each secret one. To keep a secret variable, name it in secretEnv in the same call, and the user gives its value again.
+
+mcpServers.name
+  operations: show mcp server, add mcp server, edit mcp server, remove mcp server, enable mcp server, disable mcp server
+  text:
+    The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
+
+mcpServers.secretEnv
+  operations: add mcp server, edit mcp server
+  text:
+    Optional. The names of the env variables whose secret the user must give now, for example API_TOKEN.
+
+mcpServers.secretHeaders
+  operations: add mcp server, edit mcp server
+  text:
+    Optional. The names of the headers whose secret the user must give now, for example Authorization.
+
+mcpServers.url
+  operations: add mcp server, edit mcp server
+  reason: An edit can remove the command, the arguments and the env.
+  text:
+    add mcp server: Optional. The http or https url of a remote MCP server.
+    edit mcp server: Optional. The new http or https url. On a server with a command, it removes the command, its arguments and its whole env, also the secret variables.
+
+sessions.agent
+  operations: list sessions, add session
+  reason: One finds sessions, and one selects the agent of a new session and has a default.
+  text:
+    list sessions: Optional. The agent id of the sessions.
+    add session: Optional. The agent id. Use findAgents of the agents tool to get one. With no agent, the session uses the AGENT.md of the folder, else the default agent.
+
+sessions.archived
+  operations: edit session, search sessions
+  reason: One changes a session, and one makes a search wider.
+  text:
+    edit session: Optional. True to archive the session, as `archive session` does, false to unarchive it. It needs the id.
+    search sessions: Optional. True to also search the archived sessions. The default is false.
+
+sessions.entry
+  operations: read session, read external session
+  text:
+    Optional. The entry id of the first message to give, as a search hit gives it. The number of a message can change later, so it wins over offset. When the session has no such entry, the read gives no message. Do not give it with fromTurn or turns.
+
+sessions.folder
+  operations: add session, search sessions, list external sessions, count external sessions, continue external session
+  reason: One group finds sessions, and two make a session: the default and the rule of . differ.
+  text:
+    add session: Optional. The absolute path of the existing folder of the new session. ~ expands, and . is refused. The default is your folder.
+    search sessions, list external sessions, count external sessions: Optional. The absolute path of the working folder of the sessions, or . for the folder of your session. ~ expands. The default is each folder.
+    continue external session: Optional. The absolute path of the folder of the new session, or . for the folder of your session. ~ expands. The default is the working folder of the source session.
+
+sessions.id
+  operations: show session, read session, edit session, tag session, untag session, rename session, pin session, unpin session, remove session, archive session, unarchive session, fork session, export session, share session, update share, stop sharing, read external session, continue external session
+  reason: The default and the cut of a fork differ, and `unarchive session` accepts only an archived one.
+  text:
+    show session: Optional. The session: its id or short id, with or without @, or @ and its slug. With no id, you get the list of the sessions.
+    read session, tag session, untag session, rename session, pin session, unpin session, export session, share session, update share, stop sharing: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session.
+    edit session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session. A change of archived needs the id.
+    remove session, archive session: The session: its id or short id, with or without @, or @ and its slug. You can archive any session that you can see.
+    unarchive session: The archived session: its id or short id, with or without @, or @ and its slug. A session that is not archived is refused.
+    fork session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session, forked at this call. Another session is forked at its last completed turn.
+    read external session, continue external session: The id of the session that `list external sessions` gives.
+
+sessions.limit
+  operations: list sessions, read session, search sessions, list external sessions, read external session
+  reason: The maximum is different, and one operation counts messages or turns.
+  text:
+    list sessions, read session: Optional. The most items to give: 1 to 100. The default is 20.
+    search sessions: Optional. The most sessions of this server to give, 1 or more. The default is 20. The sessions of other agents do not count.
+    list external sessions: Optional. The most sessions to give: 1 to 50. The default is 20.
+    read external session: Optional. With offset or entry, the most messages to give: 1 to 100, and the default is 20. With none of the two, another name of turns.
+
+sessions.message
+  operations: send message, reply message, add session, fork session
+  reason: Only a fork can have no message.
+  text:
+    send message, reply message, add session: The full text of the message. The receiver sees only this text.
+    fork session: Optional. The first prompt of the fork. With none, the fork waits for a message.
+
+sessions.offset
+  operations: read session, read external session
+  reason: One has the default 1, and one gives turns with no offset.
+  text:
+    read session: Optional. The number of the first message to give, from 1. The default is 1. The numbers are the same with and without the thoughts.
+    read external session: Optional. The number of the first message to give, from 1. It gives messages in place of turns. Do not give it with fromTurn or turns.
+
+sessions.source
+  operations: list external sessions, count external sessions, read external session, continue external session, rebuild external session index
+  reason: Only the operations that find sessions can have no source.
+  text:
+    list external sessions, count external sessions: Optional. The source agent: claude-code or codex. The default is each source.
+    read external session, continue external session, rebuild external session index: The source agent: claude-code or codex.
+
+sessions.tags
+  operations: add session, edit session, tag session, untag session
+  reason: An edit removes the tags that are not in the list, and only two operations need the list.
+  text:
+    add session: Optional. The tags of the new session. A tag has 1 to 64 characters: letters, digits and - . : _
+    edit session: Optional. The full list of the tags. It replaces the old list: a tag that is not in it goes away, and an empty list removes each tag. A tag has 1 to 64 characters: letters, digits and - . : _
+    tag session: The tags to add. A tag has 1 to 64 characters: letters, digits and - . : _
+    untag session: The tags to remove.
+
+sessions.thoughts
+  operations: read session, export session, share session
+  reason: The default of a share is true.
+  text:
+    read session, export session: Optional. True to include the thoughts of the agent. The default is false.
+    share session: Optional. True to put the thoughts of the agent in the share. The default is true.
+
+sessions.title
+  operations: add session, edit session, rename session
+  reason: Only a rename needs the title.
+  text:
+    add session, edit session: Optional. The title of the session.
+    rename session: The new title.

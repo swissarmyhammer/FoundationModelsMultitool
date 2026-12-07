@@ -3,23 +3,29 @@ import FoundationModels
 import MachO
 
 /// Reads the types that conform to the `Tool` protocol from the records of the
-/// Swift runtime in the test process.
+/// Swift runtime in the test process. It needs no list of protocols and no read
+/// of the sources, and it makes no type.
 ///
-/// The compiler writes one conformance record for each type and each protocol
-/// that the type conforms to, also when the type names only a protocol that
-/// refines `Tool`, when an extension adds the conformance, and for a private or
-/// generic type. So this needs no list of protocols and no read of the sources.
-/// It makes no type.
+/// It finds each struct and each enum of a module that conforms to `Tool`: also
+/// a generic, nested or private type, a type whose conformance is in an
+/// extension or has a condition, and a type that names only a protocol that
+/// refines `Tool`. It also finds a class and an actor of the module that
+/// conforms by itself (``ConformingType/isClass``), and the check of the tool
+/// types fails for it.
+///
+/// It does not find these two forms, and the sources of this package have
+/// neither of them today:
+///
+/// - A type of another module that gets its conformance in our module. Its
+///   record is there, but its type is not a type of our module.
+/// - A subclass of a tool class of another module. It inherits the conformance
+///   and has no record, so the failure for a class does not find it.
 ///
 /// The identity of a type is the address of its type descriptor. A conformance
-/// record points to the descriptor, and the metadata of each type points to the
-/// same one. The address is the same for each form of a generic type, and it is
-/// different for two types with the same name. A name is only for the message of
-/// a failure.
-///
-/// This does not work for a class or an actor: a subclass inherits the
-/// conformance and has no record of its own. So ``descriptor(of:)`` gives `nil`
-/// for them, and ``ConformingType/isClass`` finds them in a module.
+/// record points to the descriptor, and the metadata of each struct and each
+/// enum points to the same one. The address is the same for each form of a
+/// generic type, and it is different for two types with the same name. A name is
+/// only for the message of a failure.
 enum ToolConformances {
     /// A type with a conformance record for `Tool`.
     struct ConformingType {
