@@ -140,6 +140,27 @@ comments:
     - evidence: branch other-root-search, commit 70bcccf9. The two comments of GrepEngine.swift, and the same comment in GlobEngine.swift and FileWalker.swift (that one is in 2d95191c), say that the path of a file out of the session root is absolute. The two tests of the letter case have a declared condition. One full `swift test`: 3714 tests in 310 suites passed.
     - next: review
   timestamp: 2026-12-07T00:47:53.599589+00:00
+- actor: claude-code
+  id: 01m96zttxp18wsdyqkbdgyw2hm
+  text: |-
+    ### review — clean (the part by hand), the engine part is open
+    - evidence: 70bcccf9~1..70bcccf9, 0 findings. The two open findings are corrected: the comments of GrepEngine.swift, and the test of FilesGraphFolderTests.swift that passed with no check.
+    - the comments: `candidateFiles` and `directoryCandidates` of GrepEngine.swift, and `collectMatches` of GlobEngine.swift, are true for the code of the branch. A path in the session root is relative, and each other path is absolute. The same text of FileWalker.swift is in 2d95191c. A search of the other files of the folder found no more text with this cause.
+    - the tests: the early return is gone from FilesGraphFolderTests and FilesOtherRootSearchTests, and the two have `.enabled(if:)`. No other test file of the files capability has an early return of this form. The condition reads the volume of the temporary folder of the test run, where the test folders are, and it throws when the system gives no value.
+    - a comment has no test, so there is no test that fails without that correction.
+    - tool rules: the five scripts gave 0 findings on the 5 changed Swift files.
+    - not checked: no build and no test ran in this review. No volume with case-sensitive names was used, so the skip was not seen in a run.
+    - next: the engine on 70bcccf9~1..70bcccf9. The card stays in review until then.
+  timestamp: 2026-12-07T00:53:03.542994+00:00
+- actor: claude-code
+  id: 01m96zw2jy21jzemkyh3p9xz3w
+  text: |-
+    ### finish ledger — clean by hand, the engine part is open
+    - implement: changed — the comments in GrepEngine.swift, and the tests that passed with no check
+    - test: filtered run, 851 tests passed; the full run of the branch is open
+    - commit: 70bcccf9 (other-root-search), not pushed
+    - review: 0 findings by hand; the card stays in review until the engine part is clean
+  timestamp: 2026-12-07T00:53:44.158297+00:00
 depends_on:
 - 01M95X0Z42H40G2Z9ZXDJMZV41
 - 01M95X10B89E0APB4TX7CWG7PE
