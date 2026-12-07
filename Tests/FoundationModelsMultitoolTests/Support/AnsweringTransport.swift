@@ -33,7 +33,7 @@ actor AnsweringTransport: Transport {
     static let errorMessage = "no"
 
     /// A request or a notification: only the fields that this double reads.
-    private struct Message: Decodable {
+    struct Message: Decodable {
         /// The id of the request. A notification has none.
         let id: MCP.ID?
 
@@ -101,7 +101,7 @@ actor AnsweringTransport: Transport {
         let message = try JSONDecoder().decode(Message.self, from: data)
         guard let id = message.id else {
             if case .dropAfterInitialize(let code) = answer {
-                try yield(Self.makeError(code: code, id: nil))
+                received.continuation.yield(try Self.errorFrame(code: code, id: nil))
             }
             return
         }
@@ -112,39 +112,43 @@ actor AnsweringTransport: Transport {
         case .drop:
             received.continuation.finish()
         case .error(let code):
-            try yield(Self.makeError(code: code, id: id))
+            received.continuation.yield(try Self.errorFrame(code: code, id: id))
         case .batchedError(let code):
-            try yield([Self.makeError(code: code, id: id)])
+            received.continuation.yield(try Self.errorFrame(code: code, id: id, isBatched: true))
         case .dropAfterInitialize:
             guard message.method == Initialize.name else {
                 received.continuation.finish()
                 return
             }
-            try yield(
-                Initialize.response(
-                    id: id,
-                    result: Initialize.Result(
-                        protocolVersion: Version.latest, capabilities: Server.Capabilities(tools: .init()),
-                        serverInfo: Server.Info(name: "answering-server", version: "1"))))
+            received.continuation.yield(try Self.initializeFrame(id: id))
         }
     }
 
-    /// Makes an error answer.
+    /// The bytes of an error answer.
     ///
     /// - Parameters:
     ///   - code: The JSON-RPC code.
     ///   - id: The id of the request, or `nil`.
-    /// - Returns: The answer.
-    private static func makeError(code: Int, id: MCP.ID?) -> ErrorAnswer {
-        ErrorAnswer(id: id, error: ErrorAnswer.Failure(code: code, message: errorMessage))
+    ///   - isBatched: Whether the answer is the one element of a batch.
+    /// - Returns: The frame.
+    /// - Throws: An encoding error.
+    static func errorFrame(code: Int, id: MCP.ID?, isBatched: Bool = false) throws -> Data {
+        let answer = ErrorAnswer(id: id, error: ErrorAnswer.Failure(code: code, message: errorMessage))
+        return isBatched ? try JSONEncoder().encode([answer]) : try JSONEncoder().encode(answer)
     }
 
-    /// Gives one frame to the client.
+    /// The bytes of a good answer to `initialize`.
     ///
-    /// - Parameter frame: The frame.
+    /// - Parameter id: The id of the request.
+    /// - Returns: The frame.
     /// - Throws: An encoding error.
-    private func yield(_ frame: some Encodable) throws {
-        received.continuation.yield(try JSONEncoder().encode(frame))
+    static func initializeFrame(id: MCP.ID) throws -> Data {
+        try JSONEncoder().encode(
+            Initialize.response(
+                id: id,
+                result: Initialize.Result(
+                    protocolVersion: Version.latest, capabilities: Server.Capabilities(tools: .init()),
+                    serverInfo: Server.Info(name: "answering-server", version: "1"))))
     }
 
     /// The receive stream.

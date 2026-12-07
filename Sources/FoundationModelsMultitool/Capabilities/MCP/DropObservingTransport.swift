@@ -56,12 +56,30 @@
 // frame after. Thus the frame order stays as the server sent it: a drop after
 // the completion reaches the server only after the completion did.
 //
-// **The relay records an error answer during the connect.** The client decodes
-// two JSON-RPC error codes to the errors of a lost connection — see
-// `ConnectFailureReason.swift`. Thus the relay reads the code of an error answer
-// before the client gets the frame, until ``endConnect()``. It reads only the
-// answers to the requests that the client sent, also in a batch: a server can
-// answer a notification with an error that has no id.
+// **This wrapper records the facts of the connect.** The error that the client
+// throws does not tell the cause. The client decodes two JSON-RPC error codes to
+// the errors of a lost connection, and a teardown can end a request before the
+// client reads its answer. Thus this wrapper records the error answer and the
+// drop itself, before the client gets them, and the attempt reads these facts —
+// see `ConnectFailureReason.swift`.
+//
+// Each attempt has its own wrapper. An error answer of the connect is an answer
+// that came through the wrapper of this attempt, after this wrapper sent the
+// request with the same id, and before another answer to that request. The
+// requests of the connect are `initialize` and each `tools/list` of
+// ``MCPServer/discoverAllTools(on:)`` in ``listingToolsOfConnect(_:)``. They
+// are in flight one after the other, thus one id is sufficient. These are not
+// answers of the connect:
+//
+// - An answer to a request of an older connect, also over the same transport
+//   instance. Its id is not the id of the request in flight, because the SDK
+//   makes a random id for each request. With an equal id, an answer that came
+//   before the request does not count. An answer with an equal id that comes
+//   after the request is the answer, also for the client: nothing on the wire
+//   tells the two apart.
+// - An answer to another request of this client: the re-list that a
+//   `tools/list_changed` starts during the connect.
+// - An error with no id, with which a server can refuse a notification.
 //
 // **`import Logging` names ONE type, and logs nothing.** The sdk's `Transport`
 // protocol requires `var logger: Logging.Logger`, so this actor names the
@@ -145,40 +163,57 @@ actor DropObservingTransport: Transport {
     /// drop.
     private var wasDisconnected = false
 
-    /// The requests of the client during the connect, and the error answers
-    /// to them.
-    private struct ErrorAnswers {
-        /// Whether the connect still runs.
+    /// What this wrapper saw of the connect: the error answer and the drop.
+    struct ConnectFacts {
+        /// Whether the connect still runs. Nothing is recorded after it.
         var isConnecting = true
 
-        /// The id of each request that the client sent.
-        var requestIDs: Set<MCP.ID> = []
+        /// The id of the request of the connect that waits for its answer, or
+        /// `nil` when none waits.
+        var requestID: MCP.ID?
 
-        /// The JSON-RPC code of each error answer to one of these requests.
-        var codes: Set<Int> = []
+        /// The error answer to a request of the connect, as the client decodes
+        /// it, or `nil` when none came.
+        var refusal: MCPError?
+
+        /// Whether the wrapped receive stream ended without a ``disconnect()``
+        /// of this wrapper.
+        var isDropped = false
     }
 
-    /// The error answers of the server during the connect. The relay writes
-    /// them before the client reads the frame.
-    private let errorAnswers = Mutex(ErrorAnswers())
+    /// The facts of the connect. Each write comes before the client gets the
+    /// frame or the end of the stream.
+    private let facts = Mutex(ConnectFacts())
 
-    /// The JSON-RPC code of `error` when the client made `error` from an error
-    /// answer of the server during the connect.
-    ///
-    /// The decoder of the SDK keeps the code in each error that it makes. Thus
-    /// an error with the code of no answer has another cause.
-    ///
-    /// - Parameter error: What the client threw.
-    /// - Returns: The code, or `nil` when `error` has another cause.
-    nonisolated func answeredCode(of error: any Swift.Error) -> Int? {
-        guard let code = (error as? MCPError)?.code else { return nil }
-        return errorAnswers.withLock { $0.codes.contains(code) } ? code : nil
+    /// What this wrapper saw of the connect until now.
+    nonisolated var connectFacts: ConnectFacts {
+        facts.withLock { $0 }
     }
 
-    /// Ends the record of the error answers: the server is ready, and the
-    /// relay decodes no error answer of a tool call.
+    /// Forgets the facts of the connect, and records no more: the server is
+    /// ready, and the relay decodes no answer to a tool call.
     nonisolated func endConnect() {
-        errorAnswers.withLock { $0.isConnecting = false }
+        facts.withLock { $0 = ConnectFacts(isConnecting: false) }
+    }
+
+    /// Whether the current task lists the tools for the connect.
+    @TaskLocal private static var isListingToolsOfConnect = false
+
+    /// Runs `list`, whose `tools/list` requests are requests of the connect.
+    /// Without this, a `tools/list` is the re-list of a
+    /// `tools/list_changed`.
+    ///
+    /// The client sends each request from a task that it makes in the call of
+    /// `list`, thus that task has the value too. Its message loop started
+    /// before, and does not have it.
+    ///
+    /// - Parameter list: The paginated round trip of the connect.
+    /// - Returns: What `list` returns.
+    /// - Throws: What `list` throws.
+    static func listingToolsOfConnect<Tools>(
+        isolation: isolated (any Actor)? = #isolation, _ list: () async throws -> Tools
+    ) async rethrows -> Tools {
+        try await $isListingToolsOfConnect.withValue(true, operation: list, isolation: isolation)
     }
 
     /// The logger of this wrapper — a no-op. `Transport.logger` is a
@@ -315,7 +350,7 @@ actor DropObservingTransport: Transport {
                 var failure: (any Swift.Error)?
                 do {
                     for try await data in inner {
-                        self.recordErrorAnswers(in: data)
+                        self.recordAnswers(in: data)
                         if let elicitationId = Self.completedElicitationId(in: data) {
                             await onElicitationComplete(elicitationId)
                         }
@@ -333,47 +368,51 @@ actor DropObservingTransport: Transport {
     /// The wire shape of a request or an answer: only the fields that this
     /// wrapper reads.
     private struct MessageFrame: Decodable {
-        /// The error of an answer.
-        struct Failure: Decodable {
-            /// The JSON-RPC code.
-            let code: Int
-        }
-
         /// The id of the request. A notification has none.
         let id: MCP.ID?
 
+        /// The method. An answer has none.
+        let method: String?
+
         /// The error of an error answer.
-        let error: Failure?
+        let error: MCPError?
     }
 
     /// Records the id of `frame` when the connect still runs and `frame` is a
-    /// request.
+    /// request of the connect.
     ///
     /// - Parameter frame: One frame that the client sends.
     private nonisolated func recordRequest(in frame: Data) {
-        guard errorAnswers.withLock({ $0.isConnecting }),
-            let id = (try? JSONDecoder().decode(MessageFrame.self, from: frame))?.id
+        guard connectFacts.isConnecting,
+            let message = try? JSONDecoder().decode(MessageFrame.self, from: frame),
+            let id = message.id,
+            message.method == Initialize.name
+                || (message.method == ListTools.name && Self.isListingToolsOfConnect)
         else {
             return
         }
-        errorAnswers.withLock { _ = $0.requestIDs.insert(id) }
+        facts.withLock { facts in
+            if facts.isConnecting {
+                facts.requestID = id
+            }
+        }
     }
 
-    /// Records the code of each error answer in `frame` to a request of the
-    /// client, when the connect still runs. A batch is an array of answers.
+    /// Records the answer in `frame` to the request of the connect that waits
+    /// for it. A batch is an array of answers.
     ///
     /// - Parameter frame: One frame of the wrapped receive stream.
-    private nonisolated func recordErrorAnswers(in frame: Data) {
-        guard errorAnswers.withLock({ $0.isConnecting }) else { return }
+    private nonisolated func recordAnswers(in frame: Data) {
+        guard let requestID = connectFacts.requestID else { return }
         let decoder = JSONDecoder()
-        let answers =
+        let messages =
             (try? decoder.decode(MessageFrame.self, from: frame)).map { [$0] }
             ?? (try? decoder.decode([MessageFrame].self, from: frame)) ?? []
-        errorAnswers.withLock { record in
-            for answer in answers {
-                if let id = answer.id, let code = answer.error?.code, record.requestIDs.contains(id) {
-                    record.codes.insert(code)
-                }
+        guard let answer = messages.first(where: { $0.method == nil && $0.id == requestID }) else { return }
+        facts.withLock { facts in
+            if facts.requestID == requestID {
+                facts.requestID = nil
+                facts.refusal = answer.error
             }
         }
     }
@@ -419,8 +458,10 @@ actor DropObservingTransport: Transport {
     /// the wrapped stream threw nothing, and ``onDrop`` is called. Each end
     /// throws, for the reason the header of this file states.
     ///
-    /// The error goes into ``endError`` before the mirror ends. Thus a reader
-    /// that saw the end and then calls ``receive()`` gets the same error.
+    /// The error goes into ``endError``, and a drop goes into
+    /// ``connectFacts``, before the mirror ends. Thus a reader that saw the end
+    /// and then calls ``receive()`` gets the same error, and an attempt that
+    /// the drop ended finds the drop.
     ///
     /// - Parameters:
     ///   - continuation: The continuation of the mirror.
@@ -431,6 +472,9 @@ actor DropObservingTransport: Transport {
         after failure: (any Swift.Error)?
     ) async {
         let isDrop = !wasDisconnected
+        if isDrop {
+            facts.withLock { $0.isDropped = $0.isConnecting }
+        }
         let endedWith: any Swift.Error = isDrop ? failure ?? Self.dropError : Disconnected()
         endError = endedWith
         continuation.finish(throwing: endedWith)
