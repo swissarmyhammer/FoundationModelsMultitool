@@ -146,6 +146,18 @@ struct SessionsGraphExternalTests {
         return try GraphQLReply(json: try #require(try await iterator.next()))
     }
 
+    /// The first response of an `externalSessionChanges` subscription after the
+    /// progress of the start, which the host always sends first.
+    ///
+    /// - Parameter responses: The responses.
+    /// - Returns: The response of the first change.
+    /// - Throws: An error when the stream ends before that response.
+    private static func firstChange(of responses: AsyncThrowingStream<String, Error>) async throws -> GraphQLReply {
+        var iterator = responses.makeAsyncIterator()
+        _ = try #require(try await iterator.next())
+        return try GraphQLReply(json: try #require(try await iterator.next()))
+    }
+
     /// The text at `content.text` of the payload of each entry of an update
     /// response.
     ///
@@ -391,7 +403,7 @@ struct SessionsGraphExternalTests {
         let responses = try await setup.subscribe(Self.changesSubscription)
 
         setup.host.add(Host.addedSession, indexState: index)
-        let reply = try await Self.firstReply(of: responses)
+        let reply = try await Self.firstChange(of: responses)
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
         let change = try reply.object("externalSessionChanges")
@@ -415,7 +427,7 @@ struct SessionsGraphExternalTests {
                 + "filesRead isComplete } } }")
 
         setup.host.add(Host.addedSession, indexState: index, folderIndexState: folder)
-        let reply = try await Self.firstReply(of: responses)
+        let reply = try await Self.firstChange(of: responses)
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
         let state = try #require(try reply.object("externalSessionChanges")["folderIndexState"] as? [String: Any])
@@ -632,7 +644,7 @@ struct SessionsGraphExternalTests {
         setup.host.add(
             Host.continuedSession,
             indexState: ExternalSessionIndexState(filesFound: 1, filesRead: 1, isComplete: true))
-        let reply = try await Self.firstReply(of: responses)
+        let reply = try await Self.firstChange(of: responses)
 
         let changed = try #require(try reply.object("externalSessionChanges")["changed"] as? [[String: Any]])
         let continued = changed.flatMap { $0["continuedSessions"] as? [[String: Any]] ?? [] }

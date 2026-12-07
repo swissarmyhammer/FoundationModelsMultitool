@@ -12,6 +12,10 @@ import Foundation
 import FoundationModelsExtras
 
 extension SessionsToolText {
+    /// What to do after a host failed at a call that is safe to send again.
+    private static let externalRetrySentence =
+        "If the error names an argument, correct it. If it names none, try the call again."
+
     /// The name of the `source` argument of the external session operations.
     static let externalSourceParameter = "source"
 
@@ -157,7 +161,7 @@ extension SessionsToolText {
     /// - Parameter error: The error of the host.
     /// - Returns: The corrective.
     static func externalListFailed(_ error: any Error) -> String {
-        singleLine("The list of the sessions of other agents failed: \(error: error). Try the call again.")
+        singleLine("The list of the sessions of other agents failed: \(error: error). \(own: externalRetrySentence)")
     }
 
     /// The corrective of a host that could not read an external session.
@@ -169,8 +173,8 @@ extension SessionsToolText {
     static func externalReadFailed(_ session: ExternalSessionID, _ error: any Error) -> String {
         singleLine(
             """
-            The read of the session \(word: session.sourceID) of \(word: session.source) failed: \(error: error). Try \
-            the call again.
+            The read of the session \(word: session.sourceID) of \(word: session.source) failed: \(error: error). \
+            \(own: externalRetrySentence)
             """)
     }
 
@@ -184,8 +188,8 @@ extension SessionsToolText {
         singleLine(
             """
             The continue of the session \(word: request.session.sourceID) of \(word: request.session.source) failed: \
-            \(error: error). Use \(own: ListExternalSessions.opString) to find the source and the id, and try the \
-            call again.
+            \(error: error). Use \(own: ListExternalSessions.opString) to check the source and the id, and to see \
+            if the new session exists, before you try the call again.
             """)
     }
 
@@ -194,7 +198,7 @@ extension SessionsToolText {
     /// - Parameter error: The error of the host.
     /// - Returns: The corrective.
     static func externalCountFailed(_ error: any Error) -> String {
-        singleLine("The count of the sessions of other agents failed: \(error: error). Try the call again.")
+        singleLine("The count of the sessions of other agents failed: \(error: error). \(own: externalRetrySentence)")
     }
 
     /// The answer of `count external sessions`: the line of the counts,
@@ -227,7 +231,8 @@ extension SessionsToolText {
     static func externalRebuildFailed(_ source: String, _ error: any Error) -> String {
         singleLine(
             """
-            The rebuild of the index of the sessions of \(word: source) failed: \(error: error). Try the call again.
+            The rebuild of the index of the sessions of \(word: source) failed: \(error: error). \
+            \(own: externalRetrySentence)
             """)
     }
 

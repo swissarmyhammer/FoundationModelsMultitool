@@ -283,9 +283,8 @@ extension SessionsGraphContext {
     ///   ``referencedSession(_:)`` reads it.
     /// - Returns: The session id.
     /// - Throws: ``SessionsRefusal`` for a reference that names no session
-    ///   that the viewer can see or more than one session, the `NOT_FOUND` of
-    ///   the toolkit for a session that the viewer cannot see or does not
-    ///   own, and each error of the directory.
+    ///   that the viewer can see or more than one session, and what
+    ///   ``ownedSummary(_:)`` throws.
     func ownedSession(_ id: ToolkitID) async throws -> ULID {
         try await ownedSummary(try await referencedSession(id)).id
     }
@@ -340,9 +339,8 @@ extension SessionsGraphContext {
     /// - Returns: The source session of a user sender, or `nil` when the
     ///   call names none or the sender is a session.
     /// - Throws: ``SessionsRefusal`` for an id that is not a session id and
-    ///   for a call of the agent that names an other session; the
-    ///   `NOT_FOUND` of the toolkit for a session that the viewer cannot see
-    ///   or does not own; each error of the directory.
+    ///   for a call of the agent that names an other session, and what
+    ///   ``ownedSummary(_:)`` throws.
     func sourceSession(_ id: ToolkitID?, of sender: SessionMessageSender) async throws -> SessionSummary? {
         guard let id else {
             return nil
@@ -1133,8 +1131,9 @@ extension SessionsGraphAPI {
 
     /// The text of the description of the two mutations that archive a session.
     private static let archiveDescription =
-        "Archives a session: stops its turn and hides it from the lists. It is not deleted: its transcript and its "
-        + "inbox stay, a message to it waits in its inbox, and unarchiveSession brings it back."
+        "Archives a session: stops all its work, also its background runs, and hides it from the lists. It is not "
+        + "deleted: its transcript and its inbox stay, a message to it waits in its inbox, and "
+        + "unarchiveSession brings it back."
 
     /// The fields of the `Mutation` type: one for each mutation, in the order
     /// of ``SessionsGraphMutation/all``.
@@ -1181,15 +1180,17 @@ extension SessionsGraphAPI {
                     + "session."),
             mutationField(
                 .unarchive, at: SessionsGraphResolver.unarchiveSession, input: "The archived session.",
-                description: "Unarchives a session: it shows in the lists again. It stays a recorded session until a "
-                    + "client opens it, and its transcript and its inbox are as they were. A session that is not "
-                    + "archived gives NOT_ARCHIVED."),
+                description: "Unarchives a session: it shows in the lists again, and the messages that wait in its "
+                    + "inbox can start a turn. The work that the archive stopped does not start again. A session "
+                    + "that is not live stays a recorded session until a client or a fork opens it, and then the "
+                    + "messages that wait can start a turn. A session that is not archived gives NOT_ARCHIVED."),
             mutationField(
                 .fork, at: SessionsGraphResolver.forkSession, input: "The session and the first prompt of the fork.",
                 description: "Forks a session: a new session of the kind FORK, in the folder of the source, with the "
-                    + "history of the source up to its last completed turn. Then the fork works alone. An archived "
-                    + "source gives ARCHIVED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives "
-                    + "the fork."),
+                    + "history of the source up to its last completed turn. With a message, the fork starts work at "
+                    + "once and can change files. A fork of a source that is not live opens the source too, and the "
+                    + "messages that wait in its inbox can then start a turn of the source. An archived source gives "
+                    + "ARCHIVED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives the fork."),
             mutationField(
                 .send, at: SessionsGraphResolver.sendMessage, input: "The address and the text.",
                 description: "Sends a message from you to a session, an agent, a folder or a tag. "

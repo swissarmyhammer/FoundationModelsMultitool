@@ -45,7 +45,8 @@
 //   connect, reconnect and disconnect, and the new client of each connect
 //   attempt. `BackoffPolicy.swift` holds the retry schedule, the
 //   transport factory and the errors of the connect path, and
-//   `SingleResume.swift` the one-resumption race both extensions use.
+//   `SingleResume.swift` the one-resumption race that
+//   `MCPServer+ClientLifecycle.swift` uses.
 // - `MCPServer+Discovery.swift` and `MCPServer+LiveCatalog.swift` — the
 //   paginated `tools/list` of a connect, and the coalesced re-list a
 //   `tools/list_changed` burst starts.

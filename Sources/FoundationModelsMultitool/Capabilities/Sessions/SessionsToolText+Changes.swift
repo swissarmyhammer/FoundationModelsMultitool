@@ -18,14 +18,14 @@ extension SessionsToolText {
 
     /// The sentence of the answer of `archive session` (D204).
     static let archiveSentence = """
-        The session is archived. Its turn stopped, and it is hidden from the lists. A message to it waits in its \
-        inbox, and `\(UnarchiveSession.opString)` brings it back.
+        The session is archived. All its work stopped, also its background runs, and it is hidden from the lists. A \
+        message to it waits in its inbox, and `\(UnarchiveSession.opString)` brings it back.
         """
 
     /// The sentence of the answer of `unarchive session` (D204 (d)).
     static let unarchiveSentence = """
-        The session is unarchived: it shows in the lists again. It is a recorded session until a client opens it, \
-        and its transcript and its inbox are as they were.
+        The session is unarchived: it shows in the lists again. The messages that wait in its inbox can start a turn. \
+        The work that the archive stopped does not start again.
         """
 
     /// The sentence of the answer of `fork session` (D205): the fork works
