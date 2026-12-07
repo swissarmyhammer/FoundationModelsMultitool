@@ -16,7 +16,7 @@ struct SnippetAnswerBorderTests {
     ///
     /// - Parameter count: The UTF-16 units of the full text.
     /// - Returns: The mark.
-    private static func mark(of count: Int) -> String {
+    static func mark(of count: Int) -> String {
         "[cut: characters 0 to 0 of \(count) are shown. Read the rest in a runCode snippet: "
             + "return fullText(\"\(String(repeating: "0", count: 26))\").slice(0);]"
     }

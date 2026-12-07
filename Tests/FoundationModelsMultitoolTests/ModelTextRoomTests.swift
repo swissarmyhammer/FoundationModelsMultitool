@@ -16,10 +16,10 @@ struct ModelTextRoomTests {
 
     /// Fits two texts in a number of tokens.
     private static func fitted(_ first: String, _ second: String, beside fixed: String = "", in tokens: Int) async throws
-        -> [ModelText.Fitted]
+        -> [ModelTextRoom.Fitted]
     {
         try await ModelTextRoom.fit([], in: .units(tokens)) { room in
-            try await room.fitting([part(first), part(second)], beside: fixed)
+            try await room.fitting([part(first), part(second)]) { $0.map(\.text).joined() + fixed }
         }
     }
 
