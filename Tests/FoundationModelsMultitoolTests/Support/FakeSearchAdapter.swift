@@ -78,7 +78,7 @@ struct FakeSearchAdapter: SearchProviderAdapter {
     ///   - key: The key value, or `nil` for a keyless provider.
     /// - Returns: The request.
     /// - Throws: ``MissingEndpoint`` when ``endpoint`` is `nil`.
-    func request(for _: SearchQuery, key: String?) throws -> URLRequest {
+    func request(for _: WebSearchQuery, key: String?) throws -> URLRequest {
         guard let endpoint else { throw MissingEndpoint() }
         var request = URLRequest(url: endpoint)
         request.setValue(key, forHTTPHeaderField: Self.keyHeader)

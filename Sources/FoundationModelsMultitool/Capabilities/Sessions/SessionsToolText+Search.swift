@@ -6,6 +6,8 @@
 // tells the form that the token takes.
 
 import Foundation
+import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 
 extension SessionsToolText {
     /// The name of the `query` argument of a session search.
@@ -54,6 +56,50 @@ extension SessionsToolText {
     /// - Returns: The corrective, which names the token.
     static func searchTokenWithNoValue(_ token: String) -> String {
         singleLine("The token \(token) has no value. Give a value after the colon, or remove the token.")
+    }
+
+    /// The corrective of a query that the metadata registry cannot parse.
+    ///
+    /// - Parameter error: The error of the registry.
+    /// - Returns: The corrective, with the problem, the part of the query and
+    ///   its place.
+    static func wrongQuery(_ error: SearchQueryError) -> String {
+        guard error.problem != .empty else {
+            return blankText(queryParameter)
+        }
+        // The range is half-open, and the text names the last character. Each
+        // problem but `empty` has a part with one character or more.
+        let last = error.position.upperBound - 1
+        return singleLine(
+            """
+            The query is not correct: \(error.localizedDescription) The wrong part is \(error.term), from character \
+            \(error.position.lowerBound) to character \(last), where the first character of the query is 0.
+            """)
+    }
+
+    /// The sentence that gives the query form that excludes a text which is not
+    /// the name of a session.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The sentence.
+    static func excludedText(_ text: String) -> String {
+        singleLine("To exclude the text and not a session, write it in quotes: -\(text).")
+    }
+
+    /// The line that names the metadata keys of a query that no item has.
+    ///
+    /// - Parameter keys: The keys.
+    /// - Returns: The line, or `nil` for no key.
+    private static func unknownKeys(_ keys: [String]) -> String? {
+        guard !keys.isEmpty else {
+            return nil
+        }
+        let names = keys.map { "\(word: $0)" as SessionsToolLine }.joined(separator: ", ")
+        return singleLine(
+            """
+            No session has the metadata of these keys of the query: \(names). A term key:value with such a key \
+            matches no session, and not:key matches each session. To search for the text, write the term in quotes.
+            """)
     }
 
     // MARK: - search sessions
@@ -117,28 +163,29 @@ extension SessionsToolText {
 
     /// The answer of `search sessions`: one line for each session, each with
     /// at most ``maximumShownHits`` hits, then one line for each session of
-    /// another agent and ``externalSearchAdvice``, then
-    /// ``searchLimitSentence``. With no session of either kind, the line that
+    /// another agent and ``externalSearchAdvice``, then the keys of the query
+    /// that no item has, then ``searchLimitSentence``. With no session of either kind, the line that
     /// no session matches the query.
     ///
     /// - Parameters:
     ///   - matches: The sessions of the page, in the order of the search.
     ///   - externalSessions: The sessions of other agents that match, the
     ///     best first.
+    ///   - unknownKeys: The metadata keys of the query that no item has.
     ///   - query: The query, as written.
     ///   - timeZone: The time zone of the day of each line.
     /// - Returns: The answer.
     static func searchAnswer(
-        _ matches: [SessionSearchMatch], externalSessions: [ExternalSessionSearchResult], query: String,
-        timeZone: TimeZone
+        _ matches: [SessionSearchMatch], externalSessions: [ExternalSessionSummary], unknownKeys: [String],
+        query: String, timeZone: TimeZone
     ) -> String {
         let sessionLines = matches.flatMap { searchLines(of: $0, timeZone: timeZone) }
         let externalLines =
             externalSessions.isEmpty
-            ? [] : externalSessions.map { externalSessionLine($0.session) } + [externalSearchAdvice]
+            ? [] : externalSessions.map { externalSessionLine($0) } + [externalSearchAdvice]
         let lines =
             sessionLines.isEmpty && externalLines.isEmpty ? [noSearchMatch(query)] : sessionLines + externalLines
-        return (lines + [searchLimitSentence]).joined(separator: "\n")
+        return (lines + [Self.unknownKeys(unknownKeys), searchLimitSentence].compactMap(\.self)).joined(separator: "\n")
     }
 
     /// The line that no session matches a query.
@@ -173,17 +220,17 @@ extension SessionsToolText {
 
     /// The line of one hit: `  message <number>, entry <entry id>, "<author>":
     /// "<snippet>"`. The first two values start a read at the hit. A hit with no
-    /// message number, with an empty entry id or of the session item has no such
+    /// message number, with no entry id or of the session item has no such
     /// value. A hit with no author gives the kind of its entry, with no
     /// quotation marks.
     ///
     /// - Parameter hit: The hit.
     /// - Returns: The line.
     private static func hitLine(_ hit: SessionSearchHit) -> String {
-        let hasEntry = hit.kind != .session && !hit.entryID.isEmpty
+        let entry = hit.kind == .session ? nil : hit.entryID
         let facts: [SessionsToolLine?] = [
             hit.messageNumber.map { "message \($0)" },
-            hasEntry ? "entry \(word: hit.entryID)" : nil,
+            entry.map { "entry \(word: $0)" },
             visible(hit.author).map { "\($0)" } ?? "\(word: hit.kind.rawValue)",
         ]
         return singleLine("  \(facts.compactMap(\.self).joined(separator: ", ")): \(hit.snippet)")

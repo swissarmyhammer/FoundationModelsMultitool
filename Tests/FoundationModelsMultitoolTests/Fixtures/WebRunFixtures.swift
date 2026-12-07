@@ -78,7 +78,7 @@ struct WebRun {
     ///   header.
     /// - Throws: When the adapter cannot make the request.
     static func searchURL() throws -> String {
-        let request = try KeyedProviderCase.braveAPI.adapter.request(for: SearchQuery(text: query), key: testKey)
+        let request = try KeyedProviderCase.braveAPI.adapter.request(for: WebSearchQuery(text: query), key: testKey)
         return try #require(request.url?.absoluteString)
     }
 

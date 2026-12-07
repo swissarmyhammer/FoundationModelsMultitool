@@ -79,9 +79,9 @@ struct OperationSearchTests {
     ///   - registry: The registry whose entries the searcher indexes.
     /// - Returns: The best match.
     /// - Throws: When the searcher gives no match.
-    private static func firstMatch(for task: String, in registry: MultiTool.Registry) async throws -> Match<APISurface.Entry> {
+    private static func firstMatch(for task: String, in registry: MultiTool.Registry) async throws -> APISurface.Entry {
         let searcher = SearchToolsTool.makeSearcher(over: registry.surface.entries, selection: nil, embedder: nil)
-        let matches = try await searcher.search(intent: task, limit: 1)
+        let matches = try await searcher.entries(forPlainText: task, limit: 1)
         return try #require(matches.first, "no match for \(task)")
     }
 
@@ -107,13 +107,12 @@ struct OperationSearchTests {
 
     // MARK: - The formatted result
 
-    @Test("format(task:matches:) for one verb match gives the verb block, then its qualified example")
+    @Test("format(task:entries:) for one verb match gives the verb block, then its qualified example")
     func formatGivesTheVerbBlockThenItsQualifiedExample() throws {
         let registry = try Self.makeRegistry()
         let entry = try Self.entry(at: Self.tagNotePath, in: registry)
-        let match = Match(id: entry.id, block: entry.block, score: 1, signals: nil, item: entry)
 
-        let output = SearchToolsTool.format(task: Self.tagTask, matches: [match])
+        let output = SearchToolsTool.format(task: Self.tagTask, entries: [entry])
 
         #expect(output.contains("\(entry.block)\nExample: \(entry.qualifiedExample)"), "output was: \(output)")
         // The example names the qualified verb and its two required

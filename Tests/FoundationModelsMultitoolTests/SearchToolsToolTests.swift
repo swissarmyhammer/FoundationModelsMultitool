@@ -256,7 +256,7 @@ struct SearchToolsToolTests {
         let model = ScriptedLanguageModel([Self.sampleReply])
 
         let tool = try SearchToolsTool(registry: registry, selection: nil, sampleModel: model)
-        let feedback = try await tool.call(arguments: SearchToolsArguments(task: "how warm is the trip"))
+        let feedback = try await tool.call(arguments: SearchToolsArguments(task: Self.sampleTask))
 
         #expect(model.calls.count == 1)
         #expect(feedback.contains("const trip = await tools.getCities({});"))
@@ -264,6 +264,11 @@ struct SearchToolsToolTests {
     }
 
     // MARK: - The generated sample leads the output
+
+    /// A task that shares a word with the description of each of the two tools.
+    /// The keyword search gives only an entry that shares a word or a name with
+    /// the task, and the sample can use only the entries of the search.
+    static let sampleTask = "the temperature in each city of the trip"
 
     /// A candidate snippet that clears every gate against a
     /// `CitiesTool` + `TempTool` catalog.
@@ -297,7 +302,7 @@ struct SearchToolsToolTests {
         let (surface, tool) = try Self.toolWithScriptedGenerator(replies: [Self.sampleReply])
         let entry = try #require(surface.entries.first { $0.path == "getCities" })
 
-        let feedback = try await tool.call(arguments: SearchToolsArguments(task: "how warm is the trip"))
+        let feedback = try await tool.call(arguments: SearchToolsArguments(task: Self.sampleTask))
 
         // The snippet itself, unfenced, is what the model reads first.
         #expect(feedback.contains("const trip = await tools.getCities({});"))
@@ -318,7 +323,7 @@ struct SearchToolsToolTests {
         let unusable = "I will not write that."
         let (_, withGenerator) = try Self.toolWithScriptedGenerator(replies: [unusable, unusable, unusable])
         let (_, withoutGenerator) = try Self.toolWithScriptedGenerator(replies: nil)
-        let arguments = SearchToolsArguments(task: "how warm is the trip")
+        let arguments = SearchToolsArguments(task: Self.sampleTask)
 
         let fallback = try await withGenerator.call(arguments: arguments)
         let today = try await withoutGenerator.call(arguments: arguments)
@@ -387,7 +392,7 @@ struct SearchToolsToolTests {
         let failing = ScriptedLanguageModel(answers: [.failure(Self.sessionFailure)])
         let tool = try SearchToolsTool(registry: registry, selection: nil, sampleModel: failing)
         let withoutGenerator = try SearchToolsTool(registry: registry, selection: nil)
-        let arguments = SearchToolsArguments(task: "how warm is the trip")
+        let arguments = SearchToolsArguments(task: Self.sampleTask)
 
         let feedback = try await tool.call(arguments: arguments)
         let today = try await withoutGenerator.call(arguments: arguments)
@@ -398,6 +403,53 @@ struct SearchToolsToolTests {
         #expect(feedback.contains(failureText))
         #expect(feedback.contains(entry.block))
         #expect(feedback.contains(SearchToolsTool.writeSnippetInstruction))
+    }
+
+    // MARK: - The task is plain words
+
+    /// Tasks whose text is wrong, or a filter, in the query syntax of the
+    /// registry: a lone `)` and a `key:value` token.
+    static let tasksThatLookLikeQueries = ["step 1) read x", "fix error:x"]
+
+    @Test("a task that looks like a query reaches the selection model unchanged", arguments: tasksThatLookLikeQueries)
+    func aTaskThatLooksLikeAQueryReachesTheSelectionUnchanged(task: String) async throws {
+        let surface = try MultiTool.Builder(mode: .open).addTool(TripCitiesTool()).build()
+        let model = ScriptedLanguageModel([#"{"ids":["getTrip"]}"#])
+        let searcher = SearchToolsTool.makeSearcher(
+            over: surface.entries, selection: SelectionConfig(model: model, capacityCharacterLimit: .max), embedder: nil)
+        let tool = SearchToolsTool(searcher: searcher, limit: surface.entries.count)
+
+        let feedback = try await tool.call(arguments: SearchToolsArguments(task: task))
+
+        #expect(model.calls.first?.prompt?.contains(task) == true)
+        #expect(feedback.contains("tools.getTrip"))
+    }
+
+    @Test("a token with a colon in a task is words, and not a filter on the catalog")
+    func aTokenWithAColonIsNoFilter() async throws {
+        let surface = try MultiTool.Builder(mode: .open).addTool(TripCitiesTool()).build()
+        let searcher = SearchToolsTool.makeSearcher(over: surface.entries, selection: nil, embedder: nil)
+
+        let entries = try await searcher.entries(forPlainText: "1) list the trip error:x", limit: 1)
+
+        #expect(entries.map(\.path) == ["getTrip"])
+    }
+
+    @Test("a blank task finds nothing")
+    func aBlankTaskFindsNothing() async throws {
+        let surface = try MultiTool.Builder(mode: .open).addTool(TripCitiesTool()).build()
+        let searcher = SearchToolsTool.makeSearcher(over: surface.entries, selection: nil, embedder: nil)
+
+        #expect(try await searcher.entries(forPlainText: " \n", limit: 1).isEmpty)
+    }
+
+    @Test("the description says that the task is plain words")
+    func theDescriptionSaysThatTheTaskIsPlainWords() throws {
+        let registry = try MultiTool.Builder(mode: .open).addTool(TripCitiesTool()).buildRegistry()
+        let description = try SearchToolsTool(registry: registry, selection: nil).description
+            .replacingOccurrences(of: "\n", with: " ")
+
+        #expect(description.contains("The task is plain words about the work, not a query with operators."))
     }
 
     // MARK: - Discovery blocks until it is done (^bffrdpr)
@@ -442,13 +494,15 @@ struct SearchToolsToolTests {
     @Test("a searcher that fails surfaces its own error, never a timeout and never a token")
     func aFailingSearcherSurfacesAsAnError() async throws {
         let surface = try MultiTool.Builder(mode: .open).addTool(CitiesTool()).build()
-        let searcher = MetadataSearcher(
-            items: surface.entries,
-            mode: .auto,
+        // The searcher of the package, because its mode decides this: an
+        // `.auto` searcher hides the failure behind a retrieval order.
+        let searcher = SearchToolsTool.makeSearcher(
+            over: surface.entries,
             selection: SelectionConfig(
                 model: ScriptedLanguageModel(answers: [.failure(SelectionSearchFailure())]),
                 capacityCharacterLimit: .max
-            )
+            ),
+            embedder: nil
         )
         let tool = SearchToolsTool(searcher: searcher, limit: surface.entries.count)
         try await withOuterRunContext { context in

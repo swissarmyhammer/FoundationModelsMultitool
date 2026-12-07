@@ -43,7 +43,7 @@ struct WebContextTests {
     func searxngAdapterUsesTheBaseURL() throws {
         let base = try #require(URL(string: Self.searxngBase))
         let request = try WebSearchProvider.searxng(base).searchAdapter.request(
-            for: SearchQuery(text: "swift"), key: nil)
+            for: WebSearchQuery(text: "swift"), key: nil)
         #expect(request.url?.absoluteString == Self.searxngSearchURL)
     }
 
@@ -57,7 +57,7 @@ struct WebContextTests {
         let context = WebContext(
             configuration: WebConfiguration(providers: [.searxng(base)]),
             sessionConfiguration: stub.sessionConfiguration, resolver: PublicHostResolver())
-        let outcome = await context.searchChain.search(SearchQuery(text: "swift"))
+        let outcome = await context.searchChain.search(WebSearchQuery(text: "swift"))
         let expectedHits = try KeyedProviderCase.searxng.parse(body)
         #expect(outcome == .hits(provider: "searxng", hits: expectedHits, notes: []))
         #expect(stub.requestedURLs == [Self.searxngSearchURL])

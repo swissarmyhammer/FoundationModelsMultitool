@@ -168,6 +168,17 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
         return visible(among: sessions, limit: nil, anchors: sessions)
     }
 
+    /// The ids of the sessions that the viewer can see: the access rule of a
+    /// search that the directory does not run.
+    ///
+    /// - Returns: For an external client always a set, which is empty when the
+    ///   client can see no session. `nil` for the agent and for a device of the
+    ///   user, which see each session.
+    /// - Throws: The error of the directory.
+    func visibleSessionIDs() async throws -> Set<ULID>? {
+        externalViewer == nil ? nil : Set(try await eachSession().map(\.id))
+    }
+
     /// The query that gives each session of the directory.
     private static let eachSessionQuery = SessionQuery(includesRecorded: true)
 
