@@ -257,7 +257,14 @@ has no guard. A host that mounts the shell must accept these rights, or use
     cut. For a failed snippet, the message has priority over the errors that the
     `tools.*` calls returned. `fullText(id)` gives the full text to a snippet.
   - An MCP server tool, `git.diff`, `web.fetch` or `shell.execute` that a host
-    mounts directly on a session.
+    mounts directly on a session. A diff with one change has an exact choice, as
+    `runCode`: the old text has priority over the new text. A diff with more
+    changes has a choice that always fits when the smallest form of each change
+    fits, but it is not always the best one. In 5 of 884 checks of a diff with the
+    tokenizer of gemma-3-270m, such a choice cut a text that another choice shows
+    whole. The exact choice would count the complete diff one time for each
+    combination of its texts. Now the number of these counts does not grow with
+    each change. In addition, the counter reads each change alone four times.
 - **Values in a snippet** — a value that a `tools.*` call gives to a snippet
   has no character limit, because it uses no tokens of the model. This is true
   for the result of an MCP server tool, the texts of `tools.git.diff`, the page

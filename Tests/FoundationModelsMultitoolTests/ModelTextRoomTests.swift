@@ -1,4 +1,5 @@
 import FoundationModelsExtras
+import Synchronization
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -45,6 +46,27 @@ struct ModelTextRoomTests {
         await #expect(throws: CancellationError.self) {
             _ = try await ModelTextRoom.fit("whole", in: budget) { "\($0)" }
         }
+    }
+
+    /// The search looks at the cancel before each count, also when the counter of
+    /// the host does not.
+    @Test("a cancel of the task stops the search")
+    func aCancelStopsTheSearch() async throws {
+        let counts = Mutex(0)
+        let budget = ModelTextBudget(tokensLeft: { 0 }) { text in
+            counts.withLock { $0 += 1 }
+            withUnsafeCurrentTask { $0?.cancel() }
+            return text.utf16.count
+        }
+        let rows = (0..<3).map { _ in ModelTextRoom.Row(parts: [Self.part("text")]) { $0[0].text } }
+        let call = Task {
+            try await ModelTextRoom.fit([], in: budget) { room in
+                try await room.fitting(rows: rows) { $0.joined().map(\.text).joined() }
+            }
+        }
+
+        await #expect(throws: CancellationError.self) { _ = try await call.value }
+        #expect(counts.withLock { $0 } == 1)
     }
 
     @Test("two texts at the limit are whole, and one token less cuts only the second text")

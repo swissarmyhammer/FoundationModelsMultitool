@@ -80,11 +80,39 @@ struct SnippetAnswerCountTests {
             let text = try await answer.text(in: counter.budget(room), keepingFullTextsIn: FullTextStore())
 
             #expect(counter.count(text) <= max(room, smallestForm), "room \(room): \(text)")
+            // The value has the priority: it is whole when a form with the whole
+            // value fits.
+            if room >= smallest([json]) {
+                #expect(text.hasPrefix(json), "room \(room): \(text)")
+            }
             if room >= smallestString {
                 #expect(
                     text.hasPrefix(SnippetAnswer.stringLead) || text.hasPrefix(json), "room \(room): \(text)")
             }
         }
+    }
+
+    /// The mark of the console output alone makes these answers fit, and a count of
+    /// each text alone replaced or cut the value.
+    @Test(
+        "the value is whole when the mark of the console makes the answer fit",
+        arguments: [
+            (GroupingCounter.smallSize, InterpreterValue.string(String(repeating: "x", count: 136)), 135, "[2 calls still run.]"),
+            (GroupingCounter.usualSize, .object(["a": .string(String(repeating: "x", count: 128))]), 136, nil),
+        ] as [(Int, InterpreterValue, Int, String?)])
+    func theValueHasThePriority(_ size: Int, _ value: InterpreterValue, _ console: Int, _ notice: String?) async throws {
+        let counter = GroupingCounter.groups(size)
+        let output = String(repeating: "c", count: console)
+        let answer = SnippetAnswer(
+            .result(InterpreterResult(returnValue: value, consoleLines: [output]), notice: notice))
+        let json = ResultRenderer.serialize(value)
+        let closing = notice.map { "\n\n" + $0 } ?? ""
+        let room = counter.count(json + ResultRenderer.consoleSectionSeparator + Self.mark(of: output) + closing)
+
+        let text = try await answer.text(in: counter.budget(room), keepingFullTextsIn: FullTextStore())
+
+        #expect(text.hasPrefix(json), "\(text)")
+        #expect(counter.count(text) <= room)
     }
 
     /// The message of an error is one part, with a fixed text before it and after
