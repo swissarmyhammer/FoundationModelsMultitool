@@ -212,8 +212,9 @@ struct SnapshotsGraphChange: Sendable {
     let sessionId: ToolkitID
 
     /// The session that made the checkpoint: ``sessionId`` itself, or another
-    /// session of the same working directory.
-    let owner: ToolkitID
+    /// session of the same working directory. `nil` when the viewer cannot see
+    /// that other session.
+    let owner: ToolkitID?
 
     /// The checkpoint that the change added.
     let added: [ToolkitID]
@@ -232,13 +233,15 @@ struct SnapshotsGraphChange: Sendable {
 
     /// Makes the change of one entry of the change log.
     ///
-    /// - Parameter entry: The entry, which gives the cursor, the time and the
-    ///   checkpoint.
-    init(_ entry: ChangeLogEntry<SnapshotsGraphChangeEvent>) {
+    /// - Parameters:
+    ///   - entry: The entry, which gives the cursor, the time and the
+    ///     checkpoint.
+    ///   - context: The context of the subscription, which gives the viewer.
+    init(_ entry: ChangeLogEntry<SnapshotsGraphChangeEvent>, for context: SnapshotsGraphContext) {
         cursor = entry.cursor
         at = DateTime(entry.at)
         sessionId = ToolkitID(entry.event.sessionId)
-        owner = ToolkitID(entry.event.owner)
+        owner = context.visibleOwner(entry.event.owner)
         added = [SnapshotsGraphCheckpoint.id(sessionId: entry.event.sessionId, index: entry.event.index)]
     }
 }
@@ -305,7 +308,7 @@ extension SnapshotsGraphAPI {
             Field("owner", at: \.owner)
                 .description(
                     "The session that made the checkpoint: sessionId itself, or another session of the same working "
-                        + "directory.")
+                        + "directory. Null when you cannot see that session.")
             Field("added", at: \.added)
                 .description("The new checkpoint: query checkpoint(sessionId:index:) for its files and trigger.")
             Field("changed", at: \.changed)
@@ -334,8 +337,9 @@ extension SnapshotsGraphAPI {
         SubscriptionField(
             "changes",
             at: { (entry: ChangeLogEntry<SnapshotsGraphChangeEvent>) in
-                { (_: SnapshotsGraphContext, _: SnapshotsGraphChangesArguments) async throws -> SnapshotsGraphChange in
-                    SnapshotsGraphChange(entry)
+                { (context: SnapshotsGraphContext, _: SnapshotsGraphChangesArguments) async throws
+                    -> SnapshotsGraphChange in
+                    SnapshotsGraphChange(entry, for: context)
                 }
             },
             atSub: SnapshotsGraphResolver.changes

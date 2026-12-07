@@ -644,6 +644,35 @@ struct SnapshotsGraphChangesTests {
         }
     }
 
+    /// A client that sees only one session of a shared key gets the checkpoints
+    /// of the hidden session with no owner, in the query and in the change. The
+    /// owner of its own checkpoint stays.
+    @Test("an external client gets no owner that it cannot see")
+    func aHiddenOwnerIsNull() async throws {
+        let fixture = try await Fixture(keys: Self.sharedKeys)
+        let graph = Self.graph(of: fixture, keys: Self.sharedKeys)
+        let viewer = GraphQLViewer.external(owning: [Self.firstSessionId])
+        let stream = try await graph.subscribe(
+            query: "subscription { changes { owner } }", variables: [:], operationName: nil, viewer: viewer)
+        var responses = stream.makeAsyncIterator()
+
+        var owners: [String?] = []
+        for owner in [Self.secondSessionId, Self.firstSessionId] {
+            let index = try await fixture.take(owner: owner, key: Self.sharedSessionKey)
+            let change = try GraphQLReply(json: try #require(try await responses.next()))
+            owners.append(try change.object("changes")["owner"] as? String)
+            let variables: [String: Map] = [
+                "sessionId": .string(Self.firstSessionId), "index": .number(Number(index)),
+            ]
+            let reply = try await GraphQLReply.run(
+                Self.checkpointOwnerQuery, variables: variables, viewer: viewer, on: graph)
+            #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
+            owners.append(try reply.object("checkpoint")["owner"] as? String)
+        }
+
+        #expect(owners == [nil, nil, Self.firstSessionId, Self.firstSessionId])
+    }
+
     // MARK: - Host sessions over Router sessions
 
     /// The host session that two Router sessions serve: the first, and the
