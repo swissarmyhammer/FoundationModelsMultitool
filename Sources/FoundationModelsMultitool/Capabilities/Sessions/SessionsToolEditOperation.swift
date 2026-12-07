@@ -48,7 +48,8 @@ struct EditSession {
     /// Whether the session is archived.
     @Guide(
         description: """
-            Optional. True to archive the session, as `archive session` does, false to unarchive it. It needs the id.
+            Optional. `edit session`: true to archive the session, as `archive session` does, false to unarchive it; \
+            it needs the id. `search sessions`: true to also search the archived sessions; the default is false.
             """)
     var archived: Bool?
 }
