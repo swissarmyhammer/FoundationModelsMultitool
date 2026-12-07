@@ -370,6 +370,11 @@ enum MultitoolTelemetry {
         /// A `tools.*` call threw an error of the tool itself. Level: `error`.
         case toolInvocationFailed = "tools invocation failed"
 
+        /// The check of the host denied a `tools.*` call, which did not run.
+        /// Level: `notice`. The record has the name of the tool and the code
+        /// of the denial, and no argument.
+        case toolInvocationDenied = "tools invocation denied"
+
         /// A snippet called a `tools.*` path that the catalog does not have.
         /// Level: `notice`. A host collects these records to learn the names
         /// that its model expects.

@@ -30,7 +30,7 @@ import ULID
         starts work at once when you give a message. With no id, the fork has your history up to this \
         call. With an id, also your own, it has the history of that session up to its last completed turn. The fork \
         does not report back: to tell it something, use `send message`.
-        """)
+        """, facts: [.change, .delegate])
 struct ForkSession {
     /// The session to fork: its id, its short id or its slug.
     @Guide(description: SessionsToolText.forkSourceReference)

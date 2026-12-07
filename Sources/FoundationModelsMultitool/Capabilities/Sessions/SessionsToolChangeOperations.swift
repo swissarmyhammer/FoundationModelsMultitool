@@ -36,7 +36,7 @@ import ULID
     description: """
         Start a new session of an agent, which does the work of your first message in the background and can change \
         files. Its reply comes to you as a message. The user sees it in the Sessions window; no tab opens.
-        """)
+        """, facts: [.change, .delegate])
 struct AddSession {
     /// The agent id of the new session.
     @Guide(

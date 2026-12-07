@@ -47,7 +47,7 @@ enum SessionShareChange: Sendable, Equatable {
     description: """
         Show the share of a session: its link and its state, not the content. A session with no share gives \
         NOT_SHARED.
-        """)
+        """, isReadOnly: true)
 struct ShowShare {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -81,7 +81,7 @@ extension ShowShare {
         its later turns. It uses iCloud sharing. The content has the thoughts and the tool output, if you do not \
         leave them out. Gives the link and the state of the share, not the content. A session that has a share \
         already gives SHARE_EXISTS and its link, with no change.
-        """)
+        """, facts: [.change, .send])
 struct AddShare {
     /// The session to share: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -133,7 +133,7 @@ extension AddShare {
         Replace the content of the share of a session with the session now, with the options that you give; the \
         other options stay. An edit with no option only takes a new snapshot. The link does not change. Gives the \
         link and the state of the share, not the content.
-        """)
+        """, facts: [.change, .send])
 struct EditShare {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -186,7 +186,7 @@ extension EditShare {
     description: """
         Stop the share of a session with no undo: its link opens nothing, and a new share has a new link. Copies that \
         people saved stay.
-        """)
+        """, facts: [.change, .delete])
 struct RemoveShare {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)

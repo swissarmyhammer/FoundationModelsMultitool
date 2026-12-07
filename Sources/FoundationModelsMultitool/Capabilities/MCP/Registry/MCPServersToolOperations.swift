@@ -126,7 +126,7 @@ extension ShowMCPServer {
     description: """
         Add an MCP server, whose program runs or whose url connects in later sessions, after the user approves it. \
         Give a command (a program on this Mac) or a url (a remote server), not both.
-        """)
+        """, facts: [.change, .network])
 struct AddMCPServer {
     /// The name of the new server.
     @Guide(description: MCPServersParameterText.name)
@@ -251,7 +251,7 @@ extension EditMCPServer {
     description: """
         Delete one MCP server with all its settings from this Mac, with no undo. To keep the settings, use `disable \
         mcp server`. Sessions that run now do not change.
-        """)
+        """, facts: [.change, .delete])
 struct RemoveMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.name)
@@ -277,7 +277,7 @@ extension RemoveMCPServer {
     verb: "enable", noun: "mcp server",
     description: """
         Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval.
-        """)
+        """, facts: [.change, .network])
 struct EnableMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.name)

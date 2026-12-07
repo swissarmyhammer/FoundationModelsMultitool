@@ -689,6 +689,41 @@ codes, and the text of the tool gives only the message.
 | `FILE_EXISTS` | The file exists, and the call does not replace it. | The request is wrong: give a different path, or `replace` with true if the old file can go away. |
 | `WRITE_FAILED` | The server failed to write the file. | Give a different path. A retry with the same path can help when the disk had the fault. |
 
+### The check of each call in a snippet
+
+A host gives a check that runs before each call inside a `runCode` snippet,
+with `MultiTool.Builder.withInnerCallCheck(_:)`. The host checks the whole
+snippet first, and then each call with this check, for example with
+`RuleGate.check(_:inside:)` of FoundationModelsRules and the verdict of the
+whole snippet. With no check, each call runs as before.
+
+- Each path that a snippet can reach passes the check: each verb of a
+  capability, each verb of an operation tool, each tool of an MCP server,
+  `searchTools` and the nested `runCode`. A test calls each path of the
+  registry, so a new capability cannot go round it.
+- The check gets an `InnerCall`: the `path` (for example `shell.execute`), the
+  `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
+  Extras) and `isReadOnly`. For a tool, the arguments are the object that the
+  tool runs with: after the merge of positional values, the renames (`cmd` is
+  `command`) and the joins, and after the validation. A call with arguments
+  that are not valid stops before the check and does not run. For the nested
+  `runCode`, the arguments are the code.
+- The facts: a built-in verb has its own (`files.delete` has `delete`,
+  `web.fetch` has `network`, and `shell.execute` has each fact); an operation
+  verb has the facts of its `@Operation` (`send message` has `send` and
+  `delegate`, `add session` and `fork session` have `delegate`, `remove share`
+  has `delete`, `add share` has `send`); an MCP tool has the facts of its hints,
+  with the defaults of the MCP specification (no hint means `delete` and
+  `network`); a GraphQL document with only queries reads; each other call has
+  `change`. `isReadOnly` is true only for facts that are `read` or `network`; a
+  host that must stop each network call reads `facts`.
+- Give the check before you read `registrySource`: a copy that you read before
+  it, for example for a refresher of the MCP servers, has no check.
+- A denied call does not run. Its promise rejects with `InnerCallDenied`, whose
+  text is the code, the message, and the sentence that a retry of the same call
+  gives the same result. The log has one `tools invocation denied` record with
+  the tool name and the code, and no argument.
+
 ### Injected globals
 
 The only globals beyond JavaScriptCore's standard ECMAScript environment that
