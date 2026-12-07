@@ -471,8 +471,8 @@ These are the operations that a session has as each catalog noun has them:
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `sessionChanges`, `sessionsChanges` |
 
-- `remove session` archives the session. It deletes nothing, and
-  `unarchive session` puts the session back. No operation deletes a session.
+- `remove session` archives the session: it stops all its work, also its background
+  runs. It deletes nothing, and `unarchive session` puts the session back. No operation deletes a session.
 - `show session` with no `id` gives the list. `Query.session` needs the `id`.
 - `edit session` changes each field that the call gives. Its `tags` replace the
   full list.

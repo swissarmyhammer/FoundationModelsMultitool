@@ -134,7 +134,10 @@ extension UpdateShare {
 @Generable
 @Operation(
     verb: "stop", noun: "sharing",
-    description: "Stop the share of a session: its link then opens nothing. Copies that people saved stay.")
+    description: """
+        Stop the share of a session with no undo: its link opens nothing, and a new share has a new link. Copies that \
+        people saved stay.
+        """)
 struct StopSharing {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
