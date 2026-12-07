@@ -28,8 +28,13 @@ public enum FolderFiles {
     ///   - includeHidden: True to keep a path that has a component that
     ///     starts with a dot (for example `.github/ci.yml` or `.env`). The
     ///     default is false.
+    /// A cancel of the calling task stops the git listing, and the list is
+    /// then empty also for a folder with files. A caller that can be
+    /// cancelled reads `Task.isCancelled` after the call: an empty list of a
+    /// cancelled task is not an empty folder.
+    ///
     /// - Returns: The paths relative to `folder`, sorted. A folder that does
-    ///   not exist gives an empty list.
+    ///   not exist gives an empty list, and so does a cancelled task.
     public static func list(in folder: URL, includeHidden: Bool = false) async -> [String] {
         let root = FileWalker.canonicalDirectory(folder)
         guard FileWalker.isDirectory(root.path) else {
