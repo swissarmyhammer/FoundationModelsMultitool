@@ -216,8 +216,10 @@ extension SessionsVisibility {
     /// The page that the searcher gives for the sessions that the viewer can
     /// see.
     ///
-    /// A searcher gives the sessions of other agents only for a request with
-    /// no session filter. So an external client that gives no filter gets them
+    /// A searcher that reads ``SessionSearchRequest/includesExternalSessions``
+    /// gives the sessions of other agents in the one page. A searcher that does
+    /// not read it yet gives them only for a first page with no session filter.
+    /// So an external client with no filter whose first page has none gets them
     /// from a second search with no filter, which gives nothing else.
     ///
     /// - Parameters:
@@ -239,7 +241,7 @@ extension SessionsVisibility {
         }
         visibleRequest.sessions = Set(try await eachSession().map(\.id))
         var page = try await SessionsToolContext.page(of: visibleRequest, from: searcher)
-        if request.cursor == nil {
+        if request.cursor == nil, page.externalSessions.isEmpty {
             page.externalSessions = try await SessionsToolContext.page(of: request, from: searcher).externalSessions
         }
         return page
