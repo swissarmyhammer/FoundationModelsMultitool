@@ -12,27 +12,52 @@ mcpServers.command
     add mcp server: Optional. The absolute path of the program, for example /opt/homebrew/bin/npx.
     edit mcp server: Optional. The new absolute path of the program. On a server with a url, it removes the url and each header, also the secret ones.
 
+mcpServers.cursor
+  operations: list mcp servers, search mcp servers
+  text:
+    Optional. The cursor of the next page, from the answer before.
+
+mcpServers.enabled
+  operations: add mcp server, edit mcp server
+  reason: An edit with true on a server that is on starts a new connect, and writes nothing.
+  text:
+    add mcp server: Optional. False to add the server turned off. The default is true.
+    edit mcp server: Optional. True connects the server, false disconnects it, in each session. True on a server that is on writes nothing, but it starts a new connect in each session where the connection faulted or disconnected.
+
 mcpServers.env
   operations: add mcp server, edit mcp server
   reason: An edit removes each variable that the call does not give, also each secret one.
   text:
     add mcp server: Optional. The env variables that are not secret, each as NAME=value.
-    edit mcp server: Optional. The new env variables that are not secret, each as NAME=value. They replace the WHOLE env: each old variable that you do not give is removed, also each secret one. To keep a secret variable, name it in secretEnv in the same call, and the user gives its value again.
+    edit mcp server: Optional. The new env variables that are not secret, each as NAME=value. They replace the WHOLE env: each old variable that you do not give is removed, also each secret one. To keep a secret variable, name it in secretEnvNames in the same call, and the user gives its value again.
 
-mcpServers.name
-  operations: show mcp server, add mcp server, edit mcp server, remove mcp server, enable mcp server, disable mcp server
+mcpServers.id
+  operations: show mcp server, add mcp server, edit mcp server, remove mcp server, enable mcp server, disable mcp server, tag mcp server, untag mcp server
   text:
     The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
 
-mcpServers.secretEnv
-  operations: add mcp server, edit mcp server
+mcpServers.limit
+  operations: list mcp servers, search mcp servers
   text:
-    Optional. The names of the env variables whose secret the user must give now, for example API_TOKEN.
+    Optional. The most servers of the page. The default is 10.
 
-mcpServers.secretHeaders
+mcpServers.secretEnvNames
   operations: add mcp server, edit mcp server
   text:
-    Optional. The names of the headers whose secret the user must give now, for example Authorization.
+    Optional. The NAMES of the env variables whose secret value the user must give now, for example API_TOKEN. Never a value: the user types each value outside this conversation.
+
+mcpServers.secretHeaderNames
+  operations: add mcp server, edit mcp server
+  text:
+    Optional. The NAMES of the headers whose secret value the user must give now, for example Authorization. Never a value: the user types each value outside this conversation.
+
+mcpServers.tags
+  operations: add mcp server, tag mcp server, untag mcp server
+  reason: An add gives the tags, a tag adds them, and an untag removes only the named ones.
+  text:
+    add mcp server: Optional. The tags of the server.
+    tag mcp server: The tags to add.
+    untag mcp server: The tags to remove. A tag that the server does not have changes nothing.
 
 mcpServers.url
   operations: add mcp server, edit mcp server

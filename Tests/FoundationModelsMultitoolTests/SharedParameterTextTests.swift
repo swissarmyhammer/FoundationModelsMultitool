@@ -64,7 +64,9 @@ struct SharedParameterTextTests {
         "sessions.title": "Only a rename needs the title.",
         "mcpServers.args": "An edit replaces the old arguments.",
         "mcpServers.command": "An edit can remove the url and the headers.",
+        "mcpServers.enabled": "An edit with true on a server that is on starts a new connect, and writes nothing.",
         "mcpServers.env": "An edit removes each variable that the call does not give, also each secret one.",
+        "mcpServers.tags": "An add gives the tags, a tag adds them, and an untag removes only the named ones.",
         "mcpServers.url": "An edit can remove the command, the arguments and the env.",
     ]
 

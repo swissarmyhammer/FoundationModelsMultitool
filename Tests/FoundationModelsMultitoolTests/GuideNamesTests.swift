@@ -73,6 +73,10 @@ struct GuideNamesTests {
             .union(Self.rootFields(of: MCPServersGraph.endpoint(of: registry).schema))
             .union(MCPServersRefusal.codes)
             .union(Self.toolkitCodes)
+            .union([
+                MCPServersPageError.invalidCursorCode, MCPServersPageError.invalidQueryCode,
+                "EXTERNAL_CLIENT_READ_ONLY",
+            ])
 
         #expect(try expected.subtracting(Self.codeTexts(ofSection: "The MCP server registry")).sorted() == [])
     }

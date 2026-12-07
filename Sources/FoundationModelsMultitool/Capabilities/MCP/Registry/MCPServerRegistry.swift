@@ -11,6 +11,7 @@
 // nothing and gives no change.
 
 import Foundation
+import FoundationModelsExtras
 import Synchronization
 
 /// A change of one field or more of one MCP server. A field that is `nil`
@@ -43,6 +44,9 @@ public struct MCPServerUpdate: Equatable, Sendable {
     /// The new switch, or `nil`.
     public var enabled: Bool?
 
+    /// The full list of the new tags, or `nil` to keep the tags.
+    public var tags: [String]?
+
     /// Makes a change.
     ///
     /// - Parameters:
@@ -53,10 +57,12 @@ public struct MCPServerUpdate: Equatable, Sendable {
     ///   - url: The new http url.
     ///   - headers: The new http headers.
     ///   - enabled: The new switch.
+    ///   - tags: The full list of the new tags.
     public init(
         name: String? = nil, command: String? = nil, args: [String]? = nil, env: [String: String]? = nil,
-        url: String? = nil, headers: [String: String]? = nil, enabled: Bool? = nil
+        url: String? = nil, headers: [String: String]? = nil, enabled: Bool? = nil, tags: [String]? = nil
     ) {
+        self.tags = tags
         self.name = name
         self.command = command
         self.args = args
@@ -88,6 +94,7 @@ public struct MCPServerUpdate: Equatable, Sendable {
         var changed = entry
         changed.name = name ?? entry.name
         changed.enabled = enabled ?? entry.enabled
+        changed.tags = tags.map(MCPServerEntry.normalized) ?? entry.tags
         switch entry.transport {
         case .stdio(let oldCommand, let oldArgs, let oldEnv):
             if httpKeys {
@@ -152,6 +159,9 @@ public actor MCPServerRegistry {
     /// The Keychain port of the host, or `nil` when the host gave none.
     let secrets: (any MCPServerSecrets)?
 
+    /// The live connections of the servers in the sessions of the host.
+    nonisolated let connections: any MCPServerConnections
+
     /// The subscribers of ``changes()``.
     private let subscribers = Mutex<[UUID: AsyncStream<MCPServerChange>.Continuation]>([:])
 
@@ -163,12 +173,16 @@ public actor MCPServerRegistry {
     ///     for example `files` and `shell`. A server cannot have one.
     ///   - secrets: The Keychain port of the host, for a change that gives
     ///     a secret value. With no port, such a change is refused.
+    ///   - connections: The live connections of the servers in the sessions
+    ///     of the host. The default has no live session.
     public init(
-        storage: any MCPServerStorage, reservedNames: Set<String> = [], secrets: (any MCPServerSecrets)? = nil
+        storage: any MCPServerStorage, reservedNames: Set<String> = [], secrets: (any MCPServerSecrets)? = nil,
+        connections: any MCPServerConnections = NoMCPServerConnections()
     ) {
         self.storage = storage
         self.reservedNames = reservedNames
         self.secrets = secrets
+        self.connections = connections
     }
 
     // MARK: - Read
@@ -225,6 +239,11 @@ public actor MCPServerRegistry {
     /// Changes the given fields of one server, then sets a reference for
     /// each secret key, and saves.
     ///
+    /// A change that gives the server as it is writes nothing and gives no
+    /// change. A change with `enabled` true of a server that is on starts a
+    /// new connect in each live session where the connection is faulted or
+    /// disconnected (``MCPServerConnections/reconnect(_:)``).
+    ///
     /// - Parameters:
     ///   - name: The name of the server.
     ///   - update: The change.
@@ -237,12 +256,90 @@ public actor MCPServerRegistry {
     ) async throws -> MCPServerEntry {
         var servers = try await storage.loadServers()
         let index = try Self.index(of: name, in: servers)
-        let changed = try update.applied(to: servers[index]).setting(references: references)
+        let old = servers[index]
+        let changed = try update.applied(to: old).setting(references: references)
         try check(changed, replacing: name, in: servers)
-        servers[index] = changed
-        try await storage.saveServers(servers)
-        publish(.updated(changed, previousName: name))
+        if changed != old {
+            servers[index] = changed
+            try await storage.saveServers(servers)
+            publish(.updated(changed, previousName: name))
+        }
+        if update.enabled == true, old.enabled {
+            await connections.reconnect(changed.name)
+        }
         return changed
+    }
+
+    /// Adds tags to one server. A tag that the server has stays one time.
+    ///
+    /// - Parameters:
+    ///   - tags: The tags to add.
+    ///   - name: The name of the server.
+    /// - Returns: The server after the change.
+    /// - Throws: ``MCPServerRegistryError/unknownServer(_:)``, and each error
+    ///   of the storage.
+    @discardableResult
+    public func tag(_ tags: [String], named name: String) async throws -> MCPServerEntry {
+        let entry = try await required(name)
+        return try await update(named: name, with: MCPServerUpdate(tags: entry.tags + tags))
+    }
+
+    /// Removes the named tags from one server. A tag that the server does
+    /// not have changes nothing.
+    ///
+    /// - Parameters:
+    ///   - tags: The tags to remove.
+    ///   - name: The name of the server.
+    /// - Returns: The server after the change.
+    /// - Throws: ``MCPServerRegistryError/unknownServer(_:)``, and each error
+    ///   of the storage.
+    @discardableResult
+    public func untag(_ tags: [String], named name: String) async throws -> MCPServerEntry {
+        let entry = try await required(name)
+        return try await update(named: name, with: MCPServerUpdate(tags: entry.tags.filter { !tags.contains($0) }))
+    }
+
+    /// The server `name`, which must exist.
+    ///
+    /// - Parameter name: The name of the server.
+    /// - Returns: The server.
+    /// - Throws: ``MCPServerRegistryError/unknownServer(_:)``, and each error
+    ///   of the storage.
+    private func required(_ name: String) async throws -> MCPServerEntry {
+        guard let entry = try await server(named: name) else {
+            throw MCPServerRegistryError.unknownServer(name)
+        }
+        return entry
+    }
+
+    // MARK: - Diagnostics
+
+    /// The findings of the stored servers: each rule that a server breaks.
+    /// A person can edit the settings file by hand, so a stored server can
+    /// break a rule that a change of the registry checks.
+    ///
+    /// - Returns: The findings, in the stored order of the servers.
+    /// - Throws: An error of the storage.
+    public func diagnostics() async throws -> [CatalogDiagnostic] {
+        try await storage.loadServers().compactMap { entry in
+            do {
+                try check(entry)
+                return nil
+            } catch {
+                return MCPServerFinding(error).diagnostic(of: entry.name)
+            }
+        }
+    }
+
+    // MARK: - Connections
+
+    /// The live connections of one server, one for each live session that
+    /// has it.
+    ///
+    /// - Parameter name: The name of the server.
+    /// - Returns: The connections.
+    public nonisolated func connections(of name: String) async -> [MCPServerConnection] {
+        await connections.connections(of: name)
     }
 
     /// The server `name` after `update`, checked, with no save.

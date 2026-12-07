@@ -1,6 +1,8 @@
-// The operations of the `mcpServers` tool: `list mcp servers`,
-// `show mcp server`, `add mcp server`, `edit mcp server`,
-// `remove mcp server`, `enable mcp server` and `disable mcp server`.
+// The operations of the `mcpServers` tool: the operations of the catalog
+// contract for the noun `mcp server` (`list mcp servers`, `show mcp server`,
+// `search mcp servers`, `add mcp server`, `edit mcp server`,
+// `remove mcp server`, `enable mcp server`, `disable mcp server`,
+// `tag mcp server`, `untag mcp server` and `list diagnostics`).
 //
 // Each answer is plain text, and each refusal is a corrective text. A text
 // names an env variable or a header, and never shows its value: a value can
@@ -8,21 +10,20 @@
 
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import Operations
 
 // MARK: - The shared texts
 
-/// The texts of the parameters of the `mcpServers` tool. Operations with the
-/// same rule use one text, so the schema has it one time. A value of
-/// `edit mcp server` can remove other values, also the references to secrets,
-/// and its text says it.
+/// The guides of the parameters that more than one operation has.
 private enum MCPServersParameterText {
-    /// The `name` guide.
-    static let name = """
+    /// The `id` guide.
+    static let id = """
         The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
         """
 
-    /// The `command` guide.
+    /// The `command` guide of `add mcp server`.
     static let command = "Optional. The absolute path of the program, for example /opt/homebrew/bin/npx."
 
     /// The `command` guide of `edit mcp server`.
@@ -42,9 +43,9 @@ private enum MCPServersParameterText {
 
     /// The `env` guide of `edit mcp server`.
     static let editedEnv = """
-        Optional. The new env variables that are not secret, each as NAME=value. They replace the WHOLE env: each old \
-        variable that you do not give is removed, also each secret one. To keep a secret variable, name it in \
-        secretEnv in the same call, and the user gives its value again.
+        Optional. The new env variables that are not secret, each as NAME=value. They replace the WHOLE env: each \
+        old variable that you do not give is removed, also each secret one. To keep a secret variable, name it in \
+        secretEnvNames in the same call, and the user gives its value again.
         """
 
     /// The `url` guide of `add mcp server`.
@@ -56,15 +57,35 @@ private enum MCPServersParameterText {
         its whole env, also the secret variables.
         """
 
-    /// The `secretHeaders` guide.
-    static let secretHeaders = """
-        Optional. The names of the headers whose secret the user must give now, for example Authorization.
+    /// The `secretHeaderNames` guide.
+    static let secretHeaderNames = """
+        Optional. The NAMES of the headers whose secret value the user must give now, for example Authorization. \
+        Never a value: the user types each value outside this conversation.
         """
 
-    /// The `secretEnv` guide.
-    static let secretEnv = """
-        Optional. The names of the env variables whose secret the user must give now, for example API_TOKEN.
+    /// The `secretEnvNames` guide.
+    static let secretEnvNames = """
+        Optional. The NAMES of the env variables whose secret value the user must give now, for example API_TOKEN. \
+        Never a value: the user types each value outside this conversation.
         """
+
+    /// The `enabled` guide of `add mcp server`.
+    static let enabled = "Optional. False to add the server turned off. The default is true."
+
+    /// The `enabled` guide of `edit mcp server`.
+    static let editedEnabled = """
+        Optional. True connects the server, false disconnects it, in each session. True on a server that is on \
+        writes nothing, but it starts a new connect in each session where the connection faulted or disconnected.
+        """
+
+    /// The `tags` guide of `add mcp server`.
+    static let tags = "Optional. The tags of the server."
+
+    /// The `limit` guide of a list and of a search.
+    static let limit = "Optional. The most servers of the page. The default is 10."
+
+    /// The `cursor` guide of a list and of a search.
+    static let cursor = "Optional. The cursor of the next page, from the answer before."
 }
 
 // MARK: - Read
@@ -73,46 +94,122 @@ private enum MCPServersParameterText {
 @Generable
 @Operation(
     verb: "list", noun: "mcp servers",
-    description: "List the MCP servers of this Mac, with their state.",
+    description: "List the MCP servers of this Mac, a page at a time, with their switch and their connections.",
     isReadOnly: true)
-struct ListMCPServers {}
+struct ListMCPServers {
+    /// The most servers of the page.
+    @Guide(description: MCPServersParameterText.limit)
+    var limit: Int?
+
+    /// The cursor of the page.
+    @Guide(description: MCPServersParameterText.cursor)
+    var cursor: String?
+}
 
 extension ListMCPServers {
-    /// Lists the servers.
+    /// Lists one page of the servers.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: One line for each server, or the text of no server.
+    /// - Returns: One line for each server and the cursor of the next page, the text of no server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let servers = try await context.registry.list()
             guard !servers.isEmpty else {
                 return "This Mac has no MCP server. Add one with addMcpServer."
             }
-            return servers.map(MCPServersToolText.line).joined(separator: "\n")
+            let page = try MCPServerPages.page(of: servers, limit: limit, cursor: cursor)
+            let lines = await MCPServersToolText.lines(of: page.items, in: context.registry)
+            return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString)
         }
     }
 }
 
 /// Shows one MCP server (`show mcp server`).
 @Generable
-@Operation(verb: "show", noun: "mcp server", description: "Show one MCP server.", isReadOnly: true)
+@Operation(
+    verb: "show", noun: "mcp server", description: "Show one MCP server and its connections.", isReadOnly: true)
 struct ShowMCPServer {
     /// The name of the server.
-    @Guide(description: MCPServersParameterText.name)
-    var name: String
+    @Guide(description: MCPServersParameterText.id)
+    var id: String
 }
 
 extension ShowMCPServer {
-    /// Shows the server.
+    /// Shows the server and one line for each live connection.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: The server, or a corrective for an unknown name.
+    /// - Returns: The server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            guard let server = try await context.registry.server(named: name) else {
-                throw MCPServerRegistryError.unknownServer(name)
+            guard let server = try await context.registry.server(named: id) else {
+                throw MCPServerRegistryError.unknownServer(id)
             }
-            return MCPServersToolText.line(server)
+            let connections = await context.registry.connections(of: id)
+            return ([MCPServersToolText.line(server, connections: connections)]
+                + connections.map(MCPServersToolText.connectionLine)).joined(separator: "\n")
+        }
+    }
+}
+
+/// Searches the MCP servers (`search mcp servers`).
+@Generable
+@Operation(
+    verb: "search", noun: "mcp servers",
+    description: "Search the MCP servers by their metadata, a page at a time, the best match first.",
+    isReadOnly: true)
+struct SearchMCPServers {
+    /// The query.
+    @Guide(description: FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
+    var query: String
+
+    /// The most servers of the page.
+    @Guide(description: MCPServersParameterText.limit)
+    var limit: Int?
+
+    /// The cursor of the page.
+    @Guide(description: MCPServersParameterText.cursor)
+    var cursor: String?
+}
+
+extension SearchMCPServers {
+    /// Searches the servers.
+    ///
+    /// - Parameter context: The shared context of the tool.
+    /// - Returns: One line for each server of the page, the cursor of the next page, or a corrective.
+    func execute(in context: MCPServersToolContext) async throws -> String {
+        await context.answer {
+            let page = try await MCPServerSearch.page(
+                of: try await context.registry.list(), query: query, limit: limit, cursor: cursor)
+            let lines = await MCPServersToolText.lines(of: page.items, in: context.registry)
+            return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString)
+                + MCPServersToolText.unknownKeys(page.unknownKeys)
+        }
+    }
+}
+
+/// Lists the findings of the stored servers (`list diagnostics`).
+@Generable
+@Operation(
+    verb: "list", noun: "diagnostics",
+    description: "List each rule that a stored MCP server breaks, also for a server that does not connect.",
+    isReadOnly: true)
+struct ListMCPServerDiagnostics {}
+
+extension ListMCPServerDiagnostics {
+    /// Lists the findings.
+    ///
+    /// - Parameter context: The shared context of the tool.
+    /// - Returns: One line for each finding, or the text of no finding.
+    func execute(in context: MCPServersToolContext) async throws -> String {
+        await context.answer {
+            let findings = try await context.registry.diagnostics()
+            guard !findings.isEmpty else {
+                return "No MCP server breaks a rule."
+            }
+            return findings.map { finding in
+                "- \(finding.id?.text ?? "") \(finding.severity.rawValue) \(finding.code): \(finding.message)"
+            }
+            .joined(separator: "\n")
         }
     }
 }
@@ -124,13 +221,13 @@ extension ShowMCPServer {
 @Operation(
     verb: "add", noun: "mcp server",
     description: """
-        Add an MCP server, whose program runs or whose url connects in later sessions, after the user approves it. \
+        Add an MCP server, whose program runs or whose url connects in the sessions, after the user approves it. \
         Give a command (a program on this Mac) or a url (a remote server), not both.
         """)
 struct AddMCPServer {
-    /// The name of the new server.
-    @Guide(description: MCPServersParameterText.name)
-    var name: String
+    /// The name of the server.
+    @Guide(description: MCPServersParameterText.id)
+    var id: String
 
     /// The stdio command.
     @Guide(description: MCPServersParameterText.command)
@@ -148,28 +245,41 @@ struct AddMCPServer {
     @Guide(description: MCPServersParameterText.url)
     var url: String?
 
-    /// The headers whose values are secrets.
-    @Guide(description: MCPServersParameterText.secretHeaders)
-    var secretHeaders: [String]?
+    /// False to add the server turned off.
+    @Guide(description: MCPServersParameterText.enabled)
+    var enabled: Bool?
 
-    /// The env variables whose values are secrets.
-    @Guide(description: MCPServersParameterText.secretEnv)
-    var secretEnv: [String]?
+    /// The tags of the server.
+    @Guide(description: MCPServersParameterText.tags)
+    var tags: [String]?
+
+    /// The headers that need a secret.
+    @Guide(description: MCPServersParameterText.secretHeaderNames)
+    @OperationParam(aliases: ["secretHeaders"])
+    var secretHeaderNames: [String]?
+
+    /// The env variables that need a secret.
+    @Guide(description: MCPServersParameterText.secretEnvNames)
+    @OperationParam(aliases: ["secretEnv"])
+    var secretEnvNames: [String]?
 }
 
 extension AddMCPServer {
     /// Checks the server, asks the user to approve it, asks the user for
-    /// each secret, and adds it.
+    /// each secret, and saves.
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The new server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            let entry = try MCPServersToolText.entry(name: name, command: command, args: args, env: env, url: url)
-            let keys = MCPServersToolText.secretKeys(headers: secretHeaders, env: secretEnv)
+            var entry = try MCPServersToolText.entry(
+                name: id, command: command, args: args, env: env, url: url)
+            entry.enabled = enabled ?? true
+            entry.tags = MCPServerEntry.normalized(tags ?? [])
+            let keys = MCPServersToolText.secretKeys(headers: secretHeaderNames, env: secretEnvNames)
             try await context.registry.validate(try entry.setting(references: entry.schemeReferences(of: keys)))
             try await context.requireApproval(MCPServersToolText.approval(adding: entry))
-            let references = try await context.registry.requestSecrets(keys, server: name)
+            let references = try await context.registry.requestSecrets(keys, server: id)
             let added = try await context.registry.add(try entry.setting(references: references))
             return "Added MCP server \(MCPServersToolText.line(added))\n\(MCPServersToolText.nextSession)"
         }
@@ -187,11 +297,12 @@ extension AddMCPServer {
         """)
 struct EditMCPServer {
     /// The name of the server.
-    @Guide(description: MCPServersParameterText.name)
-    var name: String
+    @Guide(description: MCPServersParameterText.id)
+    var id: String
 
     /// The new name.
     @Guide(description: "Optional. The new name.")
+    @OperationParam(aliases: ["newId"])
     var newName: String?
 
     /// The new stdio command.
@@ -210,13 +321,19 @@ struct EditMCPServer {
     @Guide(description: MCPServersParameterText.editedURL)
     var url: String?
 
+    /// The new switch.
+    @Guide(description: MCPServersParameterText.editedEnabled)
+    var enabled: Bool?
+
     /// The headers that need a new secret.
-    @Guide(description: MCPServersParameterText.secretHeaders)
-    var secretHeaders: [String]?
+    @Guide(description: MCPServersParameterText.secretHeaderNames)
+    @OperationParam(aliases: ["secretHeaders"])
+    var secretHeaderNames: [String]?
 
     /// The env variables that need a new secret.
-    @Guide(description: MCPServersParameterText.secretEnv)
-    var secretEnv: [String]?
+    @Guide(description: MCPServersParameterText.secretEnvNames)
+    @OperationParam(aliases: ["secretEnv"])
+    var secretEnvNames: [String]?
 }
 
 extension EditMCPServer {
@@ -228,21 +345,22 @@ extension EditMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let update = MCPServerUpdate(
-                name: newName, command: command, args: args, env: try env.map(MCPServersToolText.envMap), url: url)
-            let keys = MCPServersToolText.secretKeys(headers: secretHeaders, env: secretEnv)
-            let changed = try await context.registry.changed(named: name, with: update)
+                name: newName, command: command, args: args, env: try env.map(MCPServersToolText.envMap), url: url,
+                enabled: enabled)
+            let keys = MCPServersToolText.secretKeys(headers: secretHeaderNames, env: secretEnvNames)
+            let changed = try await context.registry.changed(named: id, with: update)
             _ = try changed.setting(references: changed.schemeReferences(of: keys))
             if update.changesWhatRuns {
-                try await context.requireApproval(MCPServersToolText.approval(changing: name, to: changed))
+                try await context.requireApproval(MCPServersToolText.approval(changing: id, to: changed))
             }
             let references = try await context.registry.requestSecrets(keys, server: changed.name)
-            let saved = try await context.registry.update(named: name, with: update, references: references)
+            let saved = try await context.registry.update(named: id, with: update, references: references)
             return "Changed MCP server \(MCPServersToolText.line(saved))\n\(MCPServersToolText.nextSession)"
         }
     }
 }
 
-// MARK: - Remove and switch
+// MARK: - Remove, switch and tags
 
 /// Removes one MCP server (`remove mcp server`).
 @Generable
@@ -250,73 +368,132 @@ extension EditMCPServer {
     verb: "remove", noun: "mcp server",
     description: """
         Delete one MCP server with all its settings from this Mac, with no undo. To keep the settings, use `disable \
-        mcp server`. Sessions that run now do not change.
+        mcp server`.
         """)
 struct RemoveMCPServer {
     /// The name of the server.
-    @Guide(description: MCPServersParameterText.name)
-    var name: String
+    @Guide(description: MCPServersParameterText.id)
+    var id: String
 }
 
 extension RemoveMCPServer {
     /// Removes the server.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: The text of the remove, or a corrective.
+    /// - Returns: The line of the removed server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            let removed = try await context.registry.remove(named: name)
+            let removed = try await context.registry.remove(named: id)
             return "Removed MCP server \(removed.name).\n\(MCPServersToolText.nextSession)"
         }
     }
 }
 
-/// Turns one MCP server on (`enable mcp server`).
+/// Turns one MCP server on (`enable mcp server`): `edit mcp server` with
+/// `enabled` true.
 @Generable
 @Operation(
     verb: "enable", noun: "mcp server",
     description: """
-        Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval.
+        Turn on and connect one MCP server, so that sessions run its program or connect to its url with no new \
+        approval. On a server that is on, it starts a new connect where the connection faulted or disconnected.
         """)
 struct EnableMCPServer {
     /// The name of the server.
-    @Guide(description: MCPServersParameterText.name)
-    var name: String
+    @Guide(description: MCPServersParameterText.id)
+    var id: String
 }
 
 extension EnableMCPServer {
-    /// Turns the server on.
+    /// Turns the server on, as an edit with `enabled` true.
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            let server = try await context.registry.setEnabled(true, named: name)
+            let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: true))
             return "Turned on MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.nextSession)"
         }
     }
 }
 
-/// Turns one MCP server off (`disable mcp server`).
+/// Turns one MCP server off (`disable mcp server`): `edit mcp server` with
+/// `enabled` false.
 @Generable
 @Operation(
     verb: "disable", noun: "mcp server",
-    description: "Turn off one MCP server and keep its settings, so that later sessions do not have its tools.")
+    description: """
+        Turn off and disconnect one MCP server and keep its settings, so that sessions do not have its tools.
+        """)
 struct DisableMCPServer {
     /// The name of the server.
-    @Guide(description: MCPServersParameterText.name)
-    var name: String
+    @Guide(description: MCPServersParameterText.id)
+    var id: String
 }
 
 extension DisableMCPServer {
-    /// Turns the server off.
+    /// Turns the server off, as an edit with `enabled` false.
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            let server = try await context.registry.setEnabled(false, named: name)
+            let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: false))
             return "Turned off MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.nextSession)"
+        }
+    }
+}
+
+/// Adds tags to one MCP server (`tag mcp server`).
+@Generable
+@Operation(
+    verb: "tag", noun: "mcp server",
+    description: "Add tags to one MCP server. The other tags stay. Gives the tags after the call.")
+struct TagMCPServer {
+    /// The name of the server.
+    @Guide(description: MCPServersParameterText.id)
+    var id: String
+
+    /// The tags to add.
+    @Guide(description: "The tags to add.")
+    var tags: [String]
+}
+
+extension TagMCPServer {
+    /// Adds the tags.
+    ///
+    /// - Parameter context: The shared context of the tool.
+    /// - Returns: The tags of the server, or a corrective.
+    func execute(in context: MCPServersToolContext) async throws -> String {
+        await context.answer {
+            MCPServersToolText.tags(of: try await context.registry.tag(tags, named: id))
+        }
+    }
+}
+
+/// Removes tags from one MCP server (`untag mcp server`).
+@Generable
+@Operation(
+    verb: "untag", noun: "mcp server",
+    description: "Remove only the named tags from one MCP server. The other tags stay. Gives the tags after the call.")
+struct UntagMCPServer {
+    /// The name of the server.
+    @Guide(description: MCPServersParameterText.id)
+    var id: String
+
+    /// The tags to remove.
+    @Guide(description: "The tags to remove. A tag that the server does not have changes nothing.")
+    var tags: [String]
+}
+
+extension UntagMCPServer {
+    /// Removes the tags.
+    ///
+    /// - Parameter context: The shared context of the tool.
+    /// - Returns: The tags of the server, or a corrective.
+    func execute(in context: MCPServersToolContext) async throws -> String {
+        await context.answer {
+            MCPServersToolText.tags(of: try await context.registry.untag(tags, named: id))
         }
     }
 }
@@ -329,20 +506,100 @@ enum MCPServersToolText {
     /// starts, and does not change a running session.
     static let nextSession = "The change applies to each session that starts after it, not to this session."
 
-    /// One line for a server: its name, transport, switch, and what runs.
-    /// It names each env variable and header, and shows no value.
+    /// One line for a server: its name, transport, switch, what runs, its
+    /// tags, and the count of its connections by state. It names each env
+    /// variable and header, and shows no value.
     ///
-    /// - Parameter server: The server.
+    /// - Parameters:
+    ///   - server: The server.
+    ///   - connections: The live connections of the server. The default has
+    ///     none, and the line then names no connection.
     /// - Returns: The line.
-    static func line(_ server: MCPServerEntry) -> String {
+    static func line(_ server: MCPServerEntry, connections: [MCPServerConnection] = []) -> String {
         let state = server.enabled ? "on" : "off"
+        let tags = server.tags.isEmpty ? "" : "; tags \(server.tags.joined(separator: ", "))"
+        let tail = tags + connectionCounts(connections)
         switch server.transport {
         case .stdio(let command, let args, let env):
             let program = ([command] + args).joined(separator: " ")
-            return "- \(server.name) (stdio, \(state)): \(program)\(names(" env", env))"
+            return "- \(server.name) (stdio, \(state)): \(program)\(names(" env", env))\(tail)"
         case .http(let url, let headers):
-            return "- \(server.name) (http, \(state)): \(url)\(names(" headers", headers))"
+            return "- \(server.name) (http, \(state)): \(url)\(names(" headers", headers))\(tail)"
         }
+    }
+
+    /// The lines of some servers, each with its live connections.
+    ///
+    /// - Parameters:
+    ///   - servers: The servers.
+    ///   - registry: The registry, which gives the connections.
+    /// - Returns: The lines.
+    static func lines(of servers: [MCPServerEntry], in registry: MCPServerRegistry) async -> [String] {
+        var lines: [String] = []
+        for server in servers {
+            lines.append(line(server, connections: await registry.connections(of: server.name)))
+        }
+        return lines
+    }
+
+    /// The count of the connections in each state, or no text for no
+    /// connection.
+    ///
+    /// - Parameter connections: The connections.
+    /// - Returns: The text, for example `; sessions 2 ready, 1 faulted`.
+    private static func connectionCounts(_ connections: [MCPServerConnection]) -> String {
+        guard !connections.isEmpty else {
+            return ""
+        }
+        let counts = MCPServerConnectionState.allCases.compactMap { state in
+            let count = connections.filter { MCPServerConnectionState($0.state) == state }.count
+            return count == 0 ? nil : "\(count) \(state.word)"
+        }
+        return "; sessions \(counts.joined(separator: ", "))"
+    }
+
+    /// One line for a live connection: its session, its state, and the
+    /// reason of a fault.
+    ///
+    /// - Parameter connection: The connection.
+    /// - Returns: The line.
+    static func connectionLine(_ connection: MCPServerConnection) -> String {
+        let state = MCPServerConnectionState(connection.state)
+        let reason = MCPServerConnectionState.reason(of: connection.state).map { ": \($0)" } ?? ""
+        return "  - session \(connection.sessionID.ulidString): \(state.word)\(reason)"
+    }
+
+    /// The text of a page: its lines, then the call for the next page when
+    /// more items exist.
+    ///
+    /// - Parameters:
+    ///   - lines: The lines of the items of the page.
+    ///   - nextCursor: The cursor of the next page, or `nil` on the last page.
+    ///   - op: The op string of the operation, for the call of the next page.
+    /// - Returns: The text.
+    static func page(_ lines: [String], nextCursor: String?, op: String) -> String {
+        let more = nextCursor.map { ["More servers: call \(op) again with the cursor \($0)."] } ?? []
+        return (lines + more).joined(separator: "\n")
+    }
+
+    /// The line of the metadata keys of a query that no server has, or no
+    /// text.
+    ///
+    /// - Parameter keys: The keys.
+    /// - Returns: The text, with a line break before it.
+    static func unknownKeys(_ keys: [String]) -> String {
+        keys.isEmpty ? "" : "\nNo MCP server has the keys: \(keys.joined(separator: ", "))."
+    }
+
+    /// The answer of `tag mcp server` and `untag mcp server`: the tags of the
+    /// server after the call.
+    ///
+    /// - Parameter server: The server after the call.
+    /// - Returns: The answer.
+    static func tags(of server: MCPServerEntry) -> String {
+        server.tags.isEmpty
+            ? "MCP server \(server.name) has no tags."
+            : "MCP server \(server.name) has the tags: \(server.tags.joined(separator: ", "))."
     }
 
     /// The names of the keys of a map, after a label, or no text.
