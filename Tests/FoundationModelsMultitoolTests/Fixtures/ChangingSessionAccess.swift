@@ -9,6 +9,14 @@ final class ChangingSessionAccess: SessionAccessSource {
     /// The ids of the sessions of the client now.
     private let sessionIDs: Mutex<Set<String>>
 
+    /// The number of the reads of the endpoint.
+    private let readCount = Mutex(0)
+
+    /// The number of the reads of the endpoint until now.
+    var reads: Int {
+        readCount.withLock { $0 }
+    }
+
     /// Makes the source.
     ///
     /// - Parameter sessionIDs: The sessions that the client has first.
@@ -31,6 +39,7 @@ final class ChangingSessionAccess: SessionAccessSource {
     /// The sessions of the external client of the tests, and the empty set for
     /// a different client.
     func sessions(ofClient clientID: String) -> Set<String> {
-        clientID == GraphQLViewer.externalClientId ? sessionIDs.withLock { $0 } : []
+        readCount.withLock { $0 += 1 }
+        return clientID == GraphQLViewer.externalClientId ? sessionIDs.withLock { $0 } : []
     }
 }

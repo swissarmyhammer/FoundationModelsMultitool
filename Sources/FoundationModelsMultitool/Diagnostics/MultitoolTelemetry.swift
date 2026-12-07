@@ -422,7 +422,7 @@ enum MultitoolTelemetry {
         /// The filter of `externalSessionChanges` could not read the
         /// directory, or the index after a removal. The subscription goes on:
         /// the rows that need the directory wait for the next change, and the
-        /// last rows of the removed id stay. Level: `error`.
+        /// event of the removal has no file that stays. Level: `error`.
         case externalChangeReadFailed = "external session change read failed"
 
         /// The report of a `shell` `execute` call is not a JSON object. The

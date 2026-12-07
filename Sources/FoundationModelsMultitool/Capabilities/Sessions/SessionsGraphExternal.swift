@@ -376,12 +376,10 @@ struct SessionsGraphExternalSessionChange: Sendable {
 
     /// Makes the object of a change of the host.
     ///
-    /// - Parameters:
-    ///   - change: The change.
-    ///   - visibility: The sessions that the viewer can see.
-    /// - Throws: The error of the directory.
-    init(_ change: ExternalSessionChange, visibleTo visibility: SessionsVisibility) async throws {
-        changed = try await visibility.hidingContinuations(of: change.changed).map(SessionsGraphExternalSession.init)
+    /// - Parameter visible: The change, as the viewer can see it.
+    init(_ visible: SessionsGraphVisibleExternalChange) {
+        let change = visible.change
+        changed = visible.changed.map(SessionsGraphExternalSession.init)
         removed = change.removed.map(SessionsGraphExternalSessionKey.init)
         indexState = SessionsGraphExternalIndexState(change.indexState)
         folderIndexState = change.folderIndexState.map(SessionsGraphExternalIndexState.init)
@@ -519,14 +517,7 @@ extension SessionsGraphResolver {
             let (host, folder) = try SessionsToolContext.followedExternalSessions(
                 folder: arguments.folder, callerFolder: try await context.callerFolderOfDot(),
                 with: context.externalSessionHost)
-            // The stream starts before the filter reads the rows of the index,
-            // so that no change is between the two.
-            let changes = host.externalSessionChanges(folder: folder)
-            let filter =
-                context.viewerIsExternal
-                ? try await SessionsGraphExternalChangeFilter(host: host, folder: folder, sessions: context.sessions)
-                : nil
-            return SessionsGraphExternalChanges(base: changes, filter: filter)
+            return try await SessionsGraphExternalChanges(host: host, folder: folder, sessions: context.sessions)
         }
     }
 
@@ -676,10 +667,10 @@ extension SessionsGraphAPI {
     static func externalSessionChangesField() -> SchemaField {
         SubscriptionField(
             "externalSessionChanges",
-            at: { (change: ExternalSessionChange) in
-                { (context: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
+            at: { (change: SessionsGraphVisibleExternalChange) in
+                { (_: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
                     -> SessionsGraphExternalSessionChange in
-                    try await SessionsGraphExternalSessionChange(change, visibleTo: context.sessions.now)
+                    SessionsGraphExternalSessionChange(change)
                 }
             },
             atSub: SessionsGraphResolver.externalSessionChanges

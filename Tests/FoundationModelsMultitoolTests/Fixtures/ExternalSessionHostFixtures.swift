@@ -34,8 +34,16 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         /// The sessions of the index now.
         var sessions: [ExternalSessionSummary]
 
-        /// The change that the next query sends, or `nil`.
-        var changeOfNextQuery: ExternalSessionChange?
+        /// The progress of the index now.
+        var indexState: ExternalSessionIndexState
+
+        /// What the index does immediately before the next stream of its
+        /// changes starts.
+        var beforeStream: [Step] = []
+
+        /// What the index does immediately after the next stream of its changes
+        /// starts.
+        var afterStream: [Step] = []
 
         /// Each query, the oldest first.
         var queries: [ExternalSessionQuery] = []
@@ -66,6 +74,16 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         var waits: [AsyncStream<Void>.Continuation] = []
     }
 
+    /// One thing that the index does, with its change for each follower.
+    enum Step: Sendable {
+        /// The index adds or changes the rows of a change, and removes each file
+        /// of a removed id.
+        case change(ExternalSessionChange)
+
+        /// The index removes one file.
+        case removeFile(ExternalSessionSummary)
+    }
+
     /// The scope of one call of `externalSessionCounts(source:folder:)`.
     struct CountScope: Equatable {
         /// The source agent, or `nil` for each source.
@@ -93,8 +111,10 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         state.withLock { $0.sessions }
     }
 
-    /// The progress of the index that each page gives.
-    let indexState: ExternalSessionIndexState
+    /// The progress of the index now, which each page gives.
+    var indexState: ExternalSessionIndexState {
+        state.withLock { $0.indexState }
+    }
 
     /// The cursor of the next page that each page gives.
     let nextCursor: String?
@@ -185,8 +205,7 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         blocksCalls: Bool = false, unavailableFolders: [URL] = [],
         folderIndexState: ExternalSessionIndexState? = nil, invalidCursor: String? = nil
     ) {
-        state = Mutex(State(sessions: sessions))
-        self.indexState = indexState
+        state = Mutex(State(sessions: sessions, indexState: indexState))
         self.nextCursor = nextCursor
         self.unreadableSources = unreadableSources
         self.batches = batches
@@ -332,28 +351,46 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         send(ExternalSessionChange(changed: [session], indexState: indexState, folderIndexState: folderIndexState))
     }
 
-    /// Sends a change to each follower.
+    /// Puts a change into the index, and sends it to each follower.
     ///
     /// - Parameter change: The change.
     func send(_ change: ExternalSessionChange) {
-        let followers = state.withLock { $0.followers }
-        for follower in followers {
-            follower.yield(change)
+        apply(.change(change))
+    }
+
+    /// Does one thing in the index, and sends its change to each follower, as
+    /// the index of the real host does: the page has the new state when a
+    /// follower gets the change, and a removal tells only the id.
+    ///
+    /// - Parameter step: What the index does.
+    func apply(_ step: Step) {
+        state.withLock { state in
+            let sent: ExternalSessionChange
+            switch step {
+            case .change(let change):
+                state.sessions.removeAll { row in
+                    change.removed.contains(row.id) || change.changed.contains { $0.isFile(of: row) }
+                }
+                state.sessions += change.changed
+                state.indexState = change.indexState
+                sent = change
+            case .removeFile(let file):
+                state.sessions.removeAll { $0.isFile(of: file) }
+                sent = ExternalSessionChange(changed: [], removed: [file.id], indexState: state.indexState)
+            }
+            for follower in state.followers {
+                follower.yield(sent)
+            }
         }
     }
 
-    /// Puts new sessions in the index, and sends no change.
+    /// Sets what the index does around the start of the next stream.
     ///
-    /// - Parameter sessions: The sessions of the index after the call.
-    func replaceSessions(with sessions: [ExternalSessionSummary]) {
-        state.withLock { $0.sessions = sessions }
-    }
-
-    /// Sends a change during the next query, after the query read its rows.
-    ///
-    /// - Parameter change: The change.
-    func sendDuringNextQuery(_ change: ExternalSessionChange) {
-        state.withLock { $0.changeOfNextQuery = change }
+    /// - Parameters:
+    ///   - before: The steps that the new stream does not give.
+    ///   - after: The steps that the new stream gives.
+    func duringStart(before: [Step], after: [Step]) {
+        state.withLock { ($0.beforeStream, $0.afterStream) = (before, after) }
     }
 
     // MARK: - ExternalSessionHost
@@ -377,9 +414,6 @@ final class FakeExternalSessionHost: ExternalSessionHost {
             (query.source ?? session.source) == session.source
                 && (query.folder.map { $0.path == session.cwd?.path } ?? true)
                 && (query.automated || !session.isAutomated)
-        }
-        if let change = state.withLock({ $0.changeOfNextQuery.take() }) {
-            send(change)
         }
         return ExternalSessionPage(
             sessions: Array(matching.prefix(query.limit)), indexState: indexState, nextCursor: nextCursor,
@@ -436,17 +470,28 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         }
     }
 
-    /// Records the folder, and gives a stream that ``add(_:indexState:)``
-    /// feeds.
+    /// Records the folder, and gives a stream that ``apply(_:)`` feeds. Its
+    /// first element has no row and the progress of the index now, as the stream
+    /// of the real host.
     ///
     /// - Parameter folder: The folder to follow.
     /// - Returns: The stream.
     func externalSessionChanges(folder: URL?) -> AsyncStream<ExternalSessionChange> {
         let (stream, continuation) = AsyncStream.makeStream(of: ExternalSessionChange.self)
-        state.withLock { state in
+        let (before, after) = state.withLock { state in
             state.changeFolders.append(folder)
+            defer { (state.beforeStream, state.afterStream) = ([], []) }
+            return (state.beforeStream, state.afterStream)
+        }
+        before.forEach(apply)
+        state.withLock { state in
+            continuation.yield(
+                ExternalSessionChange(
+                    changed: [], indexState: state.indexState,
+                    folderIndexState: folder == nil ? nil : folderIndexState))
             state.followers.append(continuation)
         }
+        after.forEach(apply)
         return stream
     }
 
@@ -543,5 +588,15 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         for await _ in wait {}
         cancelled.yield()
         throw CancellationError()
+    }
+}
+
+extension ExternalSessionSummary {
+    /// Tells if this row is of the same file as another row.
+    ///
+    /// - Parameter other: The other row.
+    /// - Returns: `true` for the same source and the same path.
+    func isFile(of other: ExternalSessionSummary) -> Bool {
+        source == other.source && path == other.path
     }
 }

@@ -634,12 +634,14 @@ struct SessionsReadTests {
 
     // MARK: - The access
 
-    @Test("an external client gets the same answer for a hidden session and for a missing session")
-    func aHiddenSessionIsAMissingSession() async throws {
+    @Test(
+        "an external client gets the same answer for a hidden session and for a missing session",
+        arguments: ["messages", "messages(entry: \"entry-4\")", "messages(entry: \"no-such-entry\")"])
+    func aHiddenSessionIsAMissingSession(_ field: String) async throws {
         let source = Source()
-        let hidden = try await Setup(source: source).query(viewer: .external())
+        let hidden = try await Setup(source: source).query(field, viewer: .external())
         let missing = try await GraphQLReply.run(
-            "query($id: ID!) { session(id: $id) { page: messages { lastNumber } } }",
+            "query($id: ID!) { session(id: $id) { page: \(field) { lastNumber } } }",
             variables: ["id": .string(ULID().ulidString)], viewer: .external(), on: try Setup(source: source).graph)
 
         #expect(hidden.isNull("session"))

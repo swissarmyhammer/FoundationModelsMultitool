@@ -27,7 +27,7 @@ struct SessionsGraphHiddenSessionTests {
     private typealias Fixtures = SessionsToolFixtures
 
     /// The fake host type.
-    private typealias Host = FakeExternalSessionHost
+    typealias Host = FakeExternalSessionHost
 
     /// The helpers of the suite of the `changes` subscription.
     private typealias Changes = SessionsGraphChangesTests
@@ -212,245 +212,327 @@ struct SessionsGraphHiddenSessionTests {
         return session
     }()
 
-    /// The events that a client gets while the index sends `changes` and then
-    /// ``marker``. The directory has only the sessions that a continue of the
-    /// case made.
+    /// A part of a case: what the index does, and then a marker. The case waits
+    /// for the marker before the next phase.
+    struct Phase: Sendable {
+        /// What the index does, in order.
+        var steps: [Host.Step] = []
+
+        /// The sessions that the client can see from the start of this phase.
+        var owned: Set<String> = []
+
+        /// True when the first read of the directory in this phase fails.
+        var failsRead = false
+
+        /// The rows that come in one change with the marker.
+        var markerRows: [ExternalSessionSummary] = []
+    }
+
+    /// The events that an external client gets from an index, with a new
+    /// directory, host and endpoint. The directory has only the sessions that a
+    /// continue of the case made.
     ///
     /// - Parameters:
-    ///   - changes: The changes of the index, in order.
-    ///   - viewer: The client of the subscription, or `nil` for the agent.
-    ///   - sessions: The sessions of the index before the first change.
-    ///   - queryChange: A change that the index makes while the subscription
-    ///     reads its rows, or `nil`.
-    /// - Returns: The full response texts, the one of the marker included.
+    ///   - phases: What the index does after the start of the subscription.
+    ///   - sessions: The rows of the index before the start.
+    ///   - before: What the index does during the start, before its stream
+    ///     starts.
+    ///   - after: What the index does during the start, after its stream starts.
+    /// - Returns: The full response texts, the markers included.
     /// - Throws: What the endpoint throws.
     private static func externalEvents(
-        of changes: [ExternalSessionChange], viewer: GraphQLViewer?,
-        sessions: [ExternalSessionSummary] = [Host.typedSession], during queryChange: ExternalSessionChange? = nil
+        _ phases: [Phase], sessions: [ExternalSessionSummary] = [Host.typedSession], before: [Host.Step] = [],
+        after: [Host.Step] = []
     ) async throws -> [String] {
-        let directory = InMemorySessionDirectory()
-        let made = (changes.flatMap(\.changed) + sessions).flatMap(\.continuedSessions).map(\.sessionID)
-        for id in Set(made) {
-            directory.register(Fixtures.summary(id: id))
+        let backing = InMemorySessionDirectory()
+        for id in [newSessionID, secondSessionID] where "\(phases) \(sessions) \(before) \(after)".contains("\(id)") {
+            backing.register(Fixtures.summary(id: id))
         }
+        let failure = SessionReadFailure()
         let host = Host(sessions: sessions)
-        if let queryChange {
-            host.sendDuringNextQuery(queryChange)
-        }
-        let graph = SessionsGraph.endpoint(of: directory, externalSessionHost: host)
-        let responses = try await graph.subscribe(
-            query: externalChangesDocument, variables: [:], operationName: nil, viewer: viewer)
-        for change in changes + [marker] {
-            host.send(change)
-        }
+        host.duringStart(before: before, after: after)
+        let access = ChangingSessionAccess(phases.first?.owned ?? [])
+        let graph = SessionsGraph.endpoint(
+            of: ForwardingSessionDirectory(backing: backing, readFailure: failure), externalSessionHost: host,
+            accessSource: access)
+        var responses = try await graph.subscribe(
+            query: externalChangesDocument, variables: [:], operationName: nil, viewer: access.viewer
+        ).makeAsyncIterator()
         var events: [String] = []
-        for try await event in responses {
-            events.append(event)
-            if event.contains(Host.addedSession.sourceID) {
-                break
+        for (number, phase) in phases.enumerated() {
+            access.set(phase.owned)
+            if phase.failsRead {
+                failure.arm()
             }
+            phase.steps.forEach(host.apply)
+            var marker = Host.addedSession
+            marker.title = "marker \(number)"
+            host.send(indexChange(phase.markerRows + [marker]))
+            repeat {
+                events.append(try #require(try await responses.next()))
+            } while !events[events.count - 1].contains("marker \(number)")
+            #expect(!failure.isWaiting)
         }
         return events
     }
 
     /// A change of the index with a complete state.
     ///
-    /// - Parameters:
-    ///   - changed: The changed rows.
-    ///   - removed: The removed rows.
+    /// - Parameter changed: The changed rows.
     /// - Returns: The change.
-    private static func indexChange(
-        _ changed: [ExternalSessionSummary], removed: [ExternalSessionID] = []
-    ) -> ExternalSessionChange {
-        ExternalSessionChange(changed: changed, removed: removed, indexState: Host.completeIndex)
+    private static func indexChange(_ changed: [ExternalSessionSummary]) -> ExternalSessionChange {
+        ExternalSessionChange(changed: changed, indexState: Host.completeIndex)
     }
 
-    /// The change that ends the events of each case.
-    private static let marker = indexChange([Host.addedSession])
+    /// The step that adds or changes one row.
+    ///
+    /// - Parameter row: The row.
+    /// - Returns: The step.
+    private static func row(_ row: ExternalSessionSummary) -> Host.Step {
+        .change(indexChange([row]))
+    }
 
-    /// The changes of the index with a hidden continue, and without it.
+    /// An index with a hidden continue, and the same index without it.
     struct ContinueCase: Sendable, CustomTestStringConvertible {
         /// The name of the case in the test report.
         let name: String
 
-        /// The changes of an index where a continue made a hidden session.
-        let with: [ExternalSessionChange]
+        /// The phases of the index where a continue made a hidden session.
+        let with: [Phase]
 
-        /// The changes of an index with no continue.
-        let without: [ExternalSessionChange]
+        /// The phases of the index with no hidden continue.
+        let without: [Phase]
 
-        /// The rows of the index at the start, with no hidden session.
+        /// The rows of the two indexes before the start.
         var sessions = [Host.typedSession]
 
-        /// The change that the index makes while the subscription reads its
-        /// rows, or `nil`.
-        var queryChange: ExternalSessionChange?
+        /// What the first index does during the start.
+        var startWith: [Host.Step] = []
 
-        /// The sessions that the client can see.
-        var owned: Set<String> = []
+        /// What the second index does during the start.
+        var startWithout: [Host.Step] = []
 
         /// The name of the case in the test report.
         var testDescription: String { name }
+
+        /// Makes a case.
+        init(
+            _ name: String, with: [Phase], without: [Phase], sessions: [ExternalSessionSummary] = [Host.typedSession],
+            startWith: [Host.Step] = [], startWithout: [Host.Step] = []
+        ) {
+            (self.name, self.with, self.without) = (name, with, without)
+            (self.sessions, self.startWith, self.startWithout) = (sessions, startWith, startWithout)
+        }
+
+        /// Makes a case with one phase.
+        init(
+            _ name: String, with: [Host.Step], without: [Host.Step], owned: Set<String> = [],
+            sessions: [ExternalSessionSummary] = [Host.typedSession], startWith: [Host.Step] = [],
+            startWithout: [Host.Step] = []
+        ) {
+            self.init(
+                name, with: [Phase(steps: with, owned: owned)], without: [Phase(steps: without, owned: owned)],
+                sessions: sessions, startWith: startWith, startWithout: startWithout)
+        }
     }
 
-    /// The continue as the first change, after a change of the row, together
-    /// with a change of the row, together with a different row, before a
-    /// remove of the row, as a second continue, with a new progress, for a row
-    /// that the index adds during the start, and for a session with two files.
+    /// Each place of a hidden continue: alone, with and after another change of
+    /// the index, after a change of the access, with a failed read of the
+    /// directory, during the start, and for a session with two files.
     static let continueCases: [ContinueCase] = {
         let unchanged = Host.typedSession
+        let other = sameIDSession
+        let twice = continued(continued(unchanged), as: secondSessionID)
+        let new: Set = [newSessionID.ulidString]
+        let progress = ExternalSessionIndexState(filesFound: 9, filesRead: 8, isComplete: false)
         return [
-            ContinueCase(name: "first change", with: [indexChange([continued(unchanged)])], without: []),
+            ContinueCase("first change", with: [row(continued(unchanged))], without: []),
             ContinueCase(
-                name: "after a change of the row",
-                with: [indexChange([renamedSession]), indexChange([continued(renamedSession)])],
-                without: [indexChange([renamedSession])]),
+                "after a change of the row", with: [row(renamedSession), row(continued(renamedSession))],
+                without: [row(renamedSession)]),
             ContinueCase(
-                name: "the row with the change has the new session too",
-                with: [indexChange([continued(renamedSession)]), indexChange([continued(renamedSession)])],
-                without: [indexChange([renamedSession])]),
+                "the row with the change has the new session too",
+                with: [row(continued(renamedSession)), row(continued(renamedSession))], without: [row(renamedSession)]),
             ContinueCase(
-                name: "in one change with a different row",
-                with: [indexChange([continued(unchanged), Host.automatedSession])],
-                without: [indexChange([Host.automatedSession])]),
+                "in one change with a different row",
+                with: [.change(indexChange([continued(unchanged), Host.automatedSession]))],
+                without: [row(Host.automatedSession)]),
             ContinueCase(
-                name: "before a remove and a new read of the row",
+                "before a remove and a new read of the row",
+                with: [row(continued(unchanged)), .removeFile(unchanged), row(continued(unchanged))],
+                without: [.removeFile(unchanged), row(unchanged)]),
+            ContinueCase("two hidden continues", with: [row(continued(unchanged)), row(twice)], without: []),
+            ContinueCase(
+                "after a visible continue", with: [row(continued(unchanged)), row(twice)],
+                without: [row(continued(unchanged))], owned: new),
+            ContinueCase(
+                "of a row that starts with a visible one", with: [row(twice)], without: [], owned: new,
+                sessions: [continued(unchanged)]),
+            ContinueCase(
+                "with a new progress of the index, and then the progress alone",
                 with: [
-                    indexChange([continued(unchanged)]), indexChange([], removed: [unchanged.id]),
-                    indexChange([continued(unchanged)]),
+                    .change(ExternalSessionChange(changed: [continued(unchanged)], indexState: progress)),
+                    .change(ExternalSessionChange(changed: [], indexState: progress)),
                 ],
-                without: [indexChange([], removed: [unchanged.id]), indexChange([unchanged])]),
+                without: [.change(ExternalSessionChange(changed: [], indexState: progress))]),
             ContinueCase(
-                name: "two hidden continues",
+                "of a row that becomes visible before a second hidden one",
                 with: [
-                    indexChange([continued(unchanged)]),
-                    indexChange([continued(continued(unchanged), as: secondSessionID)]),
+                    Phase(steps: [row(continued(unchanged))]), Phase(steps: [row(twice)], owned: new),
+                    Phase(steps: [row(continued(continued(renamedSession), as: secondSessionID))], owned: new),
                 ],
-                without: []),
+                without: [
+                    Phase(), Phase(owned: new), Phase(steps: [row(continued(renamedSession))], owned: new),
+                ]),
             ContinueCase(
-                name: "a hidden continue after a visible one",
+                "after the client lost a visible one",
+                with: [Phase(owned: new), Phase(steps: [row(twice)]), Phase(steps: [row(renamedSession)])],
+                without: [Phase(owned: new), Phase(), Phase(steps: [row(renamedSession)])],
+                sessions: [continued(unchanged)]),
+            ContinueCase(
+                "while the read of the directory fails",
+                with: [Phase(steps: [row(continued(unchanged))], failsRead: true)], without: [Phase()]),
+            ContinueCase(
+                "with a change of the row, while the read of the directory fails",
                 with: [
-                    indexChange([continued(unchanged)]),
-                    indexChange([continued(continued(unchanged), as: secondSessionID)]),
+                    Phase(
+                        steps: [.change(indexChange([continued(renamedSession), Host.automatedSession]))],
+                        failsRead: true)
                 ],
-                without: [indexChange([continued(unchanged)])], owned: [newSessionID.ulidString]),
+                without: [Phase(steps: [row(Host.automatedSession)], markerRows: [renamedSession])]),
             ContinueCase(
-                name: "a hidden continue of a row that starts with a visible one",
-                with: [indexChange([continued(continued(unchanged), as: secondSessionID)])], without: [],
-                sessions: [continued(unchanged)], owned: [newSessionID.ulidString]),
+                "of a row that the index adds during the start", with: [row(continued(unchanged))], without: [],
+                sessions: [], startWith: [row(unchanged)], startWithout: [row(unchanged)]),
             ContinueCase(
-                name: "with a new progress of the index",
-                with: [
-                    ExternalSessionChange(
-                        changed: [continued(unchanged)],
-                        indexState: ExternalSessionIndexState(filesFound: 2, filesRead: 2, isComplete: true))
-                ],
-                without: []),
+                "before a change of the row, during the start", with: [], without: [],
+                startWith: [row(continued(unchanged)), row(continued(renamedSession))],
+                startWithout: [row(renamedSession)]),
             ContinueCase(
-                name: "of a row that the index adds during the start",
-                with: [indexChange([continued(unchanged)])], without: [], sessions: [],
-                queryChange: indexChange([unchanged])),
+                "of the first of two files with one id", with: [row(continued(unchanged))], without: [],
+                sessions: [unchanged, other]),
             ContinueCase(
-                name: "of the first of two files with one id", with: [indexChange([continued(unchanged)])],
-                without: [], sessions: [unchanged, sameIDSession]),
+                "of the second of two files with one id", with: [row(continued(other))], without: [],
+                sessions: [unchanged, other]),
             ContinueCase(
-                name: "of the second of two files with one id", with: [indexChange([continued(sameIDSession)])],
-                without: [], sessions: [unchanged, sameIDSession]),
+                "after the removal of the second of two files with one id",
+                with: [.removeFile(other), row(continued(unchanged))], without: [.removeFile(other)],
+                sessions: [unchanged, other]),
+            ContinueCase(
+                "after the removal of the first of two files with one id",
+                with: [.removeFile(unchanged), row(continued(other))], without: [.removeFile(unchanged)],
+                sessions: [unchanged, other]),
+            ContinueCase(
+                "after the removal of one of two files with one id during the start", with: [row(continued(other))],
+                without: [], sessions: [unchanged, other], startWith: [.removeFile(unchanged)],
+                startWithout: [.removeFile(unchanged)]),
         ]
     }()
 
     /// An external client gets the same events from an index where a continue
-    /// made a hidden session and from an index with no continue.
+    /// made a hidden session and from an index with no hidden continue, also
+    /// when the changes of the start are before the stream or in it.
     @Test("a continue that makes a hidden session gives an external client no event", arguments: continueCases)
     func aHiddenContinueGivesNoEvent(_ testCase: ContinueCase) async throws {
-        let viewer = GraphQLViewer.external(owning: testCase.owned)
+        for isInStream in [false, true] {
+            let with = try await Self.externalEvents(
+                testCase.with, sessions: testCase.sessions, before: isInStream ? [] : testCase.startWith,
+                after: isInStream ? testCase.startWith : [])
+            let without = try await Self.externalEvents(
+                testCase.without, sessions: testCase.sessions, before: isInStream ? [] : testCase.startWithout,
+                after: isInStream ? testCase.startWithout : [])
 
-        let with = try await Self.externalEvents(
-            of: testCase.with, viewer: viewer, sessions: testCase.sessions, during: testCase.queryChange)
-        let without = try await Self.externalEvents(
-            of: testCase.without, viewer: viewer, sessions: testCase.sessions, during: testCase.queryChange)
-
-        #expect(with == without)
+            #expect(with == without, "the changes of the start are in the stream: \(isInStream)")
+        }
     }
 
     /// The agent, a device of the user and an external client that can see
     /// the new session get the row of the source with the new session.
     @Test("the agent, a device and a client that sees the new session get the row of the source")
     func aVisibleContinueGivesTheRow() async throws {
-        let changes = [Self.indexChange([Self.continued(Host.typedSession)])]
+        let directory = InMemorySessionDirectory()
+        directory.register(Fixtures.summary(id: Self.newSessionID))
         let owner = GraphQLViewer.external(owning: [Self.newSessionID.ulidString])
 
         for viewer in [nil, Self.deviceViewer, owner] {
-            let events = try await Self.externalEvents(of: changes, viewer: viewer)
-            #expect(events.count == changes.count + 1, "\(events)")
-            #expect(events.first?.contains(Self.newSessionID.ulidString) == true)
+            let host = Host(sessions: [Host.typedSession])
+            let graph = SessionsGraph.endpoint(of: directory, externalSessionHost: host)
+            var events = try await graph.subscribe(
+                query: Self.externalChangesDocument, variables: [:], operationName: nil, viewer: viewer
+            ).makeAsyncIterator()
+            let start = try #require(try await events.next())
+            host.apply(Self.row(Self.continued(Host.typedSession)))
+            let event = try #require(try await events.next())
+
+            #expect(start.contains("\"changed\":[]"), "\(start)")
+            #expect(event.contains(Self.newSessionID.ulidString), "\(event)")
         }
     }
 
-    /// A change with only progress goes to an external client when the
-    /// progress is new. The progress of a hidden continue does not change
-    /// this.
-    @Test("a change with only a new progress gives an external client one event", arguments: [false, true])
-    func aNewProgressGivesOneEvent(hasContinue: Bool) async throws {
-        let progress = ExternalSessionIndexState(filesFound: 9, filesRead: 8, isComplete: false)
-        let hidden = ExternalSessionChange(changed: [Self.continued(Host.typedSession)], indexState: progress)
-        let plain = ExternalSessionChange(changed: [], indexState: progress)
+    /// The host sends the progress of the index first. A client that waits for a
+    /// complete index needs this event.
+    @Test("an external client gets the progress of the start, and each change with only progress")
+    func eachChangeWithNoRowGivesAnEvent() async throws {
+        let plain = ExternalSessionChange(changed: [], indexState: Host.completeIndex)
+
+        let events = try await Self.externalEvents([Phase(steps: [.change(plain), .change(plain)])])
+
+        #expect(events.count == 4, "\(events)")
+        #expect(events.first?.contains("\"isComplete\":true") == true)
+    }
+
+    /// The row is in the second read of the index, and in the stream or not. The
+    /// client gets it one time.
+    @Test("a row that the index adds or changes during the start gives one event", arguments: [false, true])
+    func aRowOfTheStartGivesOneEvent(isInStream: Bool) async throws {
+        let steps = [Self.row(Self.renamedSession), Self.row(Host.automatedSession)]
 
         let events = try await Self.externalEvents(
-            of: (hasContinue ? [hidden] : []) + [plain, plain], viewer: .external())
+            [Phase()], before: isInStream ? [] : steps, after: isInStream ? steps : [])
 
-        #expect(events.count == 2, "\(events)")
-        #expect(events.first?.contains("\"filesFound\":9") == true)
+        for text in ["Fix the lexer", Host.automatedSession.sourceID] {
+            #expect(events.filter { $0.contains(text) }.count == 1, "\(events)")
+        }
     }
 
-    /// Two files have one id, and the index removes one of them. A hidden
-    /// continue of the file that stays gives no event. The removed file gives
-    /// a row when it comes back.
-    @Test("a removal of one of two files with one id keeps the last row of the other file")
-    func aRemovalOfOneOfTwoFilesKeepsTheOther() async throws {
-        let directory = InMemorySessionDirectory()
-        directory.register(Fixtures.summary(id: Self.newSessionID))
-        let host = Host(sessions: [Host.typedSession, Self.sameIDSession])
-        let graph = SessionsGraph.endpoint(of: directory, externalSessionHost: host)
-        var events = try await graph.subscribe(
-            query: Self.externalChangesDocument, variables: [:], operationName: nil, viewer: .external()
-        ).makeAsyncIterator()
+    /// A client removes each row of a removed id. Thus the event of the removal
+    /// also has the files of that id that the index has now: the file that stays,
+    /// and a file that came back before the filter read the index.
+    @Test("the removal of one of two files with one id gives the files that stay", arguments: [false, true])
+    func aRemovalGivesTheFilesThatStay(comesBack: Bool) async throws {
+        let steps: [Host.Step] =
+            [.removeFile(Host.typedSession)] + (comesBack ? [Self.row(Host.typedSession)] : [])
 
-        host.replaceSessions(with: [Host.typedSession])
-        host.send(Self.indexChange([], removed: [Self.sameIDSession.id]))
-        host.send(Self.indexChange([Self.continued(Host.typedSession)]))
-        host.send(Self.indexChange([Self.sameIDSession]))
-        let removal = try #require(try await events.next())
-        let next = try #require(try await events.next())
+        let events = try await Self.externalEvents(
+            [Phase(steps: steps)], sessions: [Host.typedSession, Self.sameIDSession])
 
-        #expect(removal.contains("\"removed\":[{"), "\(removal)")
-        #expect(next.contains("The other file"), "\(next)")
+        let titles = events.reduce(into: Set<String>()) { titles, event in
+            if event.contains("\"removed\":[{") { titles = [] }
+            for title in ["Fix the parser", "The other file"] where event.contains(title) { titles.insert(title) }
+        }
+        #expect(titles == (comesBack ? ["Fix the parser", "The other file"] : ["The other file"]), "\(events)")
     }
 
-    /// A failed read of the directory holds the row back. The next event has
-    /// the row with no hidden session, and the subscription goes on.
-    @Test("a failed read of the directory holds the row until the next change")
-    func aFailedReadHoldsTheRow() async throws {
-        let failure = SessionReadFailure()
-        let backing = InMemorySessionDirectory()
-        backing.register(Fixtures.summary(id: Self.newSessionID))
-        let host = Host(sessions: [Host.typedSession])
-        let graph = SessionsGraph.endpoint(
-            of: ForwardingSessionDirectory(backing: backing, readFailure: failure), externalSessionHost: host)
-        let responses = try await graph.subscribe(
-            query: Self.externalChangesDocument, variables: [:], operationName: nil, viewer: .external())
-        var events = responses.makeAsyncIterator()
-
-        failure.arm()
-        host.send(Self.indexChange([Self.continued(Self.renamedSession), Host.automatedSession]))
-        let during = try #require(try await events.next())
-        host.send(Self.marker)
-        let after = try #require(try await events.next())
-
-        #expect(!failure.isWaiting)
-        #expect(during.contains(Host.automatedSession.sourceID) && !during.contains("a1b2c3"), "\(during)")
-        #expect(after.contains("Fix the lexer") && after.contains(Host.addedSession.sourceID), "\(after)")
-        #expect(!after.contains(Self.newSessionID.ulidString))
+    /// The source filters the owners of each session of the server, so the start
+    /// reads it a fixed number of times.
+    @Test("the start reads the access source as often with many sessions as with one")
+    func theStartReadsTheAccessOnce() async throws {
+        var reads: [Int] = []
+        for count in [1, 20] {
+            let directory = InMemorySessionDirectory()
+            for _ in 0..<count {
+                directory.register(Fixtures.summary())
+            }
+            let access = ChangingSessionAccess([])
+            let graph = SessionsGraph.endpoint(
+                of: directory, externalSessionHost: Host(sessions: [Self.continued(Host.typedSession)]),
+                accessSource: access)
+            var events = try await graph.subscribe(
+                query: Self.externalChangesDocument, variables: [:], operationName: nil, viewer: access.viewer
+            ).makeAsyncIterator()
+            _ = try await events.next()
+            reads.append(access.reads)
+        }
+        #expect(reads[0] == reads[1])
     }
 
     // MARK: - The access at each event
@@ -554,60 +636,6 @@ struct SessionsGraphHiddenSessionTests {
 
         #expect(
             try await setup.externalChanges(2) == [setup.marker.id.ulidString, setup.target.id.ulidString])
-    }
-
-    /// The rows of `externalSessionChanges` use the access at the event too:
-    /// after the client loses the new session, the row has no link to it.
-    @Test("externalSessionChanges reads the access at each event")
-    func theExternalRowsReadTheAccessAtEachEvent() async throws {
-        let directory = InMemorySessionDirectory()
-        let new = Fixtures.summary(id: Self.newSessionID)
-        directory.register(new)
-        let access = ChangingSessionAccess([new.id.ulidString])
-        let host = Host(sessions: [Host.typedSession])
-        let graph = SessionsGraph.endpoint(of: directory, externalSessionHost: host, accessSource: access)
-        var events = try await graph.subscribe(
-            query: Self.externalChangesDocument, variables: [:], operationName: nil, viewer: access.viewer
-        ).makeAsyncIterator()
-
-        host.send(Self.indexChange([Self.continued(Host.typedSession)]))
-        let before = try #require(try await events.next())
-        access.set([])
-        host.send(Self.indexChange([Self.continued(Self.renamedSession)]))
-        let after = try #require(try await events.next())
-
-        #expect(before.contains(new.id.ulidString))
-        #expect(after.contains("Fix the lexer"))
-        #expect(!after.contains(new.id.ulidString))
-    }
-
-    /// A hidden continue becomes visible, and then a second hidden continue
-    /// publishes the row again. The second one gives no event. The next
-    /// visible change gives the row with the visible session.
-    @Test("a hidden continue gives no event after the client got an earlier continued session")
-    func aHiddenContinueAfterAGainGivesNoEvent() async throws {
-        let directory = InMemorySessionDirectory()
-        let new = Fixtures.summary(id: Self.newSessionID)
-        directory.register(new)
-        directory.register(Fixtures.summary(id: Self.secondSessionID))
-        let access = ChangingSessionAccess([])
-        let host = Host(sessions: [Host.typedSession])
-        let graph = SessionsGraph.endpoint(of: directory, externalSessionHost: host, accessSource: access)
-        var events = try await graph.subscribe(
-            query: Self.externalChangesDocument, variables: [:], operationName: nil, viewer: access.viewer
-        ).makeAsyncIterator()
-
-        host.send(Self.indexChange([Self.continued(Host.typedSession)]))
-        host.send(Self.marker)
-        let first = try #require(try await events.next())
-        access.set([new.id.ulidString])
-        host.send(Self.indexChange([Self.continued(Self.continued(Host.typedSession), as: Self.secondSessionID)]))
-        host.send(Self.indexChange([Self.continued(Self.continued(Self.renamedSession), as: Self.secondSessionID)]))
-        let second = try #require(try await events.next())
-
-        #expect(first.contains(Host.addedSession.sourceID))
-        #expect(second.contains("Fix the lexer") && second.contains(new.id.ulidString), "\(second)")
-        #expect(!second.contains(Self.secondSessionID.ulidString))
     }
 
     /// The host does not know the client any more. The sessions of the start
