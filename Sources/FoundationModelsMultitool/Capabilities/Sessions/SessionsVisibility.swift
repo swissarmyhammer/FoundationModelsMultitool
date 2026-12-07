@@ -248,15 +248,33 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     /// - Parameter sessions: The external sessions, as the host gives them.
     /// - Returns: The sessions, in their order.
     /// - Throws: The error of the directory.
-    func hidingContinuations(of sessions: [ExternalSessionSummary]) async throws -> [ExternalSessionSummary] {
+    func hidingContinuations(of sessions: [ExternalSessionSummary]) async throws -> [SessionsVisibleExternalSession] {
         guard externalViewer != nil, sessions.contains(where: { !$0.continuedSessions.isEmpty }) else {
-            return sessions
+            return sessions.map(SessionsVisibleExternalSession.init)
         }
         let visible = Set(try await eachSession().map(\.id))
         return sessions.map { session in
             var session = session
             session.continuedSessions.removeAll { !visible.contains($0.sessionID) }
-            return session
+            return SessionsVisibleExternalSession(summary: session)
         }
+    }
+}
+
+/// An external session with only the continued sessions that one viewer can
+/// see.
+///
+/// Only ``SessionsVisibility/hidingContinuations(of:)`` makes it, and the
+/// endpoint gives only external sessions of this type. Thus no field of the
+/// endpoint can give a hidden session.
+struct SessionsVisibleExternalSession: Sendable {
+    /// The external session.
+    let summary: ExternalSessionSummary
+
+    /// Makes the session after the check of its continued sessions.
+    ///
+    /// - Parameter summary: The external session.
+    fileprivate init(summary: ExternalSessionSummary) {
+        self.summary = summary
     }
 }

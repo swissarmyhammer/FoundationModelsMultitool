@@ -188,11 +188,12 @@ struct SessionsGraphExternalSearchResult: Sendable {
 
     /// Makes the object of one external result of the searcher.
     ///
-    /// - Parameter result: The result.
-    init(_ result: ExternalSessionSearchResult) {
-        session = SessionsGraphExternalSession(result.session)
-        score = result.score
-        field = result.field
+    /// - Parameter match: The result and its session, as the viewer can see
+    ///   it.
+    init(_ match: ExternalSessionSearchMatch) {
+        session = SessionsGraphExternalSession(match.session)
+        score = match.result.score
+        field = match.result.field
     }
 }
 
@@ -225,7 +226,7 @@ struct SessionsGraphSearchConnection: Sendable {
         results = outcome.matches.map(SessionsGraphSearchResult.init)
         nextCursor = outcome.page.nextCursor
         unavailableFolders = outcome.page.unavailableFolders.map(Self.path(of:)).filter(visibleFolders.contains)
-        externalSessions = outcome.page.externalSessions.map(SessionsGraphExternalSearchResult.init)
+        externalSessions = outcome.externalMatches.map(SessionsGraphExternalSearchResult.init)
     }
 
     /// The path of a folder, in one form for each spelling of the folder.

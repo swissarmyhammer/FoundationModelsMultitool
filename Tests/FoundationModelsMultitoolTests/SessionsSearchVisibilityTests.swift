@@ -19,10 +19,9 @@ private struct PagingSearcher: SessionTranscriptSearcher {
     /// The sessions of the index, in the order of the results.
     let indexed: [SessionSummary]
 
-    /// The external session that a search with no session filter finds.
-    static let external = ExternalSessionSummary(
-        source: "codex", sourceID: "a1", path: "a1.jsonl", size: 1, modified: SessionsToolFixtures.fixedDate,
-        state: .read)
+    /// The id of the external session that a search with no session filter
+    /// finds.
+    static let externalID = "a1"
 
     func search(_ request: SessionSearchRequest) async throws -> SessionSearchPage {
         let found = indexed.filter { session in
@@ -38,7 +37,19 @@ private struct PagingSearcher: SessionTranscriptSearcher {
             nextCursor: next < count ? String(next) : nil,
             unavailableFolders: sessions.map(\.workingDirectory),
             externalSessions: givesExternal
-                ? [ExternalSessionSearchResult(session: Self.external, score: 1, field: nil)] : [])
+                ? [ExternalSessionSearchResult(session: external, score: 1, field: nil)] : [])
+    }
+
+    /// The external session, with a continuation for each session of the
+    /// index.
+    private var external: ExternalSessionSummary {
+        var external = ExternalSessionSummary(
+            source: "codex", sourceID: Self.externalID, path: "a1.jsonl", size: 1,
+            modified: SessionsToolFixtures.fixedDate, state: .read)
+        external.continuedSessions = indexed.map { session in
+            ExternalSessionContinuation(sessionID: session.id, createdAt: session.createdAt)
+        }
+        return external
     }
 }
 
@@ -59,14 +70,23 @@ struct SessionsSearchVisibilityTests {
     /// Sessions that the client sees through ``owned``: a recorded session, an
     /// archived session, and a child of a recorded session.
     private static let reachable: [SessionSummary] = {
-        var recorded = Fixtures.summary(title: "recorded", startedBy: owned.id)
-        recorded.isLive = false
+        let recorded = recordedSession(startedBy: owned.id)
         var archived = Fixtures.summary(title: "archived", startedBy: owned.id)
         archived.isLive = false
         archived.state = .archived
         let child = Fixtures.summary(title: "child", kind: .subagent, parentID: recorded.id)
         return [recorded, archived, child]
     }()
+
+    /// A recorded session.
+    ///
+    /// - Parameter starter: The session that started it.
+    /// - Returns: The session.
+    private static func recordedSession(startedBy starter: ULID) -> SessionSummary {
+        var recorded = Fixtures.summary(title: "recorded", startedBy: starter)
+        recorded.isLive = false
+        return recorded
+    }
 
     /// Runs a search of an external client.
     ///
@@ -75,19 +95,22 @@ struct SessionsSearchVisibilityTests {
     ///   - sessions: The sessions of the server.
     ///   - ownedSessions: The sessions that the client owns. The default is
     ///     only ``owned``.
+    ///   - reads: The counter of the reads of the directory, or `nil`.
     /// - Returns: The `data` of the response as JSON, and its codes.
     /// - Throws: What the endpoint throws.
     private static func answer(
-        to arguments: String, of sessions: [SessionSummary], owning ownedSessions: [SessionSummary] = [owned]
+        to arguments: String, of sessions: [SessionSummary], owning ownedSessions: [SessionSummary] = [owned],
+        reads: SessionDirectoryReads? = nil
     ) async throws -> [String] {
-        let directory = InMemorySessionDirectory()
-        sessions.forEach(directory.register)
+        let backing = InMemorySessionDirectory()
+        sessions.forEach(backing.register)
+        let directory = ForwardingSessionDirectory(backing: backing, reads: reads)
         let reply = try await GraphQLReply.run(
             """
             {
               searchSessions(query: "retry"\(arguments)) {
                 nextCursor unavailableFolders results { session { id } score hitCount }
-                externalSessions { session { sourceId } }
+                externalSessions { session { sourceId continuedSessions { id } } }
               }
             }
             """,
@@ -135,11 +158,29 @@ struct SessionsSearchVisibilityTests {
         }
     }
 
+    @Test("the number of directory reads of a search does not increase with the number of sessions")
+    func theReadsDoNotIncrease() async throws {
+        var counts: [Int] = []
+        for size in [1, 40] {
+            let starters = (0..<size).map { _ in Self.recordedSession(startedBy: Self.owned.id) }
+            let started = starters.map { Self.recordedSession(startedBy: $0.id) }
+            let reads = SessionDirectoryReads()
+            let answer = try await Self.answer(
+                to: ", first: 100", of: [Self.owned] + starters + started, reads: reads
+            ).joined()
+
+            #expect(started.allSatisfy { answer.contains($0.id.ulidString) })
+            counts.append(reads.count)
+        }
+
+        #expect(counts.first == counts.last, "reads: \(counts)")
+    }
+
     @Test("the first page of a search still gives the sessions of other agents and the session of the client")
     func theSearchStillFindsTheVisibleSessions() async throws {
         let answer = try await Self.answer(to: ", first: 1", of: Self.hidden + [Self.owned]).joined()
 
         #expect(answer.contains(Self.owned.id.ulidString))
-        #expect(answer.contains(PagingSearcher.external.sourceID))
+        #expect(answer.contains(PagingSearcher.externalID))
     }
 }

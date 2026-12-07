@@ -171,8 +171,10 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// - `INVALID_SESSION_ID` is `NOT_FOUND` for a reference that names no
     ///   session, and `INVALID_SESSION` for an argument that takes only a full
     ///   id.
-    /// - `INVALID_VALUE`, `INVALID_TAG`, `MISSING_TAGS` and `INVALID_FOLDER`
-    ///   are `INVALID_SESSION`.
+    /// - `INVALID_VALUE`, `INVALID_TAG` and `MISSING_TAGS` are
+    ///   `INVALID_SESSION`.
+    /// - `INVALID_FOLDER` is `INVALID_QUERY` for a `folder:` token of the query
+    ///   of a search, and `INVALID_SESSION` for each folder argument.
     /// - `BLANK_TEXT` is `INVALID_QUERY` for the query of a search, and
     ///   `INVALID_SESSION` for each other text.
     /// - `UNTRUSTED_CLIENT` is `EXTERNAL_CLIENT_READ_ONLY`.

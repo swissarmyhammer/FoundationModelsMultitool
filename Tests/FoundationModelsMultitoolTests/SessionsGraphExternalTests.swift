@@ -619,6 +619,62 @@ struct SessionsGraphExternalTests {
         #expect(continued.map { $0["id"] as? String } == [owned.ulidString], "errors: \(reply.messages)")
     }
 
+    @Test("a change of an external session gives an external client only the continued sessions that it can see")
+    func aChangeHidesTheHiddenSessions() async throws {
+        let setup = Setup()
+        let owned = Host.secondContinuation.sessionID
+        setup.directory.register(Fixtures.summary(id: Host.firstContinuation.sessionID))
+        setup.directory.register(Fixtures.summary(id: owned))
+        let responses = try await setup.graph.subscribe(
+            query: "subscription { externalSessionChanges { changed { continuedSessions { id } } } }", variables: [:],
+            operationName: nil, viewer: .external(owning: [owned.ulidString]))
+
+        setup.host.add(
+            Host.continuedSession,
+            indexState: ExternalSessionIndexState(filesFound: 1, filesRead: 1, isComplete: true))
+        let reply = try await Self.firstReply(of: responses)
+
+        let changed = try #require(try reply.object("externalSessionChanges")["changed"] as? [[String: Any]])
+        let continued = changed.flatMap { $0["continuedSessions"] as? [[String: Any]] ?? [] }
+        #expect(continued.map { $0["id"] as? String } == [owned.ulidString], "errors: \(reply.messages)")
+    }
+
+    @Test("the number of directory reads of a page does not increase with the number of continued sessions")
+    func theReadsOfAPageDoNotIncrease() async throws {
+        let owned = Fixtures.summary()
+        var counts: [Int] = []
+        for size in [1, 40] {
+            let backing = InMemorySessionDirectory()
+            backing.register(owned)
+            let rows = (0..<size).map { index in
+                var continuation = Fixtures.summary(startedBy: owned.id)
+                continuation.isLive = false
+                backing.register(continuation)
+                var row = ExternalSessionSummary(
+                    source: Host.codex, sourceID: "row-\(index)", path: "\(index).jsonl", size: 1,
+                    modified: Fixtures.fixedDate, state: .read)
+                row.continuedSessions = [
+                    ExternalSessionContinuation(sessionID: continuation.id, createdAt: Fixtures.fixedDate)
+                ]
+                return row
+            }
+            let reads = SessionDirectoryReads()
+            let graph = SessionsGraph.endpoint(
+                of: ForwardingSessionDirectory(backing: backing, reads: reads),
+                externalSessionHost: FakeExternalSessionHost(sessions: rows))
+            let reply = try await GraphQLReply.run(
+                "{ externalSessions { sessions { continuedSessions { id } } } }",
+                viewer: .external(owning: [owned.id.ulidString]), on: graph)
+
+            let sessions = try #require(try reply.object("externalSessions")["sessions"] as? [[String: Any]])
+            #expect(sessions.allSatisfy { ($0["continuedSessions"] as? [Any])?.count == 1 })
+            #expect(!sessions.isEmpty)
+            counts.append(reads.count)
+        }
+
+        #expect(counts.first == counts.last, "reads: \(counts)")
+    }
+
     @Test("continuedSessions takes the aliases continuations and sessionId")
     func theContinuedSessionsTakeTheirAliases() async throws {
         let setup = Setup(host: FakeExternalSessionHost(sessions: [Host.continuedSession]))
