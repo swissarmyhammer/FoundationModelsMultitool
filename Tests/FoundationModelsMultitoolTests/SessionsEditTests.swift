@@ -95,18 +95,19 @@ struct SessionsEditTests {
 
     // MARK: - The equal calls
 
-    /// One old operation, and the edit that is equal to it.
+    /// One operation or alias that does a part of `edit session`, and the
+    /// edit that is equal to it.
     struct EqualCase: Sendable, CustomTestStringConvertible {
-        /// The op string of the old operation.
+        /// The op string of the operation or of the alias.
         let op: String
 
-        /// The fields of the old operation.
+        /// The fields of the operation or of the alias.
         var fields: @Sendable () -> Fields = { [] }
 
         /// The fields of the edit.
         let edit: @Sendable () -> Fields
 
-        /// The mutation of the old operation.
+        /// The mutation of the operation or of the alias.
         let mutation: String
 
         /// The input fields of `updateSession`, with no `id`.
@@ -122,7 +123,8 @@ struct SessionsEditTests {
         var testDescription: String { op }
     }
 
-    /// One case for each old operation that does a part of `edit session`.
+    /// One case for each operation that does a part of `edit session`, and
+    /// for the alias `rename session` of `edit session`.
     static let equalCases = [
         EqualCase(
             op: "rename session", fields: { [("title", newTitle)] }, edit: { [("title", newTitle)] },
@@ -133,18 +135,6 @@ struct SessionsEditTests {
         EqualCase(
             op: "untag session", fields: { [("tags", ["old"])] }, edit: { [("tags", ["kept"])] },
             mutation: "untagSession(input: {id: $id, tags: [\"old\"]})", editInput: "tags: [\"kept\"]"),
-        EqualCase(
-            op: "pin session", edit: { [("pinned", true)] }, mutation: "pinSession(input: {id: $id})",
-            editInput: "pinned: true"),
-        EqualCase(
-            op: "unpin session", edit: { [("pinned", false)] }, mutation: "unpinSession(input: {id: $id})",
-            editInput: "pinned: false", pinned: true),
-        EqualCase(
-            op: "archive session", edit: { [("archived", true)] }, mutation: "archiveSession(input: {id: $id})",
-            editInput: "archived: true"),
-        EqualCase(
-            op: "unarchive session", edit: { [("archived", false)] }, mutation: "unarchiveSession(input: {id: $id})",
-            editInput: "archived: false", archived: true),
     ]
 
     @Test("an old operation and the equal edit give the same session and the same answer", arguments: equalCases)
@@ -479,11 +469,11 @@ struct SessionsEditTests {
     // MARK: - A call with no op
 
     @Test(
-        "a call with no op, an id and a title renames the session, as before edit session",
+        "a call with no op, an id and a title runs edit session",
         arguments: ["title", "name"])
-    func aTitleWithNoOpIsARename(_ key: String) async throws {
+    func aTitleWithNoOpIsAnEdit(_ key: String) async throws {
         let fields: Fields = [("id", Self.targetID.ulidString), (key, Self.newTitle)]
-        let renamed = try await Self.session { try await Self.call("rename session", [(key, Self.newTitle)], on: $0) }
+        let renamed = try await Self.session { try await Self.call(Self.editOp, [(key, Self.newTitle)], on: $0) }
         let inferred = try await Self.session { directory in
             try await SessionsTool(directory: directory).call(
                 arguments: GeneratedContent(properties: fields, uniquingKeysWith: { _, new in new }))

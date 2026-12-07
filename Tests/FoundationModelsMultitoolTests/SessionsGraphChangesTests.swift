@@ -215,7 +215,9 @@ struct SessionsGraphChangesTests {
         ActionCase(
             name: "pin",
             prepare: { _, _ in },
-            mutation: { target in "mutation { pinSession(input: {id: \"\(target.ulidString)\"}) { id } }" }),
+            mutation: { target in
+                "mutation { updateSession(input: {id: \"\(target.ulidString)\", pinned: true}) { id } }"
+            }),
         ActionCase(
             name: "remove",
             prepare: { _, _ in },
@@ -223,7 +225,9 @@ struct SessionsGraphChangesTests {
         ActionCase(
             name: "archive",
             prepare: { _, _ in },
-            mutation: { target in "mutation { archiveSession(input: {id: \"\(target.ulidString)\"}) { id } }" }),
+            mutation: { target in
+                "mutation { updateSession(input: {id: \"\(target.ulidString)\", archived: true}) { id } }"
+            }),
     ]
 
     /// Each action gives one change that names its target, with a cursor
@@ -302,10 +306,10 @@ struct SessionsGraphChangesTests {
             ])
     }
 
-    /// The `unarchiveSession` mutation gives the changes of the unarchive of
-    /// the directory: each change has one `changed` entry, the target, and
-    /// the next change is the change of the marker.
-    @Test("the unarchiveSession mutation gives one changed entry of its session in each change")
+    /// The `updateSession` mutation with `archived: false` gives the changes
+    /// of the unarchive of the directory: each change has one `changed` entry,
+    /// the target, and the next change is the change of the marker.
+    @Test("updateSession with archived false gives one changed entry of its session in each change")
     func theUnarchiveMutationGivesOneChangedEntry() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let target = Fixtures.summary()
@@ -318,8 +322,8 @@ struct SessionsGraphChangesTests {
         var subscription = try await Self.subscribe(to: graph, after: before)
 
         let reply = try await GraphQLReply.run(
-            "mutation { unarchiveSession(input: {id: \"\(target.id.ulidString)\"}) { id } }", viewer: Self.deviceViewer,
-            on: graph)
+            "mutation { updateSession(input: {id: \"\(target.id.ulidString)\", archived: false}) { id } }",
+            viewer: Self.deviceViewer, on: graph)
         try await Self.mark(marker, in: directory)
         var changes: [Change] = []
         for _ in 0...Self.changesOfAnUnarchive {
@@ -476,11 +480,11 @@ struct SessionsGraphChangesTests {
             to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer))
 
         let repin = try await GraphQLReply.run(
-            "mutation { pinSession(input: {id: \"\(pinned.id.ulidString)\"}) { id } }", viewer: Self.deviceViewer,
-            on: graph)
+            "mutation { updateSession(input: {id: \"\(pinned.id.ulidString)\", pinned: true}) { id } }",
+            viewer: Self.deviceViewer, on: graph)
         let unpin = try await GraphQLReply.run(
-            "mutation { unpinSession(input: {id: \"\(pinned.id.ulidString)\"}) { id } }", viewer: Self.deviceViewer,
-            on: graph)
+            "mutation { updateSession(input: {id: \"\(pinned.id.ulidString)\", pinned: false}) { id } }",
+            viewer: Self.deviceViewer, on: graph)
         _ = try await directory.markUsed(used.id)
         try await Self.mark(marker, in: directory)
         let changes = [
@@ -528,7 +532,7 @@ struct SessionsGraphChangesTests {
         let id = target.id.ulidString
 
         let rename = try await GraphQLReply.run(
-            "mutation { renameSession(input: {id: \"\(id)\", title: \"\(Self.renameTitle)\"}) { id } }",
+            "mutation { updateSession(input: {id: \"\(id)\", title: \"\(Self.renameTitle)\"}) { id } }",
             viewer: Self.deviceViewer, on: graph)
         let change = try await subscription.nextChange()
         let session = try await GraphQLReply.run(

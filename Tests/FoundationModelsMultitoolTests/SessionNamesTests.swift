@@ -47,7 +47,7 @@ struct SessionNamesTests {
         singular: "session", plural: "sessions",
         verbs: [
             "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
-            "edit": ["update", "change"], "export": ["save"], "fork": ["branch"],
+            "edit": ["update", "change", "rename"], "export": ["save"], "fork": ["branch"],
             "remove": ["delete", "rm", "del", "archive"], "search": ["grep"], "share": ["publish"],
         ],
         parameters: sessionParameters,
@@ -61,15 +61,13 @@ struct SessionNamesTests {
             "Mutation": [
                 "addSession": ["add", "create", "new", "createSession", "newSession"],
                 "startSession": ["start"],
-                "updateSession": ["edit", "change", "editSession", "changeSession"],
+                "updateSession": ["edit", "change", "rename", "editSession", "changeSession", "renameSession"],
                 "tagSession": ["tag"],
                 "untagSession": ["untag"],
-                "renameSession": ["rename"],
-                "pinSession": ["pin"],
-                "unpinSession": ["unpin"],
-                "removeSession": ["remove", "delete", "rm", "del", "deleteSession", "rmSession", "delSession"],
-                "archiveSession": ["archive"],
-                "unarchiveSession": ["unarchive"],
+                "removeSession": [
+                    "remove", "delete", "rm", "del", "archive", "deleteSession", "rmSession", "delSession",
+                    "archiveSession",
+                ],
                 "forkSession": ["fork", "branch", "branchSession"],
                 "shareSession": ["share", "publish", "publishSession"],
             ],
@@ -183,10 +181,10 @@ struct SessionNamesTests {
         "sessions.listSessions": ["allsessions"],
         "sessions.showSession": ["getsession", "checksession"],
         "sessions.addSession": ["createsession", "newsession", "startsession"],
-        "sessions.editSession": ["updatesession", "changesession"],
+        "sessions.editSession": ["updatesession", "changesession", "renamesession"],
         "sessions.exportSession": ["savesession"],
         "sessions.forkSession": ["branchsession"],
-        "sessions.removeSession": ["deletesession", "rmsession", "delsession"],
+        "sessions.removeSession": ["deletesession", "rmsession", "delsession", "archivesession"],
         "sessions.searchSessions": ["grepsessions"],
         "sessions.shareSession": ["publishsession"],
         "sessions.updateShare": ["refreshshare"],
@@ -205,13 +203,14 @@ struct SessionNamesTests {
         #expect(SessionNames.toolVerbAliases == ["find": "search"])
     }
 
-    @Test("archive is an alias of remove, and the name of an operation or a mutation names only itself")
+    @Test("archive is an alias of remove, rename is an alias of edit, and an operation or a mutation names itself")
     func noAliasIsTheNameOfAnotherOperation() {
         let operations = Set(SessionsTool.operations.map { OperationVerbTool.verbName(for: $0.opString).lowercased() })
         let mutations = Set(SessionsGraphMutation.all.map(\.name))
         let mutationAliases = SessionNames.tables.flatMap { ($0.rootFields["Mutation"] ?? [:]).values.joined() }
 
-        #expect(operations.contains("archivesession") && mutations.contains("archiveSession"))
+        #expect(!operations.contains("archivesession") && !mutations.contains("archiveSession"))
+        #expect(!operations.contains("renamesession") && !mutations.contains("renameSession"))
         #expect(SessionNames.verbSynonyms.filter { !$0.verbs.isDisjoint(with: operations) }.map(\.path) == [])
         #expect(mutations.intersection(mutationAliases) == [])
     }

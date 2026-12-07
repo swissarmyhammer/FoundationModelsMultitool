@@ -174,12 +174,7 @@ struct SessionsAliasTests {
         ],
         "tag session": ["id": ["sessionId", "sessionID", "session"]],
         "untag session": ["id": ["sessionId", "sessionID", "session"]],
-        "rename session": ["id": ["sessionId", "sessionID", "session"], "title": ["name"]],
-        "pin session": ["id": ["sessionId", "sessionID", "session"]],
-        "unpin session": ["id": ["sessionId", "sessionID", "session"]],
         "remove session": ["id": ["sessionId", "sessionID", "session"]],
-        "archive session": ["id": ["sessionId", "sessionID", "session"]],
-        "unarchive session": ["id": ["sessionId", "sessionID", "session"]],
         "fork session": ["id": ["sessionId", "sessionID", "session"], "message": ["firstPrompt", "prompt", "text"]],
         "send message": ["to": ["address", "target", "recipient"], "message": ["text", "content", "body"]],
         "reply message": ["inReplyTo": ["messageId", "replyTo", "id"], "message": ["text", "content", "body"]],
@@ -276,11 +271,11 @@ struct SessionsAliasTests {
         let answer = try await setup.call("show session", [(alias, setup.id)])
         let query = try await setup.run("{ session(\(alias): \(Self.idPlaceholder)) { id } }")
         let mutation = try await setup.run(
-            "mutation { pinSession(input: {\(alias): \(Self.idPlaceholder)}) { id } }")
+            "mutation { updateSession(input: {\(alias): \(Self.idPlaceholder), pinned: true}) { id } }")
 
         #expect(answer == expected)
         #expect(try query.object("session")["id"] as? String == setup.id)
-        #expect(try mutation.object("pinSession")["id"] as? String == setup.id)
+        #expect(try mutation.object("updateSession")["id"] as? String == setup.id)
     }
 
     @Test("the filter of the sessions takes the names of the endpoint in the tool")

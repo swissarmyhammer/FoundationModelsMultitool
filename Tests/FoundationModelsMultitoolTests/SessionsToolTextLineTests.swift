@@ -148,10 +148,10 @@ struct SessionsToolTextLineTests {
         },
         Answer("export session") { SessionsToolText.exported(summary($0), to: folder($0), text: "text") },
         Answer("add session") { SessionsToolText.started(summary($0)) },
-        Answer("rename session") { SessionsToolText.renamed(summary($0)) },
+        Answer("edit session, a title") { SessionsToolText.renamed(summary($0)) },
         Answer("tag session") { SessionsToolText.tags(of: summary($0)) },
-        Answer("archive session") { SessionsToolText.archived(summary($0)) },
-        Answer("unarchive session") { SessionsToolText.unarchived(summary($0)) },
+        Answer("edit session, archived true") { SessionsToolText.archived(summary($0)) },
+        Answer("edit session, archived false") { SessionsToolText.unarchived(summary($0)) },
         Answer("a reference with two sessions") {
             SessionsToolText.ambiguousReference($0, matches: [summary($0)], outcome: "Nothing changed.")
         },

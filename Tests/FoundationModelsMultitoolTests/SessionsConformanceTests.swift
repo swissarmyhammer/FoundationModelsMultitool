@@ -40,10 +40,10 @@ struct SessionsConformanceTests {
     /// `SessionsGraphShareTests`) prove the rules.
     private static let ownAccess = Set(
         [
-            "updateSession", "tagSession", "untagSession", "renameSession", "pinSession", "unpinSession", "forkSession",
-            "shareSession", "updateSessionShare", "stopSharingSession",
+            "updateSession", "tagSession", "untagSession", "forkSession", "shareSession", "updateSessionShare",
+            "stopSharingSession",
         ].map { GraphQLCatalogOwnAccess($0, reason: "an external client changes the sessions that it owns") }
-            + ["removeSession", "archiveSession", "unarchiveSession"].map {
+            + ["removeSession"].map {
                 GraphQLCatalogOwnAccess($0, reason: "an external client archives the sessions that it can see")
             }
             + ["sendMessage", "replyMessage"].map {

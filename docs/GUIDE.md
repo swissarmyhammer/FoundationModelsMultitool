@@ -475,8 +475,8 @@ These are the operations that a session has as each catalog noun has them:
 | `list sessions` | `all` | `Query.sessions` | `listSessions`, `allSessions` |
 | `show session` | `get`, `check` | `Query.session` | `showSession`, `getSession`, `checkSession` |
 | `add session` | `create`, `new`, `start` | `Mutation.addSession` | `add`, `create`, `new`, `createSession`, `newSession` |
-| `edit session` | `update`, `change` | `Mutation.updateSession` | `edit`, `change`, `editSession`, `changeSession` |
-| `remove session` | `delete`, `rm`, `del`, `archive` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `deleteSession`, `rmSession`, `delSession` |
+| `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` | `edit`, `change`, `rename`, `editSession`, `changeSession`, `renameSession` |
+| `remove session` | `delete`, `rm`, `del`, `archive` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `archive`, `deleteSession`, `rmSession`, `delSession`, `archiveSession` |
 | `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions` |
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `sessionChanges`, `sessionsChanges` |
@@ -487,8 +487,14 @@ These are the operations that a session has as each catalog noun has them:
   the fields of one query are resolved at the same time. A change can come that
   the state already has, thus the client reads the session of each change again.
 - `remove session` archives the session: it stops all its work, also its
-  background runs. It deletes nothing, and `unarchive session` puts the session
-  back. No operation deletes a session.
+  background runs, and hides it from the lists. It deletes nothing, and
+  `edit session` with `archived` false puts the session back in the lists. No
+  operation deletes a session.
+- `edit session` has the work of the old operations `rename session`,
+  `pin session`, `unpin session`, `archive session` and `unarchive session`.
+  `rename` is an alias of `edit`, and `archive` is an alias of `remove`. A call
+  of `pin session`, `unpin session` or `unarchive session` gives a corrective
+  that names `edit session` with `pinned` or `archived`.
 - `show session` with no `id` gives the list. `Query.session` needs the `id`.
 - `edit session` changes each field that the call gives. Its `tags` replace the
   full list.
@@ -501,13 +507,8 @@ These are the operations that only a session has:
 | Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
 |---|---|---|---|
 | `read session` | none | `Session.messages` | `readSession`, `transcript`, `read` |
-| `rename session` | none | `Mutation.renameSession` | `rename` |
 | `tag session` | none | `Mutation.tagSession` | `tag` |
 | `untag session` | none | `Mutation.untagSession` | `untag` |
-| `pin session` | none | `Mutation.pinSession` | `pin` |
-| `unpin session` | none | `Mutation.unpinSession` | `unpin` |
-| `archive session` | none | `Mutation.archiveSession` | `archive` |
-| `unarchive session` | none | `Mutation.unarchiveSession` | `unarchive` |
 | `fork session` | `branch` | `Mutation.forkSession` | `fork`, `branch`, `branchSession` |
 | `export session` | `save` | `Session.export` | `exportSession`, `saveSession` |
 | `share session` | `publish` | `Mutation.shareSession` | `share`, `publish`, `publishSession` |

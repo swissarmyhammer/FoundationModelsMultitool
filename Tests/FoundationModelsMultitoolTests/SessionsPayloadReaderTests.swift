@@ -148,7 +148,7 @@ struct SessionsPayloadReaderTests {
         let id = Self.targetID.ulidString
         for givenKey in Self.opKeys where givenKey != blankKey {
             let fields = """
-                {"\(blankKey)": \(blank), "\(givenKey)": "rename session", "id": "\(id)", "title": "\(Self.newTitle)"}
+                {"\(blankKey)": \(blank), "\(givenKey)": "edit session", "id": "\(id)", "title": "\(Self.newTitle)"}
                 """
             for json in try Self.wrapperForms(of: fields) {
                 let changed = try await Self.call(json)
