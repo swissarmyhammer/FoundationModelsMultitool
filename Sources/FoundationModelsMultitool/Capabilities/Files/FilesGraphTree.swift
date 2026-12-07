@@ -71,7 +71,7 @@ struct FilesGraphTreeRoot: Sendable {
     /// The path of the root relative to the session folder, or `nil` when the
     /// session folder does not hold the root. It is empty for the session
     /// folder itself.
-    private let pathInSession: String?
+    private var pathInSession: String?
 
     /// The canonical session folder.
     private let session: URL
@@ -102,6 +102,28 @@ struct FilesGraphTreeRoot: Sendable {
     func root(at path: String) -> FilesGraphTreeRoot {
         FilesGraphTreeRoot(
             url.appendingPathComponent(path, isDirectory: true), sessionFolder: session, excluding: excludePatterns)
+    }
+
+    /// The same root, with the name that a list of the files gives to the root.
+    ///
+    /// The list names the root by its path relative to the work folder of the
+    /// repository. The git index can give a folder of this path another
+    /// spelling than the disk. This function takes the spelling of the list for
+    /// each folder that is below the work folder and in the session folder.
+    /// Thus the shown path and the host patterns see the spelling of the list,
+    /// the same as for the tree and for a search with no path.
+    ///
+    /// - Parameter listedPath: The path of the root relative to the work folder,
+    ///   as the list names it, or `nil` when no list names the root.
+    /// - Returns: The root.
+    func named(asListed listedPath: String?) -> FilesGraphTreeRoot {
+        guard let listedPath, let pathInSession else { return self }
+        let ownFolders = pathInSession.split(separator: "/")
+        let listedFolders = listedPath.split(separator: "/")
+        let count = min(ownFolders.count, listedFolders.count)
+        var named = self
+        named.pathInSession = (ownFolders.dropLast(count) + listedFolders.suffix(count)).joined(separator: "/")
+        return named
     }
 
     /// The path of an item relative to the session folder.
@@ -215,13 +237,34 @@ struct FilesGraphHeldFolder: Sendable {
     /// - Returns: The path, empty for the folder itself, or `nil` for an item
     ///   that is not in the folder.
     func relativePath(of path: String) -> String? {
+        listedItem(of: path)?.path
+    }
+
+    /// An item of the folder, with the name that its path gives to the folder.
+    ///
+    /// - Parameter path: The path of the item, relative to the root.
+    /// - Returns: The item, or `nil` for an item that is not in the folder.
+    func listedItem(of path: String) -> FilesGraphListedItem? {
         let components = path.split(separator: "/")
         let start = components.prefix(depth).joined(separator: "/")
         let name = names.name(of: start, expecting: start) { first, second in
             FilesGraphTree.isSameFolder(first, second, under: root)
         }
-        return name.map { _ in components.dropFirst(depth).joined(separator: "/") }
+        return name.map { _ in
+            FilesGraphListedItem(folder: start, path: components.dropFirst(depth).joined(separator: "/"))
+        }
     }
+}
+
+/// An item of a list of paths, in a folder that the list can spell with
+/// another letter case than the disk.
+struct FilesGraphListedItem: Sendable {
+    /// The path of the folder relative to the root, as the list spells it.
+    let folder: String
+
+    /// The path of the item relative to the folder, as the list spells it. It
+    /// is empty for the folder itself.
+    let path: String
 }
 
 /// Reads the file tree of a root.

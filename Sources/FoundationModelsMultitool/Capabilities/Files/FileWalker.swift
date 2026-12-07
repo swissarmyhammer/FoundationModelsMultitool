@@ -73,13 +73,42 @@ enum FileWalker {
     /// - Returns: the absolute paths of the candidate regular files; none
     ///   after a cancel of the git-aware listing.
     static func collectFiles(walkRoot: URL, respectGitIgnore: Bool) async -> [String] {
-        if respectGitIgnore, let relativePaths = gitListedFiles(in: walkRoot) {
-            return relativePaths.map { walkRoot.path + "/" + $0 }
+        await candidateFiles(walkRoot: walkRoot, respectGitIgnore: respectGitIgnore).map(\.absolutePath)
+    }
+
+    /// A candidate file of a walk.
+    private struct CandidateFile: Sendable {
+        /// The absolute path of the file on the disk.
+        let absolutePath: String
+
+        /// The path of the walk root relative to the work folder of the
+        /// repository, as the git listing spells it, or `nil` for a file of
+        /// the plain walk.
+        let listedWalkRoot: String?
+    }
+
+    /// Enumerates the candidate files under a search root, with the spelling
+    /// that the git listing gives to the search root.
+    ///
+    /// The rules are those of ``collectFiles(walkRoot:respectGitIgnore:)``.
+    ///
+    /// - Parameters:
+    ///   - walkRoot: the canonical search root.
+    ///   - respectGitIgnore: whether to prefer the git-aware listing.
+    /// - Returns: the candidate regular files; none after a cancel of the
+    ///   git-aware listing.
+    private static func candidateFiles(walkRoot: URL, respectGitIgnore: Bool) async -> [CandidateFile] {
+        if respectGitIgnore, let listed = gitListedFiles(in: walkRoot) {
+            return listed.map { item in
+                CandidateFile(absolutePath: walkRoot.path + "/" + item.path, listedWalkRoot: item.folder)
+            }
         }
         // A cancel stops the git listing. It is not a failure of the listing,
         // thus no plain walk follows it. The caller reads the cancel.
         if respectGitIgnore, Task.isCancelled { return [] }
-        return enumeratedRegularFiles(under: walkRoot)
+        return enumeratedRegularFiles(under: walkRoot).map { path in
+            CandidateFile(absolutePath: path, listedWalkRoot: nil)
+        }
     }
 
     /// Walks the files under a root, keeps those the predicate accepts, and builds a result for each.
@@ -96,7 +125,11 @@ enum FileWalker {
     /// The walk root can be in another root of the session, and it can hold
     /// the session folder. ``FilesGraphTreeRoot`` has the one rule for the
     /// shown path and for the host patterns, which the file tree of the
-    /// `files` endpoint also uses.
+    /// `files` endpoint also uses. For a file of the git listing, the folders
+    /// of the walk root in the session folder have the spelling of the listing
+    /// (``FilesGraphTreeRoot/named(asListed:)``). Thus a search of a folder
+    /// gives the same path as a search with no path, and the host patterns see
+    /// that path.
     ///
     /// This is the single collect-filter-assemble loop both engines share:
     /// the enumeration, the two path computations, and the host exclude
@@ -134,10 +167,12 @@ enum FileWalker {
     ) async -> [Element] {
         let root = FilesGraphTreeRoot(walkRoot, sessionFolder: sessionRoot, excluding: excludePatterns)
         var results: [Element] = []
-        for absolute in await collectFiles(walkRoot: walkRoot, respectGitIgnore: respectGitIgnore) {
+        for file in await candidateFiles(walkRoot: walkRoot, respectGitIgnore: respectGitIgnore) {
+            let absolute = file.absolutePath
             guard let relativeToWalk = relativePath(ofAbsolute: absolute, under: walkRoot.path) else { continue }
-            guard accept(absolute, relativeToWalk), !root.excludes(file: relativeToWalk) else { continue }
-            guard let element = build(absolute, root.shownPath(of: relativeToWalk)) else { continue }
+            let fileRoot = root.named(asListed: file.listedWalkRoot)
+            guard accept(absolute, relativeToWalk), !fileRoot.excludes(file: relativeToWalk) else { continue }
+            guard let element = build(absolute, fileRoot.shownPath(of: relativeToWalk)) else { continue }
             results.append(element)
         }
         return results
@@ -154,8 +189,10 @@ enum FileWalker {
     /// `--cached --others --exclude-standard`. This
     /// function keeps the files below the directory, and makes each path
     /// relative to it. The index can have another letter case of the directory
-    /// than the disk: ``FilesGraphHeldFolder`` has the rule. The index can then
-    /// also have one file with two names, and the result has the file one time.
+    /// than the disk: ``FilesGraphHeldFolder`` has the rule. Each item keeps
+    /// the spelling that the index gives to the directory. The index can then
+    /// also have one file with two names, and the result has the file one
+    /// time, with the first name.
     ///
     /// The function also keeps only the paths that are regular files of the
     /// work folder now (``isRegularFile(_:)``), the same as the plain walk.
@@ -171,9 +208,10 @@ enum FileWalker {
     /// read each give `nil`, thus the caller falls back to a plain walk.
     ///
     /// - Parameter directory: the canonical directory to list.
-    /// - Returns: the paths relative to `directory`, or `nil` when the
-    ///   caller must walk the directory.
-    private static func gitListedFiles(in directory: URL) -> [String]? {
+    /// - Returns: the items, each with its path relative to `directory` and
+    ///   the path of `directory` relative to the work folder as the index
+    ///   spells it, or `nil` when the caller must walk the directory.
+    private static func gitListedFiles(in directory: URL) -> [FilesGraphListedItem]? {
         guard let repository = openRepository(containing: directory),
             let workDirectory = repository.workDirectory,
             let prefix = workFolderPrefix(of: directory, in: repository),
@@ -183,12 +221,12 @@ enum FileWalker {
         }
         let folder = FilesGraphHeldFolder(prefix, under: workDirectory)
         var known: Set<String> = []
-        let paths = listed.compactMap(folder.relativePath(of:)).filter { path in known.insert(path).inserted }
-        let links = Set(paths.flatMap(FilesGraphTree.folders(holding:)))
+        let items = listed.compactMap(folder.listedItem(of:)).filter { item in known.insert(item.path).inserted }
+        let links = Set(items.flatMap { item in FilesGraphTree.folders(holding: item.path) })
             .filter { folder in isSymbolicLink(directory.appendingPathComponent(folder, isDirectory: false)) }
-        return paths.filter { path in
-            !path.isEmpty && isRegularFile(directory.appendingPathComponent(path))
-                && links.isDisjoint(with: FilesGraphTree.folders(holding: path))
+        return items.filter { item in
+            !item.path.isEmpty && isRegularFile(directory.appendingPathComponent(item.path))
+                && links.isDisjoint(with: FilesGraphTree.folders(holding: item.path))
         }
     }
 

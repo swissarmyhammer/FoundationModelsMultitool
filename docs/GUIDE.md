@@ -219,7 +219,10 @@ same path guard and the same change journal:
   list has a file in the folder, and else the name from the disk. Thus, when git
   has `docs/a.txt` and the disk has `Docs`, the remove of the last listed file
   in the folder changes the id of the folder from `docs` to `Docs`. Two
-  different folders on a volume with case-sensitive names both stay.
+  different folders on a volume with case-sensitive names both stay. In the
+  session folder, `glob` and `grep` give a listed file the same path as the
+  tree, also when the `path` of the call is `Docs`: `docs/a.txt`. The host
+  `excludePatterns` see that path.
 - A folder goes out of `Query.files` only when it goes away or when a rule
   excludes it. A write of an ignored file into a folder changes no folder there.
 - A write to a path that `Query.files` gives is one change in the `changes`

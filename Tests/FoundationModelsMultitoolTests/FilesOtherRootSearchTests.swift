@@ -253,31 +253,114 @@ struct FilesOtherRootSearchTests {
         #expect(try await session.treePaths() == ["docs", "docs/inner", "docs/inner/a.txt"])
     }
 
+    /// A folder with one name in the git index and another name on the disk.
+    /// The volume finds the two names equal, but the comparison of the host
+    /// patterns does not join them.
+    struct IndexNames: Sendable {
+        /// The folder that holds the folder, relative to the session folder,
+        /// or empty for the session folder. The owner can enter it, but cannot
+        /// read it.
+        let parent: String
+
+        /// The name of the folder in the git index.
+        let index: String
+
+        /// The name of the folder on the disk.
+        let disk: String
+
+        /// The host pattern, which names the path of the index.
+        let pattern: String
+
+        /// The path of the folder in the index, relative to the session folder.
+        var indexPath: String { parent.isEmpty ? index : parent + "/" + index }
+
+        /// The path of the folder on the disk, relative to the session folder.
+        var diskPath: String { parent.isEmpty ? disk : parent + "/" + disk }
+    }
+
+    /// The cases of the review of 2026-12-07 07:29: the long s, a Cyrillic
+    /// letter that the case folding does not join with its usual letter, and
+    /// the long s below a folder that the owner cannot read.
+    private static let indexNames = [
+        IndexNames(parent: "", index: "secret", disk: "\u{17F}ecret", pattern: "/secret/"),
+        IndexNames(parent: "", index: "\u{1C80}x", disk: "\u{432}x", pattern: "/\u{1C80}x/"),
+        IndexNames(parent: "top", index: "secret", disk: "\u{17F}ecret", pattern: "/top/secret/"),
+    ]
+
+    /// The mode of a folder that the owner can write and enter, but not read.
+    private static let enterOnlyFolderMode = 0o311
+
+    /// The mode of a folder that the owner can read, write and enter.
+    private static let openFolderMode = 0o755
+
+    /// Makes a session folder that is a repository, where the index has the
+    /// file `k.txt` in a folder with the name of the index and the disk has
+    /// that folder with the name of the disk. The case calls
+    /// ``openParent(of:in:)`` at its end, so the temporary folder can be
+    /// removed.
+    ///
+    /// - Parameter names: The two names of the folder, and the host pattern.
+    /// - Returns: The session, with the host pattern.
+    private static func indexNamedFolder(_ names: IndexNames) throws -> Setup {
+        let repository = makeFolder()
+        for name in [names.indexPath + "/k.txt", "keep.txt"] { try write(name, in: repository) }
+        // The untracked name of the disk is ignored, thus the listing has only
+        // the name of the index, as on main.
+        try write(".gitignore", in: repository, text: names.disk + "/\n")
+        try GitFixture.initRepository(at: repository)
+        try GitFixture.stageAll(in: repository)
+        try Setup(folder: repository).renameFolder(names.indexPath, to: names.diskPath)
+        if !names.parent.isEmpty {
+            try FileManager.default.setAttributes(
+                [.posixPermissions: enterOnlyFolderMode], ofItemAtPath: repository.path + "/" + names.parent)
+        }
+        return Setup(excludePatterns: [names.pattern], folder: repository)
+    }
+
+    /// Opens the folder that holds the folder with two names.
+    ///
+    /// - Parameters:
+    ///   - names: The two names of the folder.
+    ///   - setup: The session.
+    private static func openParent(of names: IndexNames, in setup: Setup) {
+        if !names.parent.isEmpty {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: openFolderMode], ofItemAtPath: setup.root.path + "/" + names.parent)
+        }
+    }
+
     /// The disk name and the name of the index of a folder are one folder, but
     /// the comparison of the host patterns (as on main) does not join them.
     /// Main gives the patterns the name of the index. The evidence of the review
     /// of 2026-12-07 07:29.
     @Test(
         "a host pattern sees the name of the git index for a search of a folder in the session folder",
-        .enabled(if: try !Setup.hasCaseSensitiveNames()),
-        arguments: Search.allCases, [("secret", "\u{17F}ecret", "/secret/"), ("\u{1C80}x", "\u{432}x", "/\u{1C80}x/")])
-    func aHostPatternSeesTheNameOfTheIndex(search: Search, names: (index: String, disk: String, pattern: String))
-        async throws
-    {
-        let repository = Self.makeFolder()
-        for name in [names.index + "/k.txt", "keep.txt"] { try Self.write(name, in: repository) }
-        // The untracked name of the disk is ignored, thus the listing has only
-        // the name of the index, as on main.
-        try Self.write(".gitignore", in: repository, text: names.disk + "/\n")
-        try GitFixture.initRepository(at: repository)
-        try GitFixture.stageAll(in: repository)
-        try Setup(folder: repository).renameFolder(names.index, to: names.disk)
-        let setup = Setup(excludePatterns: [names.pattern], folder: repository)
+        .enabled(if: try !Setup.hasCaseSensitiveNames()), arguments: Search.allCases, indexNames)
+    func aHostPatternSeesTheNameOfTheIndex(search: Search, names: IndexNames) async throws {
+        let setup = try Self.indexNamedFolder(names)
+        defer { Self.openParent(of: names, in: setup) }
 
-        for path in [nil, names.disk, names.index] {
+        for path in [nil, names.diskPath, names.indexPath] {
             let files = try await search.files(at: path, in: setup.context).files
             #expect(!files.contains { $0.hasSuffix("k.txt") }, "path \(path ?? "none"): \(files)")
         }
+    }
+
+    /// The tree of `files` gives the host patterns the name of the index, for
+    /// a call with no path and for a call with the folder. The review of
+    /// 2026-12-07 07:29 names `files(path:)` and `files` with no path too.
+    @Test(
+        "a host pattern sees the name of the git index in the tree of the session folder",
+        .enabled(if: try !Setup.hasCaseSensitiveNames()), arguments: indexNames)
+    func theTreeGivesTheNameOfTheIndexToTheHostPatterns(names: IndexNames) async throws {
+        let setup = try Self.indexNamedFolder(names)
+        defer { Self.openParent(of: names, in: setup) }
+        let whole = try await setup.treePaths()
+        let ofDisk = try await Self.treeFiles(below: setup.root.appendingPathComponent(names.diskPath), in: setup)
+        let ofIndex = try await Self.treeFiles(below: setup.root.appendingPathComponent(names.indexPath), in: setup)
+
+        let paths = whole + ofDisk + ofIndex
+        #expect(!paths.contains { $0.hasSuffix("k.txt") }, "paths: \(paths)")
     }
 
     @Test("a root in a repository gives its tracked files when the git index has another letter case of the root",
