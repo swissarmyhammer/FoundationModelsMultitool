@@ -17,10 +17,16 @@ comments:
     ### The Extras branch catalog-held has new ids (2026-12-06)
     The coordinator rebased the branch `catalog-held` of FoundationModelsExtras. The old ids 2c390f8 and ef49bb2 are not valid now. The new ids: 948e4a2 (search and session), 63a8504 (`layer`), a1c1c6a (own access). Use the worktree of that branch, not the ids. The rule stays: do not push a dependency on it before the coordinator says that it is on origin.
   timestamp: 2026-12-06T22:35:07.312284+00:00
+- actor: claude-code
+  id: 01m96s84d54ncekx3vdjm3jbqf
+  text: |-
+    ### Released: the conformance check is on origin (2026-12-06)
+    FoundationModelsExtras origin/main 9451f89 has the search and session commit (d89c69a: the conformance check knows the noun `session` and the `search` column) and the own access commit. The hold on a dependency on the branch `catalog-held` is over. Use Extras origin/main. This task starts after the error codes (^kadh1g6), on the same branch.
+  timestamp: 2026-12-06T22:57:59.205979+00:00
 depends_on:
 - 01M96KVP579J2NJJHF8KADH1G6
-position_column: todo
-position_ordinal: '8580'
+position_column: doing
+position_ordinal: 9d80
 title: 'Session catalog 6: the conformance check of the sessions tool and endpoint'
 ---
 ## Context

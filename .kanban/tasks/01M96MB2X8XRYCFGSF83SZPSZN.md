@@ -45,8 +45,21 @@ comments:
     - Multitool already has an own type `SearchQuery` for the web search (Capabilities/Web/Search.swift). Solve the two names clearly, for example with a new name for the web type.
     - TestudoApp gets its own task to use `SearchQuery` in ClientTranscriptIndex.swift.
   timestamp: 2026-12-06T22:47:33.650406+00:00
-position_column: todo
-position_ordinal: '8680'
+- actor: claude-code
+  id: 01m96tcqb4gp9rmc6q32fqysas
+  text: |-
+    ### implement — changed (step 1 only)
+    - evidence: 4653edf5 on the branch session-query-port, 34 files. Full swift test: 3710 tests in 307 suites passed. The registry pin of the run is 3bb2ab5.
+    - New: the port SessionQuerySearcher, SessionQueryRequest, SessionQueryRequestReader.swift and SessionQueryRequestTests.swift. The internal type of the web search is now WebSearchQuery.
+    - Open: with registry 3bb2ab5 the build gives deprecation warnings for `search(intent:limit:)` (SearchToolsTool.swift, UnknownToolHint.swift and tests). The design puts these in M2, so this commit does not change them.
+    - next: the HOLD stays. Do not merge the branch into main before the coordinator sends the registry commit with the stored format version 3. Step 2 (delete the old parser) comes later.
+  timestamp: 2026-12-06T23:17:58.244047+00:00
+- actor: claude-code
+  id: 01m96w0cdxzeg77jfztwq327dq
+  text: 'When the hold of the branch session-query-port ends: ^kadh1g6 (5383e306 on session-catalog) replaces the codes `BLANK_TEXT` and `INVALID_SESSION_ID`. The session query port (4653edf5) uses these two codes: `BLANK_TEXT` for an empty query, and `INVALID_SESSION_ID` for an unknown `@` name below a "not". Change them to the new codes of ^kadh1g6 when you merge main into the branch. Do not change the branch before that.'
+  timestamp: 2026-12-06T23:46:11.005259+00:00
+position_column: doing
+position_ordinal: 9a80
 title: Session search has no parser of its own
 ---
 ## Context

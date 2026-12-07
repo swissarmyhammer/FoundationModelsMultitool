@@ -85,6 +85,197 @@ comments:
     - Tool: `limit` is optional. With no `limit`, the tool gives the hits that fit the text budget of the call, and `nextCursor` for the rest. With a `limit`, the tool gives that count, and the one cut function applies if the text does not fit.
     - The removal of the maximum 50 is on the branch session-catalog now. The rest needs the text budget, so it comes after the branch `model-text-budget` is merged. Before `first` is required, check each caller in ACPAgent and TestudoApp.
   timestamp: 2026-12-06T22:47:44.914860+00:00
+- actor: claude-code
+  id: 01m96rswetj49xkx4mx64d2c5d
+  text: |-
+    ### The numbers of the sessions capability (2026-12-06)
+    - Done: `maximumSearchLimit` (50) is gone with 7215c36e. A search accepts each limit of 1 or more. The searcher of ACPAgent takes any limit.
+    - These numbers have no source that we found. Nothing is changed yet; the coordinator has the list.
+      - `maximumListLimit` 100 (came with 7f2020bd)
+      - `defaultListLimit` 50 of the endpoint (its comment names session.md section 11.2, which we did not find)
+      - `SessionQuery.defaultLimit` 20 (in Extras)
+      - `defaultExternalSessionLimit` 20 and `maximumExternalSessionLimit` 50 (4f771840)
+      - `defaultExternalTurnCount` 10 and `maximumExternalTurnCount` 50 (4f771840)
+      - `maximumExternalReadLength` 16000
+      - `ExternalSessionSearchResult.maximumCount` 20 (4af672b3 names D212 5.2)
+    - The search was a text search of the code, the git log and the feature documents of TestudoApp. Not each decision was read in full.
+  timestamp: 2026-12-06T22:50:12.314856+00:00
+- actor: claude-code
+  id: 01m96shtv8704mzhdd7akzjt5g
+  text: |-
+    step: implement, part B (the budget of the model), branch model-text-budget
+
+    outcome: done, ready for review. Points 1 to 5 are complete. No limit of a number stays in runCode, in the record of the tool errors, in the result of an MCP tool, in git diff, in web fetch, or in the report of a shell command. The host gives the limit (ToolContext.modelTextBudget). With no budget there is no cut. fullText(id) gives the full text of a cut runCode result.
+
+    evidence: one full swift test with Router 786143eb and Extras f96ea931: 3635 tests in 305 suites, all passed, exit code 0. One test uses the budget that a real Router session gives. After that run only comment lines in MCPCapability.swift changed.
+
+    decisions for the review:
+    - A returned string that does not fit goes to the model as itself, and not as JSON, so that a model that reads part after part gets no more levels of escapes.
+    - The rest of a kept text keeps the same id and offset, and gets no second copy.
+    - When the token counter fails, the result is whole and the log gets a record.
+    - git diff cuts only the contents. The rows are never cut.
+    - SnippetFormTool went away, because an inner call has no budget.
+
+    task: 01M96PDFC21MBKZQSB7F06GYK4
+  timestamp: 2026-12-06T23:03:17.096210+00:00
+- actor: claude-code
+  id: 01m96srscbr5dppyx6ppnt76vb
+  text: |-
+    ### review — findings (the snippet part, branch snippet-full-text, range 76c4ab64..aa6a59d5)
+    - evidence: 4 findings from the check by hand, on a fixed copy of aa6a59d5. The five Swift tool rules (disallowed-constructs, function-length, idioms, magic-numbers, missing-docs) on the 18 changed Swift files: exit 0, no output.
+    - THE ENGINE PART IS NOT DONE YET. `review sha 76c4ab64..aa6a59d5` gave no response for 1800 s and the client stopped it. It waited in the queue of the server. The coordinator tells when to run it one time again. Thus this review is not complete.
+
+    Findings:
+    - [ ] `Sources/FoundationModelsMultitool/MultiTool.swift:1420` `completeness/invariant-propagation` — the error text of a nested `tools.runCode` still has the limits of a result that a model reads: `NestedRunCodeFailed(rendered: answer.text(limitedTo: nested.limits))`. A nested snippet that writes one console line and returns a value of more than 4000 characters gives the outer snippet an exception with a cut value and a cut console, and the snippet that catches it cannot get the rest. The reader is a snippet, thus the aim of this part applies to this text also. Give the snippet the full text, and apply the limits only where the outermost run gives the uncaught error to the model. Add a test that catches the error of a nested run with a long value and a long console.
+    - [ ] `docs/SECURITY.md:245` `completeness/invariant-propagation` — the text says "These two limits apply only to the result of the outermost `runCode` call, which the model reads." This is not true: the two limits also cut the error text that a nested `tools.runCode` gives to a snippet (`MultiTool.swift:1420`). Make the code agree with the text.
+    - [ ] `Sources/FoundationModelsMultitool/MultiTool.swift:1418` `completeness/public-output-contract` — the span of a nested `runCode` call no longer has the attribute `FoundationModelsMultitool.tool.output_characters`. At 76c4ab64 a nested run went through `call(arguments:)`, which set the attribute for each depth. Now only `call(arguments:)` sets it, and the nested reader `{ answer, _ in answer }` ignores the span. No document and no commit message tells of this loss. Set the attribute for a nested run also, from the full size of its answer.
+    - [ ] `Sources/FoundationModelsMultitool/Capabilities/MCP/MCPTool.swift:147` `duplication/duplication` — the body of `snippetForm` (copy `self`, set `isSnippetForm` to `true`, return the copy) is the same in three types of this change: `MCPTool.swift:147`, `Capabilities/Git/Diff.swift:634` and `Capabilities/Web/Fetch.swift:334`. Put `isSnippetForm` in the protocol `SnippetFormTool` and write the body one time in an extension of the protocol. This is about the three types, and not about the seam that is also on the branch limits-source. `Execute` on limits-source has the same body, thus do this one time at the merge.
+
+    Points that were checked:
+    1. The full text for a snippet: correct for the value of a nested run with no console output, for an MCP result (also with `isError`), for the git diff and for the web fetch. Each `tools.*` call of a snippet, at each depth and in a background `runCode`, goes through `performInvocation`, which takes the snippet form before `RunToCompletionInnerTool` wraps the tool. The one text that is not complete is the error text of a nested run (first finding).
+    2. The result of the outermost `runCode` keeps its limits, and a test proves it.
+    3. The limits of a direct mount stay. This is a decision.
+    4. `maxCharacters` has a minimum of 1 and no maximum, in the schema and in the check. `maxBytes` stays the bound of the download, and `notes` tells when it applied.
+    5. `isContentCapped` stays, and its value is true to the facts on the two paths.
+    6. Callers: the only loss against 76c4ab64 is the span attribute (third finding). The order and the text of the notes of the outermost result did not change.
+
+    Text on lines that this range did not change, thus not findings: the comment at `MultiTool.swift:766` says that a nested result "is decoded by a snippet", and `Tests/FoundationModelsMultitoolTests/Support/MCPTestSupport.swift:186` and `:243` say that "every rendered result" obeys the render budget. The two statements are not true after this change. Also, `ToolErrorRecord` (300 characters, 5 errors) cuts the tool errors in the error text of a nested run; this number is already in the list of the budget design.
+
+    - next: run the engine one time when the coordinator tells it, then /implement for the findings. The card was not moved and its description was not changed, because several agents work on it.
+  timestamp: 2026-12-06T23:07:04.971378+00:00
+- actor: claude-code
+  id: 01m96t20280vsazd1qf9nkqchf
+  text: |-
+    ### review — findings (branch limits-source, 76c4ab64..aa6fae85)
+    - evidence: `review sha 76c4ab64..aa6fae85` one time: 27 files, 1 finding confirmed, 2 refuted. The five Swift tool rules by hand on the 27 files of the fixed copy: 3 findings on changed lines (magic-numbers), the other four rules are clean. Read of the five decisions by hand: 4 findings. Total: 8 findings.
+    - next: /implement for the findings below. The card was not moved and its description was not changed.
+
+    Findings of the engine (word for word):
+
+    - [ ] `Sources/FoundationModelsMultitool/Capabilities/Shell/Execute.swift:411` `completeness/invariant-propagation` — The new E2BIG branch in report(of:in:note:) returns a correction at line 411 before the terminal-event code runs (postTerminal at lines 426-427, reportFailure at line 425). Every other exit of report() posts exactly one terminal event, and the doc comment at lines 555-563 says exactly one terminal event reaches a session however the run ended. The E2BIG path skips that post. ShellRunner.run has already recorded the run through startCommand and finalized it with completeIfRunning(.completed, absentExitCode). So for a call under a bound context that is not mounted, the session gets no terminal event for a run that the store records as completed. The change fixed the crash, but it left this sibling exit without the terminal-event handling the other exits have. Decide whether the refused spawn needs a terminal event. If it does, post the correction (or a terminal detail built from it) through postTerminal on this path before returning, the same as the other exits. If the team decides a run that never started needs no terminal event, say so in the doc comment at Execute.swift:555-563 so the contract names this exception, and add a test that a bound-context E2BIG call posts the state the team chose.
+
+    Findings of the tool rules (by hand):
+
+    - [ ] `Tests/FoundationModelsMultitoolTests/Support/KeyedProviderCase.swift:138` `code-hygiene/magic-numbers-swift` — Magic numbers should be replaced by named constants
+    - [ ] `Tests/FoundationModelsMultitoolTests/Support/KeyedProviderCase.swift:164` `code-hygiene/magic-numbers-swift` — Magic numbers should be replaced by named constants
+    - [ ] `Tests/FoundationModelsMultitoolTests/Support/KeyedProviderCase.swift:231` `code-hygiene/magic-numbers-swift` — Magic numbers should be replaced by named constants
+
+    Findings of the read by hand:
+
+    - [ ] `Sources/FoundationModelsMultitool/Capabilities/Shell/Execute.swift:410` — The store is not clean after a refused spawn. The correction says "Nothing was run", but the store keeps a record with the status `completed` and the full command text (about 1 MiB or more). Before this change a command that was too long made no record, and the old test proved that `listCommands()` is empty; the new test examines only the stored lines. The effect is visible: `GetLines.swift:138` takes the last command of a snippet token, thus `tools.shell.getLines` with the token of the runCode gives the empty lines of the refused command and not the lines of the last command that ran, and `GetLines.swift:169` puts the full text of the refused command into the note and counts it as a command that the snippet ran. Remove the record of a command that the system refused for its length, or give it a state that the readers do not count as a run. Add a test for the record and for the read with the snippet token.
+    - [ ] `Sources/FoundationModelsMultitool/Capabilities/Shell/Execute.swift:785` — The correction for E2BIG gives only the length of the command, but the system counts the command and the environment together. When the `environment` argument is the cause, the text is for example "The command is 7 UTF-8 bytes, and the system refused to start it", and the advice is to write the long part to a file and run that file. This does not correct the call, and the model cannot calculate how much to remove. The doc comment says that the message must tell how much to cut. Give also the measured bytes of the environment of the call, and say that a smaller environment is the second correction. Add a test with a short command and a large environment.
+    - [ ] `Sources/FoundationModelsMultitool/Capabilities/Files/PathGuard.swift:165` — The reason in the comment ("thus no verb can use a longer path") is not correct for all users of the guard. `GitBlobReader.repositoryPath(of:in:)` sends the path of `tools.git.show`, `tools.git.diff` and `tools.git.blame` at a ref through the same guard, and libgit2 then reads the blob from the object store by its path in the repository. That path does not go to `lstat` or `open`, and it can be absent from the disk. Thus a correct read of a blob is refused when the root plus the path has more than 1023 bytes. The old code also refused such a path, through `realpath`, thus this is not a new refusal, but the comment gives a false source for it. Correct the comment, and either let the git readers check only the part of the path that is on the disk, or say in the code why the limit also applies to them.
+    - [ ] `Sources/FoundationModelsMultitool/Capabilities/Web/WebSearchChain.swift:394` — `countNotes` gives no note for a provider that reads one results page (`braveHTML`, `duckDuckGoHTML`, `searxng`), because their `maximumCount` is `nil`. The verb now accepts each count, thus `count: 100` goes to such a provider, the result has only the hits of one page, and nothing tells it. The description of the verb (`Search.swift:237`) promises that notes tell "when count is more than the provider gives", and this is false for these three providers. Add a note from the real number of hits when the provider gives only one page and the page has fewer hits than the count. Do not write a page size as a number. Add a test.
+
+    What was checked and is correct:
+    - Snippet lines: the number is gone, the store marks its own cut with a last line, and a store that does not read is told in `outputNote`. Each inner call goes through `performInvocation`, thus `execute` in a snippet always has the form with no cut. The terminal event and a direct call keep the cut with its mark.
+    - Command length: in swift-subprocess only a failed `posix_spawn` can give `SubprocessError` with E2BIG. A missing folder or a missing program gives ENOENT. No child starts, the library closes the pipes, no process group is registered, the lease ends, and the heartbeat and the stream end.
+    - Path length, measured with `lstat`, `realpath` and `open` at 900 to 1025 bytes, with a link, a dangling link and a file: up to 1023 bytes `lstat` sees each link that `realpath` can resolve. At 1024 bytes `realpath` resolves the link and `lstat` does not see it, thus 1023 is the correct limit for security. With a root below a link (`/tmp`) the system refuses some shorter texts, but `lstat` and `realpath` refuse at the same length, thus the guard refuses the path with a message. A relative path is counted a second time after the join with the root. A path with `../` is refused by the blocked pattern. Extra slashes count, the same as in the system.
+    - Web count: the documentation pages of Brave (20), Tavily (0 to 20) and Exa (100) were read again and agree. Kagi and Serper were not read again.
+    - Not a finding, because the lines did not change: magic-numbers also reports `Execute.swift:519` and `ShellRunner.swift:536`.
+  timestamp: 2026-12-06T23:12:06.728684+00:00
+- actor: claude-code
+  id: 01m96tewvr61zbdkhj8gz8pg0m
+  text: |-
+    ### review — findings (range aa6fae85..d85e6576: environment value, query length, default count)
+    - evidence: 2 findings — Sources/FoundationModelsMultitool/Capabilities/Web/Providers/BraveAPIProvider.swift:40, Sources/FoundationModelsMultitool/Capabilities/Web/WebSearchChain.swift:164
+    - engine: NOT DONE. `review sha aa6fae85..d85e6576` ran one time. It gave no response for 1800 s, and the client stopped it. There is no engine report and there are no engine counts. It was not run again, by order.
+    - done by hand on the fixed copy of d85e6576: the five Swift tool rules on the 8 changed files, and a read of the diff against the prompt rules of the validators. The dead-code-swift rule (periphery) was not run, because it needs a build. No build and no test was run.
+
+    ## Review Findings (2026-12-06, range aa6fae85..d85e6576)
+
+    - [ ] `Sources/FoundationModelsMultitool/Capabilities/Web/Providers/BraveAPIProvider.swift:40` `code-hygiene/magic-numbers-swift` — Magic numbers should be replaced by named constants. The tool reports this line two times: for 600 and for 75, the two arguments of `SearchQueryTooLong.Size(characters: 600, words: 75)`. Give each number its own named constant, with the quotation of the documentation as its source.
+    - [ ] `Sources/FoundationModelsMultitool/Capabilities/Web/WebSearchChain.swift:164` `completeness/invariant-propagation` — The next step knows only the length refusal that the code makes before the request (`SearchQueryTooLong`, only Brave API). A service that refuses the length itself is not in `refusedQueryLength`. The verb has no maximum now, thus a very long query goes in the URL of a GET request to SearXNG, and a server can answer HTTP 414 (URI Too Long). `SearchProviderSupport.decodedBody` changes that answer to `.parse("the service answered HTTP 414")`, and the correction then ends with "Wait, then search again." That step is wrong: the same query fails each time, and the documentation of `correctionWaitStep` says that the query is not the cause. Read HTTP 414 as a refusal of the length, for each adapter, and give `correctionNextStep`. Note that `BraveHTMLProvider` and `DuckDuckGoHTMLProvider` do not read the status, thus they report such an answer as "no results". Add a test with an HTTP 414 answer. No new number of a maximum is necessary.
+
+    ## Decisions examined
+    1. Environment value: correct. The E2BIG correction has only the byte count of the command, the byte count of the names and values of the extra environment, and the system limit. It has no name and no value of a variable. The corrections for a null byte and a line break have the name only. No text and no schema says 1024.
+    2. Query length: correct for Brave. The API page says "Maximum of 600 characters and 75 words in the query." (read again in this review). The code refuses more than 600 or more than 75, and accepts 600 and 75; the `site:` term counts. Characters are Unicode scalars, and words are parts between white space. The next provider gets the query with no cut. A chain with only Brave gives "No search provider gave results. braveAPI: the query has N characters and M words, and the service accepts at most 600 characters and 75 words. Search again with fewer words, with no quote marks and no names of persons." This comes from a read of the code; the test uses Brave and a second provider that fails. The second finding is about the other providers.
+    3. Default count: correct. With no `count`, `sentCount` and the limit of the parse are nil, thus each hit that has a title, a web URL and no duplicate goes out. The schema, the description and the documents do not say 10 for the search.
+
+    - The report of the magic-numbers rule for `Sources/FoundationModelsMultitool/Capabilities/Shell/Execute.swift:519` (`heartbeatInterval`) is on a line that this range did not change, thus it is not a finding of this review.
+    - next: /implement for the two findings. The card was not moved and its description was not changed, by order.
+  timestamp: 2026-12-06T23:19:09.432971+00:00
+- actor: claude-code
+  id: 01m96tykznmmcrnf5mbqz8k6dz
+  text: |-
+    ### implement — done, with one open test (the merged state, branch model-text-budget, head a4bd5fcc)
+    - evidence: merges 4fc2a19c (limits-source 1a0dece7) and 69fa54d4 (main d077d012); b79b548b and eecf823a (guide text: when the free tokens are not known); 1bfd0520 (review findings of the snippet part); a4bd5fcc (cherry-pick of 89e1803f). One full `swift test` on a4bd5fcc with Router f5c836e1, Extras 53531247 and the registry 6514a953: 3686 tests in 306 suites, 3685 passed, exit code 1. The one failure is "a file written on the disk reaches the subscription through the FSEvents watch" (FilesGraphChangesTests.swift:133): the time limit of 60 s, because the event of the system did not come. The load of the machine was about 80.
+    - findings of the snippet review:
+      1. Error text of a nested runCode: the budget branch already gave the full text. Two new tests in RunCodeBudgetTests prove the caught error and the uncaught error.
+      2. docs/SECURITY.md: the text agrees with the code. No change was necessary.
+      3. Span attribute output_characters: corrected. Each depth sets it from the full size of the answer, and a test in CallSpanTests proves it. For the outermost run it is now the full size, and not the size of the part that the model reads.
+      4. SnippetFormTool and snippetForm: gone in all places.
+      The old comment in MultiTool.swift is corrected. The two old texts in MCPTestSupport.swift were gone already.
+    - next: the coordinator decides about the FSEvents test. The branch does not change after this.
+  timestamp: 2026-12-06T23:27:44.629182+00:00
+- actor: claude-code
+  id: 01m96v5sh8dde5hfbsq0nzk856
+  text: |-
+    ### implement — changed
+    - evidence: branch `limits-corrections` from b79b548b. Commits bb48ec56 (shell, path guard) and 5e19dfc3 (web), then the merge b3c464b5af8cde5b3d368530c3b1293f87be3414 with a4bd5fcc. Pins: Router f5c836e1, Extras f223d8b4, registry 6514a953. The tests came first and failed for the correct reason (11 issues, then 8 issues for HTTP 414).
+    - One full `swift test` on b3c464b5: 3696 tests in 306 suites, 3695 passed, 1 failed (2 issues). The failed test is "a file written on the disk reaches the subscription through the FSEvents watch" (time limit of 60 seconds). It is the known problem of the card 01M96V1F54HWRQCQCDJ2RH1E53. It was not run again.
+    - Terminal event of E2BIG: corrected. The verb posts nothing, because an unmounted call told no start. For a mounted call the engine ends the run one time with the correction. The doc comment names the exception. A host stream gets its one marker.
+    - Record of a refused command: corrected. The store has no record, `getLines` with a snippet token reads the last command that ran, and a cancel after the refusal ends at once.
+    - Length of the environment: 0ec64165 already gave the two lengths. Now the text also tells to give a smaller environment, with a test of a short command and a large environment.
+    - PathGuard: the comment is correct and gives the reason for the git readers. The guard did not change.
+    - Count note for a provider with one page: corrected, with the real number of hits and the new adapter property `sendsCount`.
+    - KeyedProviderCase and BraveAPIProvider: the numbers have names.
+    - HTTP 414: a refusal of the length for each of the 8 providers, with the step to search with fewer words.
+    - Whole output: when the second read of the store succeeds, the note of the first read goes away, and the count and the tail are correct.
+    - Not changed, as ordered: `heartbeatInterval` in Execute.swift (not in changed code). Another failed spawn has the same fault: a `workingDirectory` that does not exist keeps a record `completed` of a command that did not run. The test "a working directory that is absent finalizes the record instead of leaving it running" requires that record.
+    - next: review of b79b548b..5e19dfc3.
+  timestamp: 2026-12-06T23:31:39.688033+00:00
+- actor: claude-code
+  id: 01m96wjyprte0fndqrawjy5q4k
+  text: |-
+    ### review — findings (branch model-text-budget, range f40ce150..a6ef13dc: the text budget of the model)
+    - evidence: `review sha f40ce150..a6ef13dc`, run one time: 4 findings, 4 confirmed, 1 refuted, 47 files reviewed. The client stopped after 1800 seconds with no answer. The server completed the run, and the report comes from the log of the server. The five Swift tool rules, by hand on the 44 changed Swift files of the fixed copy: 1 finding on a changed line. The check by hand of the points 1 to 7: 5 findings. Total: 10 findings. No build and no test was run by hand.
+    - next: correct the findings. The card did not move, and its description did not change.
+
+    ## Review Findings (2026-12-06, f40ce150..a6ef13dc)
+
+    From the engine, word for word (only the hash sign before `expect` is left out, because the board makes a tag of it):
+
+    - [ ] `Sources/FoundationModelsMultitool/Invocation/ToolErrorRecord.swift:45` `swift/naming-clarity` — The computed property is named `list`, but it returns a `String?` that joins all errors with "; " and ends with a period. The name promises a collection of errors, so a caller who expects `[String]` gets text, and the name does not state the role of the value. Rename the property to name its role as text, for example `joinedText` or `sentenceText`, so the name matches the `String?` type and the doc comment. Update the call sites in SnippetAnswer, which the doc comment names.
+    - [ ] `Tests/FoundationModelsMultitoolTests/GitDiffTests.swift:371` `completeness/invariant-propagation` — The test is named aDirectCallWithNoBudgetIsWhole, but the check only proves that afterContent is a prefix of right and is longer than budgetTokens. A cut or partial text also passes this check. The sibling test aSnippetGetsTheFullContent (line 332) proves full content with an equality check on trimmed text. The no-budget direct call does not get the same full-content proof, so a regression that truncates a direct call with no budget would pass. Assert equality, not a prefix. For example: `expect(modified.afterContent?.trimmed == right.trimmed)` or `expect(modified.afterContent == right)`, using the same normalization as the sibling test at line 332. Keep the length check if it still proves that the text is longer than the budget.
+    - [ ] `Tests/FoundationModelsMultitoolTests/RunCodeBudgetTests.swift:237` `test-integrity/no-test-cheating` — The assertion `mail.value == nil || mail.value == .string(mail.detail)` passes whenever `mail.value` is nil. The test 'the mail of a background run fits in the budget, also when the run fails' therefore cannot fail on the value part of the mail. This is a weakened assertion that proves less than its name says. Assert the expected value state for each snippet. For the returning snippet, expect `mail.value == .string(mail.detail)`. For the throwing snippet, expect `mail.value == nil`. Keep one assertion per case instead of an `||` that accepts either outcome.
+    - [ ] `Tests/FoundationModelsMultitoolTests/SiblingToolPathTests.swift:97` `test-integrity/no-test-cheating` — The test 'the outer result that holds the value of a nested runCode fits in the budget of the model' asserts only that the shown part is empty. It never checks that the output fits the budget, so the test name makes a claim the assertion does not prove. Add `expect(output.utf16.count <= 20)` for the `smallBudget` units, or rename the test to say it asserts an empty shown part. Also assert that the output carries the mark, so the test proves the cut happened and did not pass by accident.
+
+    From the tool rules:
+
+    - [ ] `Sources/FoundationModelsMultitool/Rendering/ModelTextRoom.swift:139` `code-hygiene/magic-numbers-swift` — Magic numbers should be replaced by named constants.
+
+    From the check by hand:
+
+    - [ ] `Sources/FoundationModelsMultitool/Capabilities/Git/Diff.swift:375` `card/the-sum-is-in-the-budget` — The contents of a git diff can go over the budget, because the count does not include the keys of the contents. Line 372 sets each content to `nil`, and `GeneratedContent.jsonString` writes no key for a `nil` property (the comment in ArgumentMarshaler.swift says this). Thus the fixed text has no `"beforeContent": ""` and no `"afterContent": ""`, and `countingJSON` counts all the contents as one string. The result has these two keys in each row, about 40 characters for each row with two contents. The escaped quotes of the fixed text compensate only a part of this. The error grows with the number of rows. The test has one row, so it does not find the error. `Sources/FoundationModelsMultitool/Capabilities/Web/Fetch.swift:213` has the same cause: `nextOffset` is `nil` for a full page, the count has no key for it, and line 215 adds it after the count. Count the fixed text with each key that the result has (for example an empty string for each content, and an offset), and add a test with many rows that checks the size of the JSON text of the full result.
+    - [ ] `Sources/FoundationModelsMultitool/Rendering/ModelTextRoom.swift:149` `card/no-loss` — When also the smallest forms do not fit, the first text becomes a mark that is longer than the text. The search then ends with `wholeCount` 0, and line 149 calls `ModelText.fitted` for the first part. It gives the mark alone, also when `smallest[0]` is the full text. Example: the context is full (0 free tokens) and the snippet is `return 5;`. The model gets `[cut: characters 0 to 0 of 1 are shown. Read the rest in a runCode snippet: return fullText("<id>").slice(0);]` and not `5`. The text uses more tokens than the value, the value is lost for the model, and the snippet of the mark gives the same answer again while the context is full. The comment of the function says that the smallest form is the full text when that is smaller. Use `smallest[0]` when it is the full text, and add a test with 0 tokens and a short first text. The same applies to `fit(_:in:readingRest:)` in this file, which calls `ModelText.fitted` directly for a short MCP result or shell report.
+    - [ ] `Sources/FoundationModelsMultitool/Rendering/SnippetAnswer.swift:108` `card/the-model-sees-a-string` — The model cannot see that a returned string that does not fit is a string. The string goes out with no quotes, and the mark does not name its type. A cut string with the text `{"a":...` and a cut object have the same form. There is also a case with no mark: when the JSON text does not fit, but the string itself fits, the model gets the full string with no quotes and no mark. The string `{"a":"b"}` then looks the same as the object, and the string `5` looks the same as the number. The comment in the test `theMarksLeadToTheEnd` describes this case. The only text about the two forms is in a code comment and in docs/GUIDE.md, and the model does not read them. Tell the model in the result that the text is a string (in the cut case and in the case with no mark), count this text in the budget, and add a test for each case.
+    - [ ] `Sources/FoundationModelsMultitool/Rendering/FullTextStore.swift:9` `card/one-session-cannot-read-another` — The store does not always belong to one session, and the reason in the error is not always true. (a) `MultiTool.forked()` gives the same tool (MultiTool+Forking.swift), and `makeFork` of Router uses the tools of the source when the host gives no `surface`. The fork and its source then share the `RegistryHolder` and the store. Each one can read the full texts that the other one made after the fork, and the memory stays until the two sessions end. This comment and docs/SECURITY.md ("the same session") say that this is not possible. The comment in MultiTool+Forking.swift lists the state that a fork shares, and it does not name the store. (b) When the host gives a `surface`, as FoundationModelsACPAgent does, the fork has a new store, but its transcript has the marks of the source. `fullText(id)` then says "A full text is gone when the process starts again" (MultiTool+SandboxGlobals.swift:807, and the text for the model at line 408), and the process did not start again. Give each fork a store of its own with the rule for the texts from before the fork, correct the comments, name the true causes in the error, and add a test with `forked()`.
+    - [ ] `Tests/FoundationModelsMultitoolTests/Fixtures/ModelTextBudgetFixtures.swift:9` `card/true-comments` — The comment says "FoundationModelsRouter gives no budget yet". This is not true: Router gives the budget (`SessionModelTextBudget`), and the test `theBudgetOfRouter` in RunCodeBudgetTests.swift uses it. The comment is also in a4bd5fcc. Say why the fixtures give a budget: a test can then write the exact limit.
+
+    Facts for the person who corrects the engine findings:
+    - RunCodeBudgetTests.swift:237: the code calls `reportFailure(value:)` only for a failed snippet. Thus the two expected values in the finding are in the opposite order. The failed run has the value, and the run that returns has no value from this call.
+    - SiblingToolPathTests.swift:97: a mark is longer than 20 units, thus `output.utf16.count <= 20` cannot be true with this budget. Use a larger budget, or use the other name that the finding permits.
+
+    Points with no finding:
+    - 1: the cut is only in `ModelText.fitted`, and the share is only in `tokensForOneResult()`. Each path in the list of the order reads the budget.
+    - 2: runCode, git diff, web fetch, MCP and shell read the context at the start. The free tokens are read at the end.
+    - 3: the priority is correct, and the notes count. The order of the texts in the count is not the order in the result, so a real tokenizer can give a small difference at the joints. This was not measured.
+    - 4: a cut is at a character boundary, the offset is in UTF-16 units, and the rest is complete.
+    - 6: with no budget there is no cut.
+    - 7: no use of the removed API stays in this repository. The siblings were not searched again, because this is a decision.
+    - `Execute.swift:513` has a magic number in the tool rule, but the range did not change that line.
+  timestamp: 2026-12-06T23:56:19.544334+00:00
+- actor: claude-code
+  id: 01m96wmn7a0dmvzh3776khtpk5
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — the parts snippet, limits and text budget; merged in limits-corrections
+    - test: red — swift test on b3c464b5, 3695 of 3696 passed; the one failure is the watch test of ^2rh1e53
+    - commit: b3c464b5 (limits-corrections), not pushed
+    - review: findings — the parts snippet and limits are corrected in 1bfd0520, bb48ec56 and 5e19dfc3. The part text budget (f40ce150..a6ef13dc) has ten open findings, in the review comment before this one. The correction goes on the branch budget-corrections.
+    - next: correct the ten findings, then one engine run on the complete state
+  timestamp: 2026-12-06T23:57:15.370862+00:00
 position_column: doing
 position_ordinal: '9380'
 title: Limits with no source that cut what a model reads or refuse a correct call
