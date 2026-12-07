@@ -114,6 +114,25 @@ comments:
     ### The engine result of iteration 2 (2026-12-06)
     The server completed the run on 12650e32~1..12650e32. The source is the server log, .sah/mcp.12081.log, 23:43:50 UTC: 7 tasks attempted, 0 failed, 0 skipped, 1 finding confirmed, 1 refuted. The finding: FilesGraphFolderTests.swift:211 has a guard with an early return in a test, so the test can pass with no check. The correction goes on the branch other-root-search. The text finding of iteration 2 is corrected in f209d75d.
   timestamp: 2026-12-06T23:57:11.949731+00:00
+- actor: claude-code
+  id: 01m96xxmb2tcknz6yy66xsjpyg
+  text: |-
+    ### review — findings
+    - evidence: the check by hand of `f209d75d~1..f209d75d` gave 1 finding: Sources/FoundationModelsMultitool/Capabilities/Files/GrepEngine.swift:606, a new comment that is not true for one file in another root.
+    - the four places of the finding of 17:30 are corrected, and they are true for the code: `GrepLine.file`, `GrepResult.files`, `GrepMatch.file` and `GrepMatches.files`. The other changed comments of the two files are true too. The change has no new behavior and no new test.
+    - still open from before: the engine finding at FilesGraphFolderTests.swift:211 (a guard with an early return in a test). Its correction is on the branch other-root-search, and it was not reviewed here. It is only in a comment, and not in the checklist of the description.
+    - tool rules: the five scripts of `code-hygiene` gave 0 findings on the 2 changed Swift files. I ran no build and no test.
+    - open: the engine part on `f209d75d~1..f209d75d`, and on the correction of FilesGraphFolderTests.swift.
+    - next: implement the two findings, then review again, with the engine.
+  timestamp: 2026-12-07T00:19:37.954304+00:00
+- actor: claude-code
+  id: 01m96yb04thmvpcvmc64j1kzhg
+  text: |-
+    ### review — findings (the engine part)
+    - evidence: `review sha 89e1803f..605de58b`, which has f209d75d: 0 findings (7 tasks attempted, 0 failed, 0 skipped, 4 refuted). The engine part of f209d75d is complete.
+    - still open: the 1 finding of the check by hand, Sources/FoundationModelsMultitool/Capabilities/Files/GrepEngine.swift:606, and the earlier engine finding at FilesGraphFolderTests.swift:211, whose correction is on the branch other-root-search. Thus the card stays in review.
+    - next: implement the two findings, then review only the corrections, with the engine.
+  timestamp: 2026-12-07T00:26:56.026806+00:00
 depends_on:
 - 01M95X0Z42H40G2Z9ZXDJMZV41
 - 01M95X10B89E0APB4TX7CWG7PE
@@ -267,3 +286,11 @@ One package at a time, in the dependency order:
 > Scope: `12650e32~1..12650e32`, by hand: the source and the tests of the change, the five findings of the first review, the catalog contract, and the five Swift tool rules on the 12 changed Swift files (no finding). The engine gave no report. `review sha 12650e32~1..12650e32` was sent one time, waited behind other reviews, and stopped at the limit of 1800 seconds before its work started. The next review must run the engine on this range too. Each line number is a line of 12650e32.
 
 - [x] `Sources/FoundationModelsMultitool/Capabilities/Files/GrepEngine.swift:621` `contract check` — `grep` of one file in another root now gives the absolute path, but the documentation of the result of the verb still says that the path is always relative. The places are `GrepLine.file` (`Grep.swift:88`), `GrepResult.files` (`Grep.swift:116`), `GrepMatch.file` (`GrepEngine.swift:34`) and `GrepMatches.files` (`GrepEngine.swift:61`). The change corrected the same text only in the endpoint (`FilesGraphSearch.swift`) and in `Candidate.relativePath`. Thus the verb and the endpoint describe one value in two ways. Write in these four places that the path is relative to the session root, and absolute for one explicit file in another root of the session. Correct also the other comments of the two files that call this value a relative or session-relative path.
+
+## Review Findings (2026-12-06 18:16)
+
+> Scope: `f209d75d~1..f209d75d`, the check by hand only. The engine part for f209d75d is not done yet. The line numbers are those of f209d75d.
+
+> The five scripts of `code-hygiene` (`disallowed-constructs`, `function-length`, `idioms`, `magic-numbers`, `missing-docs`) were run by hand on the 2 changed Swift files: 0 findings.
+
+- [ ] `Sources/FoundationModelsMultitool/Capabilities/Files/GrepEngine.swift:606` `check by hand: comment that is not true` — The new text of the parameter `sessionRoot` of `candidateFiles` says "the canonical session root that the paths of the result are relative to". This function also makes the path of one explicit file, and for a file in another root that path is absolute (`?? file.path`, line 622). Example: the session root is `/p/s` and the call is a grep of `/other/a.txt`: the path of the result is `/other/a.txt`, which is not relative to the session root. This is the cause of the finding of 17:30 again, and it disagrees with the new text of `GrepMatch.file` in the same file. Say that a path below this root is relative to it, and that each other path is absolute, or refer to `GrepMatch.file`. The same text at line 635 (`directoryCandidates`) is true at f209d75d, because `FileWalker.walkAndFilter` drops each file that is not in the session root. On the branch other-root-search (b7d35d8c), the two texts are there with no change, and a folder of another root gives its files too, so correct the two places.

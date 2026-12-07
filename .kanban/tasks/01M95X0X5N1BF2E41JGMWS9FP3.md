@@ -149,10 +149,39 @@ comments:
     ### The engine result of iteration 4 (2026-12-06)
     The server completed the run on 76c4ab64..5e443eb8 after the client ended its call. The source is the server log, .sah/mcp.12081.log, 23:14:14 UTC: 14 tasks attempted, 0 failed, 0 skipped, 1 finding confirmed, 0 refuted. The finding: FilesGraphDiffsTests.swift:165, the property `name` of `UnreadablePart` returns a phrase and not a name; rename it to `subject`. The correction goes on the branch snapshots-internal-tests.
   timestamp: 2026-12-06T23:33:47.865483+00:00
+- actor: claude-code
+  id: 01m96xxqt6xjfxb0yk14s1m90c
+  text: |-
+    ### review — clean (only the part by hand)
+    - evidence: the check by hand of `702a2409~1..702a2409` and `69dd956f~1..69dd956f` gave 0 findings. Each earlier finding in the description is checked.
+    - the missing tests are there. `checkpoints` goes through the `catch` of `timeline(of:context:)`, and `rollbackTimeline` goes through its own `catch`. Each test checks that the one code is `INTERNAL`, and that the message has no name of the work folder or of the store folder. `checkpoint` uses the same function as `checkpoints`. The third user of `codedFailure`, `Checkpoint.changes`, had its tests before.
+    - the two tests can fail: the implementer changed the two `catch` blocks back, and the two tests failed with the path in the message. I did not do that run again.
+    - `UnreadablePart.name` is now `subject`, and its one use has the new name.
+    - tool rules: the five scripts of `code-hygiene` gave 0 findings on the 2 changed Swift files. I ran no build and no test.
+    - open: the engine part on 702a2409 and on 69dd956f. The engine part on `76c4ab64..5e443eb8` is done.
+    - next: run the engine on the two commits. The card stays in review until then.
+  timestamp: 2026-12-07T00:19:41.510836+00:00
+- actor: claude-code
+  id: 01m96yad6d3kxy71q9qjzhmqvv
+  text: |-
+    ### review — clean
+    - evidence: `review sha 89e1803f..605de58b`, which has 702a2409 and 69dd956f: 0 findings (7 tasks attempted, 0 failed, 0 skipped, 4 refuted). The check by hand of the two commits gave 0 findings.
+    - the engine parts are complete: 0b116727, 5fc78408, c363b6cd and 5e443eb8 have their runs on this card, and this run is for the last two commits. Each earlier finding is checked.
+    - next: none. The card goes to done.
+  timestamp: 2026-12-07T00:26:36.621553+00:00
+- actor: claude-code
+  id: 01m96ybnncvn4sh65hmsybf0dt
+  text: |-
+    ### finish iteration 5 — clean
+    - implement: changed — 702a2409, 69dd956f
+    - test: green — swift test on 01a37e65, 3700 tests in 309 suites passed
+    - commit: 702a2409, 69dd956f, pushed with 605de58b
+    - review: clean — by hand 0 findings; engine on 89e1803f..605de58b, 7 tasks, 0 failed, 0 skipped, 0 findings
+  timestamp: 2026-12-07T00:27:18.060166+00:00
 depends_on:
 - 01M95X0T4PJ19AH8HM3JGM4QRF
-position_column: review
-position_ordinal: '8180'
+position_column: done
+position_ordinal: ffffffffbe80
 title: '`patchFiles` in the `files` endpoint'
 ---
 The `files` endpoint is read-only today. Each mutation uses the one `FileContext` and the `PathGuard` of the verbs, so the endpoint and `tools.files` obey the same limits. A file has no `layer`, no `enabled` and no diagnostics.

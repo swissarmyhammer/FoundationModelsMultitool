@@ -1,8 +1,26 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: 8f80
+comments:
+- actor: claude-code
+  id: 01m96xrtmfzv0cgcqk0x736pg5
+  text: |-
+    ### Decisions of the coordinator (2026-12-06)
+    - Do items 2, 3 and 4 first. They need no change that a client sees.
+    - Item 2: a filter on a hidden id gives the same answer as an id that does not exist.
+    - Item 3: no second row for the source when the continue made a hidden session.
+    - Item 4: a subscription tests the access at each event, not only at its start.
+    - Item 1: send the design of the cursor to the coordinator before code.
+    - Item 5: Router has a card. The default title counts only the names that the starter can see. Nothing to do here.
+  timestamp: 2026-12-07T00:17:00.559872+00:00
+- actor: claude-code
+  id: 01m96ze8ya93evm3n6af318vgb
+  text: |-
+    ### The snapshots endpoint has the same two faults (2026-12-06)
+    Found in the work on 955e10c4, from a read of the code: the `changes` subscription of the `snapshots` endpoint (SnapshotsGraphChanges.swift:282) keeps the viewer of its start, and its cursor also counts all changes. Add them to this card: the access at each event in the same way as for the sessions, and the cursor in the same design as item 1.
+  timestamp: 2026-12-07T00:46:11.914665+00:00
+position_column: doing
+position_ordinal: a080
 title: An external client learns nothing about a hidden session from cursors, filters and change feeds
 ---
 ## Why
