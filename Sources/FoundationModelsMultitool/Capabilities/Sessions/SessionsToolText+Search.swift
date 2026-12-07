@@ -220,17 +220,17 @@ extension SessionsToolText {
 
     /// The line of one hit: `  message <number>, entry <entry id>, "<author>":
     /// "<snippet>"`. The first two values start a read at the hit. A hit with no
-    /// message number, with an empty entry id or of the session item has no such
+    /// message number, with no entry id or of the session item has no such
     /// value. A hit with no author gives the kind of its entry, with no
     /// quotation marks.
     ///
     /// - Parameter hit: The hit.
     /// - Returns: The line.
     private static func hitLine(_ hit: SessionSearchHit) -> String {
-        let hasEntry = hit.kind != .session && !hit.entryID.isEmpty
+        let entry = hit.kind == .session ? nil : hit.entryID
         let facts: [SessionsToolLine?] = [
             hit.messageNumber.map { "message \($0)" },
-            hasEntry ? "entry \(word: hit.entryID)" : nil,
+            entry.map { "entry \(word: $0)" },
             visible(hit.author).map { "\($0)" } ?? "\(word: hit.kind.rawValue)",
         ]
         return singleLine("  \(facts.compactMap(\.self).joined(separator: ", ")): \(hit.snippet)")

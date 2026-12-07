@@ -360,11 +360,15 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
     /// ``SessionTranscriptMessage/entryID``. A read that starts at the hit gives
     /// it as `entry`, and it wins over ``messageNumber``.
     ///
-    /// An empty text is no entry id: the hit is of the kind ``Kind/session``,
-    /// which is in no message, or the message has no entry id. Then a client
-    /// does not give the empty text as `entry`. It uses ``messageNumber`` as the
-    /// offset of the read when the hit has one.
-    public var entryID: String
+    /// `nil` is no entry id: the hit is of the kind ``Kind/session``, which is
+    /// in no message, or the message has no entry id, for example a plan with no
+    /// plan id. A client then uses ``messageNumber`` as the offset of the read
+    /// when the hit has one.
+    ///
+    /// An empty text is never a valid entry id, so the hit reads it as `nil`, in
+    /// ``init(entryID:kind:author:date:snippet:ranges:terms:messageNumber:)`` and
+    /// in the decode.
+    public var entryID: String?
 
     /// The kind of the matched chunk.
     public var kind: Kind
@@ -396,8 +400,8 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
     /// Makes a hit.
     ///
     /// - Parameters:
-    ///   - entryID: The entry id of the message that holds the snippet, or an
-    ///     empty text for none.
+    ///   - entryID: The entry id of the message that holds the snippet, or `nil`
+    ///     for none. An empty text is `nil`.
     ///   - kind: The kind of the matched chunk.
     ///   - author: The author of the chunk, or `nil`.
     ///   - date: The date of the chunk, or `nil`.
@@ -407,7 +411,7 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
     ///   - messageNumber: The number of the message that holds the snippet, or
     ///     `nil`. The default is `nil`.
     public init(
-        entryID: String,
+        entryID: String?,
         kind: Kind,
         author: String?,
         date: Date?,
@@ -416,7 +420,7 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
         terms: [String],
         messageNumber: Int? = nil
     ) {
-        self.entryID = entryID
+        self.entryID = Self.validEntryID(entryID)
         self.kind = kind
         self.author = author
         self.date = date
@@ -424,5 +428,36 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
         self.ranges = ranges
         self.terms = terms
         self.messageNumber = messageNumber
+    }
+
+    /// The coded keys of a hit.
+    private enum CodingKeys: String, CodingKey {
+        case entryID, kind, author, date, snippet, ranges, terms, messageNumber
+    }
+
+    /// Decodes a hit. An empty entry id is `nil`, as in the initializer.
+    ///
+    /// - Parameter decoder: The decoder.
+    /// - Throws: Each error of the decoder.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            entryID: try container.decodeIfPresent(String.self, forKey: .entryID),
+            kind: try container.decode(Kind.self, forKey: .kind),
+            author: try container.decodeIfPresent(String.self, forKey: .author),
+            date: try container.decodeIfPresent(Date.self, forKey: .date),
+            snippet: try container.decode(String.self, forKey: .snippet),
+            ranges: try container.decode([Range<Int>].self, forKey: .ranges),
+            terms: try container.decode([String].self, forKey: .terms),
+            messageNumber: try container.decodeIfPresent(Int.self, forKey: .messageNumber))
+    }
+
+    /// An entry id, or `nil` for no id and for an empty text, which is never a
+    /// valid entry id.
+    ///
+    /// - Parameter entryID: The entry id as a host gives it.
+    /// - Returns: The entry id, or `nil`.
+    private static func validEntryID(_ entryID: String?) -> String? {
+        entryID?.isEmpty == false ? entryID : nil
     }
 }

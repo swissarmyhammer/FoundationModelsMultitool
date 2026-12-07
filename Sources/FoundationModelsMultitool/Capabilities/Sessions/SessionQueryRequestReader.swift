@@ -27,19 +27,18 @@ extension SessionsVisibility {
     /// This is the one reader of a query text about sessions. It needs nothing
     /// of a search, so each other reader of a query text can use it.
     ///
-    /// **A hidden session.** A term with the id or the name of a session that
-    /// the viewer cannot see matches as an id that does not exist, in each
-    /// position and also below a "not". The access rule alone is not
-    /// sufficient for this: a session that the viewer can see can refer to a
-    /// hidden one, so `@<hidden id>` would tell that it exists.
+    /// **A hidden session.** The reader does not change the id of a session
+    /// that the viewer cannot see. The searcher of the host removes each
+    /// reference to such a session before it tests an item
+    /// (``SessionQueryRequest/canSeeTarget``), so a term with that id matches as
+    /// an id that does not exist. One rule in one place protects each key, each
+    /// form of a value and the cursor.
     ///
     /// - A name after `@` looks only at the sessions that the viewer can see.
     ///   So the name of a hidden session gives the same refusal as a name that
-    ///   no session has.
-    ///   All the names of a query use one read of the directory, so the number of
-    ///   the reads tells nothing about a name.
-    /// - A full id is not a name, and it gives no refusal. The id of a hidden
-    ///   session becomes ``noSessionID`` in each term.
+    ///   no session has. All the names of a query use one read of the
+    ///   directory, so the number of the reads tells nothing about a name.
+    /// - A full id is not a name, and it gives no refusal.
     ///
     /// - Parameters:
     ///   - text: The text of the query.
@@ -56,20 +55,11 @@ extension SessionsVisibility {
         let query = try Self.parsedQuery(of: text, timeZone: timeZone)
         let candidates = try await nameCandidates(for: query.expression)
         let expression = query.expression
-        var terms: [SearchQuery.Term] = []
-        // A loop and not a `map`: each term can await the directory.
-        for (term, isExcluded) in zip(expression.terms, expression.termsBelowNot) {
-            terms.append(
-                try await resolved(term, callerFolder: callerFolder, isExcluded: isExcluded, among: candidates))
+        let terms = try zip(expression.terms, expression.termsBelowNot).map { term, isExcluded in
+            try resolved(term, callerFolder: callerFolder, isExcluded: isExcluded, among: candidates)
         }
         return SearchQuery(expression: expression.replacingTerms(with: terms), timeZone: timeZone)
     }
-
-    /// The id that no session has: the first ULID of the year 1970. A term with
-    /// the id of a hidden session gets it.
-    ///
-    /// The id is fixed, so the same text gives the same query on each page.
-    static let noSessionID = "00000000000000000000000000"
 
     /// The query of a text, as the registry parses it.
     ///
@@ -103,8 +93,8 @@ extension SessionsVisibility {
         return hasName ? try await eachSession() : []
     }
 
-    /// A term with its full value: a `folder` term, an `@` term and a term with
-    /// the id of a hidden session change, and each other term stays as it is.
+    /// A term with its full value: a `folder` term and an `@` term change, and
+    /// each other term stays as it is.
     ///
     /// - Parameters:
     ///   - term: The term.
@@ -115,38 +105,21 @@ extension SessionsVisibility {
     /// - Throws: What ``query(of:callerFolder:timeZone:)`` throws, but the parse.
     private func resolved(
         _ term: SearchQuery.Term, callerFolder: URL?, isExcluded: Bool, among candidates: [SessionSummary]
-    ) async throws -> SearchQuery.Term {
+    ) throws(SessionsRefusal) -> SearchQuery.Term {
         switch term.test {
         case .field(key: SearchQuery.Term.folderKey, value: let path):
             let folder = try Self.requestFolder(
                 path, callerFolder: callerFolder, outcome: SessionsToolText.searchNotRunSentence,
                 parameter: SessionsToolText.folderToken, kind: .invalidQuery)
             return .folder(folder)
-        case .field(let key, let value):
-            return try await isHidden(value) ? .field(key, Self.noSessionID) : term
         case .reference(let name):
             let id = try sessionID(
                 named: name, callerFolder: callerFolder, isExcluded: isExcluded, among: candidates
             ).ulidString
-            return .reference(to: try await isHidden(id) ? Self.noSessionID : id)
-        case .word, .phrase, .dates, .isTrue, .isNotTrue:
+            return .reference(to: id)
+        case .word, .phrase, .field, .dates, .isTrue, .isNotTrue:
             return term
         }
-    }
-
-    /// Whether a value is the id of a session that the viewer cannot see.
-    ///
-    /// - Parameter value: The value of a term.
-    /// - Returns: False for a value that is not an id, for an id that no session
-    ///   has, and for a session that the viewer can see.
-    /// - Throws: Each error of the directory.
-    private func isHidden(_ value: String) async throws -> Bool {
-        guard externalViewer != nil, let id = SessionsToolInput.fullSessionID(value),
-            try await directory.summary(of: id) != nil
-        else {
-            return false
-        }
-        return try await summary(of: id) == nil
     }
 
     /// The session that the name of an `@` term names, through the one resolver.

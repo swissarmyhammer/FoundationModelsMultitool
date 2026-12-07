@@ -43,10 +43,16 @@ import ULID
 /// - A cursor of a different query or of a different preferred folder gives
 ///   ``SessionSearchError/invalidCursor(_:)``.
 /// - The same request gives the same page while the index does not change.
-/// - A cross reference of an item to a session has the id of that session and no
-///   moniker. The query has ids in the place of the names of sessions, so a
-///   moniker adds nothing, and it would let an external client test the name of a
-///   session that it cannot see.
+/// - ``SessionQueryRequest/canSeeTarget`` goes to each search and each test of
+///   the registry (`canSeeTarget:`). It is the one protection of a session that
+///   the caller cannot see: a reference to it is not there for any term, with its
+///   id or its moniker.
+/// - The references of a hit come from `SearchHit.metadata`, which has no hidden
+///   reference. The searcher never shows a reference from `SearchHit.item` or
+///   from its block.
+/// - A cross reference of an item to a session has the id of that session in
+///   upper case. A moniker adds nothing, because the query has ids in the place
+///   of the names of sessions.
 public protocol SessionQuerySearcher: SessionTranscriptSearcher {
     /// One page of the sessions that match a query.
     ///
@@ -78,6 +84,28 @@ public struct SessionQueryRequest: Sendable, Equatable, Codable {
     /// searcher applies it apart from the query. It does not filter the sessions
     /// of other agents.
     public var visible: Set<ULID>?
+
+    /// Whether the caller can see the target of a cross reference, for the
+    /// `canSeeTarget:` argument of the search of the registry. `nil` when the
+    /// caller can see each session.
+    ///
+    /// The searcher gives it to each search and each test of the registry. The
+    /// registry then removes each reference to a session out of ``visible``
+    /// before it tests an item, so a term with the id or the moniker of a hidden
+    /// session matches as one of a session that does not exist. A reference to
+    /// an item of another noun stays.
+    public var canSeeTarget: TargetVisibility? {
+        guard let visible else {
+            return nil
+        }
+        let ids = Set(visible.map(\.ulidString))
+        return { reference in
+            reference.noun != SessionQueryRequest.sessionNoun || ids.contains(reference.id.uppercased())
+        }
+    }
+
+    /// The noun of a cross reference to a session.
+    public static let sessionNoun = "session"
 
     /// The folder of the tab or of the caller session, or `nil` for none. Its
     /// sessions are the first group of each list, before the sessions of each

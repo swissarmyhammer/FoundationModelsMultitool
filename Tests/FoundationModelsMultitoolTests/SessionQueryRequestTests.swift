@@ -169,8 +169,8 @@ struct SessionQueryRequestTests {
             defaultQuery: try SearchQuery(parsing: "not:archived", timeZone: .gmt))
         let visible = request.visible.map { Set($0.map(\.ulidString)) }
         return try await searcher.search(
-            query: request.query, limit: limit, snippetLength: nil, cursor: cursor,
-            visible: { visible?.contains($0) ?? true })
+            query: request.query, limit: limit, snippet: nil, cursor: cursor,
+            visible: { visible?.contains($0) ?? true }, canSeeTarget: request.canSeeTarget)
     }
 
     /// One session as an item of a catalog of the registry.
@@ -566,9 +566,6 @@ struct SessionQueryRequestTests {
         /// The registry reads the two as equal.
         var hasKelvinSign = false
 
-        /// Whether a client can tell a hidden target from a missing one now.
-        var isFault = false
-
         /// The form, as the test report names the case.
         var testDescription: String { hasKelvinSign ? "\(text) with the Kelvin sign" : text }
     }
@@ -642,31 +639,26 @@ struct SessionQueryRequestTests {
         }
     }
 
-    /// A case with `isFault` is a known issue. The one protection is a test of the
-    /// registry for the target of a reference (^3szpszn). With it, the replacement of
-    /// a hidden id in the reader goes away. Then these cases fail because they have
-    /// no issue. Remove `isFault` and `withKnownIssue`.
+    /// The one protection is the test of the registry for the target of a
+    /// reference (`canSeeTarget:`), so each key, each form of the id and the cursor
+    /// tell nothing about a hidden session.
     @Test(
         "a client cannot tell a hidden target from a target that does not exist",
         arguments: [
             TargetForm(text: "@%"), TargetForm(text: "x || @%"), TargetForm(text: "parent:%"),
             TargetForm(text: "session:%"), TargetForm(text: "^%"), TargetForm(text: "id:%"),
-            TargetForm(text: "-@%", isFault: true), TargetForm(text: "-parent:%", isFault: true),
-            TargetForm(text: "budget -(#bug || @%)", isFault: true), TargetForm(text: "#%", isFault: true),
+            TargetForm(text: "-@%"), TargetForm(text: "-parent:%"),
+            TargetForm(text: "budget -(#bug || @%)"), TargetForm(text: "#%"),
             TargetForm(text: "@%", hasKelvinSign: true),
-            TargetForm(text: "parent:%", hasKelvinSign: true, isFault: true),
-            TargetForm(text: "-parent:%", hasKelvinSign: true, isFault: true),
+            TargetForm(text: "parent:%", hasKelvinSign: true),
+            TargetForm(text: "-parent:%", hasKelvinSign: true),
         ])
     func aHiddenTargetIsAsAMissingOne(form: TargetForm) async throws {
         let hidden = try await Self.outcome(of: Self.hiddenTarget, in: form)
         let missing = try await Self.outcome(of: Self.missingTarget, in: form)
 
         #expect(missing.otherQueryAcceptsCursor != true)
-        withKnownIssue("^3szpszn: the registry does not test if the viewer can see the target of a reference") {
-            #expect(hidden == missing)
-        } when: {
-            form.isFault
-        }
+        #expect(hidden == missing)
     }
 
     @Test("a full id in lower case finds the sessions that refer to it", arguments: ["@%", "parent:%"])
@@ -680,11 +672,9 @@ struct SessionQueryRequestTests {
         #expect(try await Self.found(by: request, among: [child, SessionItem(session: ULID())]) == [child.id])
     }
 
-    /// The fault is not corrected yet: a host that gives a moniker to a
-    /// reference lets an external client test the name of a hidden session. The
-    /// correction is a test of the registry for the target of a reference
-    /// (^3szpszn). When `found(by:among:)` uses it, this test fails because it
-    /// has no issue. Then remove `withKnownIssue`.
+    /// A host that gives a moniker to a reference to a hidden session tells
+    /// nothing of its name, because the registry removes the reference before
+    /// each test.
     @Test(
         "the name of a hidden parent matches as a name that no session has, also when the host gives a moniker",
         arguments: ["parent:%", "-parent:%", "session:%"])
@@ -706,9 +696,7 @@ struct SessionQueryRequestTests {
 
         #expect(request.visible == [own.id])
         #expect(foundByUnknownName == (form.hasPrefix("-") ? [own.id.ulidString] : []))
-        withKnownIssue("^3szpszn: the registry does not test if the viewer can see the target of a reference") {
-            #expect(foundByName == foundByUnknownName)
-        }
+        #expect(foundByName == foundByUnknownName)
     }
 
     @Test("the user finds the sessions that refer to a session by its id", arguments: ["@%", "parent:%"])
@@ -735,12 +723,7 @@ struct SessionQueryRequestTests {
 
         let request = try await Self.request(of: text, in: directory, viewer: .external())
 
-        let expected = try Self.expression(of: text)
-        withKnownIssue("^3szpszn: the reader replaces a hidden id until the registry tests the target") {
-            #expect(request.query.expression == expected)
-        } when: {
-            isHidden
-        }
+        #expect(request.query.expression == (try Self.expression(of: text)))
     }
 
     @Test(
@@ -1016,6 +999,49 @@ struct SessionQueryRequestTests {
 
     /// The host also gives a key that the query does not have. The answer does not
     /// have it, so a host cannot add a line to the answer.
+    /// A page with one session whose one hit has `entryID`.
+    ///
+    /// - Parameters:
+    ///   - entryID: The entry id of the hit, as the host gives it.
+    ///   - directory: The directory, which gets the session.
+    /// - Returns: The page.
+    private static func pageWithOneHit(entryID: String?, in directory: InMemorySessionDirectory) -> SessionQueryPage {
+        let session = Fixtures.summary()
+        directory.register(session)
+        let hit = SessionSearchHit(
+            entryID: entryID, kind: .plan, author: nil, date: nil, snippet: "the plan", ranges: [], terms: [],
+            messageNumber: 2)
+        return page(sessions: [SessionQueryResult(session: session.id, hitCount: 1, hits: [hit])])
+    }
+
+    @Test("a hit with no entry id gives null as its entryId, also for an empty text", arguments: [nil, ""])
+    func aHitWithNoEntryIDGivesNull(entryID: String?) async throws {
+        let directory = InMemorySessionDirectory()
+        let searcher = RecordingQuerySearcher(page: Self.pageWithOneHit(entryID: entryID, in: directory))
+
+        let reply = try await GraphQLReply.run(
+            #"{ searchSessions(query: "plan") { results { hits { entryId messageNumber } } } }"#,
+            on: SessionsGraph.endpoint(of: directory, searcher: searcher))
+
+        let results = try #require(try reply.object("searchSessions")["results"] as? [[String: Any]])
+        let hit = try #require((results.first?["hits"] as? [[String: Any]])?.first, "errors: \(reply.messages)")
+        #expect(hit["entryId"] is NSNull)
+        #expect(hit["messageNumber"] as? Int == 2)
+    }
+
+    @Test("the tool line of a hit with no entry id has no entry, also for an empty text", arguments: [nil, ""])
+    func theToolLineOfAHitWithNoEntryIDHasNoEntry(entryID: String?) async throws {
+        let directory = InMemorySessionDirectory()
+        let searcher = RecordingQuerySearcher(page: Self.pageWithOneHit(entryID: entryID, in: directory))
+        let tool = try SessionsTool(directory: directory, searcher: searcher)
+
+        let answer = try await tool.call(arguments: Fixtures.payload("search sessions", [("query", "plan")]))
+
+        let line = try #require(answer.split(separator: "\n").first { $0.contains("the plan") }, "answer: \(answer)")
+        #expect(line.contains("message 2"))
+        #expect(!line.contains("entry"))
+    }
+
     @Test("the tool names the unknown keys in one line, also when no session matches")
     func theToolNamesTheUnknownKeys() async throws {
         let searcher = RecordingQuerySearcher(page: Self.page(unknownKeys: ["error", "a\nb", "trace"]))

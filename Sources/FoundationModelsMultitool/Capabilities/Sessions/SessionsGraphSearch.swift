@@ -113,8 +113,8 @@ struct SessionsGraphTextRange: Sendable {
 
 /// The `SessionSearchHit` type: one hit in the transcript of a session.
 struct SessionsGraphSearchHit: Sendable {
-    /// The wire id of the entry that holds the snippet.
-    let entryId: String
+    /// The wire id of the entry that holds the snippet, or `nil` for none.
+    let entryId: String?
 
     /// The kind of the matched chunk.
     let kind: SessionsGraphSearchHitKind
@@ -346,10 +346,9 @@ extension SessionsGraphAPI {
             Field("entryId", at: \.entryId)
                 .description(
                     """
-                    The entry id of the message that holds it, the same text as entryId of the message. An \
-                    empty text is no entry id: the hit is in the facts of the session and in no message, or the \
-                    message has no entry id. Then do not give the empty text as the entry. Use messageNumber as the \
-                    offset of messages when it is not null.
+                    The entry id of the message that holds it, the same text as entryId of the message, or null. \
+                    Null is no entry id: the hit is in the facts of the session and in no message, or the message \
+                    has no entry id. Then use messageNumber as the offset of messages when it is not null.
                     """)
             Field("kind", at: \.kind).description("The kind of the matched chunk.")
             Field("author", at: \.author).description("The author of the chunk, or null.")
