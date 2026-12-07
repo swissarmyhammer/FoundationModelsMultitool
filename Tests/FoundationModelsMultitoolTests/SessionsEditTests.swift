@@ -441,6 +441,10 @@ struct SessionsEditTests {
             code: "INVALID_SESSION", fault: "a blank tag", fields: { [("title", newTitle), ("addTags", [" "])] },
             input: "title: \"\(newTitle)\", addTags: [\" \"]"),
         RefusalCase(
+            code: "INVALID_SESSION", fault: "a tag in addTags and in removeTags",
+            fields: { [("title", newTitle), ("addTags", ["new", "kept"]), ("removeTags", ["kept"])] },
+            input: "title: \"\(newTitle)\", addTags: [\"new\", \"kept\"], removeTags: [\"kept\"]"),
+        RefusalCase(
             code: "NOT_ARCHIVED", fault: "an unarchive", fields: { [("title", newTitle), ("archived", false)] },
             input: "title: \"\(newTitle)\", archived: false"),
         RefusalCase(

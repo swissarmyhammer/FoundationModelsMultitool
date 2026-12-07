@@ -867,7 +867,7 @@ extension SessionsGraphAPI {
             InputField("addTags", at: \.addTags).description(
                 "The tags to add. The other tags stay. \(SessionsToolText.tagRule)")
             InputField("removeTags", at: \.removeTags).description(
-                "The tags to remove. The other tags stay. It acts after addTags, so a tag in the two lists goes away.")
+                "The tags to remove. The other tags stay. A tag in addTags and in removeTags is INVALID_SESSION.")
             InputField("pinned", at: \.pinned).description("True to pin the session, false to unpin it.")
             InputField("archived", at: \.archived).description(
                 "True archives the session, as removeSession does. False unarchives it: \(unarchiveDescription) A "

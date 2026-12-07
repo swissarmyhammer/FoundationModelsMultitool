@@ -585,7 +585,7 @@ input UpdateSessionInput {
   addTags: [String!]
 
   """
-  The tags to remove. The other tags stay. It acts after addTags, so a tag in the two lists goes away.
+  The tags to remove. The other tags stay. A tag in addTags and in removeTags is INVALID_SESSION.
   """
   removeTags: [String!]
 

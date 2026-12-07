@@ -64,6 +64,16 @@ extension SessionsToolText {
         """
     }
 
+    /// The corrective of an edit with a tag in `addTags` and in `removeTags`.
+    ///
+    /// - Parameter tags: The tags in the two lists.
+    /// - Returns: The corrective.
+    static func tagsInBothLists(_ tags: Set<String>) -> String {
+        let count = tags.count
+        return "\(count) \(count == 1 ? "tag is" : "tags are") in addTags and in removeTags. Give each tag in one list. "
+            + notChangedSentence
+    }
+
     /// The corrective of a `tag session` or `untag session` call with no tag.
     static let noTags = "Give at least one tag in \(tagsParameter). \(tagRule)"
 

@@ -41,8 +41,7 @@ struct EditSession {
     /// The tags to remove.
     @Guide(
         description: """
-            Optional. The tags to remove. The other tags stay. It acts after addTags, so a tag in the two lists goes \
-            away.
+            Optional. The tags to remove. The other tags stay. A tag in addTags and in removeTags is refused.
             """)
     var removeTags: [String]?
 
@@ -74,7 +73,8 @@ extension EditSession {
 /// that is `nil` does not change.
 struct SessionChanges: Sendable {
     /// A change of the tags of a session: the tags to add and the tags to
-    /// remove. The removal acts after the add.
+    /// remove. A tag in the two lists is refused, because the call does not
+    /// say what it wants.
     struct Tags: Sendable {
         /// The tags to add, or `nil` for none. A given list must name a tag.
         let add: [String]?
@@ -103,14 +103,19 @@ struct SessionChanges: Sendable {
         ///
         /// - Parameter current: The tags that the session has.
         /// - Returns: The tags to add and the tags to remove.
-        /// - Throws: ``SessionsRefusal`` for a given list that names no tag.
+        /// - Throws: ``SessionsRefusal`` for a given list that names no tag,
+        ///   and for a tag in the two lists.
         func difference(from current: Set<String>) throws(SessionsRefusal) -> (added: Set<String>, removed: Set<String>)
         {
+            let both = Set(add ?? []).intersection(remove ?? [])
+            guard both.isEmpty else {
+                throw SessionsRefusal(.invalidSession, SessionsToolText.tagsInBothLists(both))
+            }
             let added = try add.map { texts throws(SessionsRefusal) in
                 try SessionsToolInput.tags(texts, of: current).subtracting(current)
             }
             let removed = try remove.map { texts throws(SessionsRefusal) in
-                try SessionsToolInput.tags(texts, of: current.union(added ?? []))
+                try SessionsToolInput.tags(texts, of: current)
             }
             return (added ?? [], removed ?? [])
         }

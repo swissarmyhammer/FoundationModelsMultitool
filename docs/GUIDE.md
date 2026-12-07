@@ -520,7 +520,8 @@ These are the operations that a session has as each catalog noun has them:
   that names `edit session` with `pinned` or `archived`.
 - `show session` with no `id` gives the list. `Query.session` needs the `id`.
 - `edit session` changes each field that the call gives. `addTags` adds tags and
-  `removeTags` removes tags, after the add; the other tags stay. So two callers
+  `removeTags` removes tags; the other tags stay. A tag in the two lists is
+  refused. So two callers
   do not lose a change.
 - `findSessions` of the endpoint is `Query.sessions`, and not a search.
 - `Mutation.startSession`, with the alias `start`, is the old form of
