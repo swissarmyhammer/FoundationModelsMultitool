@@ -38,13 +38,15 @@ extension LibGit2Repository {
     ///
     /// - Returns: The names, without `refs/heads/`. Empty for a repository
     ///   with no commit.
-    /// - Throws: ``LibGit2Error`` when the branches cannot be read.
+    /// - Throws: ``LibGit2Error`` when the branches cannot be read;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
     func localBranchNames() throws(LibGit2Error) -> [String] {
         let iterator = try LibGit2.makeHandle { iterator in git_branch_iterator_new(&iterator, handle, GIT_BRANCH_LOCAL) }
         defer { git_branch_iterator_free(iterator) }
         var names: [String] = []
         while let branch = try Self.nextBranch(of: iterator) {
             defer { git_reference_free(branch) }
+            try LibGit2.checkCancellation()
             names.append(try Self.name(ofBranch: branch))
         }
         return names
