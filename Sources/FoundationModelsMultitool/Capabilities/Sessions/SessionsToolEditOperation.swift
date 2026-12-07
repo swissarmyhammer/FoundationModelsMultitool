@@ -85,6 +85,10 @@ struct SessionChanges: Sendable {
 
         /// The tags to add to a session and the tags to remove from it.
         ///
+        /// A text that is equal to a tag of the session is that tag, also when
+        /// the tag is outside the tag rule. So each tag that a session has can
+        /// stay and can go away.
+        ///
         /// - Parameter current: The tags that the session has.
         /// - Returns: The tags to add and the tags to remove.
         /// - Throws: ``SessionsRefusal`` for a change that names no tag, but
@@ -93,11 +97,11 @@ struct SessionChanges: Sendable {
         {
             switch self {
             case .add(let texts):
-                return (try SessionsToolInput.tags(texts), [])
+                return (try SessionsToolInput.tags(texts, of: current).subtracting(current), [])
             case .remove(let texts):
-                return ([], try SessionsToolInput.tags(texts))
+                return ([], try SessionsToolInput.tags(texts, of: current))
             case .replace(let texts):
-                let tags = texts.isEmpty ? [] : try SessionsToolInput.tags(texts)
+                let tags = texts.isEmpty ? [] : try SessionsToolInput.tags(texts, of: current)
                 return (tags.subtracting(current), current.subtracting(tags))
             }
         }
@@ -143,11 +147,10 @@ extension SessionsToolContext {
     /// Makes each change of `changes` on a session, for `edit session`, for
     /// each operation that does a part of its work, and for their mutations.
     ///
-    /// It reads each value before the first write. The directory checks the
-    /// tags of a write before it writes them, and the tags are the first write.
-    /// A full list of tags can need two writes, so this function checks the
-    /// tags of the two before the first one. Thus a value that is not valid
-    /// changes nothing. The archive state is the last change, because an archive stops
+    /// It reads each value before the first write. The add of the tags is the
+    /// first write, and the directory refuses a tag outside the tag rule there.
+    /// The removal of a tag has no rule. Thus a value that is not valid changes
+    /// nothing. The archive state is the last change, because an archive stops
     /// the turn of the session.
     ///
     /// - Parameters:
@@ -172,9 +175,8 @@ extension SessionsToolContext {
             throw SessionsRefusal(.invalidSession, SessionsToolText.nothingToChange)
         }
 
-        if let tags, !tags.added.isEmpty, !tags.removed.isEmpty {
-            try SessionsToolInput.requireValidTags(tags.added.union(tags.removed))
-        }
+        // The add is the first write, and it refuses a tag outside the rule. So
+        // an edit with such a tag changes nothing.
         if let tags, !tags.added.isEmpty {
             summary = try await directory.addTags(tags.added, to: target)
         }

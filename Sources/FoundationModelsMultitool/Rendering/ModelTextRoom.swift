@@ -1,4 +1,5 @@
 import FoundationModelsExtras
+import Synchronization
 
 // MARK: - The room of one result in the context of the model
 //
@@ -7,7 +8,11 @@ import FoundationModelsExtras
 // of the model (`ToolContext.modelTextBudget`). The cut itself is
 // `ModelText.fitted` of FoundationModelsExtras, and the share that one result
 // gets is `ModelTextBudget.tokensForOneResult()`. This file adds only the step
-// for a result with more than one text.
+// for a result that has more than the one text.
+//
+// A token count is not additive: a tokenizer makes one token from characters on
+// the two sides of a border. Thus each decision counts the complete result, in
+// the order and the form that the model reads, and never a part of it.
 //
 // A host that gives no budget gets the full text. An inner `tools.*` call of a
 // snippet also gets no budget, because a value in a snippet uses no tokens of
@@ -20,7 +25,7 @@ import FoundationModelsExtras
 /// type reads the value one time.
 struct ModelTextRoom: Sendable {
     /// One text of a result.
-    struct Part {
+    struct Part: Sendable {
         /// The full text.
         let text: String
 
@@ -29,7 +34,20 @@ struct ModelTextRoom: Sendable {
 
         /// Gives the sentence that tells the model how to read the rest, from
         /// the offset of the rest in UTF-16 units.
-        let readingRest: (Int) -> String
+        let readingRest: @Sendable (Int) -> String
+    }
+
+    /// The text of one part for the model.
+    struct Fitted: Sendable, Equatable {
+        /// The text. A cut text ends with the mark of the cut.
+        let text: String
+
+        /// The end of the part that the model reads, in UTF-16 units from the
+        /// start of the full text.
+        let end: Int
+
+        /// `true` when the text has a mark.
+        let isCut: Bool
     }
 
     /// The budget with a fixed value of the free tokens.
@@ -81,24 +99,11 @@ struct ModelTextRoom: Sendable {
     /// - Returns: The text, with the mark of the cut when it is cut.
     /// - Throws: See ``fit(_:in:cutting:)``.
     static func fit(
-        _ text: String, in budget: ModelTextBudget?, readingRest: @escaping (Int) -> String
+        _ text: String, in budget: ModelTextBudget?, readingRest: @escaping @Sendable (Int) -> String
     ) async throws -> String {
         try await fit(text, in: budget) { room in
-            try await room.fitting([Part(text: text, readingRest: readingRest)], beside: "")[0].text
+            try await room.fitting([Part(text: text, readingRest: readingRest)]) { $0[0].text }[0].text
         }
-    }
-
-    /// The same room for the texts of a structured result.
-    ///
-    /// The model reads a structured result as JSON, and JSON adds a character
-    /// before each quote and each end of a line. Thus this room counts the
-    /// tokens of the JSON form of a text.
-    var countingJSON: ModelTextRoom {
-        let budget = budget
-        return ModelTextRoom(
-            budget: ModelTextBudget(
-                tokensLeft: budget.tokensLeft,
-                countTokens: { try await budget.countTokens(ResultRenderer.serialize(.string($0))) }))
     }
 
     /// Tells if a text fits with no cut.
@@ -130,18 +135,26 @@ struct ModelTextRoom: Sendable {
     ///
     /// - Parameters:
     ///   - parts: The texts, the most important text first.
-    ///   - fixed: The other text of the result, which is never cut.
-    /// - Returns: One text for each part, in the same order.
+    ///   - complete: Makes the complete result that the model reads from one
+    ///     text for each part. The caller makes its result with the same
+    ///     function.
+    /// - Returns: One text for each part, in the same order. When no form fits,
+    ///   the texts of the smallest result.
     /// - Throws: The error of the token counter of the host.
-    func fitting(_ parts: [Part], beside fixed: String) async throws -> [ModelText.Fitted] {
-        var whole: [ModelText.Fitted] = []
-        var smallest: [ModelText.Fitted] = []
+    func fitting(
+        _ parts: [Part], completing complete: @escaping @Sendable ([Fitted]) -> String
+    ) async throws -> [Fitted] {
+        var whole: [Fitted] = []
+        var marks: [Fitted] = []
+        var smallest: [Fitted] = []
         for part in parts {
-            let full = try await fitted(part, in: nil)
-            let mark = try await fitted(part, in: Self.noRoom)
+            let full = Fitted(try await Self.fitted(part, in: nil))
+            let mark = Fitted(try await Self.fitted(part, in: Self.noRoom))
             whole.append(full)
-            smallest.append(
-                try await budget.countTokens(full.text) <= budget.countTokens(mark.text) ? full : mark)
+            marks.append(mark)
+            // This is only the start of the search, because it counts a part
+            // alone. ``smallestResult(from:of:marks:completing:)`` corrects it.
+            smallest.append(try await countTokens(full.text) <= countTokens(mark.text) ? full : mark)
         }
         // A binary search for the number of parts that are whole, because a
         // result can have many parts and each count reads all the text.
@@ -149,35 +162,114 @@ struct ModelTextRoom: Sendable {
         var high = parts.count
         while wholeCount < high {
             let middle = (wholeCount + high + 1) / Self.searchDivisor
-            let candidate = whole[..<middle] + smallest[middle...]
-            if try await holds(fixed + candidate.map(\.text).joined()) {
+            if try await holds(complete(Array(whole[..<middle] + smallest[middle...]))) {
                 wholeCount = middle
             } else {
                 high = middle - 1
             }
         }
         guard wholeCount < parts.count else { return whole }
-        // Also the smallest forms do not fit, and the first text is smaller than
-        // its mark. A mark would use more tokens and lose the text.
-        guard smallest[wholeCount].isCut else { return smallest }
-        let others = whole[..<wholeCount] + smallest[(wholeCount + 1)...]
-        let cut = try await fitted(
-            parts[wholeCount], beside: fixed + others.map(\.text).joined(), in: budget)
-        return whole[..<wholeCount] + [cut] + smallest[(wholeCount + 1)...]
+        var texts = Array(whole[..<wholeCount] + smallest[wholeCount...])
+        var cutIndex = wholeCount
+        if try await !holds(complete(texts)) {
+            let result = try await smallestResult(from: texts, of: whole, marks: marks, completing: complete)
+            guard let index = result.cutIndex else { return result.texts }
+            (texts, cutIndex) = (result.texts, index)
+        }
+        texts[cutIndex] = try await cut(parts[cutIndex], at: cutIndex, of: texts, completing: complete)
+        return texts
+    }
+
+    /// Finds the smallest result, when the result with the smallest form of each
+    /// part alone does not fit.
+    ///
+    /// Each step changes one part between its full text and its mark, and keeps
+    /// the change when the complete result is smaller. With an equal count, the
+    /// shorter result is the smaller one: two such steps together can save a
+    /// token. The search stops at the first result that fits.
+    ///
+    /// - Parameters:
+    ///   - start: The texts at the start, one for each part.
+    ///   - whole: The full text of each part.
+    ///   - marks: The mark alone of each part.
+    ///   - complete: See ``fitting(_:completing:)``.
+    /// - Returns: The texts, and the part whose mark made the result fit, or
+    ///   `nil` when no mark did.
+    /// - Throws: The error of the token counter of the host.
+    private func smallestResult(
+        from start: [Fitted], of whole: [Fitted], marks: [Fitted],
+        completing complete: @Sendable ([Fitted]) -> String
+    ) async throws -> (texts: [Fitted], cutIndex: Int?) {
+        var texts = start
+        var result = complete(texts)
+        var size = (tokens: try await countTokens(result), units: result.utf16.count)
+        var isSmaller = true
+        while isSmaller {
+            isSmaller = false
+            for index in texts.indices {
+                var candidate = texts
+                candidate[index] = texts[index].isCut ? whole[index] : marks[index]
+                result = complete(candidate)
+                let candidateSize = (tokens: try await countTokens(result), units: result.utf16.count)
+                guard candidateSize < size else { continue }
+                (texts, size, isSmaller) = (candidate, candidateSize, true)
+                if try await holds(result) { return (texts, texts[index].isCut ? index : nil) }
+            }
+        }
+        return (texts, nil)
+    }
+
+    /// Cuts one part, so that the complete result fits.
+    ///
+    /// `ModelText.fitted` searches the cut. Its counter gets the text of the
+    /// part, and counts the complete result with that text. The function asks
+    /// for the sentence of a cut immediately before it counts that cut, thus the
+    /// end of the sentence is the end of the counted text.
+    ///
+    /// - Parameters:
+    ///   - part: The part.
+    ///   - index: The place of the part in `texts`.
+    ///   - texts: The text of each part. The result with the mark of `part`
+    ///     fits.
+    ///   - complete: See ``fitting(_:completing:)``.
+    /// - Returns: The text of the part.
+    /// - Throws: The error of the token counter of the host.
+    private func cut(
+        _ part: Part, at index: Int, of texts: [Fitted], completing complete: @escaping @Sendable ([Fitted]) -> String
+    ) async throws -> Fitted {
+        let budget = budget
+        let full = Fitted(try await Self.fitted(part, in: nil))
+        let lastEnd = Mutex(0)
+        let counting = ModelTextBudget(tokensLeft: budget.tokensLeft) { text in
+            var texts = texts
+            texts[index] =
+                text == full.text ? full : Fitted(text: text, end: lastEnd.withLock { $0 }, isCut: true)
+            return try await budget.countTokens(complete(texts))
+        }
+        let recording = Part(text: part.text, offset: part.offset) { end in
+            lastEnd.withLock { $0 = end }
+            return part.readingRest(end)
+        }
+        return Fitted(try await Self.fitted(recording, in: counting))
     }
 
     /// Makes one part fit in a budget.
     ///
     /// - Parameters:
     ///   - part: The part.
-    ///   - fixed: The other text of the result. The default is no text.
     ///   - budget: The budget, or `nil` for no limit.
     /// - Returns: The text for the model.
     /// - Throws: The error of the token counter of the host.
-    private func fitted(
-        _ part: Part, beside fixed: String = "", in budget: ModelTextBudget?
-    ) async throws -> ModelText.Fitted {
-        try await ModelText.fitted(
-            part.text, from: part.offset, beside: fixed, in: budget, readingRest: part.readingRest)
+    private static func fitted(_ part: Part, in budget: ModelTextBudget?) async throws -> ModelText.Fitted {
+        try await ModelText.fitted(part.text, from: part.offset, in: budget, readingRest: part.readingRest)
+    }
+}
+
+extension ModelTextRoom.Fitted {
+    /// Takes the text that `ModelText.fitted` made.
+    ///
+    /// - Parameter fitted: The text.
+    init(_ fitted: ModelText.Fitted) {
+        self.init(text: fitted.text, end: fitted.end, isCut: fitted.isCut)
     }
 }

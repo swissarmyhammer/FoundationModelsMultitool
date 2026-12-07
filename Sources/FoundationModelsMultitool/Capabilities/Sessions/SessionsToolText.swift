@@ -89,8 +89,10 @@ enum SessionsToolText {
     static let emptyInbox = "No unread messages."
 
     /// The rule of a valid tag, for each corrective about a tag.
-    static let tagRule =
-        "A tag has 1 to \(SessionsToolInput.maximumTagLength) characters: letters, digits, -, _, : and ."
+    static let tagRule = """
+        A tag has 1 to \(SessionTagRule.lengthLimit) characters: letters, digits and \
+        \(SessionTagRule.punctuation.map(String.init).sorted().joined(separator: " "))
+        """
 
     /// The mark of the caller session in a listing and in the facts.
     static let callerMark = "(you)"
