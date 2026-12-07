@@ -75,6 +75,49 @@ struct EnvironmentSearchTests {
             .buildRegistry()
     }
 
+    /// The first sentence of the description of `tools.environment.now` before
+    /// 2026-12-07. It has no word of the queries "current date" and "what time is
+    /// it", which a person asks with.
+    static let earlierNowSentence = "now gives the date and the time now."
+
+    /// The first sentence of the description of `tools.environment.now` now.
+    static let nowSentence = "now gives the current date and the current time: what time is it, and what day is it."
+
+    /// An entry with ``earlierNowSentence`` in place of ``nowSentence``, in each
+    /// text: the description, and the doc comment and the source, which the block
+    /// of the entry has.
+    ///
+    /// - Parameter entry: The entry of `tools.environment.now`.
+    /// - Returns: The entry with the earlier text.
+    private static func withTheEarlierNowText(_ entry: APISurface.Entry) -> APISurface.Entry {
+        let earlier = { (text: String) in text.replacingOccurrences(of: nowSentence, with: earlierNowSentence) }
+        let descriptor = entry.descriptor
+        return APISurface.Entry(
+            path: entry.path, group: entry.group,
+            descriptor: ToolDescriptor(
+                name: descriptor.name, description: earlier(descriptor.description),
+                declaration: descriptor.declaration, doc: earlier(descriptor.doc), example: descriptor.example,
+                source: earlier(descriptor.source), signature: descriptor.signature))
+    }
+
+    /// The entries of a registry, with the earlier text of `tools.environment.now`.
+    ///
+    /// - Parameter registry: The registry.
+    /// - Returns: The entries, in their order.
+    /// - Throws: An error when an entry of now has a word of the new text after
+    ///   the change, so the fixture is not the earlier text.
+    private static func entriesWithTheEarlierNowText(of registry: MultiTool.Registry) throws -> [APISurface.Entry] {
+        try registry.surface.entries.map { entry in
+            guard entry.path == nowPath else {
+                return entry
+            }
+            let earlier = withTheEarlierNowText(entry)
+            let texts = [earlier.renderBlock(), earlier.searchDescription, earlier.descriptor.doc]
+            try #require(texts.allSatisfy { !$0.contains("current") && !$0.contains("what") })
+            return earlier
+        }
+    }
+
     // MARK: - Tests
 
     /// Each query ranks the environment verb that answers it first.
@@ -87,5 +130,23 @@ struct EnvironmentSearchTests {
         let paths = try await searcher.entries(forPlainText: verbQuery.query, limit: Self.firstMatchOnly).map(\.id)
 
         #expect(paths == [verbQuery.firstPath], "the matches for \"\(verbQuery.query)\" were \(paths)")
+    }
+
+    /// The text of 2026-12-07 corrected these cases. This test keeps the earlier
+    /// text as its fixture, and shows that the tests of these queries pass
+    /// because of the words of the text, and not because of a change of the
+    /// ranking alone.
+    @Test(
+        "the earlier text of now has no word of these queries, so the words of the text decide",
+        arguments: verbQueries.filter { $0.firstPath == nowPath })
+    func theEarlierNowTextDoesNotRankNowFirst(_ verbQuery: VerbQuery) async throws {
+        let repository = try TemporaryGitRepository()
+        let registry = try Self.makeRegistry(over: repository)
+        let searcher = SearchToolsTool.makeSearcher(
+            over: try Self.entriesWithTheEarlierNowText(of: registry), selection: nil, embedder: nil)
+
+        let paths = try await searcher.entries(forPlainText: verbQuery.query, limit: Self.firstMatchOnly).map(\.id)
+
+        #expect(paths.first != verbQuery.firstPath, "the matches for \"\(verbQuery.query)\" were \(paths)")
     }
 }
