@@ -326,10 +326,9 @@ struct SessionsGraphExternalSessionPage: Sendable {
     ///
     /// - Parameters:
     ///   - page: The page.
-    ///   - visibility: The sessions that the viewer can see.
-    /// - Throws: The error of the directory.
-    init(_ page: ExternalSessionPage, visibleTo visibility: SessionsVisibility) async throws {
-        sessions = try await visibility.hidingContinuations(of: page.sessions).map(SessionsGraphExternalSession.init)
+    ///   - sessions: The sessions of the page, as the viewer can see them.
+    init(_ page: ExternalSessionPage, sessions: [SessionsVisibleExternalSession]) {
+        self.sessions = sessions.map(SessionsGraphExternalSession.init)
         indexState = SessionsGraphExternalIndexState(page.indexState)
         nextCursor = page.nextCursor
         unreadableSources = page.unreadableSources
@@ -376,10 +375,11 @@ struct SessionsGraphExternalSessionChange: Sendable {
 
     /// Makes the object of a change of the host.
     ///
-    /// - Parameter visible: The change, as the viewer can see it.
-    init(_ visible: SessionsGraphVisibleExternalChange) {
-        let change = visible.change
-        changed = visible.changed.map(SessionsGraphExternalSession.init)
+    /// - Parameters:
+    ///   - change: The change.
+    ///   - changed: The changed sessions, as the viewer can see them.
+    init(_ change: ExternalSessionChange, changed: [SessionsVisibleExternalSession]) {
+        self.changed = changed.map(SessionsGraphExternalSession.init)
         removed = change.removed.map(SessionsGraphExternalSessionKey.init)
         indexState = SessionsGraphExternalIndexState(change.indexState)
         folderIndexState = change.folderIndexState.map(SessionsGraphExternalIndexState.init)
@@ -462,9 +462,9 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphExternalSessionPage {
         try await Self.coding {
             let listArguments = arguments.listArguments(callerFolder: try await context.callerFolderOfDot())
-            return try await SessionsGraphExternalSessionPage(
-                SessionsToolContext.externalSessions(listArguments, with: context.externalSessionHost),
-                visibleTo: context.sessions)
+            let page = try await SessionsToolContext.externalSessions(listArguments, with: context.externalSessionHost)
+            return SessionsGraphExternalSessionPage(
+                page, sessions: try await context.sessions.hidingContinuations(of: page.sessions))
         }
     }
 
@@ -670,7 +670,7 @@ extension SessionsGraphAPI {
             at: { (change: SessionsGraphVisibleExternalChange) in
                 { (_: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
                     -> SessionsGraphExternalSessionChange in
-                    SessionsGraphExternalSessionChange(change)
+                    SessionsGraphExternalSessionChange(change.change, changed: change.changed)
                 }
             },
             atSub: SessionsGraphResolver.externalSessionChanges

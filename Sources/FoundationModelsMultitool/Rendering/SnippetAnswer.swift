@@ -24,7 +24,7 @@ struct SnippetAnswer {
 
     /// One text of the answer that the budget can cut, and the fixed text
     /// before it.
-    private struct Section {
+    private struct Section: Sendable {
         /// The fixed text before ``text``, which is never cut.
         let lead: String
 
@@ -80,7 +80,20 @@ struct SnippetAnswer {
 
     /// The full text of the answer, with no cut.
     var wholeText: String {
-        sections.map { $0.lead + $0.text }.joined() + closing
+        let sections = sections
+        return Self.answer(sections, texts: sections.map(\.text), closing: closing)
+    }
+
+    /// The complete text of an answer. Each size of an answer comes from this
+    /// text, in this order.
+    ///
+    /// - Parameters:
+    ///   - sections: The sections, which give the fixed text before each text.
+    ///   - texts: The text of each section, full or cut.
+    ///   - closing: The end of the answer.
+    /// - Returns: The text.
+    private static func answer(_ sections: [Section], texts: [String], closing: String) -> String {
+        zip(sections, texts).map { $0.lead + $1 }.joined() + closing
     }
 
     /// The text that a model reads.
@@ -125,7 +138,7 @@ struct SnippetAnswer {
         let sources: [FullTextStore.Source]
 
         /// The text of each section for the model.
-        let texts: [ModelText.Fitted]
+        let texts: [ModelTextRoom.Fitted]
 
         /// The complete text that the model reads, with each fixed text.
         let answer: String
@@ -155,8 +168,8 @@ struct SnippetAnswer {
         return smallest
     }
 
-    /// Makes the texts of the sections fit in a room, beside the fixed text of
-    /// the answer.
+    /// Makes the texts of the sections fit in a room, as parts of the complete
+    /// answer.
     ///
     /// - Parameters:
     ///   - sections: The sections.
@@ -174,9 +187,12 @@ struct SnippetAnswer {
                     + "return \(MultiTool.fullTextGlobalName)(\"\(source.id)\").slice(\($0));"
             }
         }
-        let texts = try await room.fitting(parts, beside: sections.map(\.lead).joined() + closing)
-        return Form(
-            sources: sources, texts: texts, answer: zip(sections, texts).map { $0.lead + $1.text }.joined() + closing)
+        let closing = closing
+        let complete = { @Sendable (texts: [ModelTextRoom.Fitted]) in
+            Self.answer(sections, texts: texts.map(\.text), closing: closing)
+        }
+        let texts = try await room.fitting(parts, completing: complete)
+        return Form(sources: sources, texts: texts, answer: complete(texts))
     }
 
     /// The texts that the budget can cut, the most important text first.

@@ -225,42 +225,24 @@ final class SessionsGraphChangeFeed: Sendable {
     }
 }
 
-// MARK: - The change type and the arguments
+// MARK: - The change and the arguments
 
-/// The `SessionChange` type: one change of the sessions, in the shape of
-/// EXTRAS-9 rule 9.
-///
-/// One change names one session, in `added` or in `changed`.
-struct SessionsGraphChange: Hashable, Sendable {
-    /// The cursor that resumes the subscription after this change.
-    let cursor: String
-
-    /// The time of the change.
-    let at: DateTime
-
-    /// The session that the change added, or none.
-    let added: [ToolkitID]
-
-    /// The session that the change changed, or none.
-    let changed: [ToolkitID]
-
-    /// The sessions that the change removed: none, because the directory
-    /// removes no session. An archived session stays, and its archive is a
+extension IDChange {
+    /// Makes the change of one entry of the change log of the sessions. One
+    /// change names one session, in `added` or in `changed`. The directory
+    /// removes no session: an archived session stays, and its archive is a
     /// change.
-    var removed: [ToolkitID] {
-        []
-    }
-
-    /// Makes the change of one entry of the change log.
     ///
     /// - Parameter entry: The entry, which gives the cursor, the time and the
     ///   session.
     init(_ entry: ChangeLogEntry<SessionsGraphChangeEvent>) {
-        let session = [ToolkitID(entry.event.sessionID.ulidString)]
-        cursor = entry.cursor
-        at = DateTime(entry.at)
-        added = entry.event.kind == .added ? session : []
-        changed = entry.event.kind == .changed ? session : []
+        let session = [entry.event.sessionID.ulidString]
+        let ids =
+            switch entry.event.kind {
+            case .added: ChangedIDs(added: session)
+            case .changed: ChangedIDs(changed: session)
+            }
+        self.init(cursor: entry.cursor, at: entry.at, ids: ids)
     }
 }
 
@@ -309,7 +291,7 @@ extension SessionsGraphAPI {
     ///
     /// - Returns: The type.
     static func changeType() -> SchemaType {
-        Type(SessionsGraphChange.self, as: "SessionChange") {
+        Type(IDChange.self, as: "SessionChange") {
             Field("cursor", at: \.cursor).description("The cursor that resumes the subscription after this change.")
             Field("at", at: \.at).description("The time of the change.")
             Field("added", at: \.added).description("The session that started: new, restored or forked.")
@@ -337,8 +319,8 @@ extension SessionsGraphAPI {
         SubscriptionField(
             "changes",
             at: { (entry: ChangeLogEntry<SessionsGraphChangeEvent>) in
-                { (_: SessionsGraphContext, _: SessionsGraphChangesArguments) async throws -> SessionsGraphChange in
-                    SessionsGraphChange(entry)
+                { (_: SessionsGraphContext, _: SessionsGraphChangesArguments) async throws -> IDChange in
+                    IDChange(entry)
                 }
             },
             atSub: SessionsGraphResolver.changes

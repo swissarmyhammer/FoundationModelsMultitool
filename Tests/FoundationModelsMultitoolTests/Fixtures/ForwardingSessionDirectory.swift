@@ -17,6 +17,23 @@ final class SessionDirectoryReads: Sendable {
     }
 }
 
+/// Records the sessions that a caller asked a session directory to change.
+final class SessionDirectoryTargets: Sendable {
+    /// The ids.
+    private let storedIDs = Mutex<[ULID]>([])
+
+    /// The id of the session of each change and of the source of each fork, the
+    /// oldest first.
+    var ids: [ULID] { storedIDs.withLock { $0 } }
+
+    /// Records one change.
+    ///
+    /// - Parameter id: The session.
+    func add(_ id: ULID) {
+        storedIDs.withLock { $0.append(id) }
+    }
+}
+
 /// A session directory that is a value type: each call goes to a backing
 /// `InMemorySessionDirectory`. A test of the one endpoint of each directory
 /// uses it as a directory with no identity, and a test of a server that
@@ -37,6 +54,9 @@ struct ForwardingSessionDirectory: SessionDirectory {
 
     /// The counter of the reads, or `nil`.
     var reads: SessionDirectoryReads? = nil
+
+    /// The recorder of the changed sessions, or `nil`.
+    var targets: SessionDirectoryTargets? = nil
 
     /// The roots that ``unreadableRecordingRoots()`` gives.
     var unreadableRoots: [URL] = []
@@ -86,6 +106,7 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// - Throws: `SessionDirectoryError.forkUnsupported` when ``canFork`` is
     ///   false, else the error of the backing directory.
     func fork(_ request: SessionForkRequest) async throws -> SessionSummary {
+        targets?.add(request.sourceID)
         guard canFork else {
             throw SessionDirectoryError.forkUnsupported
         }
@@ -100,7 +121,8 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// - Returns: The summary with the new tags.
     /// - Throws: The error of the backing directory.
     func addTags(_ tags: Set<String>, to id: ULID) async throws -> SessionSummary {
-        try await backing.addTags(tags, to: id)
+        targets?.add(id)
+        return try await backing.addTags(tags, to: id)
     }
 
     /// Removes tags in the backing directory.
@@ -111,7 +133,8 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// - Returns: The summary with the tags that stay.
     /// - Throws: The error of the backing directory.
     func removeTags(_ tags: Set<String>, from id: ULID) async throws -> SessionSummary {
-        try await backing.removeTags(tags, from: id)
+        targets?.add(id)
+        return try await backing.removeTags(tags, from: id)
     }
 
     /// Sets a title in the backing directory.
@@ -122,7 +145,8 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// - Returns: The summary with the new title.
     /// - Throws: The error of the backing directory.
     func setTitle(_ title: String, of id: ULID) async throws -> SessionSummary {
-        try await backing.setTitle(title, of: id)
+        targets?.add(id)
+        return try await backing.setTitle(title, of: id)
     }
 
     /// Pins or unpins a session in the backing directory.
@@ -133,7 +157,8 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// - Returns: The summary after the change.
     /// - Throws: The error of the backing directory.
     func setPinned(_ pinned: Bool, of id: ULID) async throws -> SessionSummary {
-        try await backing.setPinned(pinned, of: id)
+        targets?.add(id)
+        return try await backing.setPinned(pinned, of: id)
     }
 
     /// Marks a session as used in the backing directory.
@@ -184,7 +209,8 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// - Returns: The summary of the archived session.
     /// - Throws: The error of the backing directory.
     func archive(_ id: ULID, by archiver: SessionMessageSender) async throws -> SessionSummary {
-        try await backing.archive(id, by: archiver)
+        targets?.add(id)
+        return try await backing.archive(id, by: archiver)
     }
 
     /// Unarchives a session in the backing directory.
@@ -195,7 +221,8 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// - Returns: The summary of the session after the call.
     /// - Throws: The error of the backing directory.
     func unarchive(_ id: ULID, by unarchiver: SessionMessageSender) async throws -> SessionSummary {
-        try await backing.unarchive(id, by: unarchiver)
+        targets?.add(id)
+        return try await backing.unarchive(id, by: unarchiver)
     }
 
     /// The events of the backing directory.

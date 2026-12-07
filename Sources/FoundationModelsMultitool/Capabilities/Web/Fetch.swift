@@ -203,21 +203,43 @@ extension Fetch {
     ) async throws -> FetchResult {
         try await ModelTextRoom.fit(result, in: budget) { room in
             guard try await !room.holds(result.generatedContent.jsonString) else { return result }
-            let content = result.content
-            let pageOffset = { (end: Int) in
-                offset + content[..<String.Index(utf16Offset: end, in: content)].count
+            let part = ModelTextRoom.Part(text: result.content) {
+                "Call \(verb) with offset \(pageOffset(of: $0, in: result, from: offset)) to read on."
             }
-            var fitted = result
-            // The count has the keys of the result of a part, with the largest
-            // offset that it can have.
-            fitted.content = ""
-            fitted.nextOffset = offset + content.count
-            let part = ModelTextRoom.Part(text: content) { "Call \(verb) with offset \(pageOffset($0)) to read on." }
-            let text = try await room.countingJSON.fitting([part], beside: fitted.generatedContent.jsonString)[0]
-            fitted.content = text.text
-            fitted.nextOffset = text.isCut ? pageOffset(text.end) : result.nextOffset
-            return fitted
+            let texts = try await room.fitting([part]) {
+                showing($0[0], of: result, from: offset).generatedContent.jsonString
+            }
+            return showing(texts[0], of: result, from: offset)
         }
+    }
+
+    /// The result with the content that fits.
+    ///
+    /// - Parameters:
+    ///   - text: The content that fits.
+    ///   - result: The full result.
+    ///   - offset: The character offset of the window.
+    /// - Returns: The result. A cut content changes `nextOffset`.
+    private static func showing(
+        _ text: ModelTextRoom.Fitted, of result: FetchResult, from offset: Int
+    ) -> FetchResult {
+        guard text.isCut else { return result }
+        var shown = result
+        shown.content = text.text
+        shown.nextOffset = pageOffset(of: text.end, in: result, from: offset)
+        return shown
+    }
+
+    /// The character offset in the page of a place in a window.
+    ///
+    /// - Parameters:
+    ///   - end: The place, in UTF-16 units of the window.
+    ///   - result: The full result, whose content is the window.
+    ///   - offset: The character offset of the window.
+    /// - Returns: The character offset.
+    private static func pageOffset(of end: Int, in result: FetchResult, from offset: Int) -> Int {
+        let content = result.content
+        return offset + content[..<String.Index(utf16Offset: end, in: content)].count
     }
 
     /// Checks the arguments and makes the request of the reader.
