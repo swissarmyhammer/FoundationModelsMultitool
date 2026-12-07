@@ -834,23 +834,34 @@ struct SessionQueryRequestTests {
         #expect(refusal.message.contains(place), "message: \(refusal.message)")
     }
 
-    /// The number of groups of a very deep query. A parser that is recursive needs
-    /// more than the stack of a thread for it.
-    static let deepGroupCount = 100_000
+    /// The number of levels of a very deep query: the depth that the registry
+    /// tests (48e17f3). A walk with recursion needs more than the stack of a thread
+    /// for it.
+    static let deepLevelCount = 100_000
 
-    /// The parser of the registry is recursive, so the query stops the process. The
-    /// body is an exit test, so that only its own process stops. When the registry
-    /// has the correction, this test fails because it has no issue. Then remove
-    /// `withKnownIssue` (^3szpszn).
-    @Test("a query with very many groups does not stop the process")
+    /// A query that the registry parses into an expression of
+    /// ``deepLevelCount`` levels: each level is one "not" with one "and".
+    /// No item has the word "absent", so each "and" below a "not" fails, and each
+    /// session of the catalog passes the query.
+    static let deepQuery =
+        word + " " + String(repeating: "-(absent ", count: deepLevelCount) + "missing"
+        + String(repeating: ")", count: deepLevelCount)
+
+    /// The body is an exit test, so that a stack overflow stops only its own
+    /// process, and the other tests report.
+    @Test("a very deep query goes through the reader, the search and the cursor of the next page")
     func aDeepQueryDoesNotStopTheProcess() async {
-        await withKnownIssue("^3szpszn: the parser of the registry is recursive") {
-            await #expect(processExitsWith: .success) {
-                let count = SessionQueryRequestTests.deepGroupCount
-                let text = String(repeating: "(", count: count) + "budget" + String(repeating: ")", count: count)
-                let visibility = SessionsVisibility(directory: InMemorySessionDirectory(), viewer: nil)
-                _ = try await visibility.query(of: text, callerFolder: nil, timeZone: .gmt)
-            }
+        await #expect(processExitsWith: .success) {
+            let items = [SessionItem(session: ULID()), SessionItem(session: ULID())]
+            let request = try await SessionQueryRequestTests.request(of: SessionQueryRequestTests.deepQuery)
+
+            let first = try await SessionQueryRequestTests.registryPage(of: request, among: items, limit: 1)
+            let cursor = try #require(first.next)
+            let next = try await SessionQueryRequestTests.registryPage(
+                of: request, among: items, limit: 1, cursor: SearchCursor(cursor.description))
+
+            #expect(request.query.expression.terms.count == SessionQueryRequestTests.deepLevelCount + 2)
+            #expect(Set((first.hits + next.hits).map(\.id)) == Set(items.map(\.id)))
         }
     }
 

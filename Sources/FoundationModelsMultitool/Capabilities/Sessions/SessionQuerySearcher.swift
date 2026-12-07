@@ -54,8 +54,10 @@ public protocol SessionQuerySearcher: SessionTranscriptSearcher {
     ///   the page.
     /// - Returns: The page of sessions, each one with its hits.
     /// - Throws: ``SessionSearchError/invalidCursor(_:)`` for a cursor that the
-    ///   searcher cannot use, which the endpoint gives as `INVALID_CURSOR`. Each
-    ///   other error is `SEARCH_FAILED`.
+    ///   searcher cannot use, which the endpoint gives as `INVALID_CURSOR`. This
+    ///   includes a text that `SearchCursor(_:)` does not read, a cursor of a
+    ///   different query and a cursor of an earlier version of the registry,
+    ///   which gives `SearchCursorMismatch`. Each other error is `SEARCH_FAILED`.
     func search(_ request: SessionQueryRequest) async throws -> SessionQueryPage
 }
 

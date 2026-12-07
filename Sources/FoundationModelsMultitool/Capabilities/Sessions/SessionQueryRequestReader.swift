@@ -55,10 +55,14 @@ extension SessionsVisibility {
     func query(of text: String, callerFolder: URL?, timeZone: TimeZone) async throws -> SearchQuery {
         let query = try Self.parsedQuery(of: text, timeZone: timeZone)
         let candidates = try await nameCandidates(for: query.expression)
-        let expression = try await query.expression.mappingTerms { term, isExcluded in
-            try await resolved(term, callerFolder: callerFolder, isExcluded: isExcluded, among: candidates)
+        let expression = query.expression
+        var terms: [SearchQuery.Term] = []
+        // A loop and not a `map`: each term can await the directory.
+        for (term, isExcluded) in zip(expression.terms, expression.termsBelowNot) {
+            terms.append(
+                try await resolved(term, callerFolder: callerFolder, isExcluded: isExcluded, among: candidates))
         }
-        return SearchQuery(expression: expression, timeZone: timeZone)
+        return SearchQuery(expression: expression.replacingTerms(with: terms), timeZone: timeZone)
     }
 
     /// The id that no session has: the first ULID of the year 1970. A term with
@@ -324,79 +328,6 @@ extension SearchQuery.Expression {
         guard !terms.isEmpty else {
             return self
         }
-        guard case .and(let parts) = self else {
-            return .and([self] + terms)
-        }
-        return .and(parts + terms)
-    }
-}
-
-// MARK: - The walks with no recursion
-
-/// A client writes the query, so its depth has no limit, and a recursion can end
-/// the stack of the process. Each walk of this package over an expression is here,
-/// and has a list of its own in the place of the stack.
-extension SearchQuery.Expression {
-    /// Each term, also an excluded one. The order is not the order of the query.
-    fileprivate var terms: [SearchQuery.Term] {
-        var terms: [SearchQuery.Term] = []
-        var remaining = [self]
-        while let expression = remaining.popLast() {
-            switch expression {
-            case .term(let term): terms.append(term)
-            case .and(let parts), .or(let parts): remaining += parts
-            case .not(let inner): remaining.append(inner)
-            }
-        }
-        return terms
-    }
-
-    /// One step of ``mappingTerms(_:)``.
-    private enum MapStep {
-        /// Maps an expression, which is below a "not" when `isExcluded` is true.
-        case map(SearchQuery.Expression, isExcluded: Bool)
-
-        /// Makes an "and" from this number of mapped parts.
-        case and(Int)
-
-        /// Makes an "or" from this number of mapped parts.
-        case or(Int)
-
-        /// Makes a "not" from the last mapped part.
-        case not
-    }
-
-    /// This expression with each term replaced. The form of the expression stays.
-    ///
-    /// - Parameter transform: Gives the new term. Its second argument is true for
-    ///   a term below a "not". The calls are in the order of the query.
-    /// - Returns: The expression.
-    /// - Throws: The first error of `transform`.
-    fileprivate func mappingTerms(
-        _ transform: (SearchQuery.Term, _ isExcluded: Bool) async throws -> SearchQuery.Term
-    ) async throws -> Self {
-        var steps = [MapStep.map(self, isExcluded: false)]
-        var mapped: [Self] = []
-        while let step = steps.popLast() {
-            switch step {
-            case .map(.term(let term), let isExcluded):
-                mapped.append(.term(try await transform(term, isExcluded)))
-            case .map(.and(let parts), let isExcluded):
-                steps.append(.and(parts.count))
-                steps += parts.reversed().map { .map($0, isExcluded: isExcluded) }
-            case .map(.or(let parts), let isExcluded):
-                steps.append(.or(parts.count))
-                steps += parts.reversed().map { .map($0, isExcluded: isExcluded) }
-            case .map(.not(let inner), _):
-                steps += [.not, .map(inner, isExcluded: true)]
-            case .and(let count):
-                mapped.replaceSubrange((mapped.count - count)..., with: [.and(Array(mapped.suffix(count)))])
-            case .or(let count):
-                mapped.replaceSubrange((mapped.count - count)..., with: [.or(Array(mapped.suffix(count)))])
-            case .not:
-                mapped.append(.not(mapped.removeLast()))
-            }
-        }
-        return mapped[0]
+        return .and(conjuncts + terms)
     }
 }
