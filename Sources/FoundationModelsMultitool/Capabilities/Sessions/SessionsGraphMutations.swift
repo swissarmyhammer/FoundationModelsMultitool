@@ -192,6 +192,20 @@ enum SessionsGraphText {
         Send to your own session, or resume this session to own it.
         """
 
+    /// The corrective of a change by an external client of a session that it
+    /// sees but does not own (section 11.3). Only such a client gets it: a
+    /// session that it cannot see gives the text of a session that does not
+    /// exist.
+    ///
+    /// - Parameter id: The session.
+    /// - Returns: The corrective.
+    static func notOwned(_ id: ULID) -> String {
+        """
+        You see the session \(id.ulidString), but you do not own it, so this call cannot use it. Use your own \
+        session, or resume this session to own it.
+        """
+    }
+
     /// The corrective of a send by an external client to an address that
     /// names no session that it can see: an agent, a tag or a folder.
     ///
@@ -302,10 +316,15 @@ extension SessionsGraphContext {
     /// - Parameter id: The session id.
     /// - Returns: The summary.
     /// - Throws: The `NOT_FOUND` of the toolkit for a session that the
-    ///   viewer cannot see or does not own, and each error of the directory.
+    ///   viewer cannot see, ``SessionsRefusal`` with the same code for a
+    ///   session that it sees but does not own, and each error of the
+    ///   directory.
     func ownedSummary(_ id: ULID) async throws -> SessionSummary {
-        guard let summary = try await sessions.summary(of: id), viewerOwns(id) else {
+        guard let summary = try await sessions.summary(of: id) else {
             throw GraphQLToolkitError.notFound(kind: SessionsGraphResolver.sessionKind, id: id.ulidString)
+        }
+        guard viewerOwns(id) else {
+            throw SessionsRefusal(.notFound, SessionsGraphText.notOwned(id))
         }
         return summary
     }

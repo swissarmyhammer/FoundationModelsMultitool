@@ -261,6 +261,8 @@ struct SessionsToolTextLineTests {
         Answer("a full session id") { SessionsToolText.notAFullSessionID($0, parameter: "parent") },
         Answer("a relative folder") { SessionsToolText.relativeFolder($0, parameter: "folder") },
         Answer("a value of a parameter") { SessionsToolText.unknownValue($0, parameter: "kind", allowed: ["root"]) },
+        Answer("an address that is no short id") { SessionsToolText.notAShortID($0) },
+        Answer("a source that the host cannot read") { SessionsToolText.unreadableExternalSource($0) },
         Answer("a message address") { SessionsToolText.notAnAddress($0) },
         Answer("a message id") { SessionsToolText.notAMessageID($0) },
         Answer("a name of no session and no agent") { SessionsToolText.noSessionOrAgent($0, nearNames: [$0]) },

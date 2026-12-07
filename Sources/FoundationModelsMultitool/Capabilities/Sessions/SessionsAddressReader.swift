@@ -319,7 +319,7 @@ extension SessionsVisibility {
         case .ambiguous(let matches):
             throw Self.ambiguity(of: shortID, among: matches, outcome: SessionsToolText.notSentSentence)
         case .none:
-            throw SessionsRefusal(.invalidAddress, SessionsToolText.notAnAddress(written))
+            throw SessionsRefusal(.invalidAddress, SessionsToolText.notAShortID(written))
         }
     }
 

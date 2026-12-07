@@ -794,7 +794,7 @@ extension SessionsToolContext {
     static func refusal(for error: ExternalSessionError) -> SessionsRefusal {
         switch error {
         case .sourceUnreadable(let source):
-            SessionsRefusal(.noSourceAccess, SessionsToolText.noExternalSourceAccess(source))
+            SessionsRefusal(.noSourceAccess, SessionsToolText.unreadableExternalSource(source))
         case .unknownSession(let session):
             SessionsRefusal(.unknownExternalSession, SessionsToolText.unknownExternalSession(session))
         case .folderUnavailable(let folder):

@@ -108,8 +108,18 @@ extension SessionsToolText {
             """)
     }
 
-    /// The corrective of a source whose sessions the host cannot read, and
-    /// the line of `list external sessions` for that source.
+    /// The corrective of a call for a source whose sessions the host cannot
+    /// read: the host does not know the source, or it has no access.
+    ///
+    /// - Parameter source: The source agent.
+    /// - Returns: The text, which tells the agent to check the source, and then
+    ///   to ask the user.
+    static func unreadableExternalSource(_ source: String) -> String {
+        let cause: SessionsToolLine = "This server does not know the source \(word: source), or it has no access to it."
+        return singleLine("\(cause) Check the source first. \(own: noExternalSourceAccess(source))")
+    }
+
+    /// The line of `list external sessions` for a source with no access.
     ///
     /// - Parameter source: The source agent.
     /// - Returns: The text, which tells the agent to ask the user.
