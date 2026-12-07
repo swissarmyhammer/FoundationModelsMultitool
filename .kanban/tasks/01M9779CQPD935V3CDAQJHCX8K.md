@@ -118,6 +118,20 @@ comments:
     evidence: 0 new findings; 1 open box — Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolForkOperation.swift:29
     task: ^qjhcx8k
   timestamp: 2026-12-07T14:47:46.063919+00:00
+- actor: claude-code
+  id: 01m98pc7hah4t4c798ds4jjzfk
+  text: |-
+    ### review — by hand
+    - evidence: e60f8708, which is on origin/main b0b3384d. Files read on origin/main: `SessionsToolForkOperation.swift`, `SessionsToolText+Parameters.swift`, `SessionsGraphMutations.swift`, `Resources/skills/sessions/SKILL.md`, `Goldens/sessions.graphql`, `Goldens/operation-tool-first-sentences.txt`. No build and no test ran.
+    - verdict, `SessionsToolForkOperation.swift:29`: NOT CORRECTED.
+      - Done: the false sentence "The source does not change." is gone. The SECOND sentence of `fork session` now tells that a fork of a session that is not live opens the source, and that the messages that wait in its inbox can then start a turn of the source. The tool, the endpoint (`SessionsGraphMutations.swift:1016`) and the skill say this. The unarchive text names the fork (`SessionsToolText+Parameters.swift:53`, the `archived` field of `edit session` on main now, and `SessionsGraphMutations.swift:979`).
+      - Not done: the correction tells to put this in the FIRST sentence. The first sentence did not change: "Copy the history of a session to a new session in the same folder, which starts work at once when you give a message and can change files." (`operation-tool-first-sentences.txt:28`). e60f8708 does not change this golden. The model reads only the first sentence in the text of `op` (card, Why). Thus the failure of the finding stays: a model forks the recorded session B with no message, and it does not expect that B starts a turn.
+    - test: no test proves the change. e60f8708 changes no test. Only the golden `sessions.graphql` follows the new endpoint text. The first-sentence golden has no change, so it does not hold the effect on the source.
+    - other places: the two other "The source does not change." on main (`SessionsGraphExternal.swift:905`, `SKILL.md:240`) are for `continue external session`. Its source is a file of another agent, so the sentence is true there.
+    - rules: no limit, no time, no new declaration, no forEach in e60f8708.
+    - new findings: none.
+    - next: put the effect on the source in the first sentence of `fork session`, and make the golden `operation-tool-first-sentences.txt` again. The box stays open.
+  timestamp: 2026-12-07T16:46:16.618718+00:00
 position_column: review
 position_ordinal: '9680'
 title: A model reads the worst effect of each operation that changes something

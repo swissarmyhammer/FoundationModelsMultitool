@@ -30,6 +30,13 @@ comments:
     - Second: the message noun (list messages, show message, add message with send as an alias, edit message with read and upTo) and the entry renames of the section "The transcript unit is an entry".
     - The user rule is "nothing to be compatible with": the old fields Session.messages, SessionSearchHit.messageNumber, replyMessage, inbox and the old names of the Swift API go away in the same push. They do not stay as deprecated fields, also where rule 3 of the contract seems to keep them. TestudoApp and ACPAgent pin this package and change at their own move.
   timestamp: 2026-12-07T14:20:52.796560+00:00
+- actor: claude-code
+  id: 01m98nhe72fcae5pr4xqbepmcc
+  text: |-
+    Step 1 is on main b0b3384d (55cc8306, 2acf280e, b0b3384d): the five edits in edit session (rename and archive are aliases; pin, unpin and unarchive session give a corrective), addTags and removeTags in edit session and updateSession (a tag in both lists is INVALID_SESSION), the share noun (show, add, edit, remove share; Query.share, addShare, updateShare, removeShare; flat options; SHARE_EXISTS; unshare session alias), 23 operations, endpoint version 3. Full run 4077 green with Extras ef3ec29, Registry ad82d0a, Router e678ef3, swift-sdk 0286fc2.
+    Decided by the coordinator (2026-12-07, option A): list messages, show message and add message can go first; read inbox STAYS until the Router and Extras call markRead(_:of:) exists; then edit message comes and read inbox goes in one step. Until then read inbox is a stated name that the contract does not have (reason: no mark of some messages; Router card of markRead).
+    Open: the message noun, the entry rename; the review of step 1.
+  timestamp: 2026-12-07T16:31:38.722540+00:00
 position_column: doing
 position_ordinal: a580
 title: Each operation name is a verb and a noun of the contract

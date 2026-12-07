@@ -82,6 +82,14 @@ comments:
     - commit: d6726571 (other-root-search), not pushed
     - review: 0 findings by hand; the card stays in review until the engine part is clean
   timestamp: 2026-12-07T00:53:40.135833+00:00
+- actor: claude-code
+  id: 01m98q93zyjkg5jqqyjvy6hm8q
+  text: |-
+    ### review — 2026-12-07 (move of the session)
+    - The test of the release order (d6726571, branch other-root-search, not on main before) is on main as d6f0431b (main 6c541dcc, full run 4077 green). No box is open.
+    - Engine: `review sha b0b3384d..6c541dcc` (has d6f0431b): 0 findings; the tool rule dead-code-swift failed in its fresh build of main (Extras unknownMessage), which the pin step corrects.
+    - next: the engine again after the pin step, then done.
+  timestamp: 2026-12-07T17:02:03.262805+00:00
 position_column: review
 position_ordinal: 8a80
 title: The test of the files watch does not depend on when macOS gives an event
