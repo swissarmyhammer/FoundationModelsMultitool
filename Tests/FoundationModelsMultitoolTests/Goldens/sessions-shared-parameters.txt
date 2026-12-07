@@ -1,0 +1,39 @@
+agent
+  operations: list sessions, add session
+  text: Optional. An agent id. `list sessions`: the agent of the sessions. `add session`: the agent of the new session; the default is the AGENT.md of the folder, else the default agent.
+
+archived
+  operations: edit session, search sessions
+  text: Optional. `edit session`: true to archive the session, as `archive session` does, false to unarchive it; it needs the id. `search sessions`: true to also search the archived sessions; the default is false.
+
+folder
+  operations: add session, search sessions, list external sessions, count external sessions, continue external session
+  text: Optional. The absolute path of a folder. ~ expands. `add session`: the existing folder of the new session; the default is your folder. `continue external session`: the folder of the new session; the default is the folder of the source session. Each other operation: the folder of the sessions to find; the default is each folder. Only `add session` does not take . for your folder.
+
+id
+  operations: show session, edit session, tag session, untag session, rename session, pin session, unpin session, remove session, archive session, unarchive session, fork session, export session, share session, update share, stop sharing, read external session, continue external session
+  text: The session: its id or short id, with or without @, or @ and its slug. Only `show session` gives the list of the sessions when the id is absent. `remove session`, `archive session` and `unarchive session` need the id. `read external session` and `continue external session` need the id that `list external sessions` gives. With no id, each other operation acts on your session.
+
+limit
+  operations: list sessions, search sessions, list external sessions
+  text: Optional. The most sessions to give, 1 or more. The default is 20. `list sessions` gives at most 100, and `list external sessions` at most 50.
+
+message
+  operations: send message, reply message, add session, fork session
+  text: The full text of the message. The receiver sees only this text, but a fork also has the history of its source. Only `fork session` can have no message.
+
+source
+  operations: list external sessions, count external sessions, read external session, continue external session, rebuild external session index
+  text: The source agent: claude-code or codex. Only `list external sessions` and `count external sessions` can have no source, and then they use each source.
+
+tags
+  operations: add session, edit session, tag session, untag session
+  text: The tags. `add session`: the tags of the new session. `tag session`: the tags to add. `untag session`: the tags to remove. `edit session`: the full list of the tags, and an empty list removes each tag. Only `tag session` and `untag session` need it.
+
+thoughts
+  operations: export session, share session
+  text: Optional. True to include the thoughts of the agent. The default is false for `export session`, and true for `share session`.
+
+title
+  operations: add session, edit session, rename session
+  text: The title. `add session`: the title of the new session. `edit session` and `rename session`: the new title. Only `rename session` needs it.
