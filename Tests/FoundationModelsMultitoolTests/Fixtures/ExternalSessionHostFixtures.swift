@@ -112,7 +112,17 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// so a session that comes before it between two calls does not move the
     /// next page. False when the cursor is the place of the next session, as
     /// the host of ACPAgent gives it now.
+    ///
+    /// True models the cursor that the host of ACPAgent must give (the open
+    /// review box on `SessionsToolExternalOperations.swift:213` of card
+    /// ^p0ja6sb). A test with it proves only that the tool gives the cursor
+    /// of the host unchanged, not that the cursor of the real host is stable.
     let cursorNamesLastRow: Bool
+
+    /// The date of each entry of each update stream. The host of ACPAgent
+    /// gives each entry the date of the whole session, which changes at each
+    /// new record of the session.
+    let sessionDate: Date
 
     /// The sources whose sessions the fake cannot read.
     let unreadableSources: [String]
@@ -203,6 +213,8 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     ///     last batch. The default is true.
     ///   - failsAfterUpdates: True when an update stream fails after its last
     ///     batch. It wins over `finishesUpdates`. The default is false.
+    ///   - sessionDate: The date of each entry of each update stream. The
+    ///     default is ``SessionsToolFixtures/fixedDate``.
     ///   - blocksCalls: True when a query and a continue wait until their
     ///     task is cancelled. The default is false.
     ///   - unavailableFolders: The folders in which the fake cannot make a
@@ -218,6 +230,7 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         indexState: ExternalSessionIndexState = completeIndex, nextCursor: String? = nil,
         hostPageSize: Int = .max, cursorNamesLastRow: Bool = false, unreadableSources: [String] = [],
         batches: [ExternalSessionUpdateBatch] = [], finishesUpdates: Bool = true, failsAfterUpdates: Bool = false,
+        sessionDate: Date = SessionsToolFixtures.fixedDate,
         blocksCalls: Bool = false, unavailableFolders: [URL] = [],
         folderIndexState: ExternalSessionIndexState? = nil, invalidCursor: String? = nil,
         answeredQueries: Int? = nil
@@ -230,6 +243,7 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         self.batches = batches
         self.finishesUpdates = finishesUpdates
         self.failsAfterUpdates = failsAfterUpdates
+        self.sessionDate = sessionDate
         self.blocksCalls = blocksCalls
         self.unavailableFolders = unavailableFolders
         self.folderIndexState = folderIndexState
@@ -529,7 +543,7 @@ final class FakeExternalSessionHost: ExternalSessionHost {
                 return
             }
             for batch in batches {
-                continuation.yield(batch)
+                continuation.yield(dated(batch))
             }
             if failsAfterUpdates {
                 continuation.finish(throwing: ExternalSessionHostFailure(description: Self.brokenEnd))
@@ -566,6 +580,21 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     }
 
     // MARK: - Helpers
+
+    /// A batch with ``sessionDate`` as the date of each entry, as the host of
+    /// ACPAgent gives it.
+    ///
+    /// - Parameter batch: The batch.
+    /// - Returns: The batch with the date.
+    private func dated(_ batch: ExternalSessionUpdateBatch) -> ExternalSessionUpdateBatch {
+        var dated = batch
+        dated.entries = batch.entries.map { entry in
+            var entry = entry
+            entry.timestamp = sessionDate
+            return entry
+        }
+        return dated
+    }
 
     /// The place of the first session of a page.
     ///

@@ -394,7 +394,8 @@ extension SessionsToolText {
             (["Turn \(turn.number)"] + turn.lines).joined(separator: "\n")
         }
         let next = reading.nextTurn.map { (_: Int) -> String in
-            let cursor = TranscriptCursor.after(last, in: TranscriptCursor.scope(ofExternal: reading.session)).text
+            let scope = TranscriptCursor.scope(ofExternal: reading.session)
+            let cursor = TranscriptCursor.after(last, in: reading, scope: scope).text
             return "More turns follow. To read more, use \(ReadExternalSession.opString) with cursor \(cursor)."
         }
         let tail = next ?? "This is the last turn of the session."

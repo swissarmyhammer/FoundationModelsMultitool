@@ -14,9 +14,11 @@
 // kind, its date, its author, its title and its text, together with the
 // message before it in the transcript. Thus an equal message at another place
 // does not pass the check, unless the message before it is equal too. A cursor
-// of a turn depends on the last turn that the page gives: its full text and the
-// time of each of its entries. The next turn is not complete when the read
-// stops.
+// of a turn depends on the last turn that the page gives and on the turn before
+// it: their full text. A new record of the session does not change them. The
+// time of an entry is not in the check: the host can give each entry the date
+// of the whole session, which changes at each new record. The next turn is not
+// complete when the read stops.
 
 import Foundation
 import FoundationModelsExtras
@@ -60,9 +62,9 @@ struct TranscriptCursor: Sendable, Equatable {
     /// The radix of the text of the check.
     private static let checkRadix = 16
 
-    /// What the check of a message with no entry id reads in place of the
-    /// message before it, for the first message.
-    private static let noMessageBefore = "start"
+    /// What a check reads in place of the message or the turn before its
+    /// item, when there is none.
+    private static let noItemBefore = "start"
 
     /// Makes the cursor of the page before `next`.
     ///
@@ -81,10 +83,14 @@ struct TranscriptCursor: Sendable, Equatable {
     ///
     /// - Parameters:
     ///   - last: The last turn of the page.
+    ///   - reading: A reading that has `last`, which gives the turn before it.
     ///   - scope: The read and its session (``scope(ofExternal:)``).
     /// - Returns: The cursor.
-    static func after(_ last: ExternalSessionReading.Turn, in scope: String) -> TranscriptCursor {
-        TranscriptCursor(kind: .turn, number: last.number + 1, check: check(scope, .turn, anchor(of: last)))
+    static func after(
+        _ last: ExternalSessionReading.Turn, in reading: ExternalSessionReading, scope: String
+    ) -> TranscriptCursor {
+        let anchor = anchor(of: last, after: reading.turn(before: last))
+        return TranscriptCursor(kind: .turn, number: last.number + 1, check: check(scope, .turn, anchor))
     }
 
     /// The scope of a read of a session of this server.
@@ -156,12 +162,14 @@ struct TranscriptCursor: Sendable, Equatable {
     /// Makes the check again with the turn before the page.
     ///
     /// - Parameters:
-    ///   - previous: The turn before the first turn of the page, or `nil`.
+    ///   - reading: A reading whose first turn is the turn before the page.
     ///   - scope: The read and its session.
     /// - Throws: ``SessionsRefusal`` with the code `INVALID_CURSOR` when the
     ///   turn is not the turn of the cursor.
-    func verify(previous: ExternalSessionReading.Turn?, in scope: String) throws(SessionsRefusal) {
-        guard let previous, previous.number + 1 == number, Self.after(previous, in: scope) == self else {
+    func verify(_ reading: ExternalSessionReading, in scope: String) throws(SessionsRefusal) {
+        guard let previous = reading.turns.first, previous.number + 1 == number,
+            Self.after(previous, in: reading, scope: scope) == self
+        else {
             throw Self.refusal(text)
         }
     }
@@ -190,7 +198,7 @@ struct TranscriptCursor: Sendable, Equatable {
         guard message.entryID == nil else {
             return facts(of: message)
         }
-        return [facts(of: message), previous.map(facts(of:)) ?? noMessageBefore].joined(separator: "\n")
+        return [facts(of: message), previous.map(facts(of:)) ?? noItemBefore].joined(separator: "\n")
     }
 
     /// The facts of a message that a check reads.
@@ -209,10 +217,16 @@ struct TranscriptCursor: Sendable, Equatable {
 
     /// The text that a cursor of a turn depends on.
     ///
-    /// - Parameter turn: The turn.
-    /// - Returns: Its full text and the time of each of its entries.
-    private static func anchor(of turn: ExternalSessionReading.Turn) -> String {
-        (turn.lines + turn.dates.map { "\($0.timeIntervalSinceReferenceDate)" }).joined(separator: "\n")
+    /// - Parameters:
+    ///   - turn: The turn.
+    ///   - previous: The turn before it, or `nil` when the read does not have
+    ///     it.
+    /// - Returns: The full text of the two turns.
+    private static func anchor(
+        of turn: ExternalSessionReading.Turn, after previous: ExternalSessionReading.Turn?
+    ) -> String {
+        let before = previous.map { $0.lines.joined(separator: "\n") } ?? noItemBefore
+        return [turn.lines.joined(separator: "\n"), before].joined(separator: "\n\n")
     }
 
     /// The check of a cursor: the FNV-1a hash of 64 bits of its parts, which

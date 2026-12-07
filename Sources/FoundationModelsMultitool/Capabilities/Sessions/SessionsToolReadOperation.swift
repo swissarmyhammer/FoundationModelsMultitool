@@ -104,10 +104,11 @@ struct TranscriptPage: Sendable, Equatable {
     /// give, so that the page starts after the message that the call names.
     let hidesMessageAtStart: Bool
 
-    /// Each message of the transcript, the thoughts too, in the order of
-    /// their numbers: the cursor of a page reads the message before its
-    /// message.
-    private let transcript: [SessionTranscriptMessage]
+    /// The messages of the transcript that the cursor of a page can read, the
+    /// thoughts too, in the order of their numbers: the message before
+    /// ``start``, then each message from ``start`` to the first message of the
+    /// next page. The cursor reads the message before its message.
+    private let cursorMessages: [SessionTranscriptMessage]
 
     /// Selects a page of a transcript.
     ///
@@ -145,16 +146,20 @@ struct TranscriptPage: Sendable, Equatable {
         lastNumber = transcript.last?.number ?? 0
         hidesMessageAtStart =
             !request.includesThoughts && transcript.contains { $0.number == start && $0.kind == .thought }
-        self.transcript = transcript
+        let end = nextMessage?.number ?? messages.last?.number ?? start
+        let before = transcript.last { $0.number < start }
+        cursorMessages = (before.map { [$0] } ?? []) + transcript.filter { $0.number >= start && $0.number <= end }
     }
 
     /// The message before a message in the transcript, also when it is a
     /// thought that the page does not give.
     ///
-    /// - Parameter message: A message of the transcript.
-    /// - Returns: The message, or `nil` for the first message.
+    /// - Parameter message: A message of the page, or the first message of
+    ///   the next page.
+    /// - Returns: The message, or `nil` for the first message of the
+    ///   transcript.
     func message(before message: SessionTranscriptMessage) -> SessionTranscriptMessage? {
-        transcript.last { $0.number < message.number }
+        cursorMessages.last { $0.number < message.number }
     }
 
     /// The page with only its first messages.

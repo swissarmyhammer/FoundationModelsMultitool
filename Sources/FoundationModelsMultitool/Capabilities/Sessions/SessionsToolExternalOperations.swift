@@ -135,10 +135,6 @@ struct ExternalSessionReading: Sendable {
 
         /// One line for each entry of the turn that the text shows.
         var lines: [String]
-
-        /// The time of each entry of the turn, also of an entry that the text
-        /// does not show. The cursor of a page reads them.
-        var dates: [Date] = []
     }
 
     /// The session.
@@ -158,6 +154,11 @@ struct ExternalSessionReading: Sendable {
     /// end of the session. `nil` when more turns follow the range.
     let lastTurnOfSession: Int?
 
+    /// The turn before the first turn of the range, or `nil` when the range
+    /// starts at turn 1 or the read did not keep it. The cursor of a page
+    /// reads it.
+    private(set) var turnBefore: Turn? = nil
+
     /// The first turn that a next call reads, or `nil` when no turn follows.
     var nextTurn: Int? {
         guard let last = turns.last else {
@@ -175,9 +176,22 @@ struct ExternalSessionReading: Sendable {
     /// - Returns: The reading, from the next turn.
     func droppingFirstTurn() -> ExternalSessionReading {
         var reading = self
+        reading.turnBefore = turns.first
         reading.turns = Array(turns.dropFirst())
         reading.fromTurn += 1
         return reading
+    }
+
+    /// The turn before a turn of the reading.
+    ///
+    /// - Parameter turn: A turn of the reading.
+    /// - Returns: The turn before it, or `nil` when the reading does not have
+    ///   it.
+    func turn(before turn: Turn) -> Turn? {
+        guard let place = turns.firstIndex(of: turn) else {
+            return nil
+        }
+        return place > turns.startIndex ? turns[place - 1] : turnBefore
     }
 
     /// Tells if the turns of a reading do not fit in the answer, so the read
@@ -428,7 +442,7 @@ extension ReadExternalSession {
         var reading = try await SessionsToolContext.readExternalSession(
             arguments, with: context.externalSessionHost, isFull: isFull)
         if let cursor {
-            try cursor.verify(previous: reading.turns.first, in: TranscriptCursor.scope(ofExternal: reading.session))
+            try cursor.verify(reading, in: TranscriptCursor.scope(ofExternal: reading.session))
             reading = reading.droppingFirstTurn()
         }
         return try await SessionsToolPageText.fitted(
@@ -709,6 +723,7 @@ extension SessionsToolContext {
         let fromTurn = max(arguments.fromTurn ?? 1, 1)
         let turnLimit = SessionsToolInput.listLimit(arguments.turns) ?? .max
         var turns: [ExternalSessionReading.Turn] = []
+        var turnBefore = ExternalSessionReading.Turn(number: fromTurn - 1, lines: [])
         var turnNumber = 0
         var previousKind: String?
         var readsToTheEnd = true
@@ -735,6 +750,10 @@ extension SessionsToolContext {
                     break reading
                 }
                 guard turnNumber >= fromTurn else {
+                    // The cursor of the page reads the text of the turn before the range.
+                    if turnNumber == turnBefore.number, let line = SessionsToolText.externalEntryLine(entry) {
+                        turnBefore.lines.append(line)
+                    }
                     continue
                 }
                 // A turn of the range is in the answer also when the text
@@ -742,7 +761,6 @@ extension SessionsToolContext {
                 if turns.last?.number != turnNumber {
                     turns.append(ExternalSessionReading.Turn(number: turnNumber, lines: []))
                 }
-                turns[turns.count - 1].dates.append(entry.timestamp)
                 if let line = SessionsToolText.externalEntryLine(entry) {
                     turns[turns.count - 1].lines.append(line)
                 }
@@ -751,7 +769,7 @@ extension SessionsToolContext {
         let summary = try await externalSessionSummary(of: updates.session, with: try requiredExternalSessionHost(host))
         return ExternalSessionReading(
             session: updates.session, summary: summary, fromTurn: fromTurn, turns: turns,
-            lastTurnOfSession: readsToTheEnd ? turnNumber : nil)
+            lastTurnOfSession: readsToTheEnd ? turnNumber : nil, turnBefore: fromTurn > 1 ? turnBefore : nil)
     }
 
     /// The entry of one external session in the index: one lookup of the

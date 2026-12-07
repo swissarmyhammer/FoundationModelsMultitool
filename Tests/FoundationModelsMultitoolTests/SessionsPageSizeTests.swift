@@ -52,6 +52,10 @@ struct SessionsPageSizeTests {
     /// The number of items that a transcript gets between two calls.
     private static let addedItems = 2
 
+    /// The seconds from the fixed date to the date of a session that got one
+    /// more record.
+    private static let timeOfNewRecord: TimeInterval = 60
+
     /// The text of the messages and of the turns that a case repeats.
     private static let repeatedText = "continue"
 
@@ -60,7 +64,9 @@ struct SessionsPageSizeTests {
     private static let repeatedMessages: Set = [firstPage, firstPage + 1]
 
     /// The turns of ``repeatedText``: the last turn of the first page, and
-    /// the turn before it.
+    /// the turn before it. After a resume puts one more turn at the start,
+    /// the last turn of the first page has the same text, and the turn before
+    /// it has another text.
     private static let repeatedTurns: Set = [firstPage - 1, firstPage]
 
     /// The number of sessions before the cursor of the cursor cases.
@@ -200,7 +206,7 @@ struct SessionsPageSizeTests {
             let pattern =
                 switch self {
                 case .sessions: #/(?m)^- .*?([0-9A-HJKMNP-TV-Z]{26})/#
-                case .externalSessions: #/(?m)^claude-code (external-\d+) /#
+                case .externalSessions: #/(?m)^claude-code (\S+) /#
                 case .messages, .externalMessages: #/(?m)^Message (\d+): /#
                 case .turns: #/(?m)^Turn (\d+)$/#
                 }
@@ -254,13 +260,17 @@ struct SessionsPageSizeTests {
     ///   - messages: The messages of each session. The default is none.
     ///   - batches: The batches of each external session. The default is
     ///     none.
+    ///   - sessionDate: The date of each entry of the external sessions. The
+    ///     default is ``SessionsToolFixtures/fixedDate``.
     /// - Returns: The tool.
     /// - Throws: What the initializer of the tool throws.
     private static func tool(
-        over world: World, messages: [SessionTranscriptMessage] = [], batches: [ExternalSessionUpdateBatch] = []
+        over world: World, messages: [SessionTranscriptMessage] = [], batches: [ExternalSessionUpdateBatch] = [],
+        sessionDate: Date = Fixtures.fixedDate
     ) throws -> SessionsTool {
-        try SessionsTool(
-            directory: world.directory, externalSessionHost: Host(sessions: world.host.sessions, batches: batches),
+        let host = Host(sessions: world.host.sessions, batches: batches, sessionDate: sessionDate)
+        return try SessionsTool(
+            directory: world.directory, externalSessionHost: host,
             messageSource: Source(messages: messages, externalMessages: messages))
     }
 
@@ -505,18 +515,14 @@ struct SessionsPageSizeTests {
         #expect(second.hasPrefix("INVALID_CURSOR"), "answer: \(second)")
     }
 
-    @Test("a cursor of a turn is refused after a resume wrote an equal turn of another time in its place")
-    func aCursorOfAnEqualTurnOfAnotherTimeIsRefused() async throws {
+    @Test("a cursor of a turn is refused after a resume wrote an equal turn in its place")
+    func aCursorOfAnEqualTurnAtAnotherPlaceIsRefused() async throws {
         let world = try World(Self.fewItems)
         let batches = (1...Self.fewItems).map { number in
             let text = Self.repeatedTurns.contains(number) ? Self.repeatedText : "prompt \(number)"
-            let entries = [Host.entry("user_message_chunk", text: text), Host.entry("agent_message_chunk", text: text)]
-            return ExternalSessionUpdateBatch(
-                entries: entries.map { entry in
-                    var dated = entry
-                    dated.timestamp = Fixtures.fixedDate.addingTimeInterval(TimeInterval(number))
-                    return dated
-                })
+            return ExternalSessionUpdateBatch(entries: [
+                Host.entry("user_message_chunk", text: text), Host.entry("agent_message_chunk", text: text),
+            ])
         }
         let inserted = ExternalSessionUpdateBatch(entries: [
             Host.entry("user_message_chunk", text: "inserted"), Host.entry("agent_message_chunk", text: "inserted"),
@@ -530,6 +536,24 @@ struct SessionsPageSizeTests {
             arguments: Fixtures.payload("read external session", fields + [cursor]))
 
         #expect(second.hasPrefix("INVALID_CURSOR"), "answer: \(second)")
+    }
+
+    @Test("a cursor of a turn stays valid when the session gets one more record and a new date")
+    func aCursorOfATurnStaysWhenTheSessionGrows() async throws {
+        let world = try World(Self.fewItems)
+        let batches = Host.turns(Self.fewItems)
+        let record = ExternalSessionUpdateBatch(entries: [Host.entry("agent_message_chunk", text: "one more record")])
+        let fields = Self.fields(of: .turns, in: world)
+        let first = try await Self.tool(over: world, batches: batches).call(
+            arguments: Fixtures.payload("read external session", fields + [("turns", Self.firstPage)]))
+        let cursor = try #require(ToolList.turns.next(in: first), "answer: \(first)")
+        let later = Fixtures.fixedDate.addingTimeInterval(Self.timeOfNewRecord)
+
+        let second = try await Self.tool(over: world, batches: batches + [record], sessionDate: later).call(
+            arguments: Fixtures.payload("read external session", fields + [cursor, ("turns", Self.firstPage)]))
+
+        let expected = Self.expected(of: .turns, in: world)
+        #expect(ToolList.turns.items(in: second) == Array(expected[Self.firstPage..<(Self.firstPage * 2)]), "\(second)")
     }
 
     @Test("a cursor of a turn with the largest count gives each turn after the cursor")

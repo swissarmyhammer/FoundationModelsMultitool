@@ -216,19 +216,25 @@ struct SessionsPageCostTests {
 
     @Test("a read of turns with a cursor and a large count stops when the answer is full")
     func aReadOfTurnsWithACursorStopsWhenTheAnswerIsFull() async throws {
-        // The stream fails after its last batch: only a read that stops before the end gives a page.
-        let host = Host(sessions: [Host.typedSession], batches: Host.turns(Self.manyItems), failsAfterUpdates: true)
+        // The last turn of the first page is long, and each turn after it is short. The stream fails after its
+        // last batch: only a read that stops before the end gives a page.
+        var batches = Host.turns(Self.manyItems)
+        batches[Self.fittingTurns - 1] = Host.turns(1, answerText: Self.longText)[0]
+        let host = Host(sessions: [Host.typedSession], batches: batches, failsAfterUpdates: true)
         let tool = try Self.tool(over: host)
         let first = try await Self.call(
             tool, "read external session", Self.externalSession + [("turns", Self.fittingTurns)])
         let cursor = try #require(first.firstMatch(of: #/cursor (\S+?)\.(?:$|\s)/#)?.output.1, "answer: \(first)")
 
-        // The count is more than each turn after the cursor, so only the check of the room stops the read.
+        // The count is more than each turn after the cursor, so only the check of the room stops the read. The
+        // check does not count the long turn before the page, which does not fit.
         let answer = try await Self.call(
             tool, "read external session",
             Self.externalSession + [("cursor", String(cursor)), ("turns", Self.manyItems)],
-            budget: .units(first.utf16.count))
+            budget: .units(Self.longText.utf16.count / 2))
 
         #expect(!answer.contains(Host.brokenEnd), "answer: \(answer)")
+        #expect(answer.contains("\nTurn \(Self.fittingTurns + 1)\n"), "answer: \(answer)")
+        #expect(answer.contains(#/More turns follow\. .* cursor t\d+\./#), "answer: \(answer)")
     }
 }
