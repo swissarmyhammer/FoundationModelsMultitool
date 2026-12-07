@@ -14,6 +14,10 @@
 //
 // One step is not in Rust, and it is off by default: the changes of the
 // lines that no entity holds (`UncoveredLines.swift`, task `^8fd3kgk`).
+//
+// The loop over the files reads the cancel of its task, thus a call of
+// `runCode` that ends stops the diff of `tools.git.diff`. The result is then
+// partial, and the caller reads the cancel itself (`Diff.call(arguments:)`).
 
 /// The result of a semantic diff: `DiffResult` in `parser/differ.rs`.
 struct DiffResult: Equatable, Sendable {
@@ -62,15 +66,18 @@ enum SemanticDiffer {
     ///   - author: The author to write on each change, or `nil`.
     ///   - reportsUncoveredLines: Whether a changed line that no entity holds
     ///     is a change too.
-    /// - Returns: The changes and their counts.
+    /// - Returns: The changes and their counts. After a cancel of the task of
+    ///   the call, the changes of the files before the cancel only: the
+    ///   caller reads the cancel and does not use them.
     static func computeSemanticDiff(
         fileChanges: [SemanticFileChange], registry: ParserRegistry, commitSHA: String?, author: String?,
         reportsUncoveredLines: Bool = false
     ) -> DiffResult {
         let options = FileDiffOptions(commitSHA: commitSHA, author: author, reportsUncoveredLines: reportsUncoveredLines)
-        let changedFiles = fileChanges.compactMap { file in
-            changes(of: file, registry: registry, options: options)
-        }
+        let changedFiles = Array(
+            fileChanges.lazy.prefix { _ in !Task.isCancelled }.compactMap { file in
+                changes(of: file, registry: registry, options: options)
+            })
         let changes = changedFiles.flatMap(\.changes)
         let count = { (type: ChangeType) in changes.count { $0.changeType == type } }
         return DiffResult(

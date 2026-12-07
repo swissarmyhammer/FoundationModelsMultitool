@@ -63,14 +63,22 @@ enum FileWalker {
     /// `FileManager` walk is used. Each of the two gives only the regular
     /// files that the folder holds now.
     ///
+    /// A cancel of the task stops the git-aware listing. The function then
+    /// gives no file and no plain walk, and writes no log record: the caller
+    /// reads the cancel.
+    ///
     /// - Parameters:
     ///   - walkRoot: the canonical search root.
     ///   - respectGitIgnore: whether to prefer the git-aware listing.
-    /// - Returns: the absolute paths of the candidate regular files.
+    /// - Returns: the absolute paths of the candidate regular files; none
+    ///   after a cancel of the git-aware listing.
     static func collectFiles(walkRoot: URL, respectGitIgnore: Bool) async -> [String] {
         if respectGitIgnore, let relativePaths = gitListedFiles(in: walkRoot) {
             return relativePaths.map { walkRoot.path + "/" + $0 }
         }
+        // A cancel stops the git listing. It is not a failure of the listing,
+        // thus no plain walk follows it. The caller reads the cancel.
+        if respectGitIgnore, Task.isCancelled { return [] }
         return enumeratedRegularFiles(under: walkRoot)
     }
 
@@ -201,7 +209,7 @@ enum FileWalker {
         do {
             return try repository.listedFiles()
         } catch {
-            logListingFailure(error)
+            if !error.isCancelled { logListingFailure(error) }
             return nil
         }
     }

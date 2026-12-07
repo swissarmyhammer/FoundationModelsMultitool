@@ -76,14 +76,18 @@ extension Branches {
     ///
     /// Checks the repository of the root, then reads the branches through
     /// the `LibGit2` layer. Each recoverable failure comes back as the
-    /// `correction` field of the result; nothing here throws.
+    /// `correction` field of the result.
     ///
     /// - Parameter arguments: None.
     /// - Returns: The branches, or the correction.
+    /// - Throws: `CancellationError` when the task of the call is cancelled:
+    ///   the call of `runCode` ended, and nobody reads the answer.
     func call(arguments: BranchesArguments) async throws -> BranchesResult {
-        context.repository.resolve(corrective: Self.corrective) { location in
+        let result = context.repository.resolve(corrective: Self.corrective) { location in
             Self.branches(in: location).resolve(corrective: Self.corrective) { $0 }
         }
+        try Task.checkCancellation()
+        return result
     }
 
     // MARK: Steps

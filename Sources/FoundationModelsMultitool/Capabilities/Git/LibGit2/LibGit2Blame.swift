@@ -31,6 +31,11 @@
 // around a changed line, and the second part of the split has the commit id
 // but no signature.
 //
+// The cancel: `git_blame_file` and `git_blame_buffer` have no callback (the
+// fields of `git_blame_options` in libgit2 1.9 are flags, line and commit
+// bounds only), thus a blame runs to its end. The loop over the hunks reads
+// the cancel at each hunk.
+//
 // git.md § "Spike result", fact 3: the hunks are read with
 // `git_blame_hunkcount` and `git_blame_hunk_byindex`, not with the deprecated
 // `git_blame_get_*` names.
@@ -202,11 +207,13 @@ extension LibGit2Repository {
     ///   - blame: The layered blame, or the blame at a revision.
     ///   - lineCount: The number of lines.
     /// - Returns: One attribution for each line.
-    /// - Throws: ``LibGit2Error`` when the commit of a hunk cannot be read.
+    /// - Throws: ``LibGit2Error`` when the commit of a hunk cannot be read;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
     private func attributions(of blame: OpaquePointer, lineCount: Int) throws(LibGit2Error) -> [LibGit2LineBlame] {
         var lines = Array(repeating: LibGit2LineBlame.uncommitted, count: lineCount)
         var commits: [String: LibGit2Commit] = [:]
         for index in 0..<git_blame_hunkcount(blame) {
+            try LibGit2.checkCancellation()
             guard let hunk = git_blame_hunk_byindex(blame, index)?.pointee else { continue }
             let first = Int(hunk.final_start_line_number) - 1
             let end = min(first + Int(hunk.lines_in_hunk), lineCount)

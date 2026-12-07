@@ -32,6 +32,19 @@ struct GitLogTests {
     /// The number of hex characters in a short sha.
     private static let shortShaLength = 7
 
+    /// The page size of each list that the user decided on 2026-12-07.
+    private static let decidedPageSize = 10
+
+    /// The number of words of a text that does not fit in ``smallRoom``.
+    private static let longTextWords = 400
+
+    /// A text budget, in UTF-16 units, that holds one short commit and not a
+    /// text of ``longTextWords`` words.
+    private static let smallRoom = 600
+
+    /// The number of commits on each page of a paged read.
+    private static let pageSize = 2
+
     // MARK: - Commits
 
     /// With no argument, the log gives each commit of HEAD, newest first, with
@@ -65,11 +78,12 @@ struct GitLogTests {
         #expect(result.commits.map(\.sha) == Array(shas.reversed().prefix(2)))
     }
 
-    /// With no limit, the log gives at most ``Log/defaultLimit`` commits.
-    @Test("with no limit the log gives at most the default limit")
-    func withNoLimitTheLogGivesAtMostTheDefaultLimit() async throws {
+    /// With no limit, the log gives a page of 10 commits: the decision of the
+    /// user of 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`).
+    @Test("with no limit the log gives a page of 10 commits")
+    func withNoLimitTheLogGivesAPageOfTenCommits() async throws {
         let repository = try TemporaryGitRepository()
-        for number in 0...Log.defaultLimit {
+        for number in 0...Self.decidedPageSize {
             try repository.write("\(number)\n", to: "a.txt")
             try repository.commit(message: "commit \(number)")
         }
@@ -77,7 +91,7 @@ struct GitLogTests {
         let result = try await Self.log(in: GitContext(root: repository.workDirectory))
 
         #expect(result.isCapped)
-        #expect(result.commits.count == Log.defaultLimit)
+        #expect(result.commits.count == Self.decidedPageSize)
     }
 
     /// A path keeps only the commits that change that path.
@@ -131,7 +145,195 @@ struct GitLogTests {
         #expect(result.commits.map(\.sha) == [shas[1], shas[0]])
     }
 
+    // MARK: - Pages
+
+    /// The largest integer is a limit, not a crash: the log gives each
+    /// commit. The walk does not add 1 to the limit.
+    @Test("the largest integer as limit gives each commit")
+    func theLargestIntegerAsLimitGivesEachCommit() async throws {
+        let (repository, shas) = try GitTestHistory.makeThreeCommits()
+
+        let result = try await Self.log(in: GitContext(root: repository.workDirectory), limit: Int.max)
+
+        #expect(result.commits.map(\.sha) == shas.reversed())
+    }
+
+    /// The pages of a merge history hold each commit one time, in the order
+    /// of one log of each commit. The old way to read on, the sha of the last
+    /// commit as ref, loses the commits of the other branch of the merge.
+    @Test("the pages of a merge history hold each commit")
+    func thePagesOfAMergeHistoryHoldEachCommit() async throws {
+        let (repository, shas) = try GitTestHistory.makeMergeHistory()
+        let context = GitContext(root: repository.workDirectory)
+        let whole = try await Self.log(in: context, limit: shas.count)
+        let first = try await Self.log(in: context, limit: Self.pageSize)
+        let lastOfFirstPage = try #require(first.commits.last?.sha)
+        let oldWay = try await Self.log(in: context, ref: lastOfFirstPage, limit: shas.count)
+        try #require(
+            Set(first.commits.map(\.sha) + oldWay.commits.map(\.sha)) != Set(shas),
+            "the fixture must be a history where the old way loses commits")
+
+        let pages = try await Self.allPages(in: context, path: nil)
+
+        #expect(pages == whole.commits.map(\.sha))
+    }
+
+    /// The next page starts after the last commit of the page before: no
+    /// commit comes two times.
+    @Test("the next page does not repeat the last commit")
+    func theNextPageDoesNotRepeatTheLastCommit() async throws {
+        let (repository, shas) = try GitTestHistory.makeThreeCommits()
+        let context = GitContext(root: repository.workDirectory)
+        let first = try await Self.log(in: context, limit: 1)
+
+        let second = try await Self.log(in: context, limit: 1, cursor: first.nextCursor)
+
+        #expect(second.commits.map(\.sha) == [shas[1]])
+    }
+
+    /// The last page has no next cursor.
+    @Test("the last page has no next cursor")
+    func theLastPageHasNoNextCursor() async throws {
+        let (repository, shas) = try GitTestHistory.makeThreeCommits()
+
+        let result = try await Self.log(in: GitContext(root: repository.workDirectory), limit: shas.count)
+
+        #expect(result.nextCursor == nil)
+    }
+
+    /// A skip leaves out that number of commits from the start of the log.
+    @Test("a skip leaves out the newest commits")
+    func aSkipLeavesOutTheNewestCommits() async throws {
+        let (repository, shas) = try GitTestHistory.makeThreeCommits()
+
+        let result = try await Self.log(in: GitContext(root: repository.workDirectory), skip: 1)
+
+        #expect(result.commits.map(\.sha) == [shas[1], shas[0]])
+    }
+
+    /// A skip after the end of the history gives no commit, no cut, and no
+    /// next cursor. It is not a correction.
+    @Test("a skip after the end gives no commit")
+    func aSkipAfterTheEndGivesNoCommit() async throws {
+        let (repository, shas) = try GitTestHistory.makeThreeCommits()
+
+        let result = try await Self.log(in: GitContext(root: repository.workDirectory), skip: shas.count + 1)
+
+        #expect(result.correction == nil)
+        #expect(result.commits.isEmpty)
+        #expect(!result.isCapped)
+        #expect(result.nextCursor == nil)
+    }
+
+    /// With a path, the skip counts only the commits that pass the path
+    /// filter.
+    @Test("with a path the skip counts only the commits that change it")
+    func withAPathTheSkipCountsOnlyTheCommitsThatChangeIt() async throws {
+        let (repository, shas) = try GitTestHistory.makeThreeCommits()
+
+        let result = try await Self.log(
+            in: GitContext(root: repository.workDirectory), path: "a.txt", skip: 1, limit: 1)
+
+        #expect(result.commits.map(\.sha) == [shas[0]])
+    }
+
+    /// With a path, the pages hold the commits that change the path, each
+    /// one time.
+    @Test("with a path the pages hold each commit that changes it")
+    func withAPathThePagesHoldEachCommitThatChangesIt() async throws {
+        let (repository, shas) = try GitTestHistory.makeMergeHistory()
+
+        let pages = try await Self.allPages(in: GitContext(root: repository.workDirectory), path: "a.txt", size: 1)
+
+        #expect(pages == [shas[2], shas[1], shas[0]])
+    }
+
+    /// A commit between two calls does not move the pages: the cursor holds
+    /// the commit that the ref named at the first call.
+    @Test("a commit between two calls does not move the pages")
+    func aCommitBetweenTwoCallsDoesNotMoveThePages() async throws {
+        let (repository, shas) = try GitTestHistory.makeThreeCommits()
+        let context = GitContext(root: repository.workDirectory)
+        let first = try await Self.log(in: context, ref: "HEAD", limit: 1)
+        try repository.write("4\n", to: "a.txt")
+        try repository.commit(message: "fourth")
+
+        let second = try await Self.log(in: context, limit: 1, cursor: first.nextCursor)
+
+        #expect(second.commits.map(\.sha) == [shas[1]])
+    }
+
+    /// A page that does not fit in the budget of a direct call gives the
+    /// commits that fit, and the cursor names the first commit that was cut.
+    @Test("a page that does not fit gives the commits that fit and the cursor of the first cut commit")
+    func aPageThatDoesNotFitGivesTheCommitsThatFit() async throws {
+        let (repository, shas) = try GitTestHistory.makeThreeCommits()
+        let context = GitContext(root: repository.workDirectory)
+        let twoCommits = try await Self.log(in: context, limit: 2)
+        let room = twoCommits.generatedContent.jsonString.utf16.count
+
+        let result = try await withModelTextBudget(.units(room)) {
+            try await Self.log(in: context, limit: shas.count)
+        }
+
+        #expect(result.commits.map(\.sha) == twoCommits.commits.map(\.sha))
+        #expect(result.nextCursor == twoCommits.nextCursor)
+        #expect(result.isCapped)
+    }
+
     // MARK: - Corrections
+
+    /// A cursor that is not a cursor of the log is a correction.
+    @Test("a wrong cursor is a correction")
+    func aWrongCursorIsACorrection() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let result = try await Self.log(in: GitContext(root: repository.workDirectory), cursor: "not a cursor")
+
+        try Self.expectCorrection(result, contains: "is not a cursor of this list")
+    }
+
+    /// A cursor with a skip in the same call is a correction: the cursor
+    /// holds the place of the next page.
+    @Test("a cursor with a skip is a correction")
+    func aCursorWithASkipIsACorrection() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        let context = GitContext(root: repository.workDirectory)
+        let first = try await Self.log(in: context, skip: 1, limit: 1)
+
+        let result = try await Self.log(in: context, skip: 1, limit: 1, cursor: first.nextCursor)
+
+        try Self.expectCorrection(result, contains: "give it with no `skip`")
+    }
+
+    /// A first commit whose subject alone does not fit in the budget of a
+    /// direct call gives the subject cut with a mark.
+    @Test("a commit whose subject does not fit gives the subject cut with a mark")
+    func aCommitWhoseSubjectDoesNotFitGivesTheSubjectCutWithAMark() async throws {
+        let repository = try TemporaryGitRepository()
+        try repository.write("a\n", to: "a.txt")
+        try repository.commit(message: String(repeating: "word ", count: Self.longTextWords))
+
+        let result = try await withModelTextBudget(.units(Self.smallRoom)) {
+            try await Self.log(in: GitContext(root: repository.workDirectory))
+        }
+
+        let subject = try #require(result.commits.first?.subject)
+        #expect(shownPart(of: subject) != nil, "subject was: \(subject)")
+    }
+
+    /// A cursor with a ref in the same call is a correction: the cursor holds
+    /// the start of the log.
+    @Test("a cursor with a ref is a correction")
+    func aCursorWithARefIsACorrection() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        let context = GitContext(root: repository.workDirectory)
+        let first = try await Self.log(in: context, limit: 1)
+
+        let result = try await Self.log(in: context, ref: "HEAD", limit: 1, cursor: first.nextCursor)
+
+        try Self.expectCorrection(result, contains: "cursor")
+    }
 
     /// A ref that names no commit is a correction that names the ref.
     @Test("an unknown ref is a correction")
@@ -143,17 +345,27 @@ struct GitLogTests {
         try Self.expectCorrection(result, contains: "no-such-ref")
     }
 
-    /// A limit out of its range is a correction that names the range.
-    @Test("a limit out of range is a correction")
-    func aLimitOutOfRangeIsACorrection() async throws {
+    /// A limit below 1 is a correction that names the minimum, the same rule
+    /// as the `limit` of `tools.files.read`.
+    @Test("a limit below 1 is a correction")
+    func aLimitBelowOneIsACorrection() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
-        let context = GitContext(root: repository.workDirectory)
 
-        let belowRange = try await Self.log(in: context, limit: LogArguments.limitRange.lowerBound - 1)
-        let aboveRange = try await Self.log(in: context, limit: LogArguments.limitRange.upperBound + 1)
+        let result = try await Self.log(
+            in: GitContext(root: repository.workDirectory), limit: LogArguments.minimumLimit - 1)
 
-        try Self.expectCorrection(belowRange, contains: "limit")
-        try Self.expectCorrection(aboveRange, contains: "\(LogArguments.limitRange.upperBound)")
+        try Self.expectCorrection(result, contains: "`limit` parameter must be a commit count of 1 or more")
+    }
+
+    /// A skip below 0 is a correction that names the minimum.
+    @Test("a skip below 0 is a correction")
+    func aSkipBelowZeroIsACorrection() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let result = try await Self.log(
+            in: GitContext(root: repository.workDirectory), skip: LogArguments.minimumSkip - 1)
+
+        try Self.expectCorrection(result, contains: "`skip` parameter must be a commit count of 0 or more")
     }
 
     /// A path outside the root goes through the path guard of the context,
@@ -216,15 +428,40 @@ struct GitLogTests {
     ///   - context: The context of the verb.
     ///   - ref: The ref, or `nil` for the default.
     ///   - path: The path, or `nil` for each commit.
+    ///   - skip: The skip, or `nil` for none.
     ///   - limit: The limit, or `nil` for the default.
+    ///   - cursor: The cursor of a page before, or `nil`.
     /// - Returns: The result of the verb.
     private static func log(
         in context: GitContext,
         ref: String? = nil,
         path: String? = nil,
-        limit: Int? = nil
+        skip: Int? = nil,
+        limit: Int? = nil,
+        cursor: String? = nil
     ) async throws -> LogResult {
-        try await Log(context: context).call(arguments: LogArguments(ref: ref, path: path, limit: limit))
+        try await Log(context: context).call(
+            arguments: LogArguments(ref: ref, path: path, skip: skip, limit: limit, cursor: cursor))
+    }
+
+    /// Reads each page of the log from HEAD, as the result of each page tells
+    /// the next call.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the verb.
+    ///   - path: The path, or `nil` for each commit.
+    ///   - size: The number of commits on each page.
+    /// - Returns: The shas of all pages, in order.
+    private static func allPages(
+        in context: GitContext, path: String?, size: Int = pageSize
+    ) async throws -> [String] {
+        var page = try await log(in: context, path: path, limit: size)
+        var shas = page.commits.map(\.sha)
+        while let cursor = page.nextCursor {
+            page = try await log(in: context, path: path, limit: size, cursor: cursor)
+            shas += page.commits.map(\.sha)
+        }
+        return shas
     }
 
     /// Expects that `result` is a correction that holds `fragment`, with no
@@ -239,5 +476,6 @@ struct GitLogTests {
         #expect(correction.contains(fragment), "correction was: \(correction)")
         #expect(result.commits.isEmpty)
         #expect(!result.isCapped)
+        #expect(result.nextCursor == nil)
     }
 }

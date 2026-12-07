@@ -12,6 +12,14 @@
 //
 // The verb tasks add their own functions to this layer, beside
 // `LibGit2Repository`.
+//
+// The cancel of a task: each libgit2 call is blocking, and a call of
+// `runCode` that ends cancels the task of each inner call. Thus each loop of
+// the layer over commits, files, lines, or diffs reads the cancel of its
+// task with ``LibGit2/checkCancellation()``. Where libgit2 has a callback
+// that can end its own loop, the layer gives one that reads the cancel too
+// (``LibGit2/cancelStatus``). The functions that have no such callback say
+// so in a comment at the call.
 
 import libgit2
 
@@ -42,6 +50,25 @@ enum LibGit2 {
     /// `git_reference_is_branch`.
     static let trueValue: Int32 = 1
 
+    /// The number of hex characters of a full sha: `GIT_OID_SHA1_HEXSIZE`.
+    /// libgit2 1.9 has SHA-256 object names only with
+    /// `GIT_EXPERIMENTAL_SHA256`, and this package does not build with it.
+    static let shaHexLength = Int(GIT_OID_SHA1_HEXSIZE)
+
+    /// The status that a callback of the layer returns to stop the loop of
+    /// libgit2 after a cancel: `GIT_EUSER`, which libgit2 never makes itself.
+    static let cancelStatus = GIT_EUSER.rawValue
+
+    /// The status that a callback of the layer returns to let the loop of
+    /// libgit2 go on.
+    static let continueStatus = GIT_OK.rawValue
+
+    /// The text of the error for a call whose task was cancelled.
+    private static let cancelledText = "the task of the call was cancelled"
+
+    /// The error for a call whose task was cancelled.
+    static let cancelled = LibGit2Error(code: cancelStatus, message: cancelledText)
+
     /// Starts libgit2, or throws when it cannot start.
     ///
     /// Each entry point of the layer calls this before its first libgit2 call.
@@ -62,7 +89,31 @@ enum LibGit2 {
     ///   libgit2 error.
     static func check(_ status: Int32) throws(LibGit2Error) {
         guard status < GIT_OK.rawValue else { return }
+        if status == cancelStatus { try checkCancellation() }
         throw LibGit2Error(code: status, message: lastErrorMessage())
+    }
+
+    /// Throws ``cancelled`` when the task of the call is cancelled.
+    ///
+    /// Each loop of the layer calls this at each step. A libgit2 call that a
+    /// callback of the layer stopped calls it too (``check(_:)``): the call
+    /// then returns ``cancelStatus``, and the error is the cancel. Any other
+    /// failure keeps its own code, also in a cancelled task, thus
+    /// `GIT_ENOTFOUND` stays a "not found".
+    ///
+    /// - Throws: ``cancelled`` when the task is cancelled.
+    static func checkCancellation() throws(LibGit2Error) {
+        guard Task.isCancelled else { return }
+        throw cancelled
+    }
+
+    /// The status for a callback of libgit2: ``cancelStatus`` when the task
+    /// of the call is cancelled, else ``continueStatus``.
+    ///
+    /// libgit2 runs the callback on the thread of the call, thus the task of
+    /// the call is the current task.
+    static var callbackStatus: Int32 {
+        Task.isCancelled ? cancelStatus : continueStatus
     }
 
     /// Runs one libgit2 call that makes an object, and gives the object.

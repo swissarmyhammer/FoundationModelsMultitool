@@ -73,12 +73,13 @@ extension LibGit2Repository {
     ///   no target: it is not a local branch, it is an orphan, or it is the
     ///   main branch with no other branch.
     /// - Throws: ``LibGit2Error`` when the branch or the list of branches
-    ///   cannot be read.
+    ///   cannot be read; ``LibGit2/cancelled`` when the task of the call is
+    ///   cancelled.
     func mergeTarget(forBranch branch: String) throws(LibGit2Error) -> String? {
         guard let branchID = try branchCommitID(named: branch) else { return nil }
         let names = try localBranchNames()
         let candidates = Self.candidates(among: names, forBranch: branch)
-        if let best = bestCandidate(among: candidates, forCommit: branchID) { return best }
+        if let best = try bestCandidate(among: candidates, forCommit: branchID) { return best }
         guard candidates.isEmpty, let main = Self.mainBranchName(among: names), main != branch else { return nil }
         return main
     }
@@ -106,11 +107,23 @@ extension LibGit2Repository {
     /// - Parameters:
     ///   - candidates: The candidates, in the order of libgit2.
     ///   - branchID: The id of the commit at the tip of the branch.
+    /// The loop reads the cancel at each candidate. A score reads its commits
+    /// with `try?`, thus a cancel during the last score gives no score. The
+    /// choice is then not a target, and no caller reads it: each verb reads
+    /// the cancel at the end of its call.
+    ///
+    /// Internal, not private, thus a gate test calls it in a cancelled task.
+    ///
     /// - Returns: The first candidate with the highest score above 0, or
     ///   `nil` when no candidate has such a score.
-    private func bestCandidate(among candidates: [String], forCommit branchID: git_oid) -> String? {
+    /// - Throws: ``LibGit2/cancelled`` when the task of the call is
+    ///   cancelled.
+    func bestCandidate(
+        among candidates: [String], forCommit branchID: git_oid
+    ) throws(LibGit2Error) -> String? {
         var best: (name: String, score: Int64)?
         for name in candidates {
+            try LibGit2.checkCancellation()
             guard let score = score(ofCandidate: name, forCommit: branchID), score > best?.score ?? 0 else {
                 continue
             }
@@ -166,13 +179,25 @@ extension LibGit2Repository {
     /// - Parameters:
     ///   - base: The id of the older commit, which the walk hides.
     ///   - tip: The id of the newer commit, which the walk starts at.
+    /// `git_revwalk_hide` makes the first step of the walk read each commit
+    /// from the tip to the base (`limit_list` in `revwalk.c`). The hide
+    /// callback of the layer hides each commit after a cancel, thus that read
+    /// ends early, and the walk then has no commit. After the walk, the
+    /// function reads the cancel, thus an empty walk of a cancel is not a
+    /// count of 0. The steps of the loop only take the next commit of the
+    /// sorted list, thus the loop itself reads no cancel.
+    ///
+    /// Internal, not private, thus a gate test calls it in a cancelled task.
+    ///
     /// - Returns: The number of commits.
-    /// - Throws: ``LibGit2Error`` when the walk fails.
-    private func commitCount(from base: git_oid, to tip: git_oid) throws(LibGit2Error) -> Int {
+    /// - Throws: ``LibGit2Error`` when the walk fails;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
+    func commitCount(from base: git_oid, to tip: git_oid) throws(LibGit2Error) -> Int {
         var base = base
         var tip = tip
         let walk = try LibGit2.makeHandle { walk in git_revwalk_new(&walk, handle) }
         defer { git_revwalk_free(walk) }
+        try LibGit2.check(git_revwalk_add_hide_cb(walk, Self.hidingAfterCancel, nil))
         try LibGit2.check(git_revwalk_push(walk, &tip))
         try LibGit2.check(git_revwalk_hide(walk, &base))
         var count = 0
@@ -183,6 +208,7 @@ extension LibGit2Repository {
             count += 1
             status = git_revwalk_next(&id, walk)
         }
+        try LibGit2.checkCancellation()
         return count
     }
 }

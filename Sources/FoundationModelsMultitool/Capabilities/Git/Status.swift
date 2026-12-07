@@ -90,12 +90,16 @@ extension Status {
     /// Reads through the shared reader of the context, which checks the
     /// repository of the root and keeps only the files below the root. Each
     /// recoverable failure comes back as the `correction` field of the
-    /// result; nothing here throws.
+    /// result.
     ///
     /// - Parameter arguments: None.
     /// - Returns: The lists, or the correction.
+    /// - Throws: `CancellationError` when the task of the call is cancelled:
+    ///   the call of `runCode` ended, and nobody reads the answer.
     func call(arguments: StatusArguments) async throws -> StatusResult {
-        context.status().resolve(corrective: Self.corrective, then: Self.result(of:))
+        let result = context.status().resolve(corrective: Self.corrective, then: Self.result(of:))
+        try Task.checkCancellation()
+        return result
     }
 
     // MARK: Steps
