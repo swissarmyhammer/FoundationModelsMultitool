@@ -169,10 +169,24 @@ extension LibGit2Repository {
         let diff = try firstParentDiff(of: commit, limitedTo: path)
         defer { git_diff_free(diff) }
         try Self.findRenames(in: diff)
+        return try Self.patchText(of: diff)
+    }
+
+    /// The patch of a diff, as `git show` prints it.
+    ///
+    /// The line callback of the print reads the cancel at each line.
+    /// Internal, not private, thus a gate test calls it in a cancelled task
+    /// with a diff that it made before the cancel.
+    ///
+    /// - Parameter diff: The diff. The caller keeps it and frees it.
+    /// - Returns: The text of the patch.
+    /// - Throws: ``LibGit2Error`` when the print fails;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
+    static func patchText(of diff: OpaquePointer) throws(LibGit2Error) -> String {
         let patch = PatchBytes()
         try withExtendedLifetime(patch) { () throws(LibGit2Error) in
             try LibGit2.check(
-                git_diff_print(diff, GIT_DIFF_FORMAT_PATCH, Self.appendingLine, Unmanaged.passUnretained(patch).toOpaque()))
+                git_diff_print(diff, GIT_DIFF_FORMAT_PATCH, appendingLine, Unmanaged.passUnretained(patch).toOpaque()))
         }
         return String(decoding: patch.bytes, as: UTF8.self)
     }
@@ -213,9 +227,24 @@ extension LibGit2Repository {
         let diff = try firstParentDiff(of: commit, limitedTo: nil)
         defer { git_diff_free(diff) }
         try Self.findRenames(in: diff)
-        return try (0..<git_diff_num_deltas(diff)).map { index throws(LibGit2Error) in
+        return try Self.fileStats(in: diff)
+    }
+
+    /// The file and the line counts of each delta of a diff, in the order of
+    /// the diff.
+    ///
+    /// The loop reads the cancel at each file. Internal, not private, thus a
+    /// gate test calls it in a cancelled task with a diff that it made before
+    /// the cancel.
+    ///
+    /// - Parameter diff: The diff. The caller keeps it and frees it.
+    /// - Returns: The files and their line counts.
+    /// - Throws: ``LibGit2Error`` when a patch cannot be read;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
+    static func fileStats(in diff: OpaquePointer) throws(LibGit2Error) -> [LibGit2FileStat] {
+        try (0..<git_diff_num_deltas(diff)).map { index throws(LibGit2Error) in
             try LibGit2.checkCancellation()
-            return try Self.fileStat(of: diff, at: index)
+            return try fileStat(of: diff, at: index)
         }
     }
 

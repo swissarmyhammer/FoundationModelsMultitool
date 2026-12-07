@@ -320,18 +320,22 @@ These are the rules of the capability:
   files of `commit` (the decision of the user of 2026-12-07). `limit` gives
   another count, with no maximum, and a value below 1 is a correction. When
   more items follow, the result has `nextCursor`: give it as `cursor` to read
-  the next page, with the same other arguments and no `ref`. The cursor holds
+  the next page, with the same other arguments and with no `ref` and no
+  `skip`. The cursor holds
   the commit that the ref named at the first call, thus a new commit between
-  two calls does not move a page. `log` also takes `skip`, as
-  `git log --skip`. A call that a host mounts directly has a text budget: a
+  two calls does not move a page. `log` also takes `skip`: it leaves out that
+  number of commits from the start of the log, in its order (each commit
+  before its parents, then by time) and after its path filter (the first
+  parent of a merge). That is not always `git log --skip`, which orders and
+  simplifies a merge history in another way. A call that a host mounts directly has a text budget: a
   page that does not fit in it has the first items that fit, and `nextCursor`
   names the first item that was cut.
 - `show` and `blame` give the lines of one text, not a list. `show` takes
   `offset` (the 1-based first line) and `limit` (the number of lines), the same
-  as `tools.files.read`, and gives 1000 lines when you omit `limit`. `blame`
+  as `tools.files.read`, and gives at most 1000 lines when you omit `limit`. `blame`
   takes `startLine`, `endLine`, and `limit`, and `offset` is a name of
   `startLine`. A range with `endLine` gives each of its rows; with neither
-  `endLine` nor `limit`, `blame` gives 1000 rows. A given `limit` has no
+  `endLine` nor `limit`, `blame` gives at most 1000 rows. A given `limit` has no
   maximum. `nextOffset` and `nextStartLine` name the rest.
 - A call of `runCode` that ends cancels each inner call, and each loop of the
   capability over commits, files, lines, or diffs stops at that cancel.

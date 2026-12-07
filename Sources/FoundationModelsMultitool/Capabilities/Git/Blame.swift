@@ -530,8 +530,8 @@ struct Blame: Tool {
         no commit holds yet; untracked rows are lines of a file that git does not track. Omit rev \
         to blame the file in the work folder; give rev (a branch, a tag, a sha, or a form such as \
         HEAD~1) to blame the file as that commit holds it, with no commit after it. limit is the \
-        maximum number of rows, with no maximum; with neither endLine nor limit, the result has \
-        \(Blame.defaultLineCount) rows. offset and limit, as in the read of a file, work too. When \
+        largest number of rows, and a given limit has no upper bound; with neither endLine nor \
+        limit, the result has at most \(Blame.defaultLineCount) rows. offset and limit, as in the read of a file, work too. When \
         isCapped is true, more rows follow: give nextStartLine as startLine to read them. A bad \
         range or limit, a path outside the session root, a missing or binary file, an unknown \
         rev, a file that the commit of the rev does not hold, and a root in no git repository \

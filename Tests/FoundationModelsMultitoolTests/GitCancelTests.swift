@@ -8,16 +8,21 @@
 // order is fixed, and no test waits for a time.
 
 import Foundation
+import TelemetryTestSupport
 import Testing
 
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-@Suite("GitCancelTests")
+@Suite("GitCancelTests", .ownsTemporaryDirectories)
 struct GitCancelTests {
 
     /// The ref of the newest commit.
     private static let headRevision = "HEAD"
+
+    /// The name of the temporary folder of one test. Thus a leaked folder is
+    /// traceable to this suite.
+    private static let testDirectoryName = "GitCancelTests"
 
     /// A limit that holds each commit of the histories of the tests.
     private static let wholeHistoryLimit = 10
@@ -169,6 +174,208 @@ struct GitCancelTests {
         #expect(Self.error(of: outcome) == LibGit2.cancelled)
     }
 
+    /// The loop over the files of a diff of a commit stops at a cancel. The
+    /// diff is made before the cancel, thus the loop is the first step that
+    /// reads it.
+    @Test("the loop over the files of a commit diff stops at a cancel")
+    func theLoopOverTheFilesOfACommitDiffStopsAtACancel() async throws {
+        let outcome = try await Self.inCancelledTaskWithHeadDiff { diff throws(LibGit2Error) in
+            try LibGit2Repository.fileStats(in: diff).count
+        }
+
+        #expect(Self.error(of: outcome) == LibGit2.cancelled)
+    }
+
+    /// The line callback of the print of a patch stops the print at a cancel.
+    /// The diff is made before the cancel.
+    @Test("the print of a patch stops at a cancel")
+    func thePrintOfAPatchStopsAtACancel() async throws {
+        let outcome = try await Self.inCancelledTaskWithHeadDiff { diff throws(LibGit2Error) in
+            try LibGit2Repository.patchText(of: diff)
+        }
+
+        #expect(Self.error(of: outcome) == LibGit2.cancelled)
+    }
+
+    /// The loop over the deltas of a diff of a range stops at a cancel. The
+    /// diff is made before the cancel.
+    @Test("the loop over the paths of a diff stops at a cancel")
+    func theLoopOverThePathsOfADiffStopsAtACancel() async throws {
+        let outcome = try await Self.inCancelledTaskWithHeadDiff { diff throws(LibGit2Error) in
+            try LibGit2Repository.newPaths(of: diff)
+        }
+
+        #expect(Self.error(of: outcome) == LibGit2.cancelled)
+    }
+
+    /// The loop over the candidates of a merge target stops at a cancel.
+    @Test("the loop over the candidates of a merge target stops at a cancel")
+    func theLoopOverTheCandidatesOfAMergeTargetStopsAtACancel() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let outcome = await Self.inCancelledTask(repository) { opened throws(LibGit2Error) in
+            try opened.branchCommitID(named: TemporaryGitRepository.defaultBranch).map { tip throws(LibGit2Error) in
+                try opened.bestCandidate(among: [GitTestHistory.featureBranch], forCommit: tip)
+            }
+        }
+
+        #expect(Self.error(of: outcome) == LibGit2.cancelled)
+    }
+
+    /// The walk that counts the commits of a merge target stops at a cancel,
+    /// and a cancel is not a count of 0.
+    @Test("the count of the commits of a merge target stops at a cancel")
+    func theCountOfTheCommitsOfAMergeTargetStopsAtACancel() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let outcome = await Self.inCancelledTask(repository) { opened throws(LibGit2Error) in
+            let base = try opened.branchCommitID(named: GitTestHistory.featureBranch)
+            let tip = try opened.branchCommitID(named: TemporaryGitRepository.defaultBranch)
+            return try base.flatMap { base throws(LibGit2Error) in
+                try tip.map { tip throws(LibGit2Error) in try opened.commitCount(from: base, to: tip) }
+            }
+        }
+
+        #expect(Self.error(of: outcome) == LibGit2.cancelled)
+    }
+
+    /// A failure that no callback of the layer made keeps its own code in a
+    /// cancelled task: a folder in no repository stays "not found".
+    @Test("a folder in no repository stays not found in a cancelled task")
+    func aFolderInNoRepositoryStaysNotFoundInACancelledTask() async {
+        let isNotFound = await Task {
+            let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
+            withUnsafeCurrentTask { $0?.cancel() }
+            do throws(LibGit2Error) {
+                _ = try LibGit2Repository(discoveringFrom: outside)
+                return false
+            } catch {
+                return error.isNotFound
+            }
+        }.value
+
+        #expect(isNotFound)
+    }
+
+    // MARK: - The callers in Files
+
+    /// A cancel of the git listing of the files is not a failure of the
+    /// listing: no `error` log record.
+    @Test("a cancelled listing of the files writes no listing failure")
+    func aCancelledListingOfTheFilesWritesNoListingFailure() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        let root = TestSupport.canonicalDirectory(repository.workDirectory)
+
+        let records = try await TelemetryCapture.run(forbidding: []) { context in
+            _ = await Self.collectFilesInCancelledTask(walkRoot: root)
+            return LogReadback.records(.fileListingReadFailed, in: context)
+        }
+
+        #expect(records.isEmpty)
+    }
+
+    /// A cancel of the git listing of the files starts no plain walk of the
+    /// folder: the walk gives no file.
+    @Test("a cancelled listing of the files starts no plain walk")
+    func aCancelledListingOfTheFilesStartsNoPlainWalk() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        let root = TestSupport.canonicalDirectory(repository.workDirectory)
+
+        let collected = await Self.collectFilesInCancelledTask(walkRoot: root)
+
+        #expect(collected.isEmpty)
+    }
+
+    /// Outside a repository, a cancelled walk writes no listing failure: the
+    /// "not found" of libgit2 stays a "not found".
+    @Test("a cancelled walk outside a repository writes no listing failure")
+    func aCancelledWalkOutsideARepositoryWritesNoListingFailure() async throws {
+        let outside = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName))
+
+        let records = try await TelemetryCapture.run(forbidding: []) { context in
+            _ = await Self.collectFilesInCancelledTask(walkRoot: outside)
+            return LogReadback.records(.fileListingReadFailed, in: context)
+        }
+
+        #expect(records.isEmpty)
+    }
+
+    /// The diffs of the files endpoint end with the cancel, not with
+    /// `GIT_FAILED`.
+    @Test("the diffs of the files endpoint end with the cancel")
+    func theDiffsOfTheFilesEndpointEndWithTheCancel() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        try repository.write("changed\n", to: "a.txt")
+        let root = TestSupport.canonicalDirectory(repository.workDirectory)
+
+        let isCancellation = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                _ = try FilesGraphDiffReader(root: root).diffs()
+                return false
+            } catch {
+                return error is CancellationError
+            }
+        }.value
+
+        #expect(isCancellation)
+    }
+
+    /// The glob and the grep of the files end with the cancel, when the cancel
+    /// stopped their git listing.
+    @Test("the glob and the grep of the files end with the cancel", arguments: FileSearch.allCases)
+    func theGlobAndTheGrepOfTheFilesEndWithTheCancel(_ search: FileSearch) async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        let context = FileContext(root: TestSupport.canonicalDirectory(repository.workDirectory))
+
+        let isCancellation = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                try await search.call(in: context)
+                return false
+            } catch {
+                return error is CancellationError
+            }
+        }.value
+
+        #expect(isCancellation)
+    }
+
+    /// One search of the files capability that reads the git listing.
+    enum FileSearch: CaseIterable, Sendable {
+        case glob, grep
+
+        /// Calls the search over a context, and drops its answer.
+        ///
+        /// - Parameter context: The context of the verb.
+        /// - Throws: The error of the verb.
+        func call(in context: FileContext) async throws {
+            switch self {
+            case .glob: _ = try await Glob(context: context).call(arguments: GlobArguments(pattern: "*.txt"))
+            case .grep: _ = try await Grep(context: context).call(arguments: GrepArguments(pattern: "1"))
+            }
+        }
+    }
+
+    // MARK: - The automatic diff
+
+    /// The loop of the automatic diff over the files of the status stops at a
+    /// cancel. The status is read before the cancel.
+    @Test("the loop of the automatic diff over the files stops at a cancel")
+    func theLoopOfTheAutomaticDiffOverTheFilesStopsAtACancel() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        try repository.write("changed\n", to: "a.txt")
+        let context = GitContext(root: repository.workDirectory)
+        let status = try context.status().get()
+
+        let changes = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return Diff(context: context).automaticChanges(of: status).count
+        }.value
+
+        #expect(changes == 0)
+    }
+
     // MARK: - The semantic diff
 
     /// The loop of the semantic diff over the files stops at a cancel: no
@@ -252,6 +459,39 @@ struct GitCancelTests {
         return await Task {
             withUnsafeCurrentTask { $0?.cancel() }
             return Result { () throws(LibGit2Error) in try body(LibGit2Repository(discoveringFrom: workDirectory)) }
+        }.value
+    }
+
+    /// Makes a repository, makes the diff of its HEAD, cancels the task, and
+    /// runs one call of the `LibGit2` layer with the diff.
+    ///
+    /// The repository and the diff are not `Sendable`, thus each is made in
+    /// the task.
+    ///
+    /// - Parameter body: The call, with the diff.
+    /// - Returns: The value or the error of the call.
+    /// - Throws: When the repository or the diff cannot be made.
+    private static func inCancelledTaskWithHeadDiff<Value: Sendable>(
+        _ body: @escaping @Sendable (OpaquePointer) throws(LibGit2Error) -> Value
+    ) async throws -> Result<Value, LibGit2Error> {
+        try await Task {
+            let (repository, _) = try GitTestHistory.makeThreeCommits()
+            return try repository.withHeadDiff { diff in
+                withUnsafeCurrentTask { $0?.cancel() }
+                return Result { () throws(LibGit2Error) in try body(diff) }
+            }
+        }.value
+    }
+
+    /// Collects the files of a folder, with the git listing, in a task that
+    /// cancels itself before the walk.
+    ///
+    /// - Parameter walkRoot: The canonical folder.
+    /// - Returns: The files that the walk gives.
+    private static func collectFilesInCancelledTask(walkRoot: URL) async -> [String] {
+        await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await FileWalker.collectFiles(walkRoot: walkRoot, respectGitIgnore: true)
         }.value
     }
 

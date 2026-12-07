@@ -115,6 +115,9 @@ extension Glob {
     ///
     /// - Parameter arguments: What to match, and how.
     /// - Returns: The matches newest first, or the correction.
+    /// - Throws: `CancellationError` when the task of the call is cancelled:
+    ///   a cancel stops the git-aware listing of the files, and the answer
+    ///   would hold no file.
     func call(arguments: GlobArguments) async throws -> GlobResult {
         // `tools.listFiles({ path: "." })` (noturn24 django__django-14855):
         // a path with no pattern lists every file under the path. With no
@@ -127,6 +130,7 @@ extension Glob {
             respectGitIgnore: arguments.respectGitIgnore ?? Self.defaultRespectGitIgnore,
             in: context
         )
+        try Task.checkCancellation()
         switch output {
         case .content(let matches):
             return GlobResult(

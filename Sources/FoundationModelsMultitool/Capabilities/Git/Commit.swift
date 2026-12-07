@@ -210,7 +210,7 @@ extension Commit {
             let hasMore = start.skip + page.count < files.count
             return try await ModelTextRoom.fitPage(
                 Self.result(of: detail, files: Array(page), skip: start.skip, hasMore: hasMore), count: page.count,
-                in: ToolContext.current?.modelTextBudget, text: \.generatedContent.jsonString
+                in: ToolContext.current?.modelTextBudget, text: { $0.generatedContent.jsonString }, cut: Self.messageCut
             ) { count in
                 Self.result(
                     of: detail, files: Array(page.prefix(count)), skip: start.skip, hasMore: hasMore || count < page.count)
@@ -269,6 +269,18 @@ extension Commit {
             nextCursor: hasMore ? GitPageCursor(sha: detail.facts.sha, skip: skip + files.count).text : nil,
             correction: nil)
     }
+
+    /// The cut of a page whose first file alone does not fit: the message of
+    /// the commit, with a mark that names the verb with the rest.
+    private static let messageCut = ModelTextRoom.PageCut<CommitResult>(
+        parts: { page in
+            [ModelTextRoom.Part(text: page.message) { _ in "The rest of the message is in tools.git.show with ref \(page.sha)." }]
+        },
+        showing: { page, texts in
+            var shown = page
+            if let message = texts.first?.text { shown.message = message }
+            return shown
+        })
 
     /// The file of one changed file, as the root sees it.
     ///
@@ -360,8 +372,8 @@ struct Commit: Tool {
         deleted, or renamed) and the number of lines it adds and removes (null for a binary \
         file). ref is a branch, a tag, a sha, or a form such as HEAD~1; omit it to show HEAD. \
         Each path is relative to the session root, and a file outside the session root is not \
-        in the list. files is one page: limit is the largest number of files (\(Commit.defaultLimit) \
-        when omitted, and no maximum). When isCapped is true, more files follow: give nextCursor \
+        in the list. files is one page: limit is the largest number of files: \(Commit.defaultLimit) \
+        when omitted, and a given limit has no upper bound. When isCapped is true, more files follow: give nextCursor \
         as cursor, with the same limit and no ref, to read the next page. A limit out of range, a \
         wrong cursor, an unknown ref, a ref that names no commit, and a root in no git repository \
         each come back as a correction rather than as an error — read it, correct the call, and \

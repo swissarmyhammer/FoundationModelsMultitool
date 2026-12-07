@@ -30,6 +30,13 @@ struct GitCommitTests {
     /// The number of hex characters in a short sha.
     private static let shortShaLength = 7
 
+    /// The number of words of a text that does not fit in ``smallRoom``.
+    private static let longTextWords = 400
+
+    /// A text budget, in UTF-16 units, that holds a short commit with one
+    /// file and not a text of ``longTextWords`` words.
+    private static let smallRoom = 900
+
     /// The page size of each list that the user decided on 2026-12-07.
     private static let decidedPageSize = 10
 
@@ -257,7 +264,23 @@ struct GitCommitTests {
 
         let result = try await Self.commit(in: GitContext(root: repository.workDirectory), cursor: "not a cursor")
 
-        try Self.expectCorrection(result, contains: "not a cursor")
+        try Self.expectCorrection(result, contains: "is not a cursor of this list")
+    }
+
+    /// A commit whose message alone does not fit in the budget of a direct
+    /// call gives the message cut with a mark.
+    @Test("a commit whose message does not fit gives the message cut with a mark")
+    func aCommitWhoseMessageDoesNotFitGivesTheMessageCutWithAMark() async throws {
+        let repository = try TemporaryGitRepository()
+        try repository.write("a\n", to: "a.txt")
+        let longMessage = String(repeating: "word ", count: Self.longTextWords)
+        try repository.commit(message: longMessage)
+
+        let result = try await withModelTextBudget(.units(Self.smallRoom)) {
+            try await Self.commit(in: GitContext(root: repository.workDirectory))
+        }
+
+        #expect(shownPart(of: result.message) != nil, "message was: \(result.message)")
     }
 
     /// A cursor with a ref in the same call is a correction: the cursor holds

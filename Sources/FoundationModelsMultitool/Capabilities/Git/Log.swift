@@ -18,7 +18,11 @@
 // a new commit between two calls does not move a page. The sha of the last
 // commit as the next ref is not a cursor: the next walk gives that commit a
 // second time, and it loses the commits of the other branch of a merge. `skip`
-// leaves out the newest commits, the same as `git log --skip`. A call that a
+// leaves out that number of commits from the start of this log, in its order
+// and after its path filter. That is not always `git log --skip`: the order of
+// a merge history can differ (each commit before its parents, then by time),
+// and the path filter reads the first parent of a merge, where `git log`
+// simplifies the history. A call that a
 // host mounts directly has a text budget; a page that does not fit in it gives
 // the commits that fit, and `nextCursor` names the first commit that was cut
 // (`ModelTextRoom+Pages.swift`). The path goes through the `PathGuard` of the
@@ -63,8 +67,9 @@ struct LogArguments {
     /// write a value that the verb refuses.
     @Guide(
         description:
-            "The number of the newest commits to leave out, as git log --skip. Omit it to start at the "
-            + "newest commit. To read the next page, give nextCursor as cursor instead.",
+            "The number of commits to leave out from the start of this log, in its order and after its path "
+            + "filter. Omit it to start at the newest commit. To read the next page, give nextCursor as cursor "
+            + "instead.",
         .minimum(LogArguments.minimumSkip))
     var skip: Int?
 
@@ -208,7 +213,7 @@ extension Log {
         case .success(let (start, log)):
             return try await ModelTextRoom.fitPage(
                 Self.page(of: log, from: start, count: log.commits.count), count: log.commits.count,
-                in: ToolContext.current?.modelTextBudget, text: \.generatedContent.jsonString
+                in: ToolContext.current?.modelTextBudget, text: { $0.generatedContent.jsonString }, cut: Self.subjectCut
             ) { count in Self.page(of: log, from: start, count: count) }
         }
     }
@@ -278,6 +283,22 @@ extension Log {
             correction: nil)
     }
 
+    /// The cut of a page whose first commit alone does not fit: the subject
+    /// of that commit, with a mark that names the verb with the rest.
+    private static let subjectCut = ModelTextRoom.PageCut<LogResult>(
+        parts: { page in
+            page.commits.prefix(1).map { commit in
+                ModelTextRoom.Part(text: commit.subject) { _ in
+                    "The rest of the subject is in tools.git.commit with ref \(commit.sha)."
+                }
+            }
+        },
+        showing: { page, texts in
+            var shown = page
+            if let subject = texts.first?.text, !shown.commits.isEmpty { shown.commits[0].subject = subject }
+            return shown
+        })
+
     /// The row of one commit.
     ///
     /// - Parameter commit: The facts of the commit.
@@ -313,7 +334,8 @@ extension Log {
 /// author date in ISO 8601, and the subject. The ref is a branch, a tag, a
 /// sha, or a form such as `HEAD~1`; with no ref, the log starts at HEAD. A
 /// path keeps only the commits that change the file at the path, or a file
-/// below the folder at the path. `skip` leaves out the newest commits.
+/// below the folder at the path. `skip` leaves out that number of commits
+/// from the start of the log, in its order and after its path filter.
 /// `isCapped` says that more commits stand behind the last one, and
 /// `nextCursor` reads them; a new commit between two calls does not move a
 /// page. The path is bounded through the session's ``PathGuard``. A limit or a
@@ -332,9 +354,10 @@ struct Log: Tool {
         the short sha, the author, the date, and the subject. ref is a branch, a tag, a sha, or \
         a form such as HEAD~1; omit it to start at HEAD. path keeps only the commits that change \
         that file or a file below that folder. limit is the largest number of commits on the \
-        page (\(Log.defaultLimit) when omitted, and no maximum). skip leaves out the newest \
-        commits, as git log --skip. When isCapped is true, more commits follow: give nextCursor \
-        as cursor, with the same path and limit and no ref, to read the next page. A new commit \
+        page: \(Log.defaultLimit) when omitted, and a given limit has no upper bound. skip leaves \
+        out that number of commits from the start of this log, in its order and after its path \
+        filter. When isCapped is true, more commits follow: give nextCursor as cursor, with the \
+        same path and limit and with no ref and no skip, to read the next page. A new commit \
         between two calls does not move the pages. A limit or a skip out of range, a wrong \
         cursor, an unknown ref, a path outside the session root, and a root in no git repository \
         each come back as a correction rather than as an error — read it, correct the call, and \

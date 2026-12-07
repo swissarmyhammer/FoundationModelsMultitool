@@ -35,6 +35,13 @@ struct GitLogTests {
     /// The page size of each list that the user decided on 2026-12-07.
     private static let decidedPageSize = 10
 
+    /// The number of words of a text that does not fit in ``smallRoom``.
+    private static let longTextWords = 400
+
+    /// A text budget, in UTF-16 units, that holds one short commit and not a
+    /// text of ``longTextWords`` words.
+    private static let smallRoom = 600
+
     /// The number of commits on each page of a paged read.
     private static let pageSize = 2
 
@@ -194,7 +201,7 @@ struct GitLogTests {
         #expect(result.nextCursor == nil)
     }
 
-    /// A skip leaves out the newest commits, the same as `git log --skip`.
+    /// A skip leaves out that number of commits from the start of the log.
     @Test("a skip leaves out the newest commits")
     func aSkipLeavesOutTheNewestCommits() async throws {
         let (repository, shas) = try GitTestHistory.makeThreeCommits()
@@ -218,8 +225,8 @@ struct GitLogTests {
         #expect(result.nextCursor == nil)
     }
 
-    /// With a path, the skip counts only the commits that change the path,
-    /// the same as `git log --skip` with a path.
+    /// With a path, the skip counts only the commits that pass the path
+    /// filter.
     @Test("with a path the skip counts only the commits that change it")
     func withAPathTheSkipCountsOnlyTheCommitsThatChangeIt() async throws {
         let (repository, shas) = try GitTestHistory.makeThreeCommits()
@@ -283,7 +290,36 @@ struct GitLogTests {
 
         let result = try await Self.log(in: GitContext(root: repository.workDirectory), cursor: "not a cursor")
 
-        try Self.expectCorrection(result, contains: "not a cursor")
+        try Self.expectCorrection(result, contains: "is not a cursor of this list")
+    }
+
+    /// A cursor with a skip in the same call is a correction: the cursor
+    /// holds the place of the next page.
+    @Test("a cursor with a skip is a correction")
+    func aCursorWithASkipIsACorrection() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        let context = GitContext(root: repository.workDirectory)
+        let first = try await Self.log(in: context, skip: 1, limit: 1)
+
+        let result = try await Self.log(in: context, skip: 1, limit: 1, cursor: first.nextCursor)
+
+        try Self.expectCorrection(result, contains: "give it with no `skip`")
+    }
+
+    /// A first commit whose subject alone does not fit in the budget of a
+    /// direct call gives the subject cut with a mark.
+    @Test("a commit whose subject does not fit gives the subject cut with a mark")
+    func aCommitWhoseSubjectDoesNotFitGivesTheSubjectCutWithAMark() async throws {
+        let repository = try TemporaryGitRepository()
+        try repository.write("a\n", to: "a.txt")
+        try repository.commit(message: String(repeating: "word ", count: Self.longTextWords))
+
+        let result = try await withModelTextBudget(.units(Self.smallRoom)) {
+            try await Self.log(in: GitContext(root: repository.workDirectory))
+        }
+
+        let subject = try #require(result.commits.first?.subject)
+        #expect(shownPart(of: subject) != nil, "subject was: \(subject)")
     }
 
     /// A cursor with a ref in the same call is a correction: the cursor holds

@@ -21,8 +21,11 @@
 // path, not a glob, thus a `*` in a file name matches only that name. A folder
 // path still matches each file below the folder.
 //
-// The walk leaves out the first `skip` commits that pass the path filter, the
-// same as `git log --skip`, and then reads at most `limit` commits. It then
+// The walk leaves out the first `skip` commits that pass the path filter, in
+// the order of the walk, and then reads at most `limit` commits. That is not
+// always `git log --skip`: the order of a merge history can differ, and the
+// path filter reads the first parent of a merge, where `git log` simplifies
+// the history. It then
 // looks for one more commit that passes the filter. That commit tells whether
 // more commits stand behind the limit, and the layer does not give it. The
 // walk never adds 1 to the limit, thus the largest integer is a limit too.

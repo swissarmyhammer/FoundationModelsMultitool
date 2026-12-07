@@ -109,6 +109,20 @@ extension LibGit2Repository {
         defer { git_tree_free(newTree) }
         let diff = try treeDiff(from: oldTree, to: newTree, limitedTo: nil)
         defer { git_diff_free(diff) }
+        return try Self.newPaths(of: diff)
+    }
+
+    /// The new path of each delta of a diff, in path order, one time each.
+    ///
+    /// The loop reads the cancel at each delta. Internal, not private, thus a
+    /// gate test calls it in a cancelled task with a diff that it made before
+    /// the cancel.
+    ///
+    /// - Parameter diff: The diff. The caller keeps it and frees it.
+    /// - Returns: The paths.
+    /// - Throws: ``LibGit2/cancelled`` when the task of the call is
+    ///   cancelled.
+    static func newPaths(of diff: OpaquePointer) throws(LibGit2Error) -> [String] {
         let paths = try (0..<git_diff_num_deltas(diff)).map { index throws(LibGit2Error) in
             try LibGit2.checkCancellation()
             return git_diff_get_delta(diff, index)?.pointee.new_file.path.map { String(cString: $0) }

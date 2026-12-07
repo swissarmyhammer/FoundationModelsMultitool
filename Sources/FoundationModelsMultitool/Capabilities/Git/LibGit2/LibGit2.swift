@@ -50,6 +50,11 @@ enum LibGit2 {
     /// `git_reference_is_branch`.
     static let trueValue: Int32 = 1
 
+    /// The number of hex characters of a full sha: `GIT_OID_SHA1_HEXSIZE`.
+    /// libgit2 1.9 has SHA-256 object names only with
+    /// `GIT_EXPERIMENTAL_SHA256`, and this package does not build with it.
+    static let shaHexLength = Int(GIT_OID_SHA1_HEXSIZE)
+
     /// The status that a callback of the layer returns to stop the loop of
     /// libgit2 after a cancel: `GIT_EUSER`, which libgit2 never makes itself.
     static let cancelStatus = GIT_EUSER.rawValue
@@ -84,15 +89,17 @@ enum LibGit2 {
     ///   libgit2 error.
     static func check(_ status: Int32) throws(LibGit2Error) {
         guard status < GIT_OK.rawValue else { return }
-        try checkCancellation()
+        if status == cancelStatus { try checkCancellation() }
         throw LibGit2Error(code: status, message: lastErrorMessage())
     }
 
     /// Throws ``cancelled`` when the task of the call is cancelled.
     ///
-    /// Each loop of the layer calls this at each step. A failed libgit2 call
-    /// calls it too (``check(_:)``): a callback of the layer stops the loop of
-    /// libgit2 after a cancel, and the error is then the cancel.
+    /// Each loop of the layer calls this at each step. A libgit2 call that a
+    /// callback of the layer stopped calls it too (``check(_:)``): the call
+    /// then returns ``cancelStatus``, and the error is the cancel. Any other
+    /// failure keeps its own code, also in a cancelled task, thus
+    /// `GIT_ENOTFOUND` stays a "not found".
     ///
     /// - Throws: ``cancelled`` when the task is cancelled.
     static func checkCancellation() throws(LibGit2Error) {

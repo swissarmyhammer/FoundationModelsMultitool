@@ -314,8 +314,8 @@ struct Show: Tool {
         file, with path ".". To compare it with the \
         work folder, use tools.git.diff: a path with no ref reads the work folder. A file that \
         a later commit removed can be read at an older ref. offset is the 1-based line to start \
-        from and limit is the maximum number of lines, as in the read of a file (\(Show.defaultLineCount) \
-        lines when limit is omitted, and no maximum). When isCapped is true, more lines follow: \
+        from and limit is the largest number of lines, as in the read of a file: at most \
+        \(Show.defaultLineCount) lines when limit is omitted, and a given limit has no upper bound. When isCapped is true, more lines follow: \
         give nextOffset as offset to read them. An offset or a limit out of range, an \
         unknown ref, a path that the commit does not hold, a folder, a binary file, a path \
         outside the session root, and a root in no git repository each come back as a \

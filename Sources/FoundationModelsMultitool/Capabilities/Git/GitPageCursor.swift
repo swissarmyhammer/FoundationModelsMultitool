@@ -22,11 +22,6 @@ struct GitPageCursor: Equatable, Sendable {
     /// The character between the sha and the number in the text.
     private static let separator: Character = ":"
 
-    /// The numbers of hex characters that a full sha has: 40 for SHA-1 and 64
-    /// for SHA-256, the two object formats of git (`git_oid_t` of libgit2:
-    /// `GIT_OID_SHA1_HEXSIZE` and `GIT_OID_SHA256_HEXSIZE`).
-    private static let shaLengths: Set<Int> = [40, 64]
-
     /// The full sha of the commit that the list reads.
     let sha: String
 
@@ -52,7 +47,7 @@ struct GitPageCursor: Equatable, Sendable {
             let skip = Int(text[text.index(after: separatorIndex)...]), skip >= 0
         else { return nil }
         let sha = String(text[..<separatorIndex])
-        guard Self.shaLengths.contains(sha.count), sha.allSatisfy(\.isHexDigit) else { return nil }
+        guard sha.count == LibGit2.shaHexLength, sha.allSatisfy(\.isHexDigit) else { return nil }
         self.init(sha: sha.lowercased(), skip: skip)
     }
 

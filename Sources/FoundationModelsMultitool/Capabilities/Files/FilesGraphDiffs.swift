@@ -98,8 +98,9 @@ struct FilesGraphDiffReader {
     /// - Returns: The diffs, in path order, or none for a folder in no
     ///   repository.
     /// - Throws: ``FilesGraphError/gitFailed(reason:)`` when libgit2 cannot
-    ///   read the status or a file of HEAD.
-    func diffs() throws(FilesGraphError) -> [FilesGraphDiff] {
+    ///   read the status or a file of HEAD; `CancellationError` when the
+    ///   task of the call is cancelled.
+    func diffs() throws -> [FilesGraphDiff] {
         guard case .success(let location) = GitContext(root: root).repository else {
             return []
         }
@@ -108,6 +109,8 @@ struct FilesGraphDiffReader {
         do {
             status = try GitContext.readStatus(in: location)
             repository = try LibGit2Repository(discoveringFrom: location.workDirectory)
+        } catch where error.isCancelled {
+            throw CancellationError()
         } catch {
             throw Self.failure(error, reading: "the status of the repository")
         }
