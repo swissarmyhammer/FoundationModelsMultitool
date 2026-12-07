@@ -92,8 +92,9 @@ struct ConnectCancelTests {
     }
 
     /// The factory holds at its gate until the connect ended. Thus the
-    /// connect does not wait for the factory. A change that waits for it
-    /// makes this test hang: no event comes after such a wait.
+    /// connect does not wait for the factory. A change that waits for it makes
+    /// the server wait for the close of the attempt, and that wait is the
+    /// failure event of this test.
     ///
     /// When the factory then gives its transport, the attempt releases it and
     /// never connects it. A stdio transport kills its process in that release.
@@ -107,10 +108,12 @@ struct ConnectCancelTests {
         try await ensuring({ await factory.release() }) {
             let connecting = try await EventRace.watch(
                 { try await form.connect(server) { try await factory.make() } }, untilOpen: factory.makeArrival,
-                orFail: "the connect ended before its factory was in flight"
-            ).task
-            connecting.cancel()
-            let outcome = await connecting.result
+                orFail: "the connect ended before its factory was in flight")
+            connecting.task.cancel()
+            try await EventRace.requireOpen(
+                connecting.ended, orFirstOf: { await server.waitUntilTransportCloseIsAwaited() },
+                orFail: "the cancelled connect waits for its factory")
+            let outcome = await connecting.task.result
 
             #expect(throws: CancellationError.self) { try outcome.get() }
             #expect(await server.state == .disconnected)
@@ -128,6 +131,13 @@ struct ConnectCancelTests {
     /// attempt and lets the transport connect. Thus a connect that does not
     /// read the cancel ends with a timeout or with a success, and the test
     /// fails and does not hang.
+    ///
+    /// The close can come before, during or after the connect of the
+    /// transport. When the transport opens after the first close, the attempt
+    /// closes it again, and the connect does not wait for that second close.
+    /// Thus the test waits for the end of the connect of the transport, and
+    /// then for the close of the open transport. An attempt that does not close
+    /// it reads from it, and that read is the failure event.
     @Test("a cancel during a try closes the transport, and gives no timeout", arguments: ConnectForm.allCases)
     func aCancelDuringATry(_ form: ConnectForm) async throws {
         let (scripted, transport) = try await Self.makeScriptedPair()
@@ -144,6 +154,12 @@ struct ConnectCancelTests {
             attemptClock.open()
             await gated.release()
             let outcome = await connecting.result
+            try await gated.connectEnd.wait()
+            if await gated.isOpen {
+                try await EventRace.requireOpen(
+                    gated.openTransportClose, orFirstOf: { try? await gated.receiveArrival.wait() },
+                    orFail: "the cancelled attempt uses the transport that opened after its close")
+            }
 
             #expect(throws: CancellationError.self) { try outcome.get() }
             #expect(await gated.isClosed)
@@ -245,5 +261,187 @@ struct ConnectCancelTests {
             #expect(await server.client != nil)
         }
         withExtendedLifetime((oldServer, newServer)) {}
+    }
+
+    /// The attempt failed, and the close of its transport holds at its gate.
+    /// The cancel comes during that close. After the release, the attempt must
+    /// discard its failure: the state belongs to the cancel.
+    ///
+    /// The server was ready before. Thus a failure that the attempt does not
+    /// discard emits a catalog snapshot, and that is the failure event.
+    @Test("a cancel during the close of a failed try leaves the state disconnected", arguments: ConnectForm.allCases)
+    func aCancelDuringTheCloseOfAFailedTry(_ form: ConnectForm) async throws {
+        let (scripted, transport) = try await Self.makeScriptedPair()
+        let closing = GatedDisconnectTransport(wrapping: AnsweringTransport(answer: .error(code: Self.errorCode)))
+        let cancelled = TestGate()
+        let discarded = TestGate()
+        let logger = RecordHookLogHandler.makeLogger(label: "connect-cancel-test") { message in
+            switch message {
+            case MultitoolTelemetry.LogMessage.mcpConnectCancelled.rawValue: cancelled.open()
+            case MultitoolTelemetry.LogMessage.mcpStaleFailureDiscarded.rawValue: discarded.open()
+            default: break
+            }
+        }
+        let server = MCPTestSupport.makeServer(name: Self.serverName, logger: logger)
+
+        try await MCPTestSupport.withConnection(of: server) {
+            try await ensuring({ await closing.release() }) {
+                try await server.connect(via: transport)
+                await Self.waitForCatalogSnapshot(of: server)
+                let connecting = try await EventRace.watch(
+                    { try await form.connect(server) { closing } }, untilOpen: closing.disconnectArrival,
+                    orFail: "the connect ended before it closed the transport of its failed attempt")
+                connecting.task.cancel()
+                try await EventRace.requireOpen(
+                    cancelled, orFirstOf: { await connecting.waitForEnd() },
+                    orFail: "the connect ended and did not record the cancel")
+                await closing.release()
+                try await EventRace.requireOpen(
+                    discarded, orFirstOf: { await Self.waitForCatalogSnapshot(of: server) },
+                    orFail: "the failed attempt moved the state after the cancel")
+                let outcome = await connecting.task.result
+
+                #expect(throws: CancellationError.self) { try outcome.get() }
+                #expect(await server.state == .disconnected)
+            }
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
+    /// The JSON-RPC code of an attempt that fails.
+    private static let errorCode = -32603
+
+    /// Waits for the next catalog snapshot of a server.
+    ///
+    /// - Parameter server: The server.
+    private static func waitForCatalogSnapshot(of server: MCPServer) async {
+        for await _ in await server.catalogUpdates {
+            return
+        }
+    }
+
+    /// The clock opens after the connect ended. Thus the sleep of the timer
+    /// always ends, and only a cancel of the timer ends it with an error.
+    @Test("a connect that succeeds ends the timer of its time limit")
+    func aSuccessEndsTheTimer() async throws {
+        let (scripted, transport) = try await Self.makeScriptedPair()
+        let attemptClock = GatedClock()
+        let server = MCPTestSupport.makeServer(name: Self.serverName, connectAttemptClock: attemptClock)
+
+        try await MCPTestSupport.withConnection(of: server) {
+            try await server.connect(via: transport, backoffPolicy: Self.twoAttempts)
+            attemptClock.open()
+            try await attemptClock.sleepEnd.wait()
+
+            #expect(attemptClock.recordedSleeps == [Self.connectTimeout])
+            #expect(attemptClock.cancelledSleepCount == 1)
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
+    // MARK: - A connect that is replaced
+
+    /// What replaces a connect.
+    enum Replacement: CaseIterable, Sendable {
+        /// A `disconnect()`.
+        case disconnect
+
+        /// A newer connect that succeeds.
+        case newerConnect
+    }
+
+    /// The first attempt failed, and the delay before the second attempt holds
+    /// at its clock. The replacement comes during that delay. A loop that
+    /// continues calls the factory again.
+    @Test("a disconnect and a newer connect between two tries stop the older connect", arguments: Replacement.allCases)
+    func aReplacementBetweenTwoTries(_ replacement: Replacement) async throws {
+        let (scripted, transport) = try await Self.makeScriptedPair()
+        let backoffClock = GatedClock()
+        let calls = CallCounter()
+        let server = MCPTestSupport.makeServer(name: Self.serverName, clock: backoffClock)
+
+        try await MCPTestSupport.withConnection(of: server) {
+            let connecting = EventRace.watch {
+                try await server.connect(
+                    via: {
+                        calls.increment()
+                        throw MCPError.connectionClosed
+                    }, backoffPolicy: Self.twoAttempts)
+            }
+            try await EventRace.firstOf(
+                { try? await backoffClock.waitForRecordedSleeps(atLeast: 1) }, or: { await connecting.waitForEnd() })
+            try #require(backoffClock.recordedSleeps == [Self.backoffDelay])
+            switch replacement {
+            case .disconnect: await server.disconnect()
+            case .newerConnect: try await server.connect(via: transport)
+            }
+            backoffClock.open()
+            let outcome = await connecting.task.result
+
+            #expect(throws: CancellationError.self) { try outcome.get() }
+            #expect(calls.count == 1)
+            #expect(await server.state == (replacement == .disconnect ? .disconnected : .ready))
+            #expect(await (server.client != nil) == (replacement == .newerConnect))
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
+    /// The only attempt of the older connect holds at its gate. The newer
+    /// connect is in flight too when the time limit ends the older connect. An
+    /// older connect that moves the generation on discards the newer one.
+    @Test("an older connect that ends on its time limit does not discard a newer connect in flight")
+    func anOlderConnectThatTimesOutKeepsTheNewerOne() async throws {
+        let (olderScripted, olderTransport) = try await Self.makeScriptedPair()
+        let (newerScripted, newerTransport) = try await Self.makeScriptedPair()
+        let older = GatedConnectTransport(wrapping: olderTransport)
+        let newer = GatedConnectTransport(wrapping: newerTransport)
+        let attemptClock = GatedClock()
+        let policy = BackoffPolicy(
+            connectTimeout: Self.connectTimeout, baseDelay: Self.backoffDelay, maxDelay: Self.backoffDelay,
+            maxAttempts: 1)
+        let server = MCPTestSupport.makeServer(name: Self.serverName, connectAttemptClock: attemptClock)
+
+        try await MCPTestSupport.withConnection(of: server) {
+            let olderConnect = try await EventRace.watch(
+                { try await server.connect(via: { older }, backoffPolicy: policy) }, untilOpen: older.connectArrival,
+                orFail: "the older connect ended before its transport was in flight")
+            let newerConnect = try await EventRace.watch(
+                { try await server.connect(via: newer) }, untilOpen: newer.connectArrival,
+                orFail: "the newer connect ended before its transport was in flight")
+            attemptClock.open()
+            _ = await olderConnect.task.result
+            await newer.release()
+            try await newerConnect.task.value
+
+            #expect(await server.state == .ready)
+        }
+        withExtendedLifetime((olderScripted, newerScripted)) {}
+    }
+
+    /// The close of the transport ends the attempt. A loop that continues calls
+    /// the factory again, because the clock of the delay does not wait.
+    @Test("a disconnect during a try stops the connect", arguments: ConnectForm.allCases)
+    func aDisconnectDuringATry(_ form: ConnectForm) async throws {
+        let (scripted, transport) = try await Self.makeScriptedPair()
+        let gated = GatedConnectTransport(wrapping: transport)
+        let calls = CallCounter()
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
+
+        try await MCPTestSupport.withConnection(of: server) {
+            let connecting = try await EventRace.watch(
+                {
+                    try await form.connect(server) {
+                        calls.increment()
+                        return gated
+                    }
+                }, untilOpen: gated.connectArrival, orFail: "the connect ended before its transport was in flight")
+            await server.disconnect()
+            let outcome = await connecting.task.result
+
+            #expect(throws: (any Error).self) { try outcome.get() }
+            #expect(calls.count == 1)
+            #expect(await server.state == .disconnected)
+        }
+        withExtendedLifetime(scripted) {}
     }
 }

@@ -2,6 +2,7 @@ import Foundation
 import FoundationModelsExtras
 import MCP
 import MCPTestServer
+import Synchronization
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -195,11 +196,12 @@ struct StdioServerProcessTests {
     /// - Returns: The process, not yet spawned.
     /// - Throws: What `StdioServerProcess.init` throws.
     private func makeHeldChild(
-        named name: String, didReap: @escaping @Sendable (pid_t) -> Void = { _ in }
+        named name: String, didReap: @escaping @Sendable (pid_t) -> Void = { _ in },
+        onRespawnStep: @escaping @Sendable (StdioServerProcess.RespawnStep) async -> Void = { _ in }
     ) throws -> StdioServerProcess {
         try StdioServerProcess(
             command: Self.holdCommand, args: holdArguments, name: name, registry: Self.sharedRegistry,
-            didReap: didReap)
+            didReap: didReap, onRespawnStep: onRespawnStep)
     }
 
     /// Whether `pid` names no live process and no zombie — see
@@ -361,24 +363,26 @@ struct StdioServerProcessTests {
     /// `initialize` request, and only a kill ends it. The clock of the time
     /// limit opens after the cancel. Thus a connect that does not read the
     /// cancel ends with a timeout, and the test fails and does not hang.
+    ///
+    /// The cancel comes after the attempt called the `connect()` of the
+    /// transport. Thus the server owns the transport, and the connect waits for
+    /// its close. A cancel during the factory is a case of `ConnectCancelTests`:
+    /// the connect then does not wait for the close.
     @Test func aCancelledConnectKillsAndReapsTheProcess() async throws {
         let stdio = try makeHeldChild(named: "cancelled-connect-test")
         let attemptClock = GatedClock()
         let server = MCPTestSupport.makeServer(name: "cancelled-connect-test", connectAttemptClock: attemptClock)
-        let spawned = TestGate()
 
-        try await ensuring({ await server.disconnect() }) {
+        try await ensuring({
+            await server.disconnect()
+            await stdio.shutdown()
+        }) {
+            let spy = DisposableSpyTransport(wrapping: try await stdio.respawn())
+            let pid = try #require(stdio.currentPid)
             let connecting = try await EventRace.watch(
-                {
-                    try await server.connect(
-                        via: {
-                            let transport = try await stdio.respawn()
-                            spawned.open()
-                            return transport
-                        }, backoffPolicy: BackoffPolicy(maxAttempts: 1))
-                }, untilOpen: spawned, orFail: "the connect ended before it started its process"
+                { try await server.connect(via: { spy }, backoffPolicy: BackoffPolicy(maxAttempts: 1)) },
+                untilOpen: spy.connectArrival, orFail: "the connect ended before it connected its transport"
             ).task
-            let pid = try #require(Self.sharedRegistry.registeredPids.first)
             connecting.cancel()
             attemptClock.open()
             let outcome = await connecting.result
@@ -787,6 +791,87 @@ struct StdioServerProcessTests {
             await stdio.shutdown()
             Self.confirmNoLeaks()
         }
+    }
+
+    /// Holds the first `respawn()` call that comes to one step, until the test
+    /// releases it. Each other call goes on.
+    private final class RespawnHold: Sendable {
+        /// The step that holds the first call.
+        private let step: StdioServerProcess.RespawnStep
+
+        /// Whether a call came to the step.
+        private let isTaken = Mutex(false)
+
+        /// The gate that the first call opens at the step.
+        let arrival = TestGate()
+
+        /// The gate that ends the hold.
+        let release = TestGate()
+
+        /// Makes a hold.
+        ///
+        /// - Parameter step: The step that holds the first call.
+        init(at step: StdioServerProcess.RespawnStep) {
+            self.step = step
+        }
+
+        /// Holds the caller when it is the first call at the step.
+        ///
+        /// - Parameter step: The step of the call.
+        func pass(_ step: StdioServerProcess.RespawnStep) async {
+            guard step == self.step else { return }
+            let isFirst = isTaken.withLock { taken in
+                defer { taken = true }
+                return !taken
+            }
+            guard isFirst else { return }
+            arrival.open()
+            try? await release.wait()
+        }
+    }
+
+    /// What comes while an older `respawn()` call is held.
+    enum LaterCall: CaseIterable, Sendable {
+        /// A newer `respawn()`.
+        case respawn
+
+        /// A `shutdown()`.
+        case shutdown
+    }
+
+    /// The older call ends after the later call ended. The later call decides:
+    /// the process of a newer `respawn()` stays, and after a `shutdown()` no
+    /// process stays.
+    @Test(
+        "an older respawn() that ends last does not touch the result of a later call",
+        arguments: [StdioServerProcess.RespawnStep.started, .spawned], LaterCall.allCases)
+    func anOlderRespawnLeavesTheResultOfALaterCall(
+        _ step: StdioServerProcess.RespawnStep, _ laterCall: LaterCall
+    ) async throws {
+        let hold = RespawnHold(at: step)
+        let stdio = try makeHeldChild(
+            named: "overlapped-respawn-test", onRespawnStep: { await hold.pass($0) })
+        try await ensuring({
+            hold.release.open()
+            await stdio.shutdown()
+        }) {
+            let older = try await EventRace.watch(
+                { try await stdio.respawn() }, untilOpen: hold.arrival,
+                orFail: "the older respawn() ended before its step")
+            switch laterCall {
+            case .respawn: _ = try await stdio.respawn()
+            case .shutdown: await stdio.shutdown()
+            }
+            let expected = stdio.currentPid
+            #expect((expected == nil) == (laterCall == .shutdown))
+            hold.release.open()
+            _ = try await older.task.value
+
+            #expect(stdio.currentPid == expected)
+            #expect(Self.sharedRegistry.registeredPids == Set([expected].compactMap(\.self)))
+            #expect(expected.map(Self.isAlive) ?? true)
+        }
+        Self.confirmNoLeaks()
     }
 
     // MARK: - Process-group kill also terminates a child the spawned process forked

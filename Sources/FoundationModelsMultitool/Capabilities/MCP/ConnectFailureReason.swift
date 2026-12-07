@@ -4,10 +4,45 @@
 // `MCPServerError.backoffExhausted` gives the last failure as a text for a
 // person. A host that must decide on the cause — a timeout, a process that
 // ended, a server that refuses — reads this value and parses no text.
+//
+// **An error answer of the server is a fact of the wire.** The decoder of
+// `MCPError` in swift-sdk 0.12.1 (`Base/Error.swift`, `init(from:)`) makes
+// `.connectionClosed` from the JSON-RPC code -32000, and `.transportError` from
+// the code -32001. The error that the client throws is then the same as the
+// error of a connection that ended. Thus the `DropObservingTransport` of the
+// attempt records the code of the error answer, and that code decides.
 
 import Foundation
 import MCP
 import System
+
+/// The failure of one connect attempt, with its typed reason. The connect
+/// takes it apart again: a host never gets this type.
+struct ConnectAttemptFailure: Error {
+    /// What the factory, the transport or the client threw.
+    let error: any Error
+
+    /// Why the attempt failed.
+    let reason: ConnectFailureReason
+
+    /// Makes the failure of an attempt.
+    ///
+    /// - Parameters:
+    ///   - error: What the attempt threw.
+    ///   - answeredCode: The JSON-RPC code of the error answer of the server,
+    ///     or `nil` when the server gave none.
+    init(_ error: any Error, answeredCode: Int?) {
+        self.error = error
+        reason = answeredCode.map(ConnectFailureReason.protocolError(code:)) ?? ConnectFailureReason(of: error)
+    }
+
+    /// The failure of an attempt from what the wait for the attempt threw.
+    ///
+    /// - Parameter thrown: A ``ConnectAttemptFailure``, a timeout or a cancel.
+    init(thrown: any Error) {
+        self = thrown as? ConnectAttemptFailure ?? ConnectAttemptFailure(thrown, answeredCode: nil)
+    }
+}
 
 /// Why the last attempt of an `MCPServer.connect(via:backoffPolicy:)` call
 /// failed — see
@@ -38,7 +73,8 @@ public enum ConnectFailureReason: Sendable, Equatable {
     /// Each other cause. The `lastError` of the error describes it.
     case other
 
-    /// Finds the reason of `error`, the failure of one connect attempt.
+    /// Finds the reason of `error`, the failure of one connect attempt in
+    /// which the server gave no error answer.
     ///
     /// - Parameter error: What the attempt threw.
     init(of error: any Error) {

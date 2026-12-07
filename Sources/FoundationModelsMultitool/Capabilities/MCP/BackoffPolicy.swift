@@ -40,6 +40,11 @@ public struct BackoffPolicy: Sendable, Equatable {
     private static let defaultConnectTimeoutSeconds = 10
 
     /// How many milliseconds ``defaultBackoffBaseDelay`` lasts.
+    ///
+    /// **This value, the 30 seconds of ``defaultBackoffMaxDelay`` and the 5
+    /// attempts of ``defaultBackoffMaxAttempts`` have no measurement and no
+    /// named source.** They came with the port of this type. They are still
+    /// here because a host that gives no policy needs a schedule that ends.
     private static let defaultBackoffBaseDelayMilliseconds = 250
 
     /// How many seconds ``defaultBackoffMaxDelay`` lasts.
@@ -49,14 +54,17 @@ public struct BackoffPolicy: Sendable, Equatable {
     /// measurement: give your own value when you know your server.
     public static let defaultConnectTimeout = Duration.seconds(defaultConnectTimeoutSeconds)
 
-    /// The default ``baseDelay`` — see that property.
+    /// The default ``baseDelay`` — see that property. The value has no
+    /// measurement.
     public static let defaultBackoffBaseDelay = Duration.milliseconds(
         defaultBackoffBaseDelayMilliseconds)
 
-    /// The default ``maxDelay`` — see that property.
+    /// The default ``maxDelay`` — see that property. The value has no
+    /// measurement.
     public static let defaultBackoffMaxDelay = Duration.seconds(defaultBackoffMaxDelaySeconds)
 
-    /// The default ``maxAttempts`` — see that property.
+    /// The default ``maxAttempts`` — see that property. The value has no
+    /// measurement.
     public static let defaultBackoffMaxAttempts = 5
 
     /// The maximum wall-clock time one connect attempt may take before it is

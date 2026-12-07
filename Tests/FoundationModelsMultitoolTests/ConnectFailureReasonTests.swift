@@ -95,4 +95,59 @@ struct ConnectFailureReasonTests {
             try await server.connect(via: HangingTransport(), backoffPolicy: Self.oneAttempt)
         }
     }
+
+    /// The codes of an error answer that a live server can give. The decoder of
+    /// the SDK makes `.connectionClosed` from the first one and
+    /// `.transportError` from the second one.
+    static let answeredCodes = [-32000, -32001, -32603, serverErrorCode]
+
+    /// The error that the decoder of the SDK makes from an error answer.
+    ///
+    /// - Parameter code: The code of the answer.
+    /// - Returns: The error.
+    /// - Throws: A decoding error.
+    private static func decodedError(code: Int) throws -> MCPError {
+        let wire = #"{"code":\#(code),"message":"\#(AnsweringTransport.errorMessage)"}"#
+        return try JSONDecoder().decode(MCPError.self, from: Data(wire.utf8))
+    }
+
+    @Test("an error answer of a live server gives the reason protocolError with its code", arguments: answeredCodes)
+    func anErrorAnswerGivesProtocolError(_ code: Int) async throws {
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
+        let lastError = String(describing: try Self.decodedError(code: code))
+
+        await #expect(
+            throws: MCPServerError.backoffExhausted(
+                serverName: Self.serverName, attempts: Self.oneAttempt.maxAttempts, lastError: lastError,
+                stdioError: nil, reason: .protocolError(code: code))
+        ) {
+            try await server.connect(
+                via: AnsweringTransport(answer: .error(code: code)), backoffPolicy: Self.oneAttempt)
+        }
+    }
+
+    @Test("a connect with no policy throws the error of the SDK for an error answer", arguments: answeredCodes)
+    func aSingleConnectThrowsTheRawError(_ code: Int) async throws {
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
+        let expected = String(describing: try Self.decodedError(code: code))
+
+        let thrown = await #expect(throws: MCPError.self) {
+            try await server.connect(via: AnsweringTransport(answer: .error(code: code)))
+        }
+
+        #expect(thrown.map { String(describing: $0) } == expected)
+    }
+
+    @Test("the end of the connection before the answer gives the reason connectionEnded")
+    func aDropGivesConnectionEnded() async {
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
+
+        await #expect(
+            throws: MCPServerError.backoffExhausted(
+                serverName: Self.serverName, attempts: Self.oneAttempt.maxAttempts,
+                lastError: String(describing: MCPError.connectionClosed), stdioError: nil, reason: .connectionEnded)
+        ) {
+            try await server.connect(via: AnsweringTransport(answer: .drop), backoffPolicy: Self.oneAttempt)
+        }
+    }
 }
