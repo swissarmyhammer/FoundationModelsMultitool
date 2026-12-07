@@ -232,6 +232,35 @@ comments:
     evidence: 0 engine findings on this card, 1 open box by hand; 42 tasks attempted, 0 failed, 0 skipped
     task: ^47qbhfz
   timestamp: 2026-12-07T13:04:50.865653+00:00
+- actor: claude-code
+  id: 01m98fk4zx5hgy784c3q8d6f47
+  text: |-
+    ### review — findings (engine part of e6ac34ac and 9cc9d005)
+    - range: `review sha 498be0c5..3d3ce35d`, all validators, run one time
+    - tasks: 56 attempted, 0 failed, 0 skipped. Full range: 3 findings, 3 confirmed, 16 refuted.
+    - findings of this card in this run: 0. No new section is added.
+    - open box before this run: 1, `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Share.swift:67` in the section of 2026-12-07 06:52. This run does not change a box. Thus the card does not go to done.
+    - not read by the engine: `docs/GUIDE.md` (no validator matches).
+    - next: the implementer examines the open box and marks it. The card stays in review.
+
+    step: review
+    outcome: findings
+    evidence: 0 new findings; 1 open box — Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Share.swift:67
+    task: ^47qbhfz
+  timestamp: 2026-12-07T14:47:43.357108+00:00
+- actor: claude-code
+  id: 01m98pcf6fk7pd4stbbwae2649
+  text: |-
+    ### review — by hand
+    - evidence: 9cc9d005, which is on origin/main b0b3384d. I read the commit, and on origin/main (with the new share names of 55cc8306 and b0b3384d): `SessionsToolText+Share.swift`, `SessionsToolShareOperations.swift`, `SessionsGraphShare.swift`, `SessionsToolShareTests.swift`, `Fixtures/SessionSharerFixtures.swift`, `docs/GUIDE.md`, `Goldens/operation-tool-first-sentences.txt`. No build and no test ran.
+    - verdict, `SessionsToolText+Share.swift:67` with `docs/GUIDE.md:627` and `SessionsToolShareTests.swift:307`: CORRECTED.
+      - `sharerResult(of:for:_:)` takes a `SessionSharerStep`, and `shareFailed(_:step:error:)` gives one text for each step. Only `.share` tells not to call `add share` again because of a second link. `.read` tells "Nothing changed. Try the call again." `.update` tells to try `edit share` again. `.stop` tells that the link can still open the session, and to try `remove share` again or to use the menu command.
+      - Each place that the finding names uses the correct step on main: the read `existingShare(of:from:)` (`SessionsToolShareOperations.swift:356`) is `.read`, and it serves `show share`, the first read of `add share`, `edit share` and `remove share`, `Query.share` and the field `Session.share` (`SessionsGraphShare.swift:213` and `:244`). The new share is `.share` (`:292`), the update is `.update` (`:310`) and the stop is `.stop` (`:323`). The mutations `addShare`, `updateShare` and `removeShare` call the same functions.
+      - The guide row of `SHARE_FAILED` (`docs/GUIDE.md:667` on main) tells the second link only for a failed new share, and a retry for a failed read, update or stop.
+    - test: `aFailedStepGivesItsCorrective` (`SessionsToolShareTests.swift:381`) runs each op with a sharer that fails at one step, also `show share`, and expects the text of that step. `onlyANewShareWarnsOfASecondLink` (`:394`) expects "second link" only for `.share`. Without the fix, the one old text has "second link" for each step, so the second test fails. A wrong step at a call site fails the first test.
+    - rules: no limit, no time, no forEach. The new enum `SessionSharerStep`, its cases, `FailedStepCase` and the new fixture properties have doc comments. The `@Test` functions have no doc comment, as each `@Test` of the file.
+    - new findings: none.
+  timestamp: 2026-12-07T16:46:24.463409+00:00
 depends_on:
 - 01M96KVP579J2NJJHF8KADH1G6
 position_column: review
@@ -292,4 +321,4 @@ Part by hand, range e7489900~1..e7489900. The lines are those of e7489900. The e
 
 Part by hand, range e6ac34ac~1..e6ac34ac on the branch first-sentences-2. The lines are those of 8587145c. The engine part is open. This is iteration 5 of this card. The finding has the same cause as the second finding of iteration 4: the advice of a code is not true at each place that throws the code.
 
-- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Share.swift:67`, `docs/GUIDE.md:627` and `Tests/FoundationModelsMultitoolTests/SessionsToolShareTests.swift:307` (decision of the coordinator: the second column says if a retry can help, if the user must act, or if the request is wrong) — The new advice of a failed share is true only for a failure of the save of a new share. Evidence: `sharerResult(for:_:)` gives the corrective `shareFailed(_:error:)` and the code `SHARE_FAILED` for each error of the sharer: the update of `update share` and `updateSessionShare`, the stop of `stop sharing` and `stopSharingSession`, the read `existingShare(of:from:)` at the start of `share session`, and the field `Session.share` of a query (`SessionsGraphShare.swift:187`). Only a failure of `sharer.share(_:options:)` can leave a link. The test `eachOperationWithAFailingSharerIsACorrective` expects "Do not call share session again" also for `updateOp` and `stopOp`. Failure: the user asks to stop a public share, and the delete in iCloud fails one time. The model did not call `share session`, but it reads "Do not call share session again: the link can exist, and a second call can make a second link". It tells the user that a second link can exist and does not stop the share again, so the public link stays open. A client that reads `Session.share` gets `SHARE_FAILED` and reads that the user must act and that a retry can make a second link, for a read that writes nothing. Correction: give the text of the second link only for a failure of the save of a new share. For update, stop and the read, tell what is true there, and make the test expect the text of each operation.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Share.swift:67`, `docs/GUIDE.md:627` and `Tests/FoundationModelsMultitoolTests/SessionsToolShareTests.swift:307` (decision of the coordinator: the second column says if a retry can help, if the user must act, or if the request is wrong) — The new advice of a failed share is true only for a failure of the save of a new share. Evidence: `sharerResult(for:_:)` gives the corrective `shareFailed(_:error:)` and the code `SHARE_FAILED` for each error of the sharer: the update of `update share` and `updateSessionShare`, the stop of `stop sharing` and `stopSharingSession`, the read `existingShare(of:from:)` at the start of `share session`, and the field `Session.share` of a query (`SessionsGraphShare.swift:187`). Only a failure of `sharer.share(_:options:)` can leave a link. The test `eachOperationWithAFailingSharerIsACorrective` expects "Do not call share session again" also for `updateOp` and `stopOp`. Failure: the user asks to stop a public share, and the delete in iCloud fails one time. The model did not call `share session`, but it reads "Do not call share session again: the link can exist, and a second call can make a second link". It tells the user that a second link can exist and does not stop the share again, so the public link stays open. A client that reads `Session.share` gets `SHARE_FAILED` and reads that the user must act and that a retry can make a second link, for a read that writes nothing. Correction: give the text of the second link only for a failure of the save of a new share. For update, stop and the read, tell what is true there, and make the test expect the text of each operation. (corrected by 9cc9d005, review 2026-12-07)

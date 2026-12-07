@@ -73,11 +73,18 @@ sessions.agent
     list sessions: Optional. The agent id of the sessions.
     add session: Optional. The agent id. Use findAgents of the agents tool to get one. With no agent, the session uses the AGENT.md of the folder, else the default agent.
 
+sessions.anyoneWithLink
+  operations: add share, edit share
+  reason: A new share has a default, and an edit keeps the old value.
+  text:
+    add share: Optional. True when anyone with the link can open the share. False when only the people that the user invites can open it. The default is true.
+    edit share: Optional. True when anyone with the link can open the share. False when only the people that the user invites can open it.
+
 sessions.archived
   operations: edit session, search sessions
   reason: One changes a session, and one makes a search wider.
   text:
-    edit session: Optional. True to archive the session, as `archive session` does, false to unarchive it. It needs the id.
+    edit session: Optional. It needs the id. True stops all the work of the session, also its background runs, hides it from the lists and deletes nothing, as `remove session` does. False shows it in the lists again: the work that the archive stopped does not start again, and the messages that wait can start a turn. A session that is not live stays a recorded session until a client or a fork opens it.
     search sessions: Optional. True to also search the archived sessions. The default is false.
 
 sessions.cursor
@@ -101,14 +108,13 @@ sessions.folder
     continue external session: Optional. The absolute path of the folder of the new session, or . for the folder of your session. ~ expands. The default is the working folder of the source session.
 
 sessions.id
-  operations: show session, read session, edit session, tag session, untag session, rename session, pin session, unpin session, remove session, archive session, unarchive session, fork session, export session, share session, update share, stop sharing, read external session, continue external session
-  reason: The default and the cut of a fork differ, and `unarchive session` accepts only an archived one.
+  operations: show session, read session, edit session, tag session, untag session, remove session, fork session, export session, show share, add share, edit share, remove share, read external session, continue external session
+  reason: The default and the cut of a fork differ, and a change of archived needs the id.
   text:
     show session: Optional. The session: its id or short id, with or without @, or @ and its slug. With no id, you get the list of the sessions.
-    read session, tag session, untag session, rename session, pin session, unpin session, export session, share session, update share, stop sharing: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session.
+    read session, tag session, untag session, export session, show share, add share, edit share, remove share: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session.
     edit session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session. A change of archived needs the id.
-    remove session, archive session: The session: its id or short id, with or without @, or @ and its slug. You can archive any session that you can see.
-    unarchive session: The archived session: its id or short id, with or without @, or @ and its slug. A session that is not archived is refused.
+    remove session: The session: its id or short id, with or without @, or @ and its slug. You can archive any session that you can see.
     fork session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session, forked at this call. With an id, also your own, the session is forked at its last completed turn.
     read external session, continue external session: The id of the session that `list external sessions` gives.
 
@@ -143,24 +149,29 @@ sessions.source
     read external session, continue external session, rebuild external session index: The source agent: claude-code or codex.
 
 sessions.tags
-  operations: add session, edit session, tag session, untag session
-  reason: An edit removes the tags that are not in the list, and only two operations need the list.
+  operations: add session, tag session, untag session
+  reason: A start sets the tags, a tag adds them, and an untag removes them.
   text:
     add session: Optional. The tags of the new session. A tag has 1 to 64 characters: letters, digits and - . : _
-    edit session: Optional. The full list of the tags. It replaces the old list: a tag that is not in it goes away, and an empty list removes each tag. A tag has 1 to 64 characters: letters, digits and - . : _
     tag session: The tags to add. A tag has 1 to 64 characters: letters, digits and - . : _
     untag session: The tags to remove.
 
 sessions.thoughts
-  operations: read session, export session, share session
+  operations: read session, export session, add share, edit share
   reason: The default of a share is true.
   text:
     read session, export session: Optional. True to include the thoughts of the agent. The default is false.
-    share session: Optional. True to put the thoughts of the agent in the share. The default is true.
+    add share: Optional. True to put the thoughts of the agent in the share. The default is true.
+    edit share: Optional. True to put the thoughts of the agent in the share, false to leave them out.
 
 sessions.title
-  operations: add session, edit session, rename session
-  reason: Only a rename needs the title.
+  operations: add session, edit session
   text:
-    add session, edit session: Optional. The title of the session.
-    rename session: The new title.
+    Optional. The title of the session.
+
+sessions.toolOutput
+  operations: add share, edit share
+  reason: A new share has a default, and an edit keeps the old value.
+  text:
+    add share: Optional. True to put the output of the tool calls in the share. The default is true.
+    edit share: Optional. True to put the output of the tool calls in the share, false to leave it out.

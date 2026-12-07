@@ -325,14 +325,14 @@ struct SessionsGraphQueryTests {
 
     // MARK: - The endpoint contract
 
-    /// The endpoint has the name `sessions`, the version `2` and the server
+    /// The endpoint has the name `sessions`, the version `3` and the server
     /// scope.
-    @Test("the endpoint is sessions, version 2, with the server scope")
+    @Test("the endpoint is sessions, version 3, with the server scope")
     func theEndpointFacts() {
         let graph = SessionsGraph.endpoint(of: InMemorySessionDirectory())
 
         #expect(graph.name == "sessions")
-        #expect(graph.version == "2")
+        #expect(graph.version == "3")
         #expect(graph.scope == .server)
     }
 

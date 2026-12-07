@@ -1,16 +1,16 @@
 // The mutations of the `sessions` GraphQL endpoint (MT-10, EXTRAS-9 rule 7):
-// `addSession`, `startSession`, `updateSession`, `tagSession`, `untagSession`, `renameSession`,
-// `pinSession`, `unpinSession`, `removeSession`, `archiveSession`, `unarchiveSession`,
-// `forkSession`, `sendMessage` and `replyMessage`. The share mutations
-// `shareSession`, `updateSessionShare` and `stopSharingSession` are in
+// `addSession`, `startSession`, `updateSession`, `tagSession`, `untagSession`,
+// `removeSession`, `forkSession`, `sendMessage` and `replyMessage`. A change of
+// the title, of the pin and of the archive state is a field of
+// `updateSession` (TestudoApp D250). The share mutations
+// `addShare`, `updateShare` and `removeShare` are in
 // `SessionsGraphShare.swift`, and the `continueExternalSession` and
 // `rebuildExternalSessionIndex` mutations are in
 // `SessionsGraphExternal.swift`.
 //
 // Each mutation has the name of the code-mode verb of a tool op of the
-// `sessions` tool, or a name that tells its session when that verb does not
-// (`updateSessionShare` for `updateShare`), or the name of the catalog
-// contract (`updateSession` for `editSession`), and calls the work of that op in
+// `sessions` tool, or the name of the catalog contract (`updateSession` for
+// `editSession`, `updateShare` for `editShare`), and calls the work of that op in
 // ``SessionsToolContext``:
 // the op and the mutation change the directory the same way, and refuse a
 // call with the same corrective (session.md section 11.4). The `id` of each
@@ -22,9 +22,8 @@
 // Who acts (section 11.3): a client acts as its user, `user(clientID)`, and a
 // call with no viewer acts as the agent of the caller session, as the tool
 // does. An external client archives and unarchives only the sessions that it
-// can see; it changes the title, the tags and the pin,
-// tags, untags, renames, pins, unpins, forks, shares, sends and replies only
-// to the sessions that it owns;
+// can see; it changes the title, the tags and the pin, tags, untags, forks,
+// shares, sends and replies only to the sessions that it owns;
 // and it cannot start or continue a session.
 
 import Foundation
@@ -63,25 +62,9 @@ struct SessionsGraphMutation: Sendable {
     /// `untagSession`.
     static let untag = Self(UntagSession.self)
 
-    /// `renameSession`.
-    static let rename = Self(RenameSession.self)
-
-    /// `pinSession` (D118).
-    static let pin = Self(PinSession.self)
-
-    /// `unpinSession` (D118).
-    static let unpin = Self(UnpinSession.self)
-
-    /// `removeSession`: the work of ``archive``, with a payload that has the id
-    /// and the session.
+    /// `removeSession`: the archive of a session, with a payload that has the
+    /// id and the session.
     static let remove = Self(RemoveSession.self)
-
-    /// `archiveSession`. Its result is the session, and not the payload of
-    /// ``remove``, so it is not an alias (D86).
-    static let archive = Self(ArchiveSession.self)
-
-    /// `unarchiveSession` (D204).
-    static let unarchive = Self(UnarchiveSession.self)
 
     /// `forkSession` (D205).
     static let fork = Self(ForkSession.self)
@@ -93,15 +76,15 @@ struct SessionsGraphMutation: Sendable {
     /// `replyMessage`.
     static let reply = Self(ReplyMessage.self)
 
-    /// `shareSession` (D208 (k)): its input has the session and the
-    /// options object, whose fields are the other parameters of the op.
-    static let share = Self(ShareSession.self)
+    /// `addShare` (D208 (k), TestudoApp D250).
+    static let addShare = Self(AddShare.self)
 
-    /// `updateSessionShare` (D208 (k)), the mutation of `updateShare`.
-    static let updateShare = Self(UpdateShare.self, named: "updateSessionShare")
+    /// `updateShare`: the catalog contract gives this name to the mutation of
+    /// `edit share`.
+    static let updateShare = Self(EditShare.self, named: "updateShare")
 
-    /// `stopSharingSession` (D208 (k)), the mutation of `stopSharing`.
-    static let stopSharing = Self(StopSharing.self, named: "stopSharingSession")
+    /// `removeShare`.
+    static let removeShare = Self(RemoveShare.self)
 
     /// `continueExternalSession` (D212).
     static let continueExternalSession = Self(ContinueExternalSession.self)
@@ -111,12 +94,9 @@ struct SessionsGraphMutation: Sendable {
 
     /// Each mutation of the endpoint.
     static let all = [
-        add, start, edit, tag, untag, rename, pin, unpin, remove, archive, unarchive, fork, send, reply,
-        share, updateShare, stopSharing, continueExternalSession, rebuildExternalIndex,
+        add, start, edit, tag, untag, remove, fork, send, reply,
+        addShare, updateShare, removeShare, continueExternalSession, rebuildExternalIndex,
     ]
-
-    /// The name of the input object of the options of `shareSession`.
-    static let shareOptionsInputName = "SessionShareOptionsInput"
 
     /// The tool op of the mutation. The module name tells it from the
     /// `OperationDefinition` of GraphQL.
@@ -494,7 +474,8 @@ extension SessionsGraphResolver {
         let input = arguments.input
         return try await Self.changedSession(input.id, in: context) {
             var changes = SessionChanges(
-                title: input.title, tags: input.tags.map { .replace($0) }, pinned: input.pinned)
+                title: input.title, tags: SessionChanges.Tags(add: input.addTags, remove: input.removeTags),
+                pinned: input.pinned)
             if let archived = input.archived {
                 changes.archive = SessionChanges.Archive(archived: archived, actor: try context.actor(of: .edit))
             }
@@ -514,7 +495,7 @@ extension SessionsGraphResolver {
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphTagInput>
     ) async throws -> SessionsGraphSession {
         try await Self.changedSession(arguments.input.id, in: context) {
-            SessionChanges(tags: .add(arguments.input.tags))
+            SessionChanges(tags: SessionChanges.Tags(add: arguments.input.tags, remove: nil))
         }
     }
 
@@ -530,62 +511,12 @@ extension SessionsGraphResolver {
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphUntagInput>
     ) async throws -> SessionsGraphSession {
         try await Self.changedSession(arguments.input.id, in: context) {
-            SessionChanges(tags: .remove(arguments.input.tags))
+            SessionChanges(tags: SessionChanges.Tags(add: nil, remove: arguments.input.tags))
         }
     }
 
-    /// Resolves `Mutation.renameSession` (Session > Rename, D84).
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call.
-    ///   - arguments: The input object.
-    /// - Returns: The session after the call.
-    /// - Throws: The coded error of a refusal, and each other error of the
-    ///   directory.
-    func renameSession(
-        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphRenameInput>
-    ) async throws -> SessionsGraphSession {
-        try await Self.changedSession(arguments.input.id, in: context) {
-            SessionChanges(title: arguments.input.title)
-        }
-    }
-
-    /// Resolves `Mutation.pinSession` (D118): the session goes into the
-    /// Pinned list of this server. A second pin keeps its place.
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call.
-    ///   - arguments: The input object.
-    /// - Returns: The session after the call.
-    /// - Throws: The coded error of a refusal, and each other error of the
-    ///   directory.
-    func pinSession(
-        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphPinInput>
-    ) async throws -> SessionsGraphSession {
-        try await Self.changedSession(arguments.input.id, in: context) {
-            SessionChanges(pinned: true)
-        }
-    }
-
-    /// Resolves `Mutation.unpinSession` (D118): the session goes out of the
-    /// Pinned list of this server.
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call.
-    ///   - arguments: The input object.
-    /// - Returns: The session after the call.
-    /// - Throws: The coded error of a refusal, and each other error of the
-    ///   directory.
-    func unpinSession(
-        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphUnpinInput>
-    ) async throws -> SessionsGraphSession {
-        try await Self.changedSession(arguments.input.id, in: context) {
-            SessionChanges(pinned: false)
-        }
-    }
-
-    /// Resolves `Mutation.removeSession` (TestudoApp D250): the archive of
-    /// `archiveSession`.
+    /// Resolves `Mutation.removeSession` (Session > Archive, D68, TestudoApp
+    /// D250): any session that the viewer can see (D72).
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -600,22 +531,7 @@ extension SessionsGraphResolver {
             session: try await Self.archivedSession(arguments.input.id, by: .remove, in: context))
     }
 
-    /// Resolves `Mutation.archiveSession` (Session > Archive, D68): any
-    /// session that the viewer can see (D72).
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call.
-    ///   - arguments: The input object.
-    /// - Returns: The archived session.
-    /// - Throws: The coded error of a refusal, and each other error of the
-    ///   directory.
-    func archiveSession(
-        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphArchiveInput>
-    ) async throws -> SessionsGraphSession {
-        try await Self.archivedSession(arguments.input.id, by: .archive, in: context)
-    }
-
-    /// Archives a session, for `removeSession` and `archiveSession`.
+    /// Archives a session, for `removeSession`.
     ///
     /// - Parameters:
     ///   - id: The id argument.
@@ -630,27 +546,6 @@ extension SessionsGraphResolver {
         try await changedSession(id, in: context) {
             SessionChanges(
                 archive: SessionChanges.Archive(archived: true, actor: try context.actor(of: mutation)))
-        }
-    }
-
-    /// Resolves `Mutation.unarchiveSession` (D204): any archived session that
-    /// the viewer can see, as `archiveSession`. A short id and a slug of the
-    /// `id` match only the archived sessions, as `unarchive session` reads
-    /// them. A session that is not archived gives the coded error
-    /// `NOT_ARCHIVED`.
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call.
-    ///   - arguments: The input object.
-    /// - Returns: The unarchived session.
-    /// - Throws: The coded error of a refusal, and each other error of the
-    ///   directory.
-    func unarchiveSession(
-        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphUnarchiveInput>
-    ) async throws -> SessionsGraphSession {
-        try await Self.changedSession(arguments.input.id, in: context) {
-            SessionChanges(
-                archive: SessionChanges.Archive(archived: false, actor: try context.actor(of: .unarchive)))
         }
     }
 
@@ -793,26 +688,29 @@ extension SessionsGraphResolver {
     /// the tool gives for it.
     ///
     /// - Parameter error: The error.
-    /// - Returns: The `NOT_FOUND` of the toolkit for an unknown session, and
-    ///   a ``SessionsRefusal`` for each other error.
+    /// - Returns: The `NOT_FOUND` of the toolkit for an unknown session or
+    ///   message, and a ``SessionsRefusal`` for each other error.
     private static func codedError(of error: SessionDirectoryError) -> any CodedError {
-        guard let kind = refusalKind(of: error) else {
-            if case .unknownSession(let id) = error {
-                return GraphQLToolkitError.notFound(kind: sessionKind, id: id.ulidString)
-            }
-            preconditionFailure("each error but an unknown session has a refusal kind")
+        // Each case is named, so a new case of the directory is a compile error here, and not a trap.
+        switch error {
+        case .unknownSession(let id):
+            return GraphQLToolkitError.notFound(kind: sessionKind, id: id.ulidString)
+        case .unknownMessage(let id):
+            return GraphQLToolkitError.notFound(kind: messageKind, id: id.description)
+        case .unknownAgent, .notADirectory, .invalidTag, .chainTooDeep, .messageTooLong, .noLauncher, .archivedSession,
+            .forkCutOutOfRange, .forkUnsupported, .importUnsupported:
+            return SessionsRefusal(refusalKind(of: error) ?? .invalidSession, SessionsToolText.corrective(for: error))
         }
-        return SessionsRefusal(kind, SessionsToolText.corrective(for: error))
     }
 
     /// The kind of the refusal of an error of the directory.
     ///
     /// - Parameter error: The error.
-    /// - Returns: The kind, or `nil` for an unknown session, which is the
-    ///   `NOT_FOUND` of the toolkit.
+    /// - Returns: The kind, or `nil` for an unknown session or message, which
+    ///   is the `NOT_FOUND` of the toolkit.
     static func refusalKind(of error: SessionDirectoryError) -> SessionsRefusal.Kind? {
         switch error {
-        case .unknownSession:
+        case .unknownSession, .unknownMessage:
             nil
         case .unknownAgent:
             .unknownAgent
@@ -860,14 +758,6 @@ extension SessionsGraphAPI {
 
     /// The text of the description of the `id` of an input object.
     private static let idDescription = "\(referenceDescription) An id of a session that you cannot see is NOT_FOUND."
-
-    /// The text of the description of the `id` of the input of
-    /// `unarchiveSession`: a short id and a slug name only an archived
-    /// session (D204 (c)).
-    private static let archivedIDDescription =
-        "The archived session: its id in any letter case or its short id, with or without @, or @ and its slug. A "
-        + "short id or a slug names only an archived session that you can see. An id of a session that you cannot "
-        + "see is NOT_FOUND."
 
     /// The text of the description of the `id` of an input object whose
     /// session the viewer must own (section 11.3).
@@ -977,13 +867,15 @@ extension SessionsGraphAPI {
                 "\(ownedIDDescription) With archived and no other field, an external client must only see the "
                     + "session. With archived: false, a short id or a slug names only an archived session.")
             InputField("title", at: \.title).description("The new title.")
-            InputField("tags", at: \.tags).description(
-                "The full list of the tags. A tag that is not in the list goes away, and an empty list removes each "
-                    + "tag. \(SessionsToolText.tagRule)")
+            InputField("addTags", at: \.addTags).description(
+                "The tags to add. The other tags stay. \(SessionsToolText.tagRule)")
+            InputField("removeTags", at: \.removeTags).description(
+                "The tags to remove. The other tags stay. A tag in addTags and in removeTags is INVALID_SESSION.")
             InputField("pinned", at: \.pinned).description("True to pin the session, false to unpin it.")
             InputField("archived", at: \.archived).description(
-                "True to archive the session, false to unarchive it. A session that is archived already gives "
-                    + "ARCHIVED_SESSION, and a session that is not archived gives NOT_ARCHIVED.")
+                "True archives the session, as removeSession does. False unarchives it: \(unarchiveDescription) A "
+                    + "session that is archived already gives ARCHIVED_SESSION, and a session that is not archived "
+                    + "gives NOT_ARCHIVED.")
         }
         .description("The fields of a session to change. A field that is absent or null does not change.")
     }
@@ -1010,37 +902,6 @@ extension SessionsGraphAPI {
         .description("The tags to remove from a session.")
     }
 
-    /// The `RenameSessionInput` input object.
-    ///
-    /// - Returns: The input object.
-    static func renameInput() -> SchemaType {
-        Input(SessionsGraphRenameInput.self, as: SessionsGraphMutation.rename.inputName) {
-            InputField("id", at: \.id).description(ownedIDDescription)
-            InputField("title", at: \.title).description("The new title.")
-        }
-        .description("The new title of a session.")
-    }
-
-    /// The `PinSessionInput` input object.
-    ///
-    /// - Returns: The input object.
-    static func pinInput() -> SchemaType {
-        Input(SessionsGraphPinInput.self, as: SessionsGraphMutation.pin.inputName) {
-            InputField("id", at: \.id).description(idDescription)
-        }
-        .description("The session to pin.")
-    }
-
-    /// The `UnpinSessionInput` input object.
-    ///
-    /// - Returns: The input object.
-    static func unpinInput() -> SchemaType {
-        Input(SessionsGraphUnpinInput.self, as: SessionsGraphMutation.unpin.inputName) {
-            InputField("id", at: \.id).description(idDescription)
-        }
-        .description("The session to unpin.")
-    }
-
     /// The `RemoveSessionPayload` type.
     ///
     /// - Returns: The type.
@@ -1060,26 +921,6 @@ extension SessionsGraphAPI {
             InputField("id", at: \.id).description(idDescription)
         }
         .description("The session to archive.")
-    }
-
-    /// The `ArchiveSessionInput` input object.
-    ///
-    /// - Returns: The input object.
-    static func archiveInput() -> SchemaType {
-        Input(SessionsGraphArchiveInput.self, as: SessionsGraphMutation.archive.inputName) {
-            InputField("id", at: \.id).description(idDescription)
-        }
-        .description("The session to archive.")
-    }
-
-    /// The `UnarchiveSessionInput` input object.
-    ///
-    /// - Returns: The input object.
-    static func unarchiveInput() -> SchemaType {
-        Input(SessionsGraphUnarchiveInput.self, as: SessionsGraphMutation.unarchive.inputName) {
-            InputField("id", at: \.id).description(archivedIDDescription)
-        }
-        .description("The archived session to unarchive.")
     }
 
     /// The `ForkSessionInput` input object.
@@ -1129,11 +970,17 @@ extension SessionsGraphAPI {
         .description("A reply to a message that a session got. It goes to the session that sent the message.")
     }
 
-    /// The text of the description of the two mutations that archive a session.
+    /// The text of the description of the archive of a session.
     private static let archiveDescription =
         "Archives a session: stops all its work, also its background runs, and hides it from the lists. It is not "
-        + "deleted: its transcript and its inbox stay, a message to it waits in its inbox, and "
-        + "unarchiveSession brings it back."
+        + "deleted: its transcript and its inbox stay, a message to it waits in its inbox, and updateSession with "
+        + "archived: false brings it back."
+
+    /// The text of the effects of an unarchive.
+    private static let unarchiveDescription =
+        "it shows in the lists again, and the messages that wait in its inbox can start a turn. The work that the "
+        + "archive stopped does not start again. A session that is not live stays a recorded session until a client "
+        + "or a fork opens it, and then the messages that wait can start a turn."
 
     /// The fields of the `Mutation` type: one for each mutation, in the order
     /// of ``SessionsGraphMutation/all``.
@@ -1152,7 +999,8 @@ extension SessionsGraphAPI {
             mutationField(
                 .edit, at: SessionsGraphResolver.updateSession, input: "The session and the fields to change.",
                 description: "Changes a session: its title, its tags, its pin and its archive state, each field that "
-                    + "the input gives, in one call. An input with no field to change gives INVALID_SESSION. Gives "
+                    + "the input gives, in one call. pinned: true puts it into the Pinned list of this server, after "
+                    + "the other pins, and a second pin keeps its place. An input with no field to change gives INVALID_SESSION. Gives "
                     + "the session."),
             mutationField(
                 .tag, at: SessionsGraphResolver.tagSession, input: "The session and the tags.",
@@ -1161,29 +1009,9 @@ extension SessionsGraphAPI {
                 .untag, at: SessionsGraphResolver.untagSession, input: "The session and the tags.",
                 description: "Removes tags from a session. Gives the session with the tags that stay."),
             mutationField(
-                .rename, at: SessionsGraphResolver.renameSession, input: "The session and its new title.",
-                description: "Sets the title of a session."),
-            mutationField(
-                .pin, at: SessionsGraphResolver.pinSession, input: "The session.",
-                description: "Pins a session: it goes into the Pinned list of this server, after the other pins. A "
-                    + "second pin keeps its place. Gives the session."),
-            mutationField(
-                .unpin, at: SessionsGraphResolver.unpinSession, input: "The session.",
-                description: "Unpins a session: it goes out of the Pinned list of this server. Gives the session."),
-            mutationField(
                 .remove, at: SessionsGraphResolver.removeSession, input: "The session.",
                 description: "\(archiveDescription) A session that is archived already gives ARCHIVED_SESSION. Gives "
                     + "the id and the session."),
-            mutationField(
-                .archive, at: SessionsGraphResolver.archiveSession, input: "The session.",
-                description: "\(archiveDescription) removeSession does the same work and gives the id and the "
-                    + "session."),
-            mutationField(
-                .unarchive, at: SessionsGraphResolver.unarchiveSession, input: "The archived session.",
-                description: "Unarchives a session: it shows in the lists again, and the messages that wait in its "
-                    + "inbox can start a turn. The work that the archive stopped does not start again. A session "
-                    + "that is not live stays a recorded session until a client or a fork opens it, and then the "
-                    + "messages that wait can start a turn. A session that is not archived gives NOT_ARCHIVED."),
             mutationField(
                 .fork, at: SessionsGraphResolver.forkSession, input: "The session and the first prompt of the fork.",
                 description: "Forks a session: a new session of the kind FORK, in the folder of the source, with the "

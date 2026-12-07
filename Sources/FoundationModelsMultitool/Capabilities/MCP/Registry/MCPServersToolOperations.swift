@@ -223,7 +223,7 @@ extension ListMCPServerDiagnostics {
     description: """
         Add an MCP server, whose program runs or whose url connects in the sessions, after the user approves it. \
         Give a command (a program on this Mac) or a url (a remote server), not both.
-        """)
+        """, facts: [.change, .network])
 struct AddMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -292,7 +292,7 @@ extension AddMCPServer {
         Change the given fields of one MCP server, where a given env replaces the whole old env, and a change \
         between command and url removes the old settings, each with its secrets and with no undo. The other fields \
         stay. A new command, args or url needs the approval of the user.
-        """)
+        """, facts: [.change, .delete, .network])
 struct EditMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -364,8 +364,8 @@ extension EditMCPServer {
     verb: "remove", noun: "mcp server",
     description: """
         Delete one MCP server with all its settings from this Mac, with no undo. To keep the settings, use `disable \
-        mcp server`.
-        """)
+        mcp server`. Sessions that run now do not change.
+        """, facts: [.change, .delete])
 struct RemoveMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -391,9 +391,8 @@ extension RemoveMCPServer {
 @Operation(
     verb: "enable", noun: "mcp server",
     description: """
-        Turn on and connect one MCP server, so that sessions run its program or connect to its url with no new \
-        approval. On a server that is on, it starts a new connect where the connection faulted or disconnected.
-        """)
+        Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval.
+        """, facts: [.change, .network])
 struct EnableMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)

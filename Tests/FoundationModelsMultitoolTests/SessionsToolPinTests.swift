@@ -1,5 +1,5 @@
-// `SessionsToolPinTests` — the behavioral suite of the `pin session` and
-// `unpin session` operations of the `sessions` tool (MT-2, D118, D100 (a)).
+// `SessionsToolPinTests` — the behavioral suite of the `pinned` field of the
+// `edit session` operation of the `sessions` tool (MT-2, D118, D100 (a)).
 //
 // Each case uses its own `InMemorySessionDirectory` with a fixed clock, and
 // reads the pin through the directory and through the `pinnedSessions` query
@@ -14,8 +14,8 @@ import ULID
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// Behavioral tests for the `pin session` and `unpin session` operations of
-/// the `sessions` tool.
+/// Behavioral tests for `edit session` with `pinned` true and with `pinned`
+/// false, of the `sessions` tool.
 @Suite("SessionsToolPinTests", .ownsTemporaryDirectories)
 struct SessionsToolPinTests {
 
@@ -52,17 +52,17 @@ struct SessionsToolPinTests {
         return try GraphQLReply(json: json).list("pinnedSessions").compactMap { $0["id"] as? String }
     }
 
-    // MARK: - pin session
+    // MARK: - edit session with pinned true
 
-    @Test("pin session pins the session and the endpoint shows it in the Pinned list")
-    func pinSessionPinsTheSession() async throws {
+    @Test("edit session with pinned true pins the session and the endpoint shows it in the Pinned list")
+    func editSessionPinsTheSession() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let other = Fixtures.summary()
         directory.register(other)
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload("pin session", [("id", other.id.ulidString)]))
+            try await tool.call(arguments: Fixtures.payload("edit session", [("id", other.id.ulidString), ("pinned", true)]))
         }
 
         #expect(output.contains(Self.pinnedWords), "output was: \(output)")
@@ -70,56 +70,56 @@ struct SessionsToolPinTests {
         #expect(try await Self.pinnedIDs(of: tool) == [other.id.ulidString])
     }
 
-    @Test("pin session with no id pins the caller session")
-    func pinSessionWithNoIDPinsTheCaller() async throws {
+    @Test("edit session with pinned true and no id pins the caller session")
+    func editSessionWithNoIDPinsTheCaller() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory)
 
         let callerID = try await Fixtures.asCaller(in: directory) { callerID in
-            _ = try await tool.call(arguments: Fixtures.payload("pin session"))
+            _ = try await tool.call(arguments: Fixtures.payload("edit session", [("pinned", true)]))
             return callerID
         }
 
         #expect(try await SessionsToolFixtures.summary(of: callerID, in: directory).isPinned)
     }
 
-    @Test("pin session of an unknown id gives a corrective with the id and listSessions")
-    func pinSessionOfAnUnknownIDIsACorrective() async throws {
+    @Test("edit session with pinned true of an unknown id gives a corrective with the id and listSessions")
+    func editSessionPinOfAnUnknownIDIsACorrective() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload("pin session", [("id", Self.absentID.ulidString)]))
+            try await tool.call(arguments: Fixtures.payload("edit session", [("id", Self.absentID.ulidString), ("pinned", true)]))
         }
 
         #expect(output.contains(Self.absentID.ulidString), "output was: \(output)")
         #expect(output.contains(Self.listSessionsVerb), "output was: \(output)")
     }
 
-    @Test("pin session with no ToolContext gives a corrective and pins nothing")
-    func pinSessionWithNoCallerIsACorrective() async throws {
+    @Test("edit session with pinned true and no ToolContext gives a corrective and pins nothing")
+    func editSessionPinWithNoCallerIsACorrective() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let other = Fixtures.summary()
         directory.register(other)
         let tool = try SessionsTool(directory: directory)
 
-        let output = try await tool.call(arguments: Fixtures.payload("pin session", [("id", other.id.ulidString)]))
+        let output = try await tool.call(arguments: Fixtures.payload("edit session", [("id", other.id.ulidString), ("pinned", true)]))
 
         #expect(output.contains("session"), "output was: \(output)")
         #expect(try await SessionsToolFixtures.summary(of: other.id, in: directory).isPinned == false)
     }
 
-    // MARK: - unpin session
+    // MARK: - edit session with pinned false
 
-    @Test("unpin session unpins the session and the endpoint removes it from the Pinned list")
-    func unpinSessionUnpinsTheSession() async throws {
+    @Test("edit session with pinned false unpins the session and the endpoint removes it from the Pinned list")
+    func editSessionUnpinsTheSession() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let other = Fixtures.summary(pinnedAt: Fixtures.fixedDate)
         directory.register(other)
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload("unpin session", [("id", other.id.ulidString)]))
+            try await tool.call(arguments: Fixtures.payload("edit session", [("id", other.id.ulidString), ("pinned", false)]))
         }
 
         #expect(output.contains(Self.unpinnedWords), "output was: \(output)")

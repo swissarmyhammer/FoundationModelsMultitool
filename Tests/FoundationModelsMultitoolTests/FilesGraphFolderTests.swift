@@ -139,7 +139,7 @@ struct FilesGraphFolderTests {
 
         let paths = try await Self.paths(below: "Docs", in: setup)
 
-        #expect(paths == (try setup.hasCaseSensitiveNames() ? ["Docs/a.txt"] : ["docs/a.txt"]))
+        #expect(paths == (try Setup.hasCaseSensitiveNames() ? ["Docs/a.txt"] : ["docs/a.txt"]))
     }
 
     @Test("files of a folder in another root of the session gives absolute paths, which work in file(path:)")
@@ -205,10 +205,11 @@ struct FilesGraphFolderTests {
         #expect(paths == Self.shownPaths(in: outer))
     }
 
-    @Test("a session folder whose letter case differs in the git index keeps its patterns and its ids")
+    @Test(
+        "a session folder whose letter case differs in the git index keeps its patterns and its ids",
+        .enabled(if: try !Setup.hasCaseSensitiveNames()))
     func thePatternsApplyWithTheNameOfTheIndex() async throws {
         let (first, outer) = try Self.nestedSession(isRepository: true)
-        guard try !first.hasCaseSensitiveNames() else { return }
         try first.renameFolder("../Session", to: "../SESSION")
         let setup = Setup(
             excludePatterns: Self.anchoredPatterns, additionalRoots: [outer],

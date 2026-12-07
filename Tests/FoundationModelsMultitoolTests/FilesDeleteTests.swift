@@ -161,21 +161,17 @@ import Testing
 
     // MARK: - Directories
 
-    @Test("a directory needs directory: true, and then only an empty one is deleted")
-    func aDirectoryNeedsTheFlag() async throws {
+    @Test("a directory is never deleted, and the correction names removeDirectory")
+    func aDirectoryIsNeverDeleted() async throws {
         let root = try Self.makeRoot()
         try FileManager.default.createDirectory(
             at: root.appendingPathComponent("empty"), withIntermediateDirectories: false)
 
-        let withoutFlag = try await Self.delete(#"{ path: "empty" }"#, root: root)
-        let notEmpty = try await Self.delete(#"{ path: "tests", directory: true }"#, root: root)
-        let empty = try await Self.delete(#"{ path: "empty", directory: true }"#, root: root)
+        let empty = try await Self.delete(#"{ path: "empty" }"#, root: root)
 
-        #expect(!withoutFlag.deleted && withoutFlag.correction != nil)
-        #expect(!notEmpty.deleted && notEmpty.correction != nil)
-        #expect(Self.exists(Self.scratchPath, in: root))
-        #expect(empty.deleted && empty.correction == nil)
-        #expect(!Self.exists("empty", in: root))
+        #expect(!empty.deleted)
+        #expect(empty.correction?.contains("tools.files.removeDirectory") == true, "\(String(describing: empty))")
+        #expect(Self.exists("empty", in: root))
     }
 
     // MARK: - Synonyms

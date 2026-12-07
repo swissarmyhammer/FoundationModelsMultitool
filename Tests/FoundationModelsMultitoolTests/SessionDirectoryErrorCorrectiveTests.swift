@@ -59,4 +59,28 @@ struct SessionDirectoryErrorCorrectiveTests {
                 == "FORK_CUT_OUT_OF_RANGE")
         #expect(SessionsGraphResolver.refusalKind(of: .forkUnsupported)?.rawValue == "FORK_UNSUPPORTED")
     }
+
+    /// A mark of a message that the session did not get names the id, and
+    /// is the `NOT_FOUND` of the toolkit in the endpoint.
+    @Test func anUnknownMessageNamesTheIDAndIsNotFound() {
+        let id = MailID()
+
+        let text = SessionsToolText.corrective(for: .unknownMessage(id))
+
+        #expect(text.contains(id.description), "text was: \(text)")
+        #expect(SessionsGraphResolver.refusalKind(of: .unknownMessage(id)) == nil)
+    }
+
+    /// The forwarding fixture gives a mark to its backing directory, which
+    /// refuses an id that names no message to the session.
+    @Test func theForwardingDirectoryForwardsAMark() async throws {
+        let backing = InMemorySessionDirectory()
+        let session = SessionsToolFixtures.summary()
+        backing.register(session)
+        let id = MailID()
+
+        await #expect(throws: SessionDirectoryError.unknownMessage(id)) {
+            try await ForwardingSessionDirectory(backing: backing).markRead(.message(id), of: session.id)
+        }
+    }
 }

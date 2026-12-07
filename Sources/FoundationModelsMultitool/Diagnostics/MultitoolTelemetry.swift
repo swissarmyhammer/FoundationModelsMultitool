@@ -370,10 +370,21 @@ enum MultitoolTelemetry {
         /// A `tools.*` call threw an error of the tool itself. Level: `error`.
         case toolInvocationFailed = "tools invocation failed"
 
+        /// The check of the host denied a `tools.*` call, which did not run.
+        /// Level: `notice`. The record has the name of the tool and the code
+        /// of the denial, and no argument.
+        case toolInvocationDenied = "tools invocation denied"
+
         /// A snippet called a `tools.*` path that the catalog does not have.
         /// Level: `notice`. A host collects these records to learn the names
         /// that its model expects.
         case imaginedTool = "imaginedTool"
+
+        /// The search of the hint of an imagined `tools.*` path failed, so the
+        /// hint has no guess. Level: `notice`. The record has the imagined path
+        /// (a name that the model made up) and the type and code of the error,
+        /// and no text of the error.
+        case hintSearchFailed = "hint search failed"
 
         /// The embedder of a session has no `embeddingIdentity`, thus the
         /// vectors of the tool catalog are not shared, and each session embeds

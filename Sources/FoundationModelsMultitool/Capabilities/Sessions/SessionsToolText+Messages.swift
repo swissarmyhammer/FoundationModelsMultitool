@@ -115,10 +115,14 @@ extension SessionsToolText {
 
     /// The corrective of a text that names no message address.
     ///
-    /// - Parameter text: The text.
+    /// - Parameters:
+    ///   - text: The text.
+    ///   - reason: Why the text is not an address, or `nil` for no reason.
     /// - Returns: The corrective, which names each form.
-    static func notAnAddress(_ text: String) -> String {
-        singleLine("\(text) is not a message address. Give \(own: addressForms). \(own: findSessionSentence)")
+    static func notAnAddress(_ text: String, because reason: String? = nil) -> String {
+        let why = reason.map { ": \($0)" } ?? ""
+        return singleLine(
+            "\(text) is not a message address\(own: why). Give \(own: addressForms). \(own: findSessionSentence)")
     }
 
     /// The corrective of a message address with no `@` that is the short id of
@@ -128,11 +132,8 @@ extension SessionsToolText {
     /// - Parameter text: The address.
     /// - Returns: The corrective, which names each form of an address.
     static func notAShortID(_ text: String) -> String {
-        singleLine(
-            """
-            \(text) is not a message address: it has no @, and it is the short id of no session that you can see and \
-            that is not archived. Give \(own: addressForms). \(own: findSessionSentence)
-            """)
+        notAnAddress(
+            text, because: "it has no @, and it is the short id of no session that you can see and that is not archived")
     }
 
     /// The corrective of a text that is not a message id.

@@ -102,6 +102,11 @@ extension MultiTool {
         /// Every registration so far, in registration order.
         var registrations: [Registration] = []
 
+        /// The check of the host before each call inside a snippet, or `nil`
+        /// — see `Builder.withInnerCallCheck(_:)`. Each registry that this
+        /// source renders, also after a rebuild, has it.
+        var innerCallCheck: InnerCallCheck?
+
         /// The tool mode in which this source renders. See
         /// ``validateToolMode()``.
         let mode: ToolMode
@@ -242,7 +247,8 @@ extension MultiTool {
             return MultiTool.Registry(
                 surface: APISurface(entries: entries),
                 tools: toolsByPath,
-                graphQLEndpoints: graphQLEndpoints
+                graphQLEndpoints: graphQLEndpoints,
+                innerCallCheck: innerCallCheck
             )
         }
 
@@ -278,6 +284,7 @@ extension MultiTool {
         /// - Throws: what `MCPCapability.refreshed()` throws.
         private func refreshed() async throws -> RegistrySource {
             var refreshed = RegistrySource(mode: mode, sandboxProbe: sandboxProbe)
+            refreshed.innerCallCheck = innerCallCheck
             for registration in registrations {
                 guard case .capability(let capability) = registration,
                     let mcp = capability as? MCPCapability

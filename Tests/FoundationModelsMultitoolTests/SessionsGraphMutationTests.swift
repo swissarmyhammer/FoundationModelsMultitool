@@ -247,7 +247,8 @@ struct SessionsGraphMutationTests {
 
     /// One tool op and its mutation, which do the same change.
     struct ParityCase: Sendable, CustomTestStringConvertible {
-        /// The op string of the tool op.
+        /// The op string of the tool op, with the field of the call when
+        /// more than one case calls the same op.
         let op: String
 
         /// The payload of the tool op in a scene.
@@ -308,22 +309,28 @@ struct SessionsGraphMutationTests {
                 "mutation { untagSession(input: {id: \"\(scene.target.ulidString)\", tags: [\"\(keptTag)\"]}) { id } }"
             }),
         ParityCase(
-            op: "rename session",
+            op: "edit session with a title",
             payload: { scene in
-                Fixtures.payload("rename session", [("id", scene.target.ulidString), ("title", title)])
+                Fixtures.payload("edit session", [("id", scene.target.ulidString), ("title", title)])
             },
             mutation: { scene in
-                "mutation { renameSession(input: {id: \"\(scene.target.ulidString)\", title: \"\(title)\"}) { id } }"
+                "mutation { updateSession(input: {id: \"\(scene.target.ulidString)\", title: \"\(title)\"}) { id } }"
             }),
         ParityCase(
-            op: "archive session",
-            payload: { scene in Fixtures.payload("archive session", [("id", scene.target.ulidString)]) },
-            mutation: { scene in "mutation { archiveSession(input: {id: \"\(scene.target.ulidString)\"}) { id } }" }),
-        ParityCase(
-            op: "unarchive session",
-            payload: { scene in Fixtures.payload("unarchive session", [("id", scene.archived.ulidString)]) },
+            op: "edit session with archived true",
+            payload: { scene in
+                Fixtures.payload("edit session", [("id", scene.target.ulidString), ("archived", true)])
+            },
             mutation: { scene in
-                "mutation { unarchiveSession(input: {id: \"\(scene.archived.ulidString)\"}) { id } }"
+                "mutation { updateSession(input: {id: \"\(scene.target.ulidString)\", archived: true}) { id } }"
+            }),
+        ParityCase(
+            op: "edit session with archived false",
+            payload: { scene in
+                Fixtures.payload("edit session", [("id", scene.archived.ulidString), ("archived", false)])
+            },
+            mutation: { scene in
+                "mutation { updateSession(input: {id: \"\(scene.archived.ulidString)\", archived: false}) { id } }"
             }),
         ParityCase(
             op: "fork session",
@@ -400,10 +407,10 @@ struct SessionsGraphMutationTests {
         RefusalCase(
             code: "INVALID_SESSION", fault: "a rename to a blank title",
             payload: { scene in
-                Fixtures.payload("rename session", [("id", scene.target.ulidString), ("title", blank)])
+                Fixtures.payload("edit session", [("id", scene.target.ulidString), ("title", blank)])
             },
             mutation: { scene in
-                "mutation { renameSession(input: {id: \"\(scene.target.ulidString)\", title: \"\(blank)\"}) { id } }"
+                "mutation { updateSession(input: {id: \"\(scene.target.ulidString)\", title: \"\(blank)\"}) { id } }"
             }),
         RefusalCase(
             code: "INVALID_SESSION", fault: "a tag that is not valid",
@@ -452,17 +459,23 @@ struct SessionsGraphMutationTests {
             }),
         RefusalCase(
             code: "ARCHIVED_SESSION", fault: "an archive of an archived session",
-            payload: { scene in Fixtures.payload("archive session", [("id", scene.archived.ulidString)]) },
-            mutation: { scene in "mutation { archiveSession(input: {id: \"\(scene.archived.ulidString)\"}) { id } }" }),
+            payload: { scene in
+                Fixtures.payload("edit session", [("id", scene.archived.ulidString), ("archived", true)])
+            },
+            mutation: { scene in
+                "mutation { updateSession(input: {id: \"\(scene.archived.ulidString)\", archived: true}) { id } }"
+            }),
         RefusalCase(
             code: "ARCHIVED_SESSION", fault: "a fork of an archived session",
             payload: { scene in Fixtures.payload("fork session", [("id", scene.archived.ulidString)]) },
             mutation: { scene in "mutation { forkSession(input: {id: \"\(scene.archived.ulidString)\"}) { id } }" }),
         RefusalCase(
             code: "NOT_ARCHIVED", fault: "an unarchive of a session that is not archived",
-            payload: { scene in Fixtures.payload("unarchive session", [("id", scene.target.ulidString)]) },
+            payload: { scene in
+                Fixtures.payload("edit session", [("id", scene.target.ulidString), ("archived", false)])
+            },
             mutation: { scene in
-                "mutation { unarchiveSession(input: {id: \"\(scene.target.ulidString)\"}) { id } }"
+                "mutation { updateSession(input: {id: \"\(scene.target.ulidString)\", archived: false}) { id } }"
             }),
         RefusalCase(
             code: "USER_MESSAGE", fault: "a reply to a message from the user",
@@ -482,19 +495,19 @@ struct SessionsGraphMutationTests {
             }),
         RefusalCase(
             code: "SHARING_UNAVAILABLE", fault: "a share on a server with no sharer",
-            payload: { scene in Fixtures.payload("share session", [("id", scene.target.ulidString)]) },
-            mutation: { scene in "mutation { shareSession(input: {id: \"\(scene.target.ulidString)\"}) { id } }" }),
+            payload: { scene in Fixtures.payload("add share", [("id", scene.target.ulidString)]) },
+            mutation: { scene in "mutation { addShare(input: {id: \"\(scene.target.ulidString)\"}) { id } }" }),
         RefusalCase(
             code: "SHARING_UNAVAILABLE", fault: "an update of a share on a server with no sharer",
-            payload: { scene in Fixtures.payload("update share", [("id", scene.target.ulidString)]) },
+            payload: { scene in Fixtures.payload("edit share", [("id", scene.target.ulidString)]) },
             mutation: { scene in
-                "mutation { updateSessionShare(input: {id: \"\(scene.target.ulidString)\"}) { id } }"
+                "mutation { updateShare(input: {id: \"\(scene.target.ulidString)\"}) { id } }"
             }),
         RefusalCase(
             code: "SHARING_UNAVAILABLE", fault: "a stop of a share on a server with no sharer",
-            payload: { scene in Fixtures.payload("stop sharing", [("id", scene.target.ulidString)]) },
+            payload: { scene in Fixtures.payload("remove share", [("id", scene.target.ulidString)]) },
             mutation: { scene in
-                "mutation { stopSharingSession(input: {id: \"\(scene.target.ulidString)\"}) { id } }"
+                "mutation { removeShare(input: {id: \"\(scene.target.ulidString)\"}) { id } }"
             }),
     ]
 
@@ -543,7 +556,7 @@ struct SessionsGraphMutationTests {
 
         let reply = try await Self.inScenes([directory]) { _ in
             try await GraphQLReply.run(
-                "mutation { renameSession(input: {id: \"\(ULID().ulidString)\", title: \"\(Self.title)\"}) { id } }",
+                "mutation { updateSession(input: {id: \"\(ULID().ulidString)\", title: \"\(Self.title)\"}) { id } }",
                 on: SessionsGraph.endpoint(of: directory))
         }
 
@@ -555,18 +568,19 @@ struct SessionsGraphMutationTests {
     /// The state that the endpoint gives for a session that is idle.
     private static let idleState = "IDLE"
 
-    /// The `unarchiveSession` mutation of one session, with the state of the
-    /// session after the call.
+    /// The `updateSession` mutation with `archived: false` of one session,
+    /// with the state of the session after the call.
     ///
     /// - Parameter id: The session.
     /// - Returns: The mutation document.
     private static func unarchiveMutation(of id: ULID) -> String {
-        "mutation { unarchiveSession(input: {id: \"\(id.ulidString)\"}) { id state } }"
+        "mutation { updateSession(input: {id: \"\(id.ulidString)\", archived: false}) { id state } }"
     }
 
-    /// `unarchiveSession` gives the session, which is idle after the call.
-    @Test("unarchiveSession gives the session with the state IDLE")
-    func unarchiveSessionGivesTheIdleSession() async throws {
+    /// `updateSession` with `archived: false` gives the session, which is idle
+    /// after the call.
+    @Test("updateSession with archived false gives the session with the state IDLE")
+    func updateSessionUnarchiveGivesTheIdleSession() async throws {
         let directory = Fixtures.directoryWithLauncher()
 
         let reply = try await Self.inScenes([directory]) { scenes in
@@ -575,13 +589,14 @@ struct SessionsGraphMutationTests {
                 on: SessionsGraph.endpoint(of: directory))
         }
 
-        #expect(try reply.object("unarchiveSession")["state"] as? String == Self.idleState)
+        #expect(try reply.object("updateSession")["state"] as? String == Self.idleState)
     }
 
-    /// A second `unarchiveSession` of the same session gives the coded error
-    /// `NOT_ARCHIVED`: it is not silent, so a client knows the state.
-    @Test("a second unarchiveSession of a session gives NOT_ARCHIVED")
-    func aSecondUnarchiveSessionGivesNotArchived() async throws {
+    /// A second `updateSession` with `archived: false` of the same session
+    /// gives the coded error `NOT_ARCHIVED`: it is not silent, so a client
+    /// knows the state.
+    @Test("a second updateSession with archived false of a session gives NOT_ARCHIVED")
+    func aSecondUnarchiveGivesNotArchived() async throws {
         let directory = Fixtures.directoryWithLauncher()
 
         let reply = try await Self.inScenes([directory]) { scenes in
@@ -780,9 +795,6 @@ struct SessionsGraphMutationTests {
         HiddenCase(action: "untag a hidden session") { scene in
             "mutation { untagSession(input: {id: \"\(scene.stranger.ulidString)\", tags: [\"\(keptTag)\"]}) { id } }"
         },
-        HiddenCase(action: "rename a hidden session") { scene in
-            "mutation { renameSession(input: {id: \"\(scene.stranger.ulidString)\", title: \"\(title)\"}) { id } }"
-        },
         HiddenCase(action: "edit a hidden session") { scene in
             "mutation { updateSession(input: {id: \"\(scene.stranger.ulidString)\", title: \"\(title)\"}) { id } }"
         },
@@ -792,11 +804,8 @@ struct SessionsGraphMutationTests {
         HiddenCase(action: "remove a hidden session") { scene in
             "mutation { removeSession(input: {id: \"\(scene.stranger.ulidString)\"}) { id } }"
         },
-        HiddenCase(action: "archive a hidden session") { scene in
-            "mutation { archiveSession(input: {id: \"\(scene.stranger.ulidString)\"}) { id } }"
-        },
-        HiddenCase(action: "unarchive a hidden session") { scene in
-            "mutation { unarchiveSession(input: {id: \"\(scene.stranger.ulidString)\"}) { id } }"
+        HiddenCase(action: "unarchive a hidden session with an edit") { scene in
+            "mutation { updateSession(input: {id: \"\(scene.stranger.ulidString)\", archived: false}) { id } }"
         },
         HiddenCase(action: "fork a hidden session") { scene in
             "mutation { forkSession(input: {id: \"\(scene.stranger.ulidString)\"}) { id } }"
@@ -853,12 +862,12 @@ struct SessionsGraphMutationTests {
 
         let reply = try await GraphQLReply.run(
             "mutation { updateSession(input: {id: \"\(scene.owned.ulidString)\", title: \"\(Self.title)\", "
-                + "tags: [\"\(Self.reviewTag)\"], pinned: true, archived: true}) { title tags state } }",
+                + "addTags: [\"\(Self.reviewTag)\"], pinned: true, archived: true}) { title tags state } }",
             viewer: scene.viewer, on: SessionsGraph.endpoint(of: directory))
         let session = try reply.object("updateSession")
 
         #expect(session["title"] as? String == Self.title)
-        #expect(session["tags"] as? [String] == [Self.reviewTag])
+        #expect((session["tags"] as? [String])?.contains(Self.reviewTag) == true)
         #expect(session["state"] as? String == "ARCHIVED")
         #expect(try await Fixtures.summary(of: scene.owned, in: directory).isPinned)
     }
@@ -866,33 +875,34 @@ struct SessionsGraphMutationTests {
     /// An external client archives each session that it sees (D72), so an edit
     /// of only `archived` has the same rule.
     @Test(
-        "an external viewer archives a session that it sees but does not own, as archiveSession does",
-        arguments: ["archiveSession(input: {id: $id})", "updateSession(input: {id: $id, archived: true})"])
+        "an external viewer archives a session that it sees but does not own, as removeSession does",
+        arguments: ["removeSession(input: {id: $id})", "updateSession(input: {id: $id, archived: true})"])
     func anExternalViewerArchivesASeenSession(_ field: String) async throws {
         let directory = Fixtures.directoryWithLauncher()
         let scene = try await Self.stageExternal(in: directory)
         let call = field.replacingOccurrences(of: "$id", with: "\"\(scene.subagent.ulidString)\"")
 
         let reply = try await GraphQLReply.run(
-            "mutation { session: \(call) { state } }", viewer: scene.viewer,
+            "mutation { session: \(call) { id } }", viewer: scene.viewer,
             on: SessionsGraph.endpoint(of: directory))
 
-        #expect(try reply.object("session")["state"] as? String == "ARCHIVED")
+        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
+        #expect(try await Fixtures.summary(of: scene.subagent, in: directory).state == .archived)
     }
 
     /// A mutation reads its `id` as its tool op reads it (D200 (e)): a short
     /// id names the session.
-    @Test("renameSession with a short id renames that session, as rename session does")
-    func renameSessionTakesAShortID() async throws {
+    @Test("updateSession with a short id renames that session, as edit session does")
+    func updateSessionTakesAShortID() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let target = Fixtures.summary(folder: Self.namedFolder)
         directory.register(target)
 
         let reply = try await GraphQLReply.run(
-            "mutation { renameSession(input: {id: \"\(target.shortID)\", title: \"\(Self.title)\"}) { title } }",
+            "mutation { updateSession(input: {id: \"\(target.shortID)\", title: \"\(Self.title)\"}) { title } }",
             viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: directory))
 
-        #expect(try reply.object("renameSession")["title"] as? String == Self.title)
+        #expect(try reply.object("updateSession")["title"] as? String == Self.title)
     }
 
     /// The slug of a session that an external client cannot see names no
@@ -908,7 +918,8 @@ struct SessionsGraphMutationTests {
         let staged = try await Self.facts(of: directory, known: known)
 
         let reply = try await GraphQLReply.run(
-            "mutation { pinSession(input: {id: \"@\(Self.titleSlug)\"}) { id } }", viewer: scene.viewer,
+            "mutation { updateSession(input: {id: \"@\(Self.titleSlug)\", pinned: true}) { id } }",
+            viewer: scene.viewer,
             on: SessionsGraph.endpoint(of: directory))
 
         #expect(reply.codes == [Self.notFound])
@@ -925,7 +936,7 @@ struct SessionsGraphMutationTests {
             "mutation { untagSession(input: {id: \"\(scene.subagent.ulidString)\", tags: [\"\(keptTag)\"]}) { id } }"
         },
         HiddenCase(action: "edit the tags of a subagent of its session") { scene in
-            "mutation { updateSession(input: {id: \"\(scene.subagent.ulidString)\", tags: []}) { id } }"
+            "mutation { updateSession(input: {id: \"\(scene.subagent.ulidString)\", removeTags: [\"\(keptTag)\"]}) { id } }"
         },
         HiddenCase(action: "edit the pin of a subagent of its session") { scene in
             "mutation { updateSession(input: {id: \"\(scene.subagent.ulidString)\", pinned: true}) { id } }"
@@ -933,9 +944,6 @@ struct SessionsGraphMutationTests {
         HiddenCase(action: "edit the title of a subagent of its session and archive it") { scene in
             "mutation { updateSession(input: {id: \"\(scene.subagent.ulidString)\", title: \"\(title)\", "
                 + "archived: true}) { id } }"
-        },
-        HiddenCase(action: "rename a subagent of its session") { scene in
-            "mutation { renameSession(input: {id: \"\(scene.subagent.ulidString)\", title: \"\(title)\"}) { id } }"
         },
     ]
 
@@ -1023,9 +1031,6 @@ struct SessionsGraphMutationTests {
         },
         HiddenCase(action: "edit a session that its connection started") { scene in
             "mutation { updateSession(input: {id: \"\(scene.stranger.ulidString)\", title: \"\(title)\"}) { id } }"
-        },
-        HiddenCase(action: "rename a session that its connection started") { scene in
-            "mutation { renameSession(input: {id: \"\(scene.stranger.ulidString)\", title: \"\(title)\"}) { id } }"
         },
     ]
 
@@ -1398,17 +1403,20 @@ struct SessionsGraphMutationTests {
             verb: "editSession", mutation: "updateSession",
             input: { scene in "{id: \"\(scene.target.ulidString)\", name: \"\(title)\"}" }, selection: "id"),
         AliasCase(
-            verb: "rename", mutation: "renameSession",
+            verb: "rename", mutation: "updateSession",
+            input: { scene in "{id: \"\(scene.target.ulidString)\", title: \"\(title)\"}" }, selection: "id"),
+        AliasCase(
+            verb: "renameSession", mutation: "updateSession",
             input: { scene in "{id: \"\(scene.target.ulidString)\", title: \"\(title)\"}" }, selection: "id"),
         AliasCase(
             verb: "deleteSession", mutation: "removeSession",
             input: { scene in "{id: \"\(scene.target.ulidString)\"}" }, selection: "id"),
         AliasCase(
-            verb: "archive", mutation: "archiveSession", input: { scene in "{id: \"\(scene.target.ulidString)\"}" },
+            verb: "archive", mutation: "removeSession", input: { scene in "{id: \"\(scene.target.ulidString)\"}" },
             selection: "id"),
         AliasCase(
-            verb: "unarchive", mutation: "unarchiveSession",
-            input: { scene in "{id: \"\(scene.archived.ulidString)\"}" }, selection: "id"),
+            verb: "archiveSession", mutation: "removeSession",
+            input: { scene in "{id: \"\(scene.target.ulidString)\"}" }, selection: "id"),
         AliasCase(
             verb: "fork", mutation: "forkSession", input: { scene in "{id: \"\(scene.target.ulidString)\"}" },
             selection: "id"),

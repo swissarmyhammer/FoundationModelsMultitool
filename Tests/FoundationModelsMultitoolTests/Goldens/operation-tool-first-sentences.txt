@@ -21,32 +21,22 @@ sessions: reply message
 sessions: add session
   Start a new session of an agent, which does the work of your first message in the background and can change files.
 sessions: edit session
-  Change the given fields of a session, where tags replaces all its tags and archived true stops all its work and hides it.
+  Change the given fields of a session; the other fields stay.
 sessions: tag session
   Add tags to a session, so that a message to one of these tags can reach it.
 sessions: untag session
   Remove tags from a session, so that a message to one of these tags does not reach it.
-sessions: rename session
-  Replace the title of a session, after which an @<slug> of the old title can name no session.
-sessions: pin session
-  Pin a session: it shows in the Pinned list of the user on this Mac.
-sessions: unpin session
-  Unpin a session: it loses its place in the Pinned list of the user on this Mac.
 sessions: remove session
-  Archive a session: stop all its work, also its background runs, and hide it from the lists until `unarchive session`.
-sessions: archive session
-  Archive a session: stop all its work, also its background runs, and hide it from the lists until `unarchive session`.
-sessions: unarchive session
-  Show an archived session again in the lists, after which the messages that wait can start a turn.
+  Archive a session: stop all its work, also its background runs, and hide it from the lists until an `edit session` with archived false.
 sessions: fork session
-  Copy the history of a session to a new session in the same folder, which starts work at once when you give a message and can change files.
+  Copy the history of a session to a new session in the same folder, which can change files; a source that is not live opens too, and the messages that wait in its inbox can then start a turn of the source.
 sessions: export session
   Write the transcript of a session to a Markdown file in the session folder, over an existing file only with replace true.
-sessions: share session
+sessions: add share
   Share a session as a read-only link, which by default lets anyone with the link read all its content, also its later turns.
-sessions: update share
-  Replace the content of the share of a session with the session now, for each person who can open the link.
-sessions: stop sharing
+sessions: edit share
+  Replace the content of the share of a session with the session now, with the options that you give; the other options stay.
+sessions: remove share
   Stop the share of a session with no undo: its link opens nothing, and a new share has a new link.
 sessions: continue external session
   Make a new session of this server from a copy of a session of another agent, which does not change.
