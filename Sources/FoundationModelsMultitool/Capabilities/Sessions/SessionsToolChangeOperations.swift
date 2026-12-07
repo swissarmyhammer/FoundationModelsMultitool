@@ -40,8 +40,8 @@ struct AddSession {
     /// The agent id of the new session.
     @Guide(
         description: """
-            Optional. The agent id. Use findAgents of the agents tool to get one; default is the default agent. \
-            With no agent, the AGENT.md of the folder, else the default agent.
+            Optional. The agent id. Use findAgents of the agents tool to get one. With no agent, the session uses \
+            the AGENT.md of the folder, else the default agent.
             """)
     var agent: String?
 
