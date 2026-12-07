@@ -1152,7 +1152,7 @@ type Query {
   unreadableFolders: [String!]!
 
   """
-  The cursor of the newest change. First query cursor, then query the sessions in a second request, then subscribe to changes(after:) with that cursor. One request with both is not safe, because the fields of one query are resolved at the same time.
+  The cursor of the newest change. To follow the changes: Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor. You can get a change that the state already has: read the changed object again.
   """
   cursor: String!
 
@@ -1346,7 +1346,7 @@ type Mutation {
 
 type Subscription {
   """
-  The changes of the sessions that you can see, after a cursor. A change can come that your state already has: read the session of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: do the three steps of cursor again.
+  The changes of the sessions that you can see, after a cursor. You can get a change that your state already has: read the session of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
   """
   changes(
     """
