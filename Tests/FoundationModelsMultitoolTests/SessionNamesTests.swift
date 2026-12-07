@@ -36,7 +36,6 @@ struct SessionNamesTests {
         "title": ["name"],
         "query": ["text", "q"],
         "folder": ["cwd"],
-        "anyoneWithLink": ["anyone", "public"],
         "path": ["file", "fileName"],
         "replace": ["overwrite"],
         "cursor": ["after"],
@@ -48,7 +47,7 @@ struct SessionNamesTests {
         verbs: [
             "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
             "edit": ["update", "change", "rename"], "export": ["save"], "fork": ["branch"],
-            "remove": ["delete", "rm", "del", "archive"], "search": ["grep"], "share": ["publish"],
+            "remove": ["delete", "rm", "del", "archive"], "search": ["grep"],
         ],
         parameters: sessionParameters,
         rootFields: [
@@ -61,7 +60,7 @@ struct SessionNamesTests {
             "Mutation": [
                 "addSession": ["add", "create", "new", "createSession", "newSession"],
                 "startSession": ["start"],
-                "updateSession": ["edit", "change", "rename", "editSession", "changeSession", "renameSession"],
+                "updateSession": ["edit", "update", "change", "rename", "editSession", "changeSession", "renameSession"],
                 "tagSession": ["tag"],
                 "untagSession": ["untag"],
                 "removeSession": [
@@ -69,7 +68,6 @@ struct SessionNamesTests {
                     "archiveSession",
                 ],
                 "forkSession": ["fork", "branch", "branchSession"],
-                "shareSession": ["share", "publish", "publishSession"],
             ],
             "Subscription": ["changes": ["sessionChanges", "sessionsChanges"]],
         ],
@@ -132,12 +130,23 @@ struct SessionNamesTests {
             singular: "inbox", plural: "inboxes", parameters: ["sessionId": ["id", "session"]],
             rootFields: ["Query": ["inbox": []]]),
         NounAliasTable(
-            singular: "share", plural: "shares", verbs: ["update": ["refresh"]],
-            parameters: ["id": ["sessionId", "sessionID", "session"]],
-            rootFields: ["Mutation": ["updateSessionShare": ["update", "refresh", "updateShare", "refreshShare"]]]),
-        NounAliasTable(
-            singular: "sharing", plural: "sharing", parameters: ["id": ["sessionId", "sessionID", "session"]],
-            rootFields: ["Mutation": ["stopSharingSession": ["stop", "stopSharing"]]]),
+            singular: "share", plural: "shares",
+            verbs: [
+                "show": ["get"], "add": ["create", "new"], "edit": ["update", "change", "refresh"],
+                "remove": ["delete", "rm", "del"],
+            ],
+            parameters: [
+                "id": ["sessionId", "sessionID", "session"], "thoughts": ["includeThoughts"],
+                "toolOutput": ["includeToolOutput"], "anyoneWithLink": ["anyone", "public"],
+            ],
+            rootFields: [
+                "Query": ["share": ["showShare", "getShare"]],
+                "Mutation": [
+                    "addShare": ["createShare", "newShare"],
+                    "updateShare": ["refresh", "editShare", "changeShare", "refreshShare"],
+                    "removeShare": ["deleteShare", "rmShare", "delShare", "unshareSession"],
+                ],
+            ]),
         externalSession,
         NounAliasTable(
             singular: "externalSessionIndex", plural: "externalSessionIndexes",
@@ -186,8 +195,10 @@ struct SessionNamesTests {
         "sessions.forkSession": ["branchsession"],
         "sessions.removeSession": ["deletesession", "rmsession", "delsession", "archivesession"],
         "sessions.searchSessions": ["grepsessions"],
-        "sessions.shareSession": ["publishsession"],
-        "sessions.updateShare": ["refreshshare"],
+        "sessions.showShare": ["getshare"],
+        "sessions.addShare": ["createshare", "newshare"],
+        "sessions.editShare": ["updateshare", "changeshare", "refreshshare"],
+        "sessions.removeShare": ["deleteshare", "rmshare", "delshare"],
     ]
 
     @Test("code mode takes each verb alias with the noun")

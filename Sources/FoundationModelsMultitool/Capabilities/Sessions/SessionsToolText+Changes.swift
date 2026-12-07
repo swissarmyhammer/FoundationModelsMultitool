@@ -1,6 +1,6 @@
 // The text of the change operations of the `sessions` tool: the answers of
-// `add session`, `edit session`, `tag session`, `untag session`, `rename session`,
-// `archive session`, `unarchive session` and `fork session`, and their
+// `add session`, `edit session`, `tag session`, `untag session`,
+// `remove session` and `fork session`, and their
 // correctives (session.md section 8.2, D204, D205).
 
 import FoundationModelsExtras
@@ -10,19 +10,19 @@ extension SessionsToolText {
     /// The name of the `message` argument of `add session`.
     static let messageParameter = "message"
 
-    /// The name of the `title` argument of `rename session`.
+    /// The name of the `title` argument of `edit session`.
     static let titleParameter = "title"
 
     /// The sentence of the answer of `add session`.
     static let startSentence = "The session works in the background. Its reply comes to you as a message."
 
-    /// The sentence of the answer of `archive session` (D204).
+    /// The sentence of the answer of an archive (D204).
     static let archiveSentence = """
         The session is archived. All its work stopped, also its background runs, and it is hidden from the lists. A \
-        message to it waits in its inbox, and `\(UnarchiveSession.opString)` brings it back.
+        message to it waits in its inbox, and \(unarchiveCall) brings it back.
         """
 
-    /// The sentence of the answer of `unarchive session` (D204 (d)).
+    /// The sentence of the answer of an unarchive (D204 (d)).
     static let unarchiveSentence = """
         The session is unarchived: it shows in the lists again. The messages that wait in its inbox can start a turn. \
         The work that the archive stopped does not start again.
@@ -41,7 +41,7 @@ extension SessionsToolText {
 
     /// The corrective of an `edit session` call with no field to change.
     static let nothingToChange = """
-        The call gives no field to change. Give one or more of \(titleParameter), tags, pinned and archived.
+        The call gives no field to change. Give one or more of \(titleParameter), addTags, removeTags, pinned and archived.
         """
 
     /// The corrective of an `edit session` call that changes the archive
@@ -50,13 +50,27 @@ extension SessionsToolText {
         The call has archived and no id. Give the id of the session to archive or to unarchive.
         """
 
+    /// The corrective of a call of an operation that is now a field of
+    /// `edit session`. The call changes nothing.
+    ///
+    /// - Parameters:
+    ///   - name: The op string that the operation had.
+    ///   - field: The field of `edit session` and its value.
+    /// - Returns: The corrective.
+    static func retiredOp(_ name: String, field: String) -> String {
+        """
+        The sessions tool has no operation `\(name)` now. Call `\(EditSession.opString)` with the id and \(field). \
+        \(notChangedSentence)
+        """
+    }
+
     /// The corrective of a `tag session` or `untag session` call with no tag.
     static let noTags = "Give at least one tag in \(tagsParameter). \(tagRule)"
 
-    /// The code-mode verb of `unarchive session`, which the corrective of a
-    /// session that is archived already names (D204).
-    static var unarchiveSessionVerb: String {
-        OperationVerbTool.verbName(for: UnarchiveSession.opString)
+    /// The call that unarchives a session, which the answer of an archive and
+    /// the corrective of a session that is archived already name (D204).
+    static var unarchiveCall: String {
+        "\(OperationVerbTool.verbName(for: EditSession.opString)) (op `\(EditSession.opString)`) with archived false"
     }
 
     /// The answer of `add session`: the new session, its agent and its
@@ -98,7 +112,7 @@ extension SessionsToolText {
         return singleLine("Session \(summary.id) has the tags: \(tagList(of: summary)).")
     }
 
-    /// The answer of `rename session`: the new title of the session.
+    /// The answer of a change of the title: the new title of the session.
     ///
     /// - Parameter summary: The session after the call, which has a title.
     /// - Returns: The answer.
@@ -106,7 +120,7 @@ extension SessionsToolText {
         singleLine("Session \(summary.id) has the title \(summary.title ?? "" as String).")
     }
 
-    /// The answer of `pin session` and `unpin session`: the pin state of
+    /// The answer of a change of the pin: the pin state of
     /// the session after the call.
     ///
     /// - Parameter summary: The session after the call.
@@ -117,7 +131,7 @@ extension SessionsToolText {
             : "Session \(summary.id.ulidString) is not pinned."
     }
 
-    /// The answer of `archive session`: the session, its agent and its
+    /// The answer of an archive: the session, its agent and its
     /// folder, then ``archiveSentence``.
     ///
     /// - Parameter summary: The archived session.
@@ -126,19 +140,18 @@ extension SessionsToolText {
         answer("Archived", identity(of: summary), then: archiveSentence)
     }
 
-    /// The corrective of `archive session` for a session that is archived
-    /// already.
+    /// The corrective of an archive of a session that is archived already.
     ///
     /// - Parameter id: The archived session.
-    /// - Returns: The corrective, which names `unarchiveSession`.
+    /// - Returns: The corrective, which names ``unarchiveCall``.
     static func archivedAlready(_ id: ULID) -> String {
         """
         Session \(id.ulidString) is archived already: it is hidden from the lists, and a message to it waits in its \
-        inbox. To bring it back, call \(unarchiveSessionVerb).
+        inbox. To bring it back, call \(unarchiveCall).
         """
     }
 
-    /// The answer of `unarchive session`: the session, its agent and its
+    /// The answer of an unarchive: the session, its agent and its
     /// folder, then ``unarchiveSentence``.
     ///
     /// - Parameter summary: The unarchived session.
@@ -147,7 +160,7 @@ extension SessionsToolText {
         answer("Unarchived", identity(of: summary), then: unarchiveSentence)
     }
 
-    /// The corrective of `unarchive session` for a session that is not
+    /// The corrective of an unarchive of a session that is not
     /// archived (D204 (c)): the call changes nothing.
     ///
     /// - Parameter id: The session.

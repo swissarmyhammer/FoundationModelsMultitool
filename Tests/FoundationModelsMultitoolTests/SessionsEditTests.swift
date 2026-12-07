@@ -130,11 +130,11 @@ struct SessionsEditTests {
             op: "rename session", fields: { [("title", newTitle)] }, edit: { [("title", newTitle)] },
             mutation: "renameSession(input: {id: $id, title: \"\(newTitle)\"})", editInput: "title: \"\(newTitle)\""),
         EqualCase(
-            op: "tag session", fields: { [("tags", ["new"])] }, edit: { [("tags", ["kept", "new", "old"])] },
-            mutation: "tagSession(input: {id: $id, tags: [\"new\"]})", editInput: "tags: [\"kept\", \"new\", \"old\"]"),
+            op: "tag session", fields: { [("tags", ["new"])] }, edit: { [("addTags", ["new"])] },
+            mutation: "tagSession(input: {id: $id, tags: [\"new\"]})", editInput: "addTags: [\"new\"]"),
         EqualCase(
-            op: "untag session", fields: { [("tags", ["old"])] }, edit: { [("tags", ["kept"])] },
-            mutation: "untagSession(input: {id: $id, tags: [\"old\"]})", editInput: "tags: [\"kept\"]"),
+            op: "untag session", fields: { [("tags", ["old"])] }, edit: { [("removeTags", ["old"])] },
+            mutation: "untagSession(input: {id: $id, tags: [\"old\"]})", editInput: "removeTags: [\"old\"]"),
     ]
 
     @Test("an old operation and the equal edit give the same session and the same answer", arguments: equalCases)
@@ -177,7 +177,11 @@ struct SessionsEditTests {
     func oneEditChangesEachField(_ op: String) async throws {
         let edited = try await Self.session { directory in
             try await Self.call(
-                op, [("name", " \(Self.newTitle) "), ("tags", ["#new", "kept"]), ("pinned", true), ("archived", true)],
+                op,
+                [
+                    ("name", " \(Self.newTitle) "), ("addTags", ["#new"]), ("removeTags", ["old"]), ("pinned", true),
+                    ("archived", true),
+                ],
                 on: directory)
         }
 
@@ -192,7 +196,8 @@ struct SessionsEditTests {
     func oneUpdateChangesEachField() async throws {
         let edited = try await Self.session { directory in
             try await Self.mutate(
-                "updateSession(input: {id: $id, title: \"\(Self.newTitle)\", tags: [\"new\"], pinned: true, "
+                "updateSession(input: {id: $id, title: \"\(Self.newTitle)\", addTags: [\"new\"], removeTags: [\"old\", "
+                    + "\"kept\"], pinned: true, "
                     + "archived: true})", on: directory)
         }
         let session = try edited.answer.object("session")
@@ -203,10 +208,10 @@ struct SessionsEditTests {
         #expect(edited.session.isPinned)
     }
 
-    @Test("an edit with an empty list removes each tag, and keeps each other field")
+    @Test("an edit that removes each tag keeps each other field")
     func anEmptyListRemovesEachTag() async throws {
         let edited = try await Self.session { directory in
-            try await Self.call(Self.editOp, [("tags", [String]())], on: directory)
+            try await Self.call(Self.editOp, [("removeTags", Array(Self.oldTags))], on: directory)
         }
 
         #expect(edited.session.tags.isEmpty)
@@ -230,9 +235,9 @@ struct SessionsEditTests {
         #expect(caller.isPinned)
     }
 
-    @Test("update share and the op update keep their operation", arguments: ["update", "refresh share", "refresh"])
+    @Test("update share and refresh share are edit share", arguments: ["update share", "refresh share"])
     func updateKeepsItsOperation(_ op: String) async throws {
-        let expected = try await Self.session { try await Self.call("update share", [], on: $0) }
+        let expected = try await Self.session { try await Self.call("edit share", [], on: $0) }
         let answer = try await Self.session { try await Self.call(op, [], on: $0) }
 
         #expect(answer.answer == expected.answer)
@@ -273,11 +278,14 @@ struct SessionsEditTests {
     func aStoredTagOutsideTheRuleGoesAway() async throws {
         let storedTags: Set<String> = ["my tag"]
         let byTool = try await Self.session(tags: storedTags) { directory in
-            try await Self.call(Self.editOp, [("title", Self.newTitle), ("tags", ["new"])], on: directory)
+            try await Self.call(
+                Self.editOp, [("title", Self.newTitle), ("addTags", ["new"]), ("removeTags", ["my tag"])],
+                on: directory)
         }
         let byGraph = try await Self.session(tags: storedTags) { directory in
             try await Self.mutate(
-                "updateSession(input: {id: $id, title: \"\(Self.newTitle)\", tags: [\"new\"]})", on: directory)
+                "updateSession(input: {id: $id, title: \"\(Self.newTitle)\", addTags: [\"new\"], "
+                    + "removeTags: [\"my tag\"]})", on: directory)
         }
 
         #expect(byTool.session.tags == ["new"], "answer: \(byTool.answer)")
@@ -302,21 +310,22 @@ struct SessionsEditTests {
     ///
     /// - Parameters:
     ///   - operation: The op string and the mutation.
+    ///   - key: The name of the tag list of the call.
     ///   - tags: The tags of the call.
     ///   - stored: The tags of the session before the call.
     ///   - sourceLocation: The place of the test that calls this function.
     /// - Returns: The tags after the call of the tool, and after the mutation.
     /// - Throws: What the tool or the endpoint throws.
     private static func tags(
-        after operation: (op: String, mutation: String), _ tags: [String], of stored: Set<String>,
-        sourceLocation: SourceLocation = #_sourceLocation
+        after operation: (op: String, mutation: String), key: String = "tags", _ tags: [String],
+        of stored: Set<String>, sourceLocation: SourceLocation = #_sourceLocation
     ) async throws -> [Set<String>] {
         let byTool = try await session(tags: stored) { directory in
-            try await call(operation.op, [("tags", tags)], on: directory)
+            try await call(operation.op, [(key, tags)], on: directory)
         }
         let list = String(decoding: try JSONEncoder().encode(tags), as: UTF8.self)
         let byGraph = try await session(tags: stored) { directory in
-            try await mutate("\(operation.mutation)(input: {id: $id, tags: \(list)})", on: directory)
+            try await mutate("\(operation.mutation)(input: {id: $id, \(key): \(list)})", on: directory)
         }
         #expect(byGraph.answer.codes.isEmpty, "errors: \(byGraph.answer.messages)", sourceLocation: sourceLocation)
         return [byTool.session.tags, byGraph.session.tags]
@@ -326,7 +335,7 @@ struct SessionsEditTests {
     func theExactTextIsTheStoredTag(_ tag: String) async throws {
         let edit = (op: Self.editOp, mutation: "updateSession")
         let untagged = try await Self.tags(after: ("untag session", "untagSession"), [tag], of: [tag, "kept"])
-        let kept = try await Self.tags(after: edit, [tag, "new"], of: [tag, "old"])
+        let kept = try await Self.tags(after: edit, key: "addTags", [tag, "new"], of: [tag])
         let added = try await Self.tags(after: ("tag session", "tagSession"), [tag, "new"], of: [tag])
 
         #expect(untagged == [["kept"], ["kept"]])
@@ -422,15 +431,15 @@ struct SessionsEditTests {
     static let refusalCases = [
         RefusalCase(
             code: "INVALID_SESSION", fault: "a blank title",
-            fields: { [("title", " "), ("tags", ["new"]), ("pinned", true)] },
-            input: "title: \" \", tags: [\"new\"], pinned: true"),
+            fields: { [("title", " "), ("addTags", ["new"]), ("pinned", true)] },
+            input: "title: \" \", addTags: [\"new\"], pinned: true"),
         RefusalCase(
             code: "INVALID_SESSION", fault: "a tag outside the rule",
-            fields: { [("title", newTitle), ("tags", ["not valid"]), ("pinned", true)] },
-            input: "title: \"\(newTitle)\", tags: [\"not valid\"], pinned: true"),
+            fields: { [("title", newTitle), ("addTags", ["not valid"]), ("pinned", true)] },
+            input: "title: \"\(newTitle)\", addTags: [\"not valid\"], pinned: true"),
         RefusalCase(
-            code: "INVALID_SESSION", fault: "a blank tag", fields: { [("title", newTitle), ("tags", [" "])] },
-            input: "title: \"\(newTitle)\", tags: [\" \"]"),
+            code: "INVALID_SESSION", fault: "a blank tag", fields: { [("title", newTitle), ("addTags", [" "])] },
+            input: "title: \"\(newTitle)\", addTags: [\" \"]"),
         RefusalCase(
             code: "NOT_ARCHIVED", fault: "an unarchive", fields: { [("title", newTitle), ("archived", false)] },
             input: "title: \"\(newTitle)\", archived: false"),

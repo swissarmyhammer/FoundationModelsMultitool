@@ -498,7 +498,7 @@ These are the operations that a session has as each catalog noun has them:
 | `list sessions` | `all` | `Query.sessions` | `listSessions`, `allSessions` |
 | `show session` | `get`, `check` | `Query.session` | `showSession`, `getSession`, `checkSession` |
 | `add session` | `create`, `new`, `start` | `Mutation.addSession` | `add`, `create`, `new`, `createSession`, `newSession` |
-| `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` | `edit`, `change`, `rename`, `editSession`, `changeSession`, `renameSession` |
+| `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` | `edit`, `update`, `change`, `rename`, `editSession`, `changeSession`, `renameSession` |
 | `remove session` | `delete`, `rm`, `del`, `archive` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `archive`, `deleteSession`, `rmSession`, `delSession`, `archiveSession` |
 | `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions` |
 | none | none | `Query.cursor` | none |
@@ -519,8 +519,9 @@ These are the operations that a session has as each catalog noun has them:
   of `pin session`, `unpin session` or `unarchive session` gives a corrective
   that names `edit session` with `pinned` or `archived`.
 - `show session` with no `id` gives the list. `Query.session` needs the `id`.
-- `edit session` changes each field that the call gives. Its `tags` replace the
-  full list.
+- `edit session` changes each field that the call gives. `addTags` adds tags and
+  `removeTags` removes tags, after the add; the other tags stay. So two callers
+  do not lose a change.
 - `findSessions` of the endpoint is `Query.sessions`, and not a search.
 - `Mutation.startSession`, with the alias `start`, is the old form of
   `addSession`. Its input has `agentId` and `cwd`.
@@ -534,9 +535,10 @@ These are the operations that only a session has:
 | `untag session` | none | `Mutation.untagSession` | `untag` |
 | `fork session` | `branch` | `Mutation.forkSession` | `fork`, `branch`, `branchSession` |
 | `export session` | `save` | `Session.export` | `exportSession`, `saveSession` |
-| `share session` | `publish` | `Mutation.shareSession` | `share`, `publish`, `publishSession` |
-| `update share` | `refresh` | `Mutation.updateSessionShare` | `update`, `refresh`, `updateShare`, `refreshShare` |
-| `stop sharing` | none | `Mutation.stopSharingSession` | `stop`, `stopSharing` |
+| `show share` | `get` | `Query.share` | `showShare`, `getShare` |
+| `add share` | `create`, `new` | `Mutation.addShare` | `createShare`, `newShare` |
+| `edit share` | `update`, `change`, `refresh` | `Mutation.updateShare` | `refresh`, `editShare`, `changeShare`, `refreshShare` |
+| `remove share` | `delete`, `rm`, `del` | `Mutation.removeShare` | `deleteShare`, `rmShare`, `delShare`, `unshareSession` |
 | `send message` | none | `Mutation.sendMessage` | `send` |
 | `reply message` | none | `Mutation.replyMessage` | `reply` |
 | `read inbox` | none | `Query.inbox` | none |
@@ -545,8 +547,13 @@ These are the operations that only a session has:
 | none | none | `Query.recentSessions` | none |
 | none | none | `Query.unreadableFolders` | none |
 
-- `rename`, `tag`, `untag`, `pin`, `unpin`, `archive` and `unarchive` each do a
-  part of the work of `edit session`.
+- `tag` and `untag` each do a part of the work of `edit session`.
+- The share is a noun whose key is the id of its session. `add share` of a
+  session that has a share gives `SHARE_EXISTS` with its link. `edit share`
+  changes the options that it gives and takes a new snapshot; with only the
+  `id` it takes a new snapshot. `unshare session` is an alias of `remove share`.
+  `share session`, `update share` and `stop sharing`, and the mutations
+  `shareSession`, `updateSessionShare` and `stopSharingSession`, are gone.
 - `read session` counts the messages of a transcript, as a read of a file counts
   the lines. `offset` is the number of the first message, and `entry` is the id of
   the entry of a search hit.
@@ -566,7 +573,7 @@ reads them from its index:
 | none | `Subscription.externalSessionChanges` | none |
 
 The nouns of the tables are `session` (`sessions`), `message` (`messages`),
-`inbox` (`inboxes`), `share` (`shares`), `sharing`, `externalSession`
+`inbox` (`inboxes`), `share` (`shares`), `externalSession`
 (`externalSessions`) and `externalSessionIndex` (`externalSessionIndexes`).
 
 The parameters have these aliases, in the tool and in the endpoint:
@@ -655,6 +662,7 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `SEARCH_FAILED` | The host failed to search the transcripts. | A retry can help, or the user can search in the app. |
 | `SHARING_UNAVAILABLE` | The host cannot share a session. | A retry does not help: the user can share it in the app. |
 | `NOT_SHARED` | The session has no share. | The request is wrong: share the session first, if it must have a share. |
+| `SHARE_EXISTS` | The session has a share already. | The request is wrong: use `edit share` to change the share. |
 | `SHARE_FAILED` | The host failed to do the work on the share. | After a failed new share, the user must act: look at the shares in the app before a new try, because a retry can make a second link. After a failed read, update or stop, a retry can help. |
 | `EXTERNAL_SESSIONS_UNAVAILABLE` | The host cannot read the sessions of other agents. | A retry does not help: the user can see them in the app. |
 | `UNKNOWN_EXTERNAL_SESSION` | The index has no session with the source and the id. | The request is wrong: list the external sessions again, and give a source and an id from the list. |

@@ -1,5 +1,6 @@
-// `SessionsGraphShareTests` — the `share` field of a session and the share
-// mutations of the `sessions` GraphQL endpoint (D208 (k), task `^ysybpdp`),
+// `SessionsGraphShareTests` — the `share` field of a session, the query
+// `share` and the share mutations of the `sessions` GraphQL endpoint
+// (D208 (k), task `^ysybpdp`, TestudoApp D250),
 // and the share changes in the change feed of the endpoint.
 //
 // Each case registers its sessions in its own `InMemorySessionDirectory`,
@@ -17,9 +18,9 @@ import ULID
 
 @testable import FoundationModelsMultitool
 
-/// Behavioral tests for the `share` field of a session, the mutations
-/// `shareSession`, `updateSessionShare` and `stopSharingSession`, and the
-/// change entry of each share change.
+/// Behavioral tests for the `share` field of a session, the query `share`,
+/// the mutations `addShare`, `updateShare` and `removeShare`, and the change
+/// entry of each share change.
 @Suite("SessionsGraphShareTests", .ownsTemporaryDirectories, .timeLimit(.minutes(1)))
 struct SessionsGraphShareTests {
 
@@ -44,30 +45,31 @@ struct SessionsGraphShareTests {
 
     /// The `session` query of one id, with each field of its share.
     private static let shareQuery = """
-        query($id: ID!) { session(id: $id) { share { url anyoneWithLink updatedAt \
-        options { includeThoughts includeToolOutput anyoneWithLink } } } }
+        query($id: ID!) { session(id: $id) { share { id url anyoneWithLink thoughts toolOutput updatedAt } } }
         """
+
+    /// The `share` query of one id.
+    private static let shareRootQuery = "query($id: ID!) { share(id: $id) { id url thoughts } }"
 
     /// The options of a share that has all three options that a call can
     /// give different from the defaults of a share.
     private static let otherOptions = SessionShareOptions(
         includeThoughts: false, includeToolOutput: false, anyoneWithLink: false)
 
-    /// The `shareSession` mutation of one id, with no options.
-    private static let shareMutation = "mutation($id: ID!) { shareSession(input: {id: $id}) { id share { url } } }"
+    /// The `addShare` mutation of one id, with no options.
+    private static let shareMutation = "mutation($id: ID!) { addShare(input: {id: $id}) { id url } }"
 
-    /// The `shareSession` mutation of one id, with ``otherOptions``.
+    /// The `addShare` mutation of one id, with ``otherOptions``.
     private static let shareWithOptionsMutation = """
-        mutation($id: ID!) { shareSession(input: {id: $id, options: {includeThoughts: false, \
-        includeToolOutput: false, anyoneWithLink: false}}) { id } }
+        mutation($id: ID!) { addShare(input: {id: $id, thoughts: false, toolOutput: false, \
+        anyoneWithLink: false}) { id } }
         """
 
-    /// The `updateSessionShare` mutation of one id.
-    private static let updateMutation = "mutation($id: ID!) { updateSessionShare(input: {id: $id}) { id } }"
+    /// The `updateShare` mutation of one id.
+    private static let updateMutation = "mutation($id: ID!) { updateShare(input: {id: $id}) { id } }"
 
-    /// The `stopSharingSession` mutation of one id.
-    private static let stopMutation =
-        "mutation($id: ID!) { stopSharingSession(input: {id: $id}) { id share { url } } }"
+    /// The `removeShare` mutation of one id.
+    private static let stopMutation = "mutation($id: ID!) { removeShare(input: {id: $id}) { id share { url } } }"
 
     // MARK: - Helpers
 
@@ -145,7 +147,7 @@ struct SessionsGraphShareTests {
 
     // MARK: - The share field
 
-    @Test("the share field of a session with a share gives the link, the state, the options and the time")
+    @Test("the share field of a session with a share gives the id, the link, the state and the time")
     func theShareFieldGivesTheShare() async throws {
         let setup = Setup(sharedWith: Self.otherOptions)
 
@@ -153,11 +155,36 @@ struct SessionsGraphShareTests {
 
         let share = try #require(try reply.object("session")["share"] as? [String: Any], "errors: \(reply.messages)")
         #expect(share["url"] as? String == RecordingSessionSharer.url(of: setup.session.id).absoluteString)
+        #expect(share["id"] as? String == setup.session.id.ulidString)
         #expect(share["anyoneWithLink"] as? Bool == false)
+        #expect(share["thoughts"] as? Bool == false)
+        #expect(share["toolOutput"] as? Bool == false)
         #expect(share["updatedAt"] as? String == DateTime(RecordingSessionSharer.updatedAt).rfc3339)
-        #expect(
-            share["options"] as? [String: Bool]
-                == ["includeThoughts": false, "includeToolOutput": false, "anyoneWithLink": false])
+    }
+
+    @Test("the share query gives the share of a session, and null for a session with no share")
+    func theShareQueryGivesTheShare() async throws {
+        let shared = Setup(sharedWith: Self.otherOptions)
+        let unshared = Setup()
+
+        let sharedReply = try await shared.run(Self.shareRootQuery)
+        let unsharedReply = try await unshared.run(Self.shareRootQuery)
+
+        let share = try sharedReply.object("share")
+        #expect(share["id"] as? String == shared.session.id.ulidString)
+        #expect(share["thoughts"] as? Bool == false)
+        #expect(unsharedReply.codes.isEmpty, "errors: \(unsharedReply.messages)")
+        #expect(unsharedReply.isNull("share"))
+    }
+
+    @Test("the share query of a session that the viewer cannot see is null, and reads no share")
+    func theShareQueryOfAnUnseenSessionIsNull() async throws {
+        let setup = Setup(sharedWith: .defaults)
+        let viewer = GraphQLViewer.external(owning: [])
+
+        let reply = try await setup.run(Self.shareRootQuery, viewer: viewer)
+
+        #expect(reply.isNull("share"))
     }
 
     @Test("the share field of a session with no share is null")
@@ -185,18 +212,19 @@ struct SessionsGraphShareTests {
 
     // MARK: - The mutations
 
-    @Test("shareSession with no options shares the session with the defaults, and gives its share")
+    @Test("addShare with no options shares the session with the defaults, and gives the share")
     func shareSessionSharesWithTheDefaults() async throws {
         let setup = Setup()
 
         let reply = try await setup.run(Self.shareMutation)
 
         #expect(await setup.sharer.calls == [.share(setup.session.id, .defaults)])
-        let share = try #require(try reply.object("shareSession")["share"] as? [String: Any])
+        let share = try reply.object("addShare")
+        #expect(share["id"] as? String == setup.session.id.ulidString)
         #expect(share["url"] as? String == RecordingSessionSharer.url(of: setup.session.id).absoluteString)
     }
 
-    @Test("shareSession with options gives the options to the sharer")
+    @Test("addShare with options gives the options to the sharer")
     func shareSessionGivesTheOptions() async throws {
         let setup = Setup()
 
@@ -205,17 +233,17 @@ struct SessionsGraphShareTests {
         #expect(await setup.sharer.calls == [.share(setup.session.id, Self.otherOptions)])
     }
 
-    @Test("shareSession of a session with a share keeps that share and calls no share of the sharer")
+    @Test("addShare of a session with a share gives SHARE_EXISTS and calls no share of the sharer")
     func shareSessionOfASharedSessionKeepsTheShare() async throws {
         let setup = Setup(sharedWith: .defaults)
 
         let reply = try await setup.run(Self.shareMutation)
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
+        #expect(reply.codes == ["SHARE_EXISTS"])
         #expect(await setup.sharer.calls.isEmpty)
     }
 
-    @Test("updateSessionShare updates the share with the options of the share")
+    @Test("updateShare with only the id updates the share with the options of the share")
     func updateSessionShareUpdatesTheShare() async throws {
         let setup = Setup(sharedWith: Self.otherOptions)
 
@@ -224,7 +252,17 @@ struct SessionsGraphShareTests {
         #expect(await setup.sharer.calls == [.update(setup.session.id, Self.otherOptions)])
     }
 
-    @Test("updateSessionShare turns on keepUpdated of a share that was saved with it off")
+    @Test("updateShare with options changes them, and keeps each option that it does not give")
+    func updateShareChangesTheGivenOptions() async throws {
+        let setup = Setup(sharedWith: .defaults)
+
+        _ = try await setup.run("mutation($id: ID!) { updateShare(input: {id: $id, anyoneWithLink: false}) { id } }")
+
+        let expected = SessionShareOptions(includeThoughts: true, includeToolOutput: true, anyoneWithLink: false)
+        #expect(await setup.sharer.calls == [.update(setup.session.id, expected)])
+    }
+
+    @Test("updateShare turns on keepUpdated of a share that was saved with it off")
     func updateSessionShareTurnsOnKeepUpdated() async throws {
         var saved = Self.otherOptions
         saved.keepUpdated = false
@@ -240,20 +278,30 @@ struct SessionsGraphShareTests {
         let setup = Setup(sharedWith: .defaults)
 
         let reply = try await setup.run(
-            "mutation($id: ID!) { updateSessionShare(input: {id: $id, keepUpdated: false}) { id } }")
+            "mutation($id: ID!) { updateShare(input: {id: $id, keepUpdated: false}) { id } }")
 
         #expect(!reply.messages.isEmpty)
         #expect(await setup.sharer.calls.isEmpty)
     }
 
-    @Test("stopSharingSession stops the share, and gives the session with no share")
+    @Test("removeShare stops the share, and gives the id with no share")
     func stopSharingSessionStopsTheShare() async throws {
         let setup = Setup(sharedWith: .defaults)
 
         let reply = try await setup.run(Self.stopMutation)
 
         #expect(await setup.sharer.calls == [.stop(setup.session.id)])
-        #expect(try reply.object("stopSharingSession")["share"] is NSNull)
+        #expect(try reply.object("removeShare")["id"] as? String == setup.session.id.ulidString)
+        #expect(try reply.object("removeShare")["share"] is NSNull)
+    }
+
+    @Test("the old share mutations are not in the schema")
+    func theOldShareMutationsAreGone() throws {
+        let schema = try buildSchema(source: SessionsGraph.endpoint(of: InMemorySessionDirectory()).schema)
+        let names = Set(try #require(schema.mutationType).fields().keys)
+
+        #expect(names.isDisjoint(with: ["shareSession", "updateSessionShare", "stopSharingSession"]))
+        #expect(names.isSuperset(of: ["addShare", "updateShare", "removeShare"]))
     }
 
     /// One share mutation and the tool op that shares its work.
@@ -268,10 +316,10 @@ struct SessionsGraphShareTests {
         var testDescription: String { op }
     }
 
-    /// The `updateSessionShare` and the `stopSharingSession` mutation.
+    /// The `updateShare` and the `removeShare` mutation.
     static let notSharedCases = [
-        MutationCase(mutation: updateMutation, op: "update share"),
-        MutationCase(mutation: stopMutation, op: "stop sharing"),
+        MutationCase(mutation: updateMutation, op: "edit share"),
+        MutationCase(mutation: stopMutation, op: "remove share"),
     ]
 
     @Test(
@@ -334,17 +382,21 @@ struct SessionsGraphShareTests {
     /// The aliases of the mutation names and of the input fields.
     static let aliasCases = [
         AliasCase(
-            document: "mutation($id: ID!) { updateShare(input: {id: $id}) { id } }", from: "updateShare",
-            to: "updateSessionShare"),
+            document: "mutation($id: ID!) { editShare(input: {id: $id}) { id } }", from: "editShare",
+            to: "updateShare"),
         AliasCase(
-            document: "mutation($id: ID!) { stopSharing(input: {id: $id}) { id } }", from: "stopSharing",
-            to: "stopSharingSession"),
+            document: "mutation($id: ID!) { unshareSession(input: {id: $id}) { id } }", from: "unshareSession",
+            to: "removeShare"),
         AliasCase(
-            document: "mutation($id: ID!) { shareSession(input: {sessionId: $id}) { id } }", from: "sessionId",
+            document: "mutation($id: ID!) { deleteShare(input: {id: $id}) { id } }", from: "deleteShare",
+            to: "removeShare"),
+        AliasCase(
+            document: "mutation($id: ID!) { updateShare(input: {sessionId: $id}) { id } }", from: "sessionId",
             to: "id"),
         AliasCase(
-            document: "mutation($id: ID!) { shareSession(input: {id: $id, options: {thoughts: false}}) { id } }",
-            from: "thoughts", to: "includeThoughts"),
+            document: "mutation($id: ID!) { updateShare(input: {id: $id, includeThoughts: false}) { id } }",
+            from: "includeThoughts", to: "thoughts"),
+        AliasCase(document: "query($id: ID!) { getShare(id: $id) { id } }", from: "getShare", to: "share"),
     ]
 
     @Test(
@@ -380,9 +432,9 @@ struct SessionsGraphShareTests {
 
     /// A share of a session with no share, an update and a stop.
     static let changeCases = [
-        ChangeCase(mutation: shareMutation, before: nil, name: "shareSession"),
-        ChangeCase(mutation: updateMutation, before: .defaults, name: "updateSessionShare"),
-        ChangeCase(mutation: stopMutation, before: .defaults, name: "stopSharingSession"),
+        ChangeCase(mutation: shareMutation, before: nil, name: "addShare"),
+        ChangeCase(mutation: updateMutation, before: .defaults, name: "updateShare"),
+        ChangeCase(mutation: stopMutation, before: .defaults, name: "removeShare"),
     ]
 
     @Test("a share mutation gives one changed entry for its session", arguments: changeCases)
@@ -398,7 +450,7 @@ struct SessionsGraphShareTests {
         #expect(changes.map(\.changed) == [[setup.session.id.ulidString], [setup.marker.id.ulidString]])
     }
 
-    @Test("shareSession of a session with a share gives no change entry")
+    @Test("addShare of a session with a share gives no change entry")
     func shareSessionOfASharedSessionGivesNoChange() async throws {
         let setup = Setup(sharedWith: .defaults)
         var subscription = try await setup.subscribe()
@@ -410,7 +462,7 @@ struct SessionsGraphShareTests {
         #expect(change.changed == [setup.marker.id.ulidString])
     }
 
-    @Test("share session of the tool gives one changed entry for its session")
+    @Test("add share of the tool gives one changed entry for its session")
     func theShareOperationOfTheToolGivesOneChangedEntry() async throws {
         let setup = Setup()
         let tool = try SessionsTool(directory: setup.directory)
@@ -418,7 +470,7 @@ struct SessionsGraphShareTests {
 
         let callerID = try await Fixtures.asCaller(in: setup.directory) { callerID in
             _ = try await tool.call(
-                arguments: Fixtures.payload("share session", [("id", setup.session.id.ulidString)]))
+                arguments: Fixtures.payload("add share", [("id", setup.session.id.ulidString)]))
             return callerID
         }
         try await setup.mark()

@@ -121,7 +121,7 @@ Run the API tests again.
 | Read the transcript of a session | `{"op": "read session", "id": "v2w4abc", "offset": 1, "limit": 20, "thoughts": false}` |
 | Read the messages to you | `{"op": "read inbox"}` |
 | Start a session | `{"op": "add session", "agent": "claude-code", "folder": "~/code/api", "message": "...", "title": "api-tests"}` |
-| Change more than one field of a session | `{"op": "edit session", "id": "v2w4abc", "title": "api-tests", "tags": ["release"], "pinned": true}` |
+| Change more than one field of a session | `{"op": "edit session", "id": "v2w4abc", "title": "api-tests", "addTags": ["release"], "removeTags": ["draft"], "pinned": true}` |
 | Rename a session | `{"op": "edit session", "id": "@claude-code-2", "title": "api-tests"}` |
 | Pin or unpin a session | `{"op": "edit session", "id": "v2w4abc", "pinned": true}`, `{"op": "edit session", "id": "v2w4abc", "pinned": false}` |
 | Tag or untag a session | `{"op": "tag session", "id": "v2w4abc", "tags": ["release"]}`, `{"op": "untag session", "id": "v2w4abc", "tags": ["release"]}` |
@@ -130,9 +130,10 @@ Run the API tests again.
 | Fork your session from here | `{"op": "fork session", "message": "try the other approach"}` |
 | Export a session as a Markdown file | `{"op": "export session", "id": "v2w4abc", "format": "markdown", "thoughts": false, "path": "notes/api-tests.md", "replace": true}` |
 | Search the transcripts of the sessions | `{"op": "search sessions", "query": "\"retry budget\" folder:.", "limit": 10}` |
-| Share a session as a read-only link | `{"op": "share session", "id": "v2w4abc", "thoughts": true, "toolOutput": true, "anyoneWithLink": true}` |
-| Update the share of a session | `{"op": "update share", "id": "v2w4abc"}` |
-| Stop the share of a session | `{"op": "stop sharing", "id": "v2w4abc"}` |
+| Share a session as a read-only link | `{"op": "add share", "id": "v2w4abc", "thoughts": true, "toolOutput": true, "anyoneWithLink": true}` |
+| Show the link of the share of a session | `{"op": "show share", "id": "v2w4abc"}` |
+| Update the share of a session, or change its options | `{"op": "edit share", "id": "v2w4abc"}`, `{"op": "edit share", "id": "v2w4abc", "thoughts": false}` |
+| Stop the share of a session | `{"op": "remove share", "id": "v2w4abc"}` |
 | List the sessions of other agents in a folder | `{"op": "list external sessions", "source": "claude-code", "folder": ".", "automated": false, "limit": 20}` |
 | Count the sessions of other agents in a folder | `{"op": "count external sessions", "source": "claude-code", "folder": "."}` |
 | Read the turns of a session of another agent | `{"op": "read external session", "source": "claude-code", "id": "3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f", "fromTurn": 1, "turns": 10}` |
@@ -143,7 +144,7 @@ Run the API tests again.
 - The `id` of these calls takes the same forms as `to`: `<id>`, `@<id>`, `<short id>`, `@<short id>` or `@<slug>`. It never starts an agent, and it takes no `#<tag>`.
 - The `parent` and `startedBy` filters of `list sessions` take a full id only.
 - With no `limit`, `list sessions` gives 10 sessions. When more sessions match, the last line gives a `cursor`: call it again with the same filters and that `cursor`. When the sessions do not all fit in your context, the answer has the first ones that fit, and the `cursor` starts at the next one.
-- `edit session` changes each field that you give: `title`, `tags`, `pinned` and `archived`. `tags` is the full list, and an empty list removes each tag. `archived` needs the `id`: `true` archives the session and `false` unarchives it. `tag session` and `untag session` do a part of this work. `rename session` is an alias of `edit session`, and `archive session` is an alias of `remove session`. To pin, unpin or unarchive a session, use `edit session` with `pinned` or `archived`.
+- `edit session` changes each field that you give: `title`, `addTags`, `removeTags`, `pinned` and `archived`. `addTags` adds tags and `removeTags` removes tags; the other tags stay. `archived` needs the `id`: `true` archives the session and `false` unarchives it. `tag session` and `untag session` do a part of this work. `rename session` is an alias of `edit session`, and `archive session` is an alias of `remove session`. To pin, unpin or unarchive a session, use `edit session` with `pinned` or `archived`.
 - With no `id`, `edit session`, `tag session` and `untag session` act on your session.
 - A rename changes the slug. Old `@<slug>` mentions then can name no session. The id and the short id do not change.
 - A session is stored in its working folder. The sessions of one folder work together and share the board of the folder.
@@ -194,19 +195,24 @@ Run the API tests again.
 - `search sessions` gives one line for each session, with its `@<short id>`, date, number of hits, folder and name, and at most three snippets. A snippet shows `message <number>` when the server knows the number, and `entry <entry id>`.
 - After the sessions of this server, `search sessions` gives one line for each session of another agent that matches, as `list external sessions` gives it: its source, its id, its date, its folder and its text. To read one, use `read external session` with its source and its id. A query with a `@<session>`, `#<tag>`, `folder:` or `agent:` token, or with the `folder` parameter, gives no session of another agent.
 - Share a session only when the user asks.
-- `share session` gives the transcript of the session to other people as a read-only link. With `anyoneWithLink`, anyone with the link can read it. Else only the people that the user invites can read it.
+- `add share` gives the transcript of the session to other people as a read-only link. With `anyoneWithLink`, anyone with the link can read it. Else only the people that the user invites can read it.
 - `thoughts` and `toolOutput` choose what the shared copy holds. The shared copy always stays current: it updates at the end of the turns of the session.
-- When the session has a share already, `share session` changes nothing. `update share` updates the shared copy with the session now. The link does not change.
-- `stop sharing` removes the link with no undo: it opens nothing, and a new share has a new link. Copies that people saved stay.
-- The answer of `share session` and `update share` gives the link and the state of the share, not the content.
-- `share session` takes these parameters, and each is optional:
+- When the session has a share already, `add share` changes nothing and gives the code `SHARE_EXISTS` with the link. `edit share` updates the shared copy with the session now, with the options that you give; the other options stay. The link does not change.
+- `remove share` removes the link with no undo: it opens nothing, and a new share has a new link. Copies that people saved stay. `unshare session` is the same operation.
+- The answer of `show share`, `add share` and `edit share` gives the link and the state of the share, not the content.
+- `add share` takes these parameters, and each is optional:
   - `id`: the session. With no `id`, it shares your session.
   - `thoughts`: `true` to put the thoughts of the agent in the share. The default is `true`.
   - `toolOutput`: `true` to put the output of the tool calls in the share. The default is `true`.
   - `anyoneWithLink`: `true` when anyone with the link can open the share. The default is `true`.
-- `update share` takes these parameters, and each is optional:
+- `show share` takes these parameters, and each is optional:
+  - `id`: the shared session. With no `id`, it shows the share of your session.
+- `edit share` takes these parameters, and each is optional:
   - `id`: the shared session. With no `id`, it updates the share of your session.
-- `stop sharing` takes these parameters, and each is optional:
+  - `thoughts`: `true` to put the thoughts of the agent in the share, `false` to leave them out.
+  - `toolOutput`: `true` to put the output of the tool calls in the share, `false` to leave it out.
+  - `anyoneWithLink`: `true` when anyone with the link can open the share.
+- `remove share` takes these parameters, and each is optional:
   - `id`: the shared session. With no `id`, it stops the share of your session.
 - A session of Claude Code or Codex is an external session: another agent owns it. To find one, use `list external sessions`. To read it with no copy, use `read external session`. To continue it, use `continue external session`. Do not read the files of other agents.
 - `list external sessions` reads the index of this server. It never reads a session file. When the index is not complete, the answer has one line with the progress: a later call can give more sessions.
@@ -241,4 +247,4 @@ Run the API tests again.
 - `rebuild external session index` takes these parameters:
   - `source`: the source agent, `claude-code` or `codex`. It is necessary.
 - When an answer tells that there is no access to the sessions of a source, ask the user to run the command Allow Access to Claude Code Sessions… or Allow Access to Codex Sessions… of the File menu. An agent cannot give access to a folder.
-- In `runCode`, the same calls are `tools.sessions.sendMessage({...})`, `tools.sessions.listSessions({...})`, `tools.sessions.showSession({...})`, `tools.sessions.readSession({...})`, `tools.sessions.forkSession({...})`, `tools.sessions.exportSession({...})`, `tools.sessions.searchSessions({...})`, `tools.sessions.shareSession({...})`, `tools.sessions.updateShare({...})`, `tools.sessions.stopSharing({...})`, `tools.sessions.listExternalSessions({...})`, `tools.sessions.countExternalSessions({...})`, `tools.sessions.readExternalSession({...})`, `tools.sessions.continueExternalSession({...})`, `tools.sessions.rebuildExternalSessionIndex({...})`, and so on.
+- In `runCode`, the same calls are `tools.sessions.sendMessage({...})`, `tools.sessions.listSessions({...})`, `tools.sessions.showSession({...})`, `tools.sessions.readSession({...})`, `tools.sessions.forkSession({...})`, `tools.sessions.exportSession({...})`, `tools.sessions.searchSessions({...})`, `tools.sessions.addShare({...})`, `tools.sessions.editShare({...})`, `tools.sessions.removeShare({...})`, `tools.sessions.listExternalSessions({...})`, `tools.sessions.countExternalSessions({...})`, `tools.sessions.readExternalSession({...})`, `tools.sessions.continueExternalSession({...})`, `tools.sessions.rebuildExternalSessionIndex({...})`, and so on.

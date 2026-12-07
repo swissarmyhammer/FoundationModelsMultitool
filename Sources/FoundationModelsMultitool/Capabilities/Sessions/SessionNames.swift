@@ -25,7 +25,7 @@ import Operations
 /// `forkSession`.
 enum SessionNames {
     /// Each table of the package, for the tool and for the endpoint.
-    static let tables = [session, message, inbox, share, sharing, externalSession, externalSessionIndex]
+    static let tables = [session, message, inbox, share, externalSession, externalSessionIndex]
 
     /// The verb aliases that only the tool has.
     ///
@@ -41,16 +41,16 @@ enum SessionNames {
     static let toolVerbAliases = ["find": SearchSessions.verb]
 
     /// The operation of a call with no `op` whose keys fit more than one
-    /// operation. The `id` and the `title` fit `rename session` and
-    /// `edit session`. Such a call ran `rename session` before `edit session`
-    /// came, so it keeps its answer (D86).
-    static let defaultOp = RenameSession.opString
+    /// operation: `edit session`. Such a call with an `id` and a `title` ran
+    /// `rename session` before, and `edit session` gives the same answer.
+    static let defaultOp = EditSession.opString
 
     /// The names that code mode takes for a verb of the `sessions` tool: each
     /// verb alias with the noun, for example `tools.sessions.checkSession` for
     /// `tools.sessions.showSession`. An operation that gets a new name thus
-    /// keeps its old name in code mode (D86). The name of an operation is never
-    /// the alias of another one: `archiveSession` is only `archive session`.
+    /// keeps its old name in code mode (D86), for example
+    /// `tools.sessions.renameSession` for `tools.sessions.editSession`. The
+    /// name of an operation is never the alias of another one.
     static let verbSynonyms = SessionsTool.operations.compactMap { operation -> VerbSynonym? in
         let operationNames = SessionsTool.operations.map { OperationVerbTool.verbName(for: $0.opString) }
         let verb = OperationVerbTool.verbName(for: operation.opString)
@@ -68,9 +68,9 @@ enum SessionNames {
 
     /// The table of the noun `session`.
     ///
-    /// `archive` is an alias of `remove`, as the catalog contract says. The
-    /// operation `archive session` still runs for its own name, because the
-    /// words as given win over an alias. The two do the same work.
+    /// `archive` is an alias of `remove`, as the catalog contract says, and
+    /// `rename` is an alias of `edit`: `rename session` is `edit session` with
+    /// the same `id` and `title`.
     static let session: NounAliasTable = {
         let parameters = sessionKey
             .merging(entryKey, uniquingKeysWith: +)
@@ -82,17 +82,10 @@ enum SessionNames {
             .merging(
                 [
                     "title": ["name"], "query": ["text", "q"], "folder": ["cwd"], "cursor": pageCursorAliases,
-                    "anyoneWithLink": ["anyone", "public"], "path": ["file", "fileName"], "replace": ["overwrite"],
+                    "path": ["file", "fileName"], "replace": ["overwrite"],
                 ], uniquingKeysWith: +)
         var table = NounAliasTable(
-            singular: "session", plural: "sessions",
-            verbs: [
-                ListSessions.verb: ["all"], ShowSession.verb: ["get", "check"],
-                AddSession.verb: ["create", "new", startVerb], EditSession.verb: ["update", "change"],
-                ExportSession.verb: ["save"],
-                ForkSession.verb: ["branch"], RemoveSession.verb: ["delete", "rm", "del", ArchiveSession.verb],
-                SearchSessions.verb: ["grep"], ShareSession.verb: ["publish"],
-            ],
+            singular: "session", plural: "sessions", verbs: sessionVerbs,
             parameters: parameters,
             arguments: [
                 "Query.sessionPage": pageArguments,
@@ -140,20 +133,36 @@ enum SessionNames {
         singular: "inbox", plural: "inboxes", parameters: ["sessionId": ["id", "session"]],
         rootFields: ["Query": ["inbox": []]])
 
-    /// The table of the noun `share`.
+    /// The table of the noun `share`: the share of a session, whose key is
+    /// the id of the session (TestudoApp D250). `refresh` is an alias of
+    /// `edit`, because an edit takes a new snapshot. `unshareSession` is an
+    /// alias of `removeShare`, as `unshare session` is an alias of
+    /// `remove share` in the tool (``opAliases``).
     static let share: NounAliasTable = {
         var table = NounAliasTable(
-            singular: "share", plural: "shares", verbs: [UpdateShare.verb: ["refresh"]], parameters: sessionKey)
-        table.rootFields = ["Mutation": mutationFields(of: table)]
+            singular: "share", plural: "shares", verbs: shareVerbs,
+            parameters: sessionKey.merging(
+                [
+                    "thoughts": ["includeThoughts"], "toolOutput": ["includeToolOutput"],
+                    "anyoneWithLink": ["anyone", "public"],
+                ], uniquingKeysWith: +))
+        var mutations = mutationFields(of: table)
+        mutations[SessionsGraphMutation.removeShare.name, default: []].append(unshareMutation)
+        table.rootFields = [
+            "Query": ["share": table.fieldAliases(of: "share", for: ShowShare.self)],
+            "Mutation": mutations,
+        ]
         return table
     }()
 
-    /// The table of the noun `sharing`, which has no plural.
-    static let sharing: NounAliasTable = {
-        var table = NounAliasTable(singular: "sharing", plural: "sharing", parameters: sessionKey)
-        table.rootFields = ["Mutation": mutationFields(of: table)]
-        return table
-    }()
+    /// The op of the tool that is an alias of another whole op, because an
+    /// alias of its verb alone or of its noun alone would change other
+    /// operations: `unshare session` is `remove share`.
+    static let opAliases = ["unshare session": RemoveShare.opString]
+
+    /// The name of `unshare session` in the endpoint: an alias of
+    /// `removeShare`.
+    private static let unshareMutation = "unshareSession"
 
     /// The table of the noun `externalSession`: a session of another agent
     /// (D212).
@@ -189,10 +198,37 @@ enum SessionNames {
         return table
     }()
 
+    /// The old verb of an archive: an alias of ``RemoveSession``.
+    static let archiveVerb = "archive"
+
+    /// The old verb of a change of the title: an alias of ``EditSession``.
+    static let renameVerb = "rename"
+
     /// The old verb of ``AddSession``. The endpoint keeps the mutation
     /// `startSession` as its own field, because the fields of its input are
     /// different.
     static let startVerb = "start"
+
+    // MARK: - The verbs
+
+    /// The verb aliases of the noun `session`.
+    private static let sessionVerbs = [
+        ListSessions.verb: ["all"], ShowSession.verb: ["get", "check"],
+        AddSession.verb: ["create", "new", startVerb], EditSession.verb: ["update", "change", renameVerb],
+        ExportSession.verb: ["save"],
+        ForkSession.verb: ["branch"], RemoveSession.verb: ["delete", "rm", "del", archiveVerb],
+        SearchSessions.verb: ["grep"],
+    ]
+
+    /// The verb aliases of the noun `share`.
+    private static let shareVerbs = [
+        ShowShare.verb: ["get"], AddShare.verb: ["create", "new"],
+        EditShare.verb: ["update", "change", "refresh"], RemoveShare.verb: ["delete", "rm", "del"],
+    ]
+
+    /// The verbs of each noun with verb aliases, in the order of ``tables``.
+    /// A bare verb of a mutation belongs to the first noun that has it.
+    private static let verbsByNoun = [("session", sessionVerbs), ("share", shareVerbs)]
 
     // MARK: - The shared parameters
 
@@ -233,16 +269,23 @@ enum SessionNames {
 
     // MARK: - The mutations
 
+
     /// The mutations of the operations of one noun, each with its aliases:
     /// each verb of the mutation alone, and with the noun.
     ///
     /// A mutation that keeps the old verb of its operation has only that
     /// verb, and the new mutation of the operation does not have it. Thus no
     /// alias names two mutations. For the same reason, an alias that is the
-    /// verb of another operation is not a bare verb of the mutation: `update`
-    /// is `updateSessionShare`, as before `edit session` came. The name of a
-    /// mutation is never the alias of another one: `archiveSession` is its own
-    /// field, and not `removeSession`.
+    /// verb of another operation is not a bare verb of the mutation, and a
+    /// bare verb belongs to the first noun of ``verbsByNoun`` that has it:
+    /// `edit` is `updateSession`, not `updateShare`. The name of a
+    /// mutation is never the alias of another one.
+    ///
+    /// `archiveSession` is an alias of `removeSession`, with the arguments and
+    /// the payload of `removeSession`: `archive` is in the standard alias table
+    /// of the noun, and the standard table wins (rule 3 of the catalog
+    /// contract). `renameSession` is an alias of `updateSession`: its input is
+    /// a part of the input of `updateSession`, and the two give the session.
     ///
     /// - Parameter table: The table of the noun, with its verbs.
     /// - Returns: The aliases, by the name of the mutation.
@@ -259,7 +302,13 @@ enum SessionNames {
                 let names = verbs.map { verb in OperationVerbTool.verbName(for: "\(verb) \(mutation.operation.noun)") }
                 let otherVerbs = SessionsGraphMutation.all.filter { $0.operation != mutation.operation }
                     .map { $0.operation.verb }
-                let bareVerbs = verbs.filter { $0 == mutation.operation.verb || !otherVerbs.contains($0) }
+                let earlierNounVerbs = Set(
+                    verbsByNoun.prefix { $0.0 != table.singular }.flatMap { _, verbs in
+                        verbs.flatMap { [$0.key] + $0.value }
+                    })
+                let bareVerbs = verbs.filter { verb in
+                    !earlierNounVerbs.contains(verb) && (verb == mutation.operation.verb || !otherVerbs.contains(verb))
+                }
                 return (mutation.name, bareVerbs + names.filter { !mutationNames.contains($0) })
             })
     }

@@ -12,6 +12,16 @@
 //   operation has a corrective for a blank text.
 // - A new name never wins against a name that worked before. `cwd` was the name
 //   of the `folder` of `add session`, so `cwd` comes first there.
+// - An op that the tool had before and that is now a field of `edit session`
+//   (`pin session`, `unpin session` and `unarchive session`) gives a
+//   corrective that names `edit session` with that field. No alias can add a
+//   fixed field, and a hidden operation is not permitted, so the call changes
+//   nothing (TestudoApp D250).
+// - A bare verb, for example `show` or `start`, names the operation of a
+//   session, as it did before the share was a noun (D86).
+// - An alias of a whole op, for example `unshare session` for `remove share`,
+//   runs its target (``SessionNames/opAliases``). The resolver maps a verb and
+//   a noun one at a time, so it cannot read such an alias.
 // - `show sessions` with no `id` gives the list, as `list sessions` does. The
 //   resolver reads only the `op` to choose an operation, and `show sessions` is
 //   `show session` for it. Thus the step changes the op. Then the filters of
@@ -97,6 +107,43 @@ struct SessionsPayloadReader: Sendable {
         return Self.payload(of: read)
     }
 
+    // MARK: - The retired operations
+
+    /// The corrective of a call of an operation that is now a field of
+    /// `edit session`, or `nil` for each other call.
+    ///
+    /// - Parameter arguments: The payload of the model.
+    /// - Returns: The corrective, or `nil`.
+    func retiredOpCorrective(of arguments: GeneratedContent) -> String? {
+        let content = OperationResolver.unwrappingArguments(arguments)
+        guard let op = OperationResolver.explicitOpString(of: content) else {
+            return nil
+        }
+        let words = Self.words(of: op)
+        return Self.retiredOps.first { retired in
+            let name = Self.words(of: retired.name)
+            return words == name || words == name + "s"
+        }
+        .map { SessionsToolText.retiredOp($0.name, field: $0.field) }
+    }
+
+    /// The operations that are now a field of `edit session`, each with the
+    /// field and its value.
+    private static let retiredOps = [
+        (name: "pin session", field: "pinned true"),
+        (name: "unpin session", field: "pinned false"),
+        (name: "unarchive session", field: "archived false"),
+    ]
+
+    /// The words of an op in lower case, with no space, `_` or `-`: thus
+    /// `pin session`, `pinSession` and `pin_session` are the same.
+    ///
+    /// - Parameter op: The op.
+    /// - Returns: The words.
+    private static func words(of op: String) -> String {
+        VerbSynonyms.normalized(op.filter { !$0.isWhitespace })
+    }
+
     // MARK: - The parameters
 
     /// Reads the fields of a call of one operation.
@@ -179,6 +226,11 @@ struct SessionsPayloadReader: Sendable {
 
     /// The op string of the operation that an op names.
     ///
+    /// An alias of a whole op (``SessionNames/opAliases``) names its target.
+    ///
+    /// A bare verb, for example `show`, fits a session and a share. It names
+    /// the operation of a session, as it did before the share was a noun
+    /// (D86).
     /// The resolver does not read an op of one word that has the verb and the
     /// noun, for example the name `showSessions` of code mode. Thus such an op
     /// is split at each place, until the two parts name an operation.
@@ -186,8 +238,13 @@ struct SessionsPayloadReader: Sendable {
     /// - Parameter op: The op, as the model wrote it.
     /// - Returns: The op string, or `nil` when the op names no operation.
     private func opString(named op: String) -> String? {
+        let words = Self.words(of: op)
+        if let alias = SessionNames.opAliases.first(where: { Self.words(of: $0.key) == words }) {
+            return alias.value
+        }
         let splits = op.indices.dropFirst().lazy.map { index in "\(op[..<index]) \(op[index...])" }
-        let names = [[op], op.contains(where: \.isWhitespace) ? [] : Array(splits)].joined()
+        let bareVerb = op.contains(where: \.isWhitespace) ? [] : ["\(op) \(SessionNames.session.singular)"]
+        let names = [[op], op.contains(where: \.isWhitespace) ? [] : Array(splits), bareVerb].joined()
         return names.lazy
             .compactMap { name in
                 try? tool.operation(for: Self.payload(of: [OperationKeys.opFieldName: GeneratedContent(name)]))

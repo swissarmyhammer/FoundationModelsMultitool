@@ -480,8 +480,11 @@ struct SessionsGraphEditInput: Codable, Sendable {
     /// The new title.
     let title: String?
 
-    /// The full list of the tags.
-    let tags: [String]?
+    /// The tags to add.
+    let addTags: [String]?
+
+    /// The tags to remove, after the add.
+    let removeTags: [String]?
 
     /// True to pin the session, false to unpin it.
     let pinned: Bool?
@@ -508,27 +511,6 @@ struct SessionsGraphUntagInput: Codable, Sendable {
     let tags: [String]
 }
 
-/// The `RenameSessionInput` input object of `Mutation.renameSession`.
-struct SessionsGraphRenameInput: Codable, Sendable {
-    /// The session to rename, in any letter case.
-    let id: ToolkitID
-
-    /// The new title.
-    let title: String
-}
-
-/// The `PinSessionInput` input object of `Mutation.pinSession`.
-struct SessionsGraphPinInput: Codable, Sendable {
-    /// The session to pin, in any letter case.
-    let id: ToolkitID
-}
-
-/// The `UnpinSessionInput` input object of `Mutation.unpinSession`.
-struct SessionsGraphUnpinInput: Codable, Sendable {
-    /// The session to unpin, in any letter case.
-    let id: ToolkitID
-}
-
 /// The `RemoveSessionInput` input object of `Mutation.removeSession`.
 struct SessionsGraphRemoveInput: Codable, Sendable {
     /// The session to archive, in any letter case.
@@ -544,18 +526,6 @@ struct SessionsGraphRemovePayload: Sendable {
     var id: ToolkitID {
         session.id
     }
-}
-
-/// The `ArchiveSessionInput` input object of `Mutation.archiveSession`.
-struct SessionsGraphArchiveInput: Codable, Sendable {
-    /// The session to archive, in any letter case.
-    let id: ToolkitID
-}
-
-/// The `UnarchiveSessionInput` input object of `Mutation.unarchiveSession`.
-struct SessionsGraphUnarchiveInput: Codable, Sendable {
-    /// The archived session to unarchive, in any letter case.
-    let id: ToolkitID
 }
 
 /// The `ForkSessionInput` input object of `Mutation.forkSession` (D205).

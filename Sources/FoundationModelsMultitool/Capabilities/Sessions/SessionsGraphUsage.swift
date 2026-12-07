@@ -93,7 +93,7 @@ extension SessionsGraphAPI {
         Field("pinnedSessions", at: SessionsGraphResolver.pinnedSessions)
             .description(
                 "The Pinned list of this server: each pinned session that you can see, the first pin first. "
-                    + "pinSession and unpinSession change it.")
+                    + "updateSession with pinned changes it.")
     }
 
     /// The `Query.unreadableFolders` field.

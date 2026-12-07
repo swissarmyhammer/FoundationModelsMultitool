@@ -1,4 +1,4 @@
-// The text of the `share session`, `update share` and `stop sharing`
+// The text of the `show share`, `add share`, `edit share` and `remove share`
 // operations of the `sessions` tool: their answers and their correctives
 // (D208 (k)).
 //
@@ -20,8 +20,8 @@ extension SessionsToolText {
         share a session with the command \(shareUICommand) of the Session menu.
         """
 
-    /// The answer of `share session` and of `update share`: what the call
-    /// did, and the link and the state of the share.
+    /// The answer of `show share`, `add share` and `edit share`: what the
+    /// call did, and the link and the state of the share.
     ///
     /// - Parameters:
     ///   - share: The share.
@@ -32,7 +32,7 @@ extension SessionsToolText {
         "\(changeSentence(change, of: id)) \(shareState(share))"
     }
 
-    /// The answer of `stop sharing`.
+    /// The answer of `remove share`.
     ///
     /// - Parameter id: The session.
     /// - Returns: The answer.
@@ -42,14 +42,28 @@ extension SessionsToolText {
         """
     }
 
-    /// The corrective of `update share` and `stop sharing` on a session that
-    /// has no share.
+    /// The corrective of `show share`, `edit share` and `remove share` on a
+    /// session that has no share.
     ///
     /// - Parameter id: The session.
-    /// - Returns: The corrective, which names `share session`.
+    /// - Returns: The corrective, which names `add share`.
     static func notShared(_ id: ULID) -> String {
         """
-        Session \(id.ulidString) has no share. Nothing changed. To share it, use \(ShareSession.opString).
+        Session \(id.ulidString) has no share. Nothing changed. To share it, use \(AddShare.opString).
+        """
+    }
+
+    /// The corrective of `add share` on a session that has a share: the
+    /// link and the state of that share.
+    ///
+    /// - Parameters:
+    ///   - share: The share that the session has.
+    ///   - id: The session.
+    /// - Returns: The corrective, which names `edit share`.
+    static func shareExists(_ share: SessionShare, of id: ULID) -> String {
+        """
+        Session \(id.ulidString) has a share already. Nothing changed. To change its options or to take a new \
+        snapshot, use \(EditShare.opString). \(shareState(share))
         """
     }
 
@@ -73,7 +87,7 @@ extension SessionsToolText {
         case .share:
             singleLine(
                 """
-                The share of session \(id) failed: \(error: error). Do not call \(own: ShareSession.opString) again: \
+                The share of session \(id) failed: \(error: error). Do not call \(own: AddShare.opString) again: \
                 the link can exist, and a second call can make a second link. Ask the user to look at the share with \
                 the command \(own: shareUICommand) of the Session menu.
                 """)
@@ -81,13 +95,13 @@ extension SessionsToolText {
             singleLine(
                 """
                 The update of the share of session \(id) failed: \(error: error). The link did not change, and the \
-                shared copy can be old. Try \(own: UpdateShare.opString) again.
+                shared copy can be old. Try \(own: EditShare.opString) again.
                 """)
         case .stop:
             singleLine(
                 """
                 The stop of the share of session \(id) failed: \(error: error). The link can still open the session. \
-                Try \(own: StopSharing.opString) again, or ask the user to stop the share with the command \
+                Try \(own: RemoveShare.opString) again, or ask the user to stop the share with the command \
                 \(own: shareUICommand) of the Session menu.
                 """)
         }
@@ -101,10 +115,10 @@ extension SessionsToolText {
     /// - Returns: The sentence.
     private static func changeSentence(_ change: SessionShareChange, of id: ULID) -> String {
         switch change {
+        case .shown:
+            "The share of session \(id.ulidString)."
         case .new:
             "Shared session \(id.ulidString)."
-        case .existing:
-            "Session \(id.ulidString) has a share already. Nothing changed. To update it, use \(UpdateShare.opString)."
         case .updated:
             "Updated the share of session \(id.ulidString)."
         }
@@ -114,7 +128,7 @@ extension SessionsToolText {
     ///
     /// - Parameter share: The share.
     /// - Returns: One sentence for each fact of the state.
-    private static func shareState(_ share: SessionShare) -> String {
+    static func shareState(_ share: SessionShare) -> String {
         let access = share.anyoneWithLink ? "anyone with the link" : "only the invited people"
         return singleLine(
             """

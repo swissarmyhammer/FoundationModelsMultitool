@@ -188,9 +188,9 @@ struct SessionsPayloadReaderTests {
     @Test("an empty list is a value: it hides another spelling of the tags")
     func anEmptyListIsAValue() async throws {
         let directory = Fixtures.directoryWithLauncher()
-        directory.register(Fixtures.summary(id: Self.targetID, tags: ["old"]))
+        directory.register(Fixtures.summary(id: Self.targetID, tags: []))
 
-        let json = #"{"op": "edit session", "id": "\#(Self.targetID.ulidString)", "tags": [], "Tags": ["new"]}"#
+        let json = #"{"op": "tag session", "id": "\#(Self.targetID.ulidString)", "tags": [], "Tags": ["new"]}"#
         let answer = try await Fixtures.asCaller(in: directory) { _ in
             try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
         }

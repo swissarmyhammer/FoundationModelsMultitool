@@ -21,7 +21,8 @@
 // group of sessions, not one target. A folder path is not an address.
 //
 // An archived session matches only its full id, with one exception: the `id`
-// of `unarchive session` reads a short id and a slug only among the archived
+// of an unarchive (`edit session` with archived false) reads a short id and a
+// slug only among the archived
 // sessions (D204 (c)). ``SessionsReferenceScope`` tells the reader which
 // sessions a short id and a slug look at.
 
@@ -33,10 +34,10 @@ import ULID
 /// look (D199 (d), D204 (c)). A full id names its session in each scope.
 enum SessionsReferenceScope: Sendable {
     /// The sessions that are not archived: the rule of `send message` and of
-    /// each session operation but `unarchive session`.
+    /// each session operation but an unarchive.
     case unarchived
 
-    /// Only the archived sessions: the rule of `unarchive session`.
+    /// Only the archived sessions: the rule of an unarchive.
     case archived
 
     /// The directory query of the candidates of the scope: each session that

@@ -495,19 +495,19 @@ struct SessionsGraphMutationTests {
             }),
         RefusalCase(
             code: "SHARING_UNAVAILABLE", fault: "a share on a server with no sharer",
-            payload: { scene in Fixtures.payload("share session", [("id", scene.target.ulidString)]) },
-            mutation: { scene in "mutation { shareSession(input: {id: \"\(scene.target.ulidString)\"}) { id } }" }),
+            payload: { scene in Fixtures.payload("add share", [("id", scene.target.ulidString)]) },
+            mutation: { scene in "mutation { addShare(input: {id: \"\(scene.target.ulidString)\"}) { id } }" }),
         RefusalCase(
             code: "SHARING_UNAVAILABLE", fault: "an update of a share on a server with no sharer",
-            payload: { scene in Fixtures.payload("update share", [("id", scene.target.ulidString)]) },
+            payload: { scene in Fixtures.payload("edit share", [("id", scene.target.ulidString)]) },
             mutation: { scene in
-                "mutation { updateSessionShare(input: {id: \"\(scene.target.ulidString)\"}) { id } }"
+                "mutation { updateShare(input: {id: \"\(scene.target.ulidString)\"}) { id } }"
             }),
         RefusalCase(
             code: "SHARING_UNAVAILABLE", fault: "a stop of a share on a server with no sharer",
-            payload: { scene in Fixtures.payload("stop sharing", [("id", scene.target.ulidString)]) },
+            payload: { scene in Fixtures.payload("remove share", [("id", scene.target.ulidString)]) },
             mutation: { scene in
-                "mutation { stopSharingSession(input: {id: \"\(scene.target.ulidString)\"}) { id } }"
+                "mutation { removeShare(input: {id: \"\(scene.target.ulidString)\"}) { id } }"
             }),
     ]
 
@@ -862,12 +862,12 @@ struct SessionsGraphMutationTests {
 
         let reply = try await GraphQLReply.run(
             "mutation { updateSession(input: {id: \"\(scene.owned.ulidString)\", title: \"\(Self.title)\", "
-                + "tags: [\"\(Self.reviewTag)\"], pinned: true, archived: true}) { title tags state } }",
+                + "addTags: [\"\(Self.reviewTag)\"], pinned: true, archived: true}) { title tags state } }",
             viewer: scene.viewer, on: SessionsGraph.endpoint(of: directory))
         let session = try reply.object("updateSession")
 
         #expect(session["title"] as? String == Self.title)
-        #expect(session["tags"] as? [String] == [Self.reviewTag])
+        #expect((session["tags"] as? [String])?.contains(Self.reviewTag) == true)
         #expect(session["state"] as? String == "ARCHIVED")
         #expect(try await Fixtures.summary(of: scene.owned, in: directory).isPinned)
     }
@@ -936,7 +936,7 @@ struct SessionsGraphMutationTests {
             "mutation { untagSession(input: {id: \"\(scene.subagent.ulidString)\", tags: [\"\(keptTag)\"]}) { id } }"
         },
         HiddenCase(action: "edit the tags of a subagent of its session") { scene in
-            "mutation { updateSession(input: {id: \"\(scene.subagent.ulidString)\", tags: []}) { id } }"
+            "mutation { updateSession(input: {id: \"\(scene.subagent.ulidString)\", removeTags: [\"\(keptTag)\"]}) { id } }"
         },
         HiddenCase(action: "edit the pin of a subagent of its session") { scene in
             "mutation { updateSession(input: {id: \"\(scene.subagent.ulidString)\", pinned: true}) { id } }"

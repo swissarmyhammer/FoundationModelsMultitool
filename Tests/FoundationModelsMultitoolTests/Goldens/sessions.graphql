@@ -32,7 +32,7 @@ enum SessionState {
   IDLE
 
   """
-  The session is archived: hidden from the lists, not live. `unarchiveSession` brings it back.
+  The session is archived: hidden from the lists, not live. `updateSession` with archived: false brings it back.
   """
   ARCHIVED
 }
@@ -580,15 +580,20 @@ input UpdateSessionInput {
   title: String
 
   """
-  The full list of the tags. A tag that is not in the list goes away, and an empty list removes each tag. A tag has 1 to 64 characters: letters, digits and - . : _
+  The tags to add. The other tags stay. A tag has 1 to 64 characters: letters, digits and - . : _
   """
-  tags: [String!]
+  addTags: [String!]
+
+  """
+  The tags to remove. The other tags stay. It acts after addTags, so a tag in the two lists goes away.
+  """
+  removeTags: [String!]
 
   """True to pin the session, false to unpin it."""
   pinned: Boolean
 
   """
-  True to archive the session, false to unarchive it. A session that is archived already gives ARCHIVED_SESSION, and a session that is not archived gives NOT_ARCHIVED.
+  True archives the session, as removeSession does. False unarchives it: it shows in the lists again, and the messages that wait in its inbox can start a turn. The work that the archive stopped does not start again. A session that is not live stays a recorded session until a client or a fork opens it, and then the messages that wait can start a turn. A session that is archived already gives ARCHIVED_SESSION, and a session that is not archived gives NOT_ARCHIVED.
   """
   archived: Boolean
 }
@@ -617,33 +622,6 @@ input UntagSessionInput {
   tags: [String!]!
 }
 
-"""The new title of a session."""
-input RenameSessionInput {
-  """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND.
-  """
-  id: ID!
-
-  """The new title."""
-  title: String!
-}
-
-"""The session to pin."""
-input PinSessionInput {
-  """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
-  """
-  id: ID!
-}
-
-"""The session to unpin."""
-input UnpinSessionInput {
-  """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
-  """
-  id: ID!
-}
-
 """The result of removeSession."""
 type RemoveSessionPayload {
   """The id of the archived session."""
@@ -657,22 +635,6 @@ type RemoveSessionPayload {
 input RemoveSessionInput {
   """
   The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
-  """
-  id: ID!
-}
-
-"""The session to archive."""
-input ArchiveSessionInput {
-  """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
-  """
-  id: ID!
-}
-
-"""The archived session to unarchive."""
-input UnarchiveSessionInput {
-  """
-  The archived session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only an archived session that you can see. An id of a session that you cannot see is NOT_FOUND.
   """
   id: ID!
 }
@@ -722,22 +684,13 @@ input ReplyMessageInput {
   message: String!
 }
 
-"""The content and the state of the share of a session."""
-type SessionShareOptions {
-  """True when the share has the thoughts."""
-  includeThoughts: Boolean!
-
-  """True when the share has the output of the tool calls."""
-  includeToolOutput: Boolean!
-
-  """True when the share was made for anyone with the link."""
-  anyoneWithLink: Boolean!
-}
-
 """
 The link and the state of the share of a session over iCloud sharing, never its content.
 """
 type SessionShare {
+  """The id of the shared session: the key of the share."""
+  id: ID!
+
   """The link of the share."""
   url: String!
 
@@ -746,22 +699,39 @@ type SessionShare {
   """
   anyoneWithLink: Boolean!
 
-  """The options of the share."""
-  options: SessionShareOptions!
+  """True when the share has the thoughts of the agent."""
+  thoughts: Boolean!
+
+  """True when the share has the output of the tool calls."""
+  toolOutput: Boolean!
 
   """The time of the snapshot of the share."""
   updatedAt: DateTime!
 }
 
+"""The result of removeShare."""
+type RemoveSharePayload {
+  """The id of the session whose share stopped."""
+  id: ID!
+
+  """The share after the remove: always null."""
+  share: SessionShare
+}
+
 """
-The options of a new share. Each option that you do not give has its default. A share always stays updated.
+The session to share, and the options of the new share. Each option that you do not give has its default. A share always stays updated.
 """
-input SessionShareOptionsInput {
+input AddShareInput {
+  """
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND.
+  """
+  id: ID!
+
   """True to put the thoughts of the agent in the share."""
-  includeThoughts: Boolean = true
+  thoughts: Boolean = true
 
   """True to put the output of the tool calls in the share."""
-  includeToolOutput: Boolean = true
+  toolOutput: Boolean = true
 
   """
   True when anyone with the link can open the share. False: only the invited people.
@@ -769,27 +739,33 @@ input SessionShareOptionsInput {
   anyoneWithLink: Boolean = true
 }
 
-"""The session to share, and the options of a new share."""
-input ShareSessionInput {
+"""
+The shared session, and the options to change. An option that is absent or null stays.
+"""
+input UpdateShareInput {
   """
   The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND.
   """
   id: ID!
 
-  """The options of a new share. None: the defaults."""
-  options: SessionShareOptionsInput
-}
+  """
+  True to put the thoughts of the agent in the share, false to leave them out.
+  """
+  thoughts: Boolean
 
-"""The shared session to update."""
-input UpdateSessionShareInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND.
+  True to put the output of the tool calls in the share, false to leave it out.
   """
-  id: ID!
+  toolOutput: Boolean
+
+  """
+  True when anyone with the link can open the share. False: only the invited people.
+  """
+  anyoneWithLink: Boolean
 }
 
 """The shared session whose share to stop."""
-input StopSharingSessionInput {
+input RemoveShareInput {
   """
   The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND.
   """
@@ -1130,6 +1106,16 @@ type Query {
   ): Session
 
   """
+  The share of a session: its link and its state, not the content. Null when the session has no share, or when the id names no session that you can see. SHARING_UNAVAILABLE when this server cannot share a session.
+  """
+  share(
+    """
+    The session: its id in any letter case, its short id, or @ and its slug.
+    """
+    id: ID!
+  ): SessionShare
+
+  """
   The unread messages to a session, the oldest first. The query does not mark them read: only the session itself reads its inbox. A session that you cannot see gives none.
   """
   inbox(
@@ -1141,7 +1127,7 @@ type Query {
   ): [Message!]!
 
   """
-  The Pinned list of this server: each pinned session that you can see, the first pin first. pinSession and unpinSession change it.
+  The Pinned list of this server: each pinned session that you can see, the first pin first. updateSession with pinned changes it.
   """
   pinnedSessions: [Session!]!
 
@@ -1219,7 +1205,7 @@ type Mutation {
   ): Session!
 
   """
-  Changes a session: its title, its tags, its pin and its archive state, each field that the input gives, in one call. An input with no field to change gives INVALID_SESSION. Gives the session.
+  Changes a session: its title, its tags, its pin and its archive state, each field that the input gives, in one call. pinned: true puts it into the Pinned list of this server, after the other pins, and a second pin keeps its place. An input with no field to change gives INVALID_SESSION. Gives the session.
   """
   updateSession(
     """The session and the fields to change."""
@@ -1240,51 +1226,13 @@ type Mutation {
     input: UntagSessionInput!
   ): Session!
 
-  """Sets the title of a session."""
-  renameSession(
-    """The session and its new title."""
-    input: RenameSessionInput!
-  ): Session!
-
   """
-  Pins a session: it goes into the Pinned list of this server, after the other pins. A second pin keeps its place. Gives the session.
-  """
-  pinSession(
-    """The session."""
-    input: PinSessionInput!
-  ): Session!
-
-  """
-  Unpins a session: it goes out of the Pinned list of this server. Gives the session.
-  """
-  unpinSession(
-    """The session."""
-    input: UnpinSessionInput!
-  ): Session!
-
-  """
-  Archives a session: stops all its work, also its background runs, and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, and unarchiveSession brings it back. A session that is archived already gives ARCHIVED_SESSION. Gives the id and the session.
+  Archives a session: stops all its work, also its background runs, and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, and updateSession with archived: false brings it back. A session that is archived already gives ARCHIVED_SESSION. Gives the id and the session.
   """
   removeSession(
     """The session."""
     input: RemoveSessionInput!
   ): RemoveSessionPayload!
-
-  """
-  Archives a session: stops all its work, also its background runs, and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, and unarchiveSession brings it back. removeSession does the same work and gives the id and the session.
-  """
-  archiveSession(
-    """The session."""
-    input: ArchiveSessionInput!
-  ): Session!
-
-  """
-  Unarchives a session: it shows in the lists again, and the messages that wait in its inbox can start a turn. The work that the archive stopped does not start again. A session that is not live stays a recorded session until a client or a fork opens it, and then the messages that wait can start a turn. A session that is not archived gives NOT_ARCHIVED.
-  """
-  unarchiveSession(
-    """The archived session."""
-    input: UnarchiveSessionInput!
-  ): Session!
 
   """
   Forks a session: a new session of the kind FORK, in the folder of the source, with the history of the source up to its last completed turn. With a message, the fork starts work at once and can change files. A fork of a source that is not live opens the source too, and the messages that wait in its inbox can then start a turn of the source. An archived source gives ARCHIVED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives the fork.
@@ -1311,28 +1259,28 @@ type Mutation {
   ): [SendReceipt!]!
 
   """
-  Shares a session as a read-only link over iCloud sharing. A session that has a share keeps it. Gives the session: its share gives the link and the state, not the content. SHARING_UNAVAILABLE when this server cannot share a session.
+  Shares a session as a read-only link over iCloud sharing. A session that has a share gives SHARE_EXISTS, with no change. Gives the share: the link and the state, not the content. SHARING_UNAVAILABLE when this server cannot share a session.
   """
-  shareSession(
-    """The session and the options of a new share."""
-    input: ShareSessionInput!
-  ): Session!
+  addShare(
+    """The session and the options of the share."""
+    input: AddShareInput!
+  ): SessionShare!
 
   """
-  Updates the share of a session with the session now. The link does not change. A session with no share gives NOT_SHARED. Gives the session. SHARING_UNAVAILABLE when this server cannot share a session.
+  Changes the options of the share of a session and replaces its content with the session now. An input with only the id takes a new snapshot. The link does not change. A session with no share gives NOT_SHARED. Gives the share. SHARING_UNAVAILABLE when this server cannot share a session.
   """
-  updateSessionShare(
-    """The shared session."""
-    input: UpdateSessionShareInput!
-  ): Session!
+  updateShare(
+    """The shared session and the options to change."""
+    input: UpdateShareInput!
+  ): SessionShare!
 
   """
-  Stops the share of a session with no undo: its link opens nothing, and a new share has a new link. Copies that people saved stay. A session with no share gives NOT_SHARED. Gives the session. SHARING_UNAVAILABLE when this server cannot share a session.
+  Stops the share of a session with no undo: its link opens nothing, and a new share has a new link. Copies that people saved stay. A session with no share gives NOT_SHARED. Gives the id. SHARING_UNAVAILABLE when this server cannot share a session.
   """
-  stopSharingSession(
+  removeShare(
     """The shared session."""
-    input: StopSharingSessionInput!
-  ): Session!
+    input: RemoveShareInput!
+  ): RemoveSharePayload!
 
   """
   Continues a session of another agent, such as Claude Code or Codex, in a new session with its full history. The source does not change. Each call makes a new session, also when the source was continued before. Gives the new session. An external client cannot continue a session. EXTERNAL_SESSIONS_UNAVAILABLE when this server has no index of the sessions of other agents. NO_SOURCE_ACCESS when the user gave no access to the sessions of the source: only the user can give access, with the command Allow Access. UNKNOWN_EXTERNAL_SESSION when the index has no such session, FOLDER_UNAVAILABLE when the folder does not exist or this server cannot write it, and EXTERNAL_SESSION_FAILED when the copy fails.

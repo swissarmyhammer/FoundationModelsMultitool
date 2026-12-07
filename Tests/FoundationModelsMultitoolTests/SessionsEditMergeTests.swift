@@ -25,8 +25,9 @@ struct SessionsEditMergeTests {
     /// The op string of `edit session`.
     private static let editOp = "edit session"
 
-    /// The number of operations of the tool.
-    private static let operationCount = 22
+    /// The number of operations of the tool: 27 before, less the five
+    /// one-field operations, with `show share` as the fourth share operation.
+    private static let operationCount = 23
 
     /// The op strings that the tool does not have now.
     private static let removedOps = [
@@ -44,12 +45,17 @@ struct SessionsEditMergeTests {
     /// Makes a directory with one session, which is archived when `archived`
     /// is true.
     ///
-    /// - Parameter archived: True for an archived session.
+    /// - Parameters:
+    ///   - archived: True for an archived session.
+    ///   - session: The session, or `nil` for a new one. Two directories with
+    ///     the same session give two calls the same id.
     /// - Returns: The directory and the session.
     /// - Throws: What the directory throws.
-    private static func directory(archived: Bool = false) async throws -> (InMemorySessionDirectory, SessionSummary) {
+    private static func directory(
+        archived: Bool = false, with session: SessionSummary? = nil
+    ) async throws -> (InMemorySessionDirectory, SessionSummary) {
         let directory = Fixtures.directoryWithLauncher()
-        let session = Fixtures.summary(title: "build fix")
+        let session = session ?? Fixtures.summary(title: "build fix")
         directory.register(session)
         if archived {
             _ = try await directory.archive(session.id, by: .user(clientID: "test"))
@@ -59,7 +65,7 @@ struct SessionsEditMergeTests {
 
     // MARK: - The operations
 
-    @Test("the tool has 22 operations, and none of the five one-field operations")
+    @Test("the tool has 23 operations, and none of the five one-field operations")
     func theToolHasNoOneFieldOperation() throws {
         let opStrings = SessionsTool.operations.map(\.opString)
 
@@ -75,7 +81,7 @@ struct SessionsEditMergeTests {
     @Test("rename session is an alias of edit session with a title")
     func renameIsAnAliasOfEdit() async throws {
         let (renamedDirectory, session) = try await Self.directory()
-        let (editedDirectory, _) = try await Self.directory()
+        let (editedDirectory, _) = try await Self.directory(with: session)
         let fields: [(String, any ConvertibleToGeneratedContent)] = [
             ("id", session.id.ulidString), ("title", Self.newTitle),
         ]
@@ -95,7 +101,7 @@ struct SessionsEditMergeTests {
     @Test("archive session gives the answer of remove session")
     func archiveIsAnAliasOfRemove() async throws {
         let (archivedDirectory, session) = try await Self.directory()
-        let (removedDirectory, _) = try await Self.directory()
+        let (removedDirectory, _) = try await Self.directory(with: session)
         let fields: [(String, any ConvertibleToGeneratedContent)] = [("id", session.id.ulidString)]
 
         let archived = try await Fixtures.asCaller(in: archivedDirectory) { _ in

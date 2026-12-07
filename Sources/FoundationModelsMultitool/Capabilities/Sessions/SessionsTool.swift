@@ -18,32 +18,19 @@ import Operations
 /// The `sessions` tool: find the sessions of the server, check one of them,
 /// read its transcript message by message,
 /// read the messages that other sessions sent to the caller session, send a
-/// message and reply to one, start a new session, edit, tag, untag, rename, pin
-/// and unpin a session, archive and unarchive a session, fork a session from
-/// here, export a session as Markdown, search the transcripts of the
-/// sessions, share a session as a link, list, count, read and continue the
+/// message and reply to one, start a new session, edit, tag, untag and
+/// archive a session, fork a session from here, export a session as Markdown,
+/// search the transcripts of the sessions, show, add, edit and remove the
+/// share of a session, list, count, read and continue the
 /// external sessions of the index of the host: the sessions of other agents,
 /// such as Claude Code or Codex, and rebuild the index of one source (D212).
 ///
-/// The operations are `list sessions`, `show session`, `read session`, `read inbox`,
-/// `send message`, `reply message`, `add session`, `edit session`, `tag session`,
-/// `untag session`, `rename session`, `pin session`, `unpin session`,
-/// `remove session`, `archive session`, `unarchive session`, `fork session`,
-/// `export session`, `search sessions`, `share session`, `update share`,
-/// `stop sharing`, `list external sessions`, `count external sessions`,
-/// `read external session`,
-/// `continue external session` and `rebuild external session index`. In
-/// code mode each one is a verb
-/// of `tools.sessions`: `listSessions`, `showSession`, `readSession`, `readInbox`,
-/// `sendMessage`, `replyMessage`, `addSession`, `editSession`, `tagSession`,
-/// `untagSession`, `renameSession`, `pinSession`, `unpinSession`,
-/// `removeSession`, `archiveSession`, `unarchiveSession`, `forkSession`, `exportSession`,
-/// `searchSessions`, `shareSession`, `updateShare`, `stopSharing`,
-/// `listExternalSessions`, `countExternalSessions`, `readExternalSession`,
-/// `continueExternalSession` and `rebuildExternalSessionIndex`. Each
-/// answer is
-/// plain text, and each error is a corrective text the model reads in the
-/// same turn, never a thrown error.
+/// The operations are ``operations``. In code mode each one is a verb of
+/// `tools.sessions`, for example `editSession` for `edit session` and
+/// `addShare` for `add share`. Each operation name is a verb and a noun
+/// (TestudoApp D250): a change of one field of a session is `edit session`
+/// with that field. Each answer is plain text, and each error is a corrective
+/// text the model reads in the same turn, never a thrown error.
 ///
 /// The caller session is `ToolContext.current?.sessionID`. A call with no
 /// `ToolContext` reads the directory, but each operation that acts for the
@@ -91,18 +78,14 @@ public struct SessionsTool: Tool, OperationDescribing {
         AnyOperation(EditSession.self),
         AnyOperation(TagSession.self),
         AnyOperation(UntagSession.self),
-        AnyOperation(RenameSession.self),
-        AnyOperation(PinSession.self),
-        AnyOperation(UnpinSession.self),
         AnyOperation(RemoveSession.self),
-        AnyOperation(ArchiveSession.self),
-        AnyOperation(UnarchiveSession.self),
         AnyOperation(ForkSession.self),
         AnyOperation(ExportSession.self),
         AnyOperation(SearchSessions.self),
-        AnyOperation(ShareSession.self),
-        AnyOperation(UpdateShare.self),
-        AnyOperation(StopSharing.self),
+        AnyOperation(ShowShare.self),
+        AnyOperation(AddShare.self),
+        AnyOperation(EditShare.self),
+        AnyOperation(RemoveShare.self),
         AnyOperation(ListExternalSessions.self),
         AnyOperation(CountExternalSessions.self),
         AnyOperation(ReadExternalSession.self),
@@ -138,8 +121,8 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///     or `nil` when the host cannot export.
     ///   - searcher: The searcher of the transcripts, for `search sessions`,
     ///     or `nil` when the host cannot search.
-    ///   - sharer: The sharer of the sessions, for `share session`,
-    ///     `update share` and `stop sharing`, or `nil` when the host cannot
+    ///   - sharer: The sharer of the sessions, for `show share`, `add share`,
+    ///     `edit share` and `remove share`, or `nil` when the host cannot
     ///     share.
     ///   - externalSessionHost: The host of the sessions of other agents in
     ///     its index, for `list external sessions`, `read external session`
@@ -214,7 +197,10 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///   text.
     /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
-        Self.plainText(of: try await operationTool.call(arguments: payloadReader.payload(of: arguments)))
+        if let corrective = payloadReader.retiredOpCorrective(of: arguments) {
+            return corrective
+        }
+        return Self.plainText(of: try await operationTool.call(arguments: payloadReader.payload(of: arguments)))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -226,7 +212,10 @@ public struct SessionsTool: Tool, OperationDescribing {
     /// - Throws: The refusal of `OperationTool.perform(_:)` for a payload
     ///   that names no operation or lacks a required field.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        Self.plainText(of: try await operationTool.perform(payloadReader.payload(of: arguments)))
+        if let corrective = payloadReader.retiredOpCorrective(of: arguments) {
+            return corrective
+        }
+        return Self.plainText(of: try await operationTool.perform(payloadReader.payload(of: arguments)))
     }
 
     /// The plain text of an answer of the operation tool.
