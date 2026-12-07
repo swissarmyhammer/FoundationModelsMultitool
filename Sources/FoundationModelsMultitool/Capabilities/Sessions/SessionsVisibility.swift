@@ -160,8 +160,23 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
         return unbounded
     }
 
+    /// Each session that the viewer can see: live, recorded and archived.
+    ///
+    /// - Returns: The sessions, the newest first.
+    /// - Throws: The error of the directory.
+    func eachSession() async throws -> [SessionSummary] {
+        let sessions = try await directory.sessions(matching: Self.eachSessionQuery)
+        return visible(among: sessions, limit: nil, anchors: sessions)
+    }
+
+    /// The query that gives each session of the directory.
+    private static let eachSessionQuery = SessionQuery(includesRecorded: true, limit: unboundedLimit)
+
     /// The first `limit` summaries of `candidates` that the viewer can see,
     /// in the order of `candidates`.
+    ///
+    /// When an anchor is not a candidate, the directory gives all the anchors
+    /// in one read.
     ///
     /// - Parameters:
     ///   - candidates: The summaries, in the order of the result.
@@ -169,19 +184,35 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     /// - Returns: The summaries.
     /// - Throws: The error of the directory.
     private func visible(among candidates: [SessionSummary], limit: Int?) async throws -> [SessionSummary] {
+        let candidateIDs = Set(candidates.map(\.id))
+        let needsRead = externalViewer != nil
+            && !candidateIDs.isSuperset(of: candidates.compactMap(Self.anchorID))
+        let anchors = needsRead ? try await directory.sessions(matching: Self.eachSessionQuery) : candidates
+        return visible(among: candidates, limit: limit, anchors: anchors)
+    }
+
+    /// The first `limit` summaries of `candidates` that the viewer can see,
+    /// with no read of the directory.
+    ///
+    /// - Parameters:
+    ///   - candidates: The summaries, in the order of the result.
+    ///   - limit: The most summaries to give, or `nil` for each summary.
+    ///   - anchors: The sessions that can be an anchor of a candidate.
+    /// - Returns: The summaries.
+    private func visible(
+        among candidates: [SessionSummary], limit: Int?, anchors: [SessionSummary]
+    ) -> [SessionSummary] {
         let limit = limit ?? candidates.count
         guard externalViewer != nil else {
             return Array(candidates.prefix(limit))
         }
-        var visible: [SessionSummary] = []
-        // A loop and not a `filter`: each check awaits the directory, and the
-        // loop stops at the limit.
-        for summary in candidates where visible.count < limit {
-            if try await isVisible(summary) {
-                visible.append(summary)
-            }
-        }
-        return visible
+        let sessions = Dictionary(anchors.map { ($0.id, $0) }) { first, _ in first }
+        return Array(
+            candidates.lazy
+                .filter { summary in
+                    sees(anchorChain: Self.anchorChain(of: summary) { id in sessions[id] })
+                }
+                .prefix(limit))
     }
 
     /// The summary of the session `id` when the viewer can see it.
@@ -226,12 +257,28 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     /// - Returns: The ids of the chain, the session first.
     /// - Throws: The error of the directory.
     func anchorChain(of summary: SessionSummary) async throws -> [ULID] {
+        var sessions = [summary.id: summary]
+        var next = Self.anchorID(of: summary)
+        while let id = next, sessions[id] == nil, let anchor = try await directory.summary(of: id) {
+            sessions[id] = anchor
+            next = Self.anchorID(of: anchor)
+        }
+        return Self.anchorChain(of: summary) { id in sessions[id] }
+    }
+
+    /// The chain of anchors of a session, as ``anchorChain(of:)`` gives it,
+    /// with no read of the directory.
+    ///
+    /// - Parameters:
+    ///   - summary: The session.
+    ///   - session: Gives the session of an id, or `nil` for an unknown id.
+    /// - Returns: The ids of the chain, the session first.
+    private static func anchorChain(of summary: SessionSummary, session: (ULID) -> SessionSummary?) -> [ULID] {
         var chain: [ULID] = []
-        var visited: Set<ULID> = []
         var current: SessionSummary? = summary
-        while let session = current, visited.insert(session.id).inserted {
-            chain.append(session.id)
-            current = try await anchor(of: session)
+        while let link = current, !chain.contains(link.id) {
+            chain.append(link.id)
+            current = anchorID(of: link).flatMap(session)
         }
         return chain
     }
@@ -251,15 +298,29 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
     /// that started each other session.
     ///
     /// - Parameter session: The session.
-    /// - Returns: The anchor, or `nil` when the session has none or the
-    ///   directory does not hold it.
+    /// - Returns: The id of the anchor, or `nil` when the session has none.
+    private static func anchorID(of session: SessionSummary) -> ULID? {
+        session.kind == .subagent ? session.parentID : session.startedBy
+    }
+
+    // MARK: - The external sessions
+
+    /// External sessions with only the continued sessions that the viewer can
+    /// see. One read of the directory is sufficient for all of them.
+    ///
+    /// - Parameter sessions: The external sessions, as the host gives them.
+    /// - Returns: The sessions, in their order.
     /// - Throws: The error of the directory.
-    private func anchor(of session: SessionSummary) async throws -> SessionSummary? {
-        let anchorID = session.kind == .subagent ? session.parentID : session.startedBy
-        guard let anchorID else {
-            return nil
+    func hidingContinuations(of sessions: [ExternalSessionSummary]) async throws -> [ExternalSessionSummary] {
+        guard externalViewer != nil, sessions.contains(where: { !$0.continuedSessions.isEmpty }) else {
+            return sessions
         }
-        return try await directory.summary(of: anchorID)
+        let visible = Set(try await eachSession().map(\.id))
+        return sessions.map { session in
+            var session = session
+            session.continuedSessions.removeAll { !visible.contains($0.sessionID) }
+            return session
+        }
     }
 
     // MARK: - The external sessions

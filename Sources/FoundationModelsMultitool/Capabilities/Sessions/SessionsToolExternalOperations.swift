@@ -183,7 +183,11 @@ struct ExternalSessionReading: Sendable {
         """)
 struct ListExternalSessions {
     /// The source agent.
-    @Guide(description: "Optional. The source agent: claude-code or codex. The default is each source.")
+    @Guide(
+        description: """
+            The source agent: claude-code or codex. Only `list external sessions` and `count external sessions` can \
+            have no source, and then they use each source.
+            """)
     var source: String?
 
     /// The working folder of the sessions.

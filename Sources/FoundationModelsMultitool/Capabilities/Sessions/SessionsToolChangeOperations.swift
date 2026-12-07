@@ -40,13 +40,19 @@ struct AddSession {
     /// The agent id of the new session.
     @Guide(
         description: """
-            Optional. The agent id. Use findAgents of the agents tool to get one; default is the default agent. \
-            With no agent, the AGENT.md of the folder, else the default agent.
+            Optional. The agent id. Use findAgents of the agents tool to get one. With no agent, the session uses \
+            the AGENT.md of the folder, else the default agent.
             """)
     var agent: String?
 
     /// The working folder of the new session.
-    @Guide(description: "Optional. The absolute path of an existing folder. ~ expands. The default is your folder.")
+    @Guide(
+        description: """
+            Optional. The absolute path of a folder. ~ expands. `add session`: the existing folder of the new \
+            session; the default is your folder. `continue external session`: the folder of the new session; the \
+            default is the folder of the source session. Each other operation: the folder of the sessions to find; \
+            the default is each folder. Only `add session` does not take . for your folder.
+            """)
     var folder: String?
 
     /// The first message of the new session.
@@ -55,11 +61,20 @@ struct AddSession {
     var message: String
 
     /// The tags of the new session.
-    @Guide(description: "Optional. The tags of the new session.")
+    @Guide(
+        description: """
+            The tags. `add session`: the tags of the new session. `tag session`: the tags to add. `untag session`: \
+            the tags to remove. `edit session`: the full list of the tags, and an empty list removes each tag. Only \
+            `tag session` and `untag session` need it.
+            """)
     var tags: [String]?
 
     /// The title of the new session.
-    @Guide(description: "Optional. The title of the new session.")
+    @Guide(
+        description: """
+            The title. `add session`: the title of the new session. `edit session` and `rename session`: the new \
+            title. Only `rename session` needs it.
+            """)
     var title: String?
 }
 
@@ -115,7 +130,7 @@ struct SessionStartArguments: Codable, Sendable {
     func request(by starter: SessionMessageSender) throws(SessionsRefusal) -> SessionStartRequest {
         var request = SessionStartRequest(
             agentID: SessionsToolInput.agentID(agent),
-            workingDirectory: try SessionsToolInput.folder(folder),
+            workingDirectory: try SessionsToolInput.folder(folder, parameter: SessionsToolText.folderParameter),
             firstMessage: try SessionsToolInput.requiredText(message, parameter: SessionsToolText.messageParameter),
             tags: SessionsToolInput.tagSet(tags),
             title: SessionsToolInput.nonBlank(title),

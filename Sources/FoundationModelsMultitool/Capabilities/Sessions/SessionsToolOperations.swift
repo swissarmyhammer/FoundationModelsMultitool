@@ -29,7 +29,11 @@ struct ListSessions {
     var cwd: String?
 
     /// The agent id of the sessions.
-    @Guide(description: "Optional. The agent id of the sessions.")
+    @Guide(
+        description: """
+            Optional. An agent id. `list sessions`: the agent of the sessions. `add session`: the agent of the new \
+            session; the default is the AGENT.md of the folder, else the default agent.
+            """)
     var agent: String?
 
     /// A tag that each session has.
@@ -59,7 +63,11 @@ struct ListSessions {
     var includeRecorded: Bool?
 
     /// The most sessions to give.
-    @Guide(description: "Optional. The most sessions to give: 1 to 100. The default is 20.")
+    @Guide(
+        description: """
+            Optional. The most sessions to give, 1 or more. The default is 20. `list sessions` gives at most 100, and \
+            `list external sessions` at most 50.
+            """)
     var limit: Int?
 }
 
@@ -90,13 +98,13 @@ extension ListSessions {
     /// - Throws: ``SessionsRefusal`` for a filter that the tool cannot read.
     private func query() throws(SessionsRefusal) -> SessionQuery {
         let filter = SessionQuery(
-            workingDirectory: try SessionsToolInput.folder(cwd),
+            workingDirectory: try SessionsToolInput.folder(cwd, parameter: SessionsToolText.cwdParameter),
             agentID: agent,
             tag: tag,
             kind: try SessionsToolInput.kind(kind),
             state: try SessionsToolInput.state(state),
-            parentID: try SessionsToolInput.sessionID(parent),
-            startedBy: try SessionsToolInput.sessionID(startedBy))
+            parentID: try SessionsToolInput.sessionID(parent, parameter: SessionsToolText.parentParameter),
+            startedBy: try SessionsToolInput.sessionID(startedBy, parameter: SessionsToolText.startedByParameter))
         return SessionsToolInput.listQuery(
             filter, includeRecorded: includeRecorded, limit: limit, defaultingTo: SessionQuery.defaultLimit)
     }
@@ -113,7 +121,13 @@ extension ListSessions {
 struct ShowSession {
     /// The session to show: its id, its short id or its slug, or `nil` for
     /// the list of the sessions.
-    @Guide(description: SessionsToolText.shownSessionReference)
+    @Guide(
+        description: """
+            The session: its id or short id, with or without @, or @ and its slug. Only `show session` gives the list \
+            of the sessions when the id is absent. `remove session`, `archive session` and `unarchive session` need \
+            the id. `read external session` and `continue external session` need the id that `list external sessions` \
+            gives. With no id, each other operation acts on your session.
+            """)
     var id: String?
 }
 
@@ -137,8 +151,6 @@ extension ShowSession {
             let summary = try await context.existingSummary(of: sessionID)
             let unread = try await Self.unreadCount(from: sessionID, to: callerID, in: context.directory)
             return SessionsToolText.facts(of: summary, callerID: callerID, unreadFromIt: unread)
-        } catch let refusal as SessionsRefusal where refusal.kind == .invalidSessionID {
-            return SessionsToolText.notFound(refusal.message)
         } catch {
             return SessionsToolText.corrective(for: error)
         }

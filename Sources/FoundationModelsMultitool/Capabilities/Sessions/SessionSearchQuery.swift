@@ -134,8 +134,8 @@ public struct SessionSearchQuery: Sendable, Equatable, Codable {
     ///   - text: The query, in the syntax of ``SessionSearchQuery``.
     ///   - timeZone: The time zone in which a day of `after:` and `before:`
     ///     starts. The default is the time zone of the server.
-    /// - Throws: A refusal with the code `BLANK_TEXT` when the query has no
-    ///   term, and with the code `INVALID_QUERY` when a token has a wrong
+    /// - Throws: A refusal with the code `INVALID_QUERY` when the query has
+    ///   no term, and when a token has a wrong
     ///   value. The corrective text names the token.
     public init(parsing text: String, timeZone: TimeZone = .current) throws {
         self = try SessionSearchQueryParser.query(of: text, timeZone: timeZone)

@@ -953,7 +953,7 @@ input ContinueExternalSessionInput {
   id: String!
 
   """
-  The absolute path of the folder of the new session. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_FOLDER. None: the working folder of the source session.
+  The absolute path of the folder of the new session. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_SESSION. None: the working folder of the source session.
   """
   folder: String
 
@@ -1070,7 +1070,7 @@ type Query {
     source: String
 
     """
-    The absolute path of the working folder of the sessions. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_FOLDER. None: each folder.
+    The absolute path of the working folder of the sessions. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_SESSION. None: each folder.
     """
     folder: String
 
@@ -1094,7 +1094,7 @@ type Query {
     source: String
 
     """
-    The absolute path of the working folder of the sessions. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_FOLDER. None: each folder.
+    The absolute path of the working folder of the sessions. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_SESSION. None: each folder.
     """
     folder: String
   ): ExternalSessionCounts!
@@ -1266,7 +1266,7 @@ type Subscription {
   """
   externalSessionChanges(
     """
-    The absolute path of the working folder to follow. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_FOLDER. None: each folder.
+    The absolute path of the working folder to follow. ~ expands. For the agent, . is the folder of its session. A client has no session, so . gives INVALID_SESSION. None: each folder.
     """
     folder: String
   ): ExternalSessionChange!

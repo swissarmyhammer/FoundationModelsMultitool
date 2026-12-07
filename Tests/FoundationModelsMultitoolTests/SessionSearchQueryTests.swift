@@ -310,7 +310,7 @@ struct SessionSearchQueryTests {
     /// An empty query is a corrective.
     @Test(arguments: ["", "   ", "-", "\"\""])
     func anEmptyQueryIsRefused(text: String) throws {
-        #expect(try Self.refusal(of: text).kind == .blankText)
+        #expect(try Self.refusal(of: text).kind == .invalidQuery)
     }
 
     // MARK: - Value types
