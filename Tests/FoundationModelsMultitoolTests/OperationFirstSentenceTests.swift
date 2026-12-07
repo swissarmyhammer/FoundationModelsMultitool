@@ -27,7 +27,7 @@ struct OperationFirstSentenceTests {
         "mcpServers": ["list mcp servers", "show mcp server"],
         "sessions": [
             "count external sessions", "list external sessions", "list sessions", "read external session",
-            "read session", "search sessions", "show session",
+            "read session", "search sessions", "show session", "show share",
         ],
     ]
 

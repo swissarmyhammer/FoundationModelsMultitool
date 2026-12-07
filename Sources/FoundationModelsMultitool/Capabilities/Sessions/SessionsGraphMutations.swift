@@ -691,17 +691,16 @@ extension SessionsGraphResolver {
     /// - Returns: The `NOT_FOUND` of the toolkit for an unknown session or
     ///   message, and a ``SessionsRefusal`` for each other error.
     private static func codedError(of error: SessionDirectoryError) -> any CodedError {
-        guard let kind = refusalKind(of: error) else {
-            switch error {
-            case .unknownSession(let id):
-                return GraphQLToolkitError.notFound(kind: sessionKind, id: id.ulidString)
-            case .unknownMessage(let id):
-                return GraphQLToolkitError.notFound(kind: messageKind, id: id.description)
-            default:
-                preconditionFailure("each error but an unknown session or message has a refusal kind")
-            }
+        // Each case is named, so a new case of the directory is a compile error here, and not a trap.
+        switch error {
+        case .unknownSession(let id):
+            return GraphQLToolkitError.notFound(kind: sessionKind, id: id.ulidString)
+        case .unknownMessage(let id):
+            return GraphQLToolkitError.notFound(kind: messageKind, id: id.description)
+        case .unknownAgent, .notADirectory, .invalidTag, .chainTooDeep, .messageTooLong, .noLauncher, .archivedSession,
+            .forkCutOutOfRange, .forkUnsupported, .importUnsupported:
+            return SessionsRefusal(refusalKind(of: error) ?? .invalidSession, SessionsToolText.corrective(for: error))
         }
-        return SessionsRefusal(kind, SessionsToolText.corrective(for: error))
     }
 
     /// The kind of the refusal of an error of the directory.

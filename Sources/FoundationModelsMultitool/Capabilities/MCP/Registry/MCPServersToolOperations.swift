@@ -184,7 +184,7 @@ extension AddMCPServer {
         Change the given fields of one MCP server, where a given env replaces the whole old env, and a change \
         between command and url removes the old settings, each with its secrets and with no undo. The other fields \
         stay. A new command, args or url needs the approval of the user.
-        """)
+        """, facts: [.change, .delete, .network])
 struct EditMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.name)

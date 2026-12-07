@@ -1637,7 +1637,7 @@ public struct MultiTool: GraphQLEndpointTool {
         binding: RunBinding?,
         journalOp: String? = nil,
         path: String? = nil,
-        gate: InnerCallGate? = nil,
+        gate: InnerCallGate?,
         logger: Logging.Logger
     ) async throws -> InterpreterValue {
         // The completion token is the one of the outer `runCode` run, when a
@@ -1655,6 +1655,9 @@ public struct MultiTool: GraphQLEndpointTool {
                     .toolInvocationFinished, level: .debug,
                     metadata: toolName.merging(MultitoolTelemetry.durationMetadata(since: start)) { $1 })
                 return value
+            } catch let denied as InnerCallDenied {
+                // The gate wrote the one record of a denial; a denial is not a failure of the tool.
+                throw denied
             } catch {
                 logInvocationFailure(tool: tool, error: error, to: logger)
                 throw error
@@ -1731,7 +1734,7 @@ public struct MultiTool: GraphQLEndpointTool {
         binding: RunBinding?,
         journalOp: String? = nil,
         path: String? = nil,
-        gate: InnerCallGate? = nil
+        gate: InnerCallGate?
     ) async throws -> InterpreterValue {
         var argumentObject = arguments.first ?? .object([:])
         // `tools.files.read("tox.ini")`: a single string is the main argument

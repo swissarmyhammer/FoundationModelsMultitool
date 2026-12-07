@@ -231,6 +231,26 @@ struct InnerCallCheckTests {
         #expect(InnerCallFacts.facts(of: closedChange) == [.change])
     }
 
+    /// The operations whose facts a deny rule on `delete`, `send`, `delegate`
+    /// or `network` must see, with their facts.
+    static let declaredFacts: [(op: String, facts: [OperationFact], declared: [OperationFact])] = [
+        ("edit mcp server", [.change, .delete, .network], EditMCPServer.facts),
+        ("remove mcp server", [.change, .delete], RemoveMCPServer.facts),
+        ("add session", [.change, .delegate], AddSession.facts),
+        ("fork session", [.change, .delegate], ForkSession.facts),
+        ("reply message", [.send, .delegate], ReplyMessage.facts),
+        ("add share", [.change, .send], AddShare.facts),
+        ("edit share", [.change, .send], EditShare.facts),
+        ("rebuild external session index", [.change, .delete], RebuildExternalSessionIndex.facts),
+    ]
+
+    @Test("each operation that deletes, sends, delegates or uses the network declares it")
+    func eachOperationDeclaresItsFacts() {
+        for entry in Self.declaredFacts {
+            #expect(entry.declared == entry.facts, "\(entry.op)")
+        }
+    }
+
     @Test("a call with no facts is not read-only")
     func noFactsIsNotReadOnly() {
         #expect(!InnerCall(path: "x", op: "x", argumentsJSON: "{}", facts: []).isReadOnly)
