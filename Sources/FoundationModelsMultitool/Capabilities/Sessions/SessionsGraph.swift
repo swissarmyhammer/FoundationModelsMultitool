@@ -37,7 +37,7 @@ import Synchronization
 ///   and its `unreadCount`. Its `export(format:thoughts:)` gives the text
 ///   of its transcript from the exporter of the endpoint, and writes no file
 ///   (D202 (g)); with no exporter it gives `MISSING_EXPORTER`. Its
-///   `messages(offset:limit:thoughts:)` gives one page of the messages of
+///   `messages(offset:entry:limit:thoughts:)` gives one page of the messages of
 ///   its transcript, with the rules of the `read session` op of the tool;
 ///   with no message source it gives `MISSING_MESSAGE_SOURCE`.
 /// - `Query.searchSessions(query:folder:session:archived:first:after:)` gives

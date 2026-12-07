@@ -266,7 +266,7 @@ struct SessionsToolSearchTests {
         #expect(output.contains("\n  tool: swift test\n"), "output was: \(output)")
     }
 
-    @Test("a hit with a message number gives the number, so a read can start there")
+    @Test("a hit with a message number gives the number and the entry id, so a read can start there")
     func aHitGivesItsMessageNumber() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let found = Fixtures.summary()
@@ -280,7 +280,7 @@ struct SessionsToolSearchTests {
         let answer = try await tool.call(
             arguments: Fixtures.payload("search sessions", [("query", "swift test")]))
 
-        #expect(answer.contains("\n  tool, message 12: swift test\n"), "answer: \(answer)")
+        #expect(answer.contains("\n  tool, message 12, entry tool-1: swift test\n"), "answer: \(answer)")
     }
 
     @Test("the author and the snippet of a hit are on one line", arguments: FakeTranscriptMessageSource.lineBreaks)

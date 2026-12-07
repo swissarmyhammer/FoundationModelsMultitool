@@ -499,19 +499,66 @@ struct SessionsToolExternalTests {
         #expect(await source.externalSessions.isEmpty)
     }
 
+    @Test("read external session with an entry gives the messages from that entry")
+    func theReadWithAnEntryGivesMessages() async throws {
+        let source = FakeTranscriptMessageSource(externalMessages: FakeTranscriptMessageSource.transcript)
+
+        let byEntry = try await Self.callAsCaller(
+            Self.readOp, Self.readFields([("entry", "entry-4"), ("limit", 1)]), host: Host(), messageSource: source)
+        let byOffset = try await Self.callAsCaller(
+            Self.readOp, Self.readFields([("offset", 4), ("limit", 1)]), host: Host(), messageSource: source)
+
+        #expect(byEntry == byOffset)
+        #expect(byEntry.contains("\n\nMessage 4: tool"), "output: \(byEntry)")
+    }
+
+    @Test("read external session with an entry that the session does not have gives no message")
+    func theReadWithAnUnknownEntryGivesNoMessage() async throws {
+        let source = FakeTranscriptMessageSource(externalMessages: FakeTranscriptMessageSource.transcript)
+
+        let output = try await Self.callAsCaller(
+            Self.readOp, Self.readFields([("offset", 1), ("entry", "entry-99")]), host: Host(), messageSource: source)
+
+        #expect(
+            output.hasPrefix("NOT_FOUND: The session a1b2c3 of claude-code has no entry entry-99, "),
+            "output: \(output)")
+        #expect(!output.contains("Message "))
+    }
+
+    @Test("read external session with an entry and turns gives the corrective", arguments: ["fromTurn", "turns"])
+    func theReadWithAnEntryAndTurnsGivesTheCorrective(_ name: String) async throws {
+        let output = try await Self.callAsCaller(
+            Self.readOp, Self.readFields([("entry", "entry-4"), (name, 1)]), host: Host(),
+            messageSource: FakeTranscriptMessageSource())
+
+        #expect(output == "INVALID_SESSION: \(SessionsToolText.mixedMessagesAndTurns)")
+    }
+
+    @Test("read external session with an empty entry gives turns")
+    func theReadWithAnEmptyEntryGivesTurns() async throws {
+        let host = Host(batches: Host.turns(1))
+
+        let output = try await Self.callAsCaller(Self.readOp, Self.readFields([("entry", "")]), host: host)
+
+        #expect(output.contains(Self.turnText(1)), "output: \(output)")
+    }
+
     /// The message sources that cannot count the messages of an external
     /// session.
     static let sourcesWithNoExternalMessages: [FakeTranscriptMessageSource?] = [nil, FakeTranscriptMessageSource()]
 
     @Test(
-        "read external session with an offset names fromTurn and turns when the host cannot count the messages",
+        "read external session by message names fromTurn and turns when the host cannot count the messages",
         arguments: sourcesWithNoExternalMessages)
     func theReadWithNoExternalMessagesNamesTheTurns(_ source: FakeTranscriptMessageSource?) async throws {
-        let output = try await Self.callAsCaller(
+        let byOffset = try await Self.callAsCaller(
             Self.readOp, Self.readFields([("offset", 2)]), host: Host(), messageSource: source)
+        let byEntry = try await Self.callAsCaller(
+            Self.readOp, Self.readFields([("entry", "entry-2")]), host: Host(), messageSource: source)
 
-        #expect(output == SessionsToolText.noExternalMessages(Host.typedSession.id))
-        #expect(output.hasSuffix("Give fromTurn and turns."))
+        #expect(byOffset == SessionsToolText.noExternalMessages(Host.typedSession.id))
+        #expect(byOffset.hasSuffix("Give fromTurn and turns."))
+        #expect(byEntry == byOffset)
     }
 
     @Test("read external session with an offset gives the corrective of an error of the host")

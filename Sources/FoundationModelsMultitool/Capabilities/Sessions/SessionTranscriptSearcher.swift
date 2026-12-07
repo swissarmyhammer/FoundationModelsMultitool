@@ -279,7 +279,9 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
         case session
     }
 
-    /// The wire id of the entry that holds the snippet.
+    /// The wire id of the entry that holds the snippet: the
+    /// ``SessionTranscriptMessage/entryID`` of its message. A read that starts
+    /// at the hit gives it as `entry`, and it wins over ``messageNumber``.
     public var entryID: String
 
     /// The kind of the matched chunk.

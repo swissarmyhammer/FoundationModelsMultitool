@@ -262,7 +262,8 @@ enum SessionsToolText {
     ///
     /// - Parameter error: The error.
     /// - Returns: The text of a ``SessionsRefusal``, the corrective of a reply
-    ///   to an unknown message, the corrective of a `SessionDirectoryError`,
+    ///   to an unknown message, the corrective of a read from an unknown
+    ///   entry, the corrective of a `SessionDirectoryError`,
     ///   or a sentence that names any other error.
     static func corrective(for error: any Error) -> String {
         switch error {
@@ -272,6 +273,8 @@ enum SessionsToolText {
             return refusal.message
         case let unknown as SessionsUnknownMessage:
             return unknownMessage(unknown.id)
+        case let unknown as SessionsUnknownEntry:
+            return unknownEntry(unknown)
         case let directoryError as SessionDirectoryError:
             return corrective(for: directoryError)
         default:

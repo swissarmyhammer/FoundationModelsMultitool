@@ -273,8 +273,9 @@ extension CountExternalSessions {
     verb: "read", noun: "external session",
     description: """
         Read the text of a range of turns of a session of another agent, such as Claude Code or Codex, with no copy. \
-        Gives the prompts, the answers and the tool calls of each turn in full. With an offset, it counts messages \
-        in place of turns, as read session does. It does not give the thoughts. It does not change the session.
+        Gives the prompts, the answers and the tool calls of each turn in full. With an offset or an entry, it \
+        counts messages in place of turns, as read session does. It does not give the thoughts. It does not change \
+        the session.
         """)
 struct ReadExternalSession {
     /// The source agent.
@@ -301,30 +302,37 @@ struct ReadExternalSession {
             """)
     var offset: Int?
 
-    /// The most messages to give with an `offset`, else the most turns.
+    /// The entry id of the first message to give, in place of turns.
+    @Guide(description: SessionsToolText.entryGuide)
+    var entry: String?
+
+    /// The most messages to give with an `offset` or an `entry`, else the most
+    /// turns.
     @Guide(description: SessionsToolText.externalReadLimit)
     var limit: Int?
 }
 
 extension ReadExternalSession {
     /// Reads the text of the turns, or of the messages for a call with an
-    /// `offset`. With no `offset`, `limit` is another name of `turns`.
+    /// `offset` or an `entry`. With none of the two, `limit` is another name
+    /// of `turns`.
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The text of each turn or message of the range, and the next
     ///   turn or offset to read. A corrective for a server with no host, a
-    ///   blank source or id, an `offset` that is not valid or that comes with
-    ///   turns, a source with no access, an unknown session, and a host that
+    ///   blank source or id, an `offset` that is not valid, an `entry` that the
+    ///   session does not have, one of the two with turns, a source with no access, an unknown session, and a host that
     ///   fails or cannot count the messages.
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
-            guard let offset else {
+            guard offset != nil || TranscriptPageRequest.entry(entry) != nil else {
                 return try await turnText(in: context)
             }
             let arguments = ExternalSessionReadArguments(source: source, id: id, fromTurn: fromTurn, turns: turns)
             return SessionsToolText.transcript(
                 try await SessionsToolContext.readExternalMessages(
-                    arguments, for: try TranscriptPageRequest(offset: offset, limit: limit, thoughts: false),
+                    arguments,
+                    for: try TranscriptPageRequest(offset: offset, entry: entry, limit: limit, thoughts: false),
                     with: context.externalSessionHost, from: context.messageSource))
         } catch {
             return SessionsToolText.corrective(for: error)

@@ -60,8 +60,8 @@ extension SessionsToolText {
 
     /// The `limit` guide of `read external session`.
     static let externalReadLimit = """
-        Optional. With offset, the most messages to give: 1 to \(SessionsToolInput.maximumListLimit), and the default \
-        is \(SessionQuery.defaultLimit). With no offset, another name of turns.
+        Optional. With offset or entry, the most messages to give: 1 to \(SessionsToolInput.maximumListLimit), and \
+        the default is \(SessionQuery.defaultLimit). With none of the two, another name of turns.
         """
 
     /// The corrective of an external session operation on a server whose
@@ -309,7 +309,7 @@ extension SessionsToolText {
     /// - Parameter reading: The turns of the range.
     /// - Returns: The answer.
     static func externalSessionText(_ reading: ExternalSessionReading) -> String {
-        let name = "The session \(reading.session.sourceID) of \(reading.session.source)"
+        let name = sessionName(reading.session)
         let facts = externalSessionFactLines(reading.summary)
         let factTexts = facts.isEmpty ? [] : [facts.joined(separator: "\n")]
         guard let first = reading.turns.first, let last = reading.turns.last else {

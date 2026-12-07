@@ -140,7 +140,7 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///     and `continue external session`, or `nil` when the host has no
     ///     index (D212).
     ///   - messageSource: The source of the messages of the transcripts, for
-    ///     `read session` and the `offset` of `read external session`, or
+    ///     `read session` and the `offset` and the `entry` of `read external session`, or
     ///     `nil` when the host cannot give them.
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.

@@ -294,6 +294,152 @@ struct SessionsReadTests {
         #expect(endpointPages == expected)
     }
 
+    // MARK: - The entry
+
+    /// The entry id of the tool call in the transcript of the fake.
+    private static let toolEntry = Source.entryID(Source.toolNumber)
+
+    /// An entry id that no message has.
+    private static let unknownEntry = "entry-99"
+
+    @Test("a read with an entry starts at the message of the entry, in the tool and in the endpoint")
+    func theReadStartsAtTheEntry() async throws {
+        let setup = try Setup(source: Source())
+
+        let answer = try await setup.read([("entry", Self.toolEntry)])
+        let reply = try await setup.query("messages(entry: \"\(Self.toolEntry)\")")
+
+        #expect(answer == (try await setup.read([("offset", Source.toolNumber)])))
+        #expect(Self.numbers(in: answer) == [4, 5])
+        #expect(try Self.numbers(in: reply) == [4, 5])
+    }
+
+    @Test("an entry and another offset start at the entry, and the answer tells its number")
+    func theEntryWinsOverTheOffset() async throws {
+        let setup = try Setup(source: Source())
+
+        let answer = try await setup.read([("offset", 1), ("entry", Self.toolEntry)])
+        let reply = try await setup.query("messages(offset: 1, entry: \"\(Self.toolEntry)\")")
+
+        #expect(
+            answer.hasPrefix(
+                "The session \(setup.id): messages 4 to 5 of 5. The entry \(Self.toolEntry) is message 4 now, not "
+                    + "message 1.\n\n"),
+            "answer: \(answer)")
+        #expect(Self.numbers(in: answer) == [4, 5])
+        #expect(try Self.numbers(in: reply) == [4, 5])
+    }
+
+    @Test("an entry and its own offset give the answer of the offset")
+    func theEntryAgreesWithTheOffset() async throws {
+        let setup = try Setup(source: Source())
+        let offset = ("offset", Source.toolNumber as any ConvertibleToGeneratedContent)
+
+        #expect(try await setup.read([offset, ("entry", Self.toolEntry)]) == (try await setup.read([offset])))
+    }
+
+    @Test("an entry that is not in the session gives no message, also with a valid offset", arguments: [nil, 3])
+    func anUnknownEntryGivesNoMessage(_ offset: Int?) async throws {
+        let setup = try Setup(source: Source())
+        let start: [(String, any ConvertibleToGeneratedContent)] = offset.map { [("offset", $0)] } ?? []
+
+        let answer = try await setup.read(start + [("entry", Self.unknownEntry)])
+        let field = "messages(\(offset.map { "offset: \($0), " } ?? "")entry: \"\(Self.unknownEntry)\")"
+        let reply = try await setup.query(field)
+
+        #expect(
+            answer == """
+                NOT_FOUND: The session \(setup.id) has no entry \(Self.unknownEntry), so this read gives no message. \
+                The history can have new entry ids. Use search sessions to find the message again, or give only an \
+                offset.
+                """)
+        #expect(reply.codes == ["NOT_FOUND"])
+        #expect(reply.isNull("session"))
+    }
+
+    @Test("an entry that is a hidden thought gives the answer of an offset of that thought")
+    func aHiddenThoughtAsTheEntry() async throws {
+        let setup = try Setup(source: Source())
+        let entry = ("entry", Source.entryID(Source.thoughtNumber) as any ConvertibleToGeneratedContent)
+
+        let hidden = try await setup.read([entry])
+        let shown = try await setup.read([entry, ("thoughts", true)])
+
+        #expect(hidden == (try await setup.read([("offset", Source.thoughtNumber)])))
+        #expect(hidden.contains("Message 2 is a thought of the agent"), "answer: \(hidden)")
+        #expect(Self.numbers(in: shown) == [2, 3, 4, 5])
+    }
+
+    @Test("a hidden thought at the end of the transcript also tells the number of the entry")
+    func aHiddenLastThoughtAsTheEntry() async throws {
+        let messages = [Source.message(1, .user, "Fix it."), Source.message(2, .thought, "Wait.")]
+
+        let answer = try await Setup(source: Source(messages: messages))
+            .read([("offset", 1), ("entry", Source.entryID(2))])
+
+        #expect(
+            answer.hasSuffix(
+                " has only thoughts of the agent from message 2 to its end. Give thoughts true to read them. The entry "
+                    + "entry-2 is message 2 now, not message 1."),
+            "answer: \(answer)")
+    }
+
+    @Test("two messages with one entry id start at the first one")
+    func theFirstMessageOfAnEntryWins() async throws {
+        var messages = Source.transcript
+        messages[Source.lastResponseNumber - 1].entryID = Source.entryID(Source.firstResponseNumber)
+
+        let answer = try await Setup(source: Source(messages: messages))
+            .read([("entry", Source.entryID(Source.firstResponseNumber))])
+
+        #expect(Self.numbers(in: answer) == [3, 4, 5])
+    }
+
+    @Test("an empty entry is the same as none", arguments: ["", "  "])
+    func anEmptyEntryIsNone(_ entry: String) async throws {
+        let setup = try Setup(source: Source())
+
+        let answer = try await setup.read([("offset", 3), ("entry", entry)])
+        let reply = try await setup.query("messages(offset: 3, entry: \"\(entry)\")")
+
+        #expect(answer == (try await setup.read([("offset", 3)])))
+        #expect(try Self.numbers(in: reply) == [3, 4, 5])
+    }
+
+    @Test("the pages after a start at an entry give each shown message one time, in order", arguments: [1, 2, 3])
+    func thePagesAfterAnEntryGiveEachMessageOneTime(_ limit: Int) async throws {
+        let setup = try Setup(source: Source(messages: Self.pagedTranscript))
+        // The entry is a hidden thought with a thought after it.
+        let entry = Self.pagedTranscript[3].entryID
+        let shown = Self.pagedTranscript.filter { $0.number >= 4 && $0.kind != .thought }.map(\.number)
+
+        let toolPages = try await Self.pages { offset in
+            let start: (String, any ConvertibleToGeneratedContent) = offset.map { ("offset", $0) } ?? ("entry", entry)
+            let answer = try await setup.read([start, ("limit", limit)])
+            let next = answer.firstMatch(of: #/, offset (\d+)\.$/#).flatMap { Int($0.output.1) }
+            return (Self.numbers(in: answer), next)
+        }
+        let endpointPages = try await Self.pages { offset in
+            let start = offset.map { "offset: \($0)" } ?? "entry: \"\(entry)\""
+            let reply = try await setup.query("messages(\(start), limit: \(limit))")
+            return (try Self.numbers(in: reply), try Self.page(in: reply)["nextOffset"] as? Int)
+        }
+
+        #expect(toolPages.flatMap(\.self) == shown)
+        #expect(endpointPages == toolPages)
+    }
+
+    @Test("a call with no op and an entry is a read session", arguments: ["entry", "entryId", "entryID"])
+    func aCallWithAnEntryIsARead(_ name: String) async throws {
+        let setup = try Setup(source: Source())
+        let payload = GeneratedContent(
+            properties: [("id", setup.id), (name, Self.toolEntry)], uniquingKeysWith: { _, new in new })
+
+        let answer = try await setup.tool.call(arguments: payload)
+
+        #expect(Self.numbers(in: answer) == [4, 5], "answer: \(answer)")
+    }
+
     // MARK: - The end of the transcript
 
     @Test("read session after the last message tells the number of messages")

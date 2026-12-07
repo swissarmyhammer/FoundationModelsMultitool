@@ -75,6 +75,14 @@ actor FakeTranscriptMessageSource: SessionTranscriptMessageSource {
 
     // MARK: - The fixed messages
 
+    /// The entry id of the message with a number.
+    ///
+    /// - Parameter number: The number.
+    /// - Returns: The entry id.
+    static func entryID(_ number: Int) -> String {
+        "entry-\(number)"
+    }
+
     /// One message with the fixed date.
     ///
     /// - Parameters:
@@ -89,7 +97,7 @@ actor FakeTranscriptMessageSource: SessionTranscriptMessageSource {
         title: String? = nil
     ) -> SessionTranscriptMessage {
         SessionTranscriptMessage(
-            number: number, entryID: "entry-\(number)", kind: kind, author: author,
+            number: number, entryID: entryID(number), kind: kind, author: author,
             date: SessionsToolFixtures.fixedDate, title: title, text: text)
     }
 

@@ -346,8 +346,9 @@ extension SessionsGraphAPI {
             Field("messageNumber", at: \.messageNumber)
                 .description(
                     """
-                    The number of the message that holds it, for the offset of messages, or null. For a hit in a \
-                    thought, also give thoughts true to messages.
+                    The number of the message that holds it, for the offset of messages, or null. The number can \
+                    change later, so also give entryId as the entry of messages. For a hit in a thought, also give \
+                    thoughts true to messages.
                     """)
         }
         .description("One hit in the transcript of a session.")

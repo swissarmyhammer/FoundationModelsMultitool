@@ -14,11 +14,17 @@ import ULID
 
 /// The messages that one read of a transcript asks for.
 struct TranscriptPageRequest: Sendable, Equatable {
-    /// The number of the first message, when the call gives none.
+    /// The number of the first message, when the call gives no start.
     static let defaultOffset = 1
 
-    /// The number of the first message.
-    let offset: Int
+    /// The number of the first message, or `nil` when the call gives none.
+    let offset: Int?
+
+    /// The entry id of the first message, or `nil` when the call gives none.
+    /// It wins over ``offset``: the number of a message can change when the
+    /// host writes the history again, and the number of a search hit can thus
+    /// be old.
+    let entry: String?
 
     /// The most messages.
     let limit: Int
@@ -31,6 +37,8 @@ struct TranscriptPageRequest: Sendable, Equatable {
     /// - Parameters:
     ///   - offset: The number of the first message, or `nil` for
     ///     ``defaultOffset``.
+    ///   - entry: The entry id of the first message. `nil` and a text with
+    ///     only space are no entry.
     ///   - limit: The most messages, or `nil` for the default of the list of
     ///     sessions. A limit out of range is brought into range, as in that
     ///     list.
@@ -38,15 +46,34 @@ struct TranscriptPageRequest: Sendable, Equatable {
     ///     false.
     /// - Throws: ``SessionsRefusal`` with the code `INVALID_SESSION` for an
     ///   offset less than ``defaultOffset``.
-    init(offset: Int?, limit: Int?, thoughts: Bool?) throws(SessionsRefusal) {
-        let offset = offset ?? Self.defaultOffset
-        guard offset >= Self.defaultOffset else {
+    init(offset: Int?, entry: String?, limit: Int?, thoughts: Bool?) throws(SessionsRefusal) {
+        if let offset, offset < Self.defaultOffset {
             throw SessionsRefusal(.invalidSession, SessionsToolText.invalidOffset(offset))
         }
         self.offset = offset
+        self.entry = Self.entry(entry)
         self.limit = SessionsToolInput.listLimit(limit, defaultingTo: SessionQuery.defaultLimit)
         includesThoughts = thoughts ?? false
     }
+
+    /// The entry id of an argument.
+    ///
+    /// - Parameter text: The argument, or `nil`.
+    /// - Returns: The entry id as written, or `nil` for a text with only space.
+    static func entry(_ text: String?) -> String? {
+        text.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
+    }
+}
+
+/// A read of a transcript from an entry that the session does not have. The
+/// tool answers its corrective; the endpoint gives the `NOT_FOUND` of the
+/// toolkit.
+struct SessionsUnknownEntry: Error {
+    /// The entry id of the call.
+    let entry: String
+
+    /// The session, as the start of a sentence.
+    let sessionName: String
 }
 
 /// One page of the messages of a transcript.
@@ -64,29 +91,47 @@ struct TranscriptPage: Sendable, Equatable {
     /// transcript has no message.
     let lastNumber: Int
 
-    /// True when the message at the offset is a thought that the read does not
+    /// The number that the page starts at: the number of the entry of the
+    /// request, else its offset.
+    let start: Int
+
+    /// True when the message at ``start`` is a thought that the read does not
     /// give, so that the page starts after the message that the call names.
-    let hidesMessageAtOffset: Bool
+    let hidesMessageAtStart: Bool
 
     /// Selects a page of a transcript.
     ///
-    /// The thoughts option does not change the numbers.
+    /// The thoughts option does not change the numbers. When more than one
+    /// message has the entry id of the request, the page starts at the first
+    /// one. The next page starts at a number, also after a start at an entry.
     ///
     /// - Parameters:
     ///   - transcript: Each message of the transcript, in the order of their
     ///     numbers.
     ///   - request: What the read asks for.
-    init(of transcript: [SessionTranscriptMessage], for request: TranscriptPageRequest) {
-        let shown = transcript.filter { message in
-            message.number >= request.offset && (request.includesThoughts || message.kind != .thought)
+    ///   - sessionName: The session, as the start of a sentence.
+    /// - Throws: ``SessionsUnknownEntry`` when no message has the entry id of
+    ///   the request, also when the request has an offset.
+    init(
+        of transcript: [SessionTranscriptMessage], for request: TranscriptPageRequest, sessionName: String
+    ) throws(SessionsUnknownEntry) {
+        var start = request.offset ?? TranscriptPageRequest.defaultOffset
+        if let entry = request.entry {
+            guard let message = transcript.first(where: { $0.entryID == entry }) else {
+                throw SessionsUnknownEntry(entry: entry, sessionName: sessionName)
+            }
+            start = message.number
         }
+        let shown = transcript.filter { message in
+            message.number >= start && (request.includesThoughts || message.kind != .thought)
+        }
+        self.start = start
         self.request = request
         messages = Array(shown.prefix(request.limit))
         nextOffset = shown.dropFirst(request.limit).first?.number
         lastNumber = transcript.last?.number ?? 0
-        hidesMessageAtOffset =
-            !request.includesThoughts
-            && transcript.contains { $0.number == request.offset && $0.kind == .thought }
+        hidesMessageAtStart =
+            !request.includesThoughts && transcript.contains { $0.number == start && $0.kind == .thought }
     }
 }
 
@@ -123,6 +168,10 @@ struct ReadSession {
     @Guide(description: "Optional. The number of the first message to give, from 1. The default is 1.")
     var offset: Int?
 
+    /// The entry id of the first message.
+    @Guide(description: SessionsToolText.entryGuide)
+    var entry: String?
+
     /// The most messages to give.
     @Guide(description: SessionsToolText.messageLimit)
     var limit: Int?
@@ -141,12 +190,12 @@ extension ReadSession {
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The messages of the page, and the offset of the next
-    ///   message. A corrective for an offset that is not valid, a server with
-    ///   no message source, a call with no `id` and no caller, an id that
+    ///   message. A corrective for an offset that is not valid, an entry that
+    ///   the session does not have, a server with no message source, a call with no `id` and no caller, an id that
     ///   names no session that the caller can see, and a source that fails.
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
-            let request = try TranscriptPageRequest(offset: offset, limit: limit, thoughts: thoughts)
+            let request = try TranscriptPageRequest(offset: offset, entry: entry, limit: limit, thoughts: thoughts)
             let source = try SessionsToolContext.requiredMessageSource(context.messageSource)
             let summary = try await context.existingSummary(of: try await target(in: context))
             return SessionsToolText.transcript(
@@ -203,22 +252,25 @@ extension SessionsToolContext {
     ///   - request: What the read asks for.
     /// - Returns: The page.
     /// - Throws: ``SessionsRefusal`` with the code `READ_FAILED` when the
-    ///   source fails; `CancellationError` when the task of the call is
-    ///   cancelled.
+    ///   source fails; ``SessionsUnknownEntry`` when the session does not have
+    ///   the entry of the request; `CancellationError` when the task of the
+    ///   call is cancelled.
     static func transcriptPage(
         of target: ULID, from source: any SessionTranscriptMessageSource, for request: TranscriptPageRequest
     ) async throws -> TranscriptPage {
+        let transcript: [SessionTranscriptMessage]
         do {
-            return TranscriptPage(of: try await source.messages(of: target), for: request)
+            transcript = try await source.messages(of: target)
         } catch let error as CancellationError {
             throw error
         } catch {
             throw SessionsRefusal(.readFailed, SessionsToolText.readFailed(target, error: error))
         }
+        return try TranscriptPage(of: transcript, for: request, sessionName: SessionsToolText.sessionName(target))
     }
 
     /// One page of the messages of an external session: the step of
-    /// `read external session` with an `offset`. After the read, the step
+    /// `read external session` with an `offset` or an `entry`. After the read, the step
     /// finds the entry of the session in the index, as the read of turns does.
     ///
     /// - Parameters:
@@ -230,8 +282,9 @@ extension SessionsToolContext {
     /// - Throws: ``SessionsRefusal`` for a server with no host, a blank source
     ///   or id, a call that also counts turns, a server that cannot count the
     ///   messages of the session, a source with no access, an unknown session,
-    ///   and a host that fails; `CancellationError` when the task of the call
-    ///   is cancelled.
+    ///   and a host that fails; ``SessionsUnknownEntry`` when the session does
+    ///   not have the entry of the request; `CancellationError` when the task
+    ///   of the call is cancelled.
     static func readExternalMessages(
         _ arguments: ExternalSessionReadArguments, for request: TranscriptPageRequest,
         with host: (any ExternalSessionHost)?, from source: (any SessionTranscriptMessageSource)?
@@ -247,8 +300,8 @@ extension SessionsToolContext {
         guard let messages else {
             throw SessionsRefusal(.missingMessageSource, SessionsToolText.noExternalMessages(session))
         }
+        let page = try TranscriptPage(of: messages, for: request, sessionName: SessionsToolText.sessionName(session))
         return ExternalTranscriptReading(
-            session: session, summary: try await externalSessionSummary(of: session, with: host),
-            page: TranscriptPage(of: messages, for: request))
+            session: session, summary: try await externalSessionSummary(of: session, with: host), page: page)
     }
 }

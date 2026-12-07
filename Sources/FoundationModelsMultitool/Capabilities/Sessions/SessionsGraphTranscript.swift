@@ -1,5 +1,6 @@
 // The transcript of a session in the `sessions` GraphQL endpoint: the field
-// `Session.messages(offset:limit:thoughts:)`, which gives a page of messages.
+// `Session.messages(offset:entry:limit:thoughts:)`, which gives a page of
+// messages.
 //
 // The field and the `read session` operation of the `sessions` tool share the
 // arguments, the read step and the page rule
@@ -18,6 +19,9 @@ import Graphiti
 struct SessionsGraphMessagesArguments: Codable, Sendable {
     /// The number of the first message, or `nil` for 1.
     let offset: Int?
+
+    /// The entry id of the first message, or `nil` for none.
+    let entry: String?
 
     /// The most messages, or `nil` for the default.
     let limit: Int?
@@ -131,21 +135,29 @@ extension SessionsGraphSession {
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the message source.
-    ///   - arguments: The offset, the limit and the thoughts option.
+    ///   - arguments: The offset, the entry, the limit and the thoughts option.
     /// - Returns: The page.
     /// - Throws: ``SessionsRefusal`` with the code `INVALID_SESSION` for an
     ///   offset that is not valid, `MISSING_MESSAGE_SOURCE` when the endpoint
     ///   has no message source, or `READ_FAILED` when the source fails; each
-    ///   with the corrective of the `read session` operation.
+    ///   with the corrective of the `read session` operation. `NOT_FOUND` of
+    ///   the toolkit when the session does not have the entry.
     func messages(
         context: SessionsGraphContext, arguments: SessionsGraphMessagesArguments
     ) async throws -> SessionsGraphTranscriptPage {
         let request = try TranscriptPageRequest(
-            offset: arguments.offset, limit: arguments.limit, thoughts: arguments.thoughts)
+            offset: arguments.offset, entry: arguments.entry, limit: arguments.limit, thoughts: arguments.thoughts)
         let source = try SessionsToolContext.requiredMessageSource(context.messageSource)
-        return SessionsGraphTranscriptPage(
-            try await SessionsToolContext.transcriptPage(of: sessionID, from: source, for: request))
+        do {
+            return SessionsGraphTranscriptPage(
+                try await SessionsToolContext.transcriptPage(of: sessionID, from: source, for: request))
+        } catch let unknown as SessionsUnknownEntry {
+            throw GraphQLToolkitError.notFound(kind: Self.entryKind, id: unknown.entry)
+        }
     }
+
+    /// The kind of the `NOT_FOUND` of an entry that the session does not have.
+    private static let entryKind = "entry"
 }
 
 // MARK: - Schema
@@ -159,6 +171,12 @@ extension SessionsGraphAPI {
             Argument("offset", at: \.offset)
                 .defaultValue(TranscriptPageRequest.defaultOffset)
                 .description("The number of the first message to give, from 1.")
+            Argument("entry", at: \.entry)
+                .description(
+                    "The entry id of the first message to give, as entryId of a search hit. It wins over offset, "
+                        + "because the number of a message can change when the server writes the history again. The "
+                        + "first message of the page then has the number that the entry has now. NOT_FOUND when the "
+                        + "session has no such entry. An empty text is no entry.")
             Argument("limit", at: \.limit)
                 .defaultValue(SessionQuery.defaultLimit)
                 .description("The most messages to give: 1 to \(SessionsToolInput.maximumListLimit).")

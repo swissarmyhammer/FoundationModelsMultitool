@@ -149,7 +149,10 @@ struct SessionsAliasTests {
     private static let parameterAliases: [String: [String: Set<String>]] = [
         "list sessions": ["agent": ["agentId"], "parent": ["parentId"], "startedBy": ["startedById"]],
         "show session": ["id": ["sessionId", "sessionID", "session"]],
-        "read session": ["id": ["sessionId", "sessionID", "session"], "thoughts": ["includeThoughts"]],
+        "read session": [
+            "id": ["sessionId", "sessionID", "session"], "entry": ["entryId", "entryID"],
+            "thoughts": ["includeThoughts"],
+        ],
         "search sessions": [
             "query": ["text", "q"], "folder": ["cwd"], "archived": ["includeArchived"], "limit": ["first"],
         ],
@@ -186,7 +189,7 @@ struct SessionsAliasTests {
         "count external sessions": ["source": ["agent", "from"], "folder": ["cwd"]],
         "read external session": [
             "source": ["agent", "from"], "id": ["sourceId", "sourceID"], "fromTurn": ["from_turn", "start"],
-            "turns": ["count"], "limit": ["first"],
+            "turns": ["count"], "limit": ["first"], "entry": ["entryId", "entryID"],
         ],
         "continue external session": [
             "source": ["agent", "from"], "id": ["sourceId", "sourceID"], "folder": ["cwd"], "name": ["title"],

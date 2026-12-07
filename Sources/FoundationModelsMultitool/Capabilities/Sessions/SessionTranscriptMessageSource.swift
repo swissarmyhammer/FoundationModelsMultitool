@@ -34,6 +34,20 @@ import ULID
 /// The host calls it for the messages of this source and for
 /// ``SessionSearchHit/messageNumber``, so that a read and a search hit name a
 /// message with the same number.
+///
+/// The host must also give a stable ``SessionTranscriptMessage/entryID``: the
+/// same message has the same id in each read and in each search hit, also after
+/// a restart and a resume. The number is not enough to find a message later: a
+/// history file from an earlier build gets another order on a resume, and the
+/// numbers then change. Thus a read can start at an entry id:
+///
+/// - The entry id wins over a number, and the answer tells the number that the
+///   entry has now. The next page starts at a number.
+/// - When no message has the entry id, the read gives no message, also when the
+///   call has a valid number. An id that is not stable thus makes each saved
+///   search hit useless, but it never gives a wrong message.
+/// - When more than one message has the entry id, the read starts at the first
+///   one. An entry id must thus be unique in its session.
 public protocol SessionTranscriptMessageSource: Sendable {
     /// The messages of a session of this server.
     ///
@@ -95,10 +109,11 @@ public struct SessionTranscriptMessage: Sendable, Equatable, Codable {
 
     /// The number of the message in its session, from 1, as
     /// ``SessionTranscriptMessageSource`` tells. It does not change when the
-    /// transcript grows.
+    /// transcript grows. It can change when the host writes the history again.
     public var number: Int
 
-    /// The ACP id of the entry of the message.
+    /// The ACP id of the entry of the message: unique in its session, and
+    /// stable, as ``SessionTranscriptMessageSource`` tells.
     public var entryID: String
 
     /// The kind of the message.

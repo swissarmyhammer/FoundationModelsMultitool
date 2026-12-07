@@ -168,13 +168,14 @@ extension SessionsToolText {
 
     /// The line of one hit: `  <author>: <snippet>`, with the two on one
     /// line. A hit with no author gives the kind of its entry. A hit with a
-    /// message number has `, message <number>` before the colon.
+    /// message number has `, message <number>, entry <entry id>` before the
+    /// colon: the two values that start a read at the hit.
     ///
     /// - Parameter hit: The hit.
     /// - Returns: The line.
     private static func hitLine(_ hit: SessionSearchHit) -> String {
         let author = hit.author.flatMap(oneLine) ?? hit.kind.rawValue
-        let number = hit.messageNumber.map { ", message \($0)" } ?? ""
+        let number = hit.messageNumber.map { ", message \($0), entry \(hit.entryID)" } ?? ""
         return singleLine("  \(author)\(number): \(hit.snippet)")
     }
 }

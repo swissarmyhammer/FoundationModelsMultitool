@@ -255,6 +255,11 @@ type Session {
     """The number of the first message to give, from 1."""
     offset: Int = 1
 
+    """
+    The entry id of the first message to give, as entryId of a search hit. It wins over offset, because the number of a message can change when the server writes the history again. The first message of the page then has the number that the entry has now. NOT_FOUND when the session has no such entry. An empty text is no entry.
+    """
+    entry: String
+
     """The most messages to give: 1 to 100."""
     limit: Int = 20
 
@@ -444,7 +449,7 @@ type SessionSearchHit {
   terms: [String!]!
 
   """
-  The number of the message that holds it, for the offset of messages, or null. For a hit in a thought, also give thoughts true to messages.
+  The number of the message that holds it, for the offset of messages, or null. The number can change later, so also give entryId as the entry of messages. For a hit in a thought, also give thoughts true to messages.
   """
   messageNumber: Int
 }
