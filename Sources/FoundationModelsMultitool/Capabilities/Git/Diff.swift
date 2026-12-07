@@ -360,26 +360,52 @@ extension Diff {
     ) async throws -> GitDiffResult {
         try await ModelTextRoom.fit(result, in: budget) { room in
             guard try await !room.holds(result.generatedContent.jsonString) else { return result }
-            var fitted = result
-            var contents: [(change: Int, field: WritableKeyPath<DiffChange, String?>)] = []
+            var contents: [ContentPlace] = []
             var parts: [ModelTextRoom.Part] = []
             for (index, change) in result.changes.enumerated() {
-                for field in [\DiffChange.beforeContent, \DiffChange.afterContent] {
-                    guard let text = change[keyPath: field] else { continue }
-                    let sentence = restSentence(of: change, isOldSide: field == \.beforeContent, in: mode)
-                    contents.append((index, field))
+                for (text, isOldSide) in [(change.beforeContent, true), (change.afterContent, false)] {
+                    guard let text else { continue }
+                    let sentence = restSentence(of: change, isOldSide: isOldSide, in: mode)
+                    contents.append(ContentPlace(change: index, isOldSide: isOldSide))
                     parts.append(ModelTextRoom.Part(text: text) { _ in sentence })
-                    // An empty text keeps its key in the count.
-                    fitted.changes[index][keyPath: field] = ""
                 }
             }
-            let texts = try await room.countingJSON.fitting(parts, beside: fitted.generatedContent.jsonString)
-            for (content, text) in zip(contents, texts) {
-                fitted.changes[content.change][keyPath: content.field] = text.text
-                if text.isCut { fitted.changes[content.change].isContentCapped = true }
+            let texts = try await room.fitting(parts) { [contents] texts in
+                Self.showing(texts, at: contents, in: result).generatedContent.jsonString
             }
-            return fitted
+            return Self.showing(texts, at: contents, in: result)
         }
+    }
+
+    /// The place of one content in a result.
+    private struct ContentPlace: Sendable {
+        /// The place of the change in the result.
+        let change: Int
+
+        /// Whether the content is the text before the change.
+        let isOldSide: Bool
+    }
+
+    /// Puts the texts that fit in a result.
+    ///
+    /// - Parameters:
+    ///   - texts: The text of each content.
+    ///   - places: The place of each content, in the same order.
+    ///   - result: The full result.
+    /// - Returns: The result with the texts.
+    private static func showing(
+        _ texts: [ModelTextRoom.Fitted], at places: [ContentPlace], in result: GitDiffResult
+    ) -> GitDiffResult {
+        var shown = result
+        for (place, text) in zip(places, texts) {
+            if place.isOldSide {
+                shown.changes[place.change].beforeContent = text.text
+            } else {
+                shown.changes[place.change].afterContent = text.text
+            }
+            if text.isCut { shown.changes[place.change].isContentCapped = true }
+        }
+        return shown
     }
 
     /// What the mark of a cut content tells the model: where the rest is.

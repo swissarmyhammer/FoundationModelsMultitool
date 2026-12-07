@@ -43,6 +43,12 @@ struct LiveCatalogTests {
     /// The tool a scripted server adds after ``addedToolName``.
     private static let secondAddedToolName = "archive"
 
+    /// The tool that changes the tools of its own server during its call.
+    private static let changingToolName = "change"
+
+    /// How many notifications ``changingToolName`` sends in one call.
+    private static let oneChange = 1
+
     /// The size of a "rapid burst" of `tools/list_changed` notifications.
     private static let burstCount = 5
 
@@ -437,6 +443,72 @@ struct LiveCatalogTests {
             #expect(resolvedAfterRemoval == nil)
         }
         withExtendedLifetime(scripted) {}
+    }
+
+    // MARK: - A change of the tools inside a call
+
+    /// The tool adds another tool, sends `tools/list_changed`, asks a
+    /// question, and then holds its call until the test releases it. Over
+    /// HTTP, the notification and the question come on the answer stream of
+    /// that call, and the answer of the re-list comes on a stream of its own.
+    ///
+    /// The order is fixed by events. The client runs the handler of the
+    /// notification before it reads the question, and the hold starts after
+    /// the answer of the question. Thus when the call holds, the client
+    /// counted the notification, or the notification is lost: the test then
+    /// fails at once, and it does not wait for the re-list. The test releases
+    /// the call only after the re-list ended.
+    @Test(
+        "tools/list_changed from inside a call refreshes the catalog while that call is still open",
+        arguments: [MCPTransportKind.inMemory, .http])
+    func aChangeInsideACallRefreshesTheCatalogDuringTheCall(kind: MCPTransportKind) async throws {
+        let scripted = await Self.scriptedServerWithInitialTool()
+        let held = HeldCall()
+        await scripted.addTool(Self.changingTool(of: scripted, holding: held))
+        let server = try await MCPTestSupport.connectedMCPServer(
+            to: scripted, over: kind, name: Self.serverName, elicitationHandler: { _ in .decline })
+        try await MCPTestSupport.withConnection(of: server) {
+            #expect(await server.tool(named: Self.addedToolName) == nil)
+            try await ensuring({ held.release.open() }) {
+                let call = try await EventRace.watch(
+                    { try await server.call(name: Self.changingToolName, arguments: [:]) },
+                    untilOpen: held.arrival, orFail: "the call ended before its hold")
+                let counted = await server.toolListChangedGeneration
+                try #require(counted == Self.oneChange, "the client did not get the notification of the call")
+
+                await MCPTestSupport.waitForRelistEnd(of: server)
+
+                #expect(await server.tool(named: Self.addedToolName) != nil)
+                #expect(!call.ended.isOpen, "the call ended before the test released it")
+                held.release.open()
+                let result = try await call.task.value
+                #expect(result.isError != true)
+            }
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
+    /// A tool that changes the tools of its own server during its call — see
+    /// ``aChangeInsideACallRefreshesTheCatalogDuringTheCall(kind:)``.
+    ///
+    /// - Parameters:
+    ///   - scripted: The server that serves the tool. The tool holds it
+    ///     weakly, because the server holds the tool.
+    ///   - held: Holds the call after the change.
+    /// - Returns: The tool.
+    private static func changingTool(of scripted: ScriptedServer, holding held: HeldCall) -> ScriptedTool {
+        ScriptedTool(
+            definition: MCP.Tool(
+                name: changingToolName, description: "Adds a tool, and holds its call.",
+                inputSchema: JSONSchemaBuilder.emptySchema)
+        ) { [weak scripted] _ in
+            await scripted?.addTool(ScriptedServer.echoTool(named: addedToolName))
+            try await scripted?.emitToolListChanged()
+            _ = try await scripted?.ask(
+                ScriptedServer.elicitEchoMessage, requestedSchema: ScriptedServer.elicitEchoRequestedSchema)
+            try await held.pass()
+            return CallTool.Result(content: [])
+        }
     }
 
     // MARK: - The dynamic toolset scenario

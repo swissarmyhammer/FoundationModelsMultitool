@@ -22,7 +22,7 @@ struct ToolParameterDescriptionTests {
 
     /// The tool types with no parameters of their own: the schema comes from
     /// an MCP server or from the tool that the type wraps.
-    private static let forwardingTypes: Set<String> = ["MCPTool", "RunToCompletionInnerTool"]
+    private static let forwardingTypes: [any Tool.Type] = [MCPTool.self, RunToCompletionInnerTool<MCPTool>.self]
 
     // MARK: - The tools
 
@@ -95,21 +95,39 @@ struct ToolParameterDescriptionTests {
         #expect(undescribed.sorted() == [])
     }
 
-    @Test("each tool type of the sources is in the check of the descriptions")
+    @Test("each tool type of the module is in the check of the descriptions")
     func eachToolTypeIsInTheCheck() throws {
-        let sources = RepositoryFile.root.appendingPathComponent("Sources")
-        let declaration = /(?:struct|class|actor)\s+(\w+)(?:<[^>]*>)?\s*:[^{]*\b(?:Tool|GraphQLEndpointTool)\b[^{]*\{/
-        let files = try FileManager.default.subpathsOfDirectory(atPath: sources.path).filter { $0.hasSuffix(".swift") }
-        let declared = try files.flatMap { file in
-            try String(contentsOf: sources.appendingPathComponent(file), encoding: .utf8)
-                .split(separator: "\n")
-                .filter { !$0.drop(while: \.isWhitespace).hasPrefix("//") }
-                .compactMap { $0.firstMatch(of: declaration).map { String($0.1) } }
-        }
-        let checked = try Self.tools().map { String(describing: type(of: $0)) }
+        let declared = ToolConformances.types(in: "FoundationModelsMultitool")
+        let checked = try Self.tools().map { type(of: $0) as any Tool.Type } + Self.forwardingTypes
+        let descriptors = Set(checked.compactMap(ToolConformances.descriptor))
 
-        #expect(declared.contains("SessionsTool"))
-        #expect(Set(declared).subtracting(checked).subtracting(Self.forwardingTypes) == [])
+        #expect(declared.contains { $0.descriptor == ToolConformances.descriptor(of: SessionsTool.self) })
+        #expect(declared.filter { !descriptors.contains($0.descriptor) }.map(\.name) == [])
+        #expect(declared.filter(\.isClass).map(\.name) == [], "the search cannot find a subclass of a tool")
+    }
+
+    /// A type that gets its conformance from an extension.
+    fileprivate struct ExtendedTool<Value: Sendable>: Sendable {}
+
+    /// A generic type with a tool.
+    private enum Outer<Value: Sendable> {
+        /// A tool with the name of the type in the suite.
+        struct ExtendedTool: TestTool {}
+    }
+
+    @Test("the search of the tool types finds each form of a type, and two types with one name are two types")
+    func theSearchFindsEachForm() throws {
+        let found = Set(ToolConformances.types(in: "FoundationModelsMultitoolTests").map(\.descriptor))
+        let types: [any Tool.Type] = [
+            ExtendedTool<Int>.self, Outer<Int>.ExtendedTool.self, String.ExtendedTool.self,
+        ]
+        let descriptors = try types.map { try #require(ToolConformances.descriptor(of: $0)) }
+
+        #expect(found.isSuperset(of: descriptors))
+        #expect(Set(descriptors).count == types.count)
+        #expect(
+            ToolConformances.descriptor(of: ExtendedTool<Int>.self)
+                == ToolConformances.descriptor(of: ExtendedTool<String>.self))
     }
 
     @Test("a description that is a constant is in the schema")
@@ -118,4 +136,32 @@ struct ToolParameterDescriptionTests {
 
         #expect(operation.description == SessionsToolText.optionalSessionReference)
     }
+
+    @Test("the text of the tags of tag session has the limit and the punctuation of the tag rule")
+    func theTextOfTheTagsHasTheTagRule() throws {
+        let text = try #require(TagSession.parameterMetadata.first { $0.name == "tags" }).description
+        let numbers = text.matches(of: #/\d+/#).compactMap { Int($0.output) }
+        let punctuation = try #require(text.split(separator: " and ").last).split(separator: " ")
+
+        #expect(numbers == [1, SessionTagRule.lengthLimit])
+        #expect(Set(punctuation.map(String.init)) == Set(SessionTagRule.punctuation.map(String.init)))
+    }
+}
+
+/// A tool of a test, which refines `Tool` and is never called.
+private protocol TestTool: Tool where Arguments == GeneratedContent, Output == String {}
+
+extension TestTool {
+    var name: String { "test" }
+    var description: String { "A tool of a test." }
+    var parameters: GenerationSchema { GeneratedContent.generationSchema }
+
+    func call(arguments: GeneratedContent) async throws -> String { "" }
+}
+
+extension ToolParameterDescriptionTests.ExtendedTool: TestTool {}
+
+extension String {
+    /// A tool in an extension of a type of another module.
+    fileprivate struct ExtendedTool: TestTool {}
 }

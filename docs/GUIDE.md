@@ -450,6 +450,169 @@ its completion cannot come. A newer URL flow of the host's handler under the
 same elicitation id ends the earlier flow the same way, with `cancel` and a
 reason, and never with `accept`.
 
+### Sessions
+
+A session is a catalog noun, as a file and an MCP server are. Make the tool with
+`SessionsTool.init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)`
+over the session directory of the host, and mount it with `withSessions(_:)`. The
+`sessions` GraphQL endpoint gives the same work to the clients of the host. The
+two read one set of name tables (`SessionNames`).
+
+These are the operations that a session has as each catalog noun has them:
+
+| Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
+|---|---|---|---|
+| `list sessions` | `all` | `Query.sessions` | `listSessions`, `allSessions` |
+| `show session` | `get`, `check` | `Query.session` | `showSession`, `getSession`, `checkSession` |
+| `add session` | `create`, `new`, `start` | `Mutation.addSession` | `add`, `create`, `new`, `createSession`, `newSession` |
+| `edit session` | `update`, `change` | `Mutation.updateSession` | `edit`, `change`, `editSession`, `changeSession` |
+| `remove session` | `delete`, `rm`, `del`, `archive` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `deleteSession`, `rmSession`, `delSession` |
+| `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions` |
+| none | none | `Query.cursor` | none |
+| none | none | `Subscription.changes` | `sessionChanges`, `sessionsChanges` |
+
+- `remove session` archives the session. It deletes nothing, and
+  `unarchive session` puts the session back. No operation deletes a session.
+- `show session` with no `id` gives the list.
+- `edit session` changes each field that the call gives. Its `tags` replace the
+  full list.
+- `findSessions` of the endpoint is `Query.sessions`, and not a search.
+- `Mutation.startSession`, with the alias `start`, is the old form of
+  `addSession`. Its input has `agentId` and `cwd`.
+
+These are the operations that only a session has:
+
+| Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
+|---|---|---|---|
+| `read session` | none | `Session.messages` | `readSession`, `transcript`, `read` |
+| `rename session` | none | `Mutation.renameSession` | `rename` |
+| `tag session` | none | `Mutation.tagSession` | `tag` |
+| `untag session` | none | `Mutation.untagSession` | `untag` |
+| `pin session` | none | `Mutation.pinSession` | `pin` |
+| `unpin session` | none | `Mutation.unpinSession` | `unpin` |
+| `archive session` | none | `Mutation.archiveSession` | `archive` |
+| `unarchive session` | none | `Mutation.unarchiveSession` | `unarchive` |
+| `fork session` | `branch` | `Mutation.forkSession` | `fork`, `branch`, `branchSession` |
+| `export session` | `save` | `Session.export` | `exportSession`, `saveSession` |
+| `share session` | `publish` | `Mutation.shareSession` | `share`, `publish`, `publishSession` |
+| `update share` | `refresh` | `Mutation.updateSessionShare` | `update`, `refresh`, `updateShare`, `refreshShare` |
+| `stop sharing` | none | `Mutation.stopSharingSession` | `stop`, `stopSharing` |
+| `send message` | none | `Mutation.sendMessage` | `send` |
+| `reply message` | none | `Mutation.replyMessage` | `reply` |
+| `read inbox` | none | `Query.inbox` | none |
+| none | none | `Query.sessionPage` | `sessionsPage`, `pagedSessions` |
+| none | none | `Query.pinnedSessions` | none |
+| none | none | `Query.recentSessions` | none |
+| none | none | `Query.unreadableFolders` | none |
+
+- `rename`, `tag`, `untag`, `pin`, `unpin`, `archive` and `unarchive` each do a
+  part of the work of `edit session`.
+- `read session` counts the messages of a transcript, as a read of a file counts
+  the lines. `offset` is the number of the first message, and `entry` is the id of
+  the entry of a search hit.
+- `read inbox` reads the messages to the caller and marks them read. `Query.inbox`
+  marks nothing.
+
+An external session is a session of another agent, for example of Codex. The host
+reads them from its index:
+
+| Operation of the tool | Field of the endpoint | Aliases of the field |
+|---|---|---|
+| `list external sessions` | `Query.externalSessions` | `listExternalSessions` |
+| `count external sessions` | `Query.externalSessionCounts` | `countExternalSessions` |
+| `read external session` | `Subscription.externalSessionUpdates` | none |
+| `continue external session` | `Mutation.continueExternalSession` | `continue` |
+| `rebuild external session index` | `Mutation.rebuildExternalSessionIndex` | `rebuild` |
+| none | `Subscription.externalSessionChanges` | none |
+
+The nouns of the tables are `session` (`sessions`), `message` (`messages`),
+`inbox` (`inboxes`), `share` (`shares`), `sharing`, `externalSession`
+(`externalSessions`) and `externalSessionIndex` (`externalSessionIndexes`).
+
+The parameters have these aliases, in the tool and in the endpoint:
+
+| Noun | Parameter | Aliases |
+|---|---|---|
+| a session and its share | `id` | `sessionId`, `sessionID`, `session` |
+| a session | `title` | `name` |
+| a session | `folder` | `cwd` |
+| a session | `agent`, `parent`, `startedBy` | `agentId`, `parentId`, `startedById` |
+| a session | `thoughts`, `toolOutput` | `includeThoughts`, `includeToolOutput` |
+| a session | `query` | `text`, `q` |
+| a session | `entry` | `entryId`, `entryID` |
+| a session | `anyoneWithLink` | `anyone`, `public` |
+| a session | `path` | `file`, `fileName` |
+| a session | `replace` | `overwrite` |
+| `add session` | `message` | `firstMessage`, `prompt`, `text` |
+| `fork session` | `message` | `firstPrompt`, `prompt`, `text` |
+| `search sessions` | `archived` | `includeArchived` |
+| a message | `to` | `address`, `target`, `recipient` |
+| a message | `message` | `text`, `content`, `body` |
+| a message | `inReplyTo` | `messageId`, `replyTo`, `id` |
+| a message | `fromSession` (only the endpoint) | `fromSessionId`, `from_session` |
+| the inbox | `sessionId` (only the endpoint) | `id`, `session` |
+| an external session | `source` | `agent`, `from` |
+| an external session | `id` | `sourceId`, `sourceID` |
+| an external session | `folder` | `cwd` |
+| an external session | `automated` | `includeAutomated` |
+| an external session | `name` | `title` |
+| an external session | `fromTurn` | `from_turn`, `start` |
+| an external session | `turns` | `count` |
+| an external session | `entry` | `entryId`, `entryID` |
+| a page of the endpoint | `first`, `after` | `limit`, `cursor` |
+| `Subscription.changes` | `after` | `since` |
+
+- The `id` of a session accepts the id, the short id, or `@` and the slug.
+- The filters of `list sessions` are parameters of the tool. The endpoint has them
+  in the `filter` object of `Query.sessions`.
+- An external client sees only the sessions that it owns, their subagents and the
+  sessions that they started. It archives the sessions that it can see, and it
+  changes only the sessions that it owns. It cannot start a session.
+
+An error of the endpoint has one of these codes. The text of the tool starts with
+the code for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`:
+
+| Code | The cause |
+|---|---|
+| `NOT_FOUND` | No session that the caller can see has the reference. |
+| `AMBIGUOUS_REFERENCE` | The reference names more than one session. |
+| `INVALID_SESSION` | A value is not valid. The message names the argument and its rule. |
+| `INVALID_QUERY` | The query of a search has no text, or a wrong token. |
+| `INVALID_CURSOR` | The cursor is not a cursor of this list, or it is too old. |
+| `INVALID_ADDRESS` | The address of a message has no correct form. |
+| `INVALID_MESSAGE_ID` | The argument is not the id of a message. |
+| `INVALID_PATH` | The path of an export is absolute, or it goes out of the session folder. |
+| `EXTERNAL_CLIENT_READ_ONLY` | Only a device of the user can make this change. |
+| `ARCHIVED_SESSION` | The session is archived already. |
+| `NOT_ARCHIVED` | The session of an unarchive is not archived. |
+| `MISSING_CALLER` | The call acts for its own session, and it runs in no session. |
+| `SOURCE_NOT_CALLER` | The agent sends a message for a session that is not its own. |
+| `UNKNOWN_AGENT` | No agent has the id. |
+| `MISSING_LAUNCHER` | The host cannot start a session. |
+| `LONG_MESSAGE` | The message is longer than the limit. |
+| `DEEP_CHAIN` | The message is too deep in a chain of messages. |
+| `USER_MESSAGE` | The reply answers a message of the user. |
+| `MISSING_MESSAGE_SOURCE` | The host cannot read the messages of the transcript. |
+| `READ_FAILED` | The read of the messages failed. |
+| `MISSING_EXPORTER` | The host cannot export a session. |
+| `EXPORT_FAILED` | The export failed. |
+| `FILE_EXISTS` | The file of the export exists, and the call does not replace it. |
+| `WRITE_FAILED` | The file of the export cannot be written. |
+| `FORK_CUT_OUT_OF_RANGE` | The cut of the fork is not in the history of the session. |
+| `FORK_UNSUPPORTED` | The host cannot fork a session. |
+| `IMPORT_UNSUPPORTED` | The host cannot import a session. |
+| `MISSING_SEARCHER` | The host cannot search the transcripts. |
+| `SEARCH_FAILED` | The search failed. |
+| `SHARING_UNAVAILABLE` | The host cannot share a session. |
+| `NOT_SHARED` | The session has no share. |
+| `SHARE_FAILED` | The work on the share failed. |
+| `EXTERNAL_SESSIONS_UNAVAILABLE` | The host has no index of the sessions of other agents. |
+| `UNKNOWN_EXTERNAL_SESSION` | The index has no session with the source and the id. |
+| `NO_SOURCE_ACCESS` | The user gave no access to the sessions of the source. |
+| `FOLDER_UNAVAILABLE` | The folder of the new session does not exist, or the host cannot write it. |
+| `EXTERNAL_SESSION_FAILED` | The work on the external session failed. |
+| `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Read the sessions and the cursor again. |
+
 ### Injected globals
 
 The only globals beyond JavaScriptCore's standard ECMAScript environment that
