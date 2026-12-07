@@ -49,8 +49,8 @@ struct SessionsPageSizeTests {
     /// The number of sessions before the cursor of the cursor cases.
     private static let sessionsBeforeCursor = 3
 
-    /// The page of a list of sessions with no limit (the decision of the user
-    /// of 2026-12-07).
+    /// The page of a list with no limit (the decision of the user of
+    /// 2026-12-07).
     private static let defaultPage = 10
 
     /// A limit that is much larger than each list.
@@ -130,12 +130,6 @@ struct SessionsPageSizeTests {
 
         /// `read external session` with messages.
         case externalMessages
-
-        /// True for a list of sessions: with no limit, it gives a page of
-        /// ``SessionsPageSizeTests/defaultPage``. A read gives what fits.
-        var isSessionList: Bool {
-            self == .sessions || self == .externalSessions
-        }
 
         /// The op string.
         var opString: String {
@@ -234,20 +228,8 @@ struct SessionsPageSizeTests {
     }
 
     @Test(
-        "a read of the tool with no limit and no budget gives each item",
-        arguments: ToolList.allCases.filter { !$0.isSessionList })
-    func theToolWithNoBudgetGivesEachItem(_ list: ToolList) async throws {
-        let world = try World(Self.manyItems)
-
-        let answer = try await Self.call(list, in: world)
-
-        #expect(list.items(in: answer) == Self.expected(of: list, in: world))
-        #expect(list.next(in: answer) == nil)
-    }
-
-    @Test(
-        "a list of sessions of the tool with no limit gives a page of 10 and the cursor of the next page",
-        arguments: ToolList.allCases.filter(\.isSessionList))
+        "a list of the tool with no limit gives a page of 10 and the cursor of the next page",
+        arguments: ToolList.allCases)
     func aListWithNoLimitGivesAPageOfTen(_ list: ToolList) async throws {
         let world = try World(Self.manyItems)
 

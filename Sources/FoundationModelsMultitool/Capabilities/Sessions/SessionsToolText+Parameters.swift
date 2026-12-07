@@ -20,8 +20,9 @@ extension SessionsToolText {
 
     /// The `limit` guide of `read session`.
     static let itemLimit = """
-        Optional. The most messages to give. 0 or less gives 1. With no limit, the answer has the messages that fit \
-        in your context. When more messages follow, the answer gives the next call.
+        Optional. The most messages to give. 0 or less gives 1. The default is \(SessionsToolInput.defaultPageSize). \
+        When the messages do not all fit in your context, the answer has the first ones that fit, and the next call \
+        for the rest.
         """
 
     /// The `cursor` guide of each list of sessions.

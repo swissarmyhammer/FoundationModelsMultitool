@@ -56,7 +56,7 @@ struct SharedParameterTextTests {
         "sessions.folder": "One group finds sessions, and two make a session: the default and the rule of . differ.",
         "sessions.id": "The default and the cut of a fork differ, and `unarchive session` accepts only an archived one.",
         "sessions.limit":
-            "A list gives a page of 10, a read gives what fits, and the search counts only its own sessions.",
+            "The items are sessions, messages or turns, and the search counts only its own sessions.",
         "sessions.message": "Only a fork can have no message.",
         "sessions.offset": "One has the default 1, and one gives turns with no offset.",
         "sessions.source": "Only the operations that find sessions can have no source.",

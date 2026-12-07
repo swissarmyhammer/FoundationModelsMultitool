@@ -221,7 +221,8 @@ extension ReadSession {
     ///   names no session that the caller can see, and a source that fails.
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
-            let request = try TranscriptPageRequest(offset: offset, entry: entry, limit: limit, thoughts: thoughts)
+            let request = try TranscriptPageRequest(
+                offset: offset, entry: entry, limit: limit ?? SessionsToolInput.defaultPageSize, thoughts: thoughts)
             let source = try SessionsToolContext.requiredMessageSource(context.messageSource)
             let summary = try await context.existingSummary(of: try await target(in: context))
             let page = try await SessionsToolContext.transcriptPage(of: summary.id, from: source, for: request)

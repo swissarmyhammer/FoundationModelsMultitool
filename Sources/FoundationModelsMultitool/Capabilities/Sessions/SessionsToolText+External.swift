@@ -79,8 +79,8 @@ extension SessionsToolText {
     /// The `limit` guide of `read external session`.
     static let externalReadLimit = """
         Optional. With offset or entry, the most messages to give, and 0 or less gives 1. With none of the two, \
-        another name of turns. With no limit, the read gives what fits in your context, and the next call for the \
-        rest.
+        another name of turns. The default is \(SessionsToolInput.defaultPageSize). When the items do not all fit in \
+        your context, the read gives the first ones that fit, and the next call for the rest.
         """
 
     /// The corrective of an external session operation on a server whose

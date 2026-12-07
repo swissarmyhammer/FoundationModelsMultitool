@@ -320,9 +320,9 @@ struct ReadExternalSession {
     /// The most turns to give.
     @Guide(
         description: """
-            Optional. The most turns to give. 0 or less gives 1. With no number, the read gives the turns that fit \
-            in your context, and the number of the next one. A turn that does not fit is not given, and the next call \
-            starts at it.
+            Optional. The most turns to give. 0 or less gives 1. The default is \(SessionsToolInput.defaultPageSize). \
+            When the turns do not all fit in your context, the read gives the first ones that fit, and the next call \
+            starts at the first turn that it does not give.
             """)
     var turns: Int?
 
@@ -362,7 +362,8 @@ extension ReadExternalSession {
             }
             let arguments = ExternalSessionReadArguments(source: source, id: id, fromTurn: fromTurn, turns: turns)
             let reading = try await SessionsToolContext.readExternalMessages(
-                arguments, for: try TranscriptPageRequest(offset: offset, entry: entry, limit: limit, thoughts: false),
+                arguments, for: try TranscriptPageRequest(
+                    offset: offset, entry: entry, limit: limit ?? SessionsToolInput.defaultPageSize, thoughts: false),
                 with: context.externalSessionHost, from: context.messageSource)
             return try await SessionsToolPageText.fitted(
                 count: reading.page.messages.count, restOfItem: SessionsToolText.restOfExternalMessage,
@@ -375,17 +376,18 @@ extension ReadExternalSession {
 
     /// The text of the turns of the range.
     ///
-    /// With no count, the read stops the stream of the host when the turns
-    /// that it has do not fit in the room of the call, so it does not read the
-    /// rest of a long session file.
+    /// With no count, the read gives ``SessionsToolInput/defaultPageSize``
+    /// turns. The read stops the stream of the host when the turns that it
+    /// has do not fit in the room of the call, so a large count does not read
+    /// the rest of a long session file.
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The text.
     /// - Throws: What ``SessionsToolContext/readExternalSession(_:with:isFull:)`` throws.
     private func turnText(in context: SessionsToolContext) async throws -> String {
         let arguments = ExternalSessionReadArguments(
-            source: source, id: id, fromTurn: fromTurn, turns: turns ?? limit)
-        let budget = arguments.turns == nil ? ToolContext.current?.modelTextBudget : nil
+            source: source, id: id, fromTurn: fromTurn, turns: turns ?? limit ?? SessionsToolInput.defaultPageSize)
+        let budget = ToolContext.current?.modelTextBudget
         let reading = try await SessionsToolContext.readExternalSession(
             arguments, with: context.externalSessionHost, isFull: budget.map(Self.fullCheck(in:)))
         return try await SessionsToolPageText.fitted(
