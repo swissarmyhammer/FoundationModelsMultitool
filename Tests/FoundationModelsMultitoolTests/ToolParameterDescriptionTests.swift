@@ -3,7 +3,8 @@
 //
 // The test reads the JSON of the schema, as the model gets it. A new verb of a
 // capability is in the test with no change. A new tool type that is not in the
-// test makes the second test fail.
+// test makes the second test fail. `ToolConformances` tells which forms of a
+// type it finds, and names the two forms that it does not find.
 
 import Foundation
 import FoundationModels
@@ -103,7 +104,7 @@ struct ToolParameterDescriptionTests {
 
         #expect(declared.contains { $0.descriptor == ToolConformances.descriptor(of: SessionsTool.self) })
         #expect(declared.filter { !descriptors.contains($0.descriptor) }.map(\.name) == [])
-        #expect(declared.filter(\.isClass).map(\.name) == [], "the search cannot find a subclass of a tool")
+        #expect(declared.filter(\.isClass).map(\.name) == [], "a tool type must be a struct or an enum")
     }
 
     /// A type that gets its conformance from an extension.
