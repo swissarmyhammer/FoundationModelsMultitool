@@ -379,8 +379,8 @@ extension SessionsToolText {
         return text
     }
 
-    /// Each text at a `text` key of a value, at each depth, in the order of the
-    /// keys.
+    /// Each text at a `text` key of a value, at each depth, in the order of
+    /// ``orderedFields(_:)``.
     ///
     /// - Parameter value: The value.
     /// - Returns: The texts.
@@ -388,11 +388,27 @@ extension SessionsToolText {
         guard case .object(let fields) = value else {
             return []
         }
-        return fields.sorted { $0.key < $1.key }.flatMap { key, value -> [String] in
+        return orderedFields(fields).flatMap { key, value -> [String] in
             if key == "text", case .string(let text) = value {
                 return [text]
             }
             return textValues(in: value)
+        }
+    }
+
+    /// The fields of an object in the order of a reader. An
+    /// `OperationValue` has a list as an object whose keys are the positions.
+    ///
+    /// - Parameter fields: The fields.
+    /// - Returns: The fields with a whole number as the key, in the order of the
+    ///   numbers, and then the other fields in the order of the text of their
+    ///   keys. Two keys with the same number are in the order of their text.
+    private static func orderedFields(
+        _ fields: [String: OperationValue]
+    ) -> [(key: String, value: OperationValue)] {
+        fields.sorted { left, right in
+            let (leftNumber, rightNumber) = (Int(left.key) ?? .max, Int(right.key) ?? .max)
+            return leftNumber == rightNumber ? left.key < right.key : leftNumber < rightNumber
         }
     }
 
@@ -404,8 +420,8 @@ extension SessionsToolText {
         topLevelText("status", in: value).map { " (\(word: $0))" } ?? ""
     }
 
-    /// Each item of a plan, `"<content>" (<status>)`, in the order of the
-    /// keys.
+    /// Each item of a plan, `"<content>" (<status>)`, in the order of
+    /// ``orderedFields(_:)``.
     ///
     /// The host gives the list of the items as an object with the index of each
     /// item as its key. An item is an object with a text at the key `content`.
@@ -419,7 +435,7 @@ extension SessionsToolText {
         if let content = topLevelText("content", in: value) {
             return ["\(content)\(status(of: value))"]
         }
-        return fields.sorted { $0.key < $1.key }.flatMap { planItems(in: $0.value) }
+        return orderedFields(fields).flatMap { planItems(in: $0.value) }
     }
 
     /// The answer of `continue external session`.

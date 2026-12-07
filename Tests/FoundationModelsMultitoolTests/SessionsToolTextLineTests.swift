@@ -411,6 +411,40 @@ struct SessionsToolTextLineTests {
         #expect(SessionsToolText.singleLine("\(word: word)") == shown)
     }
 
+    // MARK: - The plan
+
+    /// The number of items of a plan whose last positions have two digits.
+    private static let planItemCount = 12
+
+    @Test("the items of a plan are in the order of their positions, and then of the keys that are no number")
+    func thePlanItemsAreInOrder() {
+        let named = ["b", "a"].map { ($0, OperationValue.object(["content": .string("item \($0)")])) }
+        let numbered = (0..<Self.planItemCount).map {
+            ("\($0)", OperationValue.object(["content": .string("item \($0)")]))
+        }
+        let entries = Dictionary(uniqueKeysWithValues: named + numbered)
+
+        let answer = Self.turnAnswer(
+            SessionTranscriptEntry(
+                kind: "plan", timestamp: Fixtures.fixedDate, payload: .object(["entries": .object(entries)])))
+
+        let items = (0..<Self.planItemCount).map { "\"item \($0)\"" } + ["\"item a\"", "\"item b\""]
+        #expect(answer.contains("\nplan: \(items.joined(separator: "; "))\n"), "answer: \(answer)")
+    }
+
+    @Test("the text blocks of an entry are in the order of their positions")
+    func theTextBlocksAreInOrder() {
+        let blocks = (0..<Self.planItemCount).map { ("\($0)", OperationValue.object(["text": .string("\($0)")])) }
+        let content = OperationValue.object(Dictionary(uniqueKeysWithValues: blocks))
+
+        let answer = Self.turnAnswer(
+            SessionTranscriptEntry(
+                kind: "tool_call_update", timestamp: Fixtures.fixedDate, payload: .object(["content": content])))
+
+        let text = (0..<Self.planItemCount).map(String.init).joined(separator: " ")
+        #expect(answer.contains("\ntool result: \"\(text)\"\n"), "answer: \(answer)")
+    }
+
     /// The fence keeps the line breaks of the text, and the text cannot close
     /// it.
     @Test("a text of an entry with more than one line stands in a fence", arguments: lineBreaks)
