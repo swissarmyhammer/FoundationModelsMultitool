@@ -287,7 +287,11 @@ struct ReadExternalSession {
     var turns: Int?
 
     /// The number of the first message to give, in place of turns.
-    @Guide(description: SessionsToolText.messageOffset)
+    @Guide(
+        description: """
+            Optional. The number of the first message to give, from 1. It gives messages in place of turns. Do not \
+            give it with fromTurn or turns.
+            """)
     var offset: Int?
 
     /// The entry id of the first message to give, in place of turns.

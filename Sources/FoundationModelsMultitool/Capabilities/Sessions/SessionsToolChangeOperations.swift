@@ -48,8 +48,8 @@ struct AddSession {
     /// The working folder of the new session.
     @Guide(
         description: """
-            Optional. The absolute path of the existing folder of the new session. ~ expands. The default is your \
-            folder.
+            Optional. The absolute path of the existing folder of the new session. ~ expands, and . is refused. The \
+            default is your folder.
             """)
     var folder: String?
 
@@ -59,7 +59,7 @@ struct AddSession {
     var message: String
 
     /// The tags of the new session.
-    @Guide(description: SessionsToolText.fullTagList)
+    @Guide(description: "Optional. The tags of the new session. \(SessionsToolText.tagRule)")
     var tags: [String]?
 
     /// The title of the new session.
@@ -271,7 +271,7 @@ extension UnpinSession {
         """)
 struct RemoveSession {
     /// The session to archive: its id, its short id or its slug.
-    @Guide(description: SessionsToolText.requiredSessionReference)
+    @Guide(description: SessionsToolText.archivedSessionReference)
     var id: String
 }
 
@@ -295,7 +295,7 @@ extension RemoveSession {
         """)
 struct ArchiveSession {
     /// The session to archive: its id, its short id or its slug.
-    @Guide(description: SessionsToolText.requiredSessionReference)
+    @Guide(description: SessionsToolText.archivedSessionReference)
     var id: String
 }
 
@@ -319,12 +319,12 @@ extension ArchiveSession {
     verb: "unarchive", noun: "session",
     description: """
         Unarchive a session: show it again in the lists. It stays a recorded session until a client opens it. \
-        Its transcript and its inbox are as they were. A short id and a slug name only an archived session.
+        Its transcript and its inbox are as they were.
         """)
 struct UnarchiveSession {
     /// The archived session: its id, or its short id or its slug, which
     /// name only an archived session.
-    @Guide(description: SessionsToolText.requiredSessionReference)
+    @Guide(description: SessionsToolText.unarchivedSessionReference)
     var id: String
 }
 

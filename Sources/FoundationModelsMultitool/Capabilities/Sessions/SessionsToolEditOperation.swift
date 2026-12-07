@@ -34,7 +34,11 @@ struct EditSession {
     var title: String?
 
     /// The full list of the tags after the call.
-    @Guide(description: SessionsToolText.fullTagList)
+    @Guide(
+        description: """
+            Optional. The full list of the tags. It replaces the old list: a tag that is not in it goes away, and an \
+            empty list removes each tag. \(SessionsToolText.tagRule)
+            """)
     var tags: [String]?
 
     /// Whether the session is in the Pinned list.

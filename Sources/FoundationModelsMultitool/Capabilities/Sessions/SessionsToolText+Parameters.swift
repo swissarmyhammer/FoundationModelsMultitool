@@ -5,6 +5,10 @@
 // text has only that text. A parameter with different texts has each text with
 // the names of its operations, which costs tokens in each session. So an
 // operation has its own text only when its behavior is different.
+//
+// The schema does not have the descriptions of the operations. Thus a rule that
+// decides if a call is accepted, or what a call removes, is in the text of the
+// parameter, and not only in the description of the operation.
 
 import FoundationModelsExtras
 
@@ -15,11 +19,6 @@ extension SessionsToolText {
         \(SessionQuery.defaultLimit).
         """
 
-    /// The `offset` guide of a read of messages.
-    static let messageOffset = """
-        Optional. The number of the first message to give, from 1. Do not give it with fromTurn or turns.
-        """
-
     /// The `thoughts` guide of a read and of an export.
     static let includedThoughts = "Optional. True to include the thoughts of the agent. The default is false."
 
@@ -28,11 +27,6 @@ extension SessionsToolText {
 
     /// The `title` guide of an operation that can have no title.
     static let optionalTitle = "Optional. The title of the session."
-
-    /// The `tags` guide of `add session` and `edit session`.
-    static let fullTagList = """
-        Optional. The full list of the tags of the session after the call. An empty list is no tags.
-        """
 
     /// The `folder` guide of an operation that finds sessions.
     static let foundFolder = """

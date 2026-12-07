@@ -36,7 +36,7 @@ struct SessionsSharedParameterTests {
     private static func statedBehavior(in text: String) -> WithNoID {
         guard text.hasPrefix("Optional. ") else { return .needsID }
         if text.contains("With no id, you get the list of the sessions.") { return .list }
-        return text.contains("The default is your session.") ? .callerSession : .other(text)
+        return text.contains("The default is your session") ? .callerSession : .other(text)
     }
 
     /// What an operation with an optional `id` does with no `id`, from the

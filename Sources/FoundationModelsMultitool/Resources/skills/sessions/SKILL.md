@@ -178,7 +178,7 @@ Run the API tests again.
   - `query`: the search text. It is necessary.
   - `folder`: the absolute path of the folder of the sessions, or `.` for the folder of your session. It is optional.
   - `archived`: `true` to also search the archived sessions. The default is `false`.
-  - `limit`: the most sessions to give, 1 or more. The default is 20.
+  - `limit`: the most sessions of this server to give, 1 or more. The default is 20. The sessions of other agents do not count.
 - The `query` takes words and these tokens:
   - `"a phrase"`: a hit must have the phrase.
   - `-word`: a hit must not have the word.

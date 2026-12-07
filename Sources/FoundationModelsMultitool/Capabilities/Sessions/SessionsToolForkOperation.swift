@@ -31,7 +31,7 @@ import ULID
         """)
 struct ForkSession {
     /// The session to fork: its id, its short id or its slug.
-    @Guide(description: SessionsToolText.optionalSessionReference)
+    @Guide(description: SessionsToolText.forkSourceReference)
     var id: String?
 
     /// The first prompt of the fork.

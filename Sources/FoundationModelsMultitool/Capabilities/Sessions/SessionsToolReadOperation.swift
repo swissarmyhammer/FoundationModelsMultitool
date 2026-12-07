@@ -159,7 +159,7 @@ struct ExternalTranscriptReading: Sendable {
         Read the transcript of a session of this server, message by message, as you read a file line by line. Gives \
         each message in full with its number, its kind, its author and its date, then the offset of the next \
         message. Each user message, agent response, thought, message from another session, tool call and plan is \
-        one message, and a message keeps its number with and without the thoughts.
+        one message.
         """)
 struct ReadSession {
     /// The session to read: its id, its short id or its slug.
@@ -167,7 +167,11 @@ struct ReadSession {
     var id: String?
 
     /// The number of the first message.
-    @Guide(description: SessionsToolText.messageOffset)
+    @Guide(
+        description: """
+            Optional. The number of the first message to give, from 1. The default is 1. The numbers are the same with \
+            and without the thoughts.
+            """)
     var offset: Int?
 
     /// The entry id of the first message.

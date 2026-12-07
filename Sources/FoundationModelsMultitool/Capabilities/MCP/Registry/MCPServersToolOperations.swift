@@ -12,8 +12,10 @@ import Operations
 
 // MARK: - The shared texts
 
-/// The texts of the parameters of the `mcpServers` tool. Each text is true for
-/// each operation that has the parameter, so the schema has it one time.
+/// The texts of the parameters of the `mcpServers` tool. Operations with the
+/// same rule use one text, so the schema has it one time. A value of
+/// `edit mcp server` can remove other values, also the references to secrets,
+/// and its text says it.
 private enum MCPServersParameterText {
     /// The `name` guide.
     static let name = """
@@ -23,14 +25,36 @@ private enum MCPServersParameterText {
     /// The `command` guide.
     static let command = "Optional. The absolute path of the program, for example /opt/homebrew/bin/npx."
 
-    /// The `args` guide.
-    static let arguments = "Optional. The full list of the arguments of the program."
+    /// The `command` guide of `edit mcp server`.
+    static let editedCommand = """
+        Optional. The new absolute path of the program. On a server with a url, it removes the url and each header, \
+        also the secret ones.
+        """
 
-    /// The `env` guide.
-    static let env = "Optional. The full list of the env variables that are not secret, each as NAME=value."
+    /// The `args` guide of `add mcp server`.
+    static let arguments = "Optional. The arguments of the program."
 
-    /// The `url` guide.
+    /// The `args` guide of `edit mcp server`.
+    static let editedArguments = "Optional. The new arguments of the program. They replace all the old arguments."
+
+    /// The `env` guide of `add mcp server`.
+    static let env = "Optional. The env variables that are not secret, each as NAME=value."
+
+    /// The `env` guide of `edit mcp server`.
+    static let editedEnv = """
+        Optional. The new env variables that are not secret, each as NAME=value. They replace the WHOLE env: each old \
+        variable that you do not give is removed, also each secret one. To keep a secret variable, name it in \
+        secretEnv in the same call, and the user gives its value again.
+        """
+
+    /// The `url` guide of `add mcp server`.
     static let url = "Optional. The http or https url of a remote MCP server."
+
+    /// The `url` guide of `edit mcp server`.
+    static let editedURL = """
+        Optional. The new http or https url. On a server with a command, it removes the command, its arguments and \
+        its whole env, also the secret variables.
+        """
 
     /// The `secretHeaders` guide.
     static let secretHeaders = """
@@ -167,19 +191,19 @@ struct EditMCPServer {
     var newName: String?
 
     /// The new stdio command.
-    @Guide(description: MCPServersParameterText.command)
+    @Guide(description: MCPServersParameterText.editedCommand)
     var command: String?
 
     /// The new stdio arguments.
-    @Guide(description: MCPServersParameterText.arguments)
+    @Guide(description: MCPServersParameterText.editedArguments)
     var args: [String]?
 
     /// The new plain env values.
-    @Guide(description: MCPServersParameterText.env)
+    @Guide(description: MCPServersParameterText.editedEnv)
     var env: [String]?
 
     /// The new http url.
-    @Guide(description: MCPServersParameterText.url)
+    @Guide(description: MCPServersParameterText.editedURL)
     var url: String?
 
     /// The headers that need a new secret.

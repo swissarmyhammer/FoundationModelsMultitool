@@ -32,7 +32,7 @@ struct ToolParameterDescriptionTests {
     ///
     /// - Returns: The tools.
     /// - Throws: What a tool or the registry throws.
-    private static func tools() throws -> [any Tool] {
+    static func tools() throws -> [any Tool] {
         let root = TestSupport.makeTemporaryDirectory(named: directoryName)
         let snapshots = SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: directoryName))
         let servers = MCPServerRegistry(storage: InMemoryMCPServerStorage([]))
