@@ -5,7 +5,7 @@ mcpServers: edit mcp server
 mcpServers: remove mcp server
   Delete one MCP server with all its settings from this Mac, with no undo.
 mcpServers: enable mcp server
-  Turn on and connect one MCP server, so that sessions run its program or connect to its url with no new approval.
+  Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval.
 mcpServers: disable mcp server
   Turn off and disconnect one MCP server and keep its settings, so that sessions do not have its tools.
 mcpServers: tag mcp server

@@ -13,7 +13,7 @@ mcpServers.command
     edit mcp server: Optional. The new absolute path of the program. On a server with a url, it removes the url and each header, also the secret ones.
 
 mcpServers.cursor
-  operations: list mcp servers, search mcp servers
+  operations: list mcp servers, search mcp servers, list diagnostics
   text:
     Optional. The cursor of the next page, from the answer before.
 
@@ -37,7 +37,7 @@ mcpServers.id
     The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
 
 mcpServers.limit
-  operations: list mcp servers, search mcp servers
+  operations: list mcp servers, search mcp servers, list diagnostics
   text:
     Optional. The most servers of the page. The default is 10.
 

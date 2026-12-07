@@ -92,7 +92,9 @@ struct MCPServersNameTests {
         NameCase(op: "remove mcp server", coordinate: "Mutation.removeMCPServer"),
         NameCase(op: "enable mcp server", coordinate: "Mutation.updateMCPServer", onlyEndpoint: switchNames),
         NameCase(op: "disable mcp server", coordinate: "Mutation.updateMCPServer", onlyEndpoint: switchNames),
-        NameCase(op: "list diagnostics", coordinate: "Query.diagnostics"),
+        NameCase(
+            op: "list diagnostics", coordinate: "Query.diagnostics", onlyTool: pageNames.tool,
+            onlyEndpoint: pageNames.endpoint),
     ]
 
     /// The operations of the tool with no field yet, each with its reason.

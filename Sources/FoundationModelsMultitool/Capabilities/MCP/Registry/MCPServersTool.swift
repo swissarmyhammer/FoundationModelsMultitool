@@ -186,6 +186,8 @@ struct MCPServersToolContext: Sendable {
             return refusal.text
         } catch let refusal as MCPServersPageError {
             return refusal.description
+        } catch let refusal as PageError {
+            return "\(refusal.code): \(refusal.message)"
         } catch {
             return "The change of the MCP servers failed: \(error.localizedDescription). Nothing changed."
         }

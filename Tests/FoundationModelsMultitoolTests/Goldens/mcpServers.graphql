@@ -38,6 +38,17 @@ type Diagnostic {
   message: String!
 }
 
+"""One page of the findings of the load of the catalog."""
+type DiagnosticPage {
+  """The findings of the page, in the order of the list."""
+  items: [Diagnostic!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+}
+
 """How the host reaches an MCP server."""
 enum MCPServerTransport {
   """A program on this Mac that speaks MCP on stdio."""
@@ -277,13 +288,21 @@ input RemoveMCPServerInput {
 }
 
 type Query {
-  """Each finding of the load of the catalog."""
-  diagnostics: [Diagnostic!]!
+  """
+  Each finding of the load of the catalog, one page at a time, in the order of the list. A finding has no unique id, so the cursor names a position. When the list changed, the call gives INVALID_CURSOR: start again with no cursor.
+  """
+  diagnostics(
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): DiagnosticPage!
 
   """One page of the MCP servers of this Mac, in their stored order."""
   mcpServers(
     """The most servers of the page. The default is 10."""
-    first: Int
+    first: Int = 10
 
     """The nextCursor of the page before. None: the first page."""
     after: String
@@ -305,7 +324,7 @@ type Query {
     query: String!
 
     """The most servers of the page. The default is 10."""
-    first: Int
+    first: Int = 10
 
     """The nextCursor of the page before. None: the first page."""
     after: String

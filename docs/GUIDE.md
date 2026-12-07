@@ -437,6 +437,8 @@ contract, and the two read one table of names (`MCPServerNames`):
   `mcpServerId`, `mcpServerID` and `server`. Its value is the name of the server,
   and the item gives it also as `name`. `server` is another name of the noun:
   `add server` is `add mcp server`.
+- A rename is `edit mcp server` or `updateMCPServer` with `newName`, which has the
+  alias `newId` on the two sides.
 - A list and a search give pages of 10. The tool takes `limit` and `cursor`, and
   the endpoint takes `first` and `after`. `mcpServers` gives an `MCPServerPage`
   with `items` and `nextCursor`, and `searchMCPServers` gives an

@@ -20,14 +20,10 @@ enum MCPServerNames {
     /// The key of an item of the catalog contract.
     private static let idParameter = "id"
 
-    /// The verb of a search, and its universal alias `find` (the catalog
-    /// contract: "find needs to be a universal alias for search").
-    private static let searchVerbs = ["search": ["find"]]
-
     /// The table of the noun `mcpServer`.
     ///
     /// - The verbs, the key and the search are those of the catalog contract
-    ///   (`NounAliasTable.makeCatalog`), with `find` for `search`. A server
+    ///   (`NounAliasTable.makeCatalog`), which has `find` for `search`. A server
     ///   has no `layer`, `content` and `path`, so the table has no alias of
     ///   them.
     /// - `server` is another name of the noun, and an alias of the key `id`.
@@ -37,7 +33,6 @@ enum MCPServerNames {
     static let server: NounAliasTable = {
         var table = NounAliasTable.makeCatalog(singular: "mcpServer", plural: "mcpServers")
         table.nouns = [shortNoun]
-        table.verbs.merge(searchVerbs) { existing, added in existing + added }
         table.parameters = [idParameter: table.parameters[idParameter, default: []] + [shortNoun]]
         let contract = table.rootFields
         let field = { (root: String, name: String, operation: any Operations.OperationDefinition.Type, noun: String) in
@@ -65,6 +60,10 @@ enum MCPServerNames {
         table.arguments = table.arguments.reduce(into: [:]) { arguments, entry in
             arguments[entry.key.replacingOccurrences(of: "searchMcpServers", with: "searchMCPServers")] = entry.value
         }
+        // The aliases that only one operation takes, for example `newId` of `newName`, are aliases of the input
+        // fields of its mutation too (rule 1 of the catalog contract).
+        table.arguments["Mutation.updateMCPServer", default: [:]].merge(
+            NounAliasTable.argumentAliases(of: EditMCPServer.self)) { existing, added in existing + added }
         return table
     }()
 

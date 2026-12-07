@@ -62,7 +62,8 @@ struct MCPServersGraphAPI: API {
             }
             .addQuery {
                 Field("mcpServers", at: MCPServersGraphResolver.mcpServers) {
-                    Argument("first", at: \.first).description(firstDescription)
+                    Argument("first", at: \.first).defaultValue(MCPServerPages.defaultLimit)
+                        .description(firstDescription)
                     Argument("after", at: \.after).description(afterDescription)
                 }
                 .description("One page of the MCP servers of this Mac, in their stored order.")
@@ -73,7 +74,8 @@ struct MCPServersGraphAPI: API {
                 Field("searchMCPServers", at: MCPServersGraphResolver.searchMCPServers) {
                     Argument("query", at: \.query)
                         .description(FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
-                    Argument("first", at: \.first).description(firstDescription)
+                    Argument("first", at: \.first).defaultValue(MCPServerPages.defaultLimit)
+                        .description(firstDescription)
                     Argument("after", at: \.after).description(afterDescription)
                 }
                 .description(

@@ -105,28 +105,28 @@ struct MCPServersCatalogTests {
             tool: setup.tool, endpoint: setup.graph, rules: MCPServersGraph.rules, noun: MCPServerNames.server,
             columns: [.enabled, .diagnostics, .search], oneSided: MCPServersCatalogTests.oneSided)
 
+        #expect(problems.filter { !Self.selectionLetterProblems.contains($0) } == [])
         withKnownIssue(
             """
-            Extras finds the operations and the fields by the letters of mcpServer, not by its words \
-            (Extras card for the compare by words, id to come)
+            Extras c9bcdd0 finds the aliases of an argument by words, but the aliases of a root field (a selection) \
+            by letters, so it asks addMcpServer for the aliases of addMCPServer: the Extras card of the compare by \
+            words, 01M98DVTSP75F6S43JQ42C25A8
             """
         ) {
-            #expect(problems.filter(Self.comesFromTheLetters) == [])
+            #expect(problems.filter(Self.selectionLetterProblems.contains) == [])
         }
-        #expect(problems.filter { !Self.comesFromTheLetters($0) } == [])
     }
 
-    /// Tells if a problem of the check comes from the compare by letters: the
-    /// check looks for `list mcpServers` and `addMcpServer`, where the tool has
-    /// `list mcp servers` and the endpoint has `addMCPServer`. Each name that
-    /// the check then cannot find in the tool or in the endpoint is such a
-    /// problem too.
-    ///
-    /// - Parameter problem: The problem.
-    /// - Returns: `true` for a problem of the compare by letters.
-    private static func comesFromTheLetters(_ problem: String) -> Bool {
-        problem.contains("mcpServer") || problem.contains("McpServer") || problem.hasSuffix("does not have it.")
-    }
+    /// The problems of the lookup by letters of the aliases of a root field in
+    /// Extras c9bcdd0. Only these exact texts are known: each other problem
+    /// fails the test, and the known issue fails when Extras finds them by
+    /// words.
+    private static let selectionLetterProblems: Set = [
+        "The field Mutation.addMcpServer has no alias createMcpServer.",
+        "The field Mutation.removeMcpServer has no alias deleteMcpServer.",
+        "The field Mutation.updateMcpServer has no alias editMcpServer.",
+        "The field Query.searchMcpServers has no alias findMcpServers.",
+    ]
 
     /// The names that only one side has, each with its reason.
     static let oneSided: Set<GraphQLCatalogOneSidedName> = [
@@ -237,10 +237,11 @@ struct MCPServersCatalogTests {
         let broken = MCPServerEntry(name: "local", transport: .stdio(command: "npx", args: [], env: [:]))
         let setup = try Setup([broken])
 
-        let reply = try await setup.run("{ diagnostics { code severity id } }")
+        let reply = try await setup.run("{ diagnostics { items { code severity id } nextCursor } }")
         let tool = try await setup.call("list diagnostics")
 
-        #expect(try reply.list("diagnostics").first?["code"] as? String == "RELATIVE_COMMAND")
+        let items = try #require(try reply.object("diagnostics")["items"] as? [[String: Any]])
+        #expect(items.first?["code"] as? String == "RELATIVE_COMMAND")
         #expect(tool.contains("local ERROR RELATIVE_COMMAND"), "tool: \(tool)")
     }
 

@@ -114,10 +114,11 @@ extension ListMCPServers {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let servers = try await context.registry.list()
+            // The page arguments are checked first, as the endpoint does: a wrong cursor is wrong also for no server.
+            let page = try MCPServerPages.page(of: servers, limit: limit, cursor: cursor)
             guard !servers.isEmpty else {
                 return "This Mac has no MCP server. Add one with addMcpServer."
             }
-            let page = try MCPServerPages.page(of: servers, limit: limit, cursor: cursor)
             let lines = await MCPServersToolText.lines(of: page.items, in: context.registry)
             return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString)
         }
@@ -191,25 +192,38 @@ extension SearchMCPServers {
 @Generable
 @Operation(
     verb: "list", noun: "diagnostics",
-    description: "List each rule that a stored MCP server breaks, also for a server that does not connect.",
+    description: "List each rule that a stored MCP server breaks, also for a server that does not connect, a page at a time.",
     isReadOnly: true)
-struct ListMCPServerDiagnostics {}
+struct ListMCPServerDiagnostics {
+    /// The most findings of the page.
+    @Guide(description: MCPServersParameterText.limit)
+    @OperationParam(aliases: ["first"])
+    var limit: Int?
+
+    /// The cursor of the page.
+    @Guide(description: MCPServersParameterText.cursor)
+    @OperationParam(aliases: ["after"])
+    var cursor: String?
+}
 
 extension ListMCPServerDiagnostics {
-    /// Lists the findings.
+    /// Lists one page of the findings, with the pages of `Query.diagnostics`
+    /// (`CatalogDiagnostic.page(of:request:)` of Extras).
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: One line for each finding, or the text of no finding.
+    /// - Returns: One line for each finding and the cursor of the next page,
+    ///   the text of no finding, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let findings = try await context.registry.diagnostics()
+            let page = try CatalogDiagnostic.page(of: findings, request: PageRequest(size: limit, cursor: cursor))
             guard !findings.isEmpty else {
                 return "No MCP server breaks a rule."
             }
-            return findings.map { finding in
+            let lines = page.items.map { finding in
                 "- \(finding.id?.text ?? "") \(finding.severity.rawValue) \(finding.code): \(finding.message)"
             }
-            .joined(separator: "\n")
+            return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString, items: "findings")
         }
     }
 }
@@ -572,8 +586,8 @@ enum MCPServersToolText {
     ///   - nextCursor: The cursor of the next page, or `nil` on the last page.
     ///   - op: The op string of the operation, for the call of the next page.
     /// - Returns: The text.
-    static func page(_ lines: [String], nextCursor: String?, op: String) -> String {
-        let more = nextCursor.map { ["More servers: call \(op) again with the cursor \($0)."] } ?? []
+    static func page(_ lines: [String], nextCursor: String?, op: String, items: String = "servers") -> String {
+        let more = nextCursor.map { ["More \(items): call \(op) again with the cursor \($0)."] } ?? []
         return (lines + more).joined(separator: "\n")
     }
 

@@ -107,12 +107,15 @@ struct MCPServersAliasTests {
         ],
         nouns: ["server"],
         parameters: ["id": ["name", "mcpServerName", "mcpServerId", "mcpServerID", "server"]],
-        operationParameters: ["search": ["query": ["text", "q"], "limit": ["first"], "cursor": ["after"]]],
+        operationParameters: [
+            "search": ["query": ["text", "q"], "limit": ["first"], "cursor": ["after"]],
+            "list": ["limit": ["first"], "cursor": ["after"]],
+        ],
         rootFields: [
             "Query": [
                 "mcpServers": ["listMcpServers", "allMcpServers", "servers", "listServers", "allServers"],
                 "mcpServer": ["getMcpServer", "showMcpServer", "server", "showServer", "getServer"],
-                "searchMCPServers": ["searchServers", "findMcpServers", "findServers"],
+                "searchMCPServers": ["findMcpServers", "searchServers", "findServers"],
                 "diagnostics": ["listDiagnostics"],
                 "cursor": [],
             ],
@@ -129,6 +132,9 @@ struct MCPServersAliasTests {
             "Subscription": ["changes": ["mcpServerChanges", "mcpServersChanges"]],
         ],
         arguments: [
+            "Query.diagnostics": ["first": ["limit"], "after": ["cursor"]],
+            "Query.mcpServers": ["first": ["limit"], "after": ["cursor"]],
+            "Mutation.updateMCPServer": ["newName": ["newId"]],
             "Query.searchMCPServers": ["query": ["text", "q"], "first": ["limit"], "after": ["cursor"]],
             "Subscription.changes": ["after": ["since"]],
         ])
