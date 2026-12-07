@@ -157,7 +157,7 @@ struct TagSession {
     var id: String?
 
     /// The tags to add.
-    @Guide(description: "The tags to add. Each tag has 1 to 64 characters: letters, digits, -, _, : and .")
+    @Guide(description: "The tags to add. \(SessionsToolText.tagRule)")
     var tags: [String]
 }
 

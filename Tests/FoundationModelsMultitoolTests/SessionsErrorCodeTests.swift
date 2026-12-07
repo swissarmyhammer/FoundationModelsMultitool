@@ -84,7 +84,7 @@ struct SessionsErrorCodeTests {
             oldCode: "INVALID_VALUE", code: "INVALID_SESSION", words: ["kind", "root, subagent, fork"],
             payload: #"{"op": "list sessions", "kind": "wrong"}"#, document: nil),
         CodeCase(
-            oldCode: "INVALID_TAG", code: "INVALID_SESSION", words: ["tags", "1 to 64 characters", "my tag"],
+            oldCode: "INVALID_TAG", code: "INVALID_SESSION", words: ["tags", "A tag has 1 to", "my tag"],
             payload: #"{"op": "tag session", "id": "\#(targetID.ulidString)", "tags": ["my tag"]}"#,
             document: #"mutation { tagSession(input: {id: "\#(targetID.ulidString)", tags: ["my tag"]}) { id } }"#),
         CodeCase(

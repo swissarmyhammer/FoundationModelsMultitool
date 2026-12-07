@@ -289,13 +289,17 @@ enum SessionsToolInput {
         Set((texts ?? []).compactMap { nonBlank(bare($0, prefix: tagPrefix)) })
     }
 
-    /// The tags of `texts`, as ``tagSet(_:)`` reads them, at least one.
+    /// The tags of `texts` for a change of a session, at least one. A text
+    /// that is equal to a tag of the session is that tag. Each other text is
+    /// the tag that ``tagSet(_:)`` reads.
     ///
-    /// - Parameter texts: The tags.
+    /// - Parameters:
+    ///   - texts: The tags.
+    ///   - stored: The tags of the session.
     /// - Returns: The tags.
     /// - Throws: ``SessionsRefusal`` when no text is a tag.
-    static func tags(_ texts: [String]) throws(SessionsRefusal) -> Set<String> {
-        let tags = tagSet(texts)
+    static func tags(_ texts: [String], of stored: Set<String>) throws(SessionsRefusal) -> Set<String> {
+        let tags = stored.intersection(texts).union(tagSet(texts.filter { !stored.contains($0) }))
         guard !tags.isEmpty else {
             throw SessionsRefusal(.invalidSession, SessionsToolText.noTags)
         }
