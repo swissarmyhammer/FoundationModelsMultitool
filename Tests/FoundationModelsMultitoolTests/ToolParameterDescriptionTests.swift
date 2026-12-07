@@ -22,7 +22,7 @@ struct ToolParameterDescriptionTests {
 
     /// The tool types with no parameters of their own: the schema comes from
     /// an MCP server or from the tool that the type wraps.
-    private static let forwardingTypes: Set<String> = ["MCPTool", "RunToCompletionInnerTool"]
+    private static let forwardingTypes: [any Tool.Type] = [MCPTool.self, RunToCompletionInnerTool<MCPTool>.self]
 
     // MARK: - The tools
 
@@ -97,23 +97,37 @@ struct ToolParameterDescriptionTests {
 
     @Test("each tool type of the module is in the check of the descriptions")
     func eachToolTypeIsInTheCheck() throws {
-        let declared = ToolConformances.typeNames(in: "FoundationModelsMultitool")
-        let checked = try Self.tools().map(ToolConformances.typeName)
+        let declared = ToolConformances.types(in: "FoundationModelsMultitool")
+        let checked = try Self.tools().map { type(of: $0) as any Tool.Type } + Self.forwardingTypes
+        let descriptors = Set(checked.compactMap(ToolConformances.descriptor))
 
-        #expect(declared.contains("SessionsTool"))
-        #expect(declared.subtracting(checked).subtracting(Self.forwardingTypes) == [])
+        #expect(declared.contains { $0.descriptor == ToolConformances.descriptor(of: SessionsTool.self) })
+        #expect(declared.filter { !descriptors.contains($0.descriptor) }.map(\.name) == [])
+        #expect(declared.filter(\.isClass).map(\.name) == [], "the search cannot find a subclass of a tool")
     }
 
     /// A type that gets its conformance from an extension.
     fileprivate struct ExtendedTool<Value: Sendable>: Sendable {}
 
-    @Test("the search of the tool types finds a type that names only a refined protocol, and a generic type with an extension")
-    func theSearchFindsEachForm() {
-        let found = ToolConformances.typeNames(in: "FoundationModelsMultitoolTests")
+    /// A generic type with a tool.
+    private enum Outer<Value: Sendable> {
+        /// A tool with the name of the type in the suite.
+        struct ExtendedTool: TestTool {}
+    }
 
+    @Test("the search of the tool types finds each form of a type, and two types with one name are two types")
+    func theSearchFindsEachForm() throws {
+        let found = Set(ToolConformances.types(in: "FoundationModelsMultitoolTests").map(\.descriptor))
+        let types: [any Tool.Type] = [
+            ExtendedTool<Int>.self, Outer<Int>.ExtendedTool.self, String.ExtendedTool.self,
+        ]
+        let descriptors = try types.map { try #require(ToolConformances.descriptor(of: $0)) }
+
+        #expect(found.isSuperset(of: descriptors))
+        #expect(Set(descriptors).count == types.count)
         #expect(
-            found.isSuperset(of: ["NotesOperationTool", "ToolParameterDescriptionTests.ExtendedTool"]),
-            "found: \(found.sorted())")
+            ToolConformances.descriptor(of: ExtendedTool<Int>.self)
+                == ToolConformances.descriptor(of: ExtendedTool<String>.self))
     }
 
     @Test("a description that is a constant is in the schema")
@@ -121,13 +135,6 @@ struct ToolParameterDescriptionTests {
         let operation = try #require(PinSession.parameterMetadata.first { $0.name == "id" })
 
         #expect(operation.description == SessionsToolText.optionalSessionReference)
-    }
-
-    @Test("the name of the type of a tool is its name in the conformance records")
-    func theTwoNamesAreTheSame() {
-        let name = ToolConformances.typeName(of: ExtendedTool<Int>())
-
-        #expect(name == "ToolParameterDescriptionTests.ExtendedTool")
     }
 
     @Test("the text of the tags of tag session has the limit and the punctuation of the tag rule")
@@ -141,10 +148,20 @@ struct ToolParameterDescriptionTests {
     }
 }
 
-extension ToolParameterDescriptionTests.ExtendedTool: Tool {
-    var name: String { "extended" }
+/// A tool of a test, which refines `Tool` and is never called.
+private protocol TestTool: Tool where Arguments == GeneratedContent, Output == String {}
+
+extension TestTool {
+    var name: String { "test" }
     var description: String { "A tool of a test." }
     var parameters: GenerationSchema { GeneratedContent.generationSchema }
 
     func call(arguments: GeneratedContent) async throws -> String { "" }
+}
+
+extension ToolParameterDescriptionTests.ExtendedTool: TestTool {}
+
+extension String {
+    /// A tool in an extension of a type of another module.
+    fileprivate struct ExtendedTool: TestTool {}
 }
