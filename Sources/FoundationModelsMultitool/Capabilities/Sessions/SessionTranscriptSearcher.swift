@@ -21,8 +21,8 @@ import ULID
 
 /// Searches the transcripts of the sessions that this server records.
 ///
-/// A host gives one to ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)``
-/// and to ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)``. With no searcher, the
+/// A host gives one to ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``
+/// and to ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``. With no searcher, the
 /// `search sessions` operation gives a corrective that names the UI command
 /// Search (⌘F).
 ///

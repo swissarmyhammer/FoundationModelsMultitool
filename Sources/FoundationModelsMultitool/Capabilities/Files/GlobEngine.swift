@@ -782,6 +782,9 @@ struct GlobPattern {
     ///
     /// Compares by the first Unicode scalar; when case-insensitive, both the
     /// lowercase and uppercase forms of the character are tried against the range.
+    /// A form can have more than one character (the upper case of ß is SS), thus
+    /// the comparison takes the first scalar of the text, and makes no
+    /// `Character` of it.
     ///
     /// - Parameters:
     ///   - character: the character to test.
@@ -795,7 +798,7 @@ struct GlobPattern {
         through high: Character,
         caseSensitive: Bool
     ) -> Bool {
-        func scalarInRange(_ candidate: Character) -> Bool {
+        func scalarInRange(_ candidate: String) -> Bool {
             guard
                 let value = candidate.unicodeScalars.first?.value,
                 let lowValue = low.unicodeScalars.first?.value,
@@ -805,8 +808,8 @@ struct GlobPattern {
             }
             return value >= lowValue && value <= highValue
         }
-        if scalarInRange(character) { return true }
+        if scalarInRange(String(character)) { return true }
         guard !caseSensitive else { return false }
-        return scalarInRange(Character(character.lowercased())) || scalarInRange(Character(character.uppercased()))
+        return scalarInRange(character.lowercased()) || scalarInRange(character.uppercased())
     }
 }

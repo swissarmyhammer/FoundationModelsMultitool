@@ -664,8 +664,9 @@ extension SessionsGraphAPI {
             at: { (change: ExternalSessionChange) in
                 { (context: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
                     -> SessionsGraphExternalSessionChange in
+                    // One read of the access for the event, so each row has the same access.
                     SessionsGraphExternalSessionChange(
-                        change, changed: try await context.sessions.hidingContinuations(of: change.changed))
+                        change, changed: try await context.sessions.now.hidingContinuations(of: change.changed))
                 }
             },
             atSub: SessionsGraphResolver.externalSessionChanges

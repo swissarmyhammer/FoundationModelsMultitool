@@ -60,7 +60,7 @@ struct ListSessions {
     var includeRecorded: Bool?
 
     /// The most sessions to give.
-    @Guide(description: SessionsToolText.itemLimit)
+    @Guide(description: SessionsToolText.pageLimit)
     var limit: Int?
 
     /// The cursor of the page.
@@ -76,8 +76,9 @@ extension ListSessions {
     ///
     /// A `state` of `archived` also finds the sessions that are not live,
     /// because an archived session is never live. A `limit` under 1 is 1. With
-    /// no `limit`, the answer has the sessions that fit in the room of the
-    /// call.
+    /// no `limit`, the page has ``SessionsToolInput/defaultPageSize``
+    /// sessions. A page that does not fit in the room of the call gives its
+    /// first sessions that fit.
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The lines, and the next call when more sessions match, or
@@ -100,7 +101,7 @@ extension ListSessions {
                     next: lastID.map(SessionListCursor.init(after:)))
             }
             return try await SessionsToolPageText.fitted(
-                count: summaries.count, hasLimit: limit != nil, whole: page(summaries.count), page: page)
+                count: summaries.count, whole: page(summaries.count), page: page)
         } catch {
             return SessionsToolText.corrective(for: error)
         }
@@ -119,7 +120,8 @@ extension ListSessions {
             state: try SessionsToolInput.state(state),
             parentID: try SessionsToolInput.sessionID(parent, parameter: SessionsToolText.parentParameter),
             startedBy: try SessionsToolInput.sessionID(startedBy, parameter: SessionsToolText.startedByParameter))
-        return SessionsToolInput.listQuery(filter, includeRecorded: includeRecorded, limit: limit)
+        return SessionsToolInput.listQuery(
+            filter, includeRecorded: includeRecorded, limit: limit ?? SessionsToolInput.defaultPageSize)
     }
 }
 
