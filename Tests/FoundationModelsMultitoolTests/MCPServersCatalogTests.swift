@@ -105,28 +105,8 @@ struct MCPServersCatalogTests {
             tool: setup.tool, endpoint: setup.graph, rules: MCPServersGraph.rules, noun: MCPServerNames.server,
             columns: [.enabled, .diagnostics, .search], oneSided: MCPServersCatalogTests.oneSided)
 
-        #expect(problems.filter { !Self.selectionLetterProblems.contains($0) } == [])
-        withKnownIssue(
-            """
-            Extras c9bcdd0 finds the aliases of an argument by words, but the aliases of a root field (a selection) \
-            by letters, so it asks addMcpServer for the aliases of addMCPServer: the Extras card of the compare by \
-            words, 01M98DVTSP75F6S43JQ42C25A8
-            """
-        ) {
-            #expect(problems.filter(Self.selectionLetterProblems.contains) == [])
-        }
+        #expect(problems == [])
     }
-
-    /// The problems of the lookup by letters of the aliases of a root field in
-    /// Extras c9bcdd0. Only these exact texts are known: each other problem
-    /// fails the test, and the known issue fails when Extras finds them by
-    /// words.
-    private static let selectionLetterProblems: Set = [
-        "The field Mutation.addMcpServer has no alias createMcpServer.",
-        "The field Mutation.removeMcpServer has no alias deleteMcpServer.",
-        "The field Mutation.updateMcpServer has no alias editMcpServer.",
-        "The field Query.searchMcpServers has no alias findMcpServers.",
-    ]
 
     /// The names that only one side has, each with its reason.
     static let oneSided: Set<GraphQLCatalogOneSidedName> = [
