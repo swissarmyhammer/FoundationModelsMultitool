@@ -351,8 +351,11 @@ final class FakeExternalSessionHost: ExternalSessionHost {
                 && (query.folder.map { $0.path == session.cwd?.path } ?? true)
                 && (query.automated || !session.isAutomated)
         }
+        // The limit is optional in a newer FoundationModelsExtras. This form compiles with the two types.
+        let limit: Int? = query.limit
+        let page = limit.map { Array(matching.prefix($0)) } ?? matching
         return ExternalSessionPage(
-            sessions: Array(matching.prefix(query.limit)), indexState: indexState, nextCursor: nextCursor,
+            sessions: page, indexState: indexState, nextCursor: nextCursor,
             unreadableSources: unreadableSources, folderIndexState: query.folder == nil ? nil : folderIndexState)
     }
 

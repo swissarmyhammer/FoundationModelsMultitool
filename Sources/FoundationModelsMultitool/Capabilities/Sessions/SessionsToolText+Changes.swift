@@ -65,7 +65,7 @@ extension SessionsToolText {
     /// - Parameter summary: The new session.
     /// - Returns: The answer.
     static func started(_ summary: SessionSummary) -> String {
-        singleLine("Started session \(identity(of: summary)). \(own: startSentence)")
+        answer("Started", identity(of: summary), then: startSentence)
     }
 
     /// The answer of `edit session` and of each operation that does a part of
@@ -123,7 +123,7 @@ extension SessionsToolText {
     /// - Parameter summary: The archived session.
     /// - Returns: The answer.
     static func archived(_ summary: SessionSummary) -> String {
-        singleLine("Archived session \(identity(of: summary)). \(own: archiveSentence)")
+        answer("Archived", identity(of: summary), then: archiveSentence)
     }
 
     /// The corrective of `archive session` for a session that is archived
@@ -144,7 +144,7 @@ extension SessionsToolText {
     /// - Parameter summary: The unarchived session.
     /// - Returns: The answer.
     static func unarchived(_ summary: SessionSummary) -> String {
-        singleLine("Unarchived session \(identity(of: summary)). \(own: unarchiveSentence)")
+        answer("Unarchived", identity(of: summary), then: unarchiveSentence)
     }
 
     /// The corrective of `unarchive session` for a session that is not
@@ -162,10 +162,8 @@ extension SessionsToolText {
     /// - Parameter fork: The fork.
     /// - Returns: The answer.
     static func forked(_ fork: SessionSummary) -> String {
-        singleLine(
-            """
-            Forked session \(fork.id): short id \(word: fork.shortID), name @\(word: fork.slug). \(own: forkSentence)
-            """)
+        answer(
+            "Forked", "\(fork.id): short id \(word: fork.shortID), name @\(word: fork.slug)", then: forkSentence)
     }
 
     /// The corrective of a text argument that holds only space.
@@ -174,6 +172,18 @@ extension SessionsToolText {
     /// - Returns: The corrective.
     static func blankText(_ parameter: String) -> String {
         "The \(parameter) is empty. Give a \(parameter) with text."
+    }
+
+    /// The answer of an operation that starts, archives, unarchives or forks a
+    /// session: the verb, the session, then a sentence.
+    ///
+    /// - Parameters:
+    ///   - verb: What the operation did, as the first word of the answer.
+    ///   - session: The id of the session and what the answer tells about it.
+    ///   - sentence: What follows from the change.
+    /// - Returns: The answer.
+    private static func answer(_ verb: String, _ session: SessionsToolLine, then sentence: String) -> String {
+        singleLine("\(own: verb) session \(session). \(own: sentence)")
     }
 
     /// The id, the agent and the folder of a session.
