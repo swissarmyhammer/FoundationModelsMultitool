@@ -239,6 +239,28 @@ struct GitCancelTests {
         #expect(Self.error(of: outcome) == LibGit2.cancelled)
     }
 
+    /// The hide callback of the walk of a count hides each commit after a
+    /// cancel, thus the walk has no commit. The walk from the newest commit
+    /// that hides the branch `feature` has one commit with no cancel.
+    @Test("the hide callback empties the walk of a count after a cancel")
+    func theHideCallbackEmptiesTheWalkOfACountAfterACancel() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let outcome = await Self.inCancelledTask(repository) { opened throws(LibGit2Error) in
+            let base = try opened.branchCommitID(named: GitTestHistory.featureBranch)
+            let tip = try opened.branchCommitID(named: TemporaryGitRepository.defaultBranch)
+            return try base.flatMap { base throws(LibGit2Error) in
+                try tip.map { tip throws(LibGit2Error) in
+                    try opened.withCountingWalk(from: base, to: tip) { walk throws(LibGit2Error) in
+                        try LibGit2Repository.count(of: walk)
+                    }
+                }
+            }
+        }
+
+        #expect(outcome == .success(0))
+    }
+
     /// A failure that no callback of the layer made keeps its own code in a
     /// cancelled task: a folder in no repository stays "not found".
     @Test("a folder in no repository stays not found in a cancelled task")
@@ -298,6 +320,38 @@ struct GitCancelTests {
         }
 
         #expect(records.isEmpty)
+    }
+
+    /// The public listing of a folder gives an empty list in a cancelled
+    /// task, as its text says, also for a folder with files.
+    @Test("the public listing of a folder is empty in a cancelled task")
+    func thePublicListingOfAFolderIsEmptyInACancelledTask() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        let root = TestSupport.canonicalDirectory(repository.workDirectory)
+
+        let files = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await FolderFiles.list(in: root)
+        }.value
+
+        #expect(files.isEmpty)
+    }
+
+    /// The file tree of the files endpoint ends with the cancel, not with a
+    /// tree of folders and no file. The toolkit gives the cancel the code
+    /// `INTERNAL`.
+    @Test("the file tree of the files endpoint ends with the cancel")
+    func theFileTreeOfTheFilesEndpointEndsWithTheCancel() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        let root = repository.workDirectory
+
+        let codes = try await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            let graph = FilesGraph(context: FileContext(root: root), watch: FilesGraph.noWatch)
+            return try await GraphQLReply.run("{ files { path } }", on: graph).codes
+        }.value
+
+        #expect(codes == ["INTERNAL"])
     }
 
     /// The diffs of the files endpoint end with the cancel, not with

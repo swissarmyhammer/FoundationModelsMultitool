@@ -1,7 +1,8 @@
-// The share of a session in the `sessions` GraphQL endpoint (D208 (k)): the
-// `share` field of a session, the mutations `shareSession`,
-// `updateSessionShare` and `stopSharingSession`, their types, and the sharer
-// that the endpoint keeps.
+// The share of a session in the `sessions` GraphQL endpoint (D208 (k),
+// TestudoApp D250): the query `share(id:)`, the `share` field of a session,
+// the mutations `addShare`, `updateShare` and `removeShare`, their types, and
+// the sharer that the endpoint keeps. The key of a share is the id of its
+// session.
 //
 // The field and the mutations call the share steps of `SessionsToolContext`,
 // thus the tool ops and the mutations share one rule and one corrective, and
@@ -105,68 +106,93 @@ struct SessionsGraphRecordingSharer: SessionSharer {
 /// The `SessionShare` type: the link and the state of the share of a
 /// session, never its content.
 struct SessionsGraphShare: Sendable {
+    /// The id of the shared session: the key of the share.
+    let id: ToolkitID
+
     /// The link of the share.
     let url: String
 
     /// True when anyone with the link can open the share now.
     let anyoneWithLink: Bool
 
-    /// The options of the share.
-    let options: SessionShareOptions
+    /// True when the share has the thoughts of the agent.
+    let thoughts: Bool
+
+    /// True when the share has the output of the tool calls.
+    let toolOutput: Bool
 
     /// The time of the snapshot of the share.
     let updatedAt: DateTime
 
     /// Makes the type of a share.
     ///
-    /// - Parameter share: The share that the sharer gave.
-    init(_ share: SessionShare) {
+    /// - Parameters:
+    ///   - share: The share that the sharer gave.
+    ///   - session: The shared session.
+    init(_ share: SessionShare, of session: ULID) {
+        id = ToolkitID(session.ulidString)
         url = share.url.absoluteString
         anyoneWithLink = share.anyoneWithLink
-        options = share.options
+        thoughts = share.options.includeThoughts
+        toolOutput = share.options.includeToolOutput
         updatedAt = DateTime(share.updatedAt)
     }
 }
 
-/// The `SessionShareOptionsInput` input object: the options of a new share.
-/// Each option that a call does not give has its value of
-/// ``SessionShareOptions/defaults``.
-struct SessionsGraphShareOptionsInput: Codable, Sendable {
-    /// True to put the thoughts of the agent in the share, or `nil`.
-    let includeThoughts: Bool?
-
-    /// True to put the output of the tool calls in the share, or `nil`.
-    let includeToolOutput: Bool?
-
-    /// True when anyone with the link can open the share, or `nil`.
-    let anyoneWithLink: Bool?
-
-    /// The options of the share.
-    var options: SessionShareOptions {
-        SessionShareOptions(
-            thoughts: includeThoughts, toolOutput: includeToolOutput, anyoneWithLink: anyoneWithLink)
-    }
+/// The arguments of `Query.share`.
+struct SessionsGraphShareArguments: Codable, Sendable {
+    /// The shared session: a reference, as the tool reads it.
+    let id: ToolkitID
 }
 
-/// The input of `Mutation.shareSession`.
-struct SessionsGraphShareInput: Codable, Sendable {
+/// The input of `Mutation.addShare`. Each option that a call does not give
+/// has its value of ``SessionShareOptions/defaults``.
+struct SessionsGraphAddShareInput: Codable, Sendable {
     /// The session to share: a reference, as the tool reads it.
     let id: ToolkitID
 
-    /// The options of a new share, or `nil` for the defaults.
-    let options: SessionsGraphShareOptionsInput?
+    /// True to put the thoughts of the agent in the share, or `nil`.
+    let thoughts: Bool?
+
+    /// True to put the output of the tool calls in the share, or `nil`.
+    let toolOutput: Bool?
+
+    /// True when anyone with the link can open the share, or `nil`.
+    let anyoneWithLink: Bool?
 }
 
-/// The input of `Mutation.updateSessionShare`.
+/// The input of `Mutation.updateShare`. Each option that a call does not give
+/// stays.
 struct SessionsGraphUpdateShareInput: Codable, Sendable {
     /// The shared session: a reference, as the tool reads it.
     let id: ToolkitID
+
+    /// True to put the thoughts of the agent in the share, false to leave
+    /// them out, or `nil`.
+    let thoughts: Bool?
+
+    /// True to put the output of the tool calls in the share, false to leave
+    /// it out, or `nil`.
+    let toolOutput: Bool?
+
+    /// True when anyone with the link can open the share, or `nil`.
+    let anyoneWithLink: Bool?
 }
 
-/// The input of `Mutation.stopSharingSession`.
-struct SessionsGraphStopSharingInput: Codable, Sendable {
+/// The input of `Mutation.removeShare`.
+struct SessionsGraphRemoveShareInput: Codable, Sendable {
     /// The shared session: a reference, as the tool reads it.
     let id: ToolkitID
+}
+
+/// The `RemoveSharePayload` object of `Mutation.removeShare`: the id, and the
+/// share after the remove, which is always null.
+struct SessionsGraphRemoveSharePayload: Sendable {
+    /// The id of the session whose share stopped.
+    let id: ToolkitID
+
+    /// The share after the remove: always `nil`.
+    let share: SessionsGraphShare? = nil
 }
 
 // MARK: - The resolvers
@@ -184,61 +210,98 @@ extension SessionsGraphSession {
     ///   each with the corrective of the share operations.
     func share(context: SessionsGraphContext, arguments _: NoArguments) async throws -> SessionsGraphShare? {
         let sharer = try SessionsToolContext.requiredSharer(context.sharer)
-        return try await SessionsToolContext.existingShare(of: sessionID, from: sharer).map(SessionsGraphShare.init)
+        return try await SessionsToolContext.existingShare(of: sessionID, from: sharer).map { share in
+            SessionsGraphShare(share, of: sessionID)
+        }
     }
 }
 
 extension SessionsGraphResolver {
-    /// Resolves `Mutation.shareSession`: shares a session that the viewer
-    /// owns. A session with a share keeps it.
+    /// Resolves `Query.share`: the share of a session that the viewer can
+    /// see, as `show share` reads it.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
-    ///   - arguments: The input object.
-    /// - Returns: The session, whose `share` gives the share.
-    /// - Throws: The coded error of a refusal, and each other error of the
-    ///   directory.
-    func shareSession(
-        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphShareInput>
-    ) async throws -> SessionsGraphSession {
-        let input = arguments.input
-        return try await Self.shareChange(of: .share, on: input.id, in: context) { target, sharer in
-            _ = try await SessionsToolContext.share(target, options: input.options?.options ?? .defaults, with: sharer)
+    ///   - arguments: The reference of the session.
+    /// - Returns: The share, or `nil` when the session has no share, or when
+    ///   the reference names no session that the viewer can see.
+    /// - Throws: ``SessionsRefusal`` with the code `SHARING_UNAVAILABLE` when
+    ///   the endpoint has no sharer, for a reference that names more than one
+    ///   session, or `SHARE_FAILED` when the sharer fails.
+    func share(
+        context: SessionsGraphContext, arguments: SessionsGraphShareArguments
+    ) async throws -> SessionsGraphShare? {
+        let sharer = try SessionsToolContext.requiredSharer(context.sharer)
+        let session: SessionsGraphSession?
+        do {
+            session = try await SessionsGraphSession.visible(context.referencedSession(arguments.id), in: context)
+        } catch let refusal as SessionsRefusal where refusal.kind == .notFound {
+            return nil
+        }
+        guard let target = session?.sessionID else {
+            return nil
+        }
+        return try await SessionsToolContext.existingShare(of: target, from: sharer).map { share in
+            SessionsGraphShare(share, of: target)
         }
     }
 
-    /// Resolves `Mutation.updateSessionShare`: replaces the snapshot of the
-    /// share of a session that the viewer owns.
+    /// Resolves `Mutation.addShare`: shares a session that the viewer owns.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The input object.
-    /// - Returns: The session, whose `share` gives the updated share.
-    /// - Throws: The coded error of a refusal, and each other error of the
-    ///   directory.
-    func updateSessionShare(
+    /// - Returns: The new share.
+    /// - Throws: The coded error of a refusal, `SHARE_EXISTS` for a session
+    ///   that has a share, and each other error of the directory.
+    func addShare(
+        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphAddShareInput>
+    ) async throws -> SessionsGraphShare {
+        let input = arguments.input
+        let options = SessionShareOptions(
+            thoughts: input.thoughts, toolOutput: input.toolOutput, anyoneWithLink: input.anyoneWithLink)
+        return try await Self.shareChange(of: .addShare, on: input.id, in: context) { target, sharer in
+            SessionsGraphShare(
+                try await SessionsToolContext.addShare(of: target, options: options, with: sharer), of: target)
+        }
+    }
+
+    /// Resolves `Mutation.updateShare`: changes the options of the share of a
+    /// session that the viewer owns, and replaces its snapshot.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The input object.
+    /// - Returns: The updated share.
+    /// - Throws: The coded error of a refusal, `NOT_SHARED` for a session with
+    ///   no share, and each other error of the directory.
+    func updateShare(
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphUpdateShareInput>
-    ) async throws -> SessionsGraphSession {
+    ) async throws -> SessionsGraphShare {
         let input = arguments.input
+        let changes = SessionShareChanges(
+            thoughts: input.thoughts, toolOutput: input.toolOutput, anyoneWithLink: input.anyoneWithLink)
         return try await Self.shareChange(of: .updateShare, on: input.id, in: context) { target, sharer in
-            _ = try await SessionsToolContext.updateShare(of: target, with: sharer)
+            SessionsGraphShare(
+                try await SessionsToolContext.editShare(of: target, with: changes, sharer: sharer), of: target)
         }
     }
 
-    /// Resolves `Mutation.stopSharingSession`: stops the share of a session
-    /// that the viewer owns.
+    /// Resolves `Mutation.removeShare`: stops the share of a session that the
+    /// viewer owns.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The input object.
-    /// - Returns: The session, whose `share` is `null`.
-    /// - Throws: The coded error of a refusal, and each other error of the
-    ///   directory.
-    func stopSharingSession(
-        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphStopSharingInput>
-    ) async throws -> SessionsGraphSession {
-        try await Self.shareChange(of: .stopSharing, on: arguments.input.id, in: context) { target, sharer in
-            try await SessionsToolContext.stopSharing(target, with: sharer)
+    /// - Returns: The id of the session, and no share.
+    /// - Throws: The coded error of a refusal, `NOT_SHARED` for a session with
+    ///   no share, and each other error of the directory.
+    func removeShare(
+        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphRemoveShareInput>
+    ) async throws -> SessionsGraphRemoveSharePayload {
+        try await Self.shareChange(of: .removeShare, on: arguments.input.id, in: context) { target, sharer in
+            try await SessionsToolContext.removeShare(of: target, with: sharer)
+            return SessionsGraphRemoveSharePayload(id: ToolkitID(target.ulidString))
         }
     }
 
@@ -252,19 +315,18 @@ extension SessionsGraphResolver {
     ///   - id: The id argument.
     ///   - context: The context of the call.
     ///   - change: The share step, given the session id and the sharer.
-    /// - Returns: The session.
+    /// - Returns: What `change` gives.
     /// - Throws: The coded error of a refusal, and each other error of the
     ///   directory.
-    private static func shareChange(
+    private static func shareChange<Value: Sendable>(
         of mutation: SessionsGraphMutation, on id: ToolkitID, in context: SessionsGraphContext,
-        _ change: (ULID, any SessionSharer) async throws -> Void
-    ) async throws -> SessionsGraphSession {
+        _ change: (ULID, any SessionSharer) async throws -> Value
+    ) async throws -> Value {
         try await coding {
             _ = try context.actor(of: mutation)
             let sharer = try SessionsToolContext.requiredSharer(context.sharer)
             let summary = try await context.ownedSummary(try await context.referencedSession(id))
-            try await change(summary.id, sharer)
-            return SessionsGraphSession(summary)
+            return try await change(summary.id, sharer)
         }
     }
 }
@@ -277,48 +339,48 @@ extension SessionsGraphAPI {
         "The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a "
         + "session that you cannot see, or a session that an external client does not own, is NOT_FOUND."
 
-    /// The text of the rule of each share mutation with no sharer.
+    /// The text of the rule of each share field with no sharer.
     private static let noSharerRule = "SHARING_UNAVAILABLE when this server cannot share a session."
-
-    /// The `SessionShareOptions` type.
-    ///
-    /// - Returns: The type.
-    static func shareOptionsType() -> SchemaType {
-        Type(SessionShareOptions.self, as: "SessionShareOptions") {
-            Field("includeThoughts", at: \.includeThoughts).description("True when the share has the thoughts.")
-            Field("includeToolOutput", at: \.includeToolOutput)
-                .description("True when the share has the output of the tool calls.")
-            Field("anyoneWithLink", at: \.anyoneWithLink)
-                .description("True when the share was made for anyone with the link.")
-        }
-        .description("The content and the state of the share of a session.")
-    }
 
     /// The `SessionShare` type.
     ///
     /// - Returns: The type.
     static func shareType() -> SchemaType {
         Type(SessionsGraphShare.self, as: "SessionShare") {
+            Field("id", at: \.id).description("The id of the shared session: the key of the share.")
             Field("url", at: \.url).description("The link of the share.")
             Field("anyoneWithLink", at: \.anyoneWithLink)
                 .description(
                     "True when anyone with the link can open the share now. False when only the invited people can.")
-            Field("options", at: \.options).description("The options of the share.")
+            Field("thoughts", at: \.thoughts).description("True when the share has the thoughts of the agent.")
+            Field("toolOutput", at: \.toolOutput).description("True when the share has the output of the tool calls.")
             Field("updatedAt", at: \.updatedAt).description("The time of the snapshot of the share.")
         }
         .description("The link and the state of the share of a session over iCloud sharing, never its content.")
     }
 
-    /// The `SessionShareOptionsInput` input object.
+    /// The `RemoveSharePayload` type.
+    ///
+    /// - Returns: The type.
+    static func removeSharePayloadType() -> SchemaType {
+        Type(SessionsGraphRemoveSharePayload.self, as: "RemoveSharePayload") {
+            Field("id", at: \.id).description("The id of the session whose share stopped.")
+            Field("share", at: \.share).description("The share after the remove: always null.")
+        }
+        .description("The result of removeShare.")
+    }
+
+    /// The `AddShareInput` input object.
     ///
     /// - Returns: The input object.
-    static func shareOptionsInput() -> SchemaType {
+    static func addShareInput() -> SchemaType {
         let defaults = SessionShareOptions.defaults
-        return Input(SessionsGraphShareOptionsInput.self, as: SessionsGraphMutation.shareOptionsInputName) {
-            InputField("includeThoughts", at: \.includeThoughts)
+        return Input(SessionsGraphAddShareInput.self, as: SessionsGraphMutation.addShare.inputName) {
+            InputField("id", at: \.id).description(shareIDDescription)
+            InputField("thoughts", at: \.thoughts)
                 .defaultValue(defaults.includeThoughts)
                 .description("True to put the thoughts of the agent in the share.")
-            InputField("includeToolOutput", at: \.includeToolOutput)
+            InputField("toolOutput", at: \.toolOutput)
                 .defaultValue(defaults.includeToolOutput)
                 .description("True to put the output of the tool calls in the share.")
             InputField("anyoneWithLink", at: \.anyoneWithLink)
@@ -326,39 +388,47 @@ extension SessionsGraphAPI {
                 .description("True when anyone with the link can open the share. False: only the invited people.")
         }
         .description(
-            "The options of a new share. Each option that you do not give has its default. A share always stays "
-                + "updated.")
+            "The session to share, and the options of the new share. Each option that you do not give has its "
+                + "default. A share always stays updated.")
     }
 
-    /// The `ShareSessionInput` input object.
-    ///
-    /// - Returns: The input object.
-    static func shareInput() -> SchemaType {
-        Input(SessionsGraphShareInput.self, as: SessionsGraphMutation.share.inputName) {
-            InputField("id", at: \.id).description(shareIDDescription)
-            InputField("options", at: \.options).description("The options of a new share. None: the defaults.")
-        }
-        .description("The session to share, and the options of a new share.")
-    }
-
-    /// The `UpdateSessionShareInput` input object.
+    /// The `UpdateShareInput` input object.
     ///
     /// - Returns: The input object.
     static func updateShareInput() -> SchemaType {
         Input(SessionsGraphUpdateShareInput.self, as: SessionsGraphMutation.updateShare.inputName) {
             InputField("id", at: \.id).description(shareIDDescription)
+            InputField("thoughts", at: \.thoughts)
+                .description("True to put the thoughts of the agent in the share, false to leave them out.")
+            InputField("toolOutput", at: \.toolOutput)
+                .description("True to put the output of the tool calls in the share, false to leave it out.")
+            InputField("anyoneWithLink", at: \.anyoneWithLink)
+                .description("True when anyone with the link can open the share. False: only the invited people.")
         }
-        .description("The shared session to update.")
+        .description("The shared session, and the options to change. An option that is absent or null stays.")
     }
 
-    /// The `StopSharingSessionInput` input object.
+    /// The `RemoveShareInput` input object.
     ///
     /// - Returns: The input object.
-    static func stopSharingInput() -> SchemaType {
-        Input(SessionsGraphStopSharingInput.self, as: SessionsGraphMutation.stopSharing.inputName) {
+    static func removeShareInput() -> SchemaType {
+        Input(SessionsGraphRemoveShareInput.self, as: SessionsGraphMutation.removeShare.inputName) {
             InputField("id", at: \.id).description(shareIDDescription)
         }
         .description("The shared session whose share to stop.")
+    }
+
+    /// The `Query.share` field.
+    ///
+    /// - Returns: The field.
+    static func shareField() -> FieldComponent<SessionsGraphResolver, SessionsGraphContext> {
+        Field("share", at: SessionsGraphResolver.share) {
+            Argument("id", at: \.id).description(
+                "The session: its id in any letter case, its short id, or @ and its slug.")
+        }
+        .description(
+            "The share of a session: its link and its state, not the content. Null when the session has no share, "
+                + "or when the id names no session that you can see. \(noSharerRule)")
     }
 
     /// The fields of the share mutations, in the order of
@@ -368,20 +438,21 @@ extension SessionsGraphAPI {
     static func shareMutationFields() -> [SchemaField] {
         [
             mutationField(
-                .share, at: SessionsGraphResolver.shareSession, input: "The session and the options of a new share.",
+                .addShare, at: SessionsGraphResolver.addShare, input: "The session and the options of the share.",
                 description: "Shares a session as a read-only link over iCloud sharing. A session that has a share "
-                    + "keeps it. Gives the session: its share gives the link and the state, not the content. "
+                    + "gives SHARE_EXISTS, with no change. Gives the share: the link and the state, not the content. "
                     + noSharerRule),
             mutationField(
-                .updateShare, at: SessionsGraphResolver.updateSessionShare,
-                input: "The shared session.",
-                description: "Updates the share of a session with the session now. The link does not change. A "
-                    + "session with no share gives NOT_SHARED. Gives the session. \(noSharerRule)"),
+                .updateShare, at: SessionsGraphResolver.updateShare,
+                input: "The shared session and the options to change.",
+                description: "Changes the options of the share of a session and replaces its content with the "
+                    + "session now. An input with only the id takes a new snapshot. The link does not change. A "
+                    + "session with no share gives NOT_SHARED. Gives the share. \(noSharerRule)"),
             mutationField(
-                .stopSharing, at: SessionsGraphResolver.stopSharingSession, input: "The shared session.",
+                .removeShare, at: SessionsGraphResolver.removeShare, input: "The shared session.",
                 description: "Stops the share of a session with no undo: its link opens nothing, and a new share has "
                     + "a new link. Copies that people saved stay. A session with no share gives NOT_SHARED. "
-                    + "Gives the session. \(noSharerRule)"),
+                    + "Gives the id. \(noSharerRule)"),
         ]
     }
 }

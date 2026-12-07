@@ -1,7 +1,8 @@
 // The change operations of the `sessions` tool: `add session`,
-// `tag session`, `untag session`, `rename session`, `pin session`,
-// `unpin session`, `remove session`, `archive session` and
-// `unarchive session` (session.md section 8, D68, D72, D90, D100, D118, D204).
+// `tag session`, `untag session` and `remove session` (session.md section 8,
+// D68, D72, D90, D204, TestudoApp D250). `archive session` is an alias of
+// `remove session`. The title, the pin and the unarchive are fields of
+// `edit session`.
 //
 // Each operation acts for the caller session: a call with no caller gives a
 // corrective, as section 8.2 says. Each answer is plain text, and each error
@@ -19,7 +20,7 @@
 //
 // TODO(MT-7): declare the risk facts of session.md section 8.3 on each
 // operation (`tag session` and `untag session` change local facts,
-// `add session` delegates work, `archive session` stops all the work of a
+// `add session` delegates work, `remove session` stops all the work of a
 // session and hides it), when MT-1 and MT-7 land.
 
 import Foundation
@@ -35,7 +36,7 @@ import ULID
     description: """
         Start a new session of an agent, which does the work of your first message in the background and can change \
         files. Its reply comes to you as a message. The user sees it in the Sessions window; no tab opens.
-        """)
+        """, facts: [.change, .delegate])
 struct AddSession {
     /// The agent id of the new session.
     @Guide(
@@ -159,7 +160,7 @@ extension TagSession {
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The tags of the session after the call, or a corrective.
     func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(tags: .add(tags)) }
+        await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(tags: SessionChanges.Tags(add: tags, remove: nil)) }
     }
 }
 
@@ -187,97 +188,19 @@ extension UntagSession {
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The tags of the session after the call, or a corrective.
     func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(tags: .remove(tags)) }
+        await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(tags: SessionChanges.Tags(add: nil, remove: tags)) }
     }
 }
 
-/// Sets the title of a session (`rename session`, D100: the agent can do
-/// what the UI can).
-@Generable
-@Operation(
-    verb: "rename", noun: "session",
-    description: """
-        Replace the title of a session, after which an @<slug> of the old title can name no session. The id and the \
-        short id do not change.
-        """)
-struct RenameSession {
-    /// The session to rename: its id, its short id or its slug.
-    @Guide(description: SessionsToolText.optionalSessionReference)
-    var id: String?
-
-    /// The new title.
-    @Guide(description: "The new title.")
-    var title: String
-}
-
-extension RenameSession {
-    /// Sets the title of the session `id`, or of the caller session.
-    ///
-    /// - Parameter context: The shared context of the tool.
-    /// - Returns: The new title of the session. A corrective for a call with
-    ///   no caller, a blank title, an id that names no session or more than
-    ///   one session, or another error of the directory.
-    func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(title: title) }
-    }
-}
-
-/// Pins a session to the Pinned list of this server (`pin session`, D118,
-/// D100 (a): the agent can pin too).
-@Generable
-@Operation(
-    verb: "pin", noun: "session",
-    description: "Pin a session: it shows in the Pinned list of the user on this Mac. A second pin keeps its place.")
-struct PinSession {
-    /// The session to pin: its id, its short id or its slug.
-    @Guide(description: SessionsToolText.optionalSessionReference)
-    var id: String?
-}
-
-extension PinSession {
-    /// Pins the session `id`, or the caller session.
-    ///
-    /// - Parameter context: The shared context of the tool.
-    /// - Returns: The pin state of the session after the call, or a
-    ///   corrective.
-    func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(pinned: true) }
-    }
-}
-
-/// Removes a session from the Pinned list of this server (`unpin session`,
-/// D118, D100 (a)).
-@Generable
-@Operation(
-    verb: "unpin", noun: "session",
-    description: "Unpin a session: it loses its place in the Pinned list of the user on this Mac.")
-struct UnpinSession {
-    /// The session to unpin: its id, its short id or its slug.
-    @Guide(description: SessionsToolText.optionalSessionReference)
-    var id: String?
-}
-
-extension UnpinSession {
-    /// Unpins the session `id`, or the caller session.
-    ///
-    /// - Parameter context: The shared context of the tool.
-    /// - Returns: The pin state of the session after the call, or a
-    ///   corrective.
-    func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(pinned: false) }
-    }
-}
-
-/// Archives a session (`remove session`, TestudoApp D250). It is
-/// ``ArchiveSession`` with the name of the catalog contract, and it deletes
-/// nothing.
+/// Archives a session (`remove session`, D68, D72, D204, TestudoApp D250).
+/// It deletes nothing. The verb `archive` is its alias, so `archive session`
+/// runs it.
 @Generable
 @Operation(
     verb: "remove", noun: "session",
     description: """
-        Archive a session: stop all its work, also its background runs, and hide it from the lists until \
-        `unarchive session`. It does the same as `archive session`. It deletes nothing: the transcript and the inbox \
-        stay.
+        Archive a session: stop all its work, also its background runs, and hide it from the lists until an \
+        `edit session` with archived false. It deletes nothing: the transcript and the inbox stay.
         """)
 struct RemoveSession {
     /// The session to archive: its id, its short id or its slug.
@@ -295,70 +218,8 @@ extension RemoveSession {
     }
 }
 
-/// Hides a session from the lists (`archive session`, D68, D72, D204).
-@Generable
-@Operation(
-    verb: "archive", noun: "session",
-    description: """
-        Archive a session: stop all its work, also its background runs, and hide it from the lists until \
-        `unarchive session`. It deletes nothing: the transcript and the inbox stay.
-        """)
-struct ArchiveSession {
-    /// The session to archive: its id, its short id or its slug.
-    @Guide(description: SessionsToolText.archivedSessionReference)
-    var id: String
-}
-
-extension ArchiveSession {
-    /// Archives the session `id`, for the caller session.
-    ///
-    /// - Parameter context: The shared context of the tool.
-    /// - Returns: The session, its agent, its folder and the archive
-    ///   sentence. A corrective for a call with no caller, a session that is
-    ///   archived already, an id that names no session or more than one
-    ///   session, or another error of the directory.
-    func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerArchive(of: id, opString: Self.opString)
-    }
-}
-
-/// Shows an archived session in the lists again (`unarchive session`,
-/// D204 (c)).
-@Generable
-@Operation(
-    verb: "unarchive", noun: "session",
-    description: """
-        Show an archived session again in the lists, after which the messages that wait can start a turn. The work \
-        that the archive stopped does not start again. A session that is not live stays a recorded session until a \
-        client or a fork opens it, and then the messages that wait can start a turn.
-        """)
-struct UnarchiveSession {
-    /// The archived session: its id, or its short id or its slug, which
-    /// name only an archived session.
-    @Guide(description: SessionsToolText.unarchivedSessionReference)
-    var id: String
-}
-
-extension UnarchiveSession {
-    /// Unarchives the session `id`, for the caller session. A short id and
-    /// a slug of the `id` match only the archived sessions, first in the
-    /// folder of the caller, then in all the sessions.
-    ///
-    /// - Parameter context: The shared context of the tool.
-    /// - Returns: The session, its agent, its folder and the unarchive
-    ///   sentence. A corrective for a call with no caller, a session that is
-    ///   not archived, an id that names no archived session or more than one
-    ///   archived session, or another error of the directory.
-    func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerChange(of: id, opString: Self.opString) { caller in
-            SessionChanges(archive: SessionChanges.Archive(archived: false, actor: caller))
-        }
-    }
-}
-
 extension SessionsToolContext {
-    /// Archives the session `id` for the caller session, for `archive session`
-    /// and `remove session`.
+    /// Archives the session `id` for the caller session, for `remove session`.
     ///
     /// - Parameters:
     ///   - id: The session reference.

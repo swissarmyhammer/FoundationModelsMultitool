@@ -251,71 +251,71 @@ struct SessionsGraphUsageTests {
         #expect(facts["lastUsedAt"] is NSNull)
     }
 
-    // MARK: - pinSession and unpinSession
+    // MARK: - updateSession with pinned
 
-    /// The mutation document of `name` on the session `id`.
+    /// The `updateSession` document that sets the pin of the session `id`.
     ///
     /// - Parameters:
-    ///   - name: `pinSession` or `unpinSession`.
+    ///   - pinned: True to pin the session, false to unpin it.
     ///   - id: The session id.
     /// - Returns: The document.
-    private static func mutation(_ name: String, _ id: ULID) -> String {
-        "mutation { \(name)(input: {id: \"\(id.ulidString)\"}) { id pinned } }"
+    private static func mutation(pinned: Bool, _ id: ULID) -> String {
+        "mutation { updateSession(input: {id: \"\(id.ulidString)\", pinned: \(pinned)}) { id pinned } }"
     }
 
     /// A pin puts the session at the end of the Pinned list and out of the
     /// Recent list; a second pin keeps its place; an unpin puts it back in
     /// the Recent list.
-    @Test("pinSession, a second pin and unpinSession change the two lists")
+    @Test("updateSession with pinned true, a second pin and pinned false change the two lists")
     func pinAndUnpinChangeTheLists() async throws {
         let usage = Usage()
 
-        let pin = try await GraphQLReply.run(Self.mutation("pinSession", usage.newest.id), on: usage.graph)
+        let pin = try await GraphQLReply.run(Self.mutation(pinned: true, usage.newest.id), on: usage.graph)
         let pinnedAfterPin = try Self.ids(
             "pinnedSessions", of: await GraphQLReply.run(Self.pinnedQuery, on: usage.graph))
         let recentAfterPin = try Self.ids(
             "recentSessions", of: await GraphQLReply.run(Self.recentQuery, on: usage.graph))
-        _ = try await GraphQLReply.run(Self.mutation("pinSession", usage.firstPin.id), on: usage.graph)
+        _ = try await GraphQLReply.run(Self.mutation(pinned: true, usage.firstPin.id), on: usage.graph)
         let pinnedAfterRepin = try Self.ids(
             "pinnedSessions", of: await GraphQLReply.run(Self.pinnedQuery, on: usage.graph))
-        let unpin = try await GraphQLReply.run(Self.mutation("unpinSession", usage.newest.id), on: usage.graph)
+        let unpin = try await GraphQLReply.run(Self.mutation(pinned: false, usage.newest.id), on: usage.graph)
         let pinnedAfterUnpin = try Self.ids(
             "pinnedSessions", of: await GraphQLReply.run(Self.pinnedQuery, on: usage.graph))
         let recentAfterUnpin = try Self.ids(
             "recentSessions", of: await GraphQLReply.run(Self.recentQuery, on: usage.graph))
 
-        #expect(try pin.object("pinSession")["pinned"] as? Bool == true)
+        #expect(try pin.object("updateSession")["pinned"] as? Bool == true)
         #expect(pinnedAfterPin == Self.ids([usage.firstPin, usage.secondPin, usage.newest]))
         #expect(recentAfterPin == Self.ids([usage.middle, usage.oldest]))
         #expect(pinnedAfterRepin == pinnedAfterPin)
-        #expect(try unpin.object("unpinSession")["pinned"] as? Bool == false)
+        #expect(try unpin.object("updateSession")["pinned"] as? Bool == false)
         #expect(pinnedAfterUnpin == Self.ids([usage.firstPin, usage.secondPin]))
         #expect(recentAfterUnpin == Self.ids([usage.newest, usage.middle, usage.oldest]))
     }
 
-    /// The bare verb `pin` is an alias of `pinSession`, and the rewrite
-    /// shows in the response (D86).
-    @Test("the bare verb pin runs pinSession and reports the rewrite")
-    func theBareVerbPinIsAnAlias() async throws {
+    /// The bare verb `edit` is an alias of `updateSession`, also for a pin,
+    /// and the rewrite shows in the response (D86).
+    @Test("the bare verb edit with pinned true runs updateSession and reports the rewrite")
+    func theBareVerbEditPins() async throws {
         let usage = Usage()
 
         let reply = try await GraphQLReply.run(
-            "mutation { pin(input: {id: \"\(usage.newest.id.ulidString)\"}) { id } }", on: usage.graph)
+            "mutation { edit(input: {id: \"\(usage.newest.id.ulidString)\", pinned: true}) { id } }", on: usage.graph)
 
-        #expect(reply.rewrote("pin", to: "pinSession"), "messages: \(reply.messages)")
+        #expect(reply.rewrote("edit", to: "updateSession"), "messages: \(reply.messages)")
         #expect(try await usage.directory.summary(of: usage.newest.id)?.isPinned == true)
     }
 
     /// An id that no session has, and a session that an external client does
     /// not own, are `NOT_FOUND`, and nothing is pinned.
-    @Test("pinSession of an unknown or a not-owned session is NOT_FOUND and pins nothing")
-    func pinSessionOfANotOwnedSessionIsNotFound() async throws {
+    @Test("updateSession with pinned true of an unknown or a not-owned session is NOT_FOUND and pins nothing")
+    func pinOfANotOwnedSessionIsNotFound() async throws {
         let usage = Usage()
         let viewer = GraphQLViewer.external(started: [usage.newest.id.ulidString])
 
-        let unknown = try await GraphQLReply.run(Self.mutation("pinSession", ULID()), on: usage.graph)
+        let unknown = try await GraphQLReply.run(Self.mutation(pinned: true, ULID()), on: usage.graph)
         let notOwned = try await GraphQLReply.run(
-            Self.mutation("pinSession", usage.newest.id), viewer: viewer, on: usage.graph)
+            Self.mutation(pinned: true, usage.newest.id), viewer: viewer, on: usage.graph)
 
         #expect(unknown.codes == ["NOT_FOUND"], "messages: \(unknown.messages)")
         #expect(notOwned.codes == ["NOT_FOUND"], "messages: \(notOwned.messages)")

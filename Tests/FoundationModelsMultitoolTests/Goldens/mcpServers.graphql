@@ -6,6 +6,49 @@ scalar DateTime
 """Any JSON value. The keys of each object are in sorted order."""
 scalar JSON
 
+"""How serious a diagnostic is."""
+enum DiagnosticSeverity {
+  """The item does not load."""
+  ERROR
+
+  """The item loads, with a problem to fix."""
+  WARNING
+
+  """The item loads; the finding is advice."""
+  ADVISORY
+}
+
+"""One finding of the load of the catalog."""
+type Diagnostic {
+  """The code of the finding in UPPER_SNAKE, for example DECODE."""
+  code: String!
+
+  """How serious the finding is."""
+  severity: DiagnosticSeverity!
+
+  """The id of the item of the finding, or null when it names no item."""
+  id: ID
+
+  """
+  The path of the file of the finding, or null when the finding has no file, for example a finding of a built-in rule, of a marketplace whose remote does not answer, or of a setting.
+  """
+  path: String
+
+  """The text of the finding, for a person."""
+  message: String!
+}
+
+"""One page of the findings of the load of the catalog."""
+type DiagnosticPage {
+  """The findings of the page, in the order of the list."""
+  items: [Diagnostic!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+}
+
 """How the host reaches an MCP server."""
 enum MCPServerTransport {
   """A program on this Mac that speaks MCP on stdio."""
@@ -15,16 +58,19 @@ enum MCPServerTransport {
   HTTP
 }
 
-"""The kind of a change of an MCP server."""
-enum MCPServerChangeKind {
-  """A new server."""
-  ADDED
+"""The state of one live connection of an MCP server."""
+enum MCPServerConnectionState {
+  """The connect runs."""
+  CONNECTING
 
-  """A changed server: a rename, a switch or another field."""
-  UPDATED
+  """The connection is up, and the session has the tools of the server."""
+  READY
 
-  """A removed server."""
-  REMOVED
+  """The host disconnected the server."""
+  DISCONNECTED
+
+  """The last connect failed. The reason tells why."""
+  FAULTED
 }
 
 """One env variable or one header of an MCP server."""
@@ -39,9 +85,24 @@ type MCPServerSetting {
   secret: Boolean!
 }
 
+"""One live connection of an MCP server in one session."""
+type MCPServerConnection {
+  """The session that has the connection."""
+  sessionId: ID!
+
+  """The state of the connection."""
+  state: MCPServerConnectionState!
+
+  """The reason of a fault, or null."""
+  reason: String
+}
+
 """One MCP server of this Mac."""
 type MCPServer {
-  """The name: the id of the server and the noun of its tools."""
+  """The id: the name of the server and the noun of its tools."""
+  id: ID!
+
+  """The name: the same text as the id."""
   name: String!
 
   """True when the host connects the server."""
@@ -64,10 +125,51 @@ type MCPServer {
 
   """The headers of each request (HTTP), sorted by name."""
   headers: [MCPServerSetting!]!
+
+  """The tags of the server, sorted."""
+  tags: [String!]!
+
+  """The live connections of the server, one for each session that has it."""
+  connections: [MCPServerConnection!]!
+
+  """Each rule that the stored server breaks."""
+  diagnostics: [Diagnostic!]!
+}
+
+"""One page of the MCP servers."""
+type MCPServerPage {
+  """The servers of the page."""
+  items: [MCPServer!]!
+
+  """The cursor of the next page, or null on the last page."""
+  nextCursor: String
+}
+
+"""One MCP server of a search."""
+type MCPServerSearchItem {
+  """The server."""
+  item: MCPServer!
+
+  """The parts of the text that match. A server has none."""
+  snippets: [String!]!
+}
+
+"""One page of a search of the MCP servers."""
+type MCPServerSearchPage {
+  """The servers of the page, the best match first."""
+  items: [MCPServerSearchItem!]!
+
+  """The cursor of the next page, or null on the last page."""
+  nextCursor: String
+
+  """
+  The metadata keys of the query that no server has. Show them when the page is empty.
+  """
+  unknownKeys: [String!]!
 }
 
 """
-One change of one MCP server, with the whole server, so a client updates one row.
+One change of the MCP servers or of their connections. Each id is the name of a server.
 """
 type MCPServerChange {
   """The cursor that resumes the subscription after this change."""
@@ -76,27 +178,15 @@ type MCPServerChange {
   """The time of the change."""
   at: DateTime!
 
-  """The kind of the change."""
-  kind: MCPServerChangeKind!
-
-  """The name of the server after the change."""
-  name: String!
-
-  """The name of the server before the change. It differs after a rename."""
-  previousName: String!
-
-  """The server after the change, or as it was before a remove."""
-  server: MCPServer!
-
-  """The name of the server that the change added, or none."""
+  """The ids of the new servers: read them."""
   added: [ID!]!
 
   """
-  The name of the server that the change changed, after a rename too, or none.
+  The ids of the servers that changed, also the new id of a rename: read them again.
   """
   changed: [ID!]!
 
-  """The name of the server that the change removed, or none."""
+  """The ids that went away, also the old id of a rename."""
   removed: [ID!]!
 }
 
@@ -114,7 +204,7 @@ input AddMCPServerInput {
   """
   A name has 1 to 64 characters: lower-case letters, digits, - and _. The first character is a letter.
   """
-  name: String!
+  id: String!
 
   """STDIO: the absolute path of the program."""
   command: String
@@ -145,16 +235,19 @@ input AddMCPServerInput {
 
   """True to connect the server."""
   enabled: Boolean = true
+
+  """The tags of the server."""
+  tags: [String!]
 }
 
 """
 The fields of one MCP server to change. A field that is not given does not change.
 """
 input UpdateMCPServerInput {
-  """The name of the MCP server."""
-  name: String!
+  """The id of the MCP server: its name. name is an alias."""
+  id: String!
 
-  """The new name."""
+  """The new name, which is the new id."""
   newName: String
 
   """The new program. On an HTTP server, it changes the server to STDIO."""
@@ -182,34 +275,77 @@ input UpdateMCPServerInput {
   """
   envSecrets: [MCPServerSettingInput!]
 
-  """The new switch."""
+  """
+  True turns the server on, false turns it off, for the sessions that start after the change; a session that runs now keeps its connections.
+  """
   enabled: Boolean
+
+  """The tags to add. The other tags stay."""
+  addTags: [String!]
+
+  """
+  The tags to remove. The other tags stay. A tag in the two lists is INVALID_MCP_SERVER.
+  """
+  removeTags: [String!]
 }
 
 """The MCP server to remove."""
 input RemoveMCPServerInput {
-  """The name of the MCP server."""
-  name: String!
+  """The id of the MCP server: its name. name is an alias."""
+  id: String!
 }
 
-"""One MCP server and its new switch."""
-input SetMCPServerEnabledInput {
-  """The name of the MCP server."""
-  name: String!
+"""The result of removeMCPServer."""
+type RemoveMCPServerPayload {
+  """The id of the removed server: its name."""
+  id: String!
 
-  """True to turn the server on, false to turn it off."""
-  enabled: Boolean!
+  """The server that applies after the remove: always null."""
+  item: MCPServer
 }
 
 type Query {
-  """The MCP servers of this Mac, in their stored order."""
-  mcpServers: [MCPServer!]!
+  """
+  Each finding of the load of the catalog, one page at a time, in the order of the list. A finding has no unique id, so the cursor names a position. When the list changed, the call gives INVALID_CURSOR: start again with no cursor.
+  """
+  diagnostics(
+    """The most items of the page. The default is 10."""
+    first: Int = 10
 
-  """One MCP server, or null when no server has the name."""
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): DiagnosticPage!
+
+  """One page of the MCP servers of this Mac, in their stored order."""
+  mcpServers(
+    """The most servers of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. None: the first page."""
+    after: String
+  ): MCPServerPage!
+
+  """One MCP server, or null when no server has the id."""
   mcpServer(
-    """The name of the MCP server."""
-    name: String!
+    """The id of the MCP server: its name. name is an alias."""
+    id: String!
   ): MCPServer
+
+  """
+  One page of the MCP servers that match a query, the best match first. INVALID_QUERY for a query that does not parse, INVALID_CURSOR for a cursor of another query.
+  """
+  searchMCPServers(
+    """
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD.
+    """
+    query: String!
+
+    """The most servers of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. None: the first page."""
+    after: String
+  ): MCPServerSearchPage!
 
   """
   The cursor of the newest change. To follow the changes: Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor. You can get a change that the state already has: read the changed object again.
@@ -225,29 +361,25 @@ type Mutation {
   ): MCPServer!
 
   """
-  Changes the given fields of one MCP server in its place: a rename, the command, the url, and the other fields. A field that is not given does not change. Gives the server.
+  Changes the given fields of one MCP server in its place: a rename, the command, the url, the switch and the other fields. A field that is not given does not change. Gives the server.
   """
   updateMCPServer(
     """The server and the fields to change."""
     input: UpdateMCPServerInput!
   ): MCPServer!
 
-  """Removes one MCP server. Gives the server as it was."""
+  """
+  Removes one MCP server with all its settings, with no undo. Gives the id, and the item that applies after the remove: always null, because a server has one list and no layer.
+  """
   removeMCPServer(
     """The server."""
     input: RemoveMCPServerInput!
-  ): MCPServer!
-
-  """Turns one MCP server on or off. Gives the server."""
-  setMCPServerEnabled(
-    """The server and its new switch."""
-    input: SetMCPServerEnabledInput!
-  ): MCPServer!
+  ): RemoveMCPServerPayload!
 }
 
 type Subscription {
   """
-  The changes of the MCP servers after a cursor, one server each. You can get a change that your state already has: read the server of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
+  The changes of the MCP servers after a cursor. A change means: read the server of each id again. You can get a change that your state already has. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
   """
   changes(
     """

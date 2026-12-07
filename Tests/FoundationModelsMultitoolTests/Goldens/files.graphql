@@ -150,17 +150,14 @@ input UpdateFileInput {
   occurrence: Int
 }
 
-"""The file to delete: the parameters of tools.files.delete."""
+"""
+The file to delete: the parameters of tools.files.delete. A folder is removeFolder.
+"""
 input RemoveFileInput {
   """
   The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
   """
   path: String!
-
-  """
-  Whether the path can be an empty folder, which is then deleted. None: a file only.
-  """
-  directory: Boolean
 }
 
 """The patch to apply: the parameter of tools.files.patch."""

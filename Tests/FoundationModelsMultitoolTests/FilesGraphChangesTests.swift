@@ -232,13 +232,29 @@ struct FilesGraphChangesTests {
         deinit { onRelease() }
     }
 
-    @Test("the release of the watch releases its change handler")
-    func theReleaseOfTheWatchReleasesTheHandler() async {
+    /// The case holds the queue of the watch, as a call in progress does. It
+    /// waits for no event and for no time.
+    @Test("the change handler stays until the queue of the released watch is free")
+    func theReleaseOfTheHandlerWaitsForTheQueue() async throws {
         let root = FilesGraphTests.Setup().root
-        await withCheckedContinuation { released in
-            let witness = ReleaseWitness { released.resume() }
-            let watch = FolderTreeWatch.fileSystemEvents(root) { withExtendedLifetime(witness) {} }
-            #expect(watch != nil)
-        }
+        let isReleased = Mutex(false)
+        let (releases, release) = AsyncStream.makeStream(of: Void.self)
+        let queue = try {
+            let witness = ReleaseWitness {
+                isReleased.withLock { $0 = true }
+                release.finish()
+            }
+            let started = FolderTreeWatch.fileSystemEvents(root) { withExtendedLifetime(witness) {} }
+            let watch = try #require(started)
+            watch.queue.suspend()
+            return watch.queue
+        }()
+
+        let isReleasedDuringTheCall = isReleased.withLock { $0 }
+        queue.resume()
+        for await _ in releases {}
+
+        #expect(!isReleasedDuringTheCall)
+        #expect(isReleased.withLock { $0 })
     }
 }

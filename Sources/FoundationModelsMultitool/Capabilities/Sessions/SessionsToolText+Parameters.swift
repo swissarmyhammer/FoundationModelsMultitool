@@ -35,7 +35,7 @@ extension SessionsToolText {
     /// The `cursor` guide of `read session` and `read external session`.
     static let readCursor = """
         Optional. The cursor that the answer before gives when more follow. It wins over offset, entry and fromTurn. \
-        Another text is refused.
+        A cursor of another read, or of a transcript that a resume wrote again in another order, is refused.
         """
 
     /// The `thoughts` guide of a read and of an export.
@@ -43,6 +43,15 @@ extension SessionsToolText {
 
     /// The `message` guide of a message to a session, also of the first one.
     static let messageText = "The full text of the message. The receiver sees only this text."
+
+    /// The `archived` guide of `edit session`: the effects of an archive and
+    /// of an unarchive (D68, D204 (c)).
+    static let archivedField = """
+        Optional. It needs the id. True stops all the work of the session, also its background runs, hides it from \
+        the lists and deletes nothing, as `remove session` does. False shows it in the lists again: the work that the \
+        archive stopped does not start again, and the messages that wait can start a turn. A session that is not live \
+        stays a recorded session until a client or a fork opens it.
+        """
 
     /// The `title` guide of an operation that can have no title.
     static let optionalTitle = "Optional. The title of the session."

@@ -654,11 +654,11 @@ struct ConnectCancelTests {
 
             #expect(throws: MCPServerError.self) { try outcome.get() }
             #expect(isClosed, "the connect threw before its transport closed")
-            guard state == Self.timedOutState else {
+            // With another state the wait can stay open, so it ends before the check stops the test.
+            if state != Self.timedOutState {
                 waiting.cancel()
-                Issue.record("expected \(Self.timedOutState), got \(state)")
-                return
             }
+            try #require(state == Self.timedOutState)
             await #expect(throws: MCPServerError.notReady(Self.timedOutState)) { try await waiting.value }
             await #expect(throws: MCPServerError.notReady(Self.timedOutState)) { try await server.waitUntilReady() }
         }

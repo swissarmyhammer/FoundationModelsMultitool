@@ -24,10 +24,10 @@ struct OperationFirstSentenceTests {
     /// `read inbox` is not here: it marks the messages read. `export session`
     /// is not here: it writes a file.
     private static let readOnlyOperations = [
-        "mcpServers": ["list mcp servers", "show mcp server"],
+        "mcpServers": ["list diagnostics", "list mcp servers", "search mcp servers", "show mcp server"],
         "sessions": [
             "count external sessions", "list external sessions", "list sessions", "read external session",
-            "read session", "search sessions", "show session",
+            "read session", "search sessions", "show session", "show share",
         ],
     ]
 

@@ -1,6 +1,28 @@
 ---
 assignees:
 - claude-code
+comments:
+- actor: claude-code
+  id: 01m98a9bhfxyqm501yjqmfbj85
+  text: |-
+    Pagination audit of 2026-12-07 (Multitool 80cbc5be, verified on origin/main 4dca9278). The order of the user of 2026-12-07 is in the contract, TestudoApp f06aadeb: in the tool `limit` and `cursor`, `nextCursor`, the one cursor form of Extras, `INVALID_CURSOR` for a bad cursor, one code for a bad count.
+    - The endpoint side of each list and search is now card 01M98A8HVE0Z6WPPV6E1FF5WEC. That card has the 34 rows with file and line. The tool rows of this card are its rows 1, 2, 3, 4, 18, 21, 26 to 37.
+    - Rows not in the list of this card: `read inbox` (each unread message, `Capabilities/Sessions/SessionsToolOperations.swift:194-217`), `tools.snapshots.list` (`Capabilities/Snapshots/ListSnapshots.swift:51-55`), `tools.git.status`, `tools.git.branches`, `tools.git.changes`, `tools.environment.variables`.
+    - `tools.shell.grepHistory`: the default 10 is at `Capabilities/Shell/ShellState.swift:756` (used at `:782`). A `limit` below 1 gives no match and the true `total`, with no error.
+    - `tools.web.search`: the audit did not decide if the providers permit a cursor.
+    - A bad count has five different results today (an error code, a clamp, an empty result, a corrective text, a `correction`). The order wants one code.
+    - The verbs with no endpoint (git, shell, web, environment, list files) get the endpoint page on cards 01M98A3KTCYXXTF03860W0TJ81, 01M98A4AH77WS3VATNHZ36S2CR, 01M98A4N37WCJ03QF9BYTTFSW1, 01M98A50TKEVK15XPJF2TVP20W and 01M98A6YXKC8Z8RDCRG4KGHY8R.
+  timestamp: 2026-12-07T13:14:59.503140+00:00
+- actor: claude-code
+  id: 01m98ecxykqpazxrp6k856vnjf
+  text: |-
+    ### Orders of the user (2026-12-07): the page size is a parameter
+    - "git and shell -- the number to include in a page -- make sure it is a parameter with the default 10".
+    - "same for search really -- the page size is a parameter with a default in all cases so an agent can ask for a bigger page if it wants it".
+    - Rule: each list and search has `limit` (alias `first` in a tool, `first` in an endpoint) with the default ListPaging.defaultSize of Extras (10); no maximum, no clamp; a size below 1 is INVALID_PAGE_SIZE. The one exception is web.search (a count, no cursor).
+    - Places that break the rule on main 7c6a378f: Log.defaultLimit and Commit.defaultLimit (own 10s, no alias first, a correction in place of INVALID_PAGE_SIZE); git.branches, git.status, git.changes and git.diff (no pages); shell grepHistory defaultGrepResultLimit (own 10, no cursor); listCommands (to verify); the endpoint searchSessions default 20 (SessionsGraphSearch.swift:299) and SessionTranscriptSearcher.maximumCount 20 (a clamp, public); searchTools with no limit gives each entry (SearchToolsTool.swift:183, :235); files glob cap 10000, grep and list with no page.
+    - In work: git and shell on shell-pages. Next: the endpoint search and maximumCount, searchTools, then files.
+  timestamp: 2026-12-07T14:26:50.963143+00:00
 position_column: todo
 position_ordinal: '9480'
 title: Each list gives pages of 10 with a cursor

@@ -295,7 +295,7 @@ struct SessionsToolExternalTests {
         let stoppedByTheRead = await terminations.next()
 
         #expect(
-            output
+            Fixtures.withoutCursorChecks(output)
                 == (["The session a1b2c3 of claude-code: turns 1 to 10."] + (1...10).map(Self.turnText) + [
                     "More turns follow. To read more, use read external session with cursor t11."
                 ]).joined(separator: "\n\n"))
@@ -401,7 +401,7 @@ struct SessionsToolExternalTests {
             Self.readOp, Self.readFields([("turns", 1)]), host: Host(batches: batches))
 
         #expect(
-            output
+            Fixtures.withoutCursorChecks(output)
                 == [
                     "The session a1b2c3 of claude-code: turns 1 to 1.", "Turn 1",
                     "More turns follow. To read more, use read external session with cursor t2.",
@@ -481,7 +481,7 @@ struct SessionsToolExternalTests {
             messageSource: source)
 
         #expect(
-            output == """
+            Fixtures.withoutCursorChecks(output) == """
                 The session a1b2c3 of claude-code: messages 3 to 3 of 5. Message 2 is a thought of the agent, and this \
                 read gives no thoughts.
 

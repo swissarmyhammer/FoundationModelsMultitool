@@ -49,8 +49,10 @@ enum FileNames {
     /// `list` has no field: it gives the entries of one folder, and
     /// `Query.files` gives the tree below the folder. In the tool, `allFiles` is `list`,
     /// as `all` is, and `listFiles` and `findFiles` are `glob`. In the
-    /// endpoint, the three are `files`. Each name keeps its meaning, so no
-    /// caller breaks (D86).
+    /// endpoint, `allFiles` and `listFiles` are `files`. `find` names a search
+    /// and never a list (catalog contract), so `findFiles` of the endpoint is
+    /// not `files`; it becomes the search of the files with card
+    /// 01M98A8VK8FJCHQJPRNJDXGEKT.
     static let operations = [
         Operation(
             verb: "show", toolVerb: "read", field: ("Query", "file"),

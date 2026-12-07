@@ -1,0 +1,48 @@
+---
+name: mcp-servers
+description: Manage the MCP servers of this Mac with the `mcpServers` tool. Use when the user asks to list, find, add, change, remove, turn on, turn off, reconnect or tag an MCP server, when a server needs a secret such as a token, or when the tools of a server are missing or fail to connect.
+license: MIT OR Apache-2.0
+compatibility: Requires the `mcpServers` tool of FoundationModelsMultitool (a top-level tool, and `tools.mcpServers` in `runCode`).
+metadata:
+  author: swissarmyhammer
+  version: "1.0.0"
+---
+
+# MCP servers
+
+An MCP server gives a session more tools. A server is a program on this Mac (a `command`) or a remote endpoint (a `url`). Its name is the noun of its tools: the server `github` gives `tools.github.<verb>` in `runCode`. Use `searchTools` to find the tools of a server, and call them in `runCode`.
+
+## The operations
+
+| Task | Call |
+|---|---|
+| List the servers | `{"op": "list mcp servers"}` |
+| Show one server and its connections | `{"op": "show mcp server", "id": "github"}` |
+| Find a server | `{"op": "search mcp servers", "query": "github"}` |
+| Add a program | `{"op": "add mcp server", "id": "github", "command": "/opt/homebrew/bin/github-mcp", "secretEnvNames": ["GITHUB_TOKEN"]}` |
+| Add a remote server | `{"op": "add mcp server", "id": "linear", "url": "https://mcp.linear.app/mcp", "secretHeaderNames": ["Authorization"]}` |
+| Change a server | `{"op": "edit mcp server", "id": "github", "args": ["--read-only"]}` |
+| Turn a server off or on | `{"op": "disable mcp server", "id": "github"}`, `{"op": "enable mcp server", "id": "github"}` |
+| Connect a faulted server again | `{"op": "enable mcp server", "id": "github"}` |
+| Tag a server | `{"op": "tag mcp server", "id": "github", "tags": ["work"]}` |
+| Remove a tag | `{"op": "untag mcp server", "id": "github", "tags": ["work"]}` |
+| Delete a server | `{"op": "remove mcp server", "id": "github"}` |
+| Find a broken setting | `{"op": "list diagnostics"}` |
+
+- The key is `id`: the name of the server. `name` is an alias of `id`.
+- `server` is another name of the noun: `add server` is `add mcp server`. `find` is an alias of `search`.
+- A list and a search give pages of 10. When more servers exist, the last line gives a `cursor`: call again with it.
+
+## The rules
+
+- The user approves each server that you add, and each new `command`, `args` or `url`. A decline changes nothing. Do not try again unless the user asks.
+- Never put a secret in a field, and never ask the user to type a secret in this conversation. Name each header or env variable that needs a secret in `secretHeaderNames` or `secretEnvNames`. The host asks the user for each value outside the conversation, and the server keeps only a `keychain:` reference.
+- `env` holds only values that are not secret, each as `NAME=value`. A given `env` replaces the whole old env, also each secret variable: name a secret variable again in `secretEnvNames` to keep it.
+- A change between `command` and `url` removes the old settings with their secrets, with no undo.
+- `remove mcp server` deletes the server and its settings, with no undo. To keep the settings, use `disable mcp server`.
+
+## The connections
+
+- Each session connects its own servers. `show mcp server` gives one line for each session that has the server: `connecting`, `ready`, `disconnected`, or `faulted` with the reason.
+- `enabled` true connects a server, and false disconnects it. `enable mcp server` on a server that is on writes nothing, but it starts a new connect in each session where the connection faulted or disconnected. Use it after the user fixed the cause, for example a new token.
+- A server that is off gives no tools to any session.
