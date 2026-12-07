@@ -76,7 +76,7 @@ struct SearXNGProvider: SearchProviderAdapter {
     ///   - key: Not used. SearXNG takes no key.
     /// - Returns: The request.
     /// - Throws: ``InvalidProviderEndpoint`` when the URL cannot be made.
-    func request(for query: SearchQuery, key _: String?) throws -> URLRequest {
+    func request(for query: WebSearchQuery, key _: String?) throws -> URLRequest {
         let endpoint = base.appending(path: Self.searchPath).absoluteString
         return try SearchProviderSupport.jsonGetRequest(to: endpoint, items: Self.queryItems(of: query))
     }
@@ -104,7 +104,7 @@ struct SearXNGProvider: SearchProviderAdapter {
     /// - Parameter query: The query.
     /// - Returns: The `q` item and the `format` item, then the `time_range`
     ///   item when the query sets an age limit.
-    private static func queryItems(of query: SearchQuery) -> [(name: String, value: String)] {
+    private static func queryItems(of query: WebSearchQuery) -> [(name: String, value: String)] {
         let timeRangeItems = query.freshness.map { [(name: timeRangeItem, value: timeRanges.value(for: $0))] } ?? []
         return [(name: queryItem, value: query.textWithSiteTerm), (name: formatItem, value: jsonFormat)]
             + timeRangeItems

@@ -130,8 +130,8 @@ struct ProviderCooldownTests {
             Self.endpoint("braveHTML"): Self.rateLimitReply(), Self.endpoint("duckDuckGoHTML"): Self.hitsReply
         ])
         let chain = try Self.chain(stub, clock: ManualClock())
-        _ = await chain.search(SearchQuery(text: "swift"))
-        let outcome = await chain.search(SearchQuery(text: "swift"))
+        _ = await chain.search(WebSearchQuery(text: "swift"))
+        let outcome = await chain.search(WebSearchQuery(text: "swift"))
         #expect(outcome.hitNotes == ["braveHTML: skipped, rate limited for 60 more seconds."])
         #expect(Self.requestCount(stub, "braveHTML") == 1)
         #expect(Self.requestCount(stub, "duckDuckGoHTML") == 2)
@@ -145,13 +145,13 @@ struct ProviderCooldownTests {
         ])
         let clock = ManualClock()
         let chain = try Self.chain(stub, clock: clock)
-        _ = await chain.search(SearchQuery(text: "swift"))
+        _ = await chain.search(WebSearchQuery(text: "swift"))
         try await clock.sleep(for: Self.oneSecondBeforeShortEnd)
-        let during = await chain.search(SearchQuery(text: "swift"))
+        let during = await chain.search(WebSearchQuery(text: "swift"))
         #expect(during.hitNotes == ["braveHTML: skipped, rate limited for 1 more second."])
         #expect(Self.requestCount(stub, "braveHTML") == 1)
         try await clock.sleep(for: Self.pastShortEnd - Self.oneSecondBeforeShortEnd)
-        let after = await chain.search(SearchQuery(text: "swift"))
+        let after = await chain.search(WebSearchQuery(text: "swift"))
         #expect(after.hitNotes == ["braveHTML: skipped, blocked (HTTP 429)."])
         #expect(Self.requestCount(stub, "braveHTML") == 2)
     }
@@ -165,8 +165,8 @@ struct ProviderCooldownTests {
                 body: Data(FakeSearchAdapter.challengeMarker.utf8))
         ])
         let chain = try Self.chain(stub, clock: ManualClock())
-        _ = await chain.search(SearchQuery(text: "swift"))
-        let outcome = await chain.search(SearchQuery(text: "swift"))
+        _ = await chain.search(WebSearchQuery(text: "swift"))
+        let outcome = await chain.search(WebSearchQuery(text: "swift"))
         let expected = [
             WebSearchChain.correctionLead, "braveHTML: rate limited for 60 more seconds.",
             "duckDuckGoHTML: blocked by a challenge page.", WebSearchChain.correctionWaitStep

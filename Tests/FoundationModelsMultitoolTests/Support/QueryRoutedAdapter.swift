@@ -65,7 +65,7 @@ struct QueryRoutedAdapter: SearchProviderAdapter {
     /// - Returns: The request.
     /// - Throws: ``UnroutedQuery`` when no URL is set for the query text, or
     ///   the error of the wrapped adapter.
-    func request(for query: SearchQuery, key: String?) throws -> URLRequest {
+    func request(for query: WebSearchQuery, key: String?) throws -> URLRequest {
         guard let url = routes[query.text] else { throw UnroutedQuery(text: query.text) }
         var request = try wrapped.request(for: query, key: key)
         request.url = url

@@ -165,6 +165,10 @@ struct ExternalSessionReading: Sendable {
         return last.number + 1
     }
 
+    /// Tells if the turns of a reading do not fit in the answer, so the read
+    /// can stop.
+    typealias FullCheck = @Sendable (ExternalSessionReading) async throws -> Bool
+
     /// The reading with only its first turns.
     ///
     /// - Parameter count: The number of turns.
@@ -207,7 +211,7 @@ struct ListExternalSessions {
     var automated: Bool?
 
     /// The most sessions to give.
-    @Guide(description: SessionsToolText.itemLimit)
+    @Guide(description: SessionsToolText.pageLimit)
     var limit: Int?
 
     /// The cursor of the page.
@@ -232,11 +236,11 @@ extension ListExternalSessions {
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
             let arguments = ExternalSessionListArguments(
-                source: source, folder: folder, automated: automated, limit: limit,
+                source: source, folder: folder, automated: automated, limit: limit ?? SessionsToolInput.defaultPageSize,
                 callerFolder: try await context.callerFolder(), cursor: SessionsToolInput.nonBlank(cursor))
             let whole = try await SessionsToolContext.externalSessions(arguments, with: context.externalSessionHost)
             return try await SessionsToolPageText.fitted(
-                count: whole.sessions.count, hasLimit: limit != nil, whole: SessionsToolText.externalSessionList(whole)
+                count: whole.sessions.count, whole: SessionsToolText.externalSessionList(whole)
             ) { count in
                 var part = arguments
                 part.limit = count
@@ -316,8 +320,9 @@ struct ReadExternalSession {
     /// The most turns to give.
     @Guide(
         description: """
-            Optional. The most turns to give, 1 or more. With no number, the read gives the turns that fit in your \
-            context, and the number of the next one.
+            Optional. The most turns to give. 0 or less gives 1. The default is \(SessionsToolInput.defaultPageSize). \
+            When the turns do not all fit in your context, the read gives the first ones that fit, and the next call \
+            starts at the first turn that it does not give.
             """)
     var turns: Int?
 
@@ -337,6 +342,10 @@ struct ReadExternalSession {
     /// turns.
     @Guide(description: SessionsToolText.externalReadLimit)
     var limit: Int?
+
+    /// The cursor of the page.
+    @Guide(description: SessionsToolText.readCursor)
+    var cursor: String?
 }
 
 extension ReadExternalSession {
@@ -352,15 +361,20 @@ extension ReadExternalSession {
     ///   fails or cannot count the messages.
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
+            let start = try TranscriptCursor.read(cursor)
+            let offset = start.map(\.message) ?? self.offset
+            let entry = start == nil ? self.entry : nil
             guard offset != nil || TranscriptPageRequest.entry(entry) != nil else {
-                return try await turnText(in: context)
+                return try await turnText(from: start?.turn ?? fromTurn, in: context)
             }
-            let arguments = ExternalSessionReadArguments(source: source, id: id, fromTurn: fromTurn, turns: turns)
+            let arguments = ExternalSessionReadArguments(
+                source: source, id: id, fromTurn: start == nil ? fromTurn : nil, turns: turns)
             let reading = try await SessionsToolContext.readExternalMessages(
-                arguments, for: try TranscriptPageRequest(offset: offset, entry: entry, limit: limit, thoughts: false),
+                arguments, for: try TranscriptPageRequest(
+                    offset: offset, entry: entry, limit: limit ?? SessionsToolInput.defaultPageSize, thoughts: false),
                 with: context.externalSessionHost, from: context.messageSource)
             return try await SessionsToolPageText.fitted(
-                count: reading.page.messages.count, hasLimit: limit != nil,
+                count: reading.page.messages.count, restOfItem: SessionsToolText.restOfExternalMessage,
                 whole: SessionsToolText.transcript(reading)
             ) { SessionsToolText.transcript(reading.prefix($0)) }
         } catch {
@@ -370,17 +384,42 @@ extension ReadExternalSession {
 
     /// The text of the turns of the range.
     ///
-    /// - Parameter context: The shared context of the tool.
+    /// With no count, the read gives ``SessionsToolInput/defaultPageSize``
+    /// turns. The read stops the stream of the host when the turns that it
+    /// has do not fit in the room of the call, so a large count does not read
+    /// the rest of a long session file.
+    ///
+    /// - Parameters:
+    ///   - fromTurn: The first turn, or `nil` for the first turn of the session.
+    ///   - context: The shared context of the tool.
     /// - Returns: The text.
-    /// - Throws: What ``SessionsToolContext/readExternalSession(_:with:)`` throws.
-    private func turnText(in context: SessionsToolContext) async throws -> String {
+    /// - Throws: What ``SessionsToolContext/readExternalSession(_:with:isFull:)`` throws.
+    private func turnText(from fromTurn: Int?, in context: SessionsToolContext) async throws -> String {
         let arguments = ExternalSessionReadArguments(
-            source: source, id: id, fromTurn: fromTurn, turns: turns ?? limit)
-        let reading = try await SessionsToolContext.readExternalSession(arguments, with: context.externalSessionHost)
+            source: source, id: id, fromTurn: fromTurn, turns: turns ?? limit ?? SessionsToolInput.defaultPageSize)
+        let budget = ToolContext.current?.modelTextBudget
+        let reading = try await SessionsToolContext.readExternalSession(
+            arguments, with: context.externalSessionHost, isFull: budget.map(Self.fullCheck(in:)))
         return try await SessionsToolPageText.fitted(
-            count: reading.turns.count, hasLimit: arguments.turns != nil,
+            count: reading.turns.count, restOfItem: SessionsToolText.restOfExternalTurn,
             whole: SessionsToolText.externalSessionText(reading)
         ) { SessionsToolText.externalSessionText(reading.prefix($0)) }
+    }
+}
+
+extension ReadExternalSession {
+    /// Tells if the turns of a reading do not fit in a budget.
+    ///
+    /// When the token counter of the host fails, the turns fit, so the read
+    /// continues.
+    ///
+    /// - Parameter budget: The budget of the call.
+    /// - Returns: The check.
+    private static func fullCheck(in budget: ModelTextBudget) -> ExternalSessionReading.FullCheck {
+        { reading in
+            let text = SessionsToolText.externalSessionText(reading).text
+            return try await ModelTextRoom.fit(false, in: budget) { room in try await !room.holds(text) }
+        }
     }
 }
 
@@ -475,6 +514,10 @@ extension RebuildExternalSessionIndex {
 // MARK: - The shared steps
 
 extension SessionsToolContext {
+    /// The read of turns asks if it is full each time that its number of
+    /// complete turns is multiplied by this number.
+    private static let checkGrowth = 2
+
     /// The kind of an entry that holds a part of a user prompt (D209 (c)).
     static let userMessageKind = "user_message_chunk"
 
@@ -595,16 +638,23 @@ extension SessionsToolContext {
     /// the step finds the entry of the session in the index, for the facts
     /// of the index that the answer gives.
     ///
+    /// The read also stops when `isFull` tells that the complete turns that
+    /// it has are more than the answer can hold. It asks only when their
+    /// number reaches the next power of two, so the text is counted few times.
+    ///
     /// - Parameters:
     ///   - arguments: What the read asks for.
     ///   - host: The external session host, or `nil` when the host gave none.
+    ///   - isFull: Tells if the turns of a reading do not fit in the answer, or
+    ///     `nil` to read the whole range.
     /// - Returns: The turns of the range.
     /// - Throws: ``SessionsRefusal`` for a server with no host, a blank
     ///   source or id, a source with no access, an unknown session, and a
-    ///   host that fails; `CancellationError` when the task of the call is
-    ///   cancelled.
+    ///   host that fails; what `isFull` throws; `CancellationError` when the
+    ///   task of the call is cancelled.
     static func readExternalSession(
-        _ arguments: ExternalSessionReadArguments, with host: (any ExternalSessionHost)?
+        _ arguments: ExternalSessionReadArguments, with host: (any ExternalSessionHost)?,
+        isFull: ExternalSessionReading.FullCheck? = nil
     ) async throws -> ExternalSessionReading {
         let updates = try externalSessionUpdates(source: arguments.source, id: arguments.id, with: host)
         let fromTurn = max(arguments.fromTurn ?? 1, 1)
@@ -613,10 +663,22 @@ extension SessionsToolContext {
         var turnNumber = 0
         var previousKind: String?
         var readsToTheEnd = true
+        var nextCheck = 1
         reading: for try await batch in updates {
             for entry in batch.entries {
                 if previousKind == nil || (entry.kind == userMessageKind && previousKind != userMessageKind) {
                     turnNumber += 1
+                    // Each turn before this one is complete.
+                    if let isFull, turns.count == nextCheck {
+                        nextCheck *= checkGrowth
+                        let partial = ExternalSessionReading(
+                            session: updates.session, summary: nil, fromTurn: fromTurn, turns: turns,
+                            lastTurnOfSession: nil)
+                        if try await isFull(partial) {
+                            readsToTheEnd = false
+                            break reading
+                        }
+                    }
                 }
                 previousKind = entry.kind
                 guard turnNumber - fromTurn < turnLimit else {

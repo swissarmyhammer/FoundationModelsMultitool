@@ -141,7 +141,7 @@ struct RelaxedQueryTests {
             Self.relaxedEndpoint: Self.pageReply(Self.resultsPage)
         ])
         let chain = WebSearchChain(providers: [(.duckDuckGoHTML, adapter)], fetcher: stub.makeFetcher(), environment: [:])
-        let outcome = await chain.search(SearchQuery(text: Self.exactText))
+        let outcome = await chain.search(WebSearchQuery(text: Self.exactText))
         let hits = try #require(outcome.hitList)
         #expect(hits.count == Self.recordedOrganicCount)
         #expect(

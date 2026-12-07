@@ -12,66 +12,16 @@ import FoundationModelsExtras
 import FoundationModelsMetadataRegistry
 
 extension MultiTool {
-    /// The weight of a signal ``hintSearchWeights`` keeps whole.
-    private static let wholeHintSignalWeight = 1.0
-
-    /// The weight of a signal ``hintSearchWeights`` drops.
-    private static let droppedHintSignalWeight = 0.0
-
-    /// The per-signal fusion weights ``RegistryBundle/hintSearcher`` ranks
-    /// with: BM25 and cosine whole, and the character-trigram signal dropped.
-    ///
-    /// **Why this searcher alone drops the trigram signal.** The trigram
-    /// signal is a signal of SPELLING: it is the Dice overlap of the
-    /// character trigrams of the query with the character trigrams of the
-    /// whole rendered block. `UnknownToolHint` already answers a wrong
-    /// spelling one tier earlier, with the trigram overlap of the guessed
-    /// NAME against the catalog names, and it reaches this searcher only when
-    /// that tier rejects the guess. What is left to rank is a guess that
-    /// resembles no name — a plain-language intent against nine blocks of
-    /// prose — and over that input the trigram signal measures the length of
-    /// a block and nothing else.
-    ///
-    /// **Measured on 2026-09-10, over the nine-entry files-and-shell
-    /// surface.** A three-word intent shares its trigrams with every block
-    /// that holds the words, so the count of shared trigrams saturates and
-    /// `2·|shared| / (|query| + |block|)` falls to the reciprocal of the size
-    /// of the block. `shell.execute` renders the largest block of the nine
-    /// (703 trigrams) and `shell.getLines` the smallest (480), thus the
-    /// trigram list ranked the reader over the runner for every guess that
-    /// asks to run a command:
-    ///
-    ///     intent                 bm25            cosine          trigram
-    ///     terminal run command   shell.execute   shell.execute   shell.getLines
-    ///     bash run               shell.execute   shell.execute   shell.getLines
-    ///     terminal run tests     shell.execute   shell.execute   shell.getLines
-    ///
-    /// The two signals that read what an entry MEANS both named
-    /// `shell.execute` first, and the reciprocal-rank fusion of three lists
-    /// still answered `shell.getLines`, because `shell.execute` stood sixth
-    /// and ninth on the trigram list. No wording of the descriptions repairs
-    /// that: the ranking follows the size of the block. Card `^pwn02m4`
-    /// measured it and dropped the signal here.
-    ///
-    /// **`searchTools` keeps every signal.** That searcher ranks the words a
-    /// person really wrote, where a near-spelling of a tool name is evidence
-    /// rather than noise, and `SearchToolsTool.makeSearcher(over:selection:
-    /// embedder:)` therefore takes the default weights.
-    static let hintSearchWeights = Weights(
-        bm25: wholeHintSignalWeight,
-        trigram: droppedHintSignalWeight,
-        cosine: wholeHintSignalWeight)
-
     /// How a bundle builds the searcher `searchTools` reads over its entries.
     enum DiscoverySearch: Sendable {
         /// No `searchTools` reads this bundle, so no discovery searcher is
         /// built. The bundle of a `MultiTool` made with `init(registry:)`.
         case none
 
-        /// A discovery searcher over the entries, in `.auto` mode, with
-        /// `selection` as its selection tier — or retrieval alone when
-        /// `selection` is `nil`. The bundle `makeSessionToolsAndStaging`
-        /// builds.
+        /// A discovery searcher over the entries, with `selection` as its
+        /// selection tier, or retrieval alone when `selection` is `nil`
+        /// (``SearchToolsTool/makeSearcher(over:selection:embedder:)``). The
+        /// bundle `makeSessionToolsAndStaging` builds.
         case configured(selection: SelectionConfig?)
     }
 
@@ -91,31 +41,6 @@ extension MultiTool {
         /// `makeSessionToolsAndStaging(selection:embedder:sampleModel:)`
         /// is where the host hands it over.
         let embedder: (any PooledEmbedding)?
-
-        /// The cache that gives both searchers of the bundle their index.
-        /// Thus a bundle builds its index one time, and each bundle over an
-        /// equal catalog uses the same index.
-        let indexCache: SearchIndexCache
-
-        /// Creates a shape.
-        ///
-        /// - Parameters:
-        ///   - bindsSearchTools: whether the preamble binds `tools.searchTools`.
-        ///   - discovery: how the bundle builds its discovery searcher.
-        ///   - embedder: the embedder of both searchers, or `nil`.
-        ///   - indexCache: the cache of the search index. The default is
-        ///     ``SearchIndexCache/shared``.
-        init(
-            bindsSearchTools: Bool,
-            discovery: DiscoverySearch,
-            embedder: (any PooledEmbedding)?,
-            indexCache: SearchIndexCache = .shared
-        ) {
-            self.bindsSearchTools = bindsSearchTools
-            self.discovery = discovery
-            self.embedder = embedder
-            self.indexCache = indexCache
-        }
     }
 
     /// The catalog, the live tools, and every value `runCode` precomputes
@@ -142,15 +67,11 @@ extension MultiTool {
         let preamble: String
 
         /// The catalog ranker `UnknownToolHint` resolves an invented `tools.*`
-        /// name against when no real path resembles its spelling. In
-        /// `.retrieval` mode: no selection tier, so repairing a wrong guess
-        /// costs no generation. It ranks with ``shape``'s embedder when the
-        /// host gave one, which costs one catalog embed at the first hint and
-        /// one query embed per hint after it — see
-        /// ``SearchToolsTool/makeSearcher(over:selection:embedder:)`` for who
-        /// pays that first embed. It ranks with ``MultiTool/hintSearchWeights``
-        /// rather than with the default weights, which is where the reason
-        /// stands.
+        /// name against. In `.retrieval` mode: no selection tier, so repairing
+        /// a wrong guess costs no generation. It ranks with ``shape``'s
+        /// embedder when the host gave one. The first hint starts the embed of
+        /// the catalog and does not wait for it, and each hint after the embed
+        /// costs one query embed.
         let hintSearcher: MetadataSearcher<APISurface.Entry>
 
         /// The searcher `searchTools` forwards every call to, or `nil` when
@@ -163,16 +84,10 @@ extension MultiTool {
 
         /// Builds every value a run needs from `registry`, in `shape`.
         ///
-        /// Both searchers use the one index that ``RegistryBundleShape/indexCache``
-        /// gives for the entries of `registry`. Thus the bundle builds its
-        /// index at most one time, and not at all when the cache holds the
-        /// index of an equal catalog.
-        ///
-        /// With an embedder, both searchers share the one catalog embed that
-        /// the cache gives (``SearchIndexCache/sharedEmbedding(for:embedder:)``).
-        /// Thus the bundle embeds its catalog at most one time, at the first
-        /// search of either searcher, and not at all when an earlier bundle
-        /// with an equal catalog and the same embedder embedded it.
+        /// The registry keeps the built index, and the vectors of an embedder
+        /// with an `embeddingIdentity`, while a searcher with an equal catalog
+        /// lives. Thus the two searchers of a bundle, and each session with an
+        /// equal catalog, share them, and this package keeps no cache.
         ///
         /// - Parameters:
         ///   - registry: the catalog + live tool instances to expose as
@@ -183,55 +98,14 @@ extension MultiTool {
             self.shape = shape
             self.liveTools = MultiTool.makeLiveTools(for: registry)
             self.preamble = MultiTool.makePreamble(for: registry, bindsSearchTools: shape.bindsSearchTools)
-            let source = SearchSource(entries: registry.surface.entries, shape: shape)
-            self.hintSearcher = source.makeSearcher(
-                mode: .retrieval, weights: MultiTool.hintSearchWeights, selection: nil)
+            let entries = registry.surface.entries
+            self.hintSearcher = MetadataSearcher(items: entries, mode: .retrieval, embedder: shape.embedder)
             switch shape.discovery {
             case .none:
                 self.discoverySearcher = nil
             case .configured(let selection):
-                self.discoverySearcher = source.makeSearcher(mode: .auto, weights: Weights(), selection: selection)
-            }
-        }
-    }
-
-    /// What both searchers of one bundle search: the cached index alone, or
-    /// the cached shared catalog embed when the bundle has an embedder.
-    enum SearchSource {
-        /// The index of the catalog, with no embedder.
-        case index(MetadataIndex<APISurface.Entry>)
-
-        /// The shared catalog embed of the catalog and the embedder.
-        case shared(SharedCatalogEmbedding<APISurface.Entry>)
-
-        /// Gets the source of `entries` from the cache of `shape`.
-        ///
-        /// - Parameters:
-        ///   - entries: the catalog entries.
-        ///   - shape: the shape that gives the embedder and the cache.
-        init(entries: [APISurface.Entry], shape: RegistryBundleShape) {
-            if let embedder = shape.embedder {
-                self = .shared(shape.indexCache.sharedEmbedding(for: entries, embedder: embedder))
-            } else {
-                self = .index(shape.indexCache.index(for: entries))
-            }
-        }
-
-        /// Makes one searcher over this source.
-        ///
-        /// - Parameters:
-        ///   - mode: the search mode of the searcher.
-        ///   - weights: the per-signal fusion weights.
-        ///   - selection: the selection tier, or `nil` for none.
-        /// - Returns: the searcher.
-        func makeSearcher(
-            mode: SearchMode, weights: Weights, selection: SelectionConfig?
-        ) -> MetadataSearcher<APISurface.Entry> {
-            switch self {
-            case .index(let index):
-                MetadataSearcher(index: index, mode: mode, weights: weights, embedder: nil, selection: selection)
-            case .shared(let shared):
-                MetadataSearcher(sharing: shared, mode: mode, weights: weights, selection: selection)
+                self.discoverySearcher = SearchToolsTool.makeSearcher(
+                    over: entries, selection: selection, embedder: shape.embedder)
             }
         }
     }

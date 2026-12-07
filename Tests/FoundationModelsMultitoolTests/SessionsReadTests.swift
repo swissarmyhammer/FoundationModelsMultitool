@@ -137,7 +137,7 @@ struct SessionsReadTests {
                 2 tests failed
                 ```
 
-                More messages follow. To read more, use read session with id \(setup.id), offset 5.
+                More messages follow. To read more, use read session with id \(setup.id), cursor m5.
                 """)
     }
 
@@ -157,7 +157,7 @@ struct SessionsReadTests {
 
         #expect(Self.numbers(in: answer) == [1, 2, 3])
         #expect(
-            answer.hasSuffix("use read session with id \(setup.id) and thoughts true, offset 4."), "answer: \(answer)")
+            answer.hasSuffix("use read session with id \(setup.id) and thoughts true, cursor m4."), "answer: \(answer)")
     }
 
     @Test("read session does not cut a long message")
@@ -216,7 +216,7 @@ struct SessionsReadTests {
     /// - Parameter answer: The answer of `read session`.
     /// - Returns: The offset, or `nil` when the answer names no next call.
     private static func nextOffset(in answer: String) -> Int? {
-        answer.firstMatch(of: #/, offset (\d+)\.$/#).flatMap { Int($0.output.1) }
+        answer.firstMatch(of: #/, cursor m(\d+)\.$/#).flatMap { Int($0.output.1) }
     }
 
     /// The numbers of the messages of each page, from a read with no offset to

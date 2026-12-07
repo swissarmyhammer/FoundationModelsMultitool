@@ -26,7 +26,7 @@ struct SearXNGChainTests {
         let stub = WebStub(routes: [Self.searchURL: reply])
         let chain = WebSearchChain(
             providers: [(.searxng(base), SearXNGProvider(base: base))], fetcher: stub.makeFetcher(), environment: [:])
-        let outcome = await chain.search(SearchQuery(text: "swift"))
+        let outcome = await chain.search(WebSearchQuery(text: "swift"))
         let expectedHits = try KeyedProviderCase.searxng.parse(body)
         #expect(outcome == .hits(provider: "searxng", hits: expectedHits, notes: []))
         #expect(stub.requestedURLs == [Self.searchURL])
