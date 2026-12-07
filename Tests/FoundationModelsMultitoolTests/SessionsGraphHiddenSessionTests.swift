@@ -306,27 +306,28 @@ struct SessionsGraphHiddenSessionTests {
         #expect(events.allSatisfy { $0.contains("\"isComplete\":true") }, "\(events)")
     }
 
-    /// The source filters the owners of each session of the server, so the start
-    /// reads it a fixed number of times.
-    @Test("the start reads the access source as often with many sessions as with one")
-    func theStartReadsTheAccessOnce() async throws {
-        var reads: [Int] = []
-        for count in [1, 20] {
-            let directory = InMemorySessionDirectory()
-            for _ in 0..<count {
-                directory.register(Fixtures.summary())
-            }
-            let access = ChangingSessionAccess([])
-            let graph = SessionsGraph.endpoint(
-                of: directory, externalSessionHost: Host(sessions: [Self.continued(Host.typedSession)]),
-                accessSource: access)
-            var events = try await graph.subscribe(
-                query: Self.externalChangesDocument, variables: [:], operationName: nil, viewer: access.viewer
-            ).makeAsyncIterator()
-            _ = try await events.next()
-            reads.append(access.reads)
+    /// The source filters the owners of each session of the server. An event
+    /// with a continued row reads it one time, so each answer of the event has
+    /// the same access, with many sessions as with one.
+    @Test("an event with a continued row reads the access source one time", arguments: [1, 20])
+    func anEventReadsTheAccessOnce(sessionCount: Int) async throws {
+        let directory = InMemorySessionDirectory()
+        for _ in 0..<sessionCount {
+            directory.register(Fixtures.summary())
         }
-        #expect(reads[0] == reads[1])
+        let access = ChangingSessionAccess([])
+        let host = Host(sessions: [Host.typedSession])
+        let graph = SessionsGraph.endpoint(of: directory, externalSessionHost: host, accessSource: access)
+        var events = try await graph.subscribe(
+            query: Self.externalChangesDocument, variables: [:], operationName: nil, viewer: access.viewer
+        ).makeAsyncIterator()
+        _ = try await events.next()
+        let before = access.reads
+
+        host.send(Self.indexChange([Self.continued(Host.typedSession)]))
+        _ = try await events.next()
+
+        #expect(access.reads - before == 1)
     }
 
     // MARK: - The access at each event
