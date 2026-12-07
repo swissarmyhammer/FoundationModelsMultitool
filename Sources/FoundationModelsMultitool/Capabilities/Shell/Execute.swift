@@ -249,8 +249,12 @@ extension Execute: SnippetOutputShaping {
     /// result of this read replaces the output fields of the report, thus the
     /// report does not say that the output is not whole when only the first
     /// read failed. ``lossField`` of the report stays as it is.
-    /// When the store does not read here, the field is absent,
-    /// `r.output` is the tail of the report, and ``outputNoteField`` tells it.
+    /// When the store does not read here, the field is absent, and the output
+    /// fields are `null` (``setUnreadOutput(_:in:)``). The tail of the report
+    /// would look like the whole output.
+    ///
+    /// The read goes to the record of the snippet, thus the answer of `runCode`
+    /// tells a loss and a failed read (``OutputLossRecord``).
     ///
     /// - Parameters:
     ///   - completionToken: The completion token of the run.
@@ -263,46 +267,16 @@ extension Execute: SnippetOutputShaping {
             let stored = try await state.getLines(commandID: completionToken)
             setOutput(tail: stored.suffix(tailLineCount), of: stored.count, in: &fields)
             fields[wholeOutputField] = .array(stored.map { .string($0.text) })
+            await state.setReportReadFailure(nil, commandID: completionToken)
         } catch {
-            fields[outputNoteField] = .string(unreadableOutputNote(error))
+            await setUnreadOutput(error, of: completionToken, in: state, to: &fields)
         }
+        guard let record = await state.record(commandID: completionToken) else { return }
+        OutputLossRecord.current?.add(record, in: state, readFailure: record.reportReadFailure)
     }
 
     /// The name of the field that holds the identifier of a run.
     static let commandIDField = "commandID"
-}
-
-extension Execute: OutputLossTelling {
-
-    /// The loss of the stored output, and the failed read of the store: a
-    /// snippet that returns `r.stdout` leaves the two out.
-    func lossNotes(in fields: [String: InterpreterValue]) -> [String] {
-        Self.lossNotes(inReport: fields)
-    }
-
-    /// The notes about the missing output in the fields of a report.
-    ///
-    /// - Parameter fields: The fields.
-    /// - Returns: The notes, or an empty list.
-    static func lossNotes(inReport fields: [String: InterpreterValue]) -> [String] {
-        var notes = commandLossNotes(in: fields)
-        if case .string(let note)? = fields[outputNoteField], note.hasPrefix(unreadableOutputLead),
-            case .string(let commandID)? = fields[commandIDField]
-        {
-            notes.append(OutputLossRecord.note(note, ofCommand: commandID))
-        }
-        return notes
-    }
-
-    /// The note in ``lossField`` of a result about one command.
-    ///
-    /// - Parameter fields: The fields of the result.
-    /// - Returns: The note with the name of the command, or an empty list.
-    static func commandLossNotes(in fields: [String: InterpreterValue]) -> [String] {
-        guard case .string(let note)? = fields[lossField], case .string(let commandID)? = fields[commandIDField]
-        else { return [] }
-        return [OutputLossRecord.note(note, ofCommand: commandID)]
-    }
 }
 
 // MARK: - Running one command
@@ -723,11 +697,15 @@ extension Execute {
     /// `exitCode` is absent while a run has none to report, `sessionID` — the
     /// session that ran the command — is absent when its capability names
     /// none, and `outputNote` is absent unless the stored output ran past the
-    /// tail or does not read. When it does not read, the count of its lines is
-    /// not known, thus `lineCount` is absent. ``lossField`` is absent unless a
+    /// tail or does not read. ``lossField`` is absent unless a
     /// part of the output is not in the stored lines. An absent field is
     /// left out of the object rather than written as null, which is what makes
     /// the rendered JSON read the way the sibling verbs' results read.
+    ///
+    /// When the output does not read, `output`, `lines` and `lineCount` are
+    /// `null`, and not an empty array: the command can have printed more than
+    /// nothing. The call does not throw then, because the command ran, and an
+    /// error would make the model run it again.
     ///
     /// - Parameters:
     ///   - completionToken: The completion token of the run.
@@ -758,9 +736,7 @@ extension Execute {
                 commandID: completionToken, start: max(1, lineCount - tailLineCount + 1), end: lineCount)
             setOutput(tail: tail[...], of: lineCount, in: &fields)
         } catch {
-            fields["output"] = .array([])
-            fields["lines"] = .array([])
-            fields[outputNoteField] = .string(unreadableOutputNote(error))
+            await setUnreadOutput(error, of: completionToken, in: state, to: &fields)
         }
         return fields
     }
@@ -798,16 +774,25 @@ extension Execute {
     /// not the whole output.
     private static let outputNoteField = "outputNote"
 
-    /// The start of ``unreadableOutputNote(_:)``.
-    private static let unreadableOutputLead =
-        "The stored output of this command could not be read, thus the output here is not the whole output:"
-
-    /// What the answer says when the store does not give the output of the run.
+    /// Writes the output fields of a report when the store does not give the
+    /// output: each one is `null`, and the note tells why. The store keeps the
+    /// failure for a later reader of the report.
     ///
-    /// - Parameter error: Why the store does not read.
-    /// - Returns: The note.
-    private static func unreadableOutputNote(_ error: any Error) -> String {
-        "\(unreadableOutputLead) \(error.localizedDescription)"
+    /// - Parameters:
+    ///   - error: Why the store does not read.
+    ///   - completionToken: The completion token of the run.
+    ///   - state: The store of the run.
+    ///   - fields: The fields of the report. The old output fields go away.
+    private static func setUnreadOutput(
+        _ error: any Error, of completionToken: String, in state: ShellState,
+        to fields: inout [String: InterpreterValue]
+    ) async {
+        let reason = (error as? ShellStateError)?.readFailureReason ?? ShellOutputLoss.systemReason(of: error)
+        await state.setReportReadFailure(reason, commandID: completionToken)
+        for field in ["output", "lines", "lineCount"] { fields[field] = .null }
+        fields[outputNoteField] = .string(
+            "The stored output of this command could not be read: \(reason). Thus its output is null here, and "
+                + "not empty. Do not run the command again only for this.")
     }
 
     /// What the answer says when it carries the tail of a longer output.
@@ -1053,6 +1038,8 @@ struct Execute: Tool {
         the last 32 lines, so filter in the snippet and return what you found. \
         When r.incompleteOutput is there, a part of the output is missing from these lines, for \
         example because it is too long to store, and the text tells why; r.exitCode is still correct. \
+        When the output could not be read, r.output, r.lines, r.text and r.lineCount are null, and \
+        r.outputNote tells why; the command did run. \
         A pending result is {pending: true, commandID}. \
         commandID is the run's completion token: \
         pass it to tools.shell.getLines to read everything the command printed so far, and to \

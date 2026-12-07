@@ -127,8 +127,6 @@ struct ShellOutputLossTests {
         ]
 
         #expect(Set(readers.keys) == Set(run.capability.tools.map(\.name)), "a verb has no entry in the table")
-        // The answer of `runCode` reads the loss through this protocol.
-        #expect(run.capability.tools.allSatisfy { $0 is any OutputLossTelling })
         for (name, read) in readers {
             let text = try await read()
             #expect(text.contains("\"\(Self.lossField)\""), "\(name) gave: \(text)")
@@ -290,38 +288,6 @@ struct ShellOutputLossTests {
         #expect(answer == "\"whole\"")
     }
 
-    /// `status(token)` and `cancel(token)` give the report of a command as a
-    /// text, and a snippet can take only the lines of it.
-    @Test("the report in the status of an ended run tells the loss")
-    func theStatusOfARunTellsTheLoss() throws {
-        func notice(token: String) -> String? {
-            let record = OutputLossRecord()
-            let report = #"{"commandID":"run","incompleteOutput":"cut","output":[]}"#
-            let status = InterpreterValue.object(["completionToken": .string(token), "detail": .string(report)])
-            #expect(record.recordingReport(in: status) == status)
-            return record.notice
-        }
-
-        #expect(notice(token: "run")?.contains("Command run: cut") == true)
-        #expect(notice(token: "other") == nil, "the detail is not the report of this run")
-    }
-
-    /// The files of the first command are removed, thus its whole output does
-    /// not read, and the snippet returns only a text.
-    @Test("the answer of runCode tells the commands that a search left out")
-    func theAnswerTellsTheCommandsThatASearchLeftOut() async throws {
-        let (capability, runner) = try Self.cutCapability()
-        let tool = MultiTool(registry: try MultiTool.Builder(mode: .open).withCapability(capability).buildRegistry())
-        _ = try await Execute(runner: runner).call(arguments: ExecuteArguments(command: "echo hi"))
-        let record = try #require(await runner.state.listCommands().first)
-        try FileManager.default.removeItem(at: record.output.folder)
-
-        let answer = try await tool.call(
-            arguments: RunCodeArguments(code: "return (await tools.shell.grepHistory({ pattern: 'hi' })).total;"))
-
-        #expect(answer.contains("left them out: \(record.id)"), "the answer was: \(answer)")
-    }
-
     // MARK: - No loss hides the end
 
     /// The text of the loss in the report of a run.
@@ -412,8 +378,8 @@ struct ShellOutputLossTests {
         #expect(!text.contains(directory.lastPathComponent) && !text.contains(".shell"), "the text was: \(text)")
     }
 
-    @Test("an output that does not read is a correction with no path")
-    func anUnreadableOutputHasNoPathInItsAnswer() async throws {
+    @Test("the error of an output that does not read has no path")
+    func anUnreadableOutputHasNoPathInItsError() async throws {
         let directory = TestSupport.makeTemporaryDirectory(named: "ShellOutputLossTests")
         let state = try ShellState(preferredDirectory: directory.appendingPathComponent(".shell"))
         let token = ToolContext.makeCompletionToken()
@@ -424,11 +390,18 @@ struct ShellOutputLossTests {
             try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
         }
 
-        let lines = try await GetLines(state: state).call(arguments: GetLinesArguments(commandID: token))
-        let found = try await GrepHistory(state: state).call(arguments: GrepHistoryArguments(pattern: "hi"))
+        let errors = [
+            await #expect(throws: ShellStateError.self) {
+                _ = try await GetLines(state: state).call(arguments: GetLinesArguments(commandID: token))
+            },
+            await #expect(throws: ShellStateError.self) {
+                _ = try await GrepHistory(state: state).call(arguments: GrepHistoryArguments(pattern: "hi"))
+            },
+        ]
 
-        for text in [lines.correction ?? "", found.correction ?? ""] {
-            #expect(text.contains("cannot be read") && text.contains("Permission denied"), "the text was: \(text)")
+        for error in errors {
+            let text = Self.texts(of: try #require(error))
+            #expect(text.contains("could not be read") && text.contains("Permission denied"), "the text was: \(text)")
             #expect(!text.contains(directory.lastPathComponent) && !text.contains(".shell"), "the text was: \(text)")
         }
     }

@@ -10,7 +10,7 @@
 // `execute`, the value of a snippet, `getLines`, `grepHistory`, and the
 // `outputInfo(for:)` and the `snapshot(for:)` of `ShellOutputChunkStream`. The
 // answer of `runCode` tells it too, because a snippet can return only a text of
-// the output. See `OutputLossTelling`.
+// the output. See `OutputLossRecord`.
 
 import Foundation
 
@@ -48,6 +48,21 @@ public struct ShellOutputLoss: Sendable, Equatable {
     /// than ``missingByteCount`` when the bytes of a line are stored but its
     /// place is not. `ShellOutputChunkStream.snapshot(for:)` gives such bytes.
     public let unstoredByteCount: Int
+
+    /// Puts the cause of a loss with its counts.
+    ///
+    /// The shell makes this value. This initializer is for a test of a host that
+    /// shows it.
+    ///
+    /// - Parameters:
+    ///   - cause: Why a part is missing.
+    ///   - missingByteCount: The bytes that are in no stored line.
+    ///   - unstoredByteCount: The bytes that are not stored.
+    public init(cause: Cause, missingByteCount: Int, unstoredByteCount: Int) {
+        self.cause = cause
+        self.missingByteCount = missingByteCount
+        self.unstoredByteCount = unstoredByteCount
+    }
 
     /// The short text that the mark of a cut report has.
     static let shortNote = "A part of the output of this command is missing."

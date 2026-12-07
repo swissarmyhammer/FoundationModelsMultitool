@@ -88,6 +88,9 @@ struct CommandRecord: Sendable {
     /// `ToolContext` names one. `getLines` reads a snippet token through it
     /// (dotask24 django__django-13447 seq 661).
     var holdingRunToken: String? = nil
+    /// Why the report of the command has no output: the read of the store after
+    /// the end failed. `nil` when the report has it.
+    var reportReadFailure: String? = nil
 
     /// The number of lines this command has now (stdout and stderr).
     var lineCount: Int { output.lineCount }
@@ -148,20 +151,11 @@ struct GrepResults: Sendable {
     let results: [ShellGrepMatch]
     /// The number of matches the scan found, which the limit does not change.
     let total: Int
-    /// The completion tokens of the commands that the scan could not search,
-    /// because their files do not exist now.
-    let gone: [String]
-    /// The searched commands that have output with no stored line. A match can
-    /// be in that part.
-    let losses: [CommandLoss]
-
-    /// The loss of one command.
-    struct CommandLoss: Sendable {
-        /// The completion token of the command.
-        let commandID: String
-        /// What is lost.
-        let loss: ShellOutputLoss
-    }
+    /// The commands that the scan went through, in the order they started.
+    let commands: [CommandRecord]
+    /// Why the output of a command did not read, by its completion token. The
+    /// scan continued with the other commands.
+    let readErrors: [String: ShellStateError]
 }
 
 /// The errors `ShellState` gives back, each one recoverable.
@@ -171,8 +165,10 @@ struct GrepResults: Sendable {
 /// `invalidRegex` case holds the failure as a message `String` that it takes at
 /// the moment of the throw, and it holds no non-`Sendable` `any Error`.
 enum ShellStateError: LocalizedError, CustomStringConvertible, Sendable {
-    /// `getLines` named a completion token that no command ever started under.
+    /// A read named a completion token that no command ever started under.
     case unknownCommand(String)
+    /// `getLines` took a range that can have no line. It carries the repair.
+    case invalidRange(String)
     /// `grep` took a pattern that does not compile as a regular expression. It
     /// carries the message of the failure, taken at the moment of the throw.
     case invalidRegex(pattern: String, underlyingMessage: String)
@@ -186,22 +182,40 @@ enum ShellStateError: LocalizedError, CustomStringConvertible, Sendable {
     /// there, but they do not read. It carries the reason of the system, and no
     /// path.
     case outputUnreadable(String, reason: String)
+    /// Not one of the outputs of these commands reads, thus a search has no
+    /// result. It carries the reason of the first one.
+    case noOutputReadable([String], firstReason: String)
+
+    /// Why an output does not read, with no name of the command and with no path.
+    var readFailureReason: String {
+        switch self {
+        case .outputGone: "its files were removed"
+        case .outputUnreadable(_, let reason), .noOutputReadable(_, let reason): reason
+        case .unknownCommand, .invalidRange, .invalidRegex, .outputNotMade: description
+        }
+    }
 
     var description: String {
         switch self {
         case .unknownCommand(let id):
-            return "Unknown command ID \(id)"
+            return "No command of this session ran under the completion token \(id). Read the token from the run "
+                + "that started the command. Omit commandID in grepHistory to search each command."
+        case .invalidRange(let repair):
+            return repair
         case .invalidRegex(let pattern, let underlyingMessage):
             return "Invalid regex pattern \"\(pattern)\": \(underlyingMessage)"
         case .outputGone(let id):
-            return "The output of the command \(id) is gone: its files were removed. "
-                + "Run the command again to get its output."
+            return "The stored output of the command \(id) could not be read: \(readFailureReason). "
+                + "Do not run the command again only for this."
         case .outputNotMade(let reason):
             return "The command did not start, because the files for its output cannot be made: \(reason). "
                 + "Nothing was run. Correct this cause on the computer, and run the command again."
         case .outputUnreadable(let id, let reason):
-            return "The stored output of the command \(id) cannot be read: \(reason). "
-                + "Read it again, or run the command again to get its output."
+            return "The stored output of the command \(id) could not be read: \(reason). "
+                + "Read it again. Do not run the command again only for this."
+        case .noOutputReadable(let ids, let firstReason):
+            return "Not one of the \(ids.count) searched outputs could be read, thus the search has no result. "
+                + "The first reason is: \(firstReason). The commands are: \(ids.joined(separator: ", "))."
         }
     }
 
@@ -689,6 +703,17 @@ actor ShellState {
         commands.removeAll { $0.id == commandID }
     }
 
+    /// Keeps whether the report of a command has its output. See
+    /// `CommandRecord.reportReadFailure`.
+    ///
+    /// - Parameters:
+    ///   - failure: Why the read for the report failed, or `nil` for a good read.
+    ///   - commandID: The completion token of the run.
+    func setReportReadFailure(_ failure: String?, commandID: String) {
+        guard let index = indexOfCommand(commandID: commandID) else { return }
+        commands[index].reportReadFailure = failure
+    }
+
     /// Each command record, in the order the commands started.
     func listCommands() -> [CommandRecord] {
         commands
@@ -752,7 +777,8 @@ actor ShellState {
     /// for word. The search reads one line at a time, outside the actor. It
     /// goes through the commands in the order they started. The results stop at
     /// `limit` (the default is `defaultGrepResultLimit`), and `total` counts
-    /// each match the scan found.
+    /// each match the scan found. An output that does not read does not stop the
+    /// scan. `GrepResults.readErrors` tells it, and the caller must tell it too.
     ///
     /// - Parameters:
     ///   - pattern: The regular expression, or the literal text.
@@ -760,16 +786,17 @@ actor ShellState {
     ///   - commandID: The completion token to search inside, or `nil` for each
     ///     command of this store.
     ///   - limit: The cap on the results, or `nil` for the default.
-    /// - Returns: The capped matches, the full count, the commands whose output
-    ///   does not exist now, and the commands that lost a part of their output.
-    /// - Throws: `ShellStateError.invalidRegex` for a pattern that does not
-    ///   compile, or `ShellStateError.outputUnreadable` when an output does not
-    ///   read.
+    /// - Returns: The capped matches, the full count, and the commands with the
+    ///   error of each output that did not read.
+    /// - Throws: `ShellStateError.unknownCommand` for a token no command started
+    ///   under, or `ShellStateError.invalidRegex` for a pattern that does not
+    ///   compile.
     nonisolated func grep(
         pattern: String, literal: Bool = false, commandID: String? = nil, limit: Int? = nil
     ) async throws -> GrepResults {
         let resultLimit = limit ?? Self.defaultGrepResultLimit
         let records = await listCommands().filter { commandID == nil || $0.id == commandID }
+        if let commandID, records.isEmpty { throw ShellStateError.unknownCommand(commandID) }
         let source = literal ? NSRegularExpression.escapedPattern(for: pattern) : pattern
         let regex: Regex<AnyRegexOutput>
         do {
@@ -785,8 +812,7 @@ actor ShellState {
 
         var results: [ShellGrepMatch] = []
         var total = 0
-        var gone: [String] = []
-        var losses: [GrepResults.CommandLoss] = []
+        var readErrors: [String: ShellStateError] = [:]
         for record in records {
             do {
                 try record.output.forEachLine { line in
@@ -802,14 +828,11 @@ actor ShellState {
                             ShellGrepMatch(commandID: record.id, lineNumber: line.lineNumber, text: String(text)))
                     }
                 }
-                if let loss = record.output.loss {
-                    losses.append(GrepResults.CommandLoss(commandID: record.id, loss: loss))
-                }
-            } catch ShellStateError.outputGone(let id) {
-                gone.append(id)
+            } catch let error as ShellStateError {
+                readErrors[record.id] = error
             }
         }
-        return GrepResults(results: results, total: total, gone: gone, losses: losses)
+        return GrepResults(results: results, total: total, commands: records, readErrors: readErrors)
     }
 
     // MARK: - The store directory

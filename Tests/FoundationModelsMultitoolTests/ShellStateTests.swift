@@ -303,7 +303,7 @@ struct ShellStateTests {
     func unknownCommandDescriptionNamesTheToken() {
         let token = ToolContext.makeCompletionToken()
         let error = ShellStateError.unknownCommand(token)
-        #expect(error.description == "Unknown command ID \(token)")
+        #expect(error.description.contains(token))
     }
 
     @Test("A literal grep pattern matches plain text")
@@ -618,11 +618,11 @@ struct ShellStateTests {
             _ = try await state.getLines(commandID: gone)
         } throws: { error in
             guard case ShellStateError.outputGone(gone) = error else { return false }
-            return error.localizedDescription.contains("is gone")
+            return error.localizedDescription.contains("its files were removed")
         }
         let found = try await state.grep(pattern: "word")
         #expect(found.results.map(\.commandID) == [kept])
-        #expect(found.gone == [gone])
+        #expect(Array(found.readErrors.keys) == [gone])
     }
 
     // MARK: - Process bookkeeping

@@ -119,7 +119,6 @@ struct ShellStoreSharingTests {
         let getLinesB = try Self.verb(GetLines.self, in: capabilityB)
         let read = try await getLinesB.call(arguments: GetLinesArguments(commandID: token))
         #expect(read.lines == ["1: \(Self.sharedMarker)"])
-        #expect(read.correction == nil)
 
         let grepB = try Self.verb(GrepHistory.self, in: capabilityB)
         let found = try await grepB.call(
@@ -408,9 +407,9 @@ struct ShellStoreSharingTests {
             "echo \(Self.sharedMarker)", with: Self.runner(of: capabilityA))
 
         let getLinesB = try Self.verb(GetLines.self, in: capabilityB)
-        let read = try await getLinesB.call(arguments: GetLinesArguments(commandID: token))
-        #expect(read.lines.isEmpty)
-        #expect(read.correction != nil)
+        await #expect(throws: ShellStateError.self) {
+            _ = try await getLinesB.call(arguments: GetLinesArguments(commandID: token))
+        }
 
         let grepB = try Self.verb(GrepHistory.self, in: capabilityB)
         let found = try await grepB.call(

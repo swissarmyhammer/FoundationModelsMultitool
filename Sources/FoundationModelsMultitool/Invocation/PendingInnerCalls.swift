@@ -19,10 +19,6 @@ struct InnerCallName: Sendable {
     /// `commandID`: the output of the command stays in the shell store under
     /// that identifier.
     let identifierField: String?
-
-    /// The tool, when it gives the output of commands, or `nil`. It tells the
-    /// missing output in the value of the call.
-    var outputLossTelling: (any OutputLossTelling)? = nil
 }
 
 /// The inner `tools.*` calls of one `runCode` invocation that were still

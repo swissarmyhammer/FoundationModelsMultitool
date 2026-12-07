@@ -255,6 +255,16 @@ public struct ShellOutputInfo: Sendable, Equatable {
         /// The bytes of this stream that arrived, stored or not. See
         /// `ShellRawOutput.arrivedByteCount`.
         public let arrivedByteCount: Int
+
+        /// Puts the counts of one stream together.
+        ///
+        /// - Parameters:
+        ///   - storedByteCount: The bytes that are stored.
+        ///   - arrivedByteCount: The bytes that arrived, stored or not.
+        public init(storedByteCount: Int, arrivedByteCount: Int) {
+            self.storedByteCount = storedByteCount
+            self.arrivedByteCount = arrivedByteCount
+        }
     }
 
     /// The counts of the standard output.
@@ -273,6 +283,28 @@ public struct ShellOutputInfo: Sendable, Equatable {
     /// The part of this output that is not in its stored lines, or `nil` when
     /// each line is there.
     public let outputLoss: ShellOutputLoss?
+
+    /// Puts the counts and the flags of one run together.
+    ///
+    /// The shell makes this value. This initializer is for a test of a host that
+    /// shows it.
+    ///
+    /// - Parameters:
+    ///   - stdout: The counts of the standard output.
+    ///   - stderr: The counts of the standard error.
+    ///   - binaryDetected: Tells if the output has binary content.
+    ///   - truncated: Tells if output is not stored.
+    ///   - outputLoss: The part that is not in the stored lines. The default is
+    ///     `nil`: each line is there.
+    public init(
+        stdout: Stream, stderr: Stream, binaryDetected: Bool, truncated: Bool, outputLoss: ShellOutputLoss? = nil
+    ) {
+        self.stdout = stdout
+        self.stderr = stderr
+        self.binaryDetected = binaryDetected
+        self.truncated = truncated
+        self.outputLoss = outputLoss
+    }
 }
 
 /// The live view a host takes of the output of each shell run of the runner it

@@ -132,7 +132,7 @@ struct SnippetWholeOutputTests {
 
         let fields = await Execute.reportFields(of: commandID, in: state)
         #expect(Self.note(of: fields)?.contains("could not be read") == true, "fields were: \(fields)")
-        #expect(fields["lineCount"] == nil)
+        for field in ["output", "lines", "lineCount"] { #expect(fields[field] == .null, "\(field)") }
 
         guard case .object(let value) = await verb.snippetValue(ofOutput: report) else {
             Issue.record("the snippet got no object")
@@ -140,7 +140,8 @@ struct SnippetWholeOutputTests {
         }
         #expect(Self.note(of: value)?.contains("could not be read") == true, "fields were: \(value)")
         #expect(value[Execute.wholeOutputField] == nil)
-        #expect(value["output"] == .array([.string("1: hi")]))
+        // The tail of the report would look like the whole output.
+        for field in ["output", "lines", "lineCount"] { #expect(value[field] == .null, "\(field)") }
     }
 
     /// The report has the note of a store that did not read. The snippet reads

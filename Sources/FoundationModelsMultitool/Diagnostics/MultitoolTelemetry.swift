@@ -436,8 +436,9 @@ enum MultitoolTelemetry {
         case shellReportDecodeFailed = "shell report decode failed"
 
         /// The files with the output of a shell command could not be made,
-        /// written or read. The answer to the caller has the reason and no
-        /// path, and this record has the path. Level: `error`.
+        /// written or read. The record has the completion token, the kind of
+        /// the file, the action and the codes of the error, and no path. Level:
+        /// `error`.
         case shellOutputFileFailed = "shell output file failed"
 
         /// A rebuild of the surface after a change of an MCP server failed,
