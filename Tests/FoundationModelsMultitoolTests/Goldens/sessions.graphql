@@ -543,6 +543,23 @@ input UnpinSessionInput {
   id: ID!
 }
 
+"""The result of removeSession."""
+type RemoveSessionPayload {
+  """The id of the archived session."""
+  id: ID!
+
+  """The session after the archive."""
+  session: Session!
+}
+
+"""The session to archive."""
+input RemoveSessionInput {
+  """
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
+  """
+  id: ID!
+}
+
 """The session to archive."""
 input ArchiveSessionInput {
   """
@@ -996,7 +1013,7 @@ type Query {
     """True to also search the archived sessions."""
     archived: Boolean = false
 
-    """The most sessions to give, or with session the most hits: 1 to 50."""
+    """The most sessions to give, or with session the most hits: 1 or more."""
     first: Int = 20
 
     """The nextCursor of the page before, or no cursor for the first page."""
@@ -1145,7 +1162,15 @@ type Mutation {
   ): Session!
 
   """
-  Archives a session: stops its turn and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, and unarchiveSession brings it back.
+  Archives a session: stops its turn and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, and unarchiveSession brings it back. A session that is archived already gives ARCHIVED_SESSION. Gives the id and the session.
+  """
+  removeSession(
+    """The session."""
+    input: RemoveSessionInput!
+  ): RemoveSessionPayload!
+
+  """
+  Archives a session: stops its turn and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, and unarchiveSession brings it back. removeSession does the same work and gives the id and the session.
   """
   archiveSession(
     """The session."""

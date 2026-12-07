@@ -1,7 +1,7 @@
 // The change operations of the `sessions` tool: `add session`,
 // `tag session`, `untag session`, `rename session`, `pin session`,
-// `unpin session`, `archive session` and `unarchive session` (session.md
-// section 8, D68, D72, D90, D100, D118, D204).
+// `unpin session`, `remove session`, `archive session` and
+// `unarchive session` (session.md section 8, D68, D72, D90, D100, D118, D204).
 //
 // Each operation acts for the caller session: a call with no caller gives a
 // corrective, as section 8.2 says. Each answer is plain text, and each error
@@ -255,6 +255,32 @@ extension UnpinSession {
     }
 }
 
+/// Archives a session (`remove session`, TestudoApp D250). It is
+/// ``ArchiveSession`` with the name of the catalog contract, and it deletes
+/// nothing.
+@Generable
+@Operation(
+    verb: "remove", noun: "session",
+    description: """
+        Archive a session, as `archive session` does: stop its turn and hide it from the lists. The session is \
+        archived and not deleted: its transcript and its inbox stay, and `unarchive session` brings it back.
+        """)
+struct RemoveSession {
+    /// The session to archive: its id, its short id or its slug.
+    @Guide(description: SessionsToolText.archivedSessionReference)
+    var id: String
+}
+
+extension RemoveSession {
+    /// Archives the session `id`, for the caller session.
+    ///
+    /// - Parameter context: The shared context of the tool.
+    /// - Returns: The answer of ``SessionsToolContext/answerArchive(of:opString:)``.
+    func execute(in context: SessionsToolContext) async throws -> String {
+        await context.answerArchive(of: id, opString: Self.opString)
+    }
+}
+
 /// Hides a session from the lists (`archive session`, D68, D72, D204).
 @Generable
 @Operation(
@@ -278,9 +304,7 @@ extension ArchiveSession {
     ///   archived already, an id that names no session or more than one
     ///   session, or another error of the directory.
     func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerChange(of: id, opString: Self.opString) { caller in
-            SessionChanges(archive: SessionChanges.Archive(archived: true, actor: caller))
-        }
+        await context.answerArchive(of: id, opString: Self.opString)
     }
 }
 
@@ -318,6 +342,19 @@ extension UnarchiveSession {
 }
 
 extension SessionsToolContext {
+    /// Archives the session `id` for the caller session, for `archive session`
+    /// and `remove session`.
+    ///
+    /// - Parameters:
+    ///   - id: The session reference.
+    ///   - opString: The op string of the operation.
+    /// - Returns: What ``answerChange(of:opString:_:)`` gives.
+    func answerArchive(of id: String, opString: String) async -> String {
+        await answerChange(of: id, opString: opString) { caller in
+            SessionChanges(archive: SessionChanges.Archive(archived: true, actor: caller))
+        }
+    }
+
     /// Starts a new root session, for `add session` and the `addSession` and
     /// `startSession` mutations.
     ///

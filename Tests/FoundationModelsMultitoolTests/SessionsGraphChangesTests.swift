@@ -197,7 +197,7 @@ struct SessionsGraphChangesTests {
         var testDescription: String { name }
     }
 
-    /// Tag, send, pin and archive, each of which gives one change of its
+    /// Tag, send, pin, remove and archive, each of which gives one change of its
     /// target.
     static let actionCases: [ActionCase] = [
         ActionCase(
@@ -218,6 +218,10 @@ struct SessionsGraphChangesTests {
             prepare: { _, _ in },
             mutation: { target in "mutation { pinSession(input: {id: \"\(target.ulidString)\"}) { id } }" }),
         ActionCase(
+            name: "remove",
+            prepare: { _, _ in },
+            mutation: { target in "mutation { removeSession(input: {id: \"\(target.ulidString)\"}) { id } }" }),
+        ActionCase(
             name: "archive",
             prepare: { _, _ in },
             mutation: { target in "mutation { archiveSession(input: {id: \"\(target.ulidString)\"}) { id } }" }),
@@ -226,7 +230,7 @@ struct SessionsGraphChangesTests {
     /// Each action gives one change that names its target, with a cursor
     /// after the cursor that the subscription resumed from; the next change
     /// is the change of the marker.
-    @Test("tag, send, pin and archive each give one change with a newer cursor", arguments: actionCases)
+    @Test("tag, send, pin, remove and archive each give one change with a newer cursor", arguments: actionCases)
     func eachActionGivesOneChange(_ action: ActionCase) async throws {
         let directory = Fixtures.directoryWithLauncher()
         let target = Fixtures.summary()

@@ -35,7 +35,6 @@ struct SessionNamesTests {
         "title": ["name"],
         "query": ["text", "q"],
         "folder": ["cwd"],
-        "archived": ["includeArchived"],
         "anyoneWithLink": ["anyone", "public"],
         "path": ["file", "fileName"],
         "replace": ["overwrite"],
@@ -46,7 +45,8 @@ struct SessionNamesTests {
         singular: "session", plural: "sessions",
         verbs: [
             "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
-            "edit": ["update", "change"], "export": ["save"], "fork": ["branch"], "search": ["grep"], "share": ["publish"],
+            "edit": ["update", "change"], "export": ["save"], "fork": ["branch"], "remove": ["delete", "rm", "del"],
+            "search": ["grep"], "share": ["publish"],
         ],
         parameters: sessionParameters,
         rootFields: [
@@ -65,6 +65,7 @@ struct SessionNamesTests {
                 "renameSession": ["rename"],
                 "pinSession": ["pin"],
                 "unpinSession": ["unpin"],
+                "removeSession": ["remove", "delete", "rm", "del", "deleteSession", "rmSession", "delSession"],
                 "archiveSession": ["archive"],
                 "unarchiveSession": ["unarchive"],
                 "forkSession": ["fork", "branch", "branchSession"],
@@ -74,7 +75,10 @@ struct SessionNamesTests {
         ],
         arguments: [
             "Query.sessionPage": ["after": ["cursor"]],
-            "Query.searchSessions": ["after": ["cursor"], "session": ["sessionId", "sessionID"], "first": ["limit"]],
+            "Query.searchSessions": [
+                "after": ["cursor"], "session": ["sessionId", "sessionID"], "archived": ["includeArchived"],
+                "first": ["limit"],
+            ],
             "Session.export": sessionParameters,
             "Mutation.addSession": ["message": ["firstMessage", "prompt", "text"]],
             "Mutation.startSession": ["cwd": ["folder"], "message": ["firstMessage", "prompt", "text"]],
@@ -176,6 +180,7 @@ struct SessionNamesTests {
         "sessions.editSession": ["updatesession", "changesession"],
         "sessions.exportSession": ["savesession"],
         "sessions.forkSession": ["branchsession"],
+        "sessions.removeSession": ["deletesession", "rmsession", "delsession"],
         "sessions.searchSessions": ["grepsessions"],
         "sessions.shareSession": ["publishsession"],
         "sessions.updateShare": ["refreshshare"],

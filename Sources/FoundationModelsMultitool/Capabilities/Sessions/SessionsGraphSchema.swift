@@ -355,6 +355,8 @@ struct SessionsGraphAPI: API {
                 renameInput()
                 pinInput()
                 unpinInput()
+                removePayloadType()
+                removeInput()
                 archiveInput()
                 unarchiveInput()
                 forkInput()

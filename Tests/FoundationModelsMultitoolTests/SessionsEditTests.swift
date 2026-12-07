@@ -46,16 +46,18 @@ struct SessionsEditTests {
     /// - Parameters:
     ///   - archived: True for a session that is archived before the call.
     ///   - pinned: True for a session that is pinned before the call.
+    ///   - tags: The tags of the session before the call.
     ///   - body: The call.
     /// - Returns: What `body` gave, and the session after it.
     /// - Throws: What the directory or `body` throws.
     private static func session<Answer>(
-        archived: Bool = false, pinned: Bool = false, after body: (InMemorySessionDirectory) async throws -> Answer
+        archived: Bool = false, pinned: Bool = false, tags: Set<String> = oldTags,
+        after body: (InMemorySessionDirectory) async throws -> Answer
     ) async throws -> (answer: Answer, session: SessionSummary) {
         let directory = Fixtures.directoryWithLauncher()
         directory.register(
             Fixtures.summary(
-                id: targetID, tags: oldTags, title: oldTitle, pinnedAt: pinned ? Fixtures.fixedDate : nil))
+                id: targetID, tags: tags, title: oldTitle, pinnedAt: pinned ? Fixtures.fixedDate : nil))
         if archived {
             _ = try await directory.archive(targetID, by: .user(clientID: "test"))
         }
@@ -245,6 +247,54 @@ struct SessionsEditTests {
 
         #expect(answer.answer == expected.answer)
         #expect(answer.session == expected.session)
+    }
+
+    /// The payloads that have the search parameter `includeArchived`, with and
+    /// with no op.
+    static let includeArchivedPayloads = [
+        #"{"op": "edit session", "id": "\#(targetID.ulidString)", "title": "\#(newTitle)", "includeArchived": true}"#,
+        #"{"op": "edit session", "id": "\#(targetID.ulidString)", "includeArchived": true}"#,
+        #"{"id": "\#(targetID.ulidString)", "includeArchived": true}"#,
+    ]
+
+    @Test(
+        "includeArchived, the name of a search parameter, never archives a session", arguments: includeArchivedPayloads)
+    func includeArchivedArchivesNothing(_ json: String) async throws {
+        let called = try await Self.session { directory in
+            try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
+        }
+
+        #expect(called.session.state == .idle, "answer: \(called.answer)")
+    }
+
+    @Test(
+        "includeArchived never archives a session in the endpoint",
+        arguments: ["includeArchived: true", "title: \"new title\", includeArchived: true"])
+    func includeArchivedArchivesNothingInTheEndpoint(_ input: String) async throws {
+        let called = try await Self.session { directory in
+            try await Self.mutate("updateSession(input: {id: $id, \(input)})", on: directory)
+        }
+
+        #expect(called.session.state == .idle, "errors: \(called.answer.messages)")
+        #expect(!called.answer.codes.isEmpty)
+    }
+
+    @Test("an edit that must remove a stored tag outside the tag rule changes no field")
+    func aStoredTagOutsideTheRuleChangesNothing() async throws {
+        let storedTags: Set<String> = ["my tag"]
+        let start = try await Self.session(tags: storedTags) { _ in }
+        let byTool = try await Self.session(tags: storedTags) { directory in
+            try await Self.call(Self.editOp, [("title", Self.newTitle), ("tags", ["new"])], on: directory)
+        }
+        let byGraph = try await Self.session(tags: storedTags) { directory in
+            try await Self.mutate(
+                "updateSession(input: {id: $id, title: \"\(Self.newTitle)\", tags: [\"new\"]})", on: directory)
+        }
+
+        #expect(byTool.answer.contains("\"my tag\" is not a valid tag"), "answer: \(byTool.answer)")
+        #expect(byGraph.answer.messages == [byTool.answer])
+        #expect(byTool.session == start.session)
+        #expect(byGraph.session == start.session)
     }
 
     /// The blank values of a key, as JSON.
