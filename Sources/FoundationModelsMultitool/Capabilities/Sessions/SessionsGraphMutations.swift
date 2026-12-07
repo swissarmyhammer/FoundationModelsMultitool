@@ -283,9 +283,8 @@ extension SessionsGraphContext {
     ///   ``referencedSession(_:)`` reads it.
     /// - Returns: The session id.
     /// - Throws: ``SessionsRefusal`` for a reference that names no session
-    ///   that the viewer can see or more than one session, the `NOT_FOUND` of
-    ///   the toolkit for a session that the viewer cannot see or does not
-    ///   own, and each error of the directory.
+    ///   that the viewer can see or more than one session, and what
+    ///   ``ownedSummary(_:)`` throws.
     func ownedSession(_ id: ToolkitID) async throws -> ULID {
         try await ownedSummary(try await referencedSession(id)).id
     }
@@ -340,9 +339,8 @@ extension SessionsGraphContext {
     /// - Returns: The source session of a user sender, or `nil` when the
     ///   call names none or the sender is a session.
     /// - Throws: ``SessionsRefusal`` for an id that is not a session id and
-    ///   for a call of the agent that names an other session; the
-    ///   `NOT_FOUND` of the toolkit for a session that the viewer cannot see
-    ///   or does not own; each error of the directory.
+    ///   for a call of the agent that names an other session, and what
+    ///   ``ownedSummary(_:)`` throws.
     func sourceSession(_ id: ToolkitID?, of sender: SessionMessageSender) async throws -> SessionSummary? {
         guard let id else {
             return nil

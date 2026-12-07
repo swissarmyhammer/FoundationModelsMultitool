@@ -304,6 +304,7 @@ struct SessionsToolShareTests {
         let output = try await Self.callAsCaller(op, sharer: sharer)
 
         #expect(output.contains(Self.failureText), "output was: \(output)")
+        #expect(output.contains("Do not call share session again"), "output was: \(output)")
     }
 
     @Test("the shared share with a failing sharer throws the code SHARE_FAILED")

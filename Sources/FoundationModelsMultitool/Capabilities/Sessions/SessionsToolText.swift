@@ -335,7 +335,11 @@ enum SessionsToolText {
             return text(
                 of: corrective(for: directoryError), kind: SessionsGraphResolver.refusalKind(of: directoryError))
         default:
-            return singleLine("The session directory failed: \(error: error). Try the call again.")
+            return singleLine(
+                """
+                The session directory failed: \(error: error). A part of the work can be done: look at the state \
+                before you try a call that changes something again.
+                """)
         }
     }
 

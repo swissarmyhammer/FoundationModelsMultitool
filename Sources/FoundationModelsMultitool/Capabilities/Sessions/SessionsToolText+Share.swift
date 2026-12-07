@@ -53,7 +53,9 @@ extension SessionsToolText {
         """
     }
 
-    /// The corrective of a sharer that failed.
+    /// The corrective of a sharer that failed. It tells not to share again: the
+    /// sharer can fail after it made the link, and a second call then makes a
+    /// second link that no operation can stop.
     ///
     /// - Parameters:
     ///   - id: The session.
@@ -62,8 +64,9 @@ extension SessionsToolText {
     static func shareFailed(_ id: ULID, error: any Error) -> String {
         singleLine(
             """
-            The share of session \(id) failed: \(error: error). The user can share a session with the command \
-            \(own: shareUICommand) of the Session menu.
+            The share of session \(id) failed: \(error: error). Do not call \(own: ShareSession.opString) again: \
+            the link can exist, and a second call can make a second link. Ask the user to look at the share with the \
+            command \(own: shareUICommand) of the Session menu.
             """)
     }
 
