@@ -13,6 +13,7 @@ import Synchronization
 import Testing
 
 @testable import FoundationModelsMultitool
+import FoundationModelsHooks
 
 /// Tests for ``InnerCallCheck`` and `MultiTool.Builder.withInnerCallCheck(_:)`.
 @Suite("InnerCallCheckTests", .ownsTemporaryDirectories)
@@ -235,6 +236,10 @@ struct InnerCallCheckTests {
     /// or `network` must see, with their facts.
     static let declaredFacts: [(op: String, facts: [OperationFact], declared: [OperationFact])] = [
         ("edit mcp server", [.change, .delete, .network], EditMCPServer.facts),
+        ("add mcp server", [.change, .network], AddMCPServer.facts),
+        ("enable mcp server", [.change, .network], EnableMCPServer.facts),
+        ("send message", [.send, .delegate], SendMessage.facts),
+        ("continue external session", [.change, .delegate], ContinueExternalSession.facts),
         ("remove mcp server", [.change, .delete], RemoveMCPServer.facts),
         ("add session", [.change, .delegate], AddSession.facts),
         ("fork session", [.change, .delegate], ForkSession.facts),
@@ -249,6 +254,24 @@ struct InnerCallCheckTests {
         for entry in Self.declaredFacts {
             #expect(entry.declared == entry.facts, "\(entry.op)")
         }
+    }
+
+    @Test("each built-in verb of a full registry has its facts in the table")
+    func eachBuiltInVerbHasItsFacts() throws {
+        let root = TestSupport.makeTemporaryDirectory(named: "InnerCallCheckTests")
+        let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
+        let registry = try MultiTool.Builder(mode: .open)
+            .withFiles(root: root)
+            .withGit(root: root)
+            .withEnvironment(context: InjectedEnvironment.context())
+            .withCapability(ShellCapability(runner: ShellRunner(state: state, registry: ProcessRegistry())))
+            .withCapability(SnapshotsCapability(store: SnapshotStore(directory: root.appendingPathComponent("snap"))))
+            .withWeb(configuration: WebConfiguration(providers: []))
+            .buildRegistry()
+
+        let missing = registry.tools.filter { _, tool in InnerCallFacts.builtInFacts(of: tool) == nil }.keys.sorted()
+
+        #expect(missing == [], "built-in verbs with no facts: \(missing)")
     }
 
     @Test("a call with no facts is not read-only")

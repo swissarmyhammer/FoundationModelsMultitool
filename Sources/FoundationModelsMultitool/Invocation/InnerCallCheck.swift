@@ -144,7 +144,7 @@ struct InnerCallGate: Sendable {
             return function
         }
         return AsyncHostFunction(name: function.name) { arguments in
-            try await gate.pass(nil, argumentsJSON: InnerCallFacts.json(of: arguments))
+            try await gate.pass(nil, argumentsJSON: try InnerCallFacts.json(of: arguments))
             return try await function.call(arguments)
         }
     }
@@ -189,27 +189,32 @@ enum InnerCallFacts {
         }
     }
 
+    /// The facts of each built-in verb of this package, by the type of the
+    /// verb: one table, so that a test can check that each built-in verb has
+    /// its facts (`InnerCallCheckTests`).
+    static let builtInFactsTable: [ObjectIdentifier: [OperationFact]] = {
+        let read: [any Tool.Type] = [
+            Read.self, List.self, Glob.self, Grep.self, Log.self, Branches.self, Blame.self, Show.self, Changes.self,
+            Commit.self, Status.self, Diff.self, GetLines.self, GrepHistory.self, Variables.self, OperatingSystem.self,
+            Now.self, ListSnapshots.self, SearchToolsTool.self,
+        ]
+        let change: [any Tool.Type] = [Write.self, Edit.self, MakeDirectory.self, TakeSnapshot.self]
+        let delete: [any Tool.Type] = [Patch.self, Delete.self, RemoveDirectory.self, RollbackSnapshot.self]
+        let network: [any Tool.Type] = [Fetch.self, Search.self]
+        let groups: [([any Tool.Type], [OperationFact])] = [
+            (read, [.read]), (change, [.change]), (delete, [.change, .delete]), (network, [.read, .network]),
+            ([Execute.self], shellFacts),
+        ]
+        return Dictionary(
+            uniqueKeysWithValues: groups.flatMap { types, facts in types.map { (ObjectIdentifier($0), facts) } })
+    }()
+
     /// The facts of a built-in verb of this package: what a call of it does.
     ///
     /// - Parameter tool: The tool.
     /// - Returns: The facts, or `nil` for a tool that is not a built-in verb.
     static func builtInFacts(of tool: any Tool) -> [OperationFact]? {
-        switch tool {
-        case is Read, is List, is Glob, is Grep, is Log, is Branches, is Blame, is Show, is Changes, is Commit,
-            is Status, is Diff, is GetLines, is GrepHistory, is Variables, is OperatingSystem, is Now,
-            is ListSnapshots, is SearchToolsTool:
-            [.read]
-        case is Write, is Edit, is MakeDirectory, is TakeSnapshot:
-            [.change]
-        case is Patch, is Delete, is RemoveDirectory, is RollbackSnapshot:
-            [.change, .delete]
-        case is Fetch, is Search:
-            [.read, .network]
-        case is Execute:
-            shellFacts
-        default:
-            nil
-        }
+        builtInFactsTable[ObjectIdentifier(type(of: tool))]
     }
 
     /// The facts of a tool of an MCP server, from the hints of the server. A
@@ -258,14 +263,24 @@ enum InnerCallFacts {
     /// array of the values, with sorted keys.
     ///
     /// - Parameter arguments: The arguments that the snippet gave.
-    /// - Returns: The JSON text, or `null` when the arguments do not encode.
-    static func json(of arguments: [InterpreterValue]) -> String {
+    /// - Returns: The JSON text.
+    /// - Throws: ``InnerCallDenied`` with the code ``notEncodableCode`` when
+    ///   the arguments do not encode: the check cannot see them, so the call
+    ///   does not run. Today each `InterpreterValue` encodes (a number that is
+    ///   not finite is `null`), so no test reaches this; it keeps the check
+    ///   from a call with no arguments to read if the encoding changes.
+    static func json(of arguments: [InterpreterValue]) throws -> String {
         let value: InterpreterValue = arguments.count == 1 ? arguments[0] : .array(arguments)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         guard let data = try? encoder.encode(value) else {
-            return "null"
+            throw InnerCallDenied(
+                code: notEncodableCode, message: "The arguments of the call do not encode as JSON, so the check cannot "
+                    + "read them.")
         }
         return String(decoding: data, as: UTF8.self)
     }
+
+    /// The code of a call whose arguments the check cannot read.
+    static let notEncodableCode = "ARGUMENTS_NOT_ENCODABLE"
 }
