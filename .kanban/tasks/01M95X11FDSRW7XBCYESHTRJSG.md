@@ -133,6 +133,13 @@ comments:
     - still open: the 1 finding of the check by hand, Sources/FoundationModelsMultitool/Capabilities/Files/GrepEngine.swift:606, and the earlier engine finding at FilesGraphFolderTests.swift:211, whose correction is on the branch other-root-search. Thus the card stays in review.
     - next: implement the two findings, then review only the corrections, with the engine.
   timestamp: 2026-12-07T00:26:56.026806+00:00
+- actor: claude-code
+  id: 01m96zhc7z4b5e0p7bgjjd6z3m
+  text: |
+    ### implement — changed
+    - evidence: branch other-root-search, commit 70bcccf9. The two comments of GrepEngine.swift, and the same comment in GlobEngine.swift and FileWalker.swift (that one is in 2d95191c), say that the path of a file out of the session root is absolute. The two tests of the letter case have a declared condition. One full `swift test`: 3714 tests in 310 suites passed.
+    - next: review
+  timestamp: 2026-12-07T00:47:53.599589+00:00
 depends_on:
 - 01M95X0Z42H40G2Z9ZXDJMZV41
 - 01M95X10B89E0APB4TX7CWG7PE
@@ -293,4 +300,10 @@ One package at a time, in the dependency order:
 
 > The five scripts of `code-hygiene` (`disallowed-constructs`, `function-length`, `idioms`, `magic-numbers`, `missing-docs`) were run by hand on the 2 changed Swift files: 0 findings.
 
-- [ ] `Sources/FoundationModelsMultitool/Capabilities/Files/GrepEngine.swift:606` `check by hand: comment that is not true` — The new text of the parameter `sessionRoot` of `candidateFiles` says "the canonical session root that the paths of the result are relative to". This function also makes the path of one explicit file, and for a file in another root that path is absolute (`?? file.path`, line 622). Example: the session root is `/p/s` and the call is a grep of `/other/a.txt`: the path of the result is `/other/a.txt`, which is not relative to the session root. This is the cause of the finding of 17:30 again, and it disagrees with the new text of `GrepMatch.file` in the same file. Say that a path below this root is relative to it, and that each other path is absolute, or refer to `GrepMatch.file`. The same text at line 635 (`directoryCandidates`) is true at f209d75d, because `FileWalker.walkAndFilter` drops each file that is not in the session root. On the branch other-root-search (b7d35d8c), the two texts are there with no change, and a folder of another root gives its files too, so correct the two places.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Files/GrepEngine.swift:606` `check by hand: comment that is not true` — The new text of the parameter `sessionRoot` of `candidateFiles` says "the canonical session root that the paths of the result are relative to". This function also makes the path of one explicit file, and for a file in another root that path is absolute (`?? file.path`, line 622). Example: the session root is `/p/s` and the call is a grep of `/other/a.txt`: the path of the result is `/other/a.txt`, which is not relative to the session root. This is the cause of the finding of 17:30 again, and it disagrees with the new text of `GrepMatch.file` in the same file. Say that a path below this root is relative to it, and that each other path is absolute, or refer to `GrepMatch.file`. The same text at line 635 (`directoryCandidates`) is true at f209d75d, because `FileWalker.walkAndFilter` drops each file that is not in the session root. On the branch other-root-search (b7d35d8c), the two texts are there with no change, and a folder of another root gives its files too, so correct the two places.
+
+## Review Findings (2026-12-06 18:40)
+
+> Scope: one finding of the coordinator about a test of f209d75d and older commits.
+
+- [x] `Tests/FoundationModelsMultitoolTests/FilesGraphFolderTests.swift:211` `test that passes with no check` - `guard try !first.hasCaseSensitiveNames() else { return }` lets the test pass with no check on a volume with case-sensitive names. Use a declared condition, so that the run shows a skipped test. `FilesOtherRootSearchTests.swift:181` had the same form. The two tests now have `.enabled(if:)`.
