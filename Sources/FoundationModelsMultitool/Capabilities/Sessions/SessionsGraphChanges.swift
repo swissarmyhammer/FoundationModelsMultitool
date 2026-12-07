@@ -7,7 +7,10 @@
 // event, an archive and an unarchive included, together with the chain of
 // anchors of the session. The visibility rule reads only that chain, so a
 // subscription filters each change for its viewer at once, with no read of
-// the directory, and a change that the viewer cannot see is never sent.
+// the directory, and a change that the viewer cannot see is never sent. With
+// the `SessionViewerSource` of the host, the filter reads the sessions of an
+// external client again for each change, thus a session that a different
+// client took gives no later change.
 //
 // A message changes the inbox of its target two times. When the target
 // cannot take the message at the send, the message waits in the queue of a

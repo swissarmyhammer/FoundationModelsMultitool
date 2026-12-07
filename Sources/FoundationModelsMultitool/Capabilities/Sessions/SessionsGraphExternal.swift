@@ -517,19 +517,28 @@ extension SessionsGraphResolver {
     /// - Parameters:
     ///   - context: The context of the call, which gives the host.
     ///   - arguments: The folder.
-    /// - Returns: The stream of the host. It stops when the client stops the
-    ///   subscription.
+    /// - Returns: The changes of the host. An external client gets no row
+    ///   where only a session that it cannot see is different
+    ///   (``SessionsGraphExternalChangeFilter``). The stream of the host stops
+    ///   when the client stops the subscription.
     /// - Throws: ``SessionsRefusal`` with the code
-    ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host, and
-    ///   `INVALID_FOLDER` for a folder that the step cannot read; the coded
-    ///   error of each error of the directory.
+    ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host,
+    ///   `INVALID_FOLDER` for a folder that the step cannot read, and
+    ///   `EXTERNAL_SESSION_FAILED` when the host cannot give the rows that an
+    ///   external client can read now; the coded error of each error of the
+    ///   directory.
     func externalSessionChanges(
         context: SessionsGraphContext, arguments: SessionsGraphExternalChangesArguments
-    ) async throws -> AsyncStream<ExternalSessionChange> {
+    ) async throws -> SessionsGraphExternalChanges {
         try await Self.coding {
-            try SessionsToolContext.externalSessionChanges(
+            let (host, folder) = try SessionsToolContext.followedExternalSessions(
                 folder: arguments.folder, callerFolder: try await context.callerFolderOfDot(),
                 with: context.externalSessionHost)
+            let filter =
+                context.viewerIsExternal
+                ? try await SessionsGraphExternalChangeFilter(host: host, folder: folder, sessions: context.sessions)
+                : nil
+            return SessionsGraphExternalChanges(base: host.externalSessionChanges(folder: folder), filter: filter)
         }
     }
 

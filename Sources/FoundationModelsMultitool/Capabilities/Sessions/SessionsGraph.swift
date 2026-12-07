@@ -189,6 +189,9 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:)`` keeps, or `nil`.
     private let storedExternalSessionHost = Mutex<(any ExternalSessionHost)?>(nil)
 
+    /// The source of the viewers that ``readViewers(from:)`` keeps, or `nil`.
+    private let storedViewerSource = Mutex<(any SessionViewerSource)?>(nil)
+
     /// Makes the endpoint over a directory, and starts its change feed. A
     /// caller outside this type gets the endpoint with ``endpoint(of:exporter:searcher:sharer:externalSessionHost:)``,
     /// which makes one for each directory.
@@ -243,6 +246,19 @@ public final class SessionsGraph: GraphQLEndpoint {
         endpoint.keep(sharer)
         storeIfPresent(externalSessionHost, in: endpoint.storedExternalSessionHost)
         return endpoint
+    }
+
+    /// Reads the sessions of each external client from `source` at each event
+    /// of a subscription. A later call puts a new source in place of the old
+    /// one, for the subscriptions that start after the call.
+    ///
+    /// Without a source, a subscription keeps the viewer of its start: an
+    /// external client then continues to get the changes of a session that a
+    /// different client took.
+    ///
+    /// - Parameter source: The source of the host.
+    public func readViewers(from source: any SessionViewerSource) {
+        Self.storeIfPresent(source, in: storedViewerSource)
     }
 
     /// Puts a value in a store of the endpoint. A call with no value keeps
@@ -360,13 +376,19 @@ public final class SessionsGraph: GraphQLEndpoint {
     ) async throws -> String {
         try await api().respond(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context(of: viewer))
+            formattedWith: .sortedKeys, context: context { viewer })
     }
 
     /// Starts one GraphQL subscription: `changes(after:)`, or its alias
     /// `sessionChanges`. The stream gives one response for each change that
     /// the viewer can see, and ends with one `RESYNC_REQUIRED` response when
     /// a change after the cursor is lost.
+    ///
+    /// With a source of viewers (``readViewers(from:)``), each event reads the
+    /// sessions of an external client again. A client that loses a session
+    /// gets no later change of it, and no event tells of the loss. A client
+    /// that gets a session during the subscription gets the changes from that
+    /// time.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -381,20 +403,36 @@ public final class SessionsGraph: GraphQLEndpoint {
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context(of: viewer))
+            formattedWith: .sortedKeys, context: context(of: currentViewer(of: viewer)))
+    }
+
+    /// Gives the client of a subscription at each event.
+    ///
+    /// The agent and a device of the user see each session, so the source is
+    /// read only for an external client.
+    ///
+    /// - Parameter viewer: The client at the start of the subscription, or
+    ///   `nil` for the agent.
+    /// - Returns: The client with its sessions at the time of the call. With
+    ///   no source, it is `viewer`.
+    private func currentViewer(of viewer: GraphQLViewer?) -> @Sendable () -> GraphQLViewer? {
+        guard let client = viewer?.externalClient, let source = Self.read(storedViewerSource) else {
+            return { viewer }
+        }
+        return { source.viewer(ofClient: client.clientId) }
     }
 
     /// The context of one call: the directory, read with the visibility of
     /// the viewer, the change feed, and the exporter, the searcher, the
     /// sharer and the external session host of the endpoint.
     ///
-    /// - Parameter viewer: The client that makes the call, or `nil` for the
-    ///   agent.
+    /// - Parameter currentViewer: Gives the client that makes the call, or
+    ///   `nil` for the agent.
     /// - Returns: The context.
-    private func context(of viewer: GraphQLViewer?) -> SessionsGraphContext {
+    private func context(of currentViewer: @escaping @Sendable () -> GraphQLViewer?) -> SessionsGraphContext {
         SessionsGraphContext(
-            sessions: SessionsVisibility(directory: directory, viewer: viewer), changes: changes, exporter: exporter,
-            searcher: searcher, sharer: sharer, externalSessionHost: externalSessionHost)
+            sessions: SessionsVisibility(directory: directory, currentViewer: currentViewer), changes: changes,
+            exporter: exporter, searcher: searcher, sharer: sharer, externalSessionHost: externalSessionHost)
     }
 
     /// The Graphiti engine of a call: the schema of the process.

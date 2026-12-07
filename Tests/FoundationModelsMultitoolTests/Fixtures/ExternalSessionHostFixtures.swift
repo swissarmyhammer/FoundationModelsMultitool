@@ -321,11 +321,16 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         _ session: ExternalSessionSummary, indexState: ExternalSessionIndexState,
         folderIndexState: ExternalSessionIndexState? = nil
     ) {
+        send(ExternalSessionChange(changed: [session], indexState: indexState, folderIndexState: folderIndexState))
+    }
+
+    /// Sends a change to each follower.
+    ///
+    /// - Parameter change: The change.
+    func send(_ change: ExternalSessionChange) {
         let followers = state.withLock { $0.followers }
         for follower in followers {
-            follower.yield(
-                ExternalSessionChange(
-                    changed: [session], indexState: indexState, folderIndexState: folderIndexState))
+            follower.yield(change)
         }
     }
 
