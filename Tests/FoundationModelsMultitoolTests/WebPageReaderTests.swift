@@ -42,8 +42,9 @@ struct WebPageReaderTests {
     /// A window size that holds each test page whole.
     private static let wholeWindow = 200_000
 
-    /// The number of pages that the cache keeps.
-    private static let cacheCapacity = 16
+    /// A count of other pages that a test reads between two reads of one
+    /// page: one more than the capacity of 16 pages that the cache had before.
+    private static let otherPageCount = 17
 
     /// A distance in characters past the end of ``pageMarkdown``.
     private static let pastEndDistance = 5
@@ -259,7 +260,7 @@ struct WebPageReaderTests {
     func sharedFinalURLIsOneEntry() async throws {
         let secure = try #require(URL(string: Self.secureURL))
         let otherPlainURL = "http://b.test/"
-        let fillerCount = Self.cacheCapacity - 1
+        let fillerCount = Self.otherPageCount
         var routes: [String: WebStubReply] = [
             Self.plainURL: .redirect(location: secure),
             otherPlainURL: .redirect(location: secure),
@@ -293,21 +294,19 @@ struct WebPageReaderTests {
         #expect(await reader.networkLoadCount == Self.twoLoads)
     }
 
-    @Test("the seventeenth distinct page removes the least recently used page")
-    func seventeenthPageEvictsLeastRecentlyUsed() async throws {
-        let pageCount = Self.cacheCapacity + 1
+    /// "Keep everything": the cache removes no page, thus a page that the
+    /// reader read stays readable with no new request.
+    @Test("each page stays in the cache: a page read before many others makes no new request")
+    func eachPageStays() async throws {
+        let pageCount = Self.otherPageCount
         let routes = Dictionary(uniqueKeysWithValues: (0..<pageCount).map { (Self.numberedURL($0), Self.htmlReply()) })
         let stub = WebStub(routes: routes)
         let reader = WebPageReader(fetcher: stub.makeFetcher())
-        for index in 0..<Self.cacheCapacity {
+        for index in 0..<pageCount {
             _ = try await Self.read(reader, Self.numberedURL(index)).get()
         }
         _ = try await Self.read(reader, Self.numberedURL(0)).get()
-        _ = try await Self.read(reader, Self.numberedURL(Self.cacheCapacity)).get()
+
         #expect(await reader.networkLoadCount == pageCount)
-        _ = try await Self.read(reader, Self.numberedURL(0)).get()
-        #expect(await reader.networkLoadCount == pageCount)
-        _ = try await Self.read(reader, Self.numberedURL(1)).get()
-        #expect(await reader.networkLoadCount == pageCount + 1)
     }
 }

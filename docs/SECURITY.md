@@ -277,8 +277,12 @@ has no guard. A host that mounts the shell must accept these rights, or use
 - **Values in a snippet** — a value that a `tools.*` call gives to a snippet
   has no character limit, because it uses no tokens of the model. This is true
   for the result of an MCP server tool, the texts of `tools.git.diff`, and the
-  page of `tools.web.fetch` with no `maxCharacters`. `WebFetchPolicy.maxBytes`
-  bounds the download of a page.
+  page of `tools.web.fetch` with no `maxCharacters`.
+- **Disk of the web pages** — the body of a page has no size limit (the
+  decision of the user, 2026-12-07: "No limit, to a file"). It goes to a file
+  in `WebFetchPolicy.pageDirectory`, and nothing removes the file. A body with
+  no end fills the disk until the run is cancelled: the download loop reads
+  the cancel at each byte. A host can set `WebFetchPolicy.maxBytes`.
 - **Memory of `fullText`** — the session keeps the full form of each cut
   `runCode` result until it releases its tools. There is no limit on the count
   or on the size. A text is in memory only, thus it is gone when the process

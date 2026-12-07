@@ -22,8 +22,9 @@
 //
 // A fetch in a snippet that omits `maxCharacters` gives the full page: a value
 // in a snippet uses no tokens of the model, thus a smaller window only loses
-// data (task `^f06gyk4`). `WebFetchPolicy.maxBytes` bounds the download, and
-// `notes` tells when the download stopped there. A host can also mount the verb
+// data (task `^f06gyk4`). The body goes to a file with no size limit; a host
+// can set `WebFetchPolicy.maxBytes`, and `notes` tells when the download
+// stopped there. A host can also mount the verb
 // directly on a session, through `WebCapability.tools`. A model then reads the
 // result, and the content fits in the budget that the host gives
 // (`ToolContext.modelTextBudget`). `nextOffset` is then the offset of the rest.
@@ -155,12 +156,14 @@ extension Fetch {
         "The `url` parameter must be an absolute http or https URL: \(url)"
     }
 
-    /// The note of a body that stopped at the byte limit.
+    /// The note of a body that stopped at the byte limit of the host. Only a
+    /// policy with a limit stops a body, thus `byteLimit` is set then.
     ///
     /// - Parameter byteLimit: The byte limit of the policy.
     /// - Returns: The note.
-    private static func truncationNote(byteLimit: Int) -> String {
-        "The download stopped at \(byteLimit) bytes. The page is not complete."
+    private static func truncationNote(byteLimit: Int?) -> String {
+        "The download stopped at \(byteLimit.map(String.init) ?? "the limit of the host") bytes. "
+            + "The page is not complete."
     }
 
     // MARK: Execution
@@ -300,7 +303,7 @@ extension Fetch {
     ///     names.
     /// - Returns: The result, with the truncation note when the body stopped
     ///   at the byte limit.
-    private static func result(of window: PageWindow, byteLimit: Int) -> FetchResult {
+    private static func result(of window: PageWindow, byteLimit: Int?) -> FetchResult {
         FetchResult(
             url: window.url.absoluteString, status: window.status, contentType: window.contentType,
             title: window.title, content: window.content, totalCharacters: window.totalCharacters,

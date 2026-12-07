@@ -83,6 +83,45 @@ struct WebFetcherTests {
 
     // MARK: - Body
 
+    /// The decision of the user (2026-12-07): "No limit, to a file". No
+    /// standard and no service gives the size of a page.
+    @Test("the default policy cuts no body")
+    func theDefaultPolicyCutsNoBody() {
+        #expect(WebFetchPolicy().maxBytes == nil)
+    }
+
+    @Test("the body of a load is in a file in the page folder, and the file stays")
+    func theBodyIsInAFile() async throws {
+        let body = Data(repeating: UInt8(ascii: "c"), count: Self.oversizeCount)
+        let (stub, result) = try await Self.loadPage(.respond(status: WebStub.okStatus, headers: [:], body: body))
+        let fetched = try result.get()
+
+        #expect(fetched.file.path.hasPrefix(stub.pageDirectory.path))
+        #expect(try Data(contentsOf: fetched.file) == body)
+        #expect(fetched.bytes == body)
+    }
+
+    /// The stub sends the first part of a body that never ends. A loop that
+    /// does not read the cancel waits for the next byte with no end, and the
+    /// test does not end.
+    @Test("a cancel ends the download of a body that never ends")
+    func aCancelEndsTheDownload() async throws {
+        let stub = WebStub(routes: [
+            Self.pageURL: .partial(status: WebStub.okStatus, headers: [:], firstPart: Data("first".utf8))
+        ])
+        let fetcher = stub.makeFetcher()
+        let request = try WebStub.request(to: Self.pageURL)
+        let load = Task { await fetcher.load(request) }
+        try await EventRace.firstOf({ try? await stub.bodyStarted.wait() }, or: { _ = await load.value })
+        try #require(stub.bodyStarted.isOpen, "the load ended before the body started")
+        load.cancel()
+        let result = await load.value
+
+        #expect(throws: WebFetchFailure.self) { try result.get() }
+        try await stub.waitForStop()
+        #expect(stub.stoppedURLs == [Self.pageURL])
+    }
+
     @Test("a body larger than maxBytes stops at the limit and is truncated")
     func bodyPastLimitIsTruncated() async throws {
         let body = Data(repeating: UInt8(ascii: "a"), count: Self.oversizeCount)

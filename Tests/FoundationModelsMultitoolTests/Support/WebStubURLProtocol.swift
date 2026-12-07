@@ -29,6 +29,11 @@ enum WebStubReply: Sendable {
 
     /// Send nothing. The request stays open until the session cancels it.
     case hang
+
+    /// Send a response with this status and these headers, and the first part
+    /// of the body. The body never ends: the request stays open until the
+    /// session cancels it.
+    case partial(status: Int, headers: [String: String], firstPart: Data)
 }
 
 /// One request that the stub got.
@@ -83,6 +88,16 @@ final class WebStub: Sendable {
     /// ``waitForStop()``, and not with a poll.
     private let loadStopped = TestGate()
 
+    /// The gate that a ``WebStubReply/partial(status:headers:firstPart:)``
+    /// reply opens after it sent the first part of its body.
+    let bodyStarted = TestGate()
+
+    /// The folder of the page files of the fetchers of this stub. The stub
+    /// removes it when it goes away: the folder belongs to the test, and not
+    /// to a host.
+    let pageDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("WebStub-\(UUID().uuidString)", isDirectory: true)
+
     /// Makes a stub and registers it.
     ///
     /// - Parameter routes: The reply for each URL, keyed by the absolute URL
@@ -97,6 +112,7 @@ final class WebStub: Sendable {
     deinit {
         let identifier = identifier
         _ = Self.registry.withLock { $0.removeValue(forKey: identifier) }
+        try? FileManager.default.removeItem(at: pageDirectory)
     }
 
     /// A new ephemeral session configuration that sends each request to this
@@ -130,10 +146,15 @@ final class WebStub: Sendable {
     /// Makes a fetcher whose session sends each request to this stub, and
     /// whose guard resolves each host name to a public address.
     ///
+    /// The folder of the page files is ``pageDirectory``, also when `policy`
+    /// names another folder.
+    ///
     /// - Parameter policy: The limits and the user agent of the fetcher.
     /// - Returns: The fetcher.
     func makeFetcher(policy: WebFetchPolicy = WebFetchPolicy()) -> WebFetcher {
-        WebFetcher(
+        var policy = policy
+        policy.pageDirectory = pageDirectory
+        return WebFetcher(
             sessionConfiguration: sessionConfiguration,
             policy: policy,
             addressGuard: WebAddressGuard(resolver: PublicHostResolver())
@@ -237,6 +258,16 @@ final class WebStubURLProtocol: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(code))
         case .hang:
             break
+        case .partial(let status, let headers, let firstPart):
+            guard let response = HTTPURLResponse(
+                url: url, statusCode: status, httpVersion: Self.httpVersion, headerFields: headers)
+            else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: firstPart)
+            stub.bodyStarted.open()
         }
     }
 

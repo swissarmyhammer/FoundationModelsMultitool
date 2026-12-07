@@ -145,15 +145,38 @@ public struct WebFetchPolicy: Sendable, Equatable {
     public static let packageUserAgent =
         "FoundationModelsMultitool (+https://github.com/swissarmyhammer/FoundationModelsMultitool)"
 
-    /// The maximum number of body bytes to read from one response. The
-    /// fetch stops at this limit and notes that the page is not complete.
-    public var maxBytes: Int
+    /// The maximum number of body bytes to read from one response, or `nil`
+    /// for no limit, the default. With a limit, the fetch stops there and
+    /// notes that the page is not complete.
+    ///
+    /// No standard and no service gives the size of a page. The decision of
+    /// the user (2026-12-07) is "No limit, to a file": the body goes to a file
+    /// in ``pageDirectory``, and a cancel ends the download. A body with no
+    /// end fills the disk until the run is cancelled. A host that wants a
+    /// limit sets one here.
+    public var maxBytes: Int?
 
     /// The `User-Agent` of a request that does not set its own.
     public var userAgent: String
 
     /// The maximum number of redirect hops for one request.
     public var maxRedirects: Int
+
+    /// The folder of the page files: the body of each response, and the
+    /// converted text of each page that `tools.web.fetch` reads. Each fetcher
+    /// has one folder in it, with a new UUID as its name.
+    ///
+    /// "Keep everything": nothing of this package removes a file of this
+    /// folder. The doctor of a host counts the size of the folder, and a
+    /// person removes the files.
+    public var pageDirectory: URL
+
+    /// The folder of the page files when the host gives none: `.web` in the
+    /// temporary folder of the user, the place of the `.shell` folder of the
+    /// shell capability.
+    public static var defaultPageDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(".web", isDirectory: true)
+    }
 
     /// The redirect limit of the Fetch standard (WHATWG), section 4.5
     /// "HTTP-redirect fetch": "If request's redirect count is 20, then return
@@ -166,27 +189,25 @@ public struct WebFetchPolicy: Sendable, Equatable {
     /// The policy has no time limit. The one time limit of a web request is
     /// the tool-level timeout of the `runCode` call that makes it.
     ///
-    /// The default of `maxBytes` has no source: no standard and no service
-    /// gives the size of a page. It stays until the user decides the open
-    /// question of card 01M978CSHFVV5R00C3J442P8YS: a page with no default
-    /// size limit (the body goes to a file of the page cache), or a size that
-    /// the host must give.
-    ///
     /// - Parameters:
     ///   - maxBytes: The maximum number of body bytes to read from one
-    ///     response. The default is 5 MB (5 × 1024 × 1024 bytes).
+    ///     response, or `nil`, the default, for no limit.
     ///   - userAgent: The `User-Agent` of a request that does not set its
     ///     own. The default is ``packageUserAgent``.
     ///   - maxRedirects: The maximum number of redirect hops. The default is
     ///     ``fetchStandardRedirectLimit``.
+    ///   - pageDirectory: The folder of the page files. The default is
+    ///     ``defaultPageDirectory``.
     public init(
-        maxBytes: Int = 5_242_880,
+        maxBytes: Int? = nil,
         userAgent: String = WebFetchPolicy.packageUserAgent,
-        maxRedirects: Int = WebFetchPolicy.fetchStandardRedirectLimit
+        maxRedirects: Int = WebFetchPolicy.fetchStandardRedirectLimit,
+        pageDirectory: URL = WebFetchPolicy.defaultPageDirectory
     ) {
         self.maxBytes = maxBytes
         self.userAgent = userAgent
         self.maxRedirects = maxRedirects
+        self.pageDirectory = pageDirectory
     }
 }
 

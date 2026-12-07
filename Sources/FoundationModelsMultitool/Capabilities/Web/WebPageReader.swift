@@ -3,10 +3,11 @@
 // cache paragraph after them).
 //
 // The reader loads a page with `WebFetcher`, decodes the body, and converts an
-// HTML page with `HTMLMarkdown`. Then it gives one window of the converted
-// text. The reader keeps the converted pages of one session in a small cache.
-// Thus a snippet that reads a long page window by window downloads it one
-// time.
+// HTML page with `HTMLMarkdown`. It writes the converted text to a file in the
+// page folder of the fetcher, beside the file of the body, and gives each
+// window from that file. The cache of one session keeps each page that it
+// read, with no count limit ("Keep everything"), thus a snippet that reads a
+// long page window by window downloads it one time. Nothing removes a file.
 //
 // Each offset, each window size, and each length counts `Character` values,
 // the same unit as `String.count`. Thus a window never cuts a character in
@@ -65,22 +66,18 @@ struct PageWindow: Sendable, Equatable {
     /// end of the page.
     let nextOffset: Int?
 
-    /// `true` when the body is longer than the byte limit and the page is not
-    /// complete.
+    /// `true` when the body is longer than the byte limit of the host and the
+    /// page is not complete.
     let truncated: Bool
 }
 
 /// Loads pages, converts them, gives windows of them, and keeps the converted
 /// pages of one session in a cache.
 ///
-/// The cache keeps at most ``cacheCapacity`` pages. When it is full, the page
-/// that the reader used least recently goes first. Each page is stored under
+/// The cache keeps each page, with no count limit. Each page is stored under
 /// the requested URL and under the final URL, each with the format. Thus a
 /// second window of a URL that redirects makes no new request.
 actor WebPageReader {
-    /// The maximum number of pages in the cache.
-    static let cacheCapacity = 16
-
     /// The media types that the reader converts as HTML.
     static let htmlMediaTypes: Set<String> = ["text/html", "application/xhtml+xml"]
 
@@ -92,7 +89,7 @@ actor WebPageReader {
     private let fetcher: WebFetcher
 
     /// The converted pages of this session.
-    private var cache = WebPageCache(capacity: cacheCapacity)
+    private var cache = WebPageCache()
 
     /// Makes a reader with an empty cache.
     ///
@@ -124,13 +121,13 @@ actor WebPageReader {
         precondition(maxCharacters.map { $0 > 0 } ?? true, "the window size must be more than zero")
         let key = WebPageCacheKey(url: url, format: format)
         if let page = cache.page(for: key) {
-            return .success(page.window(offset: offset, maxCharacters: maxCharacters))
+            return page.window(offset: offset, maxCharacters: maxCharacters)
         }
         let loaded = await load(url, format: format)
         if case .success(let page) = loaded {
             cache.insert(page, keys: [key, WebPageCacheKey(url: page.url, format: format)])
         }
-        return loaded.map { $0.window(offset: offset, maxCharacters: maxCharacters) }
+        return loaded.flatMap { $0.window(offset: offset, maxCharacters: maxCharacters) }
     }
 
     /// Loads a page with the fetcher, decodes it, and converts it.
@@ -144,6 +141,29 @@ actor WebPageReader {
         let fetcher = fetcher
         return await fetcher.load(URLRequest(url: url)).flatMap { body in
             fetcher.decodeText(body).flatMap { text in Self.convert(text, of: body, format: format) }
+                .flatMap { converted in Self.store(converted, of: body, format: format, in: fetcher) }
+        }
+    }
+
+    /// Writes the converted text of a page to a file beside its body.
+    ///
+    /// - Parameters:
+    ///   - converted: The title and the converted text.
+    ///   - body: The body and the facts of its response.
+    ///   - format: The form of the content, which names the file.
+    ///   - fetcher: The fetcher whose page folder gets the file.
+    /// - Returns: The page, or the failure of the write.
+    private static func store(
+        _ converted: ConvertedText, of body: FetchedBody, format: WebPageFormat, in fetcher: WebFetcher
+    ) -> Result<ConvertedWebPage, WebFetchFailure> {
+        do {
+            let file = try fetcher.newPageFile(suffix: format.rawValue)
+            try Data(converted.text.utf8).write(to: file)
+            return .success(
+                ConvertedWebPage(
+                    body: body, title: converted.title, textFile: file, totalCharacters: converted.text.count))
+        } catch {
+            return .failure(.unconvertible(url: body.url.absoluteString, reason: String(describing: error)))
         }
     }
 
@@ -159,20 +179,31 @@ actor WebPageReader {
     ///   converter cannot read the HTML.
     private static func convert(
         _ text: String, of body: FetchedBody, format: WebPageFormat
-    ) -> Result<ConvertedWebPage, WebFetchFailure> {
+    ) -> Result<ConvertedText, WebFetchFailure> {
         guard htmlMediaTypes.contains(body.contentType), let htmlFormat = format.htmlTextFormat else {
-            return .success(ConvertedWebPage(body: body, title: nil, text: text))
+            return .success(ConvertedText(title: nil, text: text))
         }
         do {
             let converted = try HTMLMarkdown.convert(html: text, baseURL: body.url, format: htmlFormat)
-            return .success(ConvertedWebPage(body: body, title: converted.title, text: converted.text))
+            return .success(ConvertedText(title: converted.title, text: converted.text))
         } catch {
             return .failure(.unconvertible(url: body.url.absoluteString, reason: String(describing: error)))
         }
     }
 }
 
-/// A page after the reader converts it, as the cache keeps it.
+/// The title and the text of a page after the conversion.
+private struct ConvertedText {
+    /// The title of an HTML page in the markdown or the text format, else
+    /// `nil`.
+    let title: String?
+
+    /// The full converted text.
+    let text: String
+}
+
+/// A page after the reader converts it, as the cache keeps it: the facts of
+/// the response and the file of the converted text.
 private struct ConvertedWebPage: Sendable {
     /// The final URL, after each redirect.
     let url: URL
@@ -187,28 +218,29 @@ private struct ConvertedWebPage: Sendable {
     /// `nil`.
     let title: String?
 
-    /// The full converted text.
-    let text: String
+    /// The file of the full converted text, UTF-8.
+    let textFile: URL
 
-    /// The number of characters in ``text``.
+    /// The number of characters in the converted text.
     let totalCharacters: Int
 
-    /// `true` when the body stopped at the byte limit.
+    /// `true` when the body stopped at the byte limit of the host.
     let truncated: Bool
 
-    /// Makes a converted page from a body and its converted text.
+    /// Makes a converted page from a body and the file of its converted text.
     ///
     /// - Parameters:
     ///   - body: The body and the facts of its response.
     ///   - title: The title of the page, or `nil`.
-    ///   - text: The full converted text.
-    init(body: FetchedBody, title: String?, text: String) {
+    ///   - textFile: The file of the full converted text.
+    ///   - totalCharacters: The number of characters in the converted text.
+    init(body: FetchedBody, title: String?, textFile: URL, totalCharacters: Int) {
         url = body.url
         status = body.status
         contentType = body.contentType
         self.title = title
-        self.text = text
-        totalCharacters = text.count
+        self.textFile = textFile
+        self.totalCharacters = totalCharacters
         truncated = body.truncated
     }
 
@@ -218,33 +250,26 @@ private struct ConvertedWebPage: Sendable {
     ///   - offset: The character offset of the window, zero or more.
     ///   - maxCharacters: The maximum number of characters in the window, or
     ///     `nil` to read to the end of the page.
-    /// - Returns: The window. An offset at or past the end gives empty
-    ///   content and no next offset.
-    func window(offset: Int, maxCharacters: Int?) -> PageWindow {
+    /// - Returns: The window, read from ``textFile``. An offset at or past the
+    ///   end gives empty content and no next offset. The failure of a read
+    ///   names the file.
+    func window(offset: Int, maxCharacters: Int?) -> Result<PageWindow, WebFetchFailure> {
+        let text: String
+        do {
+            text = try String(contentsOf: textFile, encoding: .utf8)
+        } catch {
+            return .failure(.unconvertible(url: url.absoluteString, reason: String(describing: error)))
+        }
         let start = min(offset, totalCharacters)
         let rest = totalCharacters - start
         let length = maxCharacters.map { min($0, rest) } ?? rest
         let end = start + length
-        return PageWindow(
-            url: url, status: status, contentType: contentType, title: title, content: characters(from: start, count: length),
-            totalCharacters: totalCharacters, nextOffset: end < totalCharacters ? end : nil, truncated: truncated
-        )
-    }
-
-    /// A part of the text.
-    ///
-    /// The full text needs no copy: the result then shares its storage with
-    /// the page in the cache.
-    ///
-    /// - Parameters:
-    ///   - start: The offset of the first character.
-    ///   - count: The number of characters. The part must not go past the end
-    ///     of the text.
-    /// - Returns: The part.
-    private func characters(from start: Int, count: Int) -> String {
-        guard count < totalCharacters else { return text }
         let lower = text.index(text.startIndex, offsetBy: start)
-        return String(text[lower..<text.index(lower, offsetBy: count)])
+        let content = String(text[lower..<text.index(lower, offsetBy: length)])
+        return .success(
+            PageWindow(
+                url: url, status: status, contentType: contentType, title: title, content: content,
+                totalCharacters: totalCharacters, nextOffset: end < totalCharacters ? end : nil, truncated: truncated))
     }
 }
 
@@ -271,8 +296,7 @@ private struct WebPageCacheKey: Hashable, Sendable {
     }
 }
 
-/// The converted pages of one session, with the least recently used page
-/// first.
+/// The converted pages of one session. No count limit removes a page.
 private struct WebPageCache {
     /// One page and each key that finds it.
     private struct Entry {
@@ -284,32 +308,18 @@ private struct WebPageCache {
         let page: ConvertedWebPage
     }
 
-    /// The maximum number of pages.
-    let capacity: Int
-
-    /// The pages, from the least recently used to the most recently used.
+    /// The pages, in the order of their store.
     private var entries: [Entry] = []
 
-    /// Makes an empty cache.
-    ///
-    /// - Parameter capacity: The maximum number of pages.
-    init(capacity: Int) {
-        self.capacity = capacity
-    }
-
-    /// Finds the page of a key, and makes it the most recently used page.
+    /// Finds the page of a key.
     ///
     /// - Parameter key: The key.
     /// - Returns: The page, or `nil` when no entry has the key.
-    mutating func page(for key: WebPageCacheKey) -> ConvertedWebPage? {
-        guard let index = entries.firstIndex(where: { $0.keys.contains(key) }) else { return nil }
-        let entry = entries.remove(at: index)
-        entries.append(entry)
-        return entry.page
+    func page(for key: WebPageCacheKey) -> ConvertedWebPage? {
+        entries.first { $0.keys.contains(key) }?.page
     }
 
-    /// Stores a page as the most recently used page, and removes the least
-    /// recently used pages past the capacity.
+    /// Stores a page.
     ///
     /// An old entry that has one of `keys` is replaced. The new entry keeps
     /// the keys of that old entry, because each of them finds the same page.
@@ -322,6 +332,5 @@ private struct WebPageCache {
         entries.removeAll { !$0.keys.isDisjoint(with: keys) }
         let allKeys = replaced.reduce(keys) { $0.union($1.keys) }
         entries.append(Entry(keys: allKeys, page: page))
-        entries.removeFirst(max(entries.count - capacity, 0))
     }
 }

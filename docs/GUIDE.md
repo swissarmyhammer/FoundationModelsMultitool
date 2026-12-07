@@ -253,8 +253,16 @@ capability adds two verbs:
 - `tools.web.fetch` fetches one URL. It gives the page as markdown, text, or
   raw content. A snippet that omits `maxCharacters` gets the full page. A
   snippet that gives it (1 or more, with no maximum) gets one window, and
-  `nextOffset` tells where the next window starts. `WebFetchPolicy.maxBytes`
-  bounds the download, and `notes` tells when the download stopped there.
+  `nextOffset` tells where the next window starts. The download has no size
+  limit: the body goes to a file, and a stop of the run ends the download. A
+  host that wants a limit sets `WebFetchPolicy.maxBytes`, and `notes` tells
+  when the download stopped there.
+
+The page files stay: nothing of this package removes them. Each response
+body and each converted page is one file in
+`WebFetchPolicy.pageDirectory` (by default `.web` in the temporary folder of
+the user), in one folder for each fetcher of a session. The doctor of a host
+counts the size of that folder.
 
 A snippet searches, and then fetches the pages that it selects, in parallel:
 

@@ -4,9 +4,15 @@
 // Each network request of the capability goes through one `WebFetcher`. The
 // fetcher checks the URL with `WebAddressGuard`, sends the request on one
 // `URLSession` that keeps no cookies and no cache, checks each redirect hop
-// with the guard, stops after `WebFetchPolicy.maxRedirects` hops, and reads at
-// most `WebFetchPolicy.maxBytes` of the body. `decodeText(_:)` then decodes a
-// text body with its charset.
+// with the guard, stops after `WebFetchPolicy.maxRedirects` hops, and writes
+// the body to a file of `WebFetchPolicy.pageDirectory`. `decodeText(_:)` then
+// decodes a text body with its charset.
+//
+// **The body goes to a file, with no size limit** — the decision of the user
+// (2026-12-07): "No limit, to a file". The download loop reads the cancel of
+// its task at each byte, thus a stop of the run ends a body that never ends.
+// The file stays ("Keep everything"): nothing of this package removes it. A
+// host can set `WebFetchPolicy.maxBytes`, and the fetch then stops there.
 //
 // The fetcher has no clock. The one time limit of a request is the tool-level
 // timeout of the `runCode` call (`MultiTool.timeout(from:)`): when it fires,
@@ -39,11 +45,15 @@ struct FetchedBody: Sendable, Equatable {
     /// when the response gives none.
     let charset: String?
 
-    /// The body bytes that the fetcher read.
+    /// The file that holds the body, in the page folder of the fetcher. It
+    /// stays after the fetch.
+    let file: URL
+
+    /// The body bytes that the fetcher read, from ``file``.
     let bytes: Data
 
-    /// `true` when the body is longer than the byte limit, and the fetcher
-    /// stopped at the limit.
+    /// `true` when the body is longer than the byte limit of a host, and the
+    /// fetcher stopped at the limit.
     let truncated: Bool
 
     /// The `Retry-After` header of the final response, as the response gives
@@ -152,6 +162,14 @@ final class WebFetcher: Sendable {
     /// The guard that checks each URL and each redirect hop.
     private let addressGuard: WebAddressGuard
 
+    /// The folder of the page files of this fetcher, in the page folder of
+    /// the policy. It is made at the first write.
+    let pageFolder: URL
+
+    /// The count of bytes that the loop writes to the file at one time: the
+    /// size of a memory page of the system, the unit of its writes.
+    private static let writeSize = Int(getpagesize())
+
     /// Makes a fetcher.
     ///
     /// - Parameters:
@@ -173,7 +191,25 @@ final class WebFetcher: Sendable {
         session = URLSession(configuration: configuration)
         self.policy = policy
         self.addressGuard = addressGuard
+        pageFolder = policy.pageDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
+
+    /// Makes a new file in ``pageFolder``, and the folder when it is not there.
+    ///
+    /// - Parameter suffix: The extension of the file name.
+    /// - Returns: The URL of the empty file.
+    /// - Throws: When the system cannot make the folder or the file.
+    func newPageFile(suffix: String) throws -> URL {
+        try FileManager.default.createDirectory(at: pageFolder, withIntermediateDirectories: true)
+        let file = pageFolder.appendingPathComponent(UUID().uuidString).appendingPathExtension(suffix)
+        guard FileManager.default.createFile(atPath: file.path, contents: nil) else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: file.path])
+        }
+        return file
+    }
+
+    /// The extension of the file of a body.
+    private static let bodyFileSuffix = "body"
 
     /// Sends `request` and reads its body.
     ///
@@ -275,32 +311,49 @@ final class WebFetcher: Sendable {
         return await addressGuard.check(url)
     }
 
-    /// Reads at most `maxBytes` of the body, and the facts of the response.
+    /// Writes the body to a new file, at most `maxBytes` of it when the host
+    /// set a limit, and reads the facts of the response.
+    ///
+    /// The loop reads the cancel of its task at each byte, thus a cancel ends
+    /// a body that never ends.
     ///
     /// - Parameters:
     ///   - bytes: The body stream of the response.
     ///   - response: The final response.
     /// - Returns: The body.
-    /// - Throws: The error of the body stream, or `URLError(.badServerResponse)`
-    ///   when the response is not an HTTP response with a URL.
+    /// - Throws: The error of the body stream, `CancellationError`, the error
+    ///   of a write, or `URLError(.badServerResponse)` when the response is
+    ///   not an HTTP response with a URL.
     private func read(_ bytes: URLSession.AsyncBytes, response: URLResponse) async throws -> FetchedBody {
         guard let http = response as? HTTPURLResponse, let url = http.url else {
             bytes.task.cancel()
             throw URLError(.badServerResponse)
         }
-        var data = Data()
+        let file = try newPageFile(suffix: Self.bodyFileSuffix)
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        var pending = Data()
+        var count = 0
         var truncated = false
         for try await byte in bytes {
-            guard data.count < policy.maxBytes else {
+            try Task.checkCancellation()
+            if let maxBytes = policy.maxBytes, count >= maxBytes {
                 truncated = true
                 bytes.task.cancel()
                 break
             }
-            data.append(byte)
+            pending.append(byte)
+            count += 1
+            if pending.count >= Self.writeSize {
+                try handle.write(contentsOf: pending)
+                pending.removeAll(keepingCapacity: true)
+            }
         }
+        try handle.write(contentsOf: pending)
+        let data = try Data(contentsOf: file)
         let (contentType, charset) = Self.mediaType(of: http.value(forHTTPHeaderField: Self.contentTypeHeader))
         return FetchedBody(
-            url: url, status: http.statusCode, contentType: contentType, charset: charset, bytes: data,
+            url: url, status: http.statusCode, contentType: contentType, charset: charset, file: file, bytes: data,
             truncated: truncated, retryAfter: http.value(forHTTPHeaderField: Self.retryAfterHeader)
         )
     }
