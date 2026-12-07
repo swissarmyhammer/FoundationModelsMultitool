@@ -205,15 +205,16 @@ actor DropObservingTransport: Transport {
     ///
     /// The client sends each request from a task that it makes in the call of
     /// `list`, thus that task has the value too. Its message loop started
-    /// before, and does not have it.
+    /// before, and does not have it. `list` runs on the isolation of the
+    /// caller.
     ///
     /// - Parameter list: The paginated round trip of the connect.
     /// - Returns: What `list` returns.
     /// - Throws: What `list` throws.
-    static func listingToolsOfConnect<Tools>(
-        isolation: isolated (any Actor)? = #isolation, _ list: () async throws -> Tools
+    nonisolated(nonsending) static func listingToolsOfConnect<Tools>(
+        _ list: nonisolated(nonsending) () async throws -> Tools
     ) async rethrows -> Tools {
-        try await $isListingToolsOfConnect.withValue(true, operation: list, isolation: isolation)
+        try await $isListingToolsOfConnect.withValue(true, operation: list)
     }
 
     /// The logger of this wrapper — a no-op. `Transport.logger` is a
