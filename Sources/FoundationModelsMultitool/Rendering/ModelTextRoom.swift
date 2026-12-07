@@ -217,13 +217,24 @@ struct ModelTextRoom: Sendable {
     /// tokenizer of gemma-3-270m, a choice from such counts cut a text that
     /// another choice shows whole.
     ///
+    /// The result can also be too large although another combination fits. A
+    /// fixed number of counts cannot find each combination that fits for each
+    /// possible counter. The tests compare with all combinations for a counter
+    /// that divides the number of characters, UTF-16 units or UTF-8 bytes by a
+    /// number, and for one that makes groups of characters of one kind. An
+    /// estimate of 1/4 token for an ASCII character and 2/3 token for each other
+    /// one gave 338 tokens in a room of 337, and another combination had 337. In
+    /// 9651 checks with the tokenizers of gemma-3-270m and Qwen3.5 there was no
+    /// such result.
+    ///
     /// - Parameters:
     ///   - rows: The rows, the most important row first.
     ///   - complete: Makes the complete result that the model reads from the
     ///     texts of each row. The caller makes its result with the same
     ///     function.
-    /// - Returns: The texts of each row, in the same order. When the smallest
-    ///   forms do not fit, the texts of the smallest result.
+    /// - Returns: The texts of each row, in the same order. When no result of
+    ///   ``smallestRows(of:)`` fits, the texts of the smallest one of them,
+    ///   which is larger than the room.
     /// - Throws: The error of the token counter of the host, or
     ///   `CancellationError`.
     func fitting(
