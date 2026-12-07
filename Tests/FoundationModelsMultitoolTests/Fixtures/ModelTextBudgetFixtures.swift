@@ -47,8 +47,9 @@ extension ModelTextBudget {
 ///   - body: The call.
 /// - Returns: What `body` gives.
 /// - Throws: What `body` throws.
-func withModelTextBudget<Result>(
-    _ budget: ModelTextBudget?, on runPlane: RunPlane = RunPlane(), _ body: () async throws -> Result
+nonisolated(nonsending) func withModelTextBudget<Result>(
+    _ budget: ModelTextBudget?, on runPlane: RunPlane = RunPlane(),
+    _ body: nonisolated(nonsending) () async throws -> Result
 ) async throws -> Result {
     let context = ToolContext(
         sessionID: ULID(), runPlane: runPlane, sink: RecordingEventSink(), tool: "test", op: "test",

@@ -196,6 +196,21 @@ comments:
     - commit: 55687de2 (shared-text-constants), not pushed
     - review: clean — by hand, no finding, and 9 of 9 earlier boxes are checked. The engine part is open, so the card stays in review.
   timestamp: 2026-12-07T02:43:09.889312+00:00
+- actor: claude-code
+  id: 01m978k324x27nc84zhdhtwb21
+  text: |-
+    ### review — clean (engine part of ea6dc0ca, 7a90afcc and 90b1ea0a)
+    - range: `review sha aefae278..6cfe1ca5`, all validators, run one time
+    - tasks: 42 attempted, 0 failed, 0 skipped. Full range: 4 findings, 13 confirmed, 7 refuted.
+    - findings of this card: none. The 4 findings are on lines of d8f8d119, 7a22f438 and d9f606a9.
+    - not read by the engine, because no validator matches: the golden `sessions-shared-parameters.txt`, which 7a90afcc changes
+    - This pass is only the engine part of these three commits. It did not move the card and did not change its description.
+
+    step: review
+    outcome: clean
+    evidence: 0 findings on this card; 42 tasks attempted, 0 failed, 0 skipped
+    task: ^f0wxg25
+  timestamp: 2026-12-07T03:26:06.916499+00:00
 position_column: review
 position_ordinal: 8b80
 title: Each parameter of each tool has its description and its aliases with the corrected Operation macro

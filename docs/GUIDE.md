@@ -114,6 +114,11 @@ same path guard and the same change journal:
 | `Query.cursor` | none: the place of the newest change | none |
 | `Subscription.changes` | none | `fileChanges`, `filesChanges`; `since` for `after` |
 
+- A client that follows the files does three steps. First it queries `cursor`,
+  then it queries the files in a second request, then it subscribes to
+  `changes(after:)` with that cursor. One request with both is not safe, because
+  the fields of one query are resolved at the same time. A change can come that
+  the state already has, thus the client reads the file of each change again.
 - The verbs and the endpoint read one table of names (`FileNames`). Each field
   takes the parameter names of its verb, with the same aliases:
 
@@ -143,7 +148,7 @@ same path guard and the same change journal:
   | `FILE_UNREADABLE` | The file is there, but it cannot be read. |
   | `GIT_FAILED` | The git repository of the session folder cannot be read. |
   | `EXTERNAL_CLIENT_READ_ONLY` | A mutation of an external client. |
-  | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Read the files and the cursor again. |
+  | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the files again. |
 - `addFile` makes a new file. A path that has a file or a folder gives
   `FILE_EXISTS`, and the call changes nothing, also when another program makes
   the file at the same moment. The `write` verb of the model still replaces a
@@ -399,6 +404,11 @@ endpoint to the clients of the host. The two read one table of names
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `mcpServerChanges` |
 
+- A client that follows the servers does three steps. First it queries `cursor`,
+  then it queries the servers in a second request, then it subscribes to
+  `changes(after:)` with that cursor. One request with both is not safe, because
+  the fields of one query are resolved at the same time. A change can come that
+  the state already has, thus the client reads the server of each change again.
 - `server` is another name of the noun: `add server` is `add mcp server`.
 - The key of a server is `name`. No parameter has an alias.
 - A model never gives a secret value. The tool takes the names of the secrets in
@@ -416,7 +426,7 @@ An error of the endpoint has one of these codes:
 | `SECRET_DECLINED` | The user gave no secret. |
 | `NO_SECRET_STORE` | The host cannot store a secret. |
 | `UNTRUSTED_CLIENT` | An external client reads or changes the servers. |
-| `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Read the servers and the cursor again. |
+| `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the servers again. |
 
 ### Questions from an MCP server
 
@@ -471,8 +481,14 @@ These are the operations that a session has as each catalog noun has them:
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `sessionChanges`, `sessionsChanges` |
 
-- `remove session` archives the session: it stops all its work, also its background
-  runs. It deletes nothing, and `unarchive session` puts the session back. No operation deletes a session.
+- A client that follows the sessions does three steps. First it queries `cursor`,
+  then it queries the sessions in a second request, then it subscribes to
+  `changes(after:)` with that cursor. One request with both is not safe, because
+  the fields of one query are resolved at the same time. A change can come that
+  the state already has, thus the client reads the session of each change again.
+- `remove session` archives the session: it stops all its work, also its
+  background runs. It deletes nothing, and `unarchive session` puts the session
+  back. No operation deletes a session.
 - `show session` with no `id` gives the list. `Query.session` needs the `id`.
 - `edit session` changes each field that the call gives. Its `tags` replace the
   full list.
@@ -614,7 +630,7 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `NO_SOURCE_ACCESS` | The host cannot read the sessions of the source. | Check the source first. If it is correct, the user must give access in the app. Then a retry can help. |
 | `FOLDER_UNAVAILABLE` | The host cannot use the folder for the new session. | Give a different folder, or the user must open the folder in the app. Then a retry can help. |
 | `EXTERNAL_SESSION_FAILED` | The host failed to do the work on the external sessions. | Correct the argument that the message names. If it names none, a retry can help. Before a new continue, look if the new session exists. |
-| `RESYNC_REQUIRED` | The subscription cannot continue after the cursor. | Read the state and the cursor again, and subscribe with the new cursor. A retry with the old cursor does not help. |
+| `RESYNC_REQUIRED` | The subscription cannot continue after the cursor. | Do the three steps of a client that follows the sessions again. A retry with the old cursor does not help. |
 
 Only `export session` of the tool writes a file. Thus the endpoint never gives these
 codes, and the text of the tool gives only the message.
