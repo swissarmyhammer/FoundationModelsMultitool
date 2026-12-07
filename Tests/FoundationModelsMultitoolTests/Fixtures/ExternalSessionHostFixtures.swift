@@ -48,6 +48,13 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         /// Each query, the oldest first.
         var queries: [ExternalSessionQuery] = []
 
+        /// The number of the queries that get an answer now, or `nil` for each
+        /// query. A later query waits for ``releaseQueries()``.
+        var answeredQueries: Int?
+
+        /// The streams that the waiting queries read.
+        var queryGates: [AsyncStream<Void>.Continuation] = []
+
         /// Each folder of `externalSessionChanges(folder:)`, the oldest first.
         var changeFolders: [URL?] = []
 
@@ -368,10 +375,14 @@ final class FakeExternalSessionHost: ExternalSessionHost {
             let sent: ExternalSessionChange
             switch step {
             case .change(let change):
-                state.sessions.removeAll { row in
-                    change.removed.contains(row.id) || change.changed.contains { $0.isFile(of: row) }
+                state.sessions.removeAll { change.removed.contains($0.id) }
+                for row in change.changed {
+                    if let place = state.sessions.firstIndex(where: row.isFile) {
+                        state.sessions[place] = row
+                    } else {
+                        state.sessions.append(row)
+                    }
                 }
-                state.sessions += change.changed
                 state.indexState = change.indexState
                 sent = change
             case .removeFile(let file):
@@ -393,6 +404,25 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         state.withLock { ($0.beforeStream, $0.afterStream) = (before, after) }
     }
 
+    /// Lets the next queries wait, so that a case does more than one step before
+    /// a reader of the stream can read the index.
+    ///
+    /// - Parameter count: The number of the next queries that do not wait.
+    func holdQueries(after count: Int = 0) {
+        state.withLock { $0.answeredQueries = $0.queries.count + count }
+    }
+
+    /// Answers each waiting query with the index as it is now, and each later
+    /// query at once.
+    func releaseQueries() {
+        let gates = state.withLock { state in
+            state.answeredQueries = nil
+            defer { state.queryGates = [] }
+            return state.queryGates
+        }
+        gates.forEach { $0.finish() }
+    }
+
     // MARK: - ExternalSessionHost
 
     /// Records the query, and gives the sessions of its source, its folder
@@ -403,7 +433,16 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// - Throws: `CancellationError` after the cancellation of a waiting
     ///   call.
     func externalSessions(_ query: ExternalSessionQuery) async throws -> ExternalSessionPage {
-        state.withLock { $0.queries.append(query) }
+        let gate = state.withLock { state -> AsyncStream<Void>? in
+            state.queries.append(query)
+            guard let answered = state.answeredQueries, state.queries.count > answered else { return nil }
+            let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+            state.queryGates.append(continuation)
+            return stream
+        }
+        if let gate {
+            for await _ in gate {}
+        }
         if blocksCalls {
             try await waitForCancellation(started: queryStart, cancelled: queryCancellation)
         }

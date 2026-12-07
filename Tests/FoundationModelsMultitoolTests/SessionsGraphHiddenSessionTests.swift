@@ -178,7 +178,7 @@ struct SessionsGraphHiddenSessionTests {
         """
 
     /// The session that a continue makes.
-    private static let newSessionID = ULID()
+    static let newSessionID = ULID()
 
     /// The session that a second continue makes.
     private static let secondSessionID = ULID()
@@ -196,7 +196,7 @@ struct SessionsGraphHiddenSessionTests {
     ///   - session: The row before the continue.
     ///   - id: The session that the continue makes.
     /// - Returns: The row with the new session.
-    private static func continued(
+    static func continued(
         _ session: ExternalSessionSummary, as id: ULID = newSessionID
     ) -> ExternalSessionSummary {
         var session = session
@@ -205,53 +205,109 @@ struct SessionsGraphHiddenSessionTests {
     }
 
     /// A second file of the id of the typed session, in a different project.
-    private static let sameIDSession: ExternalSessionSummary = {
-        var session = Host.typedSession
-        session.path = "-work-other/a1b2c3.jsonl"
-        session.title = "The other file"
-        return session
-    }()
+    private static let sameIDSession = file("-work-other/a1b2c3.jsonl", title: "The other file")
 
-    /// A part of a case: what the index does, and then a marker. The case waits
-    /// for the marker before the next phase.
+    /// The order of the steps of the index and of the reads of the filter. Each
+    /// subscription has its own reader, so a case fixes this order.
+    enum Order: CaseIterable {
+        /// The filter handles each step before the next step.
+        case oneByOne
+
+        /// The index does all the steps of a phase before the filter can read
+        /// the index.
+        case together
+    }
+
+    /// One step of an index with a hidden continue, and the step of the same
+    /// index without it.
+    struct Pair: Sendable {
+        /// The step of the index with the hidden continue.
+        let with: Host.Step
+
+        /// The step of the index without it, or `nil` when the hidden continue
+        /// alone makes the step.
+        let without: Host.Step?
+
+        /// The same step in the two indexes.
+        static func both(_ step: Host.Step) -> Pair {
+            Pair(with: step, without: step)
+        }
+
+        /// The same new row of a file. The index with the hidden continue also
+        /// has the new session in the row.
+        static func row(_ row: ExternalSessionSummary) -> Pair {
+            Pair(
+                with: SessionsGraphHiddenSessionTests.row(continued(row)),
+                without: SessionsGraphHiddenSessionTests.row(row))
+        }
+
+        /// A step of the hidden continue.
+        static func hidden(_ row: ExternalSessionSummary) -> Pair {
+            Pair(with: SessionsGraphHiddenSessionTests.row(row), without: nil)
+        }
+
+        /// The step of one of the two indexes.
+        func step(isWith: Bool) -> Host.Step? {
+            isWith ? with : without
+        }
+    }
+
+    /// A part of a case. The case waits for a marker before the next phase.
     struct Phase: Sendable {
         /// What the index does, in order.
-        var steps: [Host.Step] = []
+        var steps: [Pair] = []
 
         /// The sessions that the client can see from the start of this phase.
         var owned: Set<String> = []
 
-        /// True when the first read of the directory in this phase fails.
-        var failsRead = false
+        /// The rows that wait in the index with the hidden continue, because the
+        /// first read of the directory fails. The index without it gives them
+        /// with the marker. `nil` when no read fails.
+        var lateRows: [ExternalSessionSummary]?
+    }
 
-        /// The rows that come in one change with the marker.
-        var markerRows: [ExternalSessionSummary] = []
+    /// What the index does during the start of the subscription, and after it.
+    struct Script: Sendable {
+        /// The rows of the index before the start.
+        var sessions = [Host.typedSession]
+
+        /// What the index does between the first read of the filter and the
+        /// start of the stream.
+        var beforeStream: [Pair] = []
+
+        /// What the index does between the start of the stream and the second
+        /// read of the filter.
+        var inStream: [Pair] = []
+
+        /// What the index does after the start.
+        var phases: [Phase] = [Phase()]
     }
 
     /// The events that an external client gets from an index, with a new
-    /// directory, host and endpoint. The directory has only the sessions that a
-    /// continue of the case made.
+    /// directory, host and endpoint. The directory has the two sessions that a
+    /// continue can make.
     ///
     /// - Parameters:
-    ///   - phases: What the index does after the start of the subscription.
-    ///   - sessions: The rows of the index before the start.
-    ///   - before: What the index does during the start, before its stream
-    ///     starts.
-    ///   - after: What the index does during the start, after its stream starts.
+    ///   - script: What the index does.
+    ///   - isWith: True for the index with the hidden continue.
+    ///   - order: The order of the steps and of the reads.
     /// - Returns: The full response texts, the markers included.
     /// - Throws: What the endpoint throws.
     private static func externalEvents(
-        _ phases: [Phase], sessions: [ExternalSessionSummary] = [Host.typedSession], before: [Host.Step] = [],
-        after: [Host.Step] = []
+        _ script: Script, isWith: Bool = true, order: Order
     ) async throws -> [String] {
         let backing = InMemorySessionDirectory()
-        for id in [newSessionID, secondSessionID] where "\(phases) \(sessions) \(before) \(after)".contains("\(id)") {
+        for id in [newSessionID, secondSessionID] {
             backing.register(Fixtures.summary(id: id))
         }
         let failure = SessionReadFailure()
-        let host = Host(sessions: sessions)
-        host.duringStart(before: before, after: after)
-        let access = ChangingSessionAccess(phases.first?.owned ?? [])
+        let host = Host(sessions: script.sessions)
+        host.duringStart(
+            before: script.beforeStream.compactMap { $0.step(isWith: isWith) },
+            after: script.inStream.compactMap { $0.step(isWith: isWith) })
+        // The filter reads the index two times at the start.
+        host.holdQueries(after: 2)
+        let access = ChangingSessionAccess(script.phases.first?.owned ?? [])
         let graph = SessionsGraph.endpoint(
             of: ForwardingSessionDirectory(backing: backing, readFailure: failure), externalSessionHost: host,
             accessSource: access)
@@ -259,18 +315,39 @@ struct SessionsGraphHiddenSessionTests {
             query: externalChangesDocument, variables: [:], operationName: nil, viewer: access.viewer
         ).makeAsyncIterator()
         var events: [String] = []
-        for (number, phase) in phases.enumerated() {
-            access.set(phase.owned)
-            if phase.failsRead {
-                failure.arm()
-            }
-            phase.steps.forEach(host.apply)
+        var markers = 0
+
+        /// Sends a marker, and reads the events until the marker.
+        func flush(_ rows: [ExternalSessionSummary] = []) async throws {
+            markers += 1
             var marker = Host.addedSession
-            marker.title = "marker \(number)"
-            host.send(indexChange(phase.markerRows + [marker]))
+            marker.title = "marker \(markers)."
+            host.send(indexChange(rows + [marker]))
+            host.releaseQueries()
             repeat {
                 events.append(try #require(try await responses.next()))
-            } while !events[events.count - 1].contains("marker \(number)")
+            } while !events[events.count - 1].contains(marker.title ?? "")
+            host.holdQueries()
+        }
+
+        if order == .oneByOne {
+            try await flush()
+        }
+        for phase in script.phases {
+            access.set(phase.owned)
+            if isWith, phase.lateRows != nil {
+                failure.arm()
+            }
+            let lateRows = isWith ? [] : phase.lateRows ?? []
+            for (number, pair) in phase.steps.enumerated() {
+                if let step = pair.step(isWith: isWith) {
+                    host.apply(step)
+                }
+                if order == .oneByOne, number < phase.steps.count - 1 {
+                    try await flush()
+                }
+            }
+            try await flush(lateRows)
             #expect(!failure.isWaiting)
         }
         return events
@@ -280,7 +357,7 @@ struct SessionsGraphHiddenSessionTests {
     ///
     /// - Parameter changed: The changed rows.
     /// - Returns: The change.
-    private static func indexChange(_ changed: [ExternalSessionSummary]) -> ExternalSessionChange {
+    static func indexChange(_ changed: [ExternalSessionSummary]) -> ExternalSessionChange {
         ExternalSessionChange(changed: changed, indexState: Host.completeIndex)
     }
 
@@ -288,51 +365,37 @@ struct SessionsGraphHiddenSessionTests {
     ///
     /// - Parameter row: The row.
     /// - Returns: The step.
-    private static func row(_ row: ExternalSessionSummary) -> Host.Step {
+    static func row(_ row: ExternalSessionSummary) -> Host.Step {
         .change(indexChange([row]))
     }
 
-    /// An index with a hidden continue, and the same index without it.
+    /// What an index with a hidden continue does, and the same index without it.
     struct ContinueCase: Sendable, CustomTestStringConvertible {
         /// The name of the case in the test report.
         let name: String
 
-        /// The phases of the index where a continue made a hidden session.
-        let with: [Phase]
-
-        /// The phases of the index with no hidden continue.
-        let without: [Phase]
-
-        /// The rows of the two indexes before the start.
-        var sessions = [Host.typedSession]
-
-        /// What the first index does during the start.
-        var startWith: [Host.Step] = []
-
-        /// What the second index does during the start.
-        var startWithout: [Host.Step] = []
+        /// What the index does. The steps of the start are in
+        /// ``Script/inStream``, and the test also does them before the stream.
+        let script: Script
 
         /// The name of the case in the test report.
         var testDescription: String { name }
 
         /// Makes a case.
         init(
-            _ name: String, with: [Phase], without: [Phase], sessions: [ExternalSessionSummary] = [Host.typedSession],
-            startWith: [Host.Step] = [], startWithout: [Host.Step] = []
+            _ name: String, _ phases: [Phase], sessions: [ExternalSessionSummary] = [Host.typedSession],
+            start: [Pair] = []
         ) {
-            (self.name, self.with, self.without) = (name, with, without)
-            (self.sessions, self.startWith, self.startWithout) = (sessions, startWith, startWithout)
+            self.name = name
+            script = Script(sessions: sessions, inStream: start, phases: phases)
         }
 
         /// Makes a case with one phase.
         init(
-            _ name: String, with: [Host.Step], without: [Host.Step], owned: Set<String> = [],
-            sessions: [ExternalSessionSummary] = [Host.typedSession], startWith: [Host.Step] = [],
-            startWithout: [Host.Step] = []
+            _ name: String, _ steps: [Pair] = [], owned: Set<String> = [],
+            sessions: [ExternalSessionSummary] = [Host.typedSession], start: [Pair] = []
         ) {
-            self.init(
-                name, with: [Phase(steps: with, owned: owned)], without: [Phase(steps: without, owned: owned)],
-                sessions: sessions, startWith: startWith, startWithout: startWithout)
+            self.init(name, [Phase(steps: steps, owned: owned)], sessions: sessions, start: start)
         }
     }
 
@@ -340,108 +403,134 @@ struct SessionsGraphHiddenSessionTests {
     /// the index, after a change of the access, with a failed read of the
     /// directory, during the start, and for a session with two files.
     static let continueCases: [ContinueCase] = {
-        let unchanged = Host.typedSession
+        let first = Host.typedSession
         let other = sameIDSession
-        let twice = continued(continued(unchanged), as: secondSessionID)
+        let third = file("-work-third/a1b2c3.jsonl", title: "The third file")
+        let renamedOther = file(other.path, title: "The renamed file")
+        let twice = continued(continued(first), as: secondSessionID)
         let new: Set = [newSessionID.ulidString]
         let progress = ExternalSessionIndexState(filesFound: 9, filesRead: 8, isComplete: false)
         return [
-            ContinueCase("first change", with: [row(continued(unchanged))], without: []),
-            ContinueCase(
-                "after a change of the row", with: [row(renamedSession), row(continued(renamedSession))],
-                without: [row(renamedSession)]),
+            ContinueCase("first change", [.hidden(continued(first))]),
+            ContinueCase("after a change of the row", [.both(row(renamedSession)), .hidden(continued(renamedSession))]),
             ContinueCase(
                 "the row with the change has the new session too",
-                with: [row(continued(renamedSession)), row(continued(renamedSession))], without: [row(renamedSession)]),
+                [.row(renamedSession), .hidden(continued(renamedSession))]),
             ContinueCase(
                 "in one change with a different row",
-                with: [.change(indexChange([continued(unchanged), Host.automatedSession]))],
-                without: [row(Host.automatedSession)]),
+                [
+                    Pair(
+                        with: .change(indexChange([continued(first), Host.automatedSession])),
+                        without: row(Host.automatedSession))
+                ]),
             ContinueCase(
                 "before a remove and a new read of the row",
-                with: [row(continued(unchanged)), .removeFile(unchanged), row(continued(unchanged))],
-                without: [.removeFile(unchanged), row(unchanged)]),
-            ContinueCase("two hidden continues", with: [row(continued(unchanged)), row(twice)], without: []),
+                [.hidden(continued(first)), .both(.removeFile(first)), .row(first)]),
+            ContinueCase("two hidden continues", [.hidden(continued(first)), .hidden(twice)]),
             ContinueCase(
-                "after a visible continue", with: [row(continued(unchanged)), row(twice)],
-                without: [row(continued(unchanged))], owned: new),
+                "after a visible continue", [.both(row(continued(first))), .hidden(twice)], owned: new),
             ContinueCase(
-                "of a row that starts with a visible one", with: [row(twice)], without: [], owned: new,
-                sessions: [continued(unchanged)]),
+                "of a row that starts with a visible one", [.hidden(twice)], owned: new, sessions: [continued(first)]),
             ContinueCase(
                 "with a new progress of the index, and then the progress alone",
-                with: [
-                    .change(ExternalSessionChange(changed: [continued(unchanged)], indexState: progress)),
-                    .change(ExternalSessionChange(changed: [], indexState: progress)),
-                ],
-                without: [.change(ExternalSessionChange(changed: [], indexState: progress))]),
+                [
+                    Pair(
+                        with: .change(ExternalSessionChange(changed: [continued(first)], indexState: progress)),
+                        without: nil),
+                    .both(.change(ExternalSessionChange(changed: [], indexState: progress))),
+                ]),
             ContinueCase(
                 "of a row that becomes visible before a second hidden one",
-                with: [
-                    Phase(steps: [row(continued(unchanged))]), Phase(steps: [row(twice)], owned: new),
-                    Phase(steps: [row(continued(continued(renamedSession), as: secondSessionID))], owned: new),
-                ],
-                without: [
-                    Phase(), Phase(owned: new), Phase(steps: [row(continued(renamedSession))], owned: new),
+                [
+                    // In the two indexes, the client can see the first new
+                    // session after the first phase.
+                    Phase(steps: [.both(row(continued(first)))]), Phase(steps: [.hidden(twice)], owned: new),
+                    Phase(
+                        steps: [
+                            Pair(
+                                with: row(continued(continued(renamedSession), as: secondSessionID)),
+                                without: row(continued(renamedSession)))
+                        ], owned: new),
                 ]),
             ContinueCase(
                 "after the client lost a visible one",
-                with: [Phase(owned: new), Phase(steps: [row(twice)]), Phase(steps: [row(renamedSession)])],
-                without: [Phase(owned: new), Phase(), Phase(steps: [row(renamedSession)])],
-                sessions: [continued(unchanged)]),
+                [Phase(owned: new), Phase(steps: [.hidden(twice)]), Phase(steps: [.both(row(renamedSession))])],
+                sessions: [continued(first)]),
             ContinueCase(
-                "while the read of the directory fails",
-                with: [Phase(steps: [row(continued(unchanged))], failsRead: true)], without: [Phase()]),
+                "while the read of the directory fails", [Phase(steps: [.hidden(continued(first))], lateRows: [])]),
             ContinueCase(
                 "with a change of the row, while the read of the directory fails",
-                with: [
+                [
                     Phase(
-                        steps: [.change(indexChange([continued(renamedSession), Host.automatedSession]))],
-                        failsRead: true)
-                ],
-                without: [Phase(steps: [row(Host.automatedSession)], markerRows: [renamedSession])]),
+                        steps: [
+                            Pair(
+                                with: .change(indexChange([continued(renamedSession), Host.automatedSession])),
+                                without: row(Host.automatedSession))
+                        ], lateRows: [renamedSession])
+                ]),
             ContinueCase(
-                "of a row that the index adds during the start", with: [row(continued(unchanged))], without: [],
-                sessions: [], startWith: [row(unchanged)], startWithout: [row(unchanged)]),
+                "of a row that the index adds during the start", [.hidden(continued(first))], sessions: [],
+                start: [.both(row(first))]),
             ContinueCase(
-                "before a change of the row, during the start", with: [], without: [],
-                startWith: [row(continued(unchanged)), row(continued(renamedSession))],
-                startWithout: [row(renamedSession)]),
+                "before a change of the row, during the start",
+                start: [.hidden(continued(first)), .row(renamedSession)]),
             ContinueCase(
-                "of the first of two files with one id", with: [row(continued(unchanged))], without: [],
-                sessions: [unchanged, other]),
+                "before the removal of the file, during the start",
+                start: [.hidden(continued(first)), .both(.removeFile(first))]),
             ContinueCase(
-                "of the second of two files with one id", with: [row(continued(other))], without: [],
-                sessions: [unchanged, other]),
+                "of the first of two files with one id", [.hidden(continued(first))], sessions: [first, other]),
+            ContinueCase(
+                "of the second of two files with one id", [.hidden(continued(other))], sessions: [first, other]),
             ContinueCase(
                 "after the removal of the second of two files with one id",
-                with: [.removeFile(other), row(continued(unchanged))], without: [.removeFile(other)],
-                sessions: [unchanged, other]),
+                [.both(.removeFile(other)), .hidden(continued(first))], sessions: [first, other]),
             ContinueCase(
                 "after the removal of the first of two files with one id",
-                with: [.removeFile(unchanged), row(continued(other))], without: [.removeFile(unchanged)],
-                sessions: [unchanged, other]),
+                [.both(.removeFile(first)), .hidden(continued(other))], sessions: [first, other]),
             ContinueCase(
-                "after the removal of one of two files with one id during the start", with: [row(continued(other))],
-                without: [], sessions: [unchanged, other], startWith: [.removeFile(unchanged)],
-                startWithout: [.removeFile(unchanged)]),
+                "after the removal of one of two files with one id during the start", [.hidden(continued(other))],
+                sessions: [first, other], start: [.both(.removeFile(first))]),
+            ContinueCase(
+                "between the removal of one of two files with one id and the change of the other one",
+                [.both(.removeFile(first)), .hidden(continued(other)), .row(renamedOther)], sessions: [first, other]),
+            ContinueCase(
+                "between the removal of one of two files and the change of the other one, during the start",
+                sessions: [first, other],
+                start: [.both(.removeFile(first)), .hidden(continued(other)), .row(renamedOther)]),
+            ContinueCase(
+                "between two removals of one id and the change of the file that stays",
+                [
+                    .both(.removeFile(first)), .both(.removeFile(third)), .hidden(continued(other)),
+                    .row(renamedOther),
+                ], sessions: [first, other, third]),
+            ContinueCase(
+                "between the removals of two files with one id",
+                [.both(.removeFile(first)), .hidden(continued(other)), .both(.removeFile(other))],
+                sessions: [first, other]),
         ]
     }()
+
+    /// A file of the id of the typed session.
+    private static func file(_ path: String, title: String) -> ExternalSessionSummary {
+        var session = Host.typedSession
+        (session.path, session.title) = (path, title)
+        return session
+    }
 
     /// An external client gets the same events from an index where a continue
     /// made a hidden session and from an index with no hidden continue, also
     /// when the changes of the start are before the stream or in it.
-    @Test("a continue that makes a hidden session gives an external client no event", arguments: continueCases)
-    func aHiddenContinueGivesNoEvent(_ testCase: ContinueCase) async throws {
-        for isInStream in [false, true] {
-            let with = try await Self.externalEvents(
-                testCase.with, sessions: testCase.sessions, before: isInStream ? [] : testCase.startWith,
-                after: isInStream ? testCase.startWith : [])
-            let without = try await Self.externalEvents(
-                testCase.without, sessions: testCase.sessions, before: isInStream ? [] : testCase.startWithout,
-                after: isInStream ? testCase.startWithout : [])
+    @Test(
+        "a continue that makes a hidden session gives an external client no event", arguments: continueCases,
+        Order.allCases)
+    func aHiddenContinueGivesNoEvent(_ testCase: ContinueCase, _ order: Order) async throws {
+        var beforeStream = testCase.script
+        (beforeStream.beforeStream, beforeStream.inStream) = (beforeStream.inStream, [])
+        for script in [testCase.script, beforeStream] {
+            let with = try await Self.externalEvents(script, order: order)
+            let without = try await Self.externalEvents(script, isWith: false, order: order)
 
-            #expect(with == without, "the changes of the start are in the stream: \(isInStream)")
+            #expect(with == without, "the steps before the stream: \(script.beforeStream.count)")
         }
     }
 
@@ -472,9 +561,10 @@ struct SessionsGraphHiddenSessionTests {
     /// complete index needs this event.
     @Test("an external client gets the progress of the start, and each change with only progress")
     func eachChangeWithNoRowGivesAnEvent() async throws {
-        let plain = ExternalSessionChange(changed: [], indexState: Host.completeIndex)
+        let plain = Pair.both(.change(ExternalSessionChange(changed: [], indexState: Host.completeIndex)))
 
-        let events = try await Self.externalEvents([Phase(steps: [.change(plain), .change(plain)])])
+        let events = try await Self.externalEvents(
+            Script(phases: [Phase(steps: [plain, plain])]), order: .together)
 
         #expect(events.count == 4, "\(events)")
         #expect(events.first?.contains("\"isComplete\":true") == true)
@@ -482,28 +572,52 @@ struct SessionsGraphHiddenSessionTests {
 
     /// The row is in the second read of the index, and in the stream or not. The
     /// client gets it one time.
-    @Test("a row that the index adds or changes during the start gives one event", arguments: [false, true])
-    func aRowOfTheStartGivesOneEvent(isInStream: Bool) async throws {
-        let steps = [Self.row(Self.renamedSession), Self.row(Host.automatedSession)]
+    @Test(
+        "a row that the index adds or changes during the start gives one event", arguments: [false, true],
+        Order.allCases)
+    func aRowOfTheStartGivesOneEvent(isInStream: Bool, _ order: Order) async throws {
+        let steps = [Pair.both(Self.row(Self.renamedSession)), .both(Self.row(Host.automatedSession))]
 
         let events = try await Self.externalEvents(
-            [Phase()], before: isInStream ? [] : steps, after: isInStream ? steps : [])
+            Script(beforeStream: isInStream ? [] : steps, inStream: isInStream ? steps : []), order: order)
 
         for text in ["Fix the lexer", Host.automatedSession.sourceID] {
             #expect(events.filter { $0.contains(text) }.count == 1, "\(events)")
         }
     }
 
+    /// The row of the first read is not an old row for all time: a file can go
+    /// back to it, for example with a restore that keeps the date.
+    @Test(
+        "a row that changes during the start and goes back to its first value later gives an event",
+        arguments: [false, true], Order.allCases)
+    func aRowThatGoesBackGivesAnEvent(isInStream: Bool, _ order: Order) async throws {
+        let change = [Pair.both(Self.row(Self.renamedSession))]
+
+        let events = try await Self.externalEvents(
+            Script(
+                beforeStream: isInStream ? [] : change, inStream: isInStream ? change : [],
+                phases: [Phase(), Phase(steps: [.both(Self.row(Host.typedSession))])]),
+            order: order)
+
+        let titles = events.flatMap { event in
+            ["Fix the parser", "Fix the lexer"].filter(event.contains)
+        }
+        #expect(titles == ["Fix the lexer", "Fix the parser"], "\(events)")
+    }
+
     /// A client removes each row of a removed id. Thus the event of the removal
     /// also has the files of that id that the index has now: the file that stays,
     /// and a file that came back before the filter read the index.
-    @Test("the removal of one of two files with one id gives the files that stay", arguments: [false, true])
-    func aRemovalGivesTheFilesThatStay(comesBack: Bool) async throws {
-        let steps: [Host.Step] =
-            [.removeFile(Host.typedSession)] + (comesBack ? [Self.row(Host.typedSession)] : [])
+    @Test(
+        "the removal of one of two files with one id gives the files that stay", arguments: [false, true],
+        Order.allCases)
+    func aRemovalGivesTheFilesThatStay(comesBack: Bool, _ order: Order) async throws {
+        let steps: [Pair] =
+            [.both(.removeFile(Host.typedSession))] + (comesBack ? [.both(Self.row(Host.typedSession))] : [])
 
         let events = try await Self.externalEvents(
-            [Phase(steps: steps)], sessions: [Host.typedSession, Self.sameIDSession])
+            Script(sessions: [Host.typedSession, Self.sameIDSession], phases: [Phase(steps: steps)]), order: order)
 
         let titles = events.reduce(into: Set<String>()) { titles, event in
             if event.contains("\"removed\":[{") { titles = [] }

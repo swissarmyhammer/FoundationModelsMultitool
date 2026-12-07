@@ -142,15 +142,13 @@ struct SessionsGraphExternalIndex: Sendable {
 /// Gives an external client only the rows of the index where it sees something
 /// different.
 ///
-/// The filter keeps the last row of each file of the index. A new row goes to
-/// the client when it is different, with only the sessions that the client can
-/// see now, from these rows:
+/// The filter keeps what the client has now for each file of the index. A new
+/// row goes to the client when it is different, with only the sessions that the
+/// client can see now, from these two rows:
 ///
 /// - the last answer of the subscription for this file,
 /// - the last row of the index for this file. Thus a hidden continue gives no
 ///   event also when the access of the client changed before it.
-/// - the row before a read of the index, while the stream of the host can still
-///   give it.
 ///
 /// A change with no row and a removal go to the client at each time, because a
 /// continue always has a row and removes nothing. The progress of a change whose
@@ -160,8 +158,15 @@ struct SessionsGraphExternalIndex: Sendable {
 /// have one id. A client then removes each row of the id. Thus the event of a
 /// removal also has the rows of that id that the index has now.
 ///
-/// A failed read of the directory does not end the subscription. The rows that
-/// need the read wait, and the filter compares them again at the next change.
+/// A read of the index can be newer than the rows that the stream still has. For
+/// a file whose state came from such a read, the stream can thus give an old row,
+/// and the row alone does not tell if it is old. The filter then reads the index,
+/// and the row of the index decides. This ends when the stream gives the row that
+/// the index has.
+///
+/// A failed read of the directory or of the index does not end the subscription.
+/// The rows that need the read wait, and the filter compares them again at the
+/// next change.
 struct SessionsGraphExternalChangeFilter: Sendable {
     /// One file of the index. The index keeps one row for each file. The id of a
     /// session is not a key: the id of a Claude Code session is the name of its
@@ -181,7 +186,7 @@ struct SessionsGraphExternalChangeFilter: Sendable {
         }
     }
 
-    /// The last row of one file.
+    /// What the client has for one file.
     private struct LastRow {
         /// The row as the host gave it.
         var row: ExternalSessionSummary
@@ -191,14 +196,14 @@ struct SessionsGraphExternalChangeFilter: Sendable {
         /// different field makes an event.
         let answered: [ExternalSessionContinuation]
 
-        /// The row before the read of the index that gave ``row``, or `nil` when
-        /// ``row`` is from the stream. The stream can give this older row after
-        /// the read.
-        var older: ExternalSessionSummary?
+        /// True when the stream can still give an older row of the file.
+        var isAheadOfStream = false
 
-        /// The rows of the index that a new row is compared with.
-        var rows: [ExternalSessionSummary] {
-            [row] + [older].compactMap { $0 }
+        /// The last answer of the subscription.
+        var answer: ExternalSessionSummary {
+            var answer = row
+            answer.continuedSessions = answered
+            return answer
         }
     }
 
@@ -208,10 +213,14 @@ struct SessionsGraphExternalChangeFilter: Sendable {
     /// The sessions of the directory as the client sees them.
     private let sessions: SessionsVisibility
 
-    /// The last row of each file.
+    /// What the client has for each file.
     private var lastRows: [File: LastRow] = [:]
 
-    /// The rows that wait for a read of the directory, the oldest first.
+    /// The files that a read of the index did not have, and whose removal the
+    /// stream did not give yet. The stream can still give a row of them.
+    private var goneFiles: [File: ExternalSessionID] = [:]
+
+    /// The rows that wait for a read, the oldest first.
     private var heldRows: [ExternalSessionSummary] = []
 
     /// Makes the filter with the rows that the client starts with.
@@ -252,10 +261,14 @@ struct SessionsGraphExternalChangeFilter: Sendable {
         from before: ExternalSessionPage, to after: ExternalSessionPage, access: SessionsVisibility
     ) async -> SessionsGraphVisibleExternalChange? {
         let files = Set(after.sessions.map(File.init))
-        let removed = before.sessions.filter { !files.contains(File($0)) }.map(\.id)
+        let gone = before.sessions.filter { !files.contains(File($0)) }
+        let removed = gone.map(\.id)
         let change = ExternalSessionChange(
             changed: [], removed: removed, indexState: after.indexState, folderIndexState: after.folderIndexState)
         let changed = await rowsOfRead(after.sessions, removed: Set(removed), access: access)
+        for row in gone {
+            goneFiles[File(row)] = row.id
+        }
         return changed.isEmpty && removed.isEmpty
             ? nil : SessionsGraphVisibleExternalChange(changed: changed, change: change)
     }
@@ -272,10 +285,10 @@ struct SessionsGraphExternalChangeFilter: Sendable {
         var changed: [SessionsVisibleExternalSession] = []
         var files: Set<File> = []
         if !change.removed.isEmpty {
-            let removed = Set(change.removed)
-            let staying = await indexedRows(of: removed)
+            let staying = await indexedRows(of: Set(change.removed))
             files = Set(staying.map(File.init))
-            changed = await rowsOfRead(staying, removed: removed, access: access)
+            updateGoneFiles(removed: change.removed, staying: files)
+            changed = await rowsOfRead(staying, removed: Set(change.removed), access: access)
         }
         // A row of a file that the read gave is equal to the row of the read, or
         // it is older.
@@ -284,6 +297,29 @@ struct SessionsGraphExternalChangeFilter: Sendable {
             return nil
         }
         return SessionsGraphVisibleExternalChange(changed: changed, change: change)
+    }
+
+    /// Keeps the files whose removal the stream did not give yet.
+    ///
+    /// The host gives one id for each removed file. When more files of an id are
+    /// gone than the change has ids, more removals come, and it is not known
+    /// which file each one is for.
+    ///
+    /// - Parameters:
+    ///   - removed: The removed ids of the change.
+    ///   - staying: The files of these ids that the index has.
+    private mutating func updateGoneFiles(removed: [ExternalSessionID], staying: Set<File>) {
+        let removals = Dictionary(grouping: removed) { $0 }.mapValues(\.count)
+        let known = goneFiles.merging(lastRows.mapValues(\.row.id)) { id, _ in id }
+        let gone = Dictionary(grouping: known.filter { removals[$0.value] != nil && !staying.contains($0.key) }) {
+            $0.value
+        }
+        goneFiles = goneFiles.filter { removals[$0.value] == nil }
+        for (id, files) in gone where files.count > removals[id, default: 0] {
+            for file in files {
+                goneFiles[file.key] = id
+            }
+        }
     }
 
     /// Takes the rows of a read of the index.
@@ -297,18 +333,27 @@ struct SessionsGraphExternalChangeFilter: Sendable {
     private mutating func rowsOfRead(
         _ rows: [ExternalSessionSummary], removed: Set<ExternalSessionID>, access: SessionsVisibility
     ) async -> [SessionsVisibleExternalSession] {
-        let older = lastRows
         lastRows = lastRows.filter { !removed.contains($0.value.row.id) }
         heldRows.removeAll { removed.contains($0.id) }
-        let different = await differentRows(of: rows.filter { lastRows[File($0)]?.row != $0 }, access: access)
-        for file in different.map({ File($0.summary) }) {
-            lastRows[file]?.older = older[file]?.row
+        let different = await holdingOnFailure(rows.filter { lastRows[File($0)]?.row != $0 }) { filter, rows in
+            try await filter.compare(rows, access: access)
+        }
+        for row in different {
+            lastRows[File(row.summary)]?.isAheadOfStream = true
+        }
+        // A held row of the read is ahead of the stream too.
+        for row in heldRows where rows.contains(row) {
+            if lastRows[File(row)] == nil {
+                goneFiles[File(row)] = row.id
+            } else {
+                lastRows[File(row)]?.isAheadOfStream = true
+            }
         }
         return different
     }
 
-    /// The rows where the client sees something different, the held rows
-    /// included.
+    /// The rows of the stream where the client sees something different, the
+    /// held rows included.
     ///
     /// - Parameters:
     ///   - newRows: The new rows, one for each file.
@@ -320,58 +365,113 @@ struct SessionsGraphExternalChangeFilter: Sendable {
         let files = Set(newRows.map(File.init))
         let rows = heldRows.filter { !files.contains(File($0)) } + newRows
         heldRows = []
+        let isUncertain = { [lastRows, goneFiles] (row: ExternalSessionSummary) in
+            lastRows[File(row)]?.isAheadOfStream ?? (goneFiles[File(row)] != nil)
+        }
+        let certain = await holdingOnFailure(rows.filter { !isUncertain($0) }) { filter, rows in
+            try await filter.compare(rows, access: access)
+        }
+        return certain + (await holdingOnFailure(rows.filter(isUncertain)) { filter, rows in
+            try await filter.compareWithIndex(rows, access: access)
+        })
+    }
+
+    /// Compares some rows. When a read fails, the rows that need a read wait for
+    /// the next change.
+    ///
+    /// - Parameters:
+    ///   - rows: The rows.
+    ///   - compare: The compare, which keeps the state when it throws.
+    /// - Returns: The rows that are different.
+    private mutating func holdingOnFailure(
+        _ rows: [ExternalSessionSummary],
+        compare: (inout Self, [ExternalSessionSummary]) async throws -> [SessionsVisibleExternalSession]
+    ) async -> [SessionsVisibleExternalSession] {
+        guard !rows.isEmpty else {
+            return []
+        }
         do {
-            return try await compare(rows, access: access)
+            return try await compare(&self, rows)
         } catch {
             Self.record(error)
-            heldRows = rows.filter(needsDirectory)
-            // These rows have no continued session, so this compare reads no
-            // directory and throws nothing.
-            return (try? await compare(rows.filter { !needsDirectory($0) }, access: access)) ?? []
         }
+        let simple = rows.filter { !needsDirectory($0) }
+        guard !simple.isEmpty, simple.count < rows.count, let different = try? await compare(&self, simple) else {
+            heldRows += rows
+            return []
+        }
+        heldRows += rows.filter(needsDirectory)
+        return different
     }
 
     /// Tells if the compare of a row reads the directory.
     ///
     /// - Parameter row: The new row.
-    /// - Returns: `true` when the row, or a row that it is compared with, has a
+    /// - Returns: `true` when the row, or the last row of its file, has a
     ///   continued session.
     private func needsDirectory(_ row: ExternalSessionSummary) -> Bool {
-        ([row] + (lastRows[File(row)]?.rows ?? [])).contains { !$0.continuedSessions.isEmpty }
+        !row.continuedSessions.isEmpty || lastRows[File(row)]?.row.continuedSessions.isEmpty == false
     }
 
-    /// Compares new rows with the last rows of their files, and keeps them as
-    /// the last rows.
+    /// Compares rows of the stream that can be old. Each one that is different
+    /// from what the client has gives place to the row of the index.
+    ///
+    /// - Parameters:
+    ///   - rows: The rows, one for each file.
+    ///   - access: The sessions that the client can see now.
+    /// - Returns: The rows that are different, as the client sees them.
+    /// - Throws: The error of the directory or of the index. The state then
+    ///   stays.
+    private mutating func compareWithIndex(
+        _ rows: [ExternalSessionSummary], access: SessionsVisibility
+    ) async throws -> [SessionsVisibleExternalSession] {
+        // The compare of a copy tells which rows are different.
+        var copy = self
+        let different = try await copy.compare(rows, access: access)
+        guard !different.isEmpty else {
+            self = copy
+            return []
+        }
+        let files = Set(different.map { File($0.summary) })
+        let indexed = try await index.page().sessions.filter { files.contains(File($0)) }
+        let visible = try await access.hidingContinuations(of: indexed)
+        let answers = try await compare(
+            rows.filter { !files.contains(File($0)) } + indexed, access: access)
+        // The stream can give no older row after the row that the index has. A
+        // file that the index does not have keeps its state until its removal.
+        let current = visible.map(\.summary)
+        for row in different {
+            lastRows[File(row.summary)]?.isAheadOfStream = !current.contains(row.summary)
+        }
+        return answers
+    }
+
+    /// Compares new rows with what the client has, and keeps them as what the
+    /// client has.
     ///
     /// - Parameters:
     ///   - rows: The new rows, one for each file.
     ///   - access: The sessions that the client can see now.
     /// - Returns: The rows that are different, as the client sees them.
-    /// - Throws: The error of the directory. The last rows then stay.
+    /// - Throws: The error of the directory. The state then stays.
     private mutating func compare(
         _ rows: [ExternalSessionSummary], access: SessionsVisibility
     ) async throws -> [SessionsVisibleExternalSession] {
-        let earlier = rows.flatMap { lastRows[File($0)]?.rows ?? [] }
+        let earlier = rows.compactMap { lastRows[File($0)]?.row }
         // One read of the directory for all the rows.
         let visible = try await access.hidingContinuations(of: rows + earlier)
-        let visibleEarlier = Dictionary(grouping: visible.dropFirst(rows.count).map(\.summary), by: File.init)
+        let visibleEarlier = Dictionary(
+            visible.dropFirst(rows.count).map { (File($0.summary), $0.summary) }) { first, _ in first }
         var different: [SessionsVisibleExternalSession] = []
         for (row, answer) in zip(rows, visible) {
             let file = File(row)
-            if let last = lastRows[file], let known = visibleEarlier[file] {
-                var lastAnswer = last.row
-                lastAnswer.continuedSessions = last.answered
-                if answer.summary == lastAnswer || answer.summary == known[0] {
-                    lastRows[file] = LastRow(row: row, answered: last.answered)
-                    continue
-                }
-                // The stream gives a row that is older than the last read.
-                if known.dropFirst().contains(answer.summary) {
-                    continue
-                }
+            goneFiles[file] = nil
+            if let last = lastRows[file], answer.summary == last.answer || answer.summary == visibleEarlier[file] {
+                lastRows[file] = LastRow(row: row, answered: last.answered)
+            } else {
+                lastRows[file] = LastRow(row: row, answered: answer.summary.continuedSessions)
+                different.append(answer)
             }
-            lastRows[file] = LastRow(row: row, answered: answer.summary.continuedSessions)
-            different.append(answer)
         }
         return different
     }
