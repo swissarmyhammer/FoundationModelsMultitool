@@ -53,6 +53,7 @@ struct SharedParameterTextTests {
     private static let reasons = [
         "sessions.agent": "One finds sessions, and one selects the agent of a new session and has a default.",
         "sessions.archived": "One changes a session, and one makes a search wider.",
+        "sessions.cursor": "A list starts at the newest session, and a read can also start at an offset.",
         "sessions.folder": "One group finds sessions, and two make a session: the default and the rule of . differ.",
         "sessions.id": "The default and the cut of a fork differ, and `unarchive session` accepts only an archived one.",
         "sessions.limit":

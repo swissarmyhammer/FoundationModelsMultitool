@@ -56,9 +56,11 @@ sessions.archived
     search sessions: Optional. True to also search the archived sessions. The default is false.
 
 sessions.cursor
-  operations: list sessions, list external sessions
+  operations: list sessions, read session, list external sessions, read external session
+  reason: A list starts at the newest session, and a read can also start at an offset.
   text:
-    Optional. The cursor that the answer before gives when more sessions match. Give the same filters with it. Give only a cursor of an answer: another value can start the list at another place. With no cursor, the list starts at the newest session.
+    list sessions, list external sessions: Optional. The cursor that the answer before gives when more sessions match. Give the same filters with it. Give only a cursor of an answer: another value can start the list at another place. With no cursor, the list starts at the newest session.
+    read session, read external session: Optional. The cursor that the answer before gives when more follow. It wins over offset, entry and fromTurn. Another text is refused.
 
 sessions.entry
   operations: read session, read external session

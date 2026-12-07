@@ -342,6 +342,10 @@ struct ReadExternalSession {
     /// turns.
     @Guide(description: SessionsToolText.externalReadLimit)
     var limit: Int?
+
+    /// The cursor of the page.
+    @Guide(description: SessionsToolText.readCursor)
+    var cursor: String?
 }
 
 extension ReadExternalSession {
@@ -357,10 +361,14 @@ extension ReadExternalSession {
     ///   fails or cannot count the messages.
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
+            let start = try TranscriptCursor.read(cursor)
+            let offset = start.map(\.message) ?? self.offset
+            let entry = start == nil ? self.entry : nil
             guard offset != nil || TranscriptPageRequest.entry(entry) != nil else {
-                return try await turnText(in: context)
+                return try await turnText(from: start?.turn ?? fromTurn, in: context)
             }
-            let arguments = ExternalSessionReadArguments(source: source, id: id, fromTurn: fromTurn, turns: turns)
+            let arguments = ExternalSessionReadArguments(
+                source: source, id: id, fromTurn: start == nil ? fromTurn : nil, turns: turns)
             let reading = try await SessionsToolContext.readExternalMessages(
                 arguments, for: try TranscriptPageRequest(
                     offset: offset, entry: entry, limit: limit ?? SessionsToolInput.defaultPageSize, thoughts: false),
@@ -381,10 +389,12 @@ extension ReadExternalSession {
     /// has do not fit in the room of the call, so a large count does not read
     /// the rest of a long session file.
     ///
-    /// - Parameter context: The shared context of the tool.
+    /// - Parameters:
+    ///   - fromTurn: The first turn, or `nil` for the first turn of the session.
+    ///   - context: The shared context of the tool.
     /// - Returns: The text.
     /// - Throws: What ``SessionsToolContext/readExternalSession(_:with:isFull:)`` throws.
-    private func turnText(in context: SessionsToolContext) async throws -> String {
+    private func turnText(from fromTurn: Int?, in context: SessionsToolContext) async throws -> String {
         let arguments = ExternalSessionReadArguments(
             source: source, id: id, fromTurn: fromTurn, turns: turns ?? limit ?? SessionsToolInput.defaultPageSize)
         let budget = ToolContext.current?.modelTextBudget

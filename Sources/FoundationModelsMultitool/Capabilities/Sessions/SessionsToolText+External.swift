@@ -108,6 +108,19 @@ extension SessionsToolText {
         return "Allow Access to \(name) Sessions…"
     }
 
+    /// The corrective of a cursor that is not a cursor of a read of a
+    /// transcript.
+    ///
+    /// - Parameter cursor: The cursor of the request.
+    /// - Returns: The text.
+    static func transcriptInvalidCursor(_ cursor: String) -> String {
+        singleLine(
+            """
+            The cursor \(word: cursor) is not a cursor of this read. Use the cursor that the answer before gives, or \
+            no cursor.
+            """)
+    }
+
     /// The corrective of a cursor that is not a cursor of a page of the
     /// list, for the external sessions and for the results of a search.
     ///
@@ -353,8 +366,9 @@ extension SessionsToolText {
         let turnTexts = reading.turns.map { turn in
             (["Turn \(turn.number)"] + turn.lines).joined(separator: "\n")
         }
-        let next = reading.nextTurn.map {
-            "More turns follow. To read more, use \(ReadExternalSession.opString) with fromTurn \($0)."
+        let next = reading.nextTurn.map { (number: Int) -> String in
+            let cursor = TranscriptCursor.turn(number).text
+            return "More turns follow. To read more, use \(ReadExternalSession.opString) with cursor \(cursor)."
         }
         let tail = next ?? "This is the last turn of the session."
         return SessionsToolPageText(

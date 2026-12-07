@@ -202,3 +202,61 @@ struct SessionListCursor: Sendable, Equatable {
         lastID.ulidString
     }
 }
+
+/// The cursor of a page of `read session` and of `read external session`: the
+/// place of the next message, or of the next turn.
+///
+/// A transcript only grows, so the place of a message or of a turn stays. The
+/// model sees the cursor as one opaque text.
+enum TranscriptCursor: Sendable, Equatable {
+    /// The number of the next message, from 1.
+    case message(Int)
+
+    /// The number of the next turn, from 1.
+    case turn(Int)
+
+    /// The first letter of the text of a cursor of a message.
+    private static let messageMark: Character = "m"
+
+    /// The first letter of the text of a cursor of a turn.
+    private static let turnMark: Character = "t"
+
+    /// Reads the cursor of a call.
+    ///
+    /// - Parameter text: The `cursor` argument, or `nil`. A text with only
+    ///   space is no cursor.
+    /// - Returns: The cursor, or `nil` for no cursor.
+    /// - Throws: ``SessionsRefusal`` with the code `INVALID_CURSOR` when the
+    ///   text is not a cursor of a read.
+    static func read(_ text: String?) throws(SessionsRefusal) -> TranscriptCursor? {
+        guard let text = SessionsToolInput.nonBlank(text) else {
+            return nil
+        }
+        guard let mark = text.first, let number = Int(text.dropFirst()), number >= 1 else {
+            throw SessionsRefusal(.invalidCursor, SessionsToolText.transcriptInvalidCursor(text))
+        }
+        switch mark {
+        case messageMark: return .message(number)
+        case turnMark: return .turn(number)
+        default: throw SessionsRefusal(.invalidCursor, SessionsToolText.transcriptInvalidCursor(text))
+        }
+    }
+
+    /// The text of the cursor.
+    var text: String {
+        switch self {
+        case .message(let number): "\(Self.messageMark)\(number)"
+        case .turn(let number): "\(Self.turnMark)\(number)"
+        }
+    }
+
+    /// The number of the next message, or `nil` for a cursor of a turn.
+    var message: Int? {
+        if case .message(let number) = self { number } else { nil }
+    }
+
+    /// The number of the next turn, or `nil` for a cursor of a message.
+    var turn: Int? {
+        if case .turn(let number) = self { number } else { nil }
+    }
+}

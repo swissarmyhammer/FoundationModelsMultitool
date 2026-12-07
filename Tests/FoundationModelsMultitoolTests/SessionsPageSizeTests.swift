@@ -141,15 +141,6 @@ struct SessionsPageSizeTests {
             }
         }
 
-        /// The field that the next call has.
-        private var nextField: String {
-            switch self {
-            case .sessions, .externalSessions: "cursor"
-            case .messages, .externalMessages: "offset"
-            case .turns: "fromTurn"
-            }
-        }
-
         /// The ids of the items in an answer.
         ///
         /// - Parameter answer: The answer.
@@ -170,11 +161,7 @@ struct SessionsPageSizeTests {
         /// - Parameter answer: The answer.
         /// - Returns: The field, or `nil` when the answer names none.
         func next(in answer: String) -> (String, any ConvertibleToGeneratedContent)? {
-            guard let match = answer.firstMatch(of: #/\b(cursor|offset|fromTurn) (\w+)\./#) else {
-                return nil
-            }
-            let value = String(match.output.2)
-            return (nextField, Int(value).flatMap { nextField == "cursor" ? nil : $0 } ?? value)
+            answer.firstMatch(of: #/\bcursor (\w+)\./#).map { ("cursor", String($0.output.1)) }
         }
     }
 
@@ -338,6 +325,17 @@ struct SessionsPageSizeTests {
 
         #expect(ToolList.sessions.items(in: afterArchive) == expected)
         #expect(ToolList.sessions.items(in: afterUnknown) == expected)
+    }
+
+    @Test(
+        "a cursor of a read that is not a cursor of the read gives INVALID_CURSOR",
+        arguments: [(ToolList.messages, "t2"), (.messages, "page two"), (.turns, "m0"), (.externalMessages, "x1")])
+    func aWrongCursorOfAReadGivesInvalidCursor(_ list: ToolList, _ cursor: String) async throws {
+        let world = try World(Self.fewItems)
+
+        let answer = try await Self.call(list, in: world, [("cursor", cursor)])
+
+        #expect(answer.hasPrefix("INVALID_CURSOR"), "answer: \(answer)")
     }
 
     @Test("a cursor of list sessions that is not an id gives INVALID_CURSOR")

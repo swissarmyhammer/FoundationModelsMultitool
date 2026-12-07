@@ -209,6 +209,10 @@ struct ReadSession {
     /// True to include the thoughts of the agent.
     @Guide(description: SessionsToolText.includedThoughts)
     var thoughts: Bool?
+
+    /// The cursor of the page.
+    @Guide(description: SessionsToolText.readCursor)
+    var cursor: String?
 }
 
 extension ReadSession {
@@ -221,8 +225,13 @@ extension ReadSession {
     ///   names no session that the caller can see, and a source that fails.
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
+            let start = try TranscriptCursor.read(cursor)
+            if start != nil, start?.message == nil {
+                throw SessionsRefusal(.invalidCursor, SessionsToolText.transcriptInvalidCursor(cursor ?? ""))
+            }
             let request = try TranscriptPageRequest(
-                offset: offset, entry: entry, limit: limit ?? SessionsToolInput.defaultPageSize, thoughts: thoughts)
+                offset: start?.message ?? offset, entry: start == nil ? entry : nil,
+                limit: limit ?? SessionsToolInput.defaultPageSize, thoughts: thoughts)
             let source = try SessionsToolContext.requiredMessageSource(context.messageSource)
             let summary = try await context.existingSummary(of: try await target(in: context))
             let page = try await SessionsToolContext.transcriptPage(of: summary.id, from: source, for: request)

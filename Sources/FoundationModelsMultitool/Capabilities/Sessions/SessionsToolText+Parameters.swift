@@ -32,6 +32,12 @@ extension SessionsToolText {
         starts at the newest session.
         """
 
+    /// The `cursor` guide of `read session` and `read external session`.
+    static let readCursor = """
+        Optional. The cursor that the answer before gives when more follow. It wins over offset, entry and fromTurn. \
+        Another text is refused.
+        """
+
     /// The `thoughts` guide of a read and of an export.
     static let includedThoughts = "Optional. True to include the thoughts of the agent. The default is false."
 

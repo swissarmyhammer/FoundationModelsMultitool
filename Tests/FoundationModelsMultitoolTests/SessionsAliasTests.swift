@@ -114,13 +114,14 @@ struct SessionsAliasTests {
         ParameterCase(
             op: "search sessions", scope: .argument(coordinate: "Query.searchSessions"), renamed: ["limit": "first"]),
         ParameterCase(op: "export session", scope: .argument(coordinate: "Session.export")),
-        ParameterCase(op: "read session", scope: .argument(coordinate: "Session.messages")),
+        ParameterCase(op: "read session", scope: .argument(coordinate: "Session.messages"), absent: ["cursor"]),
         ParameterCase(
             op: "list external sessions", scope: .argument(coordinate: "Query.externalSessions"),
             renamed: ["limit": "first", "cursor": "after"]),
         ParameterCase(op: "count external sessions", scope: .argument(coordinate: "Query.externalSessionCounts")),
         ParameterCase(
-            op: "read external session", scope: .argument(coordinate: "Subscription.externalSessionUpdates")),
+            op: "read external session", scope: .argument(coordinate: "Subscription.externalSessionUpdates"),
+            absent: ["cursor"]),
     ]
 
     /// The input fields of each mutation that have a different name in the
@@ -156,7 +157,7 @@ struct SessionsAliasTests {
         "show session": ["id": ["sessionId", "sessionID", "session"]],
         "read session": [
             "id": ["sessionId", "sessionID", "session"], "entry": ["entryId", "entryID"],
-            "thoughts": ["includeThoughts"],
+            "thoughts": ["includeThoughts"], "cursor": ["after"],
         ],
         "search sessions": [
             "query": ["text", "q"], "folder": ["cwd"], "archived": ["includeArchived"], "limit": ["first"],
@@ -195,7 +196,7 @@ struct SessionsAliasTests {
         "count external sessions": ["source": ["agent", "from"], "folder": ["cwd"]],
         "read external session": [
             "source": ["agent", "from"], "id": ["sourceId", "sourceID"], "fromTurn": ["from_turn", "start"],
-            "turns": ["count"], "limit": ["first"], "entry": ["entryId", "entryID"],
+            "turns": ["count"], "limit": ["first"], "entry": ["entryId", "entryID"], "cursor": ["after"],
         ],
         "continue external session": [
             "source": ["agent", "from"], "id": ["sourceId", "sourceID"], "folder": ["cwd"], "name": ["title"],

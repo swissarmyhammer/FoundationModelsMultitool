@@ -576,7 +576,7 @@ The parameters have these aliases, in the tool and in the endpoint:
 | an external session | `turns` | `count` |
 | an external session | `entry` | `entryId`, `entryID` |
 | a page of the endpoint | `first`, `after` | `limit`, `cursor` |
-| a page of `list sessions` and `list external sessions` of the tool | `cursor` | `after` |
+| a page of a list or a read of sessions in the tool | `cursor` | `after` |
 | `Subscription.changes` | `after` | `since` |
 
 - The `id` of a session accepts the id, the short id, or `@` and the slug.
@@ -585,7 +585,7 @@ The parameters have these aliases, in the tool and in the endpoint:
 - `list sessions`, `list external sessions`, `search sessions`, `read session` and
   `read external session` of the tool give pages of 10 when the call gives no
   `limit`. When more items follow, the answer gives the next call with its
-  `cursor`, `offset` or `fromTurn`. A page that does not fit in the context of the
+  `cursor`. A page that does not fit in the context of the
   model gives its first items that fit, and the next call starts at the first item
   that it does not give.
 - An external client sees only the sessions that it owns or that its connection

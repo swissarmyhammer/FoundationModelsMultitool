@@ -115,7 +115,7 @@ struct SessionsPageCostTests {
             tool, "read external session", Self.externalSession, budget: .units(fitting.utf16.count))
         let stoppedByTheRead = await terminations.next()
 
-        #expect(answer.contains("fromTurn \(Self.fittingTurns + 1)."), "answer: \(answer)")
+        #expect(answer.contains("cursor t\(Self.fittingTurns + 1)."), "answer: \(answer)")
         #expect(stoppedByTheRead == true)
     }
 
@@ -165,7 +165,7 @@ struct SessionsPageCostTests {
         let answer = try await Self.call(
             tool, "read external session", Self.externalSession + count, budget: .units(whole.utf16.count - 1))
 
-        #expect(answer.contains("fromTurn \(Self.fewItems)."), "answer: \(answer)")
+        #expect(answer.contains("cursor t\(Self.fewItems)."), "answer: \(answer)")
     }
 
     @Test("a turn that does not fit alone tells how to read its messages")
