@@ -149,6 +149,15 @@ comments:
     - not checked: the `review` engine did not run, and no build or test ran in this review. The merge with the branch shell-output-file, which has its own `unstartedCommandIDs`, was not examined.
     - next: correct the two comments with the other findings of this card.
   timestamp: 2026-12-07T00:45:38.048230+00:00
+- actor: claude-code
+  id: 01m971n8te3rj4yaz6xxq2twn8
+  text: |-
+    ### review — clean (the engine part of d458c96b)
+    - the engine part of d458c96b is complete, 0 findings
+    - evidence: `review sha 605de58b..73c22ce3`, run one time: 35 tasks attempted, 0 failed, 0 skipped. 3 findings confirmed and 7 refuted in the full range. None of the 10 is on a line of d458c96b.
+    - not checked: the branch shell-output-file is not in this range. This pass did not read d458c96b by hand. The findings of the part by hand do not change.
+    - next: the open findings of this card stay open.
+  timestamp: 2026-12-07T01:24:58.318610+00:00
 position_column: review
 position_ordinal: 8f80
 title: The output of a shell command is in a file, with no memory limit

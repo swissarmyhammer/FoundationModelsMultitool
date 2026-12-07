@@ -127,6 +127,61 @@ comments:
     - commit: dac0247c (session-catalog), not pushed
     - review: findings — by hand, SessionsGraph.swift:174, SessionsToolSearchOperation.swift:224 with SessionsGraphExternal.swift:384, SessionsVisibility.swift:104; the twelve earlier findings are corrected; the engine part is open
   timestamp: 2026-12-07T00:45:12.934496+00:00
+- actor: claude-code
+  id: 01m9703gxq26xhd8bhfwphnhss
+  text: |-
+    ### A typed cursor error for the search port (coordinator, for ACPAgent, 2026-12-06)
+    - New public error: `SessionSearchError.invalidCursor(String)`, which the searcher of a host throws for a cursor that it cannot read or that is too old.
+    - The endpoint and the tool map it to INVALID_CURSOR. Each other error of the searcher stays SEARCH_FAILED.
+    - It is a commit of its own on session-catalog, after the three findings of iteration 2. This replaces the accepted open point that a wrong search cursor gives SEARCH_FAILED.
+    - After the push, send the commit id to the coordinator.
+  timestamp: 2026-12-07T00:57:48.215130+00:00
+- actor: wballard
+  id: 01m970s84s3vbg2jg78tdyyrhc
+  text: |-
+    ### implement — changed
+    - evidence: efee40b1 and 81222e79 on the branch session-catalog, head 8a8e2327 (with origin/main 73c22ce3). swift test: 3731 tests in 312 suites passed, with Extras e19286f and Router e678ef3d.
+    - The list of the old and new codes tells that INVALID_FOLDER is INVALID_QUERY for a `folder:` token, and INVALID_SESSION for a folder argument. The other lines of the list agree with the code.
+    - Only `SessionsVisibility.hidingContinuations(of:)` makes a `SessionsVisibleExternalSession`, and the endpoint makes its external sessions only from this type. So a caller cannot forget the rule. There is also one test for a search and one for `externalSessionChanges`.
+    - Two tests count the reads of the directory, for a search and for `externalSessions`, with 1 and with 40 sessions. The counts are the same.
+    - New public error `SessionSearchError.invalidCursor`. The endpoint gives INVALID_CURSOR only when the request has a cursor. Each other error of the searcher is SEARCH_FAILED.
+    - The `search sessions` operation has no cursor, so it cannot give INVALID_CURSOR now. The text has the code at its start when it gets a cursor.
+    - next: review
+  timestamp: 2026-12-07T01:09:40.121682+00:00
+- actor: claude-code
+  id: 01m971n2qp1ejxd4bbsb3m01x5
+  text: |-
+    ### review — findings (the engine part of dac0247c)
+    - evidence: `review sha 605de58b..73c22ce3`, run one time: 35 tasks attempted, 0 failed, 0 skipped. 3 findings confirmed and 7 refuted in the full range. 2 of the 3 confirmed findings are on this card. The engine part of dac0247c is complete.
+    - The lines are those of 73c22ce3. Each of the two findings is in the code, on a line that this range added.
+
+    The findings of the engine, word for word:
+
+    - [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsGraphExternal.swift:332` `swift/initialization` — The init of SessionsGraphExternalSessionPage is async throws and awaits visibility.hidingContinuations(of:), which reads the session directory for each page. An init must do no slow work, and a caller cannot tell that building the object reads the directory. Move the visibility filtering into a named async method, such as `func visiblePage(of page: ExternalSessionPage, visibleTo visibility: SessionsVisibility) async throws -> SessionsGraphExternalSessionPage`, and have the caller invoke it. Keep the init a plain assignment of already-filtered values.
+    - [ ] `Tests/FoundationModelsMultitoolTests/SessionsErrorCodeTests.swift:150` `swift/optionals` — The test wraps its assertions in `if let answer { ... }`. When the binding fails, the assertions never run and the test still passes. A test must fail when it cannot check its intent, and it must not return early. The condition is also hidden in the branch, so a reader cannot see what the test requires for each case. Remove the optional binding from the assertions. Put the expected presence in the case data, for example a `Bool` on `CodeCase` that says whether the tool or the endpoint is checked. Then unwrap with `let answer = try (hash)require(answer)` in the branch that must run, so a missing value fails the test.
+
+    The check of the two findings in the code:
+
+    - SessionsGraphExternal.swift:332: the commit is dac0247c. The directory read occurs only for an external viewer, and only when a session of the page has a continued session. The init of `SessionsGraphExternalSessionChange` (line 384, also dac0247c) has the same cause. The engine refuted the finding on line 384, but the correction must remove the cause from the full file.
+    - SessionsErrorCodeTests.swift:150: the commit is 5383e306, not dac0247c. `answer` is nil only when the case has no payload, so each case with a payload is checked now. A case with no payload and no document passes with no check. The `if let` on lines 154 and 158 has the same cause.
+    - In the second finding, "(hash)" is in the place of the hash sign, because a hash word in a card becomes a tag.
+    - refuted by the engine, on a line of this card: `SessionsGraphExternal.swift:384` `swift/initialization`, `SessionsVisibility.swift:110` `reuse/reuse`, `SessionsToolText+Search.swift:101` `reuse/reuse`, `SessionsErrorCodeTests.swift:154` and `:158` `swift/optionals`.
+    - not checked: no validator matches `sessions.graphql`. This pass did not read dac0247c by hand, only the lines of the findings.
+    - next: correct the two findings and the open findings of the part by hand.
+  timestamp: 2026-12-07T01:24:52.086897+00:00
+- actor: claude-code
+  id: 01m971w8wxysvw2fjwmhdn06h2
+  text: |-
+    ### review — clean for 73b288cc (the part by hand only; the engine part is open)
+    - evidence: 0 findings in 73b288cc~1..73b288cc, SessionsGraphChanges.swift. The five scripts gave no result on this file. This record is only for 73b288cc, and it changes no finding of this card.
+    - verified, the type: `IDChange` of Extras e19286f has the same five fields with the same types as the old type. Its init makes `at` and the ids with the same conversions. `added` or `changed` has the one session, and `removed` is always empty, as before.
+    - verified, the schema: the type name is still `SessionChange`, and the descriptions did not change. The commit does not change the golden file.
+    - verified, the feed: the change log, the cursors, the order, RESYNC_REQUIRED for a lost range and the filter for an external client are not in the diff. One entry names one session, so a change of many sessions is many entries, and an empty change cannot occur. `SessionsGraphChangesTests` has the added and the changed entries, the resync and the external client.
+    - verified, the old type: `SessionsGraphChange` was internal, and no sibling repository uses the name on its origin/main. Our sources, tests and docs have no use of it.
+    - Extras: e19286f is on origin/main of Extras.
+    - safe to push: yes.
+    - not checked: the engine part is open for 73b288cc. No build and no test ran in this review.
+  timestamp: 2026-12-07T01:28:47.773912+00:00
 depends_on:
 - 01M96KVKJSZGD0TSFJP00QD8CW
 position_column: review
@@ -171,6 +226,6 @@ Scope: 5383e306~1..5383e306, the part by hand. The engine part is open. Each pat
 
 Scope: dac0247c~1..dac0247c, the part by hand. The lines are those of dac0247c. The engine part is open. The eight findings of the first review and the five new findings of the security review are corrected in the code. The findings below are about the documentation of the version and about tests. Each path is below `Sources/FoundationModelsMultitool/Capabilities/Sessions/`.
 
-- [ ] `SessionsGraph.swift:174` The list of old and new codes of version 2 is not correct after this change. It says that `INVALID_FOLDER` is `INVALID_SESSION`, with no exception. A wrong `folder:` token of a search query now gives `INVALID_QUERY` (`SessionSearchRequestReader.swift:146`), and the test `SessionsErrorCodeTests.swift:119` has `INVALID_FOLDER` as its old code. The accepted condition says that the list of old and new codes is in the documentation of the endpoint version. Failure: a client developer who changes a version 1 client with this list handles `INVALID_SESSION` for `searchSessions(query: "retry folder:wrong")`, but the answer has `INVALID_QUERY`. It has the same cause as the second finding of iteration 1 (the wrong `folder:` token). Write that `INVALID_FOLDER` is `INVALID_QUERY` for a token of a search query, and `INVALID_SESSION` for each folder argument.
-- [ ] `SessionsToolSearchOperation.swift:224` and `SessionsGraphExternal.swift:384` No test proves that an external client gets no hidden session in `continuedSessions` of a search result and of `externalSessionChanges`. Before this change, one field resolver applied the rule in each place. Now three callers must call `hidingContinuations(of:)`, and only the caller of `externalSessions` has a test (`SessionsGraphExternalTests.swift:606`). The external session of `SessionsSearchVisibilityTests.swift:23` has no continuation, and its query does not read the field. No test of `externalSessionChanges` has an external viewer. Failure: use `found` in place of the filtered list in the search, or `change.changed` in the subscription. Each test still passes, and the client reads the ids of the hidden sessions again. Add one test for each of the two places, with one hidden and one owned continuation.
-- [ ] `SessionsVisibility.swift:104`, `SessionsVisibility.swift:123` and `SessionsVisibility.swift:251` No test proves that the number of the reads of the directory does not increase with the number of the sessions. This is the purpose of the corrections of the findings 1 and 2 of the security review. The test directory `ForwardingSessionDirectory` counts no read. Failure: put the old loops back, with one `directory.summary(of:)` for each anchor and for each continuation. Each test still passes, and with the Router directory a page of 50 recorded continuations again does 50 full reads. Count the calls of `sessions(matching:)` and `summary(of:)` in a directory of the tests, and compare the count for a small number and for a large number of sessions, for a search and for `externalSessions`. Use no time.
+- [x] `SessionsGraph.swift:174` The list of old and new codes of version 2 is not correct after this change. It says that `INVALID_FOLDER` is `INVALID_SESSION`, with no exception. A wrong `folder:` token of a search query now gives `INVALID_QUERY` (`SessionSearchRequestReader.swift:146`), and the test `SessionsErrorCodeTests.swift:119` has `INVALID_FOLDER` as its old code. The accepted condition says that the list of old and new codes is in the documentation of the endpoint version. Failure: a client developer who changes a version 1 client with this list handles `INVALID_SESSION` for `searchSessions(query: "retry folder:wrong")`, but the answer has `INVALID_QUERY`. It has the same cause as the second finding of iteration 1 (the wrong `folder:` token). Write that `INVALID_FOLDER` is `INVALID_QUERY` for a token of a search query, and `INVALID_SESSION` for each folder argument.
+- [x] `SessionsToolSearchOperation.swift:224` and `SessionsGraphExternal.swift:384` No test proves that an external client gets no hidden session in `continuedSessions` of a search result and of `externalSessionChanges`. Before this change, one field resolver applied the rule in each place. Now three callers must call `hidingContinuations(of:)`, and only the caller of `externalSessions` has a test (`SessionsGraphExternalTests.swift:606`). The external session of `SessionsSearchVisibilityTests.swift:23` has no continuation, and its query does not read the field. No test of `externalSessionChanges` has an external viewer. Failure: use `found` in place of the filtered list in the search, or `change.changed` in the subscription. Each test still passes, and the client reads the ids of the hidden sessions again. Add one test for each of the two places, with one hidden and one owned continuation.
+- [x] `SessionsVisibility.swift:104`, `SessionsVisibility.swift:123` and `SessionsVisibility.swift:251` No test proves that the number of the reads of the directory does not increase with the number of the sessions. This is the purpose of the corrections of the findings 1 and 2 of the security review. The test directory `ForwardingSessionDirectory` counts no read. Failure: put the old loops back, with one `directory.summary(of:)` for each anchor and for each continuation. Each test still passes, and with the Router directory a page of 50 recorded continuations again does 50 full reads. Count the calls of `sessions(matching:)` and `summary(of:)` in a directory of the tests, and compare the count for a small number and for a large number of sessions, for a search and for `externalSessions`. Use no time.

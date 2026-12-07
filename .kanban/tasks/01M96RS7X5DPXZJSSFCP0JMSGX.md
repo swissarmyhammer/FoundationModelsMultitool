@@ -71,6 +71,14 @@ comments:
     - commit: 2d95191c (other-root-search), not pushed
     - review: findings — by hand, FileWalker.swift:281, FileWalker.swift:178, FilesGraphTree.swift:220; the two earlier findings are corrected; no case gave a file outside the roots; the engine part is open
   timestamp: 2026-12-07T00:53:36.087997+00:00
+- actor: claude-code
+  id: 01m9705ghm28949a53ar7e9jp1
+  text: |-
+    ### Decisions for the findings of iteration 2 (2026-12-06)
+    - FileWalker.swift:178: one file has one name in all verbs, and it is the name that the disk has now. The listing changes at its one source. When the git index and the disk have a different letter case, the id in `files` changes to the disk name. `Query.diff` and the git tool keep the names of git. This replaces my first decision for the name of the index.
+    - FileWalker.swift:281: a `.git` entry that does not open is skipped, and the search for a repository goes on above it. The plain walk applies only when no outer repository contains the folder. The rule is the same for `glob`, `grep` and `files(path:)`.
+    - FilesGraphTree.swift:220: one comparison with the full case folding, at each place that compares a name with a host pattern.
+  timestamp: 2026-12-07T00:58:53.364031+00:00
 position_column: review
 position_ordinal: '8780'
 title: glob and grep of another root give all the files of that root
