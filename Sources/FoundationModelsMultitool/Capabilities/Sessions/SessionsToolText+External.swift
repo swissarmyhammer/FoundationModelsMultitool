@@ -100,7 +100,11 @@ extension SessionsToolText {
     /// - Parameter cursor: The cursor of the request.
     /// - Returns: The text.
     static func externalInvalidCursor(_ cursor: String) -> String {
-        "The cursor \(cursor) is not a cursor of a page of this list. Use the next cursor of the last page, or no cursor."
+        singleLine(
+            """
+            The cursor \(cursor) is not a cursor of a page of this list. Use the next cursor of the last page, or no \
+            cursor.
+            """)
     }
 
     /// The corrective of a source whose sessions the host cannot read, and
@@ -109,10 +113,11 @@ extension SessionsToolText {
     /// - Parameter source: The source agent.
     /// - Returns: The text, which tells the agent to ask the user.
     static func noExternalSourceAccess(_ source: String) -> String {
-        """
-        No access to the sessions of \(source). Ask the user to run \(allowAccessCommand(source)) of the File menu. \
-        An agent cannot give access to a folder.
-        """
+        singleLine(
+            """
+            No access to the sessions of \(source). Ask the user to run \(allowAccessCommand(source)) of the File \
+            menu. An agent cannot give access to a folder.
+            """)
     }
 
     /// The corrective of an external session that the index does not have.
@@ -120,10 +125,11 @@ extension SessionsToolText {
     /// - Parameter session: The external session.
     /// - Returns: The corrective.
     static func unknownExternalSession(_ session: ExternalSessionID) -> String {
-        """
-        The index has no session \(session.sourceID) of \(session.source). Use \(ListExternalSessions.opString) to \
-        find the source and the id of a session.
-        """
+        singleLine(
+            """
+            The index has no session \(session.sourceID) of \(session.source). Use \(ListExternalSessions.opString) to \
+            find the source and the id of a session.
+            """)
     }
 
     /// The corrective of a folder of a new session that does not exist or
@@ -132,11 +138,12 @@ extension SessionsToolText {
     /// - Parameter folder: The folder.
     /// - Returns: The corrective, which names the `folder` argument.
     static func externalFolderUnavailable(_ folder: URL) -> String {
-        """
-        The folder \(folder.path) does not exist, or this app has no access to it. \(externalNotContinuedSentence) \
-        Give the absolute path of a folder that exists and that the user opened in the app in the `folder` \
-        argument, or ask the user to open the folder.
-        """
+        singleLine(
+            """
+            The folder \(folder.path) does not exist, or this app has no access to it. \(externalNotContinuedSentence) \
+            Give the absolute path of a folder that exists and that the user opened in the app in the `folder` \
+            argument, or ask the user to open the folder.
+            """)
     }
 
     /// The corrective of a host that could not list the external sessions.
@@ -144,7 +151,7 @@ extension SessionsToolText {
     /// - Parameter error: The error of the host.
     /// - Returns: The corrective.
     static func externalListFailed(_ error: any Error) -> String {
-        "The list of the sessions of other agents failed: \(error). Try the call again."
+        singleLine("The list of the sessions of other agents failed: \(error). Try the call again.")
     }
 
     /// The corrective of a host that could not read an external session.
@@ -154,9 +161,10 @@ extension SessionsToolText {
     ///   - error: The error of the host.
     /// - Returns: The corrective.
     static func externalReadFailed(_ session: ExternalSessionID, _ error: any Error) -> String {
-        """
-        The read of the session \(session.sourceID) of \(session.source) failed: \(error). Try the call again.
-        """
+        singleLine(
+            """
+            The read of the session \(session.sourceID) of \(session.source) failed: \(error). Try the call again.
+            """)
     }
 
     /// The corrective of a host that could not continue an external session.
@@ -166,10 +174,11 @@ extension SessionsToolText {
     ///   - error: The error of the host.
     /// - Returns: The corrective.
     static func externalContinueFailed(_ request: ExternalSessionContinueRequest, _ error: any Error) -> String {
-        """
-        The continue of the session \(request.session.sourceID) of \(request.session.source) failed: \(error). Use \
-        \(ListExternalSessions.opString) to find the source and the id, and try the call again.
-        """
+        singleLine(
+            """
+            The continue of the session \(request.session.sourceID) of \(request.session.source) failed: \(error). Use \
+            \(ListExternalSessions.opString) to find the source and the id, and try the call again.
+            """)
     }
 
     /// The corrective of a host that could not count the external sessions.
@@ -177,7 +186,7 @@ extension SessionsToolText {
     /// - Parameter error: The error of the host.
     /// - Returns: The corrective.
     static func externalCountFailed(_ error: any Error) -> String {
-        "The count of the sessions of other agents failed: \(error). Try the call again."
+        singleLine("The count of the sessions of other agents failed: \(error). Try the call again.")
     }
 
     /// The answer of `count external sessions`: the line of the counts,
@@ -192,8 +201,10 @@ extension SessionsToolText {
         let counts = outcome.counts
         let source = outcome.source.map { " of \($0)" } ?? ""
         let folder = outcome.folder.map { " in \($0.path)" } ?? ""
-        let countLine =
-            "Sessions in the index\(source)\(folder): \(counts.typedCount) typed, \(counts.automatedCount) automated."
+        let countLine = singleLine(
+            """
+            Sessions in the index\(source)\(folder): \(counts.typedCount) typed, \(counts.automatedCount) automated.
+            """)
         let indexLines = counts.indexState.isComplete ? [] : [incompleteIndexLine(counts.indexState)]
         return ([countLine] + indexLines).joined(separator: "\n")
     }
@@ -206,7 +217,7 @@ extension SessionsToolText {
     ///   - error: The error of the host.
     /// - Returns: The corrective.
     static func externalRebuildFailed(_ source: String, _ error: any Error) -> String {
-        "The rebuild of the index of the sessions of \(source) failed: \(error). Try the call again."
+        singleLine("The rebuild of the index of the sessions of \(source) failed: \(error). Try the call again.")
     }
 
     /// The answer of `rebuild external session index`.
@@ -215,11 +226,13 @@ extension SessionsToolText {
     /// - Returns: The answer, which tells that the read continues after the
     ///   call.
     static func startedExternalIndexRebuild(_ source: String) -> String {
-        """
-        The rebuild of the index of the sessions of \(source) started. The index removed the sessions of \(source), \
-        and now finds and reads each file of \(source) again. Until the read ends, \(ListExternalSessions.opString) \
-        gives fewer sessions of \(source). To see the progress, use \(CountExternalSessions.opString).
-        """
+        singleLine(
+            """
+            The rebuild of the index of the sessions of \(source) started. The index removed the sessions of \
+            \(source), and now finds and reads each file of \(source) again. Until the read ends, \
+            \(ListExternalSessions.opString) gives fewer sessions of \(source). To see the progress, use \
+            \(CountExternalSessions.opString).
+            """)
     }
 
     /// The line of the index state when the index is not complete.
@@ -270,8 +283,8 @@ extension SessionsToolText {
                 "continued \($0.createdAt.formatted(.iso8601)) as \($0.sessionID.ulidString)"
             }
         let tail = details.isEmpty ? "" : " – " + details.joined(separator: ", ")
-        return "\(session.source) \(session.sourceID) \(text) \(folder) \(session.displayDate.formatted(.iso8601))"
-            + tail
+        let date = session.displayDate.formatted(.iso8601)
+        return singleLine("\(session.source) \(session.sourceID) \(text) \(folder) \(date)\(tail)")
     }
 
     /// The lines of the facts of the index in the answer of
@@ -282,7 +295,7 @@ extension SessionsToolText {
     /// - Parameter summary: The entry of the session in the index, or `nil`.
     /// - Returns: The lines, or none.
     static func externalSessionFactLines(_ summary: ExternalSessionSummary?) -> [String] {
-        let fileLines = (summary?.fileURL).map { ["The file of the session is \($0.path)."] } ?? []
+        let fileLines = (summary?.fileURL).map { [singleLine("The file of the session is \($0.path).")] } ?? []
         return fileLines
             + (summary?.continuedSessions ?? []).map {
                 "Continued \($0.createdAt.formatted(.iso8601)) as the session \($0.sessionID.ulidString)."
@@ -301,12 +314,12 @@ extension SessionsToolText {
         let factTexts = facts.isEmpty ? [] : [facts.joined(separator: "\n")]
         guard let first = reading.turns.first, let last = reading.turns.last else {
             guard let count = reading.lastTurnOfSession, count > 0 else {
-                return (["\(name) has no turns."] + factTexts).joined(separator: "\n\n")
+                return ([singleLine("\(name) has no turns.")] + factTexts).joined(separator: "\n\n")
             }
-            return (["\(name) has \(count) turns. Give a fromTurn from 1 to \(count)."] + factTexts)
+            return ([singleLine("\(name) has \(count) turns. Give a fromTurn from 1 to \(count).")] + factTexts)
                 .joined(separator: "\n\n")
         }
-        let header = "\(name): turns \(first.number) to \(last.number)."
+        let header = singleLine("\(name): turns \(first.number) to \(last.number).")
         let turnTexts = reading.turns.map { turn in
             (["Turn \(turn.number)"] + turn.lines).joined(separator: "\n")
         }
@@ -324,7 +337,9 @@ extension SessionsToolText {
     ///
     /// The line is `<label>: <text>`, or `<label> (<status>): <text>` when
     /// the entry has a status. The text is the `title` of the payload, then
-    /// each `text` value. For a plan, the text is its items (``planItems(in:)``).
+    /// each `text` value. For a plan, the text is its items (``planItems(in:)``),
+    /// all on one line. Values at `text` that have more than one line keep
+    /// their lines in a fence after the line.
     ///
     /// - Parameter entry: The entry.
     /// - Returns: The line, or `nil`.
@@ -335,12 +350,17 @@ extension SessionsToolText {
         let label = entryLabels[entry.kind] ?? entry.kind
         let status = topLevelText("status", in: entry.payload).map { " (\($0))" } ?? ""
         let title = topLevelText("title", in: entry.payload)
-        let texts =
-            label == planLabel
+        let isPlan = label == planLabel
+        let text =
+            isPlan
             ? planItems(in: entry.payload).joined(separator: "; ")
             : textValues(in: entry.payload).joined(separator: " ")
-        let body = [title, texts.isEmpty ? nil : texts].compactMap { $0 }.joined(separator: ": ")
-        return "\(label)\(status): \(body)"
+        guard isPlan || !hasLineBreak(text) else {
+            let heading = [label + status, title].compactMap { $0 }.joined(separator: ": ")
+            return singleLine("\(heading):") + "\n" + fenced(text)
+        }
+        let body = [title, text.isEmpty ? nil : text].compactMap { $0 }.joined(separator: ": ")
+        return singleLine("\(label)\(status): \(body)")
     }
 
     /// The text of a key at the top of a payload.
@@ -399,10 +419,11 @@ extension SessionsToolText {
     static func continuedExternalSession(_ outcome: ExternalSessionContinueOutcome) -> String {
         let summary = outcome.summary
         let session = outcome.request.session
-        return """
+        return singleLine(
+            """
             Continued the session \(session.sourceID) of \(session.source) as the new session @\(summary.shortID) \
             "\(name(of: summary))" (id \(summary.id.ulidString)) in \(summary.workingDirectory.path). The source did \
             not change.
-            """
+            """)
     }
 }

@@ -20,10 +20,11 @@ extension SessionsToolText {
     /// - Parameter token: The token, as written.
     /// - Returns: The corrective, which names the token and the date form.
     static func wrongSearchDate(_ token: String) -> String {
-        """
-        The token "\(token)" has no valid date. Give the date as YYYY-MM-DD, for example after:\(exampleDay) or \
-        before:\(exampleDay).
-        """
+        singleLine(
+            """
+            The token "\(token)" has no valid date. Give the date as YYYY-MM-DD, for example after:\(exampleDay) or \
+            before:\(exampleDay).
+            """)
     }
 
     /// The corrective of a `from:` token whose value names no kind.
@@ -32,7 +33,7 @@ extension SessionsToolText {
     /// - Returns: The corrective, which names the token and each kind.
     static func unknownSearchKind(_ token: String) -> String {
         let forms = SessionSearchQueryParser.fromKinds.map { "from:\($0.rawValue)" }.joined(separator: ", ")
-        return "The token \"\(token)\" names no kind of entry. Give one of \(forms)."
+        return singleLine("The token \"\(token)\" names no kind of entry. Give one of \(forms).")
     }
 
     /// The corrective of an `is:` token whose value is not `archived`.
@@ -40,10 +41,11 @@ extension SessionsToolText {
     /// - Parameter token: The token, as written.
     /// - Returns: The corrective, which names the token and `is:archived`.
     static func unknownSearchState(_ token: String) -> String {
-        """
-        The token "\(token)" names no state. Give is:\(SessionSearchQueryParser.archivedValue) to include the \
-        archived sessions, or remove the token.
-        """
+        singleLine(
+            """
+            The token "\(token)" names no state. Give is:\(SessionSearchQueryParser.archivedValue) to include the \
+            archived sessions, or remove the token.
+            """)
     }
 
     /// The corrective of a `key:` token with no value.
@@ -51,7 +53,7 @@ extension SessionsToolText {
     /// - Parameter token: The token, as written.
     /// - Returns: The corrective, which names the token.
     static func searchTokenWithNoValue(_ token: String) -> String {
-        "The token \"\(token)\" has no value. Give a value after the colon, or remove the token."
+        singleLine("The token \"\(token)\" has no value. Give a value after the colon, or remove the token.")
     }
 
     // MARK: - search sessions
@@ -105,7 +107,7 @@ extension SessionsToolText {
     /// - Parameter error: The error of the searcher.
     /// - Returns: The corrective, which names the UI command.
     static func searchFailed(_ error: any Error) -> String {
-        "The search of the sessions failed: \(error). Try the call again. \(searchInUISentence)"
+        singleLine("The search of the sessions failed: \(error). Try the call again. \(searchInUISentence)")
     }
 
     /// The answer of `search sessions`: one line for each session, each with
@@ -139,7 +141,7 @@ extension SessionsToolText {
     /// - Parameter query: The query, as written.
     /// - Returns: The line.
     private static func noSearchMatch(_ query: String) -> String {
-        "No session matches the query \"\(query.trimmingCharacters(in: .whitespacesAndNewlines))\"."
+        singleLine("No session matches the query \"\(query.trimmingCharacters(in: .whitespacesAndNewlines))\".")
     }
 
     /// The lines of one session: `@<short id> <name> (<folder>) <date> – <n>
@@ -156,10 +158,11 @@ extension SessionsToolText {
         let summary = match.summary
         let date = match.result.hits.first?.date ?? summary.updatedAt
         let day = Date.ISO8601FormatStyle(timeZone: timeZone).year().month().day().format(date)
-        let heading = """
+        let heading = singleLine(
+            """
             @\(summary.shortID) \(name(of: summary)) (\(summary.workingDirectory.path)) \(day) – \
             \(match.result.hitCount) hits
-            """
+            """)
         return [heading] + match.result.hits.prefix(maximumShownHits).map(hitLine)
     }
 
@@ -172,6 +175,6 @@ extension SessionsToolText {
     private static func hitLine(_ hit: SessionSearchHit) -> String {
         let author = hit.author.flatMap(oneLine) ?? hit.kind.rawValue
         let number = hit.messageNumber.map { ", message \($0)" } ?? ""
-        return "  \(author)\(number): \(oneLine(hit.snippet) ?? "")"
+        return singleLine("  \(author)\(number): \(hit.snippet)")
     }
 }

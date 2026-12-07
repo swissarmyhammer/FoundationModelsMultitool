@@ -2,9 +2,9 @@
 // its description, the answers of its operations, and its correctives.
 //
 // The text of a message from another session is untrusted input (session.md
-// section 10.1): it stands in a fence with the label "untrusted message",
-// and the fence is longer than each run of backticks in the text, so the
-// text cannot close the fence.
+// section 10.1): it stands in a fence with the label "untrusted message". Each
+// other text of a session, of a person or of a host goes into an answer with
+// `singleLine(_:)`. `SessionsToolText+Lines.swift` has the two rules.
 
 import Foundation
 import FoundationModelsExtras
@@ -83,12 +83,6 @@ enum SessionsToolText {
     /// The text that stands for a fact with no value.
     private static let noneText = "none"
 
-    /// The fewest backticks of a fence.
-    private static let minimumFenceLength = 3
-
-    /// The character of a fence.
-    private static let fenceCharacter: Character = "`"
-
     /// The code-mode verb of `list sessions`, which each corrective about a
     /// session id names.
     static var listSessionsVerb: String {
@@ -129,7 +123,7 @@ enum SessionsToolText {
                 "\(summary.kind.rawValue)", "\(summary.state.rawValue)", "short id \(summary.shortID)",
                 "slug \(summary.slug)", "agent \(agent(of: summary))", "folder \(summary.workingDirectory.path)",
             ] + optionalFacts(of: summary)
-        return "- \(heading(of: summary, callerID: callerID)): \(facts.joined(separator: ", "))"
+        return singleLine("- \(heading(of: summary, callerID: callerID)): \(facts.joined(separator: ", "))")
     }
 
     /// The title, the tags, the parent, the starter and the recap of a
@@ -164,12 +158,12 @@ enum SessionsToolText {
     static func facts(of summary: SessionSummary, callerID: ULID?, unreadFromIt: Int?) -> String {
         [
             "Session \(heading(of: summary, callerID: callerID)): \(summary.kind.rawValue), \(summary.state.rawValue)",
-            "Agent: \(agent(of: summary))",
-            "Folder: \(summary.workingDirectory.path)",
-            "Title: \(summary.title ?? noneText)",
-            "Tags: \(summary.tags.isEmpty ? noneText : tagList(of: summary))",
-            "Recap: \(summary.recap ?? noneText)",
-            "Last summary: \(summary.lastSummary ?? noneText)",
+            singleLine("Agent: \(agent(of: summary))"),
+            singleLine("Folder: \(summary.workingDirectory.path)"),
+            singleLine("Title: \(summary.title ?? noneText)"),
+            singleLine("Tags: \(summary.tags.isEmpty ? noneText : tagList(of: summary))"),
+            singleLine("Recap: \(summary.recap ?? noneText)"),
+            singleLine("Last summary: \(summary.lastSummary ?? noneText)"),
             unreadFromIt.map { "Unread messages from it to you: \($0)" },
         ].compactMap { $0 }.joined(separator: "\n")
     }
@@ -201,9 +195,8 @@ enum SessionsToolText {
     /// - Returns: The heading line of the message, then its fenced text.
     private static func block(for message: SessionMessage, senders: [ULID: SessionSummary]) -> String {
         let reply = message.inReplyTo.map { ", in reply to \($0)" } ?? ""
-        let heading = "Message \(message.id) from \(sender(of: message, senders: senders))\(reply):"
-        let marker = fence(around: message.text)
-        return "\(heading)\n\(marker)\(untrustedLabel)\n\(message.text)\n\(marker)"
+        let heading = singleLine("Message \(message.id) from \(sender(of: message, senders: senders))\(reply):")
+        return "\(heading)\n\(fenced(message.text, label: untrustedLabel))"
     }
 
     /// The sender of a message: "the user", or the session with its title,
@@ -225,32 +218,6 @@ enum SessionsToolText {
             return
                 "session \(id.ulidString) (\(title)agent \(agent(of: summary)), folder \(summary.workingDirectory.path))"
         }
-    }
-
-    /// A fence of backticks longer than each run of backticks in `text`, and
-    /// at least ``minimumFenceLength`` long.
-    ///
-    /// - Parameter text: The fenced text.
-    /// - Returns: The fence.
-    static func fence(around text: String) -> String {
-        let longestRun = text.split(whereSeparator: { $0 != fenceCharacter }).map(\.count).max() ?? 0
-        return String(repeating: fenceCharacter, count: max(minimumFenceLength, longestRun + 1))
-    }
-
-    /// A text on one line: one space replaces each run of line breaks.
-    ///
-    /// A line break is each control character, the line separator and the
-    /// paragraph separator. Swift, Unicode and a model do not agree on the
-    /// characters that end a line, and this set holds all of them.
-    ///
-    /// - Parameter text: The text.
-    /// - Returns: The line, or `nil` when the text has nothing else than line
-    ///   breaks.
-    static func oneLine(_ text: String) -> String? {
-        let parts = text.unicodeScalars.split { scalar in
-            [.control, .lineSeparator, .paragraphSeparator].contains(scalar.properties.generalCategory)
-        }
-        return parts.isEmpty ? nil : parts.map(String.init).joined(separator: " ")
     }
 
     // MARK: - Shared parts
@@ -308,7 +275,7 @@ enum SessionsToolText {
         case let directoryError as SessionDirectoryError:
             return corrective(for: directoryError)
         default:
-            return "The session directory failed: \(error). Try the call again."
+            return singleLine("The session directory failed: \(error). Try the call again.")
         }
     }
 
@@ -322,16 +289,17 @@ enum SessionsToolText {
             return notFound("No session has the id \(id.ulidString). \(findSessionSentence)")
         case .unknownAgent(let id, let nearNames):
             let near = nearNames.isEmpty ? "" : " Near names: \(nearNames.joined(separator: ", "))."
-            return "No agent has the id \"\(id)\".\(near) Use findAgents of the agents tool to get an agent id."
+            return singleLine(
+                "No agent has the id \"\(id)\".\(near) Use findAgents of the agents tool to get an agent id.")
         case .notADirectory(let url):
-            return "\(url.path) is not a folder. Give the absolute path of an existing folder."
+            return singleLine("\(url.path) is not a folder. Give the absolute path of an existing folder.")
         case .chainTooDeep(let limit):
             return
                 "This message is too deep in its chain of messages: the limit is \(limit). Answer in your turn instead."
         case .messageTooLong(let limit):
             return "The message is longer than the limit of \(limit). Send a shorter message."
         case .invalidTag(let tag):
-            return "\"\(tag)\" is not a valid tag. \(tagRule)"
+            return singleLine("\"\(tag)\" is not a valid tag. \(tagRule)")
         case .noLauncher:
             return """
                 This server cannot start a session: it has no launcher. Give the work to a live session instead. \
@@ -387,11 +355,12 @@ enum SessionsToolText {
     /// - Returns: The corrective, which names each form of a reference and
     ///   `listSessions`.
     static func notASessionID(_ text: String) -> String {
-        """
-        "\(text)" names no session that you can see. Give the id or the short id of a session, with or without @, \
-        or @ and its slug. An archived session has only its id, except in `\(UnarchiveSession.opString)`. \
-        \(findSessionSentence)
-        """
+        singleLine(
+            """
+            "\(text)" names no session that you can see. Give the id or the short id of a session, with or without @, \
+            or @ and its slug. An archived session has only its id, except in `\(UnarchiveSession.opString)`. \
+            \(findSessionSentence)
+            """)
     }
 
     /// The corrective of the `id` of `unarchive session` that names no
@@ -402,11 +371,12 @@ enum SessionsToolText {
     /// - Returns: The corrective, which names each form of a reference and
     ///   `listSessions`.
     static func notAnArchivedSession(_ text: String) -> String {
-        """
-        "\(text)" names no archived session that you can see. Give the id or the short id of an archived session, \
-        with or without @, or @ and its slug. Call \(listSessionsVerb) (op `\(ListSessions.opString)`) with the \
-        state archived to find one.
-        """
+        singleLine(
+            """
+            "\(text)" names no archived session that you can see. Give the id or the short id of an archived session, \
+            with or without @, or @ and its slug. Call \(listSessionsVerb) (op `\(ListSessions.opString)`) with the \
+            state archived to find one.
+            """)
     }
 
     /// The corrective of a text that is not a full session id, for an
@@ -416,7 +386,7 @@ enum SessionsToolText {
     /// - Parameter text: The text.
     /// - Returns: The corrective, which names `listSessions`.
     static func notAFullSessionID(_ text: String) -> String {
-        "\"\(text)\" is not a session id. A session id is a ULID of 26 characters. \(findSessionSentence)"
+        singleLine("\"\(text)\" is not a session id. A session id is a ULID of 26 characters. \(findSessionSentence)")
     }
 
     /// The corrective of a folder that is not an absolute path.
@@ -424,7 +394,7 @@ enum SessionsToolText {
     /// - Parameter path: The path.
     /// - Returns: The corrective.
     static func relativeFolder(_ path: String) -> String {
-        "The folder \"\(path)\" is not an absolute path. Give a path that starts with / or ~."
+        singleLine("The folder \"\(path)\" is not an absolute path. Give a path that starts with / or ~.")
     }
 
     /// The corrective of an argument whose text names no allowed value.
@@ -435,6 +405,6 @@ enum SessionsToolText {
     ///   - allowed: The allowed values.
     /// - Returns: The corrective.
     static func unknownValue(_ text: String, parameter: String, allowed: [String]) -> String {
-        "\"\(text)\" is not a valid \(parameter). Use one of: \(allowed.joined(separator: ", "))."
+        singleLine("\"\(text)\" is not a valid \(parameter). Use one of: \(allowed.joined(separator: ", ")).")
     }
 }

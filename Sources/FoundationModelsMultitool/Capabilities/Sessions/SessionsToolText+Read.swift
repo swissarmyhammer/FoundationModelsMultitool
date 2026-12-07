@@ -49,7 +49,7 @@ extension SessionsToolText {
     ///   - error: The error of the source.
     /// - Returns: The corrective.
     static func readFailed(_ id: ULID, error: any Error) -> String {
-        "The transcript of session \(id.ulidString) could not be read: \(error). Try the call again."
+        singleLine("The transcript of session \(id.ulidString) could not be read: \(error). Try the call again.")
     }
 
     /// The corrective of an `offset` for an external session whose messages
@@ -58,10 +58,11 @@ extension SessionsToolText {
     /// - Parameter session: The external session.
     /// - Returns: The corrective, which names `fromTurn` and `turns`.
     static func noExternalMessages(_ session: ExternalSessionID) -> String {
-        """
-        This server cannot count the messages of a session of \(session.source), so the parameter offset has no \
-        meaning for the session \(session.sourceID). Give fromTurn and turns.
-        """
+        singleLine(
+            """
+            This server cannot count the messages of a session of \(session.source), so the parameter offset has no \
+            meaning for the session \(session.sourceID). Give fromTurn and turns.
+            """)
     }
 
     /// The answer of `read session`.
@@ -110,15 +111,15 @@ extension SessionsToolText {
         let factTexts = facts.isEmpty ? [] : [facts.joined(separator: "\n")]
         guard let first = page.messages.first, let last = page.messages.last else {
             let reason = emptyPageReason(page, thoughtsAdvice: thoughtsAdvice)
-            return (["\(name) \(reason)"] + factTexts).joined(separator: "\n\n")
+            return ([singleLine("\(name) \(reason)")] + factTexts).joined(separator: "\n\n")
         }
         let hidden =
             page.hidesMessageAtOffset
             ? " Message \(page.request.offset) is a thought of the agent, and this read gives no thoughts.\(thoughtsAdvice)"
             : ""
-        let header = "\(name): messages \(first.number) to \(last.number) of \(page.lastNumber).\(hidden)"
+        let header = singleLine("\(name): messages \(first.number) to \(last.number) of \(page.lastNumber).\(hidden)")
         let tail =
-            page.nextOffset.map { "More messages follow. To read more, use \(nextCall), offset \($0)." }
+            page.nextOffset.map { singleLine("More messages follow. To read more, use \(nextCall), offset \($0).") }
             ?? "This is the end of the transcript."
         return ([header] + factTexts + page.messages.map(block) + [tail]).joined(separator: "\n\n")
     }
@@ -152,8 +153,7 @@ extension SessionsToolText {
             message.kind.rawValue, message.author.flatMap(oneLine), message.date?.formatted(.iso8601),
             message.title.flatMap(oneLine).map { "\"\($0)\"" },
         ].compactMap { $0 }
-        let marker = fence(around: message.text)
         let label = message.kind == .message ? untrustedLabel : ""
-        return "Message \(message.number): \(facts.joined(separator: ", "))\n\(marker)\(label)\n\(message.text)\n\(marker)"
+        return "Message \(message.number): \(facts.joined(separator: ", "))\n\(fenced(message.text, label: label))"
     }
 }
