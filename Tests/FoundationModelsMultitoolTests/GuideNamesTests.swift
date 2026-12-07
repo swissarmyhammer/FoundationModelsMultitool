@@ -1,5 +1,5 @@
 // `GuideNamesTests` — `docs/GUIDE.md` lists each verb, field, alias and code of
-// the nouns `file` and `mcpServer`.
+// the nouns `file` and `mcpServer`, and of the nouns of the `sessions` tool.
 
 import Foundation
 import FoundationModelsExtras
@@ -75,5 +75,20 @@ struct GuideNamesTests {
             .union(Self.toolkitCodes)
 
         #expect(try expected.subtracting(Self.codeTexts(ofSection: "The MCP server registry")).sorted() == [])
+    }
+
+    @Test("the section Sessions lists each operation, field, alias and code of the sessions tool and endpoint")
+    func theSessionsSectionIsComplete() throws {
+        let directory = InMemorySessionDirectory()
+        let expected = try SessionNames.tables.reduce(into: Set<String>()) { names, table in
+            names.formUnion(Self.names(of: table).subtracting(table.verbs.keys))
+        }
+        .union(SessionsTool(directory: directory).operationDescriptors.map(\.opString))
+        .union(Self.rootFields(of: SessionsGraph.endpoint(of: directory).schema))
+        .union(SessionNames.toolVerbAliases.keys)
+        .union(SessionsRefusal.codes)
+        .union(Self.toolkitCodes)
+
+        #expect(try expected.subtracting(Self.codeTexts(ofSection: "Sessions")).sorted() == [])
     }
 }

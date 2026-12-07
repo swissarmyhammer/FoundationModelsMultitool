@@ -49,11 +49,14 @@ enum SessionNames {
     /// The names that code mode takes for a verb of the `sessions` tool: each
     /// verb alias with the noun, for example `tools.sessions.checkSession` for
     /// `tools.sessions.showSession`. An operation that gets a new name thus
-    /// keeps its old name in code mode (D86).
+    /// keeps its old name in code mode (D86). The name of an operation is never
+    /// the alias of another one: `archiveSession` is only `archive session`.
     static let verbSynonyms = SessionsTool.operations.compactMap { operation -> VerbSynonym? in
+        let operationNames = SessionsTool.operations.map { OperationVerbTool.verbName(for: $0.opString) }
         let verb = OperationVerbTool.verbName(for: operation.opString)
         let table = tables.first { NameMatcher.hasSameWordsInEitherNumber($0.singular, as: operation.noun) }
-        let aliases = table?.fieldAliases(of: verb, for: operation.definitionType) ?? []
+        let aliases = (table?.fieldAliases(of: verb, for: operation.definitionType) ?? [])
+            .filter { !operationNames.contains($0) }
         guard !aliases.isEmpty else {
             return nil
         }
@@ -64,6 +67,10 @@ enum SessionNames {
     // MARK: - The tables
 
     /// The table of the noun `session`.
+    ///
+    /// `archive` is an alias of `remove`, as the catalog contract says. The
+    /// operation `archive session` still runs for its own name, because the
+    /// words as given win over an alias. The two do the same work.
     static let session: NounAliasTable = {
         let parameters = sessionKey
             .merging(entryKey, uniquingKeysWith: +)
@@ -83,7 +90,7 @@ enum SessionNames {
                 ListSessions.verb: ["all"], ShowSession.verb: ["get", "check"],
                 AddSession.verb: ["create", "new", startVerb], EditSession.verb: ["update", "change"],
                 ExportSession.verb: ["save"],
-                ForkSession.verb: ["branch"], RemoveSession.verb: ["delete", "rm", "del"],
+                ForkSession.verb: ["branch"], RemoveSession.verb: ["delete", "rm", "del", ArchiveSession.verb],
                 SearchSessions.verb: ["grep"], ShareSession.verb: ["publish"],
             ],
             parameters: parameters,
@@ -228,7 +235,9 @@ enum SessionNames {
     /// verb, and the new mutation of the operation does not have it. Thus no
     /// alias names two mutations. For the same reason, an alias that is the
     /// verb of another operation is not a bare verb of the mutation: `update`
-    /// is `updateSessionShare`, as before `edit session` came.
+    /// is `updateSessionShare`, as before `edit session` came. The name of a
+    /// mutation is never the alias of another one: `archiveSession` is its own
+    /// field, and not `removeSession`.
     ///
     /// - Parameter table: The table of the noun, with its verbs.
     /// - Returns: The aliases, by the name of the mutation.
@@ -236,6 +245,7 @@ enum SessionNames {
         let mutations = SessionsGraphMutation.all.filter { mutation in
             NameMatcher.hasSameWords(mutation.operation.noun, as: table.singular)
         }
+        let mutationNames = SessionsGraphMutation.all.map(\.name)
         return Dictionary(
             uniqueKeysWithValues: mutations.map { mutation in
                 let oldVerbs = mutations.filter { $0.operation == mutation.operation }.compactMap(\.oldVerb)
@@ -245,7 +255,7 @@ enum SessionNames {
                 let otherVerbs = SessionsGraphMutation.all.filter { $0.operation != mutation.operation }
                     .map { $0.operation.verb }
                 let bareVerbs = verbs.filter { $0 == mutation.operation.verb || !otherVerbs.contains($0) }
-                return (mutation.name, bareVerbs + names.filter { $0 != mutation.name })
+                return (mutation.name, bareVerbs + names.filter { !mutationNames.contains($0) })
             })
     }
 }
