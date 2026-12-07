@@ -105,7 +105,12 @@ struct MCPServersCatalogTests {
             tool: setup.tool, endpoint: setup.graph, rules: MCPServersGraph.rules, noun: MCPServerNames.server,
             columns: [.enabled, .diagnostics, .search], oneSided: MCPServersCatalogTests.oneSided)
 
-        withKnownIssue("Extras finds the operations and the fields by the letters of mcpServer, not by its words") {
+        withKnownIssue(
+            """
+            Extras finds the operations and the fields by the letters of mcpServer, not by its words \
+            (Extras card for the compare by words, id to come)
+            """
+        ) {
             #expect(problems.filter(Self.comesFromTheLetters) == [])
         }
         #expect(problems.filter { !Self.comesFromTheLetters($0) } == [])
