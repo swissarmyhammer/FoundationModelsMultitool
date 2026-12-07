@@ -330,7 +330,7 @@ extension ArchiveSession {
     description: """
         Show an archived session again in the lists, after which the messages that wait can start a turn. The work \
         that the archive stopped does not start again. A session that is not live stays a recorded session until a \
-        client opens it.
+        client or a fork opens it, and then the messages that wait can start a turn.
         """)
 struct UnarchiveSession {
     /// The archived session: its id, or its short id or its slug, which

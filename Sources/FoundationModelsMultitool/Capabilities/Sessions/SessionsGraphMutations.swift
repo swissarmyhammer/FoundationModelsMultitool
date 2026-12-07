@@ -1182,14 +1182,15 @@ extension SessionsGraphAPI {
                 .unarchive, at: SessionsGraphResolver.unarchiveSession, input: "The archived session.",
                 description: "Unarchives a session: it shows in the lists again, and the messages that wait in its "
                     + "inbox can start a turn. The work that the archive stopped does not start again. A session "
-                    + "that is not live stays a recorded session until a client opens it. A session that is not "
-                    + "archived gives NOT_ARCHIVED."),
+                    + "that is not live stays a recorded session until a client or a fork opens it, and then the "
+                    + "messages that wait can start a turn. A session that is not archived gives NOT_ARCHIVED."),
             mutationField(
                 .fork, at: SessionsGraphResolver.forkSession, input: "The session and the first prompt of the fork.",
                 description: "Forks a session: a new session of the kind FORK, in the folder of the source, with the "
                     + "history of the source up to its last completed turn. With a message, the fork starts work at "
-                    + "once and can change files. An archived source gives ARCHIVED_SESSION, and a server that "
-                    + "cannot fork gives FORK_UNSUPPORTED. Gives the fork."),
+                    + "once and can change files. A fork of a source that is not live opens the source too, and the "
+                    + "messages that wait in its inbox can then start a turn of the source. An archived source gives "
+                    + "ARCHIVED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives the fork."),
             mutationField(
                 .send, at: SessionsGraphResolver.sendMessage, input: "The address and the text.",
                 description: "Sends a message from you to a session, an agent, a folder or a tag. "

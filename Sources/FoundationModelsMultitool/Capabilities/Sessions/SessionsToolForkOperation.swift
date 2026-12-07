@@ -26,9 +26,10 @@ import ULID
     verb: "fork", noun: "session",
     description: """
         Copy the history of a session to a new session in the same folder, which starts work at once when you give a \
-        message and can change files. The source does not change. With no id, the fork has your history up to \
-        this call. With an id, also your own, it has the history of that session up to its last completed turn. The \
-        fork does not report back: to tell it something, use `send message`.
+        message and can change files. A fork of a session that is not live opens the source too, and the messages \
+        that wait in its inbox can then start a turn of the source. With no id, the fork has your history up to this \
+        call. With an id, also your own, it has the history of that session up to its last completed turn. The fork \
+        does not report back: to tell it something, use `send message`.
         """)
 struct ForkSession {
     /// The session to fork: its id, its short id or its slug.
