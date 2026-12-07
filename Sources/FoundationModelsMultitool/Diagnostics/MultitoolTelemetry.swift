@@ -421,12 +421,6 @@ enum MultitoolTelemetry {
         /// `error`.
         case sessionAnchorChainReadFailed = "session anchor chain read failed"
 
-        /// The filter of `externalSessionChanges` could not read the
-        /// directory or the index. The subscription goes on: the rows that
-        /// need the read wait for the next change, and the event of a removal
-        /// has no file that stays when the index failed. Level: `error`.
-        case externalChangeReadFailed = "external session change read failed"
-
         /// The report of a `shell` `execute` call is not a JSON object. The
         /// snippet then gets the text of the report and no fields. Level:
         /// `error`.

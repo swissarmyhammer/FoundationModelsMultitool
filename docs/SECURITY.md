@@ -329,32 +329,17 @@ server. The agent and a device of the user see each session.
 
 ### What the feed of the external sessions does not hide
 
-`externalSessionChanges` gives the rows of the sessions of other agents. When a
-hidden session continues one of them, the host sends the row again, and the feed
-hides this from an external client. In rare sequences the feed still gives a
-different result (card 01M977DHX0FX332ZPD7CDS1QEX).
+`externalSessionChanges` gives the rows of the sessions of other agents. Each
+row that the host sends goes to an external client, with only the continued
+sessions that the client can see. The feed does not compare a row with an
+earlier row, so it never drops a row that the client can see. A client can get
+a row that its state already has.
 
-The client can then learn that a hidden continue of this row is **probable**. The
-client never gets the id of the hidden session, and it never loses a row: the last
-row that it gets is the row of the index. But it can get a row one more time, for
-example the old value and then the new value again.
-
-All these conditions must be true:
-
-- The feed reads the index while older rows are still in the stream of the host.
-  This occurs at the start of a subscription. It also occurs when the index
-  removes a file whose session id a different file has too.
-- The hidden continue comes in that short time.
-- One of these sequences comes in the same time:
-  - The row of a file changes, and then goes back to its earlier value.
-  - The index removes a file, and the file then comes back.
-  - The index removes one of two files with the same session id, and the other
-    file changes, and the index then removes that file too.
-
-A program tried each sequence of at most three steps with two files of one
-session id, with one hidden continue. 67 of 1850 sequences gave a difference, and
-no sequence lost a row. `SessionsGraphHiddenSessionTests` has two of them as a
-known issue.
+When a hidden session continues a row, the host sends the row again. An external
+client then gets the row with no different field (card
+01M977DHX0FX332ZPD7CDS1QEX). The client can thus learn that something that it
+cannot see changed the row, for example a hidden continue. It never gets the id
+of the hidden session.
 
 ## What is NOT guaranteed
 

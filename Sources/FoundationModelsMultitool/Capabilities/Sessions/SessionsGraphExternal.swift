@@ -500,24 +500,19 @@ extension SessionsGraphResolver {
     /// - Parameters:
     ///   - context: The context of the call, which gives the host.
     ///   - arguments: The folder.
-    /// - Returns: The changes of the host. An external client gets only the
-    ///   events where it sees something different
-    ///   (``SessionsGraphExternalChangeFilter``). The stream of the host stops
-    ///   when the client stops the subscription.
+    /// - Returns: The stream of the host. It stops when the client stops the
+    ///   subscription.
     /// - Throws: ``SessionsRefusal`` with the code
-    ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host,
-    ///   `INVALID_SESSION` for a folder that the step cannot read, and
-    ///   `EXTERNAL_SESSION_FAILED` when the host cannot give the rows that an
-    ///   external client can read now; the coded error of each error of the
-    ///   directory.
+    ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host, and
+    ///   `INVALID_SESSION` for a folder that the step cannot read; the coded
+    ///   error of each error of the directory.
     func externalSessionChanges(
         context: SessionsGraphContext, arguments: SessionsGraphExternalChangesArguments
-    ) async throws -> SessionsGraphExternalChanges {
+    ) async throws -> AsyncStream<ExternalSessionChange> {
         try await Self.coding {
-            let (host, folder) = try SessionsToolContext.followedExternalSessions(
+            try SessionsToolContext.externalSessionChanges(
                 folder: arguments.folder, callerFolder: try await context.callerFolderOfDot(),
                 with: context.externalSessionHost)
-            return try await SessionsGraphExternalChanges(host: host, folder: folder, sessions: context.sessions)
         }
     }
 
@@ -666,10 +661,11 @@ extension SessionsGraphAPI {
     static func externalSessionChangesField() -> SchemaField {
         SubscriptionField(
             "externalSessionChanges",
-            at: { (change: SessionsGraphVisibleExternalChange) in
-                { (_: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
+            at: { (change: ExternalSessionChange) in
+                { (context: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
                     -> SessionsGraphExternalSessionChange in
-                    SessionsGraphExternalSessionChange(change.change, changed: change.changed)
+                    SessionsGraphExternalSessionChange(
+                        change, changed: try await context.sessions.hidingContinuations(of: change.changed))
                 }
             },
             atSub: SessionsGraphResolver.externalSessionChanges

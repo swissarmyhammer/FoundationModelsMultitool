@@ -37,23 +37,8 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         /// The progress of the index now.
         var indexState: ExternalSessionIndexState
 
-        /// What the index does immediately before the next stream of its
-        /// changes starts.
-        var beforeStream: [Step] = []
-
-        /// What the index does immediately after the next stream of its changes
-        /// starts.
-        var afterStream: [Step] = []
-
         /// Each query, the oldest first.
         var queries: [ExternalSessionQuery] = []
-
-        /// The number of the queries that get an answer now, or `nil` for each
-        /// query. A later query waits for ``releaseQueries()``.
-        var answeredQueries: Int?
-
-        /// The streams that the waiting queries read.
-        var queryGates: [AsyncStream<Void>.Continuation] = []
 
         /// Each folder of `externalSessionChanges(folder:)`, the oldest first.
         var changeFolders: [URL?] = []
@@ -79,16 +64,6 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         /// The continuation of each stream that a waiting call reads. The
         /// fake holds them, so that the streams end only at a cancellation.
         var waits: [AsyncStream<Void>.Continuation] = []
-    }
-
-    /// One thing that the index does, with its change for each follower.
-    enum Step: Sendable {
-        /// The index adds or changes the rows of a change, and removes each file
-        /// of a removed id.
-        case change(ExternalSessionChange)
-
-        /// The index removes one file.
-        case removeFile(ExternalSessionSummary)
     }
 
     /// The scope of one call of `externalSessionCounts(source:folder:)`.
@@ -366,70 +341,25 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         send(ExternalSessionChange(changed: [session], indexState: indexState, folderIndexState: folderIndexState))
     }
 
-    /// Puts a change into the index, and sends it to each follower.
+    /// Puts a change into the index, and sends it to each follower, as the
+    /// index of the real host does: the page has the new state when a follower
+    /// gets the change.
     ///
     /// - Parameter change: The change.
     func send(_ change: ExternalSessionChange) {
-        apply(.change(change))
-    }
-
-    /// Does one thing in the index, and sends its change to each follower, as
-    /// the index of the real host does: the page has the new state when a
-    /// follower gets the change, and a removal tells only the id.
-    ///
-    /// - Parameter step: What the index does.
-    func apply(_ step: Step) {
         state.withLock { state in
-            let sent: ExternalSessionChange
-            switch step {
-            case .change(let change):
-                state.sessions.removeAll { change.removed.contains($0.id) }
-                for row in change.changed {
-                    if let place = state.sessions.firstIndex(where: row.isFile) {
-                        state.sessions[place] = row
-                    } else {
-                        state.sessions.append(row)
-                    }
+            state.sessions.removeAll { change.removed.contains($0.id) }
+            for row in change.changed {
+                if let place = state.sessions.firstIndex(where: row.isFile) {
+                    state.sessions[place] = row
+                } else {
+                    state.sessions.append(row)
                 }
-                state.indexState = change.indexState
-                sent = change
-            case .removeFile(let file):
-                state.sessions.removeAll { $0.isFile(of: file) }
-                sent = ExternalSessionChange(changed: [], removed: [file.id], indexState: state.indexState)
             }
+            state.indexState = change.indexState
             for follower in state.followers {
-                follower.yield(sent)
+                follower.yield(change)
             }
-        }
-    }
-
-    /// Sets what the index does around the start of the next stream.
-    ///
-    /// - Parameters:
-    ///   - before: The steps that the new stream does not give.
-    ///   - after: The steps that the new stream gives.
-    func duringStart(before: [Step], after: [Step]) {
-        state.withLock { ($0.beforeStream, $0.afterStream) = (before, after) }
-    }
-
-    /// Lets the next queries wait, so that a case does more than one step before
-    /// a reader of the stream can read the index.
-    ///
-    /// - Parameter count: The number of the next queries that do not wait.
-    func holdQueries(after count: Int = 0) {
-        state.withLock { $0.answeredQueries = $0.queries.count + count }
-    }
-
-    /// Answers each waiting query with the index as it is now, and each later
-    /// query at once.
-    func releaseQueries() {
-        let gates = state.withLock { state in
-            state.answeredQueries = nil
-            defer { state.queryGates = [] }
-            return state.queryGates
-        }
-        for gate in gates {
-            gate.finish()
         }
     }
 
@@ -443,16 +373,7 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// - Throws: `CancellationError` after the cancellation of a waiting
     ///   call.
     func externalSessions(_ query: ExternalSessionQuery) async throws -> ExternalSessionPage {
-        let gate = state.withLock { state -> AsyncStream<Void>? in
-            state.queries.append(query)
-            guard let answered = state.answeredQueries, state.queries.count > answered else { return nil }
-            let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
-            state.queryGates.append(continuation)
-            return stream
-        }
-        if let gate {
-            for await _ in gate {}
-        }
+        state.withLock { $0.queries.append(query) }
         if blocksCalls {
             try await waitForCancellation(started: queryStart, cancelled: queryCancellation)
         }
@@ -522,7 +443,7 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         }
     }
 
-    /// Records the folder, and gives a stream that ``apply(_:)`` feeds. Its
+    /// Records the folder, and gives a stream that ``send(_:)`` feeds. Its
     /// first element has no row and the progress of the index now, as the stream
     /// of the real host.
     ///
@@ -530,20 +451,14 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// - Returns: The stream.
     func externalSessionChanges(folder: URL?) -> AsyncStream<ExternalSessionChange> {
         let (stream, continuation) = AsyncStream.makeStream(of: ExternalSessionChange.self)
-        let (before, after) = state.withLock { state in
-            state.changeFolders.append(folder)
-            defer { (state.beforeStream, state.afterStream) = ([], []) }
-            return (state.beforeStream, state.afterStream)
-        }
-        before.forEach(apply)
         state.withLock { state in
+            state.changeFolders.append(folder)
             continuation.yield(
                 ExternalSessionChange(
                     changed: [], indexState: state.indexState,
                     folderIndexState: folder == nil ? nil : folderIndexState))
             state.followers.append(continuation)
         }
-        after.forEach(apply)
         return stream
     }
 

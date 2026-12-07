@@ -564,24 +564,24 @@ extension SessionsToolContext {
         return ExternalSessionUpdateSequence(session: session, base: host.externalSessionUpdates(of: session))
     }
 
-    /// The host and the folder of the changes of the index, for the
-    /// `externalSessionChanges` subscription.
+    /// The changes of the index for one folder, or for each folder: the one
+    /// step of the `externalSessionChanges` subscription.
     ///
     /// - Parameters:
     ///   - folder: The `folder` argument as written, or `nil` for each
     ///     folder. `.` is the folder of the caller.
     ///   - callerFolder: The folder of the caller session, or `nil`.
     ///   - host: The external session host, or `nil` when the host gave none.
-    /// - Returns: The host, and the folder, or `nil` for each folder.
+    /// - Returns: The stream of the host.
     /// - Throws: ``SessionsRefusal`` for a server with no host, a relative
     ///   folder, and `.` in a call with no caller folder.
-    static func followedExternalSessions(
+    static func externalSessionChanges(
         folder: String?, callerFolder: URL?, with host: (any ExternalSessionHost)?
-    ) throws(SessionsRefusal) -> (host: any ExternalSessionHost, folder: URL?) {
+    ) throws(SessionsRefusal) -> AsyncStream<ExternalSessionChange> {
         let host = try requiredExternalSessionHost(host)
         let folder = try externalFolder(
             folder, callerFolder: callerFolder, outcome: SessionsToolText.externalNotFollowedSentence)
-        return (host, folder)
+        return host.externalSessionChanges(folder: folder)
     }
 
     /// Reads the text of a range of turns of one external session through
