@@ -100,18 +100,34 @@ extension LibGit2Repository {
     ///   - newID: The id of the new commit.
     /// - Returns: The new path of each delta, in path order, one time each.
     /// - Throws: ``LibGit2Error`` when a commit, a tree, or the diff cannot be
-    ///   read.
+    ///   read. ``LibGit2/cancelled`` when the task of the call is
+    ///   cancelled.
     private func changedPaths(from oldID: git_oid, to newID: git_oid) throws(LibGit2Error) -> [String] {
         let oldTree = try tree(ofCommitWithID: oldID)
         defer { git_tree_free(oldTree) }
         let newTree = try tree(ofCommitWithID: newID)
         defer { git_tree_free(newTree) }
-        let diff = try LibGit2.makeHandle { diff in git_diff_tree_to_tree(&diff, handle, oldTree, newTree, nil) }
+        let diff = try treeDiff(from: oldTree, to: newTree, limitedTo: nil)
         defer { git_diff_free(diff) }
-        let paths = (0..<git_diff_num_deltas(diff)).compactMap { index in
-            git_diff_get_delta(diff, index)?.pointee.new_file.path.map { String(cString: $0) }
+        return try Self.newPaths(of: diff)
+    }
+
+    /// The new path of each delta of a diff, in path order, one time each.
+    ///
+    /// The loop reads the cancel at each delta. Internal, not private, thus a
+    /// gate test calls it in a cancelled task with a diff that it made before
+    /// the cancel.
+    ///
+    /// - Parameter diff: The diff. The caller keeps it and frees it.
+    /// - Returns: The paths.
+    /// - Throws: ``LibGit2/cancelled`` when the task of the call is
+    ///   cancelled.
+    static func newPaths(of diff: OpaquePointer) throws(LibGit2Error) -> [String] {
+        let paths = try (0..<git_diff_num_deltas(diff)).map { index throws(LibGit2Error) in
+            try LibGit2.checkCancellation()
+            return git_diff_get_delta(diff, index)?.pointee.new_file.path.map { String(cString: $0) }
         }
-        return Set(paths).sorted()
+        return Set(paths.compactMap(\.self)).sorted()
     }
 
     /// The tree of the commit with the id `id`.

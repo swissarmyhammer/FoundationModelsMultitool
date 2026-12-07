@@ -298,10 +298,10 @@ mount it. The capability adds eight verbs under `tools.git`:
 | `tools.git.status` | none | `staged`, `unstaged`, `untracked`, and `renamed` paths, `isClean`, and the current `branch` (null for a detached HEAD, for a repository with no commit, and for a HEAD that could not be read) |
 | `tools.git.branches` | none | the local `branches`, the `current` branch, and the `main` branch |
 | `tools.git.changes` | `branch?`, `range?` | `branch` (`HEAD` for a detached HEAD), `parentBranch`, `range`, and the changed `files` |
-| `tools.git.show` | `path`, `ref?` | the `content` of the file at the ref (HEAD when you omit it) |
-| `tools.git.log` | `ref?`, `path?`, `limit?` | `commits`, newest first: `sha`, `shortSha`, `author`, `date`, and `subject` |
-| `tools.git.commit` | `ref?` | one commit (HEAD when you omit `ref`): `sha`, `shortSha`, `author`, `date`, the full `message`, the `parents`, and the changed `files`, each with `status`, `additions`, and `deletions` |
-| `tools.git.blame` | `path`, `startLine?`, `endLine?`, `rev?` | one row for each line: `line`, `text`, `state`, and the `sha`, `author`, and `date` of the commit (the work folder when you omit `rev`) |
+| `tools.git.show` | `path?`, `ref?`, `offset?`, `limit?` | the `content` of the file at the ref (HEAD when you omit it), or of the whole commit when you omit `path`; `isCapped` and `nextOffset` when more lines follow |
+| `tools.git.log` | `ref?`, `path?`, `skip?`, `limit?`, `cursor?` | one page of `commits`, newest first: `sha`, `shortSha`, `author`, `date`, and `subject`; `isCapped` and `nextCursor` when more commits follow |
+| `tools.git.commit` | `ref?`, `limit?`, `cursor?` | one commit (HEAD when you omit `ref`): `sha`, `shortSha`, `author`, `date`, the full `message`, the `parents`, and one page of the changed `files`, each with `status`, `additions`, and `deletions`; `isCapped` and `nextCursor` when more files follow |
+| `tools.git.blame` | `path`, `startLine?`, `endLine?`, `limit?`, `rev?` | one row for each line: `line`, `text`, `state`, and the `sha`, `author`, and `date` of the commit (the work folder when you omit `rev`); `isCapped` and `nextStartLine` when more rows follow |
 | `tools.git.diff` | `left?`, `right?`, `leftText?`, `rightText?`, `language?` | a semantic diff: a `summary` of the counts and the `changes`, one for each entity and one for each changed run of lines that no entity holds |
 
 A snippet reads the changed files, and then diffs each file against HEAD, in
@@ -316,6 +316,29 @@ return { branch: changes.branch, parent: changes.parentBranch, diffs };
 
 These are the rules of the capability:
 
+- A list gives pages of 10 items with a cursor: the commits of `log` and the
+  files of `commit` (the decision of the user of 2026-12-07). `limit` gives
+  another count, with no maximum, and a value below 1 is a correction. When
+  more items follow, the result has `nextCursor`: give it as `cursor` to read
+  the next page, with the same other arguments and with no `ref` and no
+  `skip`. The cursor holds
+  the commit that the ref named at the first call, thus a new commit between
+  two calls does not move a page. `log` also takes `skip`: it leaves out that
+  number of commits from the start of the log, in its order (each commit
+  before its parents, then by time) and after its path filter (the first
+  parent of a merge). That is not always `git log --skip`, which orders and
+  simplifies a merge history in another way. A call that a host mounts directly has a text budget: a
+  page that does not fit in it has the first items that fit, and `nextCursor`
+  names the first item that was cut.
+- `show` and `blame` give the lines of one text, not a list. `show` takes
+  `offset` (the 1-based first line) and `limit` (the number of lines), the same
+  as `tools.files.read`, and gives at most 1000 lines when you omit `limit`. `blame`
+  takes `startLine`, `endLine`, and `limit`, and `offset` is a name of
+  `startLine`. A range with `endLine` gives each of its rows; with neither
+  `endLine` nor `limit`, `blame` gives at most 1000 rows. A given `limit` has no
+  maximum. `nextOffset` and `nextStartLine` name the rest.
+- A call of `runCode` that ends cancels each inner call, and each loop of the
+  capability over commits, files, lines, or diffs stops at that cancel.
 - The capability is read-only. No verb changes the repository. To change a
   file, use `tools.files.*`. To run a different git command, use
   `tools.shell.*`, when the host mounts those capabilities.

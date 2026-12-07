@@ -285,6 +285,31 @@ final class TemporaryGitRepository {
         try LibGit2.check(git_branch_delete(branch))
     }
 
+    /// Makes the tree diff from the first parent of HEAD to HEAD, runs `body`
+    /// with it, and frees it.
+    ///
+    /// A gate test of the cancel makes the diff before it cancels its task,
+    /// and then gives the diff to one loop of the `LibGit2` layer.
+    ///
+    /// - Parameter body: The work to do with the diff. The diff is valid only
+    ///   while `body` runs.
+    /// - Returns: The value of `body`.
+    /// - Throws: ``LibGit2Error`` when HEAD has no parent or a tree cannot be
+    ///   read, or the error of `body`.
+    func withHeadDiff<Value>(_ body: (OpaquePointer) throws -> Value) throws -> Value {
+        let head = try commitObject(named: Self.headReference)
+        defer { git_object_free(head) }
+        let parent = try commitObject(named: "\(Self.headReference)~1")
+        defer { git_object_free(parent) }
+        let newTree = try LibGit2.makeHandle { tree in git_object_peel(&tree, head, GIT_OBJECT_TREE) }
+        defer { git_object_free(newTree) }
+        let oldTree = try LibGit2.makeHandle { tree in git_object_peel(&tree, parent, GIT_OBJECT_TREE) }
+        defer { git_object_free(oldTree) }
+        let diff = try LibGit2.makeHandle { diff in git_diff_tree_to_tree(&diff, repository, oldTree, newTree, nil) }
+        defer { git_diff_free(diff) }
+        return try body(diff)
+    }
+
     // MARK: - Steps
 
     /// Starts libgit2, makes the repository at `directory`, and points HEAD

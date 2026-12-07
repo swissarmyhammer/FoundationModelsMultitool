@@ -9,6 +9,10 @@ comments:
     - A `filter` of a list is a test and uses `SearchQuery.matches`. Only a search uses `search` of the registry. The reason: with an embedder, `search` ranks each item that has a vector with no lower limit, and its trigram signal finds an item by one shared group of three letters. A list that uses it as a filter holds wrong items.
     - Registry main 459007c has the parent metadata: `SearchableMetadata.keysFromParent`, `MetadataParent(noun:id:metadata:)`, `update(parents:removing:)` and `SearchQuery.matches(_:defaultQuery:parent:)`. The design of this card says if a session uses it for its parent.
   timestamp: 2026-12-07T02:36:59.613901+00:00
+- actor: claude-code
+  id: 01m98aa4a5p3ja1trvp3p3z9ep
+  text: 'Audit of 2026-12-07 (Multitool 80cbc5be, verified on origin/main 4dca9278), order of the user "All verbs, also work" (contract TestudoApp f06aadeb, rule 5). The DIFFERENT row of `list sessions` is on this card, not on a new one: flat `cwd`, `agent`, `tag`, `kind`, `state`, `parent`, `startedBy`, `includeRecorded`, `limit`, `cursor` in the tool (`Capabilities/Sessions/SessionsToolOperations.swift:23`) against `filter: SessionFilter` with `agentId`, `parentId`, `startedById` in the endpoint (`SessionsGraphSchema.swift:402`, `:595`), and the pages in `sessionPage` (`SessionsGraphPages.swift:107`). The page part (default 10, `first` and `after`, `SessionPage` with `items`) is card 01M98A8HVE0Z6WPPV6E1FF5WEC. The other session differences are card 01M98A63DVE14D6C5BHJYDBDHV.'
+  timestamp: 2026-12-07T13:15:24.869285+00:00
 depends_on:
 - 01M96MB2X8XRYCFGSF83SZPSZN
 position_column: todo

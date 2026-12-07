@@ -158,16 +158,58 @@ extension LibGit2Repository {
     ///     not a glob. The diff keeps only the file at the path, or the files
     ///     below the folder at the path. `nil` keeps each file.
     /// - Returns: The diff. The caller frees it with `git_diff_free`.
-    /// - Throws: ``LibGit2Error`` when a tree or the diff cannot be read.
+    /// - Throws: ``LibGit2Error`` when a tree or the diff cannot be read;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
     func firstParentDiff(of commit: OpaquePointer, limitedTo path: String?) throws(LibGit2Error) -> OpaquePointer {
         let tree = try LibGit2.makeHandle { tree in git_commit_tree(&tree, commit) }
         defer { git_tree_free(tree) }
         let parentTree = try firstParentTree(of: commit)
         defer { if let parentTree { git_tree_free(parentTree) } }
+        return try treeDiff(from: parentTree, to: tree, limitedTo: path)
+    }
+
+    /// The progress callback of each tree diff of the layer: it stops the
+    /// loop of the diff over the files after a cancel of the task of the
+    /// call.
+    static let stoppingAfterCancel: git_diff_progress_cb = { _, _, _, _ in LibGit2.callbackStatus }
+
+    /// The tree diff from `oldTree` to `newTree`, with the progress callback
+    /// ``stoppingAfterCancel``, and limited to one literal path when `path`
+    /// is not `nil`.
+    ///
+    /// libgit2 copies the pathspec into the diff, thus the C text of `path`
+    /// needs to live only for the call.
+    ///
+    /// - Parameters:
+    ///   - oldTree: The old tree, or `nil` for no tree (a root commit).
+    ///   - newTree: The new tree.
+    ///   - path: The path relative to the work folder, or `nil` for each
+    ///     file.
+    /// - Returns: The diff. The caller frees it.
+    /// - Throws: ``LibGit2Error`` when the diff cannot be made;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
+    func treeDiff(
+        from oldTree: OpaquePointer?,
+        to newTree: OpaquePointer,
+        limitedTo path: String?
+    ) throws(LibGit2Error) -> OpaquePointer {
+        var options = git_diff_options()
+        try LibGit2.check(git_diff_options_init(&options, Self.diffOptionsVersion))
+        options.progress_cb = Self.stoppingAfterCancel
         guard let path else {
-            return try LibGit2.makeHandle { diff in git_diff_tree_to_tree(&diff, handle, parentTree, tree, nil) }
+            return try LibGit2.makeHandle { diff in git_diff_tree_to_tree(&diff, handle, oldTree, newTree, &options) }
         }
-        return try diff(from: parentTree, to: tree, limitedTo: path)
+        options.flags |= GIT_DIFF_DISABLE_PATHSPEC_MATCH.rawValue
+        let diff = path.withCString { text in
+            var pathspec: UnsafeMutablePointer<CChar>? = UnsafeMutablePointer(mutating: text)
+            return withUnsafeMutablePointer(to: &pathspec) { strings in
+                options.pathspec = git_strarray(strings: strings, count: 1)
+                return Result { () throws(LibGit2Error) in
+                    try LibGit2.makeHandle { diff in git_diff_tree_to_tree(&diff, handle, oldTree, newTree, &options) }
+                }
+            }
+        }
+        return try diff.get()
     }
 
     /// The tree of the first parent of `commit`.
@@ -180,36 +222,5 @@ extension LibGit2Repository {
         let parent = try LibGit2.makeHandle { parent in git_commit_parent(&parent, commit, Self.firstParentIndex) }
         defer { git_commit_free(parent) }
         return try LibGit2.makeHandle { tree in git_commit_tree(&tree, parent) }
-    }
-
-    /// The tree diff from `oldTree` to `newTree`, limited to one literal path.
-    ///
-    /// libgit2 copies the pathspec into the diff, thus the C text of `path`
-    /// needs to live only for the call.
-    ///
-    /// - Parameters:
-    ///   - oldTree: The old tree, or `nil` for no tree (a root commit).
-    ///   - newTree: The new tree.
-    ///   - path: The path relative to the work folder.
-    /// - Returns: The diff. The caller frees it.
-    /// - Throws: ``LibGit2Error`` when the diff cannot be made.
-    private func diff(
-        from oldTree: OpaquePointer?,
-        to newTree: OpaquePointer,
-        limitedTo path: String
-    ) throws(LibGit2Error) -> OpaquePointer {
-        var options = git_diff_options()
-        try LibGit2.check(git_diff_options_init(&options, Self.diffOptionsVersion))
-        options.flags |= GIT_DIFF_DISABLE_PATHSPEC_MATCH.rawValue
-        let diff = path.withCString { text in
-            var pathspec: UnsafeMutablePointer<CChar>? = UnsafeMutablePointer(mutating: text)
-            return withUnsafeMutablePointer(to: &pathspec) { strings in
-                options.pathspec = git_strarray(strings: strings, count: 1)
-                return Result { () throws(LibGit2Error) in
-                    try LibGit2.makeHandle { diff in git_diff_tree_to_tree(&diff, handle, oldTree, newTree, &options) }
-                }
-            }
-        }
-        return try diff.get()
     }
 }

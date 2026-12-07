@@ -295,6 +295,48 @@ comments:
     evidence: 0 engine findings on this card, 2 open boxes by hand; 42 tasks attempted, 0 failed, 0 skipped
     task: ^aphff0e
   timestamp: 2026-12-07T13:05:04.923711+00:00
+- actor: claude-code
+  id: 01m98awaqa4dr3268p5dpatkds
+  text: |-
+    ### finish iteration 6 — on main
+    - implement: changed — 6434bf7a (each visible row goes to the client), 876c3240 (one access read for each event)
+    - test: green — swift test on ffedd331, 3931 tests in 329 suites
+    - commit: ffedd331, pushed to main
+    - review: push by hand for 6434bf7a; the two items of the sixth review are corrected in 876c3240
+    - next: the engine part for the commits of this card. The move to the keyed change log and F4 are on keyed-change-log and wait for Extras.
+  timestamp: 2026-12-07T13:25:21.258794+00:00
+- actor: claude-code
+  id: 01m98g7nyzrfxg98rc8y9nhzds
+  text: |-
+    ### Design copies for a move of the session (2026-12-07)
+
+    The keyed change log: the full design text (API, tests, seal, measured cost, open points) was copied by Extras to its card 01M97721AY18Q93AQS5BZWBCV2. Later decisions replace parts of it: each key keeps exactly its newest change, the replay gives the newest change of each visible key after the cursor and never refuses for an older change, a live subscriber merges by key, a delete stays as the newest change of its key, and the initializer is init() with no number. The condition: each event means "read the object again"; a client treats added and changed the same; in snapshots a change means "read the checkpoints of that session again".
+
+    The design for F3 (the mcpServers feed) and F4 (externalSessionChanges), accepted by the coordinator:
+
+    One rule for both. When the log keeps only the newest change of each key and replays in append order, a change can carry a value only if the value is the complete current state of the keys of that change. A difference (a kind, a previous name, rows to append) is not safe. Each object that a change touches is a key of that change.
+
+    F3, mcpServers:
+    - The key is the server name (now the id). A rename a to b is ONE append with key b and related key a.
+    - The change means "read again": removed is each name that does not exist after the change (the old name of a rename, a removed server); changed is each name that exists after it; added is the same as changed for a client. A rename a to b gives removed a and changed b.
+    - Checked by hand: rename and rename back; a to b then b to c; rename then a new server with the old name; rename, remove, add of the new name. The client ends correct in each.
+    - kind, previousName and server go away with no deprecated form (the user rule "nothing to be compatible with"). The branch mcp-server-noun has this.
+    - Callers: TestudoApp Sources/TestudoKit/Library/MCPServerLibrary.swift lines 47 to 48, 229, 233, 315, 337 to 357; tests MCPServerEntryTests.swift 179, 194, 243.
+
+    F4, externalSessionChanges:
+    1. Query.externalSessionCursor, then the state (externalSessions), then Subscription.externalSessionChanges(after:, folder:).
+    2. A change has cursor, at, added, changed, removed, keyed by FILE (source and path), not only the id, because two files can have one session id. ExternalSessionKey gets path. A client reads added or changed again, and deletes removed.
+    3. Progress (indexState, folderIndexState) stays as a complete current value, with its own key progress.
+    4. A lost connection subscribes again with the last cursor; when the log cannot resume, RESYNC_REQUIRED and the three steps again.
+    5. The endpoint keeps ONE log for each host, fed from the moment it is made. The host needs no sequence of its own.
+    6. folder: stays.
+    What the host must give (ExternalSessionHost of Extras, implemented by ACPAgent):
+    - A removal with the FILE: ExternalSessionChange.removed has only (source, id) today; it needs the source and path of each removed file. A rebuild gives each old file as removed.
+    - It may combine waiting changes of one file into the newest; it must not drop the newest.
+    - continuedBy: a change that only adds a continued session names it; the endpoint appends it with the key of the new session only. This closes 01M977DHX0FX332ZPD7CDS1QEX.
+    Extras needs a predicate form of ChangeLogAudience.restricted and of limitedTo (each client sees thousands of file keys; a folder filter is a predicate over the path).
+    Order: Extras, ACPAgent, this repository, TestudoApp. F3 needs nothing more of Extras than the keyed log.
+  timestamp: 2026-12-07T14:58:56.095382+00:00
 position_column: review
 position_ordinal: '9080'
 title: An external client learns nothing about a hidden session from cursors, filters and change feeds

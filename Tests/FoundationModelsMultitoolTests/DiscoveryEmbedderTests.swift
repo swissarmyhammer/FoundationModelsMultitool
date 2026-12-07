@@ -150,7 +150,9 @@ struct DiscoveryEmbedderTests {
 
     @Test("the two searchers of one bundle share one catalog embed")
     func bothSearchersOfOneBundleEmbedTheCatalogOneTime() async throws {
-        let embedder = RecordingEmbedder(identity: Self.newIdentity())
+        // An embedder with no identity: the registry shares nothing across
+        // sessions for it, but the two searchers of one bundle still share.
+        let embedder = RecordingEmbedder()
         let bundle = MultiTool.RegistryBundle(
             registry: try Self.makeRegistry(), shape: Self.makeShape(embedder: embedder))
 
