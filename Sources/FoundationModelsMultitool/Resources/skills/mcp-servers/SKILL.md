@@ -17,6 +17,7 @@ An MCP server gives a session more tools. A server is a program on this Mac (a `
 | Task | Call |
 |---|---|
 | List the servers | `{"op": "list mcp servers"}` |
+| List the servers with a tag | `{"op": "list mcp servers", "filter": "#work"}` |
 | Show one server and its connections | `{"op": "show mcp server", "id": "github"}` |
 | Find a server | `{"op": "search mcp servers", "query": "github"}` |
 | Add a program | `{"op": "add mcp server", "id": "github", "command": "/opt/homebrew/bin/github-mcp", "secretEnvNames": ["GITHUB_TOKEN"]}` |
@@ -32,6 +33,7 @@ An MCP server gives a session more tools. A server is a program on this Mac (a `
 - The key is `id`: the name of the server. `name` is an alias of `id`.
 - `server` is another name of the noun: `add server` is `add mcp server`. `find` is an alias of `search`.
 - A list and a search give pages of 10. When more servers exist, the last line gives a `cursor`: call again with it.
+- `filter` keeps only the servers that match a query, in the syntax of `search mcp servers`: `#work`, `transport:http`, `is:enabled`, `not:enabled`. The list keeps the stored order. Give the same `filter` with each `cursor`: a cursor of another filter is `INVALID_CURSOR`.
 
 ## The rules
 

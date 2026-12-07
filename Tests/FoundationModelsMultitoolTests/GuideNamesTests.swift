@@ -3,6 +3,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import GraphQL
 import Testing
 
@@ -75,8 +76,8 @@ struct GuideNamesTests {
             .union(MCPServersRefusal.codes)
             .union(Self.toolkitCodes)
             .union([
-                MCPServersPageError.invalidCursorCode, MCPServersPageError.invalidQueryCode,
-                "EXTERNAL_CLIENT_READ_ONLY",
+                MCPServersPageError.invalidCursorCode, SearchQueryError.code,
+                PageError.pageSizeBelowOne.code, "EXTERNAL_CLIENT_READ_ONLY",
             ])
 
         let missing = try expected.subtracting(Self.codeTexts(ofSection: "The MCP server registry")).sorted()

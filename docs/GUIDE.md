@@ -446,6 +446,12 @@ contract, and the two read one table of names (`MCPServerNames`):
   takes `query`, with the aliases `text` and `q`; `limit` and `first`, and
   `cursor` and `after`, are aliases of each other. `changes(after:)` takes `since`
   for `after`.
+- `list mcp servers` and `mcpServers` take `filter`: a query in the one query
+  syntax of the registry. The list gives each server that matches the filter, in
+  the stored order. The filter does not rank; only the search ranks. A filter
+  that does not parse is `INVALID_QUERY`. The filter is a part of the identity of
+  the list, so a cursor of one filter is `INVALID_CURSOR` in a list with another
+  filter. `list mcp servers` with no server that matches says so.
 - `enabled` applies to the sessions that start after the change: a session that
   runs now keeps its connections. `enable mcp server` and `disable mcp server` are
   this edit. A host that gives the live connections through the
@@ -485,9 +491,10 @@ codes:
 |---|---|
 | `NOT_FOUND` | No server has the id. |
 | `MCP_SERVER_EXISTS` | A server has the id already. |
-| `INVALID_MCP_SERVER` | The id is not valid or reserved, a field of the input breaks a rule, or a page has a limit below 1. |
-| `INVALID_QUERY` | The query of a search does not parse. |
-| `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query. |
+| `INVALID_MCP_SERVER` | The id is not valid or reserved, or a field of the input breaks a rule. |
+| `INVALID_PAGE_SIZE` | A page has a limit below 1. |
+| `INVALID_QUERY` | The query of a search or the filter of a list does not parse. |
+| `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
 | `SECRET_DECLINED` | The user gave no secret. |
 | `NO_SECRET_STORE` | The host cannot store a secret. |
 | `UNTRUSTED_CLIENT` | An external client reads the servers. |

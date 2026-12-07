@@ -99,6 +99,11 @@ private enum MCPServersParameterText {
 
     /// The `cursor` guide of a list and of a search.
     static let cursor = "Optional. The cursor of the next page, from the answer before."
+
+    /// The `filter` guide of the list.
+    static let filter =
+        "Optional. Only the servers that match this query. A cursor of another filter is INVALID_CURSOR. "
+        + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary
 }
 
 // MARK: - Read
@@ -107,7 +112,10 @@ private enum MCPServersParameterText {
 @Generable
 @Operation(
     verb: "list", noun: "mcp servers",
-    description: "List the MCP servers of this Mac, a page at a time, with their switch and their connections.",
+    description: """
+        List the MCP servers of this Mac that match the filter, a page at a time, with their switch and their \
+        connections.
+        """,
     isReadOnly: true)
 struct ListMCPServers {
     /// The most servers of the page.
@@ -117,20 +125,29 @@ struct ListMCPServers {
     /// The cursor of the page.
     @Guide(description: MCPServersParameterText.cursor)
     var cursor: String?
+
+    /// The query that each server must match.
+    @Guide(description: MCPServersParameterText.filter)
+    var filter: String?
 }
 
 extension ListMCPServers {
-    /// Lists one page of the servers.
+    /// Lists one page of the servers that match the filter, with the function
+    /// of `Query.mcpServers`.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: One line for each server and the cursor of the next page, the text of no server, or a corrective.
+    /// - Returns: One line for each server and the cursor of the next page, the text of no server, the text of no
+    ///   match, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let servers = try await context.registry.list()
             // The page arguments are checked first, as the endpoint does: a wrong cursor is wrong also for no server.
-            let page = try MCPServerPages.page(of: servers, limit: limit, cursor: cursor)
+            let page = try MCPServerList.page(of: servers, filter: filter, limit: limit, cursor: cursor)
             guard !servers.isEmpty else {
                 return "This Mac has no MCP server. Add one with addMcpServer."
+            }
+            if page.items.isEmpty, let filter = SessionsToolInput.nonBlank(filter) {
+                return MCPServersToolText.noMatch(filter: filter)
             }
             let lines = await MCPServersToolText.lines(of: page.items, in: context.registry)
             return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString)
@@ -157,7 +174,7 @@ extension ShowMCPServer {
     /// - Returns: The server, the first page of the list, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         guard let id else {
-            return try await ListMCPServers(limit: nil, cursor: nil).execute(in: context)
+            return try await ListMCPServers(limit: nil, cursor: nil, filter: nil).execute(in: context)
         }
         return await context.answer {
             guard let server = try await context.registry.server(named: id) else {
@@ -615,6 +632,14 @@ enum MCPServersToolText {
     static func page(_ lines: [String], nextCursor: String?, op: String, items: String = "servers") -> String {
         let more = nextCursor.map { ["More \(items): call \(op) again with the cursor \($0)."] } ?? []
         return (lines + more).joined(separator: "\n")
+    }
+
+    /// The answer of a list whose filter no server matches.
+    ///
+    /// - Parameter filter: The filter.
+    /// - Returns: The answer.
+    static func noMatch(filter: String) -> String {
+        "No MCP server matches the filter \(filter)."
     }
 
     /// The line of the metadata keys of a query that no server has, or no

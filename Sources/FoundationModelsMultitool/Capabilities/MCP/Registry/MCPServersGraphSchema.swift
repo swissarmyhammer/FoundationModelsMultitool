@@ -36,6 +36,11 @@ struct MCPServersGraphAPI: API {
     /// The text of the `after` argument of a page.
     private static let afterDescription = "The nextCursor of the page before. None: the first page."
 
+    /// The text of the `filter` argument of the list.
+    private static let filterDescription =
+        "Only the MCP servers that match this query. None: each server. INVALID_QUERY for a filter that does not "
+        + "parse. " + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary
+
     /// Builds the schema.
     ///
     /// - Returns: The schema.
@@ -62,12 +67,15 @@ struct MCPServersGraphAPI: API {
                 removePayloadType()
             }
             .addQuery {
-                Field("mcpServers", at: MCPServersGraphResolver.mcpServers) {
-                    Argument("first", at: \.first).defaultValue(MCPServerPages.defaultLimit)
+                Field(MCPServerList.name, at: MCPServersGraphResolver.mcpServers) {
+                    Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                         .description(firstDescription)
                     Argument("after", at: \.after).description(afterDescription)
+                    Argument(CatalogListFilter.filterArgument, at: \.filter).description(filterDescription)
                 }
-                .description("One page of the MCP servers of this Mac, in their stored order.")
+                .description(
+                    "One page of the MCP servers of this Mac that match the filter, in their stored order. "
+                        + "INVALID_CURSOR for a cursor of another filter.")
                 Field("mcpServer", at: MCPServersGraphResolver.mcpServer) {
                     Argument("id", at: \.id).description(idDescription)
                 }
@@ -75,7 +83,7 @@ struct MCPServersGraphAPI: API {
                 Field("searchMCPServers", at: MCPServersGraphResolver.searchMCPServers) {
                     Argument("query", at: \.query)
                         .description(FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
-                    Argument("first", at: \.first).defaultValue(MCPServerPages.defaultLimit)
+                    Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                         .description(firstDescription)
                     Argument("after", at: \.after).description(afterDescription)
                 }
