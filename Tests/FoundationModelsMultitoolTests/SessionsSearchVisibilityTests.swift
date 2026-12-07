@@ -1,0 +1,108 @@
+// `SessionsSearchVisibilityTests` — a search tells an external client nothing
+// about a session that it cannot see: the answer is the answer of a server
+// that does not have the session.
+
+import Foundation
+import FoundationModelsExtras
+import GraphQL
+import Testing
+import ULID
+
+@testable import FoundationModelsMultitool
+
+/// A searcher that finds each of its sessions with three hits, and pages after
+/// its filter, as the searcher of a host does.
+private struct PagingSearcher: SessionTranscriptSearcher {
+    /// The number of hits of each session.
+    private static let hitCount = 3
+
+    /// The sessions of the index, in the order of the results.
+    let indexed: [SessionSummary]
+
+    /// The external session that a search with no session filter finds.
+    static let external = ExternalSessionSummary(
+        source: "codex", sourceID: "a1", path: "a1.jsonl", size: 1, modified: SessionsToolFixtures.fixedDate,
+        state: .read)
+
+    func search(_ request: SessionSearchRequest) async throws -> SessionSearchPage {
+        let found = indexed.filter { session in
+            (request.sessions?.contains(session.id) ?? true) && (request.session ?? session.id) == session.id
+        }
+        let offset = try request.cursor.map { try #require(Int($0)) } ?? 0
+        let count = request.session == nil ? found.count : found.isEmpty ? 0 : Self.hitCount
+        let next = offset + request.limit
+        let sessions = request.session == nil ? Array(found.dropFirst(offset).prefix(request.limit)) : found
+        let givesExternal = request.sessions == nil && request.session == nil && request.cursor == nil
+        return SessionSearchPage(
+            sessions: sessions.map { SessionSearchResult(session: $0.id, score: 1, hitCount: Self.hitCount, hits: []) },
+            nextCursor: next < count ? String(next) : nil,
+            unavailableFolders: sessions.map(\.workingDirectory),
+            externalSessions: givesExternal
+                ? [ExternalSessionSearchResult(session: Self.external, score: 1, field: nil)] : [])
+    }
+}
+
+/// The tests of the search of an external client.
+@Suite("SessionsSearchVisibilityTests")
+struct SessionsSearchVisibilityTests {
+    private typealias Fixtures = SessionsToolFixtures
+
+    /// The folder of the hidden sessions, which the server cannot read.
+    private static let hiddenFolder = URL(fileURLWithPath: "/work/hidden")
+
+    /// The session of the client.
+    private static let owned = Fixtures.summary(title: "owned")
+
+    /// The sessions that the client cannot see.
+    private static let hidden = [Fixtures.summary(folder: hiddenFolder), Fixtures.summary(folder: hiddenFolder)]
+
+    /// Runs a search of an external client that owns ``owned``.
+    ///
+    /// - Parameters:
+    ///   - arguments: The arguments of `searchSessions` but the query.
+    ///   - sessions: The sessions of the server.
+    /// - Returns: The `data` of the response as JSON, and its codes.
+    /// - Throws: What the endpoint throws.
+    private static func answer(to arguments: String, of sessions: [SessionSummary]) async throws -> [String] {
+        let directory = InMemorySessionDirectory()
+        sessions.forEach(directory.register)
+        let reply = try await GraphQLReply.run(
+            """
+            {
+              searchSessions(query: "retry"\(arguments)) {
+                nextCursor unavailableFolders results { session { id } score hitCount }
+                externalSessions { session { sourceId } }
+              }
+            }
+            """,
+            viewer: .external(owning: [owned.id.ulidString]),
+            on: SessionsGraph.endpoint(of: directory, searcher: PagingSearcher(indexed: sessions)))
+        let data = try JSONSerialization.data(withJSONObject: try #require(reply.data), options: .sortedKeys)
+        return [String(decoding: data, as: UTF8.self)] + reply.codes + reply.messages
+    }
+
+    /// The arguments of the searches.
+    static let searches = [
+        ", session: \"\(hidden[0].id.ulidString)\", first: 1",
+        ", session: \"\(hidden[0].id.ulidString)\", first: 1, after: \"1\"",
+        ", session: \"\(owned.id.ulidString)\", first: 1",
+        ", first: 1", ", first: 1, after: \"1\"", ", folder: \"/work/hidden\", first: 1", "",
+    ]
+
+    @Test("an external client gets the answer of a server that does not have the hidden sessions", arguments: searches)
+    func aHiddenSessionChangesNothing(_ arguments: String) async throws {
+        let withHidden = try await Self.answer(to: arguments, of: Self.hidden + [Self.owned])
+        let without = try await Self.answer(to: arguments, of: [Self.owned])
+
+        #expect(withHidden == without)
+        #expect(withHidden.count == 1)
+    }
+
+    @Test("the first page of a search still gives the sessions of other agents and the session of the client")
+    func theSearchStillFindsTheVisibleSessions() async throws {
+        let answer = try await Self.answer(to: ", first: 1", of: Self.hidden + [Self.owned]).joined()
+
+        #expect(answer.contains(Self.owned.id.ulidString))
+        #expect(answer.contains(PagingSearcher.external.sourceID))
+    }
+}
