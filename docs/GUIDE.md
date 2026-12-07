@@ -281,8 +281,9 @@ in this order. The two keyless providers, `duckDuckGoHTML` and then
 
 The capability tries the providers in list order. When a provider fails, the
 capability tries the next provider and adds a line to `notes`. A provider that
-sends HTTP 429 gets no request until its cooldown ends: the `Retry-After` time
-of the response, else 60 seconds, and never more than 10 minutes. Use
+sends HTTP 429 or 503 with a `Retry-After` time gets no request until that
+time ends, as the service says. A response with no such time skips the
+provider only in that one search. Use
 `withWeb(configuration: .keyless)` to read no environment, or give a
 `WebConfiguration` with your own provider list. A second `withWeb` call
 replaces the first: the last call wins. A key stays in Swift. The sandbox, the

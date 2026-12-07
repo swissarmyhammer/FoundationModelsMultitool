@@ -137,11 +137,12 @@ public enum MCPServerChange: Equatable, Sendable {
 /// The MCP servers of a host, changed one at a time.
 public actor MCPServerRegistry {
     /// The rule of a server name, for the text of a refusal.
+    ///
+    /// The rule has no length: the MCP schema gives none for the name of a
+    /// server (`Implementation.name`), and the name is the noun of its tools,
+    /// `tools.<name>`, which has no length either.
     public static let nameRule =
-        "A name has 1 to 64 characters: lower-case letters, digits, - and _. The first character is a letter."
-
-    /// The most characters of a name.
-    static let maximumNameLength = 64
+        "A name has lower-case letters, digits, - and _. The first character is a letter."
 
     /// The storage of the host.
     private let storage: any MCPServerStorage
@@ -397,9 +398,7 @@ public actor MCPServerRegistry {
     static func isValidName(_ name: String) -> Bool {
         let letters: ClosedRange<Unicode.Scalar> = "a"..."z"
         let digits: ClosedRange<Unicode.Scalar> = "0"..."9"
-        guard let first = name.unicodeScalars.first, name.unicodeScalars.count <= maximumNameLength,
-            letters.contains(first)
-        else {
+        guard let first = name.unicodeScalars.first, letters.contains(first) else {
             return false
         }
         return name.unicodeScalars.allSatisfy { letters.contains($0) || digits.contains($0) || $0 == "-" || $0 == "_" }

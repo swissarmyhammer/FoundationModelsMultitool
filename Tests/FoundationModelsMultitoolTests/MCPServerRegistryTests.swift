@@ -151,6 +151,19 @@ struct MCPServerRegistryTests {
         #expect(try await storage.loadServers().isEmpty)
     }
 
+    /// The name rule has no length: the MCP schema gives none for the name of
+    /// a server, and the name is the noun of its tools.
+    @Test("add accepts a name of 65 characters")
+    func addAcceptsALongName() async throws {
+        let name = "a" + String(repeating: "b", count: 64)
+        let entry = MCPServerEntry(name: name, transport: .stdio(command: "/bin/x", args: [], env: [:]))
+        let (storage, registry) = Self.registry()
+
+        _ = try await registry.add(entry)
+
+        #expect(try await storage.loadServers().map(\.name) == [name])
+    }
+
     @Test("an error text names the key of a literal secret but never its value")
     func anErrorTextHasNoSecretValue() {
         let error = MCPServerRegistryError.literalSecret(server: "remote", key: .header("Authorization"))

@@ -180,8 +180,9 @@ enum UnknownToolHint {
         }
     }
 
-    /// The maximum number of name-resemblance matches a hint shows.
-    private static let resemblanceSuggestionLimit = 3
+    /// The maximum number of name-resemblance matches a hint shows: one page
+    /// of ``SuggestionList``.
+    private static let resemblanceSuggestionLimit = SuggestionList.pageSize
 
     /// The number of catalog-relevance matches a hint shows — exactly the
     /// best one.
@@ -202,14 +203,14 @@ enum UnknownToolHint {
     /// guess.
     private static let relevanceSuggestionLimit = 1
 
-    /// The greatest number of verbs a group-call hint names.
+    /// The greatest number of verbs a group-call hint names: one page of
+    /// ``SuggestionList``.
     ///
-    /// A group lists paths and no blocks, so it can afford more names than
-    /// tier 1 shows, and a model that called the group holds the right group
-    /// already; what it lacks is the verb. Past this count the hint names
-    /// how many verbs it does not show and points at `searchTools`, so a
-    /// wide group never floods the error and the cut is never silent.
-    private static let groupVerbLimit = 8
+    /// A model that called the group holds the right group already; what it
+    /// lacks is the verb. Past this count the hint names how many verbs it
+    /// does not show and points at `searchTools`, so a wide group never floods
+    /// the error and the cut is never silent.
+    private static let groupVerbLimit = SuggestionList.pageSize
 
     /// The minimum name-resemblance score for an entry to count as a close
     /// match at all — below this, tier 1 has nothing and ranking falls

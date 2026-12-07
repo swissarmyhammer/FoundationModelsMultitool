@@ -11,8 +11,8 @@ import Testing
 /// Driven end to end through `MultiTool.call`, because the notice is a fact
 /// about a whole run — which `tools.*` calls it made, and what it handed
 /// back — and a test that poked the ledger directly would prove the arithmetic
-/// while proving that no snippet reaches it. The one bound no snippet can reach
-/// is graded on the ledger itself, at the end.
+/// while proving that no snippet reaches it. The cases of many values are
+/// graded on the ledger itself, at the end.
 ///
 /// The notice text is read from ``ToolReturnLedger/uncarriedReturnNotice``
 /// rather than restated here, for ``RepairDirective/closingLine``'s reason: a
@@ -144,30 +144,42 @@ struct ToolReturnLedgerTests {
         #expect(output == "\"nothing was called here\"")
     }
 
-    // MARK: - The bound no snippet can reach
+    // MARK: - Many values
 
-    @Test("a run whose recorded values pass the bound judges nothing rather than guessing")
-    func aLedgerPastItsBoundJudgesNothing() async throws {
-        // The check is bounded, and past the bound it stays silent instead of
-        // reporting on a comparison it did not make. Reached here directly:
-        // a snippet large enough to cross the bound would grade the fixture's
-        // size rather than this rule.
+    /// The count of values in the tests of many values: more than the 512
+    /// values that bounded the ledger before. Each value has three digits, thus
+    /// no value is inside another one.
+    private static let manyValues = (100...700).map { InterpreterValue.number(Double($0)) }
+
+    @Test("a run that recorded many values still gets the notice when its answer carries none of them")
+    func manyRecordedValuesStillJudge() async throws {
         let ledger = ToolReturnLedger()
-        let wide = InterpreterValue.array(
-            (0...ToolReturnLedger.maximumRecordedValues).map { .number(Double($0)) }
-        )
-        ledger.record(wide)
-
-        #expect(ledger.notice(forReturnValue: .string("a sentence carrying none of that")) == nil)
-    }
-
-    @Test("a run that recorded one value still judges the answer beside it")
-    func aLedgerInsideItsBoundStillJudges() async throws {
-        // The control for the bound above: the same ledger, one value under it,
-        // reports.
-        let ledger = ToolReturnLedger()
-        ledger.record(.number(Double(ToolReturnLedger.maximumRecordedValues)))
+        ledger.record(.array(Self.manyValues))
 
         #expect(ledger.notice(forReturnValue: .string("a sentence carrying none of that")) != nil)
+    }
+
+    @Test("a run that recorded many values gets no notice when its answer carries the last of them")
+    func manyRecordedValuesFindTheCarriedOne() async throws {
+        let ledger = ToolReturnLedger()
+        ledger.record(.array(Self.manyValues))
+
+        #expect(ledger.notice(forReturnValue: .string("the count is 700 today")) == nil)
+    }
+
+    @Test("an answer of many values gets the notice when it carries none of the recorded value")
+    func manyReturnedValuesStillJudge() async throws {
+        let ledger = ToolReturnLedger()
+        ledger.record(.string("the recorded text"))
+
+        #expect(ledger.notice(forReturnValue: .array(Self.manyValues)) != nil)
+    }
+
+    @Test("an answer of many values gets no notice when one of them is inside the recorded value")
+    func manyReturnedValuesFindTheCarriedOne() async throws {
+        let ledger = ToolReturnLedger()
+        ledger.record(.string("there were 650 issues"))
+
+        #expect(ledger.notice(forReturnValue: .array(Self.manyValues)) == nil)
     }
 }

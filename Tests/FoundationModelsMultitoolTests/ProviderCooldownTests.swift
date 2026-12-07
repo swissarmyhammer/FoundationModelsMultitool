@@ -2,9 +2,9 @@ import Foundation
 @testable import FoundationModelsMultitool
 import Testing
 
-/// Tests for the cooldown of a provider after HTTP 429: the time of the
-/// cooldown from the `Retry-After` header, the skip of a provider in its
-/// cooldown, and the end of the cooldown.
+/// Tests for the cooldown of a provider after HTTP 429 or 503: the time of the
+/// cooldown from the `Retry-After` header (RFC 9110, section 10.2.3), the skip
+/// of a provider in its cooldown, and the end of the cooldown.
 ///
 /// Each chain gets a ``ManualClock``. Its time moves only when the test calls
 /// `sleep`, and that call does not wait in real time. A `WebStub` answers each
@@ -14,17 +14,19 @@ struct ProviderCooldownTests {
     /// The status of a rate limit.
     private static let rateLimitStatus = 429
 
-    /// The time of a cooldown when the response has no `Retry-After` header.
-    private static let defaultCooldown = Duration.seconds(60)
-
-    /// The longest cooldown, also for a longer `Retry-After` time.
-    private static let maximumCooldown = Duration.seconds(600)
+    /// The status of a service that is not available.
+    private static let unavailableStatus = 503
 
     /// A `Retry-After` value in seconds, below the maximum.
     private static let shortRetrySeconds = 5
 
-    /// A `Retry-After` value in seconds, above the maximum.
+    /// A `Retry-After` value in seconds of one day: the store had a maximum of
+    /// 10 minutes before.
     private static let longRetrySeconds = 86_400
+
+    /// A `Retry-After` value in seconds that is larger than the largest
+    /// `Int64`.
+    private static let hugeRetrySeconds = "99999999999999999999999"
 
     /// A time that is shorter than the short `Retry-After` time by one second.
     private static let oneSecondBeforeShortEnd = Duration.seconds(4)
@@ -37,6 +39,19 @@ struct ProviderCooldownTests {
 
     /// An HTTP date in the IMF-fixdate form.
     private static let httpDate = "Wed, 21 Oct 2015 07:28:00 GMT"
+
+    /// ``httpDate`` in the obsolete RFC 850 form, with a two-digit year.
+    private static let rfc850Date = "Wednesday, 21-Oct-15 07:28:00 GMT"
+
+    /// ``httpDate`` in the obsolete form of the C function `asctime()`. The day
+    /// has two characters: a space and the digit for a day below 10.
+    private static let asctimeDate = "Wed Oct 21 07:28:00 2015"
+
+    /// A day below 10 in the `asctime()` form, with the space of the padding.
+    private static let asctimeShortDay = "Sun Nov  6 08:49:37 1994"
+
+    /// The time of ``asctimeShortDay`` as seconds after 1970-01-01 00:00:00 UTC.
+    private static let asctimeShortDayEpochSeconds: TimeInterval = 784_111_777
 
     /// The time of ``httpDate`` as seconds after 1970-01-01 00:00:00 UTC.
     private static let httpDateEpochSeconds: TimeInterval = 1_445_412_480
@@ -90,15 +105,32 @@ struct ProviderCooldownTests {
         status: WebStub.okStatus, headers: ["Content-Type": "text/plain"],
         body: Data("Result\thttps://result.example/1".utf8))
 
-    /// A `429` reply.
+    /// A reply that asks for a wait.
     ///
-    /// - Parameter retryAfter: The value of the `Retry-After` header, or
-    ///   `nil` for a reply with no such header.
+    /// - Parameters:
+    ///   - status: The status of the reply. The default is HTTP 429.
+    ///   - retryAfter: The value of the `Retry-After` header, or `nil` for a
+    ///     reply with no such header.
     /// - Returns: The reply.
-    private static func rateLimitReply(retryAfter: String? = nil) -> WebStubReply {
+    private static func rateLimitReply(status: Int = rateLimitStatus, retryAfter: String? = nil) -> WebStubReply {
         var headers = ["Content-Type": "text/plain"]
         headers[retryAfterHeader] = retryAfter
-        return .respond(status: rateLimitStatus, headers: headers, body: Data("slow down".utf8))
+        return .respond(status: status, headers: headers, body: Data("slow down".utf8))
+    }
+
+    /// Makes a chain over ``providers()`` whose first provider gives `reply`,
+    /// searches two times, and gives the outcome of the second search.
+    ///
+    /// - Parameters:
+    ///   - reply: The reply of `braveHTML`.
+    ///   - stub: Set to the stub, for the count of the requests.
+    /// - Returns: The outcome of the second search.
+    /// - Throws: When an endpoint is not a URL.
+    private static func secondSearch(after reply: WebStubReply) async throws -> (SearchOutcome, WebStub) {
+        let stub = WebStub(routes: [endpoint("braveHTML"): reply, endpoint("duckDuckGoHTML"): hitsReply])
+        let chain = try chain(stub, clock: ManualClock())
+        _ = await chain.search(SearchQuery(text: "swift"))
+        return (await chain.search(SearchQuery(text: "swift")), stub)
     }
 
     /// The number of requests that `stub` got for the provider `name`.
@@ -124,17 +156,35 @@ struct ProviderCooldownTests {
 
     // MARK: - The skip
 
-    @Test("HTTP 429 with no Retry-After starts a 60 second cooldown, and the next search skips the provider")
-    func rateLimitWithoutRetryAfterStartsDefaultCooldown() async throws {
-        let stub = WebStub(routes: [
-            Self.endpoint("braveHTML"): Self.rateLimitReply(), Self.endpoint("duckDuckGoHTML"): Self.hitsReply
-        ])
-        let chain = try Self.chain(stub, clock: ManualClock())
-        _ = await chain.search(SearchQuery(text: "swift"))
-        let outcome = await chain.search(SearchQuery(text: "swift"))
-        #expect(outcome.hitNotes == ["braveHTML: skipped, rate limited for 60 more seconds."])
+    /// The service gave no time, thus the provider is skipped only in the
+    /// search that got the reply.
+    @Test("HTTP 429 with no Retry-After starts no cooldown, and the next search asks the provider again")
+    func rateLimitWithoutRetryAfterStartsNoCooldown() async throws {
+        let (outcome, stub) = try await Self.secondSearch(after: Self.rateLimitReply())
+        #expect(outcome.hitNotes == ["braveHTML: skipped, blocked (HTTP 429)."])
+        #expect(Self.requestCount(stub, "braveHTML") == 2)
+    }
+
+    @Test("HTTP 503 with Retry-After starts a cooldown, and the next search skips the provider")
+    func unavailableWithRetryAfterStartsCooldown() async throws {
+        let (outcome, stub) = try await Self.secondSearch(
+            after: Self.rateLimitReply(status: Self.unavailableStatus, retryAfter: String(Self.shortRetrySeconds)))
+        #expect(outcome.hitNotes == ["braveHTML: skipped, the service asked for a wait of 5 more seconds."])
         #expect(Self.requestCount(stub, "braveHTML") == 1)
-        #expect(Self.requestCount(stub, "duckDuckGoHTML") == 2)
+    }
+
+    @Test("HTTP 503 with no Retry-After starts no cooldown")
+    func unavailableWithoutRetryAfterStartsNoCooldown() async throws {
+        let (_, stub) = try await Self.secondSearch(after: Self.rateLimitReply(status: Self.unavailableStatus))
+        #expect(Self.requestCount(stub, "braveHTML") == 2)
+    }
+
+    /// The end of the cooldown is the time of the store plus a time that is
+    /// larger than each `Int64` number of seconds.
+    @Test("a Retry-After larger than each Int64 number starts a cooldown and does not stop the process")
+    func hugeRetryAfterSaturates() async throws {
+        let (_, stub) = try await Self.secondSearch(after: Self.rateLimitReply(retryAfter: Self.hugeRetrySeconds))
+        #expect(Self.requestCount(stub, "braveHTML") == 1)
     }
 
     @Test("HTTP 429 with Retry-After: 5 starts a 5 second cooldown, and the provider gets a request after it")
@@ -148,7 +198,7 @@ struct ProviderCooldownTests {
         _ = await chain.search(SearchQuery(text: "swift"))
         try await clock.sleep(for: Self.oneSecondBeforeShortEnd)
         let during = await chain.search(SearchQuery(text: "swift"))
-        #expect(during.hitNotes == ["braveHTML: skipped, rate limited for 1 more second."])
+        #expect(during.hitNotes == ["braveHTML: skipped, the service asked for a wait of 1 more second."])
         #expect(Self.requestCount(stub, "braveHTML") == 1)
         try await clock.sleep(for: Self.pastShortEnd - Self.oneSecondBeforeShortEnd)
         let after = await chain.search(SearchQuery(text: "swift"))
@@ -159,7 +209,7 @@ struct ProviderCooldownTests {
     @Test("a cooldown skip is a block, thus the correction ends with the step to wait")
     func cooldownSkipGivesWaitStep() async throws {
         let stub = WebStub(routes: [
-            Self.endpoint("braveHTML"): Self.rateLimitReply(),
+            Self.endpoint("braveHTML"): Self.rateLimitReply(retryAfter: String(Self.shortRetrySeconds)),
             Self.endpoint("duckDuckGoHTML"): .respond(
                 status: WebStub.okStatus, headers: ["Content-Type": "text/plain"],
                 body: Data(FakeSearchAdapter.challengeMarker.utf8))
@@ -168,7 +218,7 @@ struct ProviderCooldownTests {
         _ = await chain.search(SearchQuery(text: "swift"))
         let outcome = await chain.search(SearchQuery(text: "swift"))
         let expected = [
-            WebSearchChain.correctionLead, "braveHTML: rate limited for 60 more seconds.",
+            WebSearchChain.correctionLead, "braveHTML: the service asked for a wait of 5 more seconds.",
             "duckDuckGoHTML: blocked by a challenge page.", WebSearchChain.correctionWaitStep
         ].joined(separator: " ")
         #expect(outcome == .correction(expected))
@@ -177,9 +227,9 @@ struct ProviderCooldownTests {
 
     // MARK: - The time of a cooldown
 
-    @Test("no Retry-After gives the default cooldown of 60 seconds")
-    func missingRetryAfterGivesDefault() {
-        #expect(ProviderCooldowns.cooldown(forRetryAfter: nil, at: Date()) == Self.defaultCooldown)
+    @Test("no Retry-After gives no time")
+    func missingRetryAfterGivesNoTime() {
+        #expect(ProviderCooldowns.cooldown(forRetryAfter: nil, at: Date()) == nil)
     }
 
     @Test("Retry-After as a number of seconds gives that time")
@@ -202,14 +252,33 @@ struct ProviderCooldownTests {
         #expect(ProviderCooldowns.cooldown(forRetryAfter: Self.httpDate, at: after) == .zero)
     }
 
-    @Test("a Retry-After time above the cap gives the cap of 10 minutes")
-    func longRetryAfterIsCapped() {
+    @Test("a Retry-After of one day gives one day")
+    func longRetryAfterIsKept() {
         let cooldown = ProviderCooldowns.cooldown(forRetryAfter: String(Self.longRetrySeconds), at: Date())
-        #expect(cooldown == Self.maximumCooldown)
+        #expect(cooldown == .seconds(Self.longRetrySeconds))
     }
 
-    @Test("a Retry-After value that is not a number and not an HTTP date gives the default cooldown")
-    func unreadableRetryAfterGivesDefault() {
-        #expect(ProviderCooldowns.cooldown(forRetryAfter: "soon", at: Date()) == Self.defaultCooldown)
+    @Test("a Retry-After value that is not a number and not an HTTP date gives no time")
+    func unreadableRetryAfterGivesNoTime() {
+        #expect(ProviderCooldowns.cooldown(forRetryAfter: "soon", at: Date()) == nil)
+    }
+
+    /// RFC 9110, section 5.6.7: a recipient MUST accept all three forms of an
+    /// HTTP date.
+    @Test("Retry-After in each obsolete form of an HTTP date gives the time to that date", arguments: [
+        rfc850Date, asctimeDate,
+    ])
+    func obsoleteHTTPDateIsParsed(_ value: String) {
+        let date = Date(timeIntervalSince1970: Self.httpDateEpochSeconds)
+        let now = date.addingTimeInterval(-TimeInterval(Self.secondsBeforeHTTPDate))
+        #expect(ProviderCooldowns.cooldown(forRetryAfter: value, at: now) == .seconds(Self.secondsBeforeHTTPDate))
+    }
+
+    @Test("Retry-After in the asctime form with a day below 10 gives the time to that date")
+    func asctimeShortDayIsParsed() {
+        let date = Date(timeIntervalSince1970: Self.asctimeShortDayEpochSeconds)
+        let now = date.addingTimeInterval(-TimeInterval(Self.secondsBeforeHTTPDate))
+        let cooldown = ProviderCooldowns.cooldown(forRetryAfter: Self.asctimeShortDay, at: now)
+        #expect(cooldown == .seconds(Self.secondsBeforeHTTPDate))
     }
 }

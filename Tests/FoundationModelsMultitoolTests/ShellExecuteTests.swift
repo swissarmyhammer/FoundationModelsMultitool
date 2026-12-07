@@ -805,8 +805,8 @@ struct ShellExecuteTests {
     }
 
     /// A background command is named by `execute` and the first line of its
-    /// command, cut short, thus the pending sentence says what runs.
-    @Test("the call description of a command is execute and its first line, cut short")
+    /// command, thus the pending sentence says what runs.
+    @Test("the call description of a command is execute and its full first line")
     func theCallDescriptionNamesTheCommand() throws {
         let verb = makeVerb(over: try makeState())
         let long = "python -m pytest tests/forms_tests/tests/test_forms.py -x -q --maxfail=1 --tb=short"
@@ -814,7 +814,7 @@ struct ShellExecuteTests {
         #expect(verb.callDescription(for: ExecuteArguments(command: "ls -la\necho done").generatedContent)
             == "execute ls -la")
         #expect(verb.callDescription(for: ExecuteArguments(command: long).generatedContent)
-            == "execute " + long.prefix(CallDescription.maximumTextLength) + "…")
+            == "execute " + long)
     }
 
     /// A standby snippet while a background command runs names the command

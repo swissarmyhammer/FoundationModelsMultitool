@@ -1,11 +1,18 @@
-// `ProviderCooldowns` — the cooldown of a search provider after HTTP 429
-// (web.md § "Fallback").
+// `ProviderCooldowns` — the cooldown of a search provider after HTTP 429 or
+// 503 (web.md § "Fallback").
 //
-// A provider that sends HTTP 429 gets a cooldown. During the cooldown, the
-// chain sends no request to that provider, thus the chain does not make the
-// block of the provider longer. The time of the cooldown comes from the
-// `Retry-After` header of the response, else it is ``defaultCooldown``. It is
-// never longer than ``maximumCooldown``.
+// A provider that sends HTTP 429 (RFC 6585, section 4) or 503 (RFC 9110,
+// section 15.6.4) with a `Retry-After` header gets a cooldown. During the
+// cooldown, the chain sends no request to that provider, thus the chain does
+// not make the block of the provider longer. The time of the cooldown is the
+// time of the header, as the service gives it (RFC 9110, section 10.2.3), with
+// no maximum: the service knows when it accepts a request again.
+//
+// **No time, no cooldown.** A response with no `Retry-After`, or with a value
+// that is not a number and not an HTTP date, gives no time. Then the provider
+// is skipped only in the search that got the response, and the next search
+// asks it again. A default time would be a number with no source. The one
+// place of this rule is `cooldown(forRetryAfter:at:)`.
 //
 // The store lives as long as its `WebSearchChain`, thus as long as the
 // `WebContext` that holds the chain. The store reads the time from an
@@ -20,19 +27,10 @@ import Synchronization
 /// short read and write of one dictionary, with no suspension point, and each
 /// copy of the `Sendable` chain struct must share one store.
 final class ProviderCooldowns: Sendable {
-    /// The number of seconds in ``defaultCooldown``.
-    private static let defaultCooldownSeconds: Int64 = 60
-
-    /// The number of seconds in ``maximumCooldown``: 10 minutes.
-    private static let maximumCooldownSeconds: Int64 = 600
-
-    /// The time of a cooldown when the response gives no `Retry-After` time
-    /// that the store can read.
-    static let defaultCooldown = Duration.seconds(defaultCooldownSeconds)
-
-    /// The longest cooldown: 10 minutes. A longer `Retry-After` time gives
-    /// this time.
-    static let maximumCooldown = Duration.seconds(maximumCooldownSeconds)
+    /// The longest time that a `Duration` holds in whole seconds. A
+    /// `Retry-After` time that is longer gives this time: the provider then
+    /// waits for the life of the store.
+    static let longestCooldown = Duration.seconds(Int64.max)
 
     /// The time since the store was made, read from the clock of the store.
     private let elapsed: @Sendable () -> Duration
@@ -66,57 +64,113 @@ final class ProviderCooldowns: Sendable {
         }
     }
 
-    /// Starts the cooldown of a provider that sent HTTP 429. A new cooldown
-    /// replaces the cooldown that the provider had.
+    /// Starts the cooldown of a provider that sent HTTP 429 or 503, when the
+    /// response gives a time. A new cooldown replaces the cooldown that the
+    /// provider had. A response with no time starts no cooldown — see the
+    /// header of this file.
     ///
     /// - Parameters:
     ///   - name: The name of the provider.
     ///   - retryAfter: The `Retry-After` header of the response, or `nil`
     ///     when the response has none.
     func startCooldown(of name: String, retryAfter: String?) {
-        let end = elapsed() + Self.cooldown(forRetryAfter: retryAfter, at: .now)
+        guard let delay = Self.cooldown(forRetryAfter: retryAfter, at: .now) else { return }
+        let now = elapsed()
+        let end = delay > Self.longestCooldown - now ? Self.longestCooldown : now + delay
         ends.withLock { $0[name] = end }
     }
 
     /// The time of a cooldown for a `Retry-After` header.
     ///
-    /// The header is a number of seconds (`120`) or an HTTP date in the
-    /// IMF-fixdate form (`Wed, 21 Oct 2015 07:28:00 GMT`), RFC 9110,
-    /// section 10.2.3. The obsolete date forms of RFC 9110 give the default.
+    /// The header is a number of seconds (`120`) or an HTTP date (RFC 9110,
+    /// section 10.2.3). RFC 9110, section 5.6.7: a recipient MUST accept all
+    /// three forms of an HTTP date — the IMF-fixdate
+    /// (`Sun, 06 Nov 1994 08:49:37 GMT`), the obsolete RFC 850 form
+    /// (`Sunday, 06-Nov-94 08:49:37 GMT`), and the obsolete form of `asctime()`
+    /// (`Sun Nov  6 08:49:37 1994`).
     ///
     /// - Parameters:
     ///   - retryAfter: The header, or `nil` when the response has none.
     ///   - now: The time of the response, which an HTTP date is compared to.
-    /// - Returns: The time of the header, at most ``maximumCooldown``. A date
-    ///   in the past gives zero. No header, and a header that is not a number
-    ///   and not an HTTP date, give ``defaultCooldown``.
-    static func cooldown(forRetryAfter retryAfter: String?, at now: Date) -> Duration {
-        guard let text = retryAfter?.trimmingCharacters(in: .whitespaces) else { return defaultCooldown }
-        let delay = seconds(in: text) ?? dateDelay(in: text, after: now) ?? defaultCooldown
-        return min(delay, maximumCooldown)
+    /// - Returns: The time of the header, with no maximum. A date in the past
+    ///   gives zero. A number that is larger than each `Int64` gives
+    ///   ``longestCooldown``. No header, and a header that is not a number and
+    ///   not an HTTP date, give `nil`: the one place of the rule "no time, no
+    ///   cooldown" — see the header of this file.
+    static func cooldown(forRetryAfter retryAfter: String?, at now: Date) -> Duration? {
+        guard let text = retryAfter?.trimmingCharacters(in: .whitespaces) else { return nil }
+        return seconds(in: text) ?? HTTPDate.date(in: text, now: now).map { .seconds(max($0.timeIntervalSince(now), 0)) }
     }
 
     /// Reads a `Retry-After` value that is a number of seconds.
     ///
     /// - Parameter text: The value, with no whitespace at the start or the
     ///   end.
-    /// - Returns: The time, or `nil` when the value is not a whole number of
+    /// - Returns: The time, ``longestCooldown`` for a number that is larger
+    ///   than each `Int64`, or `nil` when the value is not a whole number of
     ///   zero or more.
     private static func seconds(in text: String) -> Duration? {
-        guard !text.isEmpty, text.allSatisfy(\.isASCIIDigit), let seconds = Int64(text) else { return nil }
-        return .seconds(seconds)
+        guard !text.isEmpty, text.allSatisfy(\.isASCIIDigit) else { return nil }
+        return Int64(text).map { .seconds($0) } ?? longestCooldown
     }
+}
 
-    /// Reads a `Retry-After` value that is an HTTP date.
+/// The three forms of an HTTP date of RFC 9110, section 5.6.7.
+enum HTTPDate {
+    /// The pattern of the IMF-fixdate: `Sun, 06 Nov 1994 08:49:37 GMT`.
+    private static let imfFixdatePattern = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+
+    /// The pattern of the obsolete RFC 850 form: `Sunday, 06-Nov-94 08:49:37 GMT`.
+    private static let rfc850Pattern = "EEEE, dd-MMM-yy HH:mm:ss 'GMT'"
+
+    /// The pattern of the obsolete form of `asctime()`, after each run of
+    /// spaces became one space: `Sun Nov 6 08:49:37 1994`.
+    private static let asctimePattern = "EEE MMM d HH:mm:ss yyyy"
+
+    /// RFC 9110, section 5.6.7: a two-digit year that appears to be more than
+    /// 50 years in the future is the most recent year in the past with the
+    /// same last two digits.
+    private static let twoDigitYearFutureLimit = 50
+
+    /// The number of years in a century: the span of the years that two
+    /// digits can name.
+    private static let yearsInACentury = 100
+
+    /// Reads an HTTP date in one of its three forms.
     ///
     /// - Parameters:
     ///   - text: The value, with no whitespace at the start or the end.
-    ///   - now: The time that the date is compared to.
-    /// - Returns: The time from `now` to the date, zero for a date in the
-    ///   past, or `nil` when the value is not an HTTP date.
-    private static func dateDelay(in text: String, after now: Date) -> Duration? {
-        guard let date = try? Date(text, strategy: .http) else { return nil }
-        return .seconds(max(date.timeIntervalSince(now), 0))
+    ///   - now: The time that a two-digit year is read near.
+    /// - Returns: The date, or `nil` when the value is in no form.
+    static func date(in text: String, now: Date) -> Date? {
+        let oneSpace = text.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+        for pattern in [imfFixdatePattern, rfc850Pattern, asctimePattern] {
+            if let date = formatter(pattern, now: now).date(from: oneSpace) {
+                return date
+            }
+        }
+        return nil
+    }
+
+    /// A formatter of one pattern in GMT, with the English names of the days
+    /// and the months.
+    ///
+    /// - Parameters:
+    ///   - pattern: The pattern.
+    ///   - now: The time that a two-digit year is read near.
+    /// - Returns: The formatter.
+    private static func formatter(_ pattern: String, now: Date) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = pattern
+        formatter.isLenient = false
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? calendar.timeZone
+        formatter.calendar = calendar
+        formatter.twoDigitStartDate = calendar.date(
+            byAdding: .year, value: twoDigitYearFutureLimit - yearsInACentury, to: now)
+        return formatter
     }
 }
 

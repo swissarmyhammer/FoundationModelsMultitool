@@ -1893,11 +1893,13 @@ public struct MultiTool: GraphQLEndpointTool {
     ///   - name: the (unknown) name `docs()` was called with.
     ///   - candidates: every known tool path to compare against.
     ///   - limitingTo: the maximum number of suggestions to return. Defaults
-    ///     to `3`.
+    ///     to one page of ``SuggestionList``.
     /// - Returns: up to `limitingTo` candidates, nearest first; `sorted`'s
     ///   guaranteed stability keeps ties in `candidates`' original
     ///   (catalog) order.
-    private static func nearestMatches(to name: String, among candidates: [String], limitingTo: Int = 3) -> [String] {
+    private static func nearestMatches(
+        to name: String, among candidates: [String], limitingTo: Int = SuggestionList.pageSize
+    ) -> [String] {
         candidates
             .map { ($0, levenshteinDistance($0, name)) }
             .sorted { $0.1 < $1.1 }

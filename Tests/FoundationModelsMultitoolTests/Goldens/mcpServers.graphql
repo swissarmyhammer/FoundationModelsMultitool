@@ -112,7 +112,7 @@ input MCPServerSettingInput {
 """A new MCP server: give a command (STDIO) or a url (HTTP), not both."""
 input AddMCPServerInput {
   """
-  A name has 1 to 64 characters: lower-case letters, digits, - and _. The first character is a letter.
+  A name has lower-case letters, digits, - and _. The first character is a letter.
   """
   name: String!
 

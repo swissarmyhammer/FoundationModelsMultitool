@@ -155,10 +155,22 @@ public struct WebFetchPolicy: Sendable, Equatable {
     /// The maximum number of redirect hops for one request.
     public var maxRedirects: Int
 
+    /// The redirect limit of the Fetch standard (WHATWG), section 4.5
+    /// "HTTP-redirect fetch": "If request's redirect count is 20, then return
+    /// a network error." The browsers use this limit, thus a page that a
+    /// browser opens is not refused here.
+    public static let fetchStandardRedirectLimit = 20
+
     /// Makes a fetch policy.
     ///
     /// The policy has no time limit. The one time limit of a web request is
     /// the tool-level timeout of the `runCode` call that makes it.
+    ///
+    /// The default of `maxBytes` has no source: no standard and no service
+    /// gives the size of a page. It stays until the user decides the open
+    /// question of card 01M978CSHFVV5R00C3J442P8YS: a page with no default
+    /// size limit (the body goes to a file of the page cache), or a size that
+    /// the host must give.
     ///
     /// - Parameters:
     ///   - maxBytes: The maximum number of body bytes to read from one
@@ -166,11 +178,11 @@ public struct WebFetchPolicy: Sendable, Equatable {
     ///   - userAgent: The `User-Agent` of a request that does not set its
     ///     own. The default is ``packageUserAgent``.
     ///   - maxRedirects: The maximum number of redirect hops. The default is
-    ///     10.
+    ///     ``fetchStandardRedirectLimit``.
     public init(
         maxBytes: Int = 5_242_880,
         userAgent: String = WebFetchPolicy.packageUserAgent,
-        maxRedirects: Int = 10
+        maxRedirects: Int = WebFetchPolicy.fetchStandardRedirectLimit
     ) {
         self.maxBytes = maxBytes
         self.userAgent = userAgent

@@ -204,9 +204,32 @@ struct SnippetRepairTests {
         #expect(repaired == nil)
     }
 
-    @Test("the edits stop at the most edits")
-    func theEditsStopAtTheMost() {
-        // Each edit moves the error one line further and none parses.
+    /// A fake snippet of seven lines with one slip on each line: the edit of
+    /// a step fixes the first slip, and the parser blames the line of the next
+    /// slip.
+    private static let sevenSlips = Array(repeating: "b", count: 7).joined(separator: "\n")
+
+    @Test("the same slip on seven lines is repaired on each: the count of the edits has no limit")
+    func aSlipOnEachOfSevenLinesIsRepaired() {
+        let repaired = SnippetRepair.repair(
+            Self.sevenSlips,
+            check: { code in
+                let lines = code.components(separatedBy: "\n")
+                return lines.firstIndex(of: "b").map { .fails(line: $0 + 1) } ?? .parses
+            },
+            candidates: { code in
+                var lines = code.components(separatedBy: "\n")
+                guard let index = lines.firstIndex(of: "b") else { return [] }
+                lines[index] = "a"
+                return [.init(code: lines.joined(separator: "\n"), note: "fixed line \(index + 1)")]
+            })
+        #expect(repaired?.code == Array(repeating: "a", count: 7).joined(separator: "\n"))
+    }
+
+    @Test("the edits stop when the parser blames a line after the last line of the code")
+    func theEditsStopAtTheLastLine() {
+        // Each edit moves the error one line further and none parses. The code
+        // has one line, thus a later line is no progress.
         let repaired = SnippetRepair.repair(
             "",
             check: { .fails(line: $0.count + 1) },

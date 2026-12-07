@@ -22,14 +22,12 @@ import FoundationModelsExtras
 // the background as one run (task `^6nnykct`).
 
 /// The short description of one background call that a pending envelope and
-/// a standby answer name it by: the verb, and the first line of its main
-/// argument, cut to ``maximumTextLength`` characters.
+/// a standby answer name it by: the verb, and the full first line of its main
+/// argument. No count of characters cuts the line: a cut with no source can
+/// hide the part of a command that tells two calls apart.
 enum CallDescription {
 
-    /// The most characters of the main argument a description keeps.
-    static let maximumTextLength = 60
-
-    /// `verb` and the first non-blank line of `text`, cut with `…`.
+    /// `verb` and the first non-blank line of `text`.
     ///
     /// - Parameters:
     ///   - verb: The name of the verb, such as `execute`.
@@ -41,8 +39,7 @@ enum CallDescription {
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty } ?? ""
         guard !line.isEmpty else { return verb }
-        let cut = line.count > maximumTextLength ? line.prefix(maximumTextLength) + "…" : Substring(line)
-        return "\(verb) \(cut)"
+        return "\(verb) \(line)"
     }
 
     /// The string `field` of `arguments`, or `nil`.

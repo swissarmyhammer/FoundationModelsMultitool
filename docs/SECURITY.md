@@ -143,9 +143,10 @@ as it gets file access from the files capability. The web verbs are such tools.
   address. One address in a blocked range (for example a loopback, private,
   link-local, or multicast address) is sufficient for a refusal. The
   link-local range includes the cloud metadata address `169.254.169.254`. The
-  guard also checks each redirect hop, and it stops a request after
-  `WebFetchPolicy.maxRedirects` hops (default 10, the default argument of
-  `WebFetchPolicy.init`). A refusal is a `correction`
+  guard also checks each redirect hop. It stops a request at the first hop
+  back to a URL of its chain (RFC 9110, section 15.4), and after
+  `WebFetchPolicy.maxRedirects` hops (default 20, the limit of the Fetch
+  standard, section 4.5 "HTTP-redirect fetch"). A refusal is a `correction`
   value that the snippet reads, not a thrown error.
 - **Known limit: DNS rebinding.** The guard resolves the host, and then
   `URLSession` resolves it again to connect. A DNS server that gives a

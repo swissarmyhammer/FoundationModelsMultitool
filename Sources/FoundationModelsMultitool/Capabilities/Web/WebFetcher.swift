@@ -64,6 +64,10 @@ enum WebFetchFailure: CorrectiveFailure, Equatable, Sendable {
     /// The request made more redirect hops than the limit.
     case tooManyRedirects(url: String, limit: Int)
 
+    /// A redirect hop went back to a URL of the chain: a loop (RFC 9110,
+    /// section 15.4).
+    case redirectLoop(url: String, repeated: String)
+
     /// The request failed before a response came, for example because the
     /// host did not accept the connection, or because the task of the call
     /// was cancelled.
@@ -82,6 +86,8 @@ enum WebFetchFailure: CorrectiveFailure, Equatable, Sendable {
             refusal.correctiveMessage
         case .tooManyRedirects(let url, let limit):
             "The request made more than \(limit) redirects: \(url)"
+        case .redirectLoop(let url, let repeated):
+            "The request redirects in a loop back to \(repeated): \(url)"
         case .network(let url, let reason):
             "The request to \(url) failed: \(reason)"
         case .notText(let contentType):
@@ -251,6 +257,8 @@ final class WebFetcher: Sendable {
                 return .failure(failure)
             }
             return try .success(await read(bytes, response: response))
+        } catch let error as URLError where error.code == .httpTooManyRedirects {
+            return .failure(redirects.failure ?? .tooManyRedirects(url: target, limit: policy.maxRedirects))
         } catch {
             return .failure(redirects.failure ?? .network(url: target, reason: error.localizedDescription))
         }

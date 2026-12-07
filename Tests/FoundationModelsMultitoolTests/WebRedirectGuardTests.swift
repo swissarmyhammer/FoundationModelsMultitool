@@ -3,7 +3,8 @@ import Foundation
 import Testing
 
 /// Tests for the redirect check of `WebFetcher`: the guard checks each
-/// redirect hop, and the fetcher stops after `maxRedirects` hops.
+/// redirect hop, the fetcher stops a loop at its first repeated URL, and the
+/// fetcher stops after `maxRedirects` hops.
 ///
 /// A `WebStub` answers each request, thus no test uses the network.
 @Suite("WebRedirectGuard")
@@ -55,7 +56,7 @@ struct WebRedirectGuardTests {
     }
 
     @Test("a chain of exactly maxRedirects hops is followed to its page")
-    func tenHopsAreFollowed() async throws {
+    func hopsToTheLimitAreFollowed() async throws {
         let hops = WebFetchPolicy().maxRedirects
         let stub = try Self.chainStub(hops: hops)
         let result = try await stub.makeFetcher()
@@ -65,8 +66,32 @@ struct WebRedirectGuardTests {
         #expect(body.bytes == Self.finalBody)
     }
 
-    @Test("the eleventh redirect hop is refused")
-    func eleventhHopIsRefused() async throws {
+    /// The Fetch standard (WHATWG), section 4.5 "HTTP-redirect fetch": a
+    /// request whose redirect count is 20 gives a network error.
+    @Test("the default limit is the 20 redirects of the Fetch standard")
+    func defaultLimitIsTheFetchStandard() {
+        #expect(WebFetchPolicy().maxRedirects == WebFetchPolicy.fetchStandardRedirectLimit)
+        #expect(WebFetchPolicy.fetchStandardRedirectLimit == 20)
+    }
+
+    /// RFC 9110, section 15.4: a client SHOULD detect cyclical redirections.
+    /// The loop has two URLs, thus the count of the limit is not reached.
+    @Test("a redirect back to a URL of the chain is refused as a loop at its first repeat")
+    func redirectLoopIsRefused() async throws {
+        let stub = try WebStub(routes: [
+            Self.hopURL(0): .redirect(location: #require(URL(string: Self.hopURL(1)))),
+            Self.hopURL(1): .redirect(location: #require(URL(string: Self.hopURL(0)))),
+        ])
+        let result = try await stub.makeFetcher()
+            .load(WebStub.request(to: Self.hopURL(0)))
+        #expect(throws: WebFetchFailure.redirectLoop(url: Self.hopURL(0), repeated: Self.hopURL(0))) {
+            try result.get()
+        }
+        #expect(stub.requestedURLs == [Self.hopURL(0), Self.hopURL(1)])
+    }
+
+    @Test("the hop after maxRedirects hops is refused")
+    func hopAfterTheLimitIsRefused() async throws {
         let limit = WebFetchPolicy().maxRedirects
         let stub = try Self.chainStub(hops: limit + 1)
         let result = try await stub.makeFetcher()

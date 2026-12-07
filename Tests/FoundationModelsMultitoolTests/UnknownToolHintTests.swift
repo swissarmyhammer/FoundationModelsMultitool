@@ -436,11 +436,12 @@ struct UnknownToolHintTests {
     /// A path that is neither an entry nor a group of the notes surface.
     private static let noGroupPath = "nothing"
 
-    /// The greatest number of verbs a group-call hint names, written out
-    /// here on purpose. A test that read the limit off `UnknownToolHint`
-    /// would hold whatever that constant said, which is the one thing this
-    /// guard must not do.
-    private static let groupVerbLimit = 8
+    /// The greatest number of names a hint gives, written out here on
+    /// purpose: a page of the rule of the user, each list gives pages of 10
+    /// (card 01M988B2M8R3ZCWRV2Z9W21DQJ). A test that read the limit off
+    /// `SuggestionList` would hold whatever that constant said, which is the
+    /// one thing this guard must not do.
+    private static let groupVerbLimit = 10
 
     /// The group name of the catalog the limit test builds, which holds one
     /// verb more than the limit.
@@ -505,8 +506,46 @@ struct UnknownToolHintTests {
         #expect(resolution.tier != .groupCall)
     }
 
-    @Test("a group-call hint names the first eight verbs at most, and says how many it does not show")
-    func groupCallHintNamesAtMostEightVerbs() async throws {
+    /// Makes a registry with one group of one verb more than a page.
+    ///
+    /// - Returns: The registry.
+    /// - Throws: What the builder throws.
+    private static func wideRegistry() throws -> MultiTool.Registry {
+        let tools: [any Tool] = (1...(groupVerbLimit + 1)).map { number in
+            CatalogEntryTool(name: "verb\(number)", description: "Verb \(number) of the wide group.")
+        }
+        return try MultiTool.Builder(mode: .open).addGroup(named: wideGroup, tools).buildRegistry()
+    }
+
+    @Test("a name-resemblance hint names a page of ten close matches")
+    func resemblanceHintNamesAPageOfMatches() async throws {
+        let registry = try Self.wideRegistry()
+        let missing = "\(Self.wideGroup).verb"
+
+        let resolution = try #require(
+            await Self.hint(
+                message: "tools.\(missing) is not a function",
+                snippet: "return tools.\(missing)();",
+                over: registry
+            )
+        )
+
+        #expect(resolution.suggestedPaths.count == Self.groupVerbLimit, "text was: \(resolution.text)")
+    }
+
+    @Test("docs of an unknown name names a page of ten close matches")
+    func docsOfAnUnknownNameNamesAPageOfMatches() async throws {
+        let multiTool = MultiTool(registry: try Self.wideRegistry())
+
+        let output = try await multiTool.call(arguments: RunCodeArguments(code: "return docs('\(Self.wideGroup).verbz');"))
+
+        let text = try JSONDecoder().decode(String.self, from: Data(output.utf8))
+        let names = try #require(text.split(separator: ":").last).split(separator: ",")
+        #expect(names.count == Self.groupVerbLimit, "text was: \(text)")
+    }
+
+    @Test("a group-call hint names the first ten verbs at most, and says how many it does not show")
+    func groupCallHintNamesAtMostAPageOfVerbs() async throws {
         let verbCount = Self.groupVerbLimit + 1
         let tools: [any Tool] = (1...verbCount).map { number in
             CatalogEntryTool(name: "verb\(number)", description: "Verb \(number) of the wide group.")
