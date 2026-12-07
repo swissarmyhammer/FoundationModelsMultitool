@@ -39,21 +39,14 @@ enum SessionsToolText {
     /// the `id`, as `archive session` and `unarchive session` do.
     static let editedSessionReference = optionalSessionReference + " A change of archived needs the id."
 
-    /// The `id` guide of `fork session` (D205).
-    static let forkSourceReference = """
-        Optional. \(sessionReference) The default is your session, forked at this call. Another session is forked \
-        at its last completed turn.
+    /// The `id` guide of `show session`.
+    static let shownSessionReference = """
+        Optional. \(sessionReference) With no id, you get the list of the sessions.
         """
 
-    /// The `id` guide of `archive session`.
-    static let archivedSessionReference = sessionReference + " You can archive any session that you can see."
-
-    /// The `id` guide of `unarchive session`: a short id and a slug name
-    /// only an archived session (D204 (c)).
-    static let unarchivedSessionReference = """
-        The archived session: its id or short id, with or without @, or @ and its slug. A short id and a slug \
-        name only an archived session that you can see.
-        """
+    /// The `id` guide of `remove session`, `archive session` and
+    /// `unarchive session`.
+    static let requiredSessionReference = sessionReference + " You can give any session that you can see."
 
     /// The name of the `cwd` argument of `list sessions`.
     static let cwdParameter = "cwd"

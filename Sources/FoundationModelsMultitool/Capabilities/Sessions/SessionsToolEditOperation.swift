@@ -30,15 +30,11 @@ struct EditSession {
     var id: String?
 
     /// The new title.
-    @Guide(description: "Optional. The new title.")
+    @Guide(description: SessionsToolText.optionalTitle)
     var title: String?
 
     /// The full list of the tags after the call.
-    @Guide(
-        description: """
-            Optional. The full list of the tags: a tag that is not in the list goes away, and an empty list removes \
-            each tag.
-            """)
+    @Guide(description: SessionsToolText.fullTagList)
     var tags: [String]?
 
     /// Whether the session is in the Pinned list.
@@ -48,8 +44,7 @@ struct EditSession {
     /// Whether the session is archived.
     @Guide(
         description: """
-            Optional. `edit session`: true to archive the session, as `archive session` does, false to unarchive it; \
-            it needs the id. `search sessions`: true to also search the archived sessions; the default is false.
+            Optional. True to archive the session, as `archive session` does, false to unarchive it. It needs the id.
             """)
     var archived: Bool?
 }

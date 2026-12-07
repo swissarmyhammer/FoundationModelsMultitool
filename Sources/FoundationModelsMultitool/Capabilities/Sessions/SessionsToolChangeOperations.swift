@@ -48,33 +48,22 @@ struct AddSession {
     /// The working folder of the new session.
     @Guide(
         description: """
-            Optional. The absolute path of a folder. ~ expands. `add session`: the existing folder of the new \
-            session; the default is your folder. `continue external session`: the folder of the new session; the \
-            default is the folder of the source session. Each other operation: the folder of the sessions to find; \
-            the default is each folder. Only `add session` does not take . for your folder.
+            Optional. The absolute path of the existing folder of the new session. ~ expands. The default is your \
+            folder.
             """)
     var folder: String?
 
     /// The first message of the new session.
-    @Guide(description: "The first message. The new agent sees only this text.")
+    @Guide(description: SessionsToolText.messageText)
     @OperationParam(aliases: ["firstMessage", "prompt", "text"])
     var message: String
 
     /// The tags of the new session.
-    @Guide(
-        description: """
-            The tags. `add session`: the tags of the new session. `tag session`: the tags to add. `untag session`: \
-            the tags to remove. `edit session`: the full list of the tags, and an empty list removes each tag. Only \
-            `tag session` and `untag session` need it.
-            """)
+    @Guide(description: SessionsToolText.fullTagList)
     var tags: [String]?
 
     /// The title of the new session.
-    @Guide(
-        description: """
-            The title. `add session`: the title of the new session. `edit session` and `rename session`: the new \
-            title. Only `rename session` needs it.
-            """)
+    @Guide(description: SessionsToolText.optionalTitle)
     var title: String?
 }
 
@@ -282,7 +271,7 @@ extension UnpinSession {
         """)
 struct RemoveSession {
     /// The session to archive: its id, its short id or its slug.
-    @Guide(description: SessionsToolText.archivedSessionReference)
+    @Guide(description: SessionsToolText.requiredSessionReference)
     var id: String
 }
 
@@ -306,7 +295,7 @@ extension RemoveSession {
         """)
 struct ArchiveSession {
     /// The session to archive: its id, its short id or its slug.
-    @Guide(description: SessionsToolText.archivedSessionReference)
+    @Guide(description: SessionsToolText.requiredSessionReference)
     var id: String
 }
 
@@ -330,12 +319,12 @@ extension ArchiveSession {
     verb: "unarchive", noun: "session",
     description: """
         Unarchive a session: show it again in the lists. It stays a recorded session until a client opens it. \
-        Its transcript and its inbox are as they were.
+        Its transcript and its inbox are as they were. A short id and a slug name only an archived session.
         """)
 struct UnarchiveSession {
     /// The archived session: its id, or its short id or its slug, which
     /// name only an archived session.
-    @Guide(description: SessionsToolText.unarchivedSessionReference)
+    @Guide(description: SessionsToolText.requiredSessionReference)
     var id: String
 }
 

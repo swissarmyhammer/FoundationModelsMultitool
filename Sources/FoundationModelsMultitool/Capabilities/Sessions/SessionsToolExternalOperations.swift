@@ -179,19 +179,11 @@ struct ExternalSessionReading: Sendable {
         """)
 struct ListExternalSessions {
     /// The source agent.
-    @Guide(
-        description: """
-            The source agent: claude-code or codex. Only `list external sessions` and `count external sessions` can \
-            have no source, and then they use each source.
-            """)
+    @Guide(description: SessionsToolText.optionalSource)
     var source: String?
 
     /// The working folder of the sessions.
-    @Guide(
-        description: """
-            Optional. The absolute path of the working folder of the sessions, or . for the folder of your session. \
-            ~ expands. The default is each folder.
-            """)
+    @Guide(description: SessionsToolText.foundFolder)
     var folder: String?
 
     /// Whether the automated sessions also show.
@@ -239,15 +231,11 @@ extension ListExternalSessions {
         """)
 struct CountExternalSessions {
     /// The source agent.
-    @Guide(description: "Optional. The source agent: claude-code or codex. The default is each source.")
+    @Guide(description: SessionsToolText.optionalSource)
     var source: String?
 
     /// The working folder of the sessions.
-    @Guide(
-        description: """
-            Optional. The absolute path of the working folder of the sessions, or . for the folder of your session. \
-            ~ expands. The default is each folder.
-            """)
+    @Guide(description: SessionsToolText.foundFolder)
     var folder: String?
 }
 
@@ -283,11 +271,11 @@ extension CountExternalSessions {
         """)
 struct ReadExternalSession {
     /// The source agent.
-    @Guide(description: "The source agent: claude-code or codex.")
+    @Guide(description: SessionsToolText.requiredSource)
     var source: String
 
     /// The id of the session.
-    @Guide(description: "The id of the session that list external sessions gives.")
+    @Guide(description: SessionsToolText.externalSessionReference)
     var id: String
 
     /// The first turn to give.
@@ -299,11 +287,7 @@ struct ReadExternalSession {
     var turns: Int?
 
     /// The number of the first message to give, in place of turns.
-    @Guide(
-        description: """
-            Optional. The number of the first message to give, from 1. Use it with limit, and not with fromTurn or \
-            turns.
-            """)
+    @Guide(description: SessionsToolText.messageOffset)
     var offset: Int?
 
     /// The entry id of the first message to give, in place of turns.
@@ -368,11 +352,11 @@ extension ReadExternalSession {
         """)
 struct ContinueExternalSession {
     /// The source agent.
-    @Guide(description: "The source agent: claude-code or codex.")
+    @Guide(description: SessionsToolText.requiredSource)
     var source: String
 
     /// The id of the session.
-    @Guide(description: "The id of the session that list external sessions gives.")
+    @Guide(description: SessionsToolText.externalSessionReference)
     var id: String
 
     /// The working folder of the new session.
@@ -423,7 +407,7 @@ extension ContinueExternalSession {
         """)
 struct RebuildExternalSessionIndex {
     /// The source agent.
-    @Guide(description: "The source agent: claude-code or codex.")
+    @Guide(description: SessionsToolText.requiredSource)
     var source: String
 }
 
