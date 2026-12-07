@@ -46,6 +46,9 @@ struct MCPElicitationTests {
     /// noun its verbs render under.
     private static let serverName = "loopback"
 
+    /// The name of the tool that asks two questions in one call.
+    private static let twiceElicitingToolName = "elicitTwice"
+
     /// The two transports every wire case runs over.
     private static let transports: [MCPTransportKind] = [.inMemory, .http]
 
@@ -1985,6 +1988,73 @@ struct MCPElicitationTests {
             #expect(returned.contains(Self.holdingRunAnswer), "the snippet returned: \(returned)")
             #expect(returned.contains(Self.acceptText), "the snippet returned: \(returned)")
             #expect(await snippetRun.sink.questions.count == Self.oneQuestion)
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
+    // MARK: - A question before the event stream
+
+    /// `HTTPClientTransport` opens its event stream in a task of its own, and
+    /// the connect does not wait for it. Thus a server can ask its question
+    /// before the client has an event stream, and the question must still
+    /// arrive. The sdk lost such a question before, and the call then waited
+    /// with no end.
+    ///
+    /// The order is fixed: the loopback holds the `GET` of the client, the
+    /// tool asks its first question, the question goes to the server
+    /// transport, the `GET` goes on, and the event stream is served. Then the
+    /// tool asks its second question in the same call. The test does not
+    /// check on which stream a question comes: the two questions of one call
+    /// go on the same stream, in their order. Thus when the second question
+    /// came and the first one did not, the first one is lost. The check then
+    /// fails, and the disconnect ends the call: the test does not hang.
+    @Test("a question that a server asks before the event stream of the client is open reaches the client")
+    func aQuestionBeforeTheEventStreamReachesTheClient() async throws {
+        let questions = (first: "before the event stream", second: "after the event stream")
+        let scripted = ScriptedServer()
+        let questionSent = TestGate()
+        let eventStreamRelease = TestGate()
+        let loopback = LoopbackHTTPServer(
+            serving: scripted,
+            beforeEventStream: { try? await eventStreamRelease.wait() },
+            wrapServerTransport: {
+                SendReportingTransport(wrapping: $0, reporting: CreateElicitation.name, to: questionSent)
+            })
+        await scripted.addTwiceElicitingTool(
+            named: Self.twiceElicitingToolName, messages: questions,
+            requestedSchema: ScriptedServer.elicitEchoRequestedSchema,
+            beforeSecond: { [weak loopback] in
+                try? await questionSent.wait()
+                eventStreamRelease.open()
+                await loopback?.waitUntilServingEventStream()
+            })
+        let probe = HandlerProbe(responding: Self.scriptedAccept)
+        let secondArrival = TestGate()
+        let server = MCPTestSupport.makeServer(
+            name: Self.serverName,
+            elicitationHandler: { request in
+                let response = await probe.answer(request)
+                if request.message == questions.second {
+                    secondArrival.open()
+                }
+                return response
+            })
+        let transport = try await MCPTestSupport.clientTransport(over: loopback)
+        try await MCPTestSupport.closingOnFailure(transport) {
+            try await server.connect(via: transport)
+        }
+        try await MCPTestSupport.withConnection(of: server) {
+            #expect(await !loopback.isServingEventStream)
+            let call = try await EventRace.watch(
+                { try await server.call(name: Self.twiceElicitingToolName, arguments: [:]) },
+                untilOpen: secondArrival, orFail: "the call ended before its second question arrived")
+
+            let arrived = await probe.requests.map(\.message)
+            try #require(
+                arrived == [questions.first, questions.second],
+                "the question that the server asked before the event stream was open is lost")
+            let result = try await call.task.value
+            #expect(Self.rendered(result).contains(Self.acceptText))
         }
         withExtendedLifetime(scripted) {}
     }

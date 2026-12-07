@@ -98,8 +98,9 @@ public actor LoopbackHTTPServer {
 
     /// Whether a standalone SSE stream (a `GET`) is being served.
     ///
-    /// A server-initiated message goes to that stream only, so a test that
-    /// elicits or notifies waits for this reading before it calls.
+    /// The first such stream also gets each message that the server sent
+    /// before it. Thus a test waits for this reading only when it must know
+    /// the order of the stream and its next step.
     public private(set) var isServingEventStream = false
 
     /// Whether ``stop()`` ran. No stream starts after it.
@@ -109,6 +110,13 @@ public actor LoopbackHTTPServer {
     /// standalone SSE stream. `handle(_:)` resumes each of them when the
     /// stream starts, and ``stop()`` ends each of them.
     private let eventStreamWaiters = WaitList<Void>()
+
+    /// Awaited for each `GET`, before the server transport gets it. A test
+    /// holds the event stream here.
+    private let beforeEventStream: @Sendable () async -> Void
+
+    /// Makes the transport that ``scripted`` starts on, from ``transport``.
+    private let wrapServerTransport: @Sendable (StatefulHTTPServerTransport) -> any Transport
 
     /// Waits until a standalone SSE stream (a `GET`) is being served.
     ///
@@ -124,9 +132,24 @@ public actor LoopbackHTTPServer {
 
     /// Creates a loopback over `scripted`, not yet started.
     ///
-    /// - Parameter scripted: The server to serve.
-    public init(serving scripted: ScriptedServer) {
+    /// - Parameters:
+    ///   - scripted: The server to serve.
+    ///   - beforeEventStream: Awaited for each `GET`, before the server
+    ///     transport gets it. A cancel of its task must end it. The default
+    ///     holds nothing.
+    ///   - wrapServerTransport: Makes the transport that `scripted` starts
+    ///     on, from the server transport of this loopback. A test that must
+    ///     know what the server sent gives a wrapper. Each HTTP request still
+    ///     goes to the server transport itself. The default gives the server
+    ///     transport with no wrapper.
+    public init(
+        serving scripted: ScriptedServer,
+        beforeEventStream: @escaping @Sendable () async -> Void = {},
+        wrapServerTransport: @escaping @Sendable (StatefulHTTPServerTransport) -> any Transport = { $0 }
+    ) {
         self.scripted = scripted
+        self.beforeEventStream = beforeEventStream
+        self.wrapServerTransport = wrapServerTransport
         self.transport = StatefulHTTPServerTransport()
         self.host = Self.hostPrefix + UUID().uuidString.lowercased()
     }
@@ -149,7 +172,7 @@ public actor LoopbackHTTPServer {
     public func start() async throws -> (endpoint: URL, configuration: URLSessionConfiguration) {
         try await Self.concurrencyGate.acquire()
         do {
-            try await scripted.start(transport: transport)
+            try await scripted.start(transport: wrapServerTransport(transport))
         } catch {
             await Self.concurrencyGate.release()
             throw error
@@ -203,8 +226,12 @@ public actor LoopbackHTTPServer {
     /// - Parameter request: The request, converted from the `URLRequest`.
     /// - Returns: What the server transport answered.
     func handle(_ request: HTTPRequest) async -> HTTPResponse {
+        let isEventStreamRequest = request.method == Self.eventStreamMethod
+        if isEventStreamRequest {
+            await beforeEventStream()
+        }
         let response = await transport.handleRequest(request)
-        if request.method == Self.eventStreamMethod, case .stream = response {
+        if isEventStreamRequest, case .stream = response {
             isServingEventStream = true
             eventStreamWaiters.resumeAll()
         }
