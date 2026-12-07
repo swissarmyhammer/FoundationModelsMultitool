@@ -20,10 +20,14 @@ struct SessionsConformanceTests {
         listFilterNames.keys.filter { $0 != "agent" }.map { name in
             GraphQLCatalogOneSidedName(name, onlyIn: .tool, reason: "SessionFilter has it until ^5aq3yh1")
         } + [
-            GraphQLCatalogOneSidedName("filter", onlyIn: .endpoint, reason: "SessionFilter goes away with ^5aq3yh1")
+            GraphQLCatalogOneSidedName("filter", onlyIn: .endpoint, reason: "SessionFilter goes away with ^5aq3yh1"),
+            GraphQLCatalogOneSidedName(cursorName, onlyIn: .tool, reason: "the pages of the endpoint are sessionPage"),
         ])
 
-    /// Each parameter of `list sessions`, with its name in the `SessionFilter`
+    /// The parameter of `list sessions` that names a page, and not a filter.
+    private static let cursorName = "cursor"
+
+    /// Each filter of `list sessions`, with its name in the `SessionFilter`
     /// of the endpoint.
     private static let listFilterNames = [
         "cwd": "cwd", "agent": "agentId", "tag": "tag", "kind": "kind", "state": "state", "parent": "parentId",
@@ -73,7 +77,7 @@ struct SessionsConformanceTests {
         #expect(problems.filter { $0 != Self.filterObjectProblem } == [])
     }
 
-    @Test("the filter of the endpoint has each parameter of list sessions, and no more")
+    @Test("the filter of the endpoint has each filter of list sessions, and no more")
     func theFilterHasEachParameter() throws {
         let directory = InMemorySessionDirectory()
         let list = try #require(
@@ -81,7 +85,7 @@ struct SessionsConformanceTests {
         let schema = try buildSchema(source: SessionsGraph.endpoint(of: directory).schema)
         let filter = try #require(schema.getType(name: "SessionFilter") as? GraphQLInputObjectType)
 
-        #expect(Set(list.parameters.map(\.name)) == Set(Self.listFilterNames.keys))
+        #expect(Set(list.parameters.map(\.name)) == Set(Self.listFilterNames.keys).union([Self.cursorName]))
         #expect(try Set(filter.fields().keys) == Set(Self.listFilterNames.values))
     }
 }

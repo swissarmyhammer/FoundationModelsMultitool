@@ -55,6 +55,11 @@ sessions.archived
     edit session: Optional. True to archive the session, as `archive session` does, false to unarchive it. It needs the id.
     search sessions: Optional. True to also search the archived sessions. The default is false.
 
+sessions.cursor
+  operations: list sessions, list external sessions
+  text:
+    Optional. The cursor that the answer before gives when more sessions match. Give the same filters with it. Each other text is refused. With no cursor, the list starts at the newest session.
+
 sessions.entry
   operations: read session, read external session
   text:
@@ -77,17 +82,16 @@ sessions.id
     edit session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session. A change of archived needs the id.
     remove session, archive session: The session: its id or short id, with or without @, or @ and its slug. You can archive any session that you can see.
     unarchive session: The archived session: its id or short id, with or without @, or @ and its slug. A session that is not archived is refused.
-    fork session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session, forked at this call. Another session is forked at its last completed turn.
+    fork session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session, forked at this call. With an id, also your own, the session is forked at its last completed turn.
     read external session, continue external session: The id of the session that `list external sessions` gives.
 
 sessions.limit
   operations: list sessions, read session, search sessions, list external sessions, read external session
-  reason: The maximum is different, and one operation counts messages or turns.
+  reason: The search has a default, and one operation counts messages or turns.
   text:
-    list sessions, read session: Optional. The most items to give: 1 to 100. The default is 20.
+    list sessions, read session, list external sessions: Optional. The most items to give, 1 or more. An answer with a limit that does not fit in your context is cut. With no limit, the answer has the items that fit, and the next call for the rest.
     search sessions: Optional. The most sessions of this server to give, 1 or more. The default is 20. The sessions of other agents do not count.
-    list external sessions: Optional. The most sessions to give: 1 to 50. The default is 20.
-    read external session: Optional. With offset or entry, the most messages to give: 1 to 100, and the default is 20. With none of the two, another name of turns.
+    read external session: Optional. With offset or entry, the most messages to give, 1 or more. With none of the two, another name of turns. An answer with a limit that does not fit in your context is cut. With no limit, the read gives what fits, and the next call for the rest.
 
 sessions.message
   operations: send message, reply message, add session, fork session

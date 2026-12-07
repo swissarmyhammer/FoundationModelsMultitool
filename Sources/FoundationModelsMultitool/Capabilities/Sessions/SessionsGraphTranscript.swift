@@ -23,7 +23,7 @@ struct SessionsGraphMessagesArguments: Codable, Sendable {
     /// The entry id of the first message, or `nil` for none.
     let entry: String?
 
-    /// The most messages, or `nil` for the default.
+    /// The most messages, or `nil` for each message.
     let limit: Int?
 
     /// True to include the thoughts of the agent, or `nil` for false.
@@ -178,8 +178,7 @@ extension SessionsGraphAPI {
                         + "first message of the page then has the number that the entry has now. NOT_FOUND when the "
                         + "session has no such entry. An empty text is no entry.")
             Argument("limit", at: \.limit)
-                .defaultValue(SessionQuery.defaultLimit)
-                .description("The most messages to give: 1 to \(SessionsToolInput.maximumListLimit).")
+                .description("The most messages to give, 1 or more. None: each message from the first one.")
             Argument("thoughts", at: \.thoughts)
                 .defaultValue(false)
                 .description("True to include the thoughts of the agent. The numbers of the messages are the same.")

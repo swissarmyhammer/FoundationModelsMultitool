@@ -121,6 +121,20 @@ extension SessionsToolText {
         singleLine("\(text) is not a message address. Give \(own: addressForms). \(own: findSessionSentence)")
     }
 
+    /// The corrective of a message address with no `@` that is the short id of
+    /// no session: for example a folder, or the short id of an archived
+    /// session.
+    ///
+    /// - Parameter text: The address.
+    /// - Returns: The corrective, which names each form of an address.
+    static func notAShortID(_ text: String) -> String {
+        singleLine(
+            """
+            \(text) is not a message address: it has no @, and it is the short id of no session that you can see and \
+            that is not archived. Give \(own: addressForms). \(own: findSessionSentence)
+            """)
+    }
+
     /// The corrective of a text that is not a message id.
     ///
     /// - Parameter text: The text.
@@ -129,13 +143,14 @@ extension SessionsToolText {
         singleLine("\(text) is not a message id. A message id is a ULID of 26 characters. \(own: findMessageSentence)")
     }
 
-    /// The corrective of a reply to an id that no message to the caller has.
+    /// The corrective of a reply to an id that no message to the caller has,
+    /// or whose sender the caller cannot see.
     ///
     /// - Parameter id: The id.
     /// - Returns: The corrective, which names `readInbox` and `sendMessage`.
     static func unknownMessage(_ id: MailID) -> String {
         """
-        You got no message with the id \(id). \(findMessageSentence) \
+        You got no message with the id \(id) from a sender that you can see. \(findMessageSentence) \
         To write to a session with no message to answer, call \(sendMessageVerb).
         """
     }

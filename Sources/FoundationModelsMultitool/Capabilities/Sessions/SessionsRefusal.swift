@@ -17,8 +17,8 @@ import FoundationModelsExtras
 struct SessionsRefusal: CodedError {
     /// What the call does wrong. The raw value is the code of the endpoint.
     enum Kind: String, CaseIterable, Sendable {
-        /// A reference names no session that the caller can see. A hidden
-        /// session and a missing session give the same refusal.
+        /// A reference names nothing that the caller can use. A hidden session
+        /// and a missing session give the same refusal.
         case notFound = "NOT_FOUND"
 
         /// An id argument is not a message id.
@@ -125,8 +125,8 @@ struct SessionsRefusal: CodedError {
         /// The sharer could not read, make, update or stop a share.
         case shareFailed = "SHARE_FAILED"
 
-        /// The host cannot read the sessions of the source agent: the user
-        /// gave no access to their folder.
+        /// The host cannot read the sessions of the source agent: it does not
+        /// know the source, or the user gave no access to their folder.
         case noSourceAccess = "NO_SOURCE_ACCESS"
 
         /// The server has no external session host, so it cannot read or

@@ -378,7 +378,7 @@ struct SessionsGraphExternalTests {
         let reply = try await setup.run(Self.continueMutation)
 
         #expect(reply.codes == [SessionsRefusal.Kind.noSourceAccess.rawValue])
-        #expect(reply.messages == [SessionsToolText.noExternalSourceAccess(Host.claudeCode)])
+        #expect(reply.messages == [SessionsToolText.unreadableExternalSource(Host.claudeCode)])
         #expect(reply.messages.first?.contains("Allow Access to Claude Code Sessions…") == true)
     }
 
@@ -564,7 +564,7 @@ struct SessionsGraphExternalTests {
         let reply = try await setup.run(Self.rebuildMutation)
 
         #expect(reply.codes == [SessionsRefusal.Kind.noSourceAccess.rawValue])
-        #expect(reply.messages == [SessionsToolText.noExternalSourceAccess(Host.codex)])
+        #expect(reply.messages == [SessionsToolText.unreadableExternalSource(Host.codex)])
     }
 
     @Test("an external client cannot rebuild the index, and the host gets no call")

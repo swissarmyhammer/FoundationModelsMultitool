@@ -10,13 +10,17 @@
 // decides if a call is accepted, or what a call removes, is in the text of the
 // parameter, and not only in the description of the operation.
 
-import FoundationModelsExtras
-
 extension SessionsToolText {
-    /// The `limit` guide of `list sessions` and `read session`.
+    /// The `limit` guide of each list of sessions and of `read session`.
     static let itemLimit = """
-        Optional. The most items to give: 1 to \(SessionsToolInput.maximumListLimit). The default is \
-        \(SessionQuery.defaultLimit).
+        Optional. The most items to give, 1 or more. An answer with a limit that does not fit in your context is cut. \
+        With no limit, the answer has the items that fit, and the next call for the rest.
+        """
+
+    /// The `cursor` guide of each list of sessions.
+    static let pageCursor = """
+        Optional. The cursor that the answer before gives when more sessions match. Give the same filters with it. \
+        Each other text is refused. With no cursor, the list starts at the newest session.
         """
 
     /// The `thoughts` guide of a read and of an export.

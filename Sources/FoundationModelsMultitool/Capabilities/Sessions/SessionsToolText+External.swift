@@ -60,8 +60,9 @@ extension SessionsToolText {
 
     /// The `limit` guide of `read external session`.
     static let externalReadLimit = """
-        Optional. With offset or entry, the most messages to give: 1 to \(SessionsToolInput.maximumListLimit), and \
-        the default is \(SessionQuery.defaultLimit). With none of the two, another name of turns.
+        Optional. With offset or entry, the most messages to give, 1 or more. With none of the two, another name of \
+        turns. An answer with a limit that does not fit in your context is cut. With no limit, the read gives what \
+        fits, and the next call for the rest.
         """
 
     /// The corrective of an external session operation on a server whose
@@ -79,12 +80,6 @@ extension SessionsToolText {
 
     /// The line of `list external sessions` when no session matches.
     static let noExternalSession = "No session of another agent matches."
-
-    /// The line of `list external sessions` when more sessions follow the
-    /// page.
-    static let moreExternalSessions = """
-        More sessions match. Give a larger limit, a source or a folder to see them.
-        """
 
     /// The command of the UI that gives access to the sessions of a source.
     ///
@@ -108,8 +103,18 @@ extension SessionsToolText {
             """)
     }
 
-    /// The corrective of a source whose sessions the host cannot read, and
-    /// the line of `list external sessions` for that source.
+    /// The corrective of a call for a source whose sessions the host cannot
+    /// read: the host does not know the source, or it has no access.
+    ///
+    /// - Parameter source: The source agent.
+    /// - Returns: The text, which tells the agent to check the source, and then
+    ///   to ask the user.
+    static func unreadableExternalSource(_ source: String) -> String {
+        let cause: SessionsToolLine = "This server does not know the source \(word: source), or it has no access to it."
+        return singleLine("\(cause) Check the source first. \(own: noExternalSourceAccess(source))")
+    }
+
+    /// The line of `list external sessions` for a source with no access.
     ///
     /// - Parameter source: The source agent.
     /// - Returns: The text, which tells the agent to ask the user.
@@ -252,20 +257,22 @@ extension SessionsToolText {
         """
     }
 
-    /// The answer of `list external sessions`: one line for each session,
-    /// one line for each source with no access, one line of the index state
+    /// The answer of `list external sessions`: one line for each session, the
+    /// next call when more sessions match, one line for each source with no access, one line of the index state
     /// when the index is not complete, and ``externalListAdvice``.
     ///
     /// - Parameter page: The page of the host.
     /// - Returns: The answer.
-    static func externalSessionList(_ page: ExternalSessionPage) -> String {
+    static func externalSessionList(_ page: ExternalSessionPage) -> SessionsToolPageText {
         let sessionLines = page.sessions.isEmpty ? [noExternalSession] : page.sessions.map(externalSessionLine)
-        let moreLines = page.nextCursor == nil ? [] : [moreExternalSessions]
+        let next = page.nextCursor.map { moreSessions(op: ListExternalSessions.opString, cursor: $0) }
+        let moreLines = [next].compactMap(\.self)
         let accessLines = page.unreadableSources.map(noExternalSourceAccess)
         // A list of one folder gives the progress of that folder, else the progress of each root.
         let state = page.folderIndexState ?? page.indexState
         let indexLines = state.isComplete ? [] : [incompleteIndexLine(state)]
-        return (sessionLines + moreLines + accessLines + indexLines + [externalListAdvice]).joined(separator: "\n")
+        let lines = sessionLines + moreLines + accessLines + indexLines + [externalListAdvice]
+        return SessionsToolPageText(text: lines.joined(separator: "\n"), next: next)
     }
 
     /// The line of one external session: `<source> <id> <date> – <facts>
@@ -311,28 +318,28 @@ extension SessionsToolText {
     ///
     /// - Parameter reading: The turns of the range.
     /// - Returns: The answer.
-    static func externalSessionText(_ reading: ExternalSessionReading) -> String {
+    static func externalSessionText(_ reading: ExternalSessionReading) -> SessionsToolPageText {
         let name = sessionName(reading.session)
         let facts = externalSessionFactLines(reading.summary)
         let factTexts = facts.isEmpty ? [] : [facts.joined(separator: "\n")]
         guard let first = reading.turns.first, let last = reading.turns.last else {
-            guard let count = reading.lastTurnOfSession, count > 0 else {
-                return ([singleLine("\(name) has no turns.")] + factTexts).joined(separator: "\n\n")
-            }
-            return ([singleLine("\(name) has \(count) turns. Give a fromTurn from 1 to \(count).")] + factTexts)
-                .joined(separator: "\n\n")
+            let count = reading.lastTurnOfSession ?? 0
+            let header =
+                count > 0
+                ? singleLine("\(name) has \(count) turns. Give a fromTurn from 1 to \(count).")
+                : singleLine("\(name) has no turns.")
+            return SessionsToolPageText(text: ([header] + factTexts).joined(separator: "\n\n"), next: nil)
         }
         let header = singleLine("\(name): turns \(first.number) to \(last.number).")
         let turnTexts = reading.turns.map { turn in
             (["Turn \(turn.number)"] + turn.lines).joined(separator: "\n")
         }
-        let tail: [String]
-        if let next = reading.nextTurn {
-            tail = ["More turns follow. To read more, use \(ReadExternalSession.opString) with fromTurn \(next)."]
-        } else {
-            tail = ["This is the last turn of the session."]
+        let next = reading.nextTurn.map {
+            "More turns follow. To read more, use \(ReadExternalSession.opString) with fromTurn \($0)."
         }
-        return ([header] + factTexts + turnTexts + tail).joined(separator: "\n\n")
+        let tail = next ?? "This is the last turn of the session."
+        return SessionsToolPageText(
+            text: ([header] + factTexts + turnTexts + [tail]).joined(separator: "\n\n"), next: next)
     }
 
     /// The line of one entry of an external session in the text of a read,

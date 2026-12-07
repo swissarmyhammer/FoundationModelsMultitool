@@ -394,7 +394,7 @@ type Query {
   ): GrepResult!
 
   """
-  The cursor of the newest change. Read the files, then subscribe to changes after it.
+  The cursor of the newest change. To follow the changes: Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor. You can get a change that the state already has: read the changed object again.
   """
   cursor: String!
 }
@@ -451,7 +451,7 @@ type Mutation {
 
 type Subscription {
   """
-  The changes of the file tree after a cursor. RESYNC_REQUIRED ends it when a change after the cursor is lost: read the files and the cursor again, then subscribe with that cursor.
+  The changes of the file tree after a cursor. You can get a change that your state already has: read the file of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
   """
   changes(
     """

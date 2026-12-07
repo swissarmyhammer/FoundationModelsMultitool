@@ -259,12 +259,21 @@ has no guard. A host that mounts the shell must accept these rights, or use
   - An MCP server tool, `git.diff`, `web.fetch` or `shell.execute` that a host
     mounts directly on a session. A diff with one change has an exact choice, as
     `runCode`: the old text has priority over the new text. A diff with more
-    changes has a choice that always fits when the smallest form of each change
-    fits, but it is not always the best one. In 5 of 884 checks of a diff with the
-    tokenizer of gemma-3-270m, such a choice cut a text that another choice shows
-    whole. The exact choice would count the complete diff one time for each
-    combination of its texts. Now the number of these counts does not grow with
-    each change. In addition, the counter reads each change alone four times.
+    changes has a choice that is not always the best one. In 5 of 884 checks of a
+    diff with the tokenizer of gemma-3-270m, such a choice cut a text that another
+    choice shows whole. The exact choice would count the complete diff one time
+    for each combination of its texts. Now the number of these counts does not
+    grow with each change. In addition, the counter reads each change alone four
+    times.
+
+    Such a diff can also be larger than the free tokens although another choice
+    fits. A fixed number of counts cannot find each choice that fits for each
+    possible token counter. The tests compare with all choices for a counter that
+    divides the number of characters, UTF-16 units or UTF-8 bytes by a number, and
+    for one that makes groups of characters of one kind. An estimate of 1/4 token for an ASCII character
+    and 2/3 token for each other one gave 338 tokens in a room of 337, and another
+    choice had 337. In 9651 checks with the tokenizers of gemma-3-270m and Qwen3.5
+    there was no such diff.
 - **Values in a snippet** — a value that a `tools.*` call gives to a snippet
   has no character limit, because it uses no tokens of the model. This is true
   for the result of an MCP server tool, the texts of `tools.git.diff`, the page

@@ -52,8 +52,10 @@ struct SessionShareOutcome: Sendable, Equatable {
 @Operation(
     verb: "share", noun: "session",
     description: """
-        Share a session as a read-only link over iCloud sharing. Gives the link and the state of the share, not \
-        the content. A session that has a share already gives its share, with no change.
+        Share a session as a read-only link, which by default lets anyone with the link read all its content, also \
+        its later turns. It uses iCloud sharing. The content has the thoughts and the tool output, if you do not \
+        leave them out. Gives the link and the state of the share, not the content. A session that has a share \
+        already gives its share, with no change.
         """)
 struct ShareSession {
     /// The session to share: its id, its short id or its slug.
@@ -101,8 +103,8 @@ extension ShareSession {
 @Operation(
     verb: "update", noun: "share",
     description: """
-        Update the share of a session with the session now. The link does not change. Gives the link and the \
-        state of the share, not the content.
+        Replace the content of the share of a session with the session now, for each person who can open the link. \
+        The link does not change. Gives the link and the state of the share, not the content.
         """)
 struct UpdateShare {
     /// The shared session: its id, its short id or its slug.
@@ -132,9 +134,7 @@ extension UpdateShare {
 @Generable
 @Operation(
     verb: "stop", noun: "sharing",
-    description: """
-        Stop the share of a session: its link then opens nothing. Copies that people saved stay.
-        """)
+    description: "Stop the share of a session: its link then opens nothing. Copies that people saved stay.")
 struct StopSharing {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)

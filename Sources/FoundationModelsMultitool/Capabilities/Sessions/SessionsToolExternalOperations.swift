@@ -46,7 +46,7 @@ struct ExternalSessionListArguments: Sendable {
     /// false.
     var automated: Bool? = nil
 
-    /// The most sessions of the page, or `nil` for the default.
+    /// The most sessions of the page, or `nil` for each session.
     var limit: Int? = nil
 
     /// The folder of the caller session, or `nil` when the call has none.
@@ -93,7 +93,7 @@ struct ExternalSessionReadArguments: Sendable {
     /// The first turn to give, from 1, or `nil` for the first turn.
     var fromTurn: Int? = nil
 
-    /// The most turns to give, or `nil` for the default.
+    /// The most turns to give, or `nil` for each turn.
     var turns: Int? = nil
 }
 
@@ -148,7 +148,7 @@ struct ExternalSessionReading: Sendable {
     let fromTurn: Int
 
     /// The turns of the range, in order, each in full.
-    let turns: [Turn]
+    private(set) var turns: [Turn]
 
     /// The number of the last turn of the session, when the read got to the
     /// end of the session. `nil` when more turns follow the range.
@@ -164,6 +164,17 @@ struct ExternalSessionReading: Sendable {
         }
         return last.number + 1
     }
+
+    /// The reading with only its first turns.
+    ///
+    /// - Parameter count: The number of turns.
+    /// - Returns: The reading. Its next turn is the first turn that it does not
+    ///   have.
+    func prefix(_ count: Int) -> ExternalSessionReading {
+        var reading = self
+        reading.turns = Array(turns.prefix(count))
+        return reading
+    }
 }
 
 // MARK: - The operations
@@ -176,7 +187,8 @@ struct ExternalSessionReading: Sendable {
         List the sessions of other agents, such as Claude Code or Codex, from the index of this server, the newest \
         first. Gives for each session its source, its id, its date, its folder and its text. It never reads a \
         session file. To read a session, use read external session. To continue one, use continue external session.
-        """)
+        """,
+    isReadOnly: true)
 struct ListExternalSessions {
     /// The source agent.
     @Guide(description: SessionsToolText.optionalSource)
@@ -195,25 +207,42 @@ struct ListExternalSessions {
     var automated: Bool?
 
     /// The most sessions to give.
-    @Guide(description: "Optional. The most sessions to give: 1 to 50. The default is 20.")
+    @Guide(description: SessionsToolText.itemLimit)
     var limit: Int?
+
+    /// The cursor of the page.
+    @Guide(description: SessionsToolText.pageCursor)
+    var cursor: String?
 }
 
 extension ListExternalSessions {
     /// Lists the external sessions of the index.
     ///
+    /// Only the host can read and make its cursor. Thus a page with fewer
+    /// sessions than the page of the host is a page that the host makes again
+    /// with that number as its limit, and the cursor of the answer is the
+    /// cursor of that page.
+    ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: One line for each session, one line for each source with
-    ///   no access, one line of the index state when the index is not
-    ///   complete, and the advice. A corrective for a server with no host, a
-    ///   relative folder, and a host that fails.
+    /// - Returns: One line for each session, the next call when more sessions
+    ///   match, one line for each source with no access, one line of the index
+    ///   state when the index is not complete, and the advice. A corrective for
+    ///   a server with no host, a relative folder, a cursor that the host does
+    ///   not know, and a host that fails.
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
             let arguments = ExternalSessionListArguments(
                 source: source, folder: folder, automated: automated, limit: limit,
-                callerFolder: try await context.callerFolder())
-            return SessionsToolText.externalSessionList(
-                try await SessionsToolContext.externalSessions(arguments, with: context.externalSessionHost))
+                callerFolder: try await context.callerFolder(), cursor: SessionsToolInput.nonBlank(cursor))
+            let whole = try await SessionsToolContext.externalSessions(arguments, with: context.externalSessionHost)
+            return try await SessionsToolPageText.fitted(
+                count: whole.sessions.count, hasLimit: limit != nil, whole: SessionsToolText.externalSessionList(whole)
+            ) { count in
+                var part = arguments
+                part.limit = count
+                return SessionsToolText.externalSessionList(
+                    try await SessionsToolContext.externalSessions(part, with: context.externalSessionHost))
+            }
         } catch {
             return SessionsToolText.corrective(for: error)
         }
@@ -228,7 +257,8 @@ extension ListExternalSessions {
         Count the sessions of other agents, such as Claude Code or Codex, in the index of this server: the sessions \
         that a person typed and the sessions that a program started. It gives no list. When the index is not \
         complete, it tells the progress, and a later call can give larger counts.
-        """)
+        """,
+    isReadOnly: true)
 struct CountExternalSessions {
     /// The source agent.
     @Guide(description: SessionsToolText.optionalSource)
@@ -268,7 +298,8 @@ extension CountExternalSessions {
         Gives the prompts, the answers and the tool calls of each turn in full. With an offset or an entry, it \
         counts messages in place of turns, as read session does. It does not give the thoughts. It does not change \
         the session.
-        """)
+        """,
+    isReadOnly: true)
 struct ReadExternalSession {
     /// The source agent.
     @Guide(description: SessionsToolText.requiredSource)
@@ -283,7 +314,11 @@ struct ReadExternalSession {
     var fromTurn: Int?
 
     /// The most turns to give.
-    @Guide(description: "Optional. The most turns to give: 1 to 50. The default is 10.")
+    @Guide(
+        description: """
+            Optional. The most turns to give, 1 or more. With no number, the read gives the turns that fit in your \
+            context, and the number of the next one.
+            """)
     var turns: Int?
 
     /// The number of the first message to give, in place of turns.
@@ -321,11 +356,13 @@ extension ReadExternalSession {
                 return try await turnText(in: context)
             }
             let arguments = ExternalSessionReadArguments(source: source, id: id, fromTurn: fromTurn, turns: turns)
-            return SessionsToolText.transcript(
-                try await SessionsToolContext.readExternalMessages(
-                    arguments,
-                    for: try TranscriptPageRequest(offset: offset, entry: entry, limit: limit, thoughts: false),
-                    with: context.externalSessionHost, from: context.messageSource))
+            let reading = try await SessionsToolContext.readExternalMessages(
+                arguments, for: try TranscriptPageRequest(offset: offset, entry: entry, limit: limit, thoughts: false),
+                with: context.externalSessionHost, from: context.messageSource)
+            return try await SessionsToolPageText.fitted(
+                count: reading.page.messages.count, hasLimit: limit != nil,
+                whole: SessionsToolText.transcript(reading)
+            ) { SessionsToolText.transcript(reading.prefix($0)) }
         } catch {
             return SessionsToolText.corrective(for: error)
         }
@@ -339,8 +376,11 @@ extension ReadExternalSession {
     private func turnText(in context: SessionsToolContext) async throws -> String {
         let arguments = ExternalSessionReadArguments(
             source: source, id: id, fromTurn: fromTurn, turns: turns ?? limit)
-        return SessionsToolText.externalSessionText(
-            try await SessionsToolContext.readExternalSession(arguments, with: context.externalSessionHost))
+        let reading = try await SessionsToolContext.readExternalSession(arguments, with: context.externalSessionHost)
+        return try await SessionsToolPageText.fitted(
+            count: reading.turns.count, hasLimit: arguments.turns != nil,
+            whole: SessionsToolText.externalSessionText(reading)
+        ) { SessionsToolText.externalSessionText(reading.prefix($0)) }
     }
 }
 
@@ -350,9 +390,9 @@ extension ReadExternalSession {
 @Operation(
     verb: "continue", noun: "external session",
     description: """
-        Continue a session of another agent, such as Claude Code or Codex, in a new session of this server. The new \
-        session gets the full history. The source does not change. Each call makes a new session, also when the \
-        session was continued before.
+        Make a new session of this server from a copy of a session of another agent, which does not change. The \
+        other agent is for example Claude Code or Codex. The new session gets the full history. Each call makes a \
+        new session, also when the session was continued before.
         """)
 struct ContinueExternalSession {
     /// The source agent.
@@ -404,10 +444,9 @@ extension ContinueExternalSession {
 @Operation(
     verb: "rebuild", noun: "external session index",
     description: """
-        Rebuild the index of the sessions of one other agent, such as Claude Code or Codex. The index removes the \
-        sessions of the source, and then finds and reads each session file of the source again. The call returns when \
-        the new find starts, not when the read ends. Use it when the user asks, or when the index gives sessions that \
-        are wrong or old.
+        Delete the index of the sessions of one other agent and build it again, so that lists and searches miss \
+        sessions until it is complete. No session file changes. The call returns when the new find starts, not when \
+        the read ends. Use it when the user asks, or when the index gives sessions that are wrong or old.
         """)
 struct RebuildExternalSessionIndex {
     /// The source agent.
@@ -436,20 +475,6 @@ extension RebuildExternalSessionIndex {
 // MARK: - The shared steps
 
 extension SessionsToolContext {
-    /// The number of sessions of a `list external sessions` that names no
-    /// limit.
-    static let defaultExternalSessionLimit = 20
-
-    /// The most sessions of one `list external sessions`.
-    static let maximumExternalSessionLimit = 50
-
-    /// The number of turns of a `read external session` that names no
-    /// count.
-    static let defaultExternalTurnCount = 10
-
-    /// The most turns of one `read external session`.
-    static let maximumExternalTurnCount = 50
-
     /// The kind of an entry that holds a part of a user prompt (D209 (c)).
     static let userMessageKind = "user_message_chunk"
 
@@ -583,10 +608,7 @@ extension SessionsToolContext {
     ) async throws -> ExternalSessionReading {
         let updates = try externalSessionUpdates(source: arguments.source, id: arguments.id, with: host)
         let fromTurn = max(arguments.fromTurn ?? 1, 1)
-        let lastWanted =
-            fromTurn
-            + SessionsVisibility.pageLimit(
-                arguments.turns, defaultLimit: defaultExternalTurnCount, maximumLimit: maximumExternalTurnCount) - 1
+        let turnLimit = SessionsToolInput.listLimit(arguments.turns) ?? .max
         var turns: [ExternalSessionReading.Turn] = []
         var turnNumber = 0
         var previousKind: String?
@@ -597,7 +619,7 @@ extension SessionsToolContext {
                     turnNumber += 1
                 }
                 previousKind = entry.kind
-                guard turnNumber <= lastWanted else {
+                guard turnNumber - fromTurn < turnLimit else {
                     readsToTheEnd = false
                     break reading
                 }
@@ -705,8 +727,7 @@ extension SessionsToolContext {
                 arguments.folder, callerFolder: arguments.callerFolder,
                 outcome: SessionsToolText.externalNotListedSentence),
             automated: arguments.automated ?? false,
-            limit: SessionsVisibility.pageLimit(
-                arguments.limit, defaultLimit: defaultExternalSessionLimit, maximumLimit: maximumExternalSessionLimit),
+            limit: SessionsToolInput.listLimit(arguments.limit),
             cursor: arguments.cursor)
     }
 
@@ -792,7 +813,7 @@ extension SessionsToolContext {
     static func refusal(for error: ExternalSessionError) -> SessionsRefusal {
         switch error {
         case .sourceUnreadable(let source):
-            SessionsRefusal(.noSourceAccess, SessionsToolText.noExternalSourceAccess(source))
+            SessionsRefusal(.noSourceAccess, SessionsToolText.unreadableExternalSource(source))
         case .unknownSession(let session):
             SessionsRefusal(.unknownExternalSession, SessionsToolText.unknownExternalSession(session))
         case .folderUnavailable(let folder):
