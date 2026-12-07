@@ -114,10 +114,74 @@ comments:
     - `PathCorrective.writeFailureText` is the one text of a failed write with no left files. `TestSupport.setFlag` is the one wrapper of chflags. The seven places of the documentation have the new name.
     - next: review
   timestamp: 2026-12-06T22:30:29.903501+00:00
+- actor: claude-code
+  id: 01m96sqwb0nqyy7dfgjsryh51x
+  text: |-
+    ### review — findings
+    - evidence: the check by hand of `76c4ab64..5e443eb8` gave 1 finding: Sources/FoundationModelsMultitool/Capabilities/Snapshots/SnapshotsGraphSchema.swift:267 (with :297).
+    - the engine part is not done yet. The one call of `review sha 76c4ab64..5e443eb8` ended in the queue of the server after 1800 seconds, with no result. The coordinator tells the reviewer when the queue is empty, and then the op runs one time.
+    - the 4 findings of the third review are corrected. `PathCorrective.writeFailureText` is the one text, and the two places of PatchEngine.swift and `writeFailureMessage` use it. `TestSupport.setFlag` is the one wrapper of chflags. `GIT_FAILED` has no text of libgit2 at its two places, with a test for each part and each query. The old name of `pathErrorMessage` is in no source, test or document.
+    - decision on `GIT_FAILED`: agreed. The message names the part and the code of libgit2, and the path in it is relative to the session folder. `tools.git.status` still gives the full text.
+    - decision on `INTERNAL` in the `snapshots` endpoint: agreed, with one result to know. The endpoint gives no code, and it writes no log record. For `rollbackTimeline` and `checkpoints`, the verbs of `tools.snapshots` still give the text of an error to the model. For `Checkpoint.changes` there is no such verb, so the cause of a failure is in no place.
+    - tool rules: the five scripts of `code-hygiene` gave 0 findings on the 14 changed Swift files of 5e443eb8. I ran no build and no test of my own.
+    - next: implement the finding, and run the engine part.
+  timestamp: 2026-12-06T23:06:35.232366+00:00
+- actor: claude-code
+  id: 01m96srr7mkxaz1bvt3qgb50z9
+  text: |-
+    ### finish iteration 4 — findings
+    - implement: changed — 14 files
+    - test: green — swift test on 5e443eb8, 3635 tests in 305 suites passed
+    - commit: 5e443eb8 (on main with d077d012)
+    - review: findings — by hand: SnapshotsGraphSchema.swift:267 (with :297), a missing test. The four findings of iteration 3 are corrected. The engine part was not done, because its call ended in the queue. The next review runs the engine on 76c4ab64..5e443eb8 and on the correction.
+  timestamp: 2026-12-06T23:07:03.796028+00:00
+- actor: claude-code
+  id: 01m96v2dzaqchjm1crzejaqgcb
+  text: |-
+    ### implement — changed
+    - evidence: 702a2409 on the branch snapshots-internal-tests, SnapshotsGraphTests.swift. The proof: with the two `catch` blocks changed back, the two new tests fail, and each message has the path. With the correct source, the snapshots suites pass: 92 tests in 4 suites.
+    - the full run: 3681 tests in 306 suites, 1 test failed (2 issues): the FSEvents test of FilesGraphChangesTests. This commit does not touch it, and another agent corrects it.
+    - next: review.
+  timestamp: 2026-12-06T23:29:49.546587+00:00
+- actor: claude-code
+  id: 01m96v9ppse4yj1rwwdn0k6xj5
+  text: |-
+    ### The engine result of iteration 4 (2026-12-06)
+    The server completed the run on 76c4ab64..5e443eb8 after the client ended its call. The source is the server log, .sah/mcp.12081.log, 23:14:14 UTC: 14 tasks attempted, 0 failed, 0 skipped, 1 finding confirmed, 0 refuted. The finding: FilesGraphDiffsTests.swift:165, the property `name` of `UnreadablePart` returns a phrase and not a name; rename it to `subject`. The correction goes on the branch snapshots-internal-tests.
+  timestamp: 2026-12-06T23:33:47.865483+00:00
+- actor: claude-code
+  id: 01m96xxqt6xjfxb0yk14s1m90c
+  text: |-
+    ### review — clean (only the part by hand)
+    - evidence: the check by hand of `702a2409~1..702a2409` and `69dd956f~1..69dd956f` gave 0 findings. Each earlier finding in the description is checked.
+    - the missing tests are there. `checkpoints` goes through the `catch` of `timeline(of:context:)`, and `rollbackTimeline` goes through its own `catch`. Each test checks that the one code is `INTERNAL`, and that the message has no name of the work folder or of the store folder. `checkpoint` uses the same function as `checkpoints`. The third user of `codedFailure`, `Checkpoint.changes`, had its tests before.
+    - the two tests can fail: the implementer changed the two `catch` blocks back, and the two tests failed with the path in the message. I did not do that run again.
+    - `UnreadablePart.name` is now `subject`, and its one use has the new name.
+    - tool rules: the five scripts of `code-hygiene` gave 0 findings on the 2 changed Swift files. I ran no build and no test.
+    - open: the engine part on 702a2409 and on 69dd956f. The engine part on `76c4ab64..5e443eb8` is done.
+    - next: run the engine on the two commits. The card stays in review until then.
+  timestamp: 2026-12-07T00:19:41.510836+00:00
+- actor: claude-code
+  id: 01m96yad6d3kxy71q9qjzhmqvv
+  text: |-
+    ### review — clean
+    - evidence: `review sha 89e1803f..605de58b`, which has 702a2409 and 69dd956f: 0 findings (7 tasks attempted, 0 failed, 0 skipped, 4 refuted). The check by hand of the two commits gave 0 findings.
+    - the engine parts are complete: 0b116727, 5fc78408, c363b6cd and 5e443eb8 have their runs on this card, and this run is for the last two commits. Each earlier finding is checked.
+    - next: none. The card goes to done.
+  timestamp: 2026-12-07T00:26:36.621553+00:00
+- actor: claude-code
+  id: 01m96ybnncvn4sh65hmsybf0dt
+  text: |-
+    ### finish iteration 5 — clean
+    - implement: changed — 702a2409, 69dd956f
+    - test: green — swift test on 01a37e65, 3700 tests in 309 suites passed
+    - commit: 702a2409, 69dd956f, pushed with 605de58b
+    - review: clean — by hand 0 findings; engine on 89e1803f..605de58b, 7 tasks, 0 failed, 0 skipped, 0 findings
+  timestamp: 2026-12-07T00:27:18.060166+00:00
 depends_on:
 - 01M95X0T4PJ19AH8HM3JGM4QRF
-position_column: review
-position_ordinal: '8180'
+position_column: done
+position_ordinal: ffffffffbe80
 title: '`patchFiles` in the `files` endpoint'
 ---
 The `files` endpoint is read-only today. Each mutation uses the one `FileContext` and the `PathGuard` of the verbs, so the endpoint and `tools.files` obey the same limits. A file has no `layer`, no `enabled` and no diagnostics.
@@ -290,5 +354,14 @@ One package at a time, in the dependency order:
 - [x] `Tests/FoundationModelsMultitoolTests/TestSupport.swift:217` `reuse/reuse` — The new setAppendOnly helper repeats the chflags wrapper of the existing setImmutable helper (same body shape, same return check, same discardable attribute, same doc-comment pattern). It is a near-match that was copied rather than extended. A single flag-parameterized helper would keep one canonical chflags wrapper, so a later fix to the flag handling is made once. Generalize the existing helper, for example `static func setFlag(_ flag: UInt32, on path: String, to isSet: Bool) -> Bool`, and keep setImmutable and setAppendOnly as thin one-line callers. Alternatively, keep the two named helpers but have setAppendOnly call the shared flag helper so the chflags call exists in one place.
 - [x] `docs/GUIDE.md:140` `check by hand: paths of the endpoint` — The new text says that the message of an error gives each path in the session folder relative to that folder. `GIT_FAILED` does not obey it. `FilesGraphDiffs.swift:112` and `FilesGraphDiffs.swift:120` give the text of libgit2 to the client with no change, and that text can have an absolute path. Example: when `.git/index` is there but cannot be opened, `git_index_read` of libgit2 gives `failed to read index: '<absolute path of the session folder>/.git/index' no longer exists`, and `Query.diffs` and `Query.diff` show it. This was found in the source of libgit2, not in a run. Give the reason of `GIT_FAILED` with no path of the session folder, at the two places. Add a test of `diffs` with a `.git/index` that has no read permission, and check that the code is `GIT_FAILED` and that the message does not contain the path of the session folder.
 - [x] `Sources/FoundationModelsMultitool/Capabilities/Files/PathCorrective.swift:51` `check by hand: old names in the documentation` — The function is now `pathErrorMessage(description:path:reason:)`, but the documentation still names `pathErrorMessage(description:path:)`, which is not there now. The symbol links do not resolve. The places are `PathCorrective.swift:15`, `PathCorrective.swift:22`, `Edit.swift:172`, `PatchEngine.swift:1185`, `Read.swift:332`, and in the tests `PathCorrectiveTests.swift:10` and `PatchEngineTests.swift:227`. Use the new name in each place.
+
+## Review Findings (2026-12-06 17:05)
+
+> Scope: `76c4ab64..5e443eb8`, the check by hand only. The engine part is not done yet: the one call of `review sha 76c4ab64..5e443eb8` ended in the queue of the server after 1800 seconds, and it gave no result. The line numbers are those of 5e443eb8.
+
+> The five scripts of `code-hygiene` (`disallowed-constructs`, `function-length`, `idioms`, `magic-numbers`, `missing-docs`) were run by hand on the 14 changed Swift files of 5e443eb8: 0 findings.
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Snapshots/SnapshotsGraphSchema.swift:267` `check by hand: missing tests` — The `catch` of `rollbackTimeline` (line 267) and the `catch` of `timeline(of:context:)` (line 297, for `checkpoints` and `checkpoint`) now hide the text of an error that is not a store error, but no test covers them. The two tests with such an error, `anotherDiffFailureGivesInternal` and `aLibGit2FailureGivesNoText`, throw it from the diff provider, so they cover only `Checkpoint.changes`. If one of the two `catch` blocks becomes `catch let error as SnapshotError` again, the text of libgit2 goes to the client again, and no test fails. Add a test of `checkpoints` and a test of `rollbackTimeline` in which the store gives an error of libgit2 or of the file system. Check that the code is `INTERNAL`, and that the message does not contain the path of the work folder or of the store folder. The `Fixture` has `storeDirectory` and `repository`, so a test can remove a permission of a file or a folder there, as `anUnreadableRepositoryGivesNoPathOfTheDisk` does, and put it back in a `defer`. This method was not tried in a run.
+- [x] `Tests/FoundationModelsMultitoolTests/FilesGraphDiffsTests.swift:165` `naming-clarity` — The property `name` of `UnreadablePart` returns a phrase, such as "the status of the repository", and not the name of the part. Rename `name` to `subject`, which matches the `subject` parameter of `FilesGraphDiffReader.failure(_:reading:)`, and keep its doc comment. (The engine result of 5e443eb8, from the server log.)
 
 #tool-consistency

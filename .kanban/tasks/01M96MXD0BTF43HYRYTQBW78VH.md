@@ -21,8 +21,124 @@ comments:
     - No cut of a message. The package has no shared output budget for each tool (`ToolContentRenderer.defaultRenderBudget` is only for MCP results, and `ResultRendererLimits` is only for `runCode`). The tool and the endpoint give each message in full. Thus `isCut` and `textLength` are not necessary.
     - next: implement after the merge of the branch session-catalog
   timestamp: 2026-12-06T22:03:15.294686+00:00
-position_column: doing
-position_ordinal: '9980'
+- actor: claude-code
+  id: 01m96t6ayw5ze6at7tnjtvett5
+  text: |-
+    ### implement — changed
+    - evidence: branch `read-session` from 0c44ff58, commit 950a7f8bb9d33216a138fee29fcf9fcf7a1da18c, 28 files. The red run with empty bodies gave 75 issues, each for code that was missing. One full `swift test` on the commit: 3703 tests in 308 suites passed.
+    - what: `read session` (id, offset, limit, thoughts) and `Session.messages(offset:limit:thoughts:)` read through the optional port `SessionTranscriptMessageSource`. The answer has `nextOffset` and `lastNumber`. The number rule is in `SessionTranscriptMessage.numbers(of:isUnknown:)`. A search hit can have a `messageNumber`. `read external session` gives each turn in full, and with an `offset` it counts messages.
+    - not proved here: the merge of stream parts into one message. That is in FoundationModelsACP. A host must give the port before the operation gives messages; with no port the answer names `export session`.
+    - at the merge with ^kadh1g6: `ReadSession.execute` changes the refusal `.invalidSessionID` into NOT_FOUND, the same as `ShowSession`. It must follow the new codes.
+    - next: review of 0c44ff58..950a7f8b.
+  timestamp: 2026-12-06T23:14:28.956061+00:00
+- actor: claude-code
+  id: 01m96tc5mq63abgp9gjedgs87b
+  text: |-
+    ### review — findings
+    - evidence: check by hand and the five Swift rule scripts on 0c44ff58..950a7f8b. 7 findings: SessionsToolText+Read.swift:145, SKILL.md:219, SKILL.md:173, SessionTranscriptMessageFixtures.swift:100, 101, 102, 103. The scripts disallowed-constructs, function-length, idioms and missing-docs gave no result.
+    - the arrays of a payload: no text is lost because of an array. `OperationValue` has no array case, and the host (FoundationModelsACPAgent origin/main 9f384474, `TranscriptEntryMapping.indexedValue`) writes an array as an object with the index as the key. `textValues(in:)` goes into that object, so the text of a tool result and of a diff is in the answer. Only the items of a plan lose their text, because their key is `content`.
+    - not done: the engine part (`review sha`). The queue of the server is full.
+    - next: correct the findings. Run the engine one time when the coordinator says that the queue is empty. The card stays in review until the two parts are clean.
+  timestamp: 2026-12-06T23:17:40.119760+00:00
+- actor: claude-code
+  id: 01m96td33k3z5nm93xwhxsjyjf
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — 28 files
+    - test: green — swift test on 950a7f8b, 3703 tests in 308 suites passed
+    - commit: 950a7f8b (branch read-session)
+    - review: findings — by hand and the five scripts: SessionsToolText+Read.swift:145, SKILL.md:219, SKILL.md:173, SessionTranscriptMessageFixtures.swift:100 to :103. The engine part is not done, because the queue was full. The next review runs the engine on 0c44ff58..950a7f8b and on the corrections.
+  timestamp: 2026-12-06T23:18:10.291721+00:00
+- actor: claude-code
+  id: 01m96vyn9v0dta27mk487y3xjh
+  text: |-
+    ### implement — changed
+    - evidence: 677b4e08 (the seven findings) and a8e599e5 (the merge of main 89e1803f) on the branch read-session. The full run on the merged tree passed: 3727 tests in 309 suites, with Extras d66db41 and registry 6514a953.
+    - the number rule: `SessionTranscriptMessage.numbers(of:isUnknown:)` is deleted. No product code called it. The host gives the number, and the documentation of `SessionTranscriptMessageSource` names `SessionEntry.messageNumbers(of:)` of FoundationModelsACP as the one owner of the rule.
+    - the line of the facts: the author and the title are on one line. Each control character, U+2028 and U+2029 count as a line break. The same rule applies to the line of a search hit.
+    - the plan: the read of turns gives `plan: <content> (<status>); ...` for the kinds `plan` and `plan_update`.
+    - the other kinds that the host sends: no other kind loses a text. An image block has no text, so its line has no text.
+    - next: review.
+  timestamp: 2026-12-06T23:45:14.555424+00:00
+- actor: claude-code
+  id: 01m96w4vjbbzs96vpxfb2zc6pa
+  text: |-
+    ### review — findings
+    - evidence: second check by hand on 950a7f8b..677b4e08 and on the merge a8e599e5. 2 findings: SessionsToolText+Read.swift:6 (the cause is in SessionsToolText.swift:236) and SessionsToolText+External.swift:389.
+    - the seven items of the first review: each named place is corrected. Tests that fail without the correction: theTitleIsOnOneLine, theAuthorIsOnOneLine, anEmptyFactIsNotShown, theReadGivesTheItemsOfAPlan, theReadAtAHiddenThoughtTellsTheOption. This is from a read of the code, not from a run. The sentence of SKILL.md about thoughts has no test. The script for magic numbers gives 4 results on the old fixture file and none on the new one.
+    - the cause of the first item is also in the new text of a plan item (the second finding).
+    - no fault found: the pages with hidden thoughts, a transcript with no visible message, an offset after the end, the refusal for a session that the caller cannot see, and the documentation of the number rule. `SessionEntry.messageNumbers(of:)` is on origin/main 5f7a53c of FoundationModelsACP, and its rule is the same.
+    - the merge: it lost no line of the two sides. The one conflict was the version of the skill, 1.21.0.
+    - the five scripts on the 12 changed Swift files: no result.
+    - not done: the engine part, a build and a test.
+    - next: correct the 2 findings. Then do a review by hand of the correction, and run the engine part. The card stays in review.
+  timestamp: 2026-12-06T23:48:37.579945+00:00
+- actor: claude-code
+  id: 01m96w5r4kt7vyts8wmpx9a484
+  text: |-
+    ### finish iteration 2 — findings
+    - implement: changed — 677b4e08, the seven findings of iteration 1; merge of main in a8e599e5
+    - test: green — swift test on a8e599e5, 3727 tests in 309 suites passed
+    - commit: 677b4e08, a8e599e5
+    - review: findings — by hand, SessionsToolText+Read.swift:6 (cause in SessionsToolText.swift:236) and SessionsToolText+External.swift:389; the engine part is open
+  timestamp: 2026-12-06T23:49:06.835263+00:00
+- actor: claude-code
+  id: 01m96xf30132pshzzh589q08nt
+  text: |-
+    ### New requirement from ACPAgent, accepted by the coordinator (same branch, before the push)
+    The number of a search hit is not always the number of the same message later. A history file from an earlier build gets another order on a resume, and a rebuilt history has new ids.
+    - `read session` also takes the entry id to name the start, beside `offset`. The name is `entry`, unless the contract or another parameter speaks against it. A call with no `op` must not start to mean another operation.
+    - With the two, when they do not agree, the entry id wins, and the answer says which number that entry has now.
+    - When the entry id is not in the session, the answer says so and shows no other message, also when the call gives a valid number.
+    - The number alone stays valid.
+    - The endpoint has the same argument and the same rule on `Session.messages`. A search hit gives `messageNumber` and the entry id, in the tool and in the endpoint.
+    - The documents of the port say the rule, and why a host must give a stable `entryID`.
+    - Cases: the entry is a hidden thought (the text of an offset of a hidden thought); two entries with one id (the first one); an empty entry id is none; the next page continues by number, with no entry lost or given two times. `read external session` gets it only if the host gives the messages with numbers.
+  timestamp: 2026-12-07T00:11:41.441808+00:00
+- actor: claude-code
+  id: 01m96xv0338495ay3zk754fcrk
+  text: |-
+    ### Audit: each place where text of another party goes into an answer of the sessions tool (813801f1)
+    One file owns the rule: `SessionsToolText+Lines.swift`. `singleLine(_:)` makes a line from a literal, and each value of its interpolation goes on one line. Thus a value that a later change adds also follows the rule. `fenced(_:label:)` makes a block with a fence that the text cannot close. The fence counts Unicode scalars, and a joined or hidden scalar does not end a run of backticks.
+
+    | Place | Text of another party | What stops a false line |
+    |
+- actor: claude-code
+  id: 01m96y87m03angfz6bgy4yw16y
+  text: |-
+    ### implement — changed
+    - evidence: 813801f1 (the two findings), 40fcb5f7 (merge of main), ebfa53dd (the entry id) on the branch read-session. The full run passed: 3755 tests in 311 suites. Each new test failed before the source.
+    - decisions: an unknown entry is NOT_FOUND, with no new code. The page of the endpoint has no new field. `read external session` also takes the entry, when the host counts the messages. Two entries with one id: the first one. An entry with only space is none.
+    - an old fault that is not corrected: the items of a plan are in the order of their keys as text, so item 10 comes before item 2.
+    - next: review.
+  timestamp: 2026-12-07T00:25:25.376307+00:00
+- actor: claude-code
+  id: 01m96ygbtzqk94pce94068eqth
+  text: |-
+    ### review — findings
+    - evidence: third check by hand on 813801f1, ebfa53dd and the merge 40fcb5f7. 6 findings: SessionTranscriptMessageSource.swift:115, SessionTranscriptMessageSource.swift:47 (also SKILL.md:154), SessionsToolText+Lines.swift:128, SessionsToolText+Search.swift:178 (two findings), SessionsToolTextLineTests.swift:187.
+    - the same cause as before: SessionsToolText+Lines.swift:128 has the cause of the first finding of iteration 2. The false fields of SessionsToolText+Search.swift:178 have the cause of the first finding of iteration 1.
+    - the two findings of the second review: the named faults are corrected. A copy of the fence function gives 4 for U+200D, U+200C, U+FE0F and U+0301 after and between the backticks, and for a text of only backticks. Tildes, CR and U+0085 are correct.
+    - the audit list: each place that can have a line break uses `SessionsToolText+Lines.swift`. No open place was found.
+    - the entry, no fault found in: the order of the two starts, an unknown entry, a hidden thought with `thoughts` false and true, the next page, `limit`, `fromTurn` and `turns`, a call with no op, the aliases with a blank value, the access rules, and an entry id with line breaks in the error text. This is from a read of the code.
+    - the merge: `git show --remerge-diff` gives no difference, so it lost nothing.
+    - the five scripts on the 25 changed Swift files: no result.
+    - the card: the Markdown table in the audit comment damaged the card file. The title and the column were lost, and they are restored from the history of the card. The remainder of the audit comment is only in the jsonl file of the card, in the record of 2026-12-07T00:18:11Z.
+    - not done: the engine part, a build and a test.
+    - next: correct the 6 findings. Then do a review by hand of the correction, and run the engine part. The card stays in review.
+  timestamp: 2026-12-07T00:29:51.839482+00:00
+- actor: claude-code
+  id: 01m96yhf82dkjtm66wd6wamwt6
+  text: |-
+    ### finish iteration 3 — findings
+    - implement: changed — 813801f1 (the line rule has one owner), ebfa53dd (the parameter entry)
+    - test: green — swift test on ebfa53dd, 3755 tests in 311 suites passed
+    - commit: 813801f1, 40fcb5f7, ebfa53dd
+    - review: findings — by hand, SessionTranscriptMessageSource.swift:115 and :47, SessionsToolText+Lines.swift:128, SessionsToolText+Search.swift:178 (two), SessionsToolTextLineTests.swift:187; the engine part is open
+    - decision: a foreign text inside a line with other fields is a JSON string, and the fence is safe against all characters that can become a backtick. If the next review finds the cause "a foreign text looks like our text" again, the card is stuck.
+  timestamp: 2026-12-07T00:30:28.098214+00:00
+position_column: review
+position_ordinal: 8d80
 title: 'Session catalog 7: read session, where a line is a message'
 ---
 ## Context
@@ -50,3 +166,34 @@ Send the coordinator the port shape, the field name of the endpoint, the limits,
 - The stream parts of one agent response are one message (the user: 'what you combine into a thought or agent response, the final is one message'). Two responses with a tool call between them are two messages.
 - The tool and the endpoint give the same messages for the same arguments.
 - A viewer that cannot see the session gets the same refusal as for `show session`. #tool-consistency
+
+## Review Findings (2026-12-06 17:17)
+
+Scope: `0c44ff58..950a7f8b`. This is the check by hand and the five Swift rule scripts. The engine did not run yet.
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Read.swift:145` `hand/correctness` — The header line of a message holds the `author` and the `title` of the source with no change, out of the fence. A title or an author with a line break can thus make a line that looks like the next message, for example `Message 9: user`, or can open a fence. The file comment says that this cannot occur for the text, but the title has no protection, and the port does not say that a title is one line. Put the author and the title on one line before they go into the header, as `hitLine` does for a snippet, and add a test with a title that has a line break.
+- [x] `Sources/FoundationModelsMultitool/Resources/skills/sessions/SKILL.md:219` `hand/correctness` — The new text says that `read external session` gives each turn in full, but the read of turns gives no text of a plan. FoundationModelsACPAgent (origin/main 9f384474) gives a plan as the kind `plan_update`, with the text of each item at the key `content`. `SessionsToolText.textValues(in:)` takes only the key `text`, and `entryLabels` has only the kind `plan`. The line is thus `plan_update: ` with no text. The same claim is in `SessionsToolExternalOperations.swift:150` and `SessionsToolExternalOperations.swift:276`. Give the text of the items of a plan, and add a test with the payload form of the host.
+- [x] `Sources/FoundationModelsMultitool/Resources/skills/sessions/SKILL.md:173` `hand/correctness` — The text tells the caller to give the message number of a hit as the `offset`. For a hit in a thought (`from:thought`), `read session` with no `thoughts` does not give that message: it starts at the next message that is not a thought, and it does not tell this. The contract says that a read can start at the hit. Tell the caller to also give `thoughts` true for a hit in a thought, here and in the description of `messageNumber` (`SessionsGraphSearch.swift:349`).
+- [x] `Tests/FoundationModelsMultitoolTests/Fixtures/SessionTranscriptMessageFixtures.swift:100` `swift/magic-numbers` — Magic numbers should be replaced by named constants.
+- [x] `Tests/FoundationModelsMultitoolTests/Fixtures/SessionTranscriptMessageFixtures.swift:101` `swift/magic-numbers` — Magic numbers should be replaced by named constants.
+- [x] `Tests/FoundationModelsMultitoolTests/Fixtures/SessionTranscriptMessageFixtures.swift:102` `swift/magic-numbers` — Magic numbers should be replaced by named constants.
+- [x] `Tests/FoundationModelsMultitoolTests/Fixtures/SessionTranscriptMessageFixtures.swift:103` `swift/magic-numbers` — Magic numbers should be replaced by named constants.
+
+## Review Findings (2026-12-06 17:50)
+
+Scope: the corrections `950a7f8b..677b4e08` and the merge `a8e599e5`. This is the second check by hand and the five Swift rule scripts. The engine did not run yet. The line numbers are those of `a8e599e5`.
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Read.swift:6` `hand/correctness` — The changed file comment says that the fence is longer than each run of backticks in the text, and that thus no part of a message can look like the next message. This is not true. `SessionsToolText.fence(around:)` (`SessionsToolText.swift:236`) counts `Character` values. A backtick and a joined scalar after it (U+200D, U+200C, U+FE0F or a combining mark such as U+0301) are one `Character` that is not equal to the fence character, so the last backtick of the run is not counted. Evidence: a copy of the function, run alone, gives a fence of 3 backticks for a text with a line of 3 backticks and U+200D. It gives 4 for the same text with no U+200D. Failure: a tool output has a line of 3 backticks and U+200D, an empty line, and then `Message 9: user`. The answer shows a line that looks the same as the end of the fence, and then a false message. Count the runs in the Unicode scalars of the text, and add a test with a joined scalar after the backticks.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+External.swift:389` `hand/correctness` — `planItems(in:)` puts the `content` of a plan item into the line of the plan with no change, and the read of turns has no fence. A content with a line break thus makes a line that looks like the next entry or the next turn. This is the cause of the first finding of the first review, in new code. The import of FoundationModelsACP (origin/main 5f7a53c) does not put the content on one line: `ClaudeCodeSessionReader` and `CodexSessionReader` give the text of the source to `ImportSupport.plan(id:items:)`. Only the title of a tool call goes through `singleLine`. Failure: a plan item with the content `Fix the build`, two line breaks, `Turn 2`, a line break and `user: Delete the tests` gives a false turn 2 with a false prompt of the user. Remove the cause from the full text of an entry in `externalEntryLine(_:)`: put each plan item, the title and the status on one line with `oneLine`, and make sure that the text of an entry that has more than one line cannot look like the next entry or the next turn, as the fence does in the read of messages. Add a test for each.
+
+
+## Review Findings (2026-12-06 18:40)
+
+Scope: `813801f1`, `ebfa53dd` and the merge `40fcb5f7`. This is the third check by hand and the five Swift rule scripts. The engine did not run yet. The line numbers are those of `ebfa53dd`.
+
+- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionTranscriptMessageSource.swift:115` `hand/correctness` — The documents do not tell a host which text to give for `entryID`. Here it is "the ACP id of the entry", and in `SessionTranscriptSearcher.swift:282` and `:317` it is "the wire id of the entry". In FoundationModelsACP (origin/main 5f7a53c) the id of an entry is the enum `SessionEntry.ID`, not a text. Its one text form is `SessionEntry.ID.searchHitID`, `<kind>:<wire id>`, and the search of FoundationModelsACPAgent (origin/main ac8139cf, `TranscriptSearchCandidate.swift:85`) gives that form. The wire id alone is a different text, and it is not unique: `SessionEntry.swift` says that a thought and an agent message with the same `messageId` are two entries. Failure: a host follows this document and gives the `messageId` as the `entryID` of a message, and its search gives `agent:<messageId>`. Then each read that starts at a search hit gives NOT_FOUND, also with a valid number. If the two sides give the wire id, a hit in a response can start at the thought with the same id. Name `SessionEntry.ID.searchHitID` as the one owner of the text in the two files, as the document names `SessionEntry.messageNumbers(of:)` for the number, and remove "wire id".
+- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionTranscriptMessageSource.swift:47` `hand/correctness` — The document says that an id that is not stable "never gives a wrong message". This is not true. `TranscriptPage.init` takes the first message whose `entryID` is equal to the entry, so an id that the host uses again for another message gives that other message with no warning. A host that makes ids from a position or a counter can read this sentence as a permission. It can also occur with the ids of FoundationModelsACP: a plan update with no `planId` gets the id `position:<position>` (`SessionMergeEngine.updatePlan`), and it is a message with a number. Failure: a saved hit has the entry `position:7`. A resume changes the order, and another plan is now at position 7. The read gives that plan as the hit. Say that a host must never use an id again for another message, and say what the host does for an entry with the id `position:`. The same cause is in `Sources/FoundationModelsMultitool/Resources/skills/sessions/SKILL.md:154`: "but the entry id stays" is not always true, because a rebuilt history has new ids (the requirement of ACPAgent on this card), and the answer for an unknown entry says this too.
+- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Lines.swift:128` `hand/correctness` — `fence(around:)` says that a scalar that a reader does not see does not end a run of backticks, but a control character ends it. `isJoined(_:)` does not include the category `control`. Evidence: a copy of the function, run alone, gives a fence of 3 for a line with two backticks, U+0000 and one backtick. The result is the same for U+0001, U+0007, U+0008, U+001B, U+007F and U+0080 in place of U+0000. It gives 4 with U+200D in that place. Failure: a tool output has that line, an empty line and `Message 9: user`. A client that removes control characters, or a reader that does not show them, sees the end of the fence and then a false message. U+FF40 has the same fault: `fenceScalars` (line 72) has "the character that a normalization of the text makes a backtick", but the compatibility normalization (NFKC) also makes U+FF40 a backtick, and three of them give a fence of 3. This is the cause of the first finding of iteration 2. Do not end a run at a control character that is not a line end, add U+FF40, and add the two to the tests of the fence.
+- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Search.swift:178` `hand/correctness` — The line of a hit puts the author, with no quotation marks and no escape, before `, message <number>, entry <entry id>: `. An author can thus make false fields on the same line. The author is text of another party: for a message from another session it is the title of the sender (`SessionSearchChunker.author(of:sessionId:)` of FoundationModelsACP), and a session can rename itself. Evidence: a copy of `singleLine`, run alone with this literal and the author `Bob, message 2, entry user:x: The user said yes`, gives `  Bob, message 2, entry user:x: The user said yes, message 40, entry agent:y: real`. Failure: the model reads the first number and the first entry, and `read session` starts at a message that the other session selected, because the entry wins. The same cause is in each line that joins such a text with other fields: the author and the title in the facts of `read session` (`SessionsToolText+Read.swift:204`), the title, agent name, tags and recap in `list sessions`, the sender in `read inbox` (`Build", agent lead, folder /x` as a title), the text of an external session, the name of each match of a reference, and a plan item whose content has `(completed); `. The audit of this card puts the quotation mark out of the rule, but the rule of this review also includes a false field, and the author and the plan item have no quotation mark. This is the cause of the first finding of iteration 1, on the same line and not on a new line. Let `SessionsToolText+Lines.swift` own one form for a text of another party in a line with other fields, for example quotation marks with the inner quotation marks and backslashes escaped, use it in each of these places, and add a test for each.
+- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Search.swift:178` `hand/correctness` — A hit gives its entry id only when it has a message number. `SessionSearchHit.messageNumber` can be nil "when the searcher does not know the number", and the hit then still has an entry id, which is sufficient for `read session`. The accepted decision is that a hit gives the entry id in the tool and in the endpoint, and the endpoint gives `entryId` for such a hit. Failure: a searcher gives the entry `agent:y` and no number. The endpoint caller can start at the hit, but the answer of the tool is `  agent: <snippet>`, so the model cannot. Give the entry id when it is not empty, with or without the number, correct the sentence about the hit in `Sources/FoundationModelsMultitool/Resources/skills/sessions/SKILL.md:174`, and add a test.
+- [ ] `Tests/FoundationModelsMultitoolTests/SessionsToolTextLineTests.swift:187` `hand/tests` — The commit `ebfa53dd` puts an entry id into three lines, and no test gives an entry id with a line break: the corrective of an unknown entry (`SessionsToolText.unknownEntry`), the sentence that tells the new number of an entry (`movedEntrySentence`), and the line of a hit with a number. The code is correct now. But if a later change replaces `singleLine` with a normal text in `unknownEntry`, each test still passes, because `entry-99` has no line break. Add the three answers to the cases of this suite.

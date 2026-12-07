@@ -184,7 +184,7 @@ struct SessionsToolChangeTests {
 
     /// The values of a `folder` that does not win against `cwd`, as JSON: no
     /// value, a blank text and a different path.
-    static let otherFolders = ["null", #""""#, #"" ""#, #""/work/other""#]
+    static let otherFolders = SessionsEditTests.blankValues + [#""/work/wrong""#]
 
     @Test("cwd wins against folder for each name of add session", arguments: addOps, otherFolders)
     func theOldNameOfTheFolderWins(_ op: String, _ folder: String) async throws {

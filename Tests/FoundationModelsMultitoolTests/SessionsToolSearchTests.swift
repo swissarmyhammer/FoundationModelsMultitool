@@ -61,11 +61,11 @@ struct SessionsToolSearchTests {
     /// The limit of a call that names none.
     private static let defaultLimit = 20
 
-    /// The largest limit of a call.
-    private static let largestLimit = 50
-
-    /// A limit over ``largestLimit``.
-    private static let tooLargeLimit = 99
+    /// A limit of a call, and the limit of its request: each limit of 1 or
+    /// more stays, and a smaller one is 1.
+    static let limits = [
+        (given: 0, asked: 1), (given: 1, asked: 1), (given: 99, asked: 99), (given: 5_000, asked: 5_000),
+    ]
 
     /// A tag of the tag cases.
     private static let tag = "release"
@@ -326,9 +326,9 @@ struct SessionsToolSearchTests {
         #expect(try await Self.request().limit == Self.defaultLimit)
     }
 
-    @Test("search sessions with a limit over 50 asks for 50 sessions")
-    func aLargeLimitIsCappedAt50() async throws {
-        #expect(try await Self.request([("limit", Self.tooLargeLimit)]).limit == Self.largestLimit)
+    @Test("search sessions has no largest limit", arguments: limits)
+    func aLargeLimitStays(_ limit: (given: Int, asked: Int)) async throws {
+        #expect(try await Self.request([("limit", limit.given)]).limit == limit.asked)
     }
 
     // MARK: - The session filter

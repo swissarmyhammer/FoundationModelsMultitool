@@ -226,9 +226,9 @@ actor ShellState {
     /// answer.
     private var pidWaiters: [String: [CheckedContinuation<ProcessGroupKill?, Never>]] = [:]
 
-    /// The completion tokens of the commands whose child never started. They
-    /// have no record. A cancel of such a run reads the token here, thus it
-    /// does not wait for a process that never comes.
+    /// The completion tokens that have no record and never get one: the child
+    /// did not start, or the call ended before the runner. A cancel reads the
+    /// token here, thus it does not wait for a process that never comes.
     private var unstartedCommandIDs: Set<String> = []
 
     /// What one wait of ``waitForStoredLines(commandID:atLeast:)`` waits for:
@@ -486,9 +486,10 @@ actor ShellState {
     /// later event can resume a wait. A final record also has no process to
     /// kill: the run already reaped its child, or a different cancel already
     /// holds the group. A token with no record yet still waits, because the
-    /// run can start its record after this cancel arrived. A command that
-    /// `removeUnstartedCommand(commandID:)` removed has no record and never
-    /// gets one, thus it also gets `nil` at once.
+    /// run can start its record after this cancel arrived. When the child did
+    /// not start (``removeUnstartedCommand(commandID:)``), or when the call ends
+    /// with no record (``callEnded(commandID:)``), that wait ends, and a later
+    /// cancel gets `nil` at once.
     ///
     /// - Parameter commandID: The completion token of the run to cancel.
     /// - Returns: The process group to kill, or `nil` when the record of the
@@ -594,6 +595,21 @@ actor ShellState {
         commands[index].completedAt = ContinuousClock().now
         commands[index].completedAtWall = Date()
         resolveLineCountWaiters(commandID: commandID, commandEnded: true)
+    }
+
+    /// Tells the store that the `execute` call of a token ended.
+    ///
+    /// Each call that can get a cancel must tell its end here, on each path:
+    /// a refusal, a thrown error, and a command that ran. No process registers
+    /// after the end of the call, thus each cancel that waits for one gets its
+    /// answer, also when no command started under the token.
+    ///
+    /// - Parameter commandID: The completion token of the call.
+    func callEnded(commandID: String) {
+        if indexOfCommand(commandID: commandID) == nil {
+            unstartedCommandIDs.insert(commandID)
+        }
+        resolvePidWaiters(commandID: commandID, with: nil)
     }
 
     /// Finalizes a command **only while it still runs**, in one hop of the

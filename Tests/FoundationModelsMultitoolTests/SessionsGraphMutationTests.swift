@@ -789,6 +789,9 @@ struct SessionsGraphMutationTests {
         HiddenCase(action: "archive a hidden session with an edit") { scene in
             "mutation { updateSession(input: {id: \"\(scene.stranger.ulidString)\", archived: true}) { id } }"
         },
+        HiddenCase(action: "remove a hidden session") { scene in
+            "mutation { removeSession(input: {id: \"\(scene.stranger.ulidString)\"}) { id } }"
+        },
         HiddenCase(action: "archive a hidden session") { scene in
             "mutation { archiveSession(input: {id: \"\(scene.stranger.ulidString)\"}) { id } }"
         },
@@ -1396,6 +1399,9 @@ struct SessionsGraphMutationTests {
         AliasCase(
             verb: "rename", mutation: "renameSession",
             input: { scene in "{id: \"\(scene.target.ulidString)\", title: \"\(title)\"}" }, selection: "id"),
+        AliasCase(
+            verb: "deleteSession", mutation: "removeSession",
+            input: { scene in "{id: \"\(scene.target.ulidString)\"}" }, selection: "id"),
         AliasCase(
             verb: "archive", mutation: "archiveSession", input: { scene in "{id: \"\(scene.target.ulidString)\"}" },
             selection: "id"),

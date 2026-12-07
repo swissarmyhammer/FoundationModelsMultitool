@@ -79,9 +79,6 @@ extension SessionsVisibility {
     /// The number of sessions of a search that names no limit (D207 (g)).
     static let defaultSearchLimit = 20
 
-    /// The most sessions of one search (D207 (g)).
-    static let maximumSearchLimit = 50
-
     /// The path of the folder of the caller in a `folder:` token and in the
     /// `folder` argument.
     static let callerFolderPath = "."
@@ -106,13 +103,15 @@ extension SessionsVisibility {
             cursor: arguments.cursor)
     }
 
-    /// The limit of one search: `requested` brought into
-    /// `1...maximumSearchLimit`, or ``defaultSearchLimit`` for no limit.
+    /// The limit of one search: `requested`, at least 1, or
+    /// ``defaultSearchLimit`` for no limit. A search has no largest limit: the
+    /// searcher ranks each session in any case (D207 (c)), and the limit cuts
+    /// only the list of the answer.
     ///
     /// - Parameter requested: The limit of the call, or `nil`.
     /// - Returns: The limit.
     static func searchLimit(_ requested: Int?) -> Int {
-        pageLimit(requested, defaultLimit: defaultSearchLimit, maximumLimit: maximumSearchLimit)
+        max(requested ?? defaultSearchLimit, 1)
     }
 
     /// The limit of one page: `requested` brought into `1...maximumLimit`,
@@ -151,8 +150,15 @@ extension SessionsVisibility {
         guard !filter.keepsEachSession else {
             return nil
         }
-        let candidates = try await sessions(matching: SessionQuery(includesRecorded: true, limit: Self.unboundedLimit))
-        return Set(candidates.filter(filter.admits).map(\.id))
+        return Set(try await eachSession().filter(filter.admits).map(\.id))
+    }
+
+    /// Each session that the viewer can see, also the recorded ones.
+    ///
+    /// - Returns: The sessions.
+    /// - Throws: Each error of the directory.
+    func eachSession() async throws -> [SessionSummary] {
+        try await sessions(matching: SessionQuery(includesRecorded: true, limit: Self.unboundedLimit))
     }
 
     /// The session that each `@<session>` token names, through the one

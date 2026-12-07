@@ -51,6 +51,72 @@ comments:
     - commit: 3f334345 (on main with eaafff0e)
     - review: findings — SessionsToolChangeTests.swift:187 (reuse), SessionsToolChangeTests.swift:187 (different path), SessionsPayloadReader.swift:80 (lines of e1ad4fe7; all are new)
   timestamp: 2026-12-06T22:45:06.691295+00:00
+- actor: wballard
+  id: 01m96v2nejsdfw96wx27fhqc4j
+  text: |-
+    ### implement — changed
+    - evidence: 9e323372 (the reader compares the names of one parameter of the operation of the call, which `OperationTool.operation(for:)` of Extras gives; the test of the two folder names has two different folders) and d286c134 (a payload in two wrappers names no operation). Each test failed before its correction. Filtered run of the sessions tests: 695 tests pass.
+    - next: review
+  timestamp: 2026-12-06T23:29:57.202172+00:00
+- actor: claude-code
+  id: 01m96x8hxeqvffpw7f426q3m5j
+  text: |-
+    ### review — findings
+    - evidence: 1 finding by hand on 9e323372 and d286c134: `SessionsPayloadReader.swift:201` (lines of 5383e306). A blank key hides another spelling of a parameter with no alias. The cause is the same as in iteration 1.
+    - engine: `review sha d077d012..5383e306`, complete at 2026-12-07T00:06:27 UTC: 35 tasks, 0 failed, 0 skipped, 1 confirmed, 8 refuted. The confirmed finding is not on a line of this card.
+    - tool rules: the engine ran them on the main checkout (89e1803f), which does not have d286c134. The five scripts, run by hand on the files of 5383e306, gave no finding. The dead-code rule did not read d286c134; by hand, its new constant and its functions are in use.
+    - earlier findings: the five are corrected. By the code, the tests of the different folder, of the blank `cwd` of a list and of the two wrappers fail without their corrections. No test was run in this review.
+    - next: implement the finding, then review again
+  timestamp: 2026-12-07T00:08:07.342521+00:00
+- actor: claude-code
+  id: 01m96xa8ynehx5a0xk6k4gr4q2
+  text: |-
+    ### finish iteration 3 — findings
+    - implement: changed — 9e323372, d286c134
+    - test: green — swift test on 5383e306, 3701 tests in 309 suites passed
+    - commit: 9e323372, d286c134
+    - review: findings — SessionsPayloadReader.swift:201, a blank key hides a second spelling of a parameter with no alias. The line and the case are new, but the cause is the same as in iteration 1. The engine has no finding for this card.
+    - next: one step reads the payload with one rule for all parameters, with a test that is generated from the metadata. If the same cause comes back after that, the card is stuck.
+  timestamp: 2026-12-07T00:09:03.701348+00:00
+- actor: wballard
+  id: 01m96yt5pshazs275rbbyv8407
+  text: |-
+    ### implement — changed
+    - evidence: a0368afa on the branch session-catalog. `SessionsPayloadReader.swift` has one step that gives one field for each parameter. `SessionsPayloadReaderTests.swift` has a table over each parameter of each operation, made from the descriptors. swift test: 3717 tests in 310 suites passed.
+    - The step takes the keys in the order of the resolver: the exact name, the exact aliases, then the other spellings. It uses the first key with a value. `cwd` comes first only for the folder of `add session`.
+    - The blank values are the same for each parameter of each operation: null, and a text with only space.
+    - An empty list is a value for each parameter. The parameters with a list are the `tags` of `add session`, `edit session`, `tag session` and `untag session`. Thus `tags: []` of an edit removes each tag, also next to a second spelling with a tag.
+    - When all the keys of a parameter are blank, the first key stays, so the operation gives its corrective.
+    - next: review
+  timestamp: 2026-12-07T00:35:13.241731+00:00
+- actor: claude-code
+  id: 01m96zb8qngcyx4n3zykcjgnrs
+  text: |-
+    ### review — stuck
+    - evidence: the part by hand of a0368afa, on dac0247c. 2 findings: SessionsPayloadReader.swift:159 (an `op` with only space hides another spelling of `op`) and ToolInvoker.swift:213 (code mode changes and checks the payload before the reader, so `tags: ""` hides `Tags: ["new"]` with no message).
+    - the cause: "a key with no value hides a key with a value" is the cause of the iterations 1, 2 and 3. It came back, so the card is stuck, as the record of iteration 3 says.
+    - what is proved: a copy of the reader, with the built Extras and the real descriptors, ran outside the repository. 101655 calls with an `op` gave no fault: each operation, each parameter, each name and alias in six spellings, null, an empty text and a text with only space, one blank key and all the other keys blank, the plain payload, the wrapper with an object and the wrapper with JSON text. 456 calls with no `op` chose the same operation with and without the blank key. No two parameters of one operation have the same name or alias.
+    - the table test: it has each parameter of each operation, and it can fail. With the first key in place of the first key with a value, the same kind of check failed 53775 times. It does not run the `op` key or code mode.
+    - the earlier finding (a second spelling of a parameter with no alias) is corrected, and its tests fail without the correction.
+    - tool rules: the five scripts gave no finding on the Swift files of the three commits.
+    - next: a person decides if code mode is a part of this card or a card of its own. Then implement corrects the findings. The engine part of the review is open.
+  timestamp: 2026-12-07T00:44:33.397599+00:00
+- actor: claude-code
+  id: 01m96zcbc9k99t2wttt981veez
+  text: |-
+    ### finish iteration 4 — stuck
+    - implement: changed — a0368afa, one step reads each parameter
+    - test: green — swift test on dac0247c, 3717 tests in 310 suites passed
+    - commit: a0368afa (session-catalog), not pushed
+    - review: stuck — the cause "a blank key hides a key with a value" is gone for the parameters in the reader (101655 calls of a copy of the reader gave no fault). It is still there in two other places: SessionsPayloadReader.swift:159 (the `op` key with only space) and ToolInvoker.swift:213 (code mode changes the payload before the reader gets it; older code, for all tools).
+    - open decision: is code mode a part of this card, or a card of its own? The recommendation is a card of its own, because the invoker is the shared code of all tools. No more work on this card before the decision.
+  timestamp: 2026-12-07T00:45:08.873804+00:00
+- actor: claude-code
+  id: 01m96zdcpdmh06qx0acph4k8ar
+  text: |-
+    ### The decision about the scope (coordinator, 2026-12-06)
+    Code mode (ToolInvoker.swift:213) is a card of its own: "One function reads the spellings of a parameter, in code mode and in each tool". On this card, correct the `op` key with only space (SessionsPayloadReader.swift:159). Then the card gets a review of only the reader of the `sessions` tool. The card is not stuck any more.
+  timestamp: 2026-12-07T00:45:42.989051+00:00
 depends_on:
 - 01M96KVAP4WYMHX221940S4WQ9
 position_column: review
@@ -86,6 +152,19 @@ General rules: no caller breaks (rule 3: an old name stays as an alias when its 
 
 > Scope: `review sha 3f334345~1..3f334345`, and a check by hand of the two earlier findings and of the contract on a fixed copy of e1ad4fe7. The lines are those of e1ad4fe7. The engine reviewed 6 files: 1 confirmed and 1 refuted. Its five Swift tool rules could not read the deleted file `SessionsTool+Show.swift`; the same rules, run by hand on the 5 files that stay, gave no finding. In the first item, the Swift text has the usual string form, because a hash sign in card text can become a tag.
 
-- [ ] `Tests/FoundationModelsMultitoolTests/SessionsToolChangeTests.swift:187` `reuse/reuse` — The new `otherFolders` list repeats the blank JSON values that `blankValues` already lists in SessionsEditTests. Two copies of the same values can drift apart. Each blank value is written again by hand. Build the list from the existing constant: `static let otherFolders = SessionsEditTests.blankValues + ["\"/work/other\""]`. `blankValues` is an internal static in the same test target, so it can be used here.
-- [ ] `Tests/FoundationModelsMultitoolTests/SessionsToolChangeTests.swift:187` `tests/different-path` — The "different path" of `otherFolders` is `/work/other`, and `namedFolder` (line 25), which the tests give as `cwd`, is also `/work/other`. The two paths are equal, so the tests pass also when `folder` wins. No test proves the rule of `preferOldFolder(in:)`, in the tool or in code mode, and the earlier finding asked for a test of a different path. Use a path for `folder` that is not `namedFolder`.
-- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsPayloadReader.swift:80` `contract/no-caller-breaks` — `removingHiddenBlanks(from:)` uses the parameter names of all the operations together, not those of the operation of the call. Thus it removes a key with no value also when the key with a value is not a name of the same parameter in that operation. `list sessions` has the parameter `cwd`, and `folder` is not an alias of it. `{"op": "list sessions", "cwd": "", "folder": "/b"}` gave the corrective of a relative folder before. Now the reader removes `cwd`, because `folder` and `cwd` are two names of one parameter in `search sessions`, and the resolver ignores `folder`. The call then lists the sessions of each folder, with no message about it. `show sessions` with no `id` has the same fault. Compare only the names of one parameter of the operation that the call runs, and add a test for this `list sessions` call.
+- [x] `Tests/FoundationModelsMultitoolTests/SessionsToolChangeTests.swift:187` `reuse/reuse` — The new `otherFolders` list repeats the blank JSON values that `blankValues` already lists in SessionsEditTests. Two copies of the same values can drift apart. Each blank value is written again by hand. Build the list from the existing constant: `static let otherFolders = SessionsEditTests.blankValues + ["\"/work/other\""]`. `blankValues` is an internal static in the same test target, so it can be used here.
+- [x] `Tests/FoundationModelsMultitoolTests/SessionsToolChangeTests.swift:187` `tests/different-path` — The "different path" of `otherFolders` is `/work/other`, and `namedFolder` (line 25), which the tests give as `cwd`, is also `/work/other`. The two paths are equal, so the tests pass also when `folder` wins. No test proves the rule of `preferOldFolder(in:)`, in the tool or in code mode, and the earlier finding asked for a test of a different path. Use a path for `folder` that is not `namedFolder`.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsPayloadReader.swift:80` `contract/no-caller-breaks` — `removingHiddenBlanks(from:)` uses the parameter names of all the operations together, not those of the operation of the call. Thus it removes a key with no value also when the key with a value is not a name of the same parameter in that operation. `list sessions` has the parameter `cwd`, and `folder` is not an alias of it. `{"op": "list sessions", "cwd": "", "folder": "/b"}` gave the corrective of a relative folder before. Now the reader removes `cwd`, because `folder` and `cwd` are two names of one parameter in `search sessions`, and the resolver ignores `folder`. The call then lists the sessions of each folder, with no message about it. `show sessions` with no `id` has the same fault. Compare only the names of one parameter of the operation that the call runs, and add a test for this `list sessions` call.
+
+## Review Findings (2026-12-06 18:08)
+
+> Scope: 9e323372 and d286c134, read by hand on a fixed copy of 5383e306, and the engine run `review sha d077d012..5383e306`. The lines are those of 5383e306. The engine gave no finding on the lines of this card (35 tasks attempted, 0 failed, 0 skipped). The finding comes from the check by hand.
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsPayloadReader.swift:201` `contract/blank-hides-value` — A key with no value still hides a key with a value when the two keys are two spellings of the name of a parameter that has no alias. `parameterNames(of:)` drops each parameter with only one normalized name (`.filter { $0.count > 1 }`), so `removingHiddenBlanks` never looks at it. The resolver accepts each spelling (`include_recorded` is `includeRecorded`), but it takes the exact name first, also when its value is null (`OperationResolver.matchingKey`). Example: `{"op": "list sessions", "includeRecorded": null, "include_recorded": true}` uses the null, so the answer does not have the recorded sessions, with no message about it. `{"op": "add session", "message": "...", "tags": null, "Tags": ["new"]}` starts the session with no tag. The same two spellings of a parameter with an alias are correct (`sessionId` and `session_id`). This breaks the first rule of the file: a key with no value never hides a key with a value. It is the same cause as the second finding of iteration 1 (the section 16:12). Iteration 2 did not find this case. Keep each parameter in the list, also one with only one name: a single blank key still stays, because the rule removes a blank only when a key with a value has a name of the same parameter. Correct the comment of the function, and add a test of `list sessions` with the two spellings.
+
+## Review Findings (2026-12-06 18:44)
+
+> Scope: a0368afa, the part by hand, on a fixed copy of dac0247c. The lines are those of dac0247c. The engine part is open. The cause "a key with no value hides a key with a value" is gone for each parameter of each operation after the payload reaches the reader. It is still there in two places: the key `op`, and code mode before the reader. It is the same cause as in the iterations 1, 2 and 3, so the card is stuck.
+
+- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsPayloadReader.swift:159` `contract/blank-hides-value` — An `op` key with only space hides another spelling of `op` that has a value. The reader takes the op from `OperationResolver.explicitOpString(of:)`, which skips a null and an empty text, but not a text with only space. Thus `{"op": " ", "OP": "list sessions"}` gives `Unknown operation`, and the same call with `"op": ""` or `"op": null` gives the list. For the same reason, `{"op": " ", "id": "x", "title": "y"}` gives `Unknown operation`, and with `"op": ""` it runs `rename session`. This breaks the two rules at the start of the file: a key with no value never hides a key with a value, and a text with only space is no value. A copy of the reader, linked with the built Extras, gave these answers. Remove each blank spelling of `op` before the reader gets the op, and do the same for the payload that the reader gives back with no change. Add a test for null, an empty text and a text with only space, with a second spelling and with no op.
+- [ ] `Sources/FoundationModelsMultitool/Invocation/ToolInvoker.swift:213` `contract/blank-hides-value` — In code mode, `ToolInvoker.invokeNoting` changes and checks the payload before the reader of the sessions gets it, and it does not have the blank rule. So a blank key still hides another spelling with a value. (1) With no message about it: `tools.sessions.addSession({ message: "go", tags: "", Tags: ["new"] })`. The step `wrappingStringsInStringArrays` makes `tags` a list with one empty text, the reader reads this list as a value, and `SessionsToolInput.tagSet` drops the empty text. The session starts with no tag. The same payload in a call of the tool starts the session with the tag `new`. (2) With a refusal: `tools.sessions.renameSession({ id, title: null, Title: "y" })` gives `argument "title" must be string, got null`, but `{ id, Title: "y" }` sets the title. `listSessions({ includeRecorded: "", include_recorded: true })`, `listSessions({ kind: "", Kind: "root" })` and `listSessions({ limit: " ", LIMIT: 5 })` are refused too, and the tool accepts them. The invoker and the verb tool gave these results with a copy of the reader. The finding of iteration 1 asks for code mode too, and its test has only `folder`, which is an optional text. The table test calls the reader only, so it cannot find this. The invoker code is older than this change. Use the blank rule on the payload of a sessions verb before the first step of the invoker, with no change for other tools, and run the table of the parameters through the verb of code mode too.

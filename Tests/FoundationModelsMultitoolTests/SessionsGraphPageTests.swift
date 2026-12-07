@@ -424,4 +424,40 @@ struct SessionsGraphPageTests {
 
         #expect(problems.isEmpty, "problems: \(problems)")
     }
+
+    // MARK: - The page size
+
+    /// The number of sessions of the size cases.
+    private static let sizeCount = 5
+
+    /// One page size and the number of sessions of its first page.
+    struct SizeCase: Sendable {
+        /// The page size, or `nil` for no size.
+        let size: Int?
+
+        /// The number of sessions of the first page.
+        let count: Int
+    }
+
+    /// No size, the largest size, a size over the number of sessions, that
+    /// number, and a size under it.
+    static let sizeCases = [
+        SizeCase(size: nil, count: sizeCount), SizeCase(size: .max, count: sizeCount),
+        SizeCase(size: .max - 1, count: sizeCount), SizeCase(size: sizeCount, count: sizeCount),
+        SizeCase(size: smallPageSize, count: smallPageSize),
+    ]
+
+    @Test("a page with no size has each session, for the agent and for an external client", arguments: sizeCases)
+    func aPageWithNoSizeHasEachSession(_ sizeCase: SizeCase) async throws {
+        let directory = InMemorySessionDirectory()
+        let ids = Self.registerSessions(Self.sizeCount, in: directory)
+
+        for viewer in [nil, GraphQLViewer.external(owning: Set(ids))] {
+            let page = try await SessionsVisibility(directory: directory, viewer: viewer)
+                .page(matching: SessionQuery(), after: nil, size: sizeCase.size) { _ in true }
+
+            #expect(page.summaries.map(\.id.ulidString) == Array(ids.prefix(sizeCase.count)))
+            #expect(page.nextCursor?.ulidString == (sizeCase.count < ids.count ? ids[sizeCase.count - 1] : nil))
+        }
+    }
 }

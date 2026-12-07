@@ -70,10 +70,11 @@ struct SearchSessions {
 
     /// True to include the archived sessions.
     @Guide(description: "Optional. True to also search the archived sessions. The default is false.")
+    @OperationParam(aliases: ["includeArchived"])
     var archived: Bool?
 
     /// The most sessions to give.
-    @Guide(description: "Optional. The most sessions to give: 1 to 50. The default is 20.")
+    @Guide(description: "Optional. The most sessions to give: 1 or more. The default is 20.")
     @OperationParam(aliases: ["first"])
     var limit: Int?
 }
@@ -165,6 +166,11 @@ extension SessionsVisibility {
     /// The search asks the searcher only after the directory read the query,
     /// so a call with a wrong query does no search.
     ///
+    /// A search tells nothing about a session that the viewer cannot see. For
+    /// the hits of one such session there is no search, as for a session that
+    /// does not exist. For an external client, the searcher gets the visible
+    /// sessions as its filter, so the limit and the cursor count only them.
+    ///
     /// - Parameters:
     ///   - arguments: What the search asks for.
     ///   - searcher: The searcher of the host, or `nil` when the host gave
@@ -179,8 +185,40 @@ extension SessionsVisibility {
     ) async throws -> SessionSearchOutcome {
         let searcher = try SessionsToolContext.requiredSearcher(searcher)
         let request = try await searchRequest(for: arguments)
-        let page = try await SessionsToolContext.page(of: request, from: searcher)
+        if let session = request.session, try await summary(of: session) == nil {
+            let page = SessionSearchPage(sessions: [], nextCursor: nil, unavailableFolders: [])
+            return SessionSearchOutcome(page: page, matches: [])
+        }
+        let page = try await visiblePage(of: request, from: searcher)
         return SessionSearchOutcome(page: page, matches: try await matches(in: page))
+    }
+
+    /// The page that the searcher gives for the sessions that the viewer can
+    /// see.
+    ///
+    /// A searcher gives the sessions of other agents only for a request with
+    /// no session filter. So an external client that gives no filter gets them
+    /// from a second search with no filter, which gives nothing else.
+    ///
+    /// - Parameters:
+    ///   - request: The request, with the filter of the query.
+    ///   - searcher: The searcher of the host.
+    /// - Returns: The page.
+    /// - Throws: What ``SessionsToolContext/page(of:from:)`` throws, and each
+    ///   error of the directory.
+    private func visiblePage(
+        of request: SessionSearchRequest, from searcher: any SessionTranscriptSearcher
+    ) async throws -> SessionSearchPage {
+        guard externalViewer != nil, request.sessions == nil else {
+            return try await SessionsToolContext.page(of: request, from: searcher)
+        }
+        var visibleRequest = request
+        visibleRequest.sessions = Set(try await eachSession().map(\.id))
+        var page = try await SessionsToolContext.page(of: visibleRequest, from: searcher)
+        if request.session == nil, request.cursor == nil {
+            page.externalSessions = try await SessionsToolContext.page(of: request, from: searcher).externalSessions
+        }
+        return page
     }
 
     /// Each result of a page with the facts of its session. A result whose
