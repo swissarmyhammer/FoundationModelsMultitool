@@ -43,7 +43,9 @@ public final class ShellStore: Sendable {
     /// prepare has nowhere to record a run.
     ///
     /// The store kills the shell children that a crashed host left in the same
-    /// directory, one time, before the initializer returns.
+    /// directory, one time, before the initializer returns. It also removes the
+    /// process records of these children, in each directory, because a record is
+    /// not output: it only tells a later store which child it must end.
     ///
     /// **Who removes the output.** In a directory that the caller gives, the
     /// store removes no output: not at its end, and not after a crash. The
