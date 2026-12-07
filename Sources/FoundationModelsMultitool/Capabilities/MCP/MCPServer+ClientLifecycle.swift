@@ -57,6 +57,11 @@
 //   never connects it. Thus no transport and no stdio subprocess of an
 //   earlier attempt can stay or appear after `disconnect()` returned.
 //
+// - A connect whose task is cancelled ends each attempt of its own generation
+//   and of an earlier generation in the same way, with one difference: it does
+//   not wait for an attempt whose factory did not return. Such an attempt is
+//   stale, and it releases its transport itself when the factory returns.
+//
 // No clock decides these waits. A transport whose `disconnect()` never
 // returns makes its waiter wait, and so does a factory that never returns,
 // when `disconnect()` waits for it.
@@ -316,10 +321,15 @@ extension MCPServer {
     /// factory returns. An attempt of such a generation that starts during
     /// the wait is ended too.
     ///
-    /// - Parameter generation: The first generation whose attempts this
-    ///   call leaves alone: the attempts of a connect that started later.
-    func endAttempts(before generation: Int) async {
-        while let (transportID, open) = openTransports.first(where: { $0.value.generation < generation }) {
+    /// - Parameters:
+    ///   - generation: The first generation whose attempts this call leaves
+    ///     alone: the attempts of a connect that started later.
+    ///   - waitsForFactories: False to not wait for an attempt whose factory
+    ///     did not return. The default is true.
+    func endAttempts(before generation: Int, waitingForFactories waitsForFactories: Bool = true) async {
+        while let (transportID, open) = openTransports.first(where: {
+            $0.value.generation < generation && (waitsForFactories || $0.value.transport != nil)
+        }) {
             if let transport = open.transport {
                 await stopClientLoop(ofAttempt: transportID)
                 await transport.disconnect()

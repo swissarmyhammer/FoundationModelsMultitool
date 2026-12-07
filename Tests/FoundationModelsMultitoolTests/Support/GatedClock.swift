@@ -88,6 +88,9 @@ final class GatedClock: Clock, Sendable {
         /// The tickets whose task was cancelled before the sleep registered.
         var cancelledTickets: Set<Int> = []
 
+        /// The number of sleeps that a cancel ended.
+        var cancelledSleepCount = 0
+
         /// The ticket the next sleep takes.
         var nextTicket = 0
 
@@ -154,6 +157,15 @@ final class GatedClock: Clock, Sendable {
     /// The guarded state.
     private let state = Mutex(State())
 
+    /// The gate that the end of the first sleep opens, by any path. A test
+    /// waits on it, and then reads ``cancelledSleepCount``.
+    let sleepEnd = TestGate()
+
+    /// The number of sleeps that a cancel ended.
+    var cancelledSleepCount: Int {
+        state.withLock { $0.cancelledSleepCount }
+    }
+
     /// Every duration requested through `sleep(until:tolerance:)`, in call
     /// order.
     var recordedSleeps: [Swift.Duration] {
@@ -179,6 +191,7 @@ final class GatedClock: Clock, Sendable {
     ///   before the clock opens.
     func sleep(until deadline: ManualInstant, tolerance: Swift.Duration?) async throws {
         let ticket = takeTicket(for: deadline)
+        defer { sleepEnd.open() }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 register(ticket: ticket, deadline: deadline, continuation: continuation)
@@ -340,6 +353,7 @@ final class GatedClock: Clock, Sendable {
     /// - Parameter ticket: The number of the ticket of the cancelled sleep.
     private func cancel(ticket: Int) {
         let sleeper = state.withLock { current -> Sleeper? in
+            current.cancelledSleepCount += 1
             if let sleeper = current.waiting.removeValue(forKey: ticket) {
                 return sleeper
             }

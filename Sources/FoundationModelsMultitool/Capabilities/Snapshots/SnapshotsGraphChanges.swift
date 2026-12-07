@@ -93,7 +93,8 @@ final class SnapshotsGraphChangeFeed: Sendable {
         self.log = log
         self.subscription = subscription
         task = Task {
-            await Self.record(await subscription.value, into: log, knowing: sessionKey, hosting: hostSession, sessions: sessions)
+            await Self.record(
+                await subscription.value, into: log, knowing: sessionKey, hosting: hostSession, sessions: sessions)
         }
     }
 

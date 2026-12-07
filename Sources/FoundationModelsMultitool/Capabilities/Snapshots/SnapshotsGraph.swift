@@ -172,8 +172,8 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
         hostSession: @escaping @Sendable (String) async -> String? = { _ in nil },
         storeOwner: @escaping @Sendable (String) async -> String? = { _ in nil },
-        accessSource: (any SessionAccessSource)? = nil, directory: (any SessionDirectory)? = nil, changeLogCapacity: Int,
-        diff: SnapshotsGraphDiffProvider? = nil
+        accessSource: (any SessionAccessSource)? = nil, directory: (any SessionDirectory)? = nil,
+        changeLogCapacity: Int, diff: SnapshotsGraphDiffProvider? = nil
     ) {
         resolver = SnapshotsGraphResolver(
             store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner)

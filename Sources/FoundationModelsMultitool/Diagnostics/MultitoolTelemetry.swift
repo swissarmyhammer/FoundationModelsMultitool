@@ -420,9 +420,9 @@ enum MultitoolTelemetry {
         case sessionAnchorChainReadFailed = "session anchor chain read failed"
 
         /// The filter of `externalSessionChanges` could not read the
-        /// directory, or the index after a removal. The subscription goes on:
-        /// the rows that need the directory wait for the next change, and the
-        /// event of the removal has no file that stays. Level: `error`.
+        /// directory or the index. The subscription goes on: the rows that
+        /// need the read wait for the next change, and the event of a removal
+        /// has no file that stays when the index failed. Level: `error`.
         case externalChangeReadFailed = "external session change read failed"
 
         /// The report of a `shell` `execute` call is not a JSON object. The
@@ -452,6 +452,10 @@ enum MultitoolTelemetry {
         /// Each connect attempt that the backoff policy permits failed. Level:
         /// `error`.
         case mcpConnectBackoffExhausted = "mcp connect backoff exhausted"
+
+        /// The task of a connect was cancelled. The connect closes its
+        /// transports after this record. Level: `info`.
+        case mcpConnectCancelled = "mcp connect cancelled"
 
         /// A host reconnect of an MCP server succeeded. Level: `info`.
         case mcpReconnected = "mcp server reconnected"
