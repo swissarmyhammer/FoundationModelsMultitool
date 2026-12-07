@@ -106,7 +106,8 @@ import Synchronization
 /// The visibility rule of session.md section 11.3 (EXTRAS-9 rule 4) applies
 /// to each result through ``SessionsVisibility``, the rule that the `sessions`
 /// tool reads too: the agent and a device of the user see each session, and
-/// an external client sees only the sessions that it owns, their subagents,
+/// an external client sees only the sessions that it owns or that its
+/// connection started, their subagents,
 /// and the sessions that they started, to any depth. A mutation on a session
 /// that the viewer cannot see gives the `NOT_FOUND` of the toolkit.
 ///

@@ -57,11 +57,7 @@ struct ExportSession {
     var format: String?
 
     /// True to include the thoughts of the agent.
-    @Guide(
-        description: """
-            Optional. True to include the thoughts of the agent. The default is false for `export session`, and true \
-            for `share session`.
-            """)
+    @Guide(description: SessionsToolText.includedThoughts)
     var thoughts: Bool?
 
     /// The file, relative to the session folder.

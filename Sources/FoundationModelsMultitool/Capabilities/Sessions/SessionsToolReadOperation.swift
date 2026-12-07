@@ -169,8 +169,8 @@ struct ReadSession {
     /// The number of the first message.
     @Guide(
         description: """
-            Optional. The number of the first message to give, from 1. `read session`: the default is 1. \
-            `read external session`: an offset gives messages in place of turns. Do not give it with fromTurn or turns.
+            Optional. The number of the first message to give, from 1. The default is 1. The numbers are the same with \
+            and without the thoughts.
             """)
     var offset: Int?
 
@@ -179,15 +179,11 @@ struct ReadSession {
     var entry: String?
 
     /// The most messages to give.
-    @Guide(description: SessionsToolText.messageLimit)
+    @Guide(description: SessionsToolText.itemLimit)
     var limit: Int?
 
     /// True to include the thoughts of the agent.
-    @Guide(
-        description: """
-            Optional. True to include the thoughts of the agent. The default is false for `read session` and \
-            `export session`, and true for `share session`. The numbers of the messages are the same.
-            """)
+    @Guide(description: SessionsToolText.includedThoughts)
     var thoughts: Bool?
 }
 
