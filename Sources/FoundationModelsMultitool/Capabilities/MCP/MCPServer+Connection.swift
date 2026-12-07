@@ -49,10 +49,11 @@
 // comes at the same time as a success, a failure or a timeout is a cancel.
 //
 // **A connect that was replaced stops.** A `disconnect()` and a newer connect
-// move the generation on. The retry loop reads the generation before and after
-// each delay, and when it moved, the loop makes no more attempts and throws
-// `CancellationError`. Thus no loop connects again after a `disconnect()`, and
-// no loop takes the connection of a newer connect away.
+// move the generation on. Each connect reads the generation after each attempt
+// and after each delay. When it moved, the connect makes no more attempts and
+// throws `CancellationError`, whatever the attempt gave. Thus no loop connects
+// again after a `disconnect()`, no loop takes the connection of a newer connect
+// away, and a connect that returns with no error made the server ready itself.
 
 import Logging
 import MCP
@@ -122,13 +123,15 @@ extension MCPServer {
     /// first such success. On failure ``state`` becomes `.faulted`,
     /// ``identity`` stays as it was, and the error is rethrown.
     ///
-    /// A cancel of the calling task ends the connect at once, as
+    /// A cancel of the calling task ends the connect at once, and a
+    /// `disconnect()` or a newer connect replaces this one, as
     /// ``connect(via:backoffPolicy:)-(TransportFactory,_)`` states.
     ///
     /// - Parameter factory: Builds (and, for a subprocess-backed transport,
     ///   spawns) a fresh `Transport` on demand.
     /// - Throws: What `factory` throws, what `MCP.Client.connect(transport:)`
-    ///   throws, or `CancellationError` when the calling task is cancelled.
+    ///   throws, or `CancellationError` when the calling task is cancelled, or
+    ///   when a `disconnect()` or a newer connect replaced this one.
     public func connect(via factory: @escaping TransportFactory) async throws {
         try Task.checkCancellation()
         transportFactory = factory
@@ -145,6 +148,7 @@ extension MCPServer {
         if Task.isCancelled {
             try await failCancelledConnect(ofGeneration: generation)
         }
+        guard generation == connectGeneration else { throw CancellationError() }
         if let failure {
             throw failure
         }
@@ -197,9 +201,14 @@ extension MCPServer {
     /// changes nothing. When a newer connect replaced this one, the cancel
     /// does not touch the newer connection.
     ///
-    /// A `disconnect()` and a newer connect also stop this connect: it makes no
-    /// more attempts. When attempts remain after a failure, it throws
-    /// `CancellationError`.
+    /// A `disconnect()` and a newer connect replace this connect: it makes no
+    /// more attempts, and it throws `CancellationError` at the end of its current
+    /// attempt or delay. This is the one rule for each result of the attempt, and
+    /// also when the newer connect succeeds. Thus a connect that returns with no
+    /// error made the server ready through its own factory, and a replaced
+    /// connect does not report the close of its transport as a failure of the
+    /// server. The calling task is not cancelled then, so `Task.isCancelled`
+    /// tells the two causes apart.
     ///
     /// - Parameters:
     ///   - factory: Builds a fresh `Transport` on demand — one call per
@@ -211,8 +220,7 @@ extension MCPServer {
     ///   ``MCPServerError/connectConfigurationFailed(serverName:underlying:stdioError:)``
     ///   after one non-retryable failure — never the raw error of an attempt —
     ///   or `CancellationError` when the calling task is cancelled, or when a
-    ///   `disconnect()` or a newer connect replaced this one before its next
-    ///   attempt.
+    ///   `disconnect()` or a newer connect replaced this one.
     public func connect(
         via factory: @escaping TransportFactory, backoffPolicy: BackoffPolicy
     ) async throws {
@@ -245,12 +253,10 @@ extension MCPServer {
                 // lost the race against its own `connectTimeout`) — bump the
                 // generation here too, so its late resolution is discarded
                 // instead of mutating the state after the caller was told the
-                // connect failed. When a newer connect or a `disconnect()`
-                // replaced this one, the attempt is stale already, and a bump
+                // connect failed. The generation is the one of this attempt: a
+                // connect that was replaced gives `.replaced`, because a bump
                 // would discard the newer connect.
-                if generation == connectGeneration {
-                    connectGeneration += 1
-                }
+                connectGeneration += 1
             case .permanentFailure(let error):
                 // No generation bump here, unlike the exhausted path below:
                 // the factory of THIS attempt already ran to completion, and
@@ -363,14 +369,15 @@ extension MCPServer {
             try await performConnectAttempt(
                 factory: factory, generation: generation, timeout: policy.connectTimeout)
             guard !Task.isCancelled else { return .cancelled }
+            guard generation == connectGeneration else { return .replaced }
             record(
                 .mcpConnectAttemptSucceeded, level: .info,
                 metadata: Self.attemptMetadata(attempt, policy: policy))
             return .connected
         } catch {
             guard !Task.isCancelled else { return .cancelled }
-            return failedAttemptOutcome(
-                ConnectAttemptFailure(thrown: error), attempt: attempt, generation: generation, policy: policy)
+            guard generation == connectGeneration else { return .replaced }
+            return failedAttemptOutcome(ConnectAttemptFailure(thrown: error), attempt: attempt, policy: policy)
         }
     }
 
@@ -380,12 +387,10 @@ extension MCPServer {
     /// - Parameters:
     ///   - attemptFailure: The failure of the attempt.
     ///   - attempt: The 1-based number of the attempt that failed.
-    ///   - generation: The generation of the loop. When it is stale, the loop
-    ///     schedules no retry.
     ///   - policy: The policy of the loop.
     /// - Returns: What the loop does next.
     private func failedAttemptOutcome(
-        _ attemptFailure: ConnectAttemptFailure, attempt: Int, generation: Int, policy: BackoffPolicy
+        _ attemptFailure: ConnectAttemptFailure, attempt: Int, policy: BackoffPolicy
     ) -> ConnectAttemptOutcome {
         let error = attemptFailure.error
         let failure = Self.attemptMetadata(attempt, policy: policy)
@@ -396,7 +401,6 @@ extension MCPServer {
         }
         record(.mcpConnectAttemptFailed, level: .warning, metadata: failure)
         guard attempt < policy.maxAttempts else { return .exhausted(attemptFailure) }
-        guard generation == connectGeneration else { return .replaced }
         let delay = Self.backoffDelay(afterAttempt: attempt, policy: policy)
         record(
             .mcpConnectRetryScheduled, level: .info,

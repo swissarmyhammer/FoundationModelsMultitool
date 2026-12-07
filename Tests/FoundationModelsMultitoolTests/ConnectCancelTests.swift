@@ -409,10 +409,36 @@ struct ConnectCancelTests {
                 { try await server.connect(via: newer) }, untilOpen: newer.connectArrival,
                 orFail: "the newer connect ended before its transport was in flight")
             attemptClock.open()
-            _ = await olderConnect.task.result
+            let outcome = await olderConnect.task.result
+            #expect(throws: CancellationError.self) { try outcome.get() }
             await newer.release()
             try await newerConnect.task.value
 
+            #expect(await server.state == .ready)
+        }
+        withExtendedLifetime((olderScripted, newerScripted)) {}
+    }
+
+    /// The transport of the older connect holds at its gate until the newer
+    /// connect is ready. Then the attempt of the older connect does not fail,
+    /// but the server is connected through the newer transport.
+    @Test("an older connect whose try succeeds after a newer connect throws", arguments: ConnectForm.allCases)
+    func aLateSuccessOfAnOlderConnectThrows(_ form: ConnectForm) async throws {
+        let (olderScripted, olderTransport) = try await Self.makeScriptedPair()
+        let (newerScripted, newerTransport) = try await Self.makeScriptedPair()
+        let older = GatedConnectTransport(wrapping: olderTransport)
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
+
+        try await MCPTestSupport.withConnection(of: server) {
+            let olderConnect = try await EventRace.watch(
+                { try await form.connect(server) { older } }, untilOpen: older.connectArrival,
+                orFail: "the older connect ended before its transport was in flight")
+            try await server.connect(via: newerTransport)
+            await older.release()
+            let outcome = await olderConnect.task.result
+
+            #expect(throws: CancellationError.self) { try outcome.get() }
+            #expect(await older.connectEndedByClose == false, "the older try must not fail in this test")
             #expect(await server.state == .ready)
         }
         withExtendedLifetime((olderScripted, newerScripted)) {}
@@ -438,7 +464,7 @@ struct ConnectCancelTests {
             await server.disconnect()
             let outcome = await connecting.task.result
 
-            #expect(throws: (any Error).self) { try outcome.get() }
+            #expect(throws: CancellationError.self) { try outcome.get() }
             #expect(calls.count == 1)
             #expect(await server.state == .disconnected)
         }

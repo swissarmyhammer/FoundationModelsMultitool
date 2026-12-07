@@ -863,10 +863,13 @@ struct ResilienceTests {
             #expect(await spy.connectWasCalled == false)
             #expect(await server.state == .disconnected)
 
-            // The teardown made the attempt stale. A stale attempt releases
-            // its transport and returns with no error, thus an error of the
-            // connect fails the test.
-            try await connecting.value
+            // The teardown made the attempt stale. The attempt did not fail,
+            // but the server is not connected, thus the connect throws
+            // `CancellationError`. Each other error, and no error, fails the
+            // test.
+            await #expect(throws: CancellationError.self) {
+                try await connecting.value
+            }
         }
         withExtendedLifetime(scripted) {}
     }
@@ -984,9 +987,8 @@ struct ResilienceTests {
     ///    attempt arms its timeout.
     /// 2. The explicit `connect(via:)` makes its own client, and reaches
     ///    `.ready` at once: it does not wait for the hung attempt.
-    /// 3. The test ends the timeout of the hung attempt. The reconnect gives
-    ///    up and bumps the generation, and its stale result must not move
-    ///    the state.
+    /// 3. The test ends the timeout of the hung attempt. The reconnect throws
+    ///    `CancellationError`, and its stale result must not move the state.
     @Test
     func explicitConnectDuringInFlightReconnectWins() async throws {
         let counter = CallCounter()
@@ -1021,10 +1023,10 @@ struct ResilienceTests {
             #expect(await server.state == .ready)
 
             attemptClock.open()
-            // The reconnect has one attempt, and the timeout ended it. Thus
-            // the reconnect throws `backoffExhausted`. Each other error, and no
-            // error, fails the test.
-            await expectBackoffExhausted(after: Self.singleAttempt) {
+            // The newer connect replaced the reconnect. Thus the reconnect
+            // throws `CancellationError`, and not the timeout of its attempt.
+            // Each other error, and no error, fails the test.
+            await #expect(throws: CancellationError.self) {
                 try await reconnect.value
             }
             #expect(await server.state == .ready)
