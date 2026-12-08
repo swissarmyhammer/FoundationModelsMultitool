@@ -44,7 +44,7 @@ struct SessionsRemoveTests {
         let directory = Fixtures.directoryWithLauncher()
         directory.register(Fixtures.summary(id: targetID, title: "build fix"))
         if archived {
-            _ = try await directory.archive(targetID, by: .user(clientID: "test"))
+            _ = try await directory.trash(targetID, by: .user(clientID: "test"))
         }
         let answer = try await Fixtures.asCaller(in: directory) { _ in try await body(directory) }
         return (answer, try await Fixtures.summary(of: targetID, in: directory))
@@ -108,7 +108,7 @@ struct SessionsRemoveTests {
         }
         let removed = try await Self.session { try await Self.call(op, Self.targetID.ulidString, on: $0) }
 
-        #expect(archived.session.state == .archived)
+        #expect(archived.session.state == .trashed)
         #expect(removed.session == archived.session)
         #expect(removed.answer == archived.answer)
     }
@@ -223,6 +223,6 @@ struct SessionsRemoveTests {
             subagent.id, viewer: GraphQLViewer.external(owning: [owned.id.ulidString]), on: directory)
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(try await Fixtures.summary(of: subagent.id, in: directory).state == .archived)
+        #expect(try await Fixtures.summary(of: subagent.id, in: directory).state == .trashed)
     }
 }

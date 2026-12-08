@@ -531,7 +531,7 @@ struct SessionsToolChangeTests {
         }
 
         let archived = try await SessionsToolFixtures.summary(of: other.id, in: directory)
-        #expect(archived.state == .archived)
+        #expect(archived.state == .trashed)
         #expect(!archived.isLive)
         #expect(output.contains(other.id.ulidString), "output was: \(output)")
         #expect(output.contains(Fixtures.agentID), "output was: \(output)")
@@ -544,7 +544,7 @@ struct SessionsToolChangeTests {
         let directory = InMemorySessionDirectory()
         let other = Fixtures.summary()
         directory.register(other)
-        _ = try await directory.archive(other.id, by: .user(clientID: "test"))
+        _ = try await directory.trash(other.id, by: .user(clientID: "test"))
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
@@ -575,7 +575,7 @@ struct SessionsToolChangeTests {
         let directory = InMemorySessionDirectory()
         let other = Fixtures.summary()
         directory.register(other)
-        _ = try await directory.archive(other.id, by: .user(clientID: "test"))
+        _ = try await directory.trash(other.id, by: .user(clientID: "test"))
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
@@ -662,6 +662,6 @@ struct SessionsToolChangeTests {
         #expect(started.count == 1, "started was: \(report.started)")
         #expect(changed.tags == [Self.reviewTag], "tagged was: \(report.tagged), untagged was: \(report.untagged)")
         #expect(changed.title == Self.title, "renamed was: \(report.renamed)")
-        #expect(changed.state == .archived, "archived was: \(report.archived)")
+        #expect(changed.state == .trashed, "archived was: \(report.archived)")
     }
 }

@@ -55,7 +55,8 @@ enum SessionsGraphState: String, Codable, CaseIterable, Sendable {
     /// The session runs no turn.
     case idle = "IDLE"
 
-    /// The session ended.
+    /// The session is archived: in the Trash of the directory
+    /// (`SessionState.trashed`). The endpoint keeps the name `ARCHIVED`.
     case archived = "ARCHIVED"
 
     /// Makes the enum value of a state of the directory.
@@ -66,7 +67,7 @@ enum SessionsGraphState: String, Codable, CaseIterable, Sendable {
         case .working: self = .working
         case .needsInput: self = .needsInput
         case .idle: self = .idle
-        case .archived: self = .archived
+        case .trashed: self = .archived
         }
     }
 
@@ -76,7 +77,7 @@ enum SessionsGraphState: String, Codable, CaseIterable, Sendable {
         case .working: .working
         case .needsInput: .needsInput
         case .idle: .idle
-        case .archived: .archived
+        case .archived: .trashed
         }
     }
 }
@@ -243,7 +244,7 @@ struct SessionsGraphSession: Sendable {
         pinned = summary.isPinned
         pinnedAt = summary.pinnedAt.map(DateTime.init)
         lastUsedAt = summary.lastUsedAt.map(DateTime.init)
-        archivedAt = summary.archivedAt.map(DateTime.init)
+        archivedAt = summary.trashedAt.map(DateTime.init)
         importedFrom = summary.importedFrom.map(SessionsGraphImportProvenance.init)
     }
 }
@@ -436,7 +437,7 @@ struct SessionsGraphReceipt: Sendable {
     init(_ receipt: SessionSendReceipt) {
         messageId = receipt.messageID.map { ToolkitID($0.description) }
         outcome = SessionsGraphOutcome(receipt.outcome)
-        reason = receipt.reason
+        reason = SessionsToolText.reason(of: receipt)
         targetID = receipt.target
     }
 }

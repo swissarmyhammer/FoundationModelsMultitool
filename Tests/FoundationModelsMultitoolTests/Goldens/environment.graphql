@@ -1,0 +1,104 @@
+"""The date and the time now, in one time zone."""
+type Now {
+  """The local time with its offset, for example 2026-10-08T14:03:27-07:00."""
+  iso8601: String!
+
+  """The same instant in UTC, for example 2026-10-08T21:03:27Z."""
+  utc: String!
+
+  """The local date, as yyyy-MM-dd."""
+  date: String!
+
+  """The local time of the day, as HH:mm:ss on a 24-hour clock."""
+  time: String!
+
+  """The English name of the local day of the week, for example Thursday."""
+  weekday: String!
+
+  """The identifier of the time zone, for example America/Los_Angeles."""
+  timeZone: String!
+
+  """The offset from UTC at this instant, for example -07:00."""
+  utcOffset: String!
+
+  """
+  The whole seconds since 1970-01-01T00:00:00Z. A Float, because the count passes the largest Int in 2038.
+  """
+  epochSeconds: Float!
+}
+
+"""The facts of the operating system and of the host."""
+type OperatingSystem {
+  """The name of the platform, for example macOS."""
+  name: String!
+
+  """
+  The version of the operating system, as major.minor.patch, for example 27.0.1.
+  """
+  version: String!
+
+  """The text of the version and of the build, as the system gives it."""
+  build: String!
+
+  """The processor architecture, for example arm64 or x86_64."""
+  architecture: String!
+
+  """The name of the host. It is empty when the system cannot give it."""
+  hostName: String!
+
+  """The login name of the user that runs the process."""
+  userName: String!
+
+  """The absolute path of the home folder of the user."""
+  homeDirectory: String!
+
+  """The number of the processors that the system can use now."""
+  processorCount: Int!
+
+  """
+  The size of the physical memory, in bytes. A Float, because the size can be larger than the largest Int; each size up to 2^53 is exact.
+  """
+  physicalMemoryBytes: Float!
+
+  """The identifier of the current locale, for example en_US."""
+  locale: String!
+}
+
+"""One environment variable: its name and its value."""
+type Variable {
+  """The name of the variable."""
+  name: String!
+
+  """The value of the variable, as the process has it. It can be empty."""
+  value: String!
+}
+
+type Query {
+  """
+  The current date and the current time. An unknown time zone gives UNKNOWN_TIME_ZONE.
+  """
+  now(
+    """
+    An IANA time zone identifier, for example Europe/Paris. Null to use the time zone of the session.
+    """
+    timeZone: String
+  ): Now!
+
+  """The facts of the operating system and of the host."""
+  os: OperatingSystem!
+
+  """
+  The environment variables of the process in name order, each value as the process has it. With no argument, each variable. name and prefix together give NAME_AND_PREFIX.
+  """
+  variables(
+    """
+    The exact name of the one variable to give, with the same case (PATH, not path). A name that is not set gives an empty list. Do not give it together with prefix.
+    """
+    name: String
+
+    """
+    Give each variable whose name starts with this text, with the same case. Do not give it together with name.
+    """
+    prefix: String
+  ): [Variable!]!
+}

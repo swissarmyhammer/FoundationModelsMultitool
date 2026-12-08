@@ -157,7 +157,7 @@ struct SessionsToolReadTests {
         directory.register(live)
         let archived = Fixtures.summary()
         directory.register(archived)
-        _ = try await directory.archive(archived.id, by: .user(clientID: "test"))
+        _ = try await directory.trash(archived.id, by: .user(clientID: "test"))
         let tool = try SessionsTool(directory: directory)
 
         let output = try await tool.call(arguments: Fixtures.payload("list sessions", [("state", spelling)]))

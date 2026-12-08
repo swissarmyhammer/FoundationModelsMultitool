@@ -157,6 +157,10 @@ struct MCPServersGraphPage: Sendable {
 
     /// The cursor of the next page, or `nil` on the last page.
     let nextCursor: String?
+
+    /// The keys of the filter that no server has, sorted. Empty unless a
+    /// filtered first page is empty.
+    let unknownKeys: [String]
 }
 
 /// One server of a search, with its snippets.
