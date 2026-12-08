@@ -482,11 +482,14 @@ extension MultiTool {
         /// operation (`hasModelOperations` is `false`). That is legal, and
         /// means that the noun has no model tool: the tool gives no verb.
         ///
+        /// Internal, not `private`: `OperationResolutionTests` makes the verbs
+        /// of each operation tool with it, as the registry makes them.
+        ///
         /// - Parameter tool: the registered tool.
         /// - Returns: the tools to render.
         /// - Throws: what `OperationVerbTool.init` throws when the parameters
         ///   of an operation do not make a valid schema.
-        private static func verbs(of tool: any Tool) throws -> [any Tool] {
+        static func verbs(of tool: any Tool) throws -> [any Tool] {
             guard let operationTool = tool as? any OperationDescribing else { return [tool] }
             guard operationTool.hasModelOperations else { return [] }
             return try operationTool.modelOperationDescriptors.map { descriptor in
