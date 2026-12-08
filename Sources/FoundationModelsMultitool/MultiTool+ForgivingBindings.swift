@@ -164,7 +164,7 @@ extension MultiTool {
     private static func synonymTableSource(of names: KeyPath<VerbSynonym, Set<String>>) -> String {
         var table: [String: [String]] = [:]
         for row in VerbSynonyms.rows where row.binds {
-            for verb in row[keyPath: names] { table[verb, default: []].append(row.path) }
+            for verb in row[keyPath: names] { table[VerbSynonyms.normalized(verb), default: []].append(row.path) }
         }
         return jsonSource(of: table, fallback: "{}")
     }
@@ -208,15 +208,19 @@ extension MultiTool {
         "code_context.getBlastradius",
     ]
 
-    /// The JS object, as source, that maps each name of 4 or more letters of a
+    /// The JS object, as source, that maps each name of
+    /// ``VerbSynonyms/containedVerbMinimumLength`` or more letters of a
     /// ``containedVerbPaths`` verb (the verb and its synonyms) to its paths.
     private static var containedTableSource: String {
         var table: [String: [String]] = [:]
         for path in containedVerbPaths {
             let verb = String(path.split(separator: ".").last ?? "")
             let row = VerbSynonyms.rows.first { $0.path == path }
-            let names = [VerbSynonyms.normalized(verb)] + (row.map { $0.verbs.subtracting($0.wholeVerbs).sorted() } ?? [])
-            for name in names where name.count >= 4 { table[name, default: []].append(path) }
+            let names = [verb] + (row.map { $0.verbs.subtracting($0.wholeVerbs).sorted() } ?? [])
+            let keys = Set(names.map(VerbSynonyms.normalized))
+            for name in keys.sorted() where name.count >= VerbSynonyms.containedVerbMinimumLength {
+                table[name, default: []].append(path)
+            }
         }
         return jsonSource(of: table, fallback: "{}")
     }

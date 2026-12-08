@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import FoundationModelsMetadataRegistry
 import Logging
 
@@ -400,9 +401,8 @@ enum UnknownToolHint {
         }
         // A bare verb: a real verb that exactly one group holds, else a row.
         let bareVerbEntry = { (verb: String) -> APISurface.Entry? in
-            let name = VerbSynonyms.normalized(verb)
             let sameVerb = surface.entries.filter {
-                $0.group != nil && VerbSynonyms.normalized($0.descriptor.name) == name
+                $0.group != nil && NameMatcher.hasSameWords($0.descriptor.name, as: verb)
             }
             if sameVerb.count == 1 { return sameVerb.first }
             return synonymEntry(verb, nil)
@@ -420,11 +420,6 @@ enum UnknownToolHint {
         }
         return synonymEntry(verb, group) ?? synonymEntry(verb, nil) ?? containedVerbEntry(in: verb, group: group, surface: surface)
     }
-
-    /// The shortest name a verb or a synonym of ``VerbSynonyms`` must have
-    /// for ``containedVerbEntry(in:group:surface:)`` to read it inside a
-    /// guess. Shorter names (`rm`, `del`) stand inside too many words.
-    private static let containedVerbMinimumLength = 4
 
     /// The entry whose verb, or a synonym of it, the guessed verb holds — the
     /// longest such name wins — or nil.
@@ -447,12 +442,12 @@ enum UnknownToolHint {
         for entry in surface.entries where entry.group == group {
             candidates.append((VerbSynonyms.normalized(entry.descriptor.name), entry))
             for row in VerbSynonyms.rows where row.path == entry.path {
-                candidates += row.verbs.map { ($0, entry) }
+                candidates += row.verbs.map { (VerbSynonyms.normalized($0), entry) }
             }
         }
         return
             candidates
-            .filter { $0.name.count >= containedVerbMinimumLength && guess.contains($0.name) }
+            .filter { $0.name.count >= VerbSynonyms.containedVerbMinimumLength && guess.contains($0.name) }
             .max { $0.name.count < $1.name.count }?.entry
     }
 

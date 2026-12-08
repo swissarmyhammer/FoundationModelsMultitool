@@ -64,7 +64,11 @@ public struct ShellCapability: Capability {
     /// The capability OWNS this noun: `MultiTool.Builder.withCapability(_:)`
     /// claims the whole `tools.shell` namespace, so a second registration under
     /// it fails loudly at `buildRegistry()` rather than quietly at dispatch.
-    public let noun = "shell"
+    public let noun = Self.nounName
+
+    /// The noun of the capability, for a reader with no instance, for
+    /// example the alias table of its verbs (``ShellNames``).
+    static let nounName = "shell"
 
     /// The three verbs of the shell, in the order they render.
     ///
