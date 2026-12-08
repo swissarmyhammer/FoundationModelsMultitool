@@ -59,7 +59,7 @@ struct SessionsEditTests {
             Fixtures.summary(
                 id: targetID, tags: tags, title: oldTitle, pinnedAt: pinned ? Fixtures.fixedDate : nil))
         if archived {
-            _ = try await directory.archive(targetID, by: .user(clientID: "test"))
+            _ = try await directory.trash(targetID, by: .user(clientID: "test"))
         }
         let answer = try await Fixtures.asCaller(in: directory) { _ in try await body(directory) }
         return (answer, try await Fixtures.summary(of: targetID, in: directory))
@@ -188,7 +188,7 @@ struct SessionsEditTests {
         #expect(edited.session.title == Self.newTitle)
         #expect(edited.session.tags == ["new", "kept"])
         #expect(edited.session.isPinned)
-        #expect(edited.session.state == .archived)
+        #expect(edited.session.state == .trashed)
         #expect(edited.answer.split(separator: "\n").count == 4, "answer: \(edited.answer)")
     }
 
@@ -402,7 +402,7 @@ struct SessionsEditTests {
         let caller = try await Fixtures.summary(of: callerID, in: directory)
 
         #expect(answer.hasPrefix("INVALID_SESSION: "), "answer: \(answer)")
-        #expect(caller.state != .archived)
+        #expect(caller.state != .trashed)
         #expect(caller.title != Self.newTitle)
     }
 

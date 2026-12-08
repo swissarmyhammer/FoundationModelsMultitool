@@ -97,7 +97,7 @@ struct SessionsToolUnarchiveTests {
     /// - Throws: What the directory throws.
     private static func archive(_ sessions: [SessionSummary], in directory: InMemorySessionDirectory) async throws {
         for session in sessions {
-            _ = try await directory.archive(session.id, by: .user(clientID: "test"))
+            _ = try await directory.trash(session.id, by: .user(clientID: "test"))
         }
     }
 
@@ -166,7 +166,7 @@ struct SessionsToolUnarchiveTests {
         _ = try await Self.answer(Self.editOp, [("id", "@\(Self.buildSlug)"), ("archived", false)], in: directory)
 
         #expect(try await Fixtures.summary(of: local.id, in: directory).state == .idle)
-        #expect(try await Fixtures.summary(of: elsewhere.id, in: directory).state == .archived)
+        #expect(try await Fixtures.summary(of: elsewhere.id, in: directory).state == .trashed)
     }
 
     @Test("edit session with archived false with @<slug> passes over a session with that slug that is not archived")
@@ -201,7 +201,7 @@ struct SessionsToolUnarchiveTests {
         for match in [first, second] {
             #expect(output.contains(match.id.ulidString), "output was: \(output)")
             #expect(output.contains(match.workingDirectory.path), "output was: \(output)")
-            #expect(try await Fixtures.summary(of: match.id, in: directory).state == .archived)
+            #expect(try await Fixtures.summary(of: match.id, in: directory).state == .trashed)
         }
     }
 

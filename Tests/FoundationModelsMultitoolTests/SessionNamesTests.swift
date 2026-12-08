@@ -51,7 +51,7 @@ struct SessionNamesTests {
         verbs: [
             "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
             "edit": ["update", "change", "rename"], "export": ["save"], "fork": ["branch"],
-            "remove": ["delete", "rm", "del", "archive"], "search": ["grep", "find"], "tag": ["label"],
+            "remove": ["delete", "rm", "del", "archive", "trash"], "search": ["grep", "find"], "tag": ["label"],
             "untag": ["unlabel"],
         ],
         parameters: sessionParameters,
@@ -72,8 +72,8 @@ struct SessionNamesTests {
                 "tagSession": ["tag", "label", "labelSession"],
                 "untagSession": ["untag", "unlabel", "unlabelSession"],
                 "removeSession": [
-                    "remove", "delete", "rm", "del", "archive", "deleteSession", "rmSession", "delSession",
-                    "archiveSession",
+                    "remove", "delete", "rm", "del", "archive", "trash", "deleteSession", "rmSession",
+                    "delSession", "archiveSession", "trashSession",
                 ],
                 "forkSession": ["fork", "branch", "branchSession"],
             ],
@@ -202,7 +202,7 @@ struct SessionNamesTests {
         "sessions.editSession": ["updateSession", "changeSession", "renameSession"],
         "sessions.exportSession": ["saveSession"],
         "sessions.forkSession": ["branchSession"],
-        "sessions.removeSession": ["deleteSession", "rmSession", "delSession", "archiveSession"],
+        "sessions.removeSession": ["deleteSession", "rmSession", "delSession", "archiveSession", "trashSession"],
         "sessions.searchSessions": ["grepSessions", "findSessions"],
         "sessions.tagSession": ["labelSession"],
         "sessions.untagSession": ["unlabelSession"],

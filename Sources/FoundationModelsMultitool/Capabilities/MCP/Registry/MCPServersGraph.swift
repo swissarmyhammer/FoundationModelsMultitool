@@ -274,7 +274,7 @@ struct MCPServersGraphResolver: Sendable {
                 cursor: arguments.after)
             return MCPServersGraphPage(
                 items: try await MCPServersGraphServer.servers(of: page.items, in: context.registry),
-                nextCursor: page.nextCursor)
+                nextCursor: page.nextCursor, unknownKeys: page.unknownKeys)
         }
     }
 

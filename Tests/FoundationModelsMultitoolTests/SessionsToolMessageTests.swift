@@ -464,7 +464,7 @@ struct SessionsToolMessageTests {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary()
         directory.register(target)
-        _ = try await directory.archive(target.id, by: .user(clientID: Self.userClientID))
+        _ = try await directory.trash(target.id, by: .user(clientID: Self.userClientID))
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
@@ -485,7 +485,7 @@ struct SessionsToolMessageTests {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary()
         directory.register(target)
-        _ = try await directory.archive(target.id, by: .user(clientID: Self.userClientID))
+        _ = try await directory.trash(target.id, by: .user(clientID: Self.userClientID))
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in

@@ -770,7 +770,7 @@ struct SessionQueryRequestTests {
         for summary in [anchor, own, Fixtures.summary(title: Self.title)] {
             directory.register(summary)
         }
-        _ = try await directory.archive(anchor.id, by: .user(clientID: "user"))
+        _ = try await directory.trash(anchor.id, by: .user(clientID: "user"))
 
         for name in [Self.slug, Self.unknownName] {
             let reads = SessionDirectoryReads()
