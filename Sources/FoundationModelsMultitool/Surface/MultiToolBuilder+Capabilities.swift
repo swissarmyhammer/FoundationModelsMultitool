@@ -359,4 +359,24 @@ extension MultiTool.Builder {
     public func withSessions(_ tool: SessionsTool) -> Self {
         withOperationTool(noun: SessionsTool.toolName, tool: tool)
     }
+
+    /// Queues the `ask` tool of the session under the noun `ask`: each
+    /// operation of `tool` becomes one verb, for example
+    /// `tools.ask.confirmAsk` for `confirm ask`.
+    ///
+    /// **Ask is OFF by default, and a host turns it on only when a person is
+    /// present.** Call this only when the user presence of the session is not
+    /// `.headless`, and give the same instance as a direct tool of the session.
+    /// A builder that never calls this renders no `tools.ask` namespace, and a
+    /// `tools.ask` call in a headless run gets the no-user hint (see
+    /// ``AskToolHint``).
+    ///
+    /// The noun is owned, as for ``withOperationTool(noun:tool:)``: a second
+    /// registration under `ask` makes `buildRegistry()` fail.
+    ///
+    /// - Parameter tool: The `ask` tool of the session.
+    @discardableResult
+    public func withAsk(_ tool: AskTool) -> Self {
+        withOperationTool(noun: AskTool.toolName, tool: tool)
+    }
 }

@@ -860,7 +860,6 @@ a fresh `runCode` sandbox can reach:
 - `status`
 - `wait`
 - `cancel`
-- `elicit`
 - `notify`
 - `progress`
 - `fullText`
@@ -916,38 +915,35 @@ it. The name stays only so that a call to `wait()` fails with a repair text:
 return the completion token, and the result comes back as mail. The repair
 text then gives the same pending text that each pending result gives.
 
-`elicit` is installed only when a user can answer. In a session whose
-`ToolContext.userPresence` is `.headless`, the sandbox has no `elicit` global,
-and `docs("globals")` does not declare it. A snippet there that calls
-`elicit()` fails with a `ReferenceError` and the hint "elicit is not
-available: no user is present in this session". A `MultiTool` that is called
-outside each session keeps `elicit`, which then rejects with a no-session
-error.
+There is no `elicit` global. A model asks the user a question with the `ask`
+tool: a direct tool of the session, and `tools.ask.<verb>` in a snippet. A host
+mounts it only when a person is present: it calls `MultiTool.Builder.withAsk(_:)`
+and gives the same `AskTool` as a direct tool only when the user presence of the
+session is not `.headless`. The tool has six operations. Each one is tool only,
+and the snippet name of each verb is the camelCase of its op string:
 
-`elicit()` and each helper resolve to an object with three keys:
-`{ action, content, reason }`. `action` is `"accept"`, `"decline"` or
-`"cancel"`. Read `action` first. `content` is `null` unless the user accepted.
-`reason` is the reason of a decline or a cancel, and `null` when there is no
-reason.
+| Op | Snippet call | `content` of an accept |
+|---|---|---|
+| `text ask` | `await tools.ask.textAsk({ message, format, pattern })` | the text |
+| `number ask` | `await tools.ask.numberAsk({ message, min, max, integer })` | the number |
+| `confirm ask` | `await tools.ask.confirmAsk({ message })` | `true` or `false` |
+| `choose ask` | `await tools.ask.chooseAsk({ message, options })` | the chosen string |
+| `choose many ask` | `await tools.ask.chooseManyAsk({ message, options, min, max })` | the array of the chosen strings |
+| `form ask` | `await tools.ask.formAsk({ message, requestedSchema, sensitive })` | the object of the fields |
 
-`elicit("question")` asks the user for a text. It sends a form with one
-required string field, `answer`. On an accept, `content` is the text itself,
-not an object. A snippet that needs a form of its own calls
-`elicit({ message, requestedSchema })`, and on an accept `content` is the object
-of the fields. `elicit({ message, url })` starts a URL flow, and on an accept
-`content` is `null`. The `url` must be an absolute `http` or `https` URL with a
-host. Another value throws an argument error before the request goes to the
-user. The `elicit` function also holds five typed helpers:
-`elicit.confirm()`, `elicit.choose()`, `elicit.chooseMany()`,
-`elicit.askText()` and `elicit.askNumber()`. Each helper sends a form with the
-one required field `answer`, and on an accept `content` is the plain value of
-that field: a boolean for `confirm`, a string for `choose` and `askText`, an
-array of strings for `chooseMany`, and a number for `askNumber`. An accept that
-is not a valid answer to the form becomes a decline with a reason.
-`docs("elicit")` and `docs("elicit.<name>")` give the full text. The helpers
-are properties of `elicit` and not globals of their own, thus the list above
-does not name them. A headless session has no helper, because it has no
-`elicit`.
+Each operation goes to `ToolContext.elicit`, and each question has the `source`
+`model`. Each answer is `{ action, content, reason }`. `action` is `"accept"`,
+`"decline"` or `"cancel"`. Read `action` first: `content` is `null` unless the
+user accepted. `reason` is the reason of a decline or a cancel, and `null` when
+there is no reason. An accept that is not a valid answer to the form becomes a
+decline with a reason. Arguments that are not a question that the form can hold
+give a corrective text, and no question goes to the user. `form ask` has no
+`url`: a model has no URL flow to complete.
+
+A snippet that calls a removed `elicit` global, for example `elicit.confirm()`,
+fails with a `ReferenceError` and a hint that names the `tools.ask` verb that
+takes its place. A `tools.ask` call in a headless session fails with the hint
+"tools.ask is not available: no user is present in this session".
 
 This list is not documentation alone. `HardeningTests` parses it out of this
 file and asserts it is set-equal to the globals the sandbox enumerates at

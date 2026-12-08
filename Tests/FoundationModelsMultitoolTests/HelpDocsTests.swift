@@ -120,7 +120,7 @@ struct HelpDocsTests {
 
     // MARK: - Sandbox: help()/docs() alongside the ambient globals
 
-    @Test("no globals beyond tools.*, help, docs, and the six ambient globals are newly reachable")
+    @Test("no globals beyond tools.*, help, docs, and the five ambient globals are newly reachable")
     func sandboxExposesOnlyTheDocumentedGlobals() async throws {
         let registry = try makeRegistry()
         let multiTool = MultiTool(registry: registry)
@@ -133,7 +133,7 @@ struct HelpDocsTests {
                     typeof status === 'function',
                     typeof wait === 'function',
                     typeof cancel === 'function',
-                    typeof elicit === 'function',
+                    typeof elicit === 'undefined',
                     typeof notify === 'function',
                     typeof progress === 'function',
                     typeof tools.getWeather === 'function',

@@ -212,7 +212,7 @@ struct HardeningTests {
         #expect(
             injected == [
                 "console", "tools", "help", "docs",
-                "status", "wait", "cancel", "elicit", "notify", "progress", "fullText",
+                "status", "wait", "cancel", "notify", "progress", "fullText",
             ]
         )
     }

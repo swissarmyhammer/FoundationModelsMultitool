@@ -50,7 +50,7 @@
 //
 // **The URL rule.** The `url` of a URL-mode request must be an absolute
 // `http` or `https` URL with a host — `Fetch.httpURL(_:)`, the same rule as
-// the `url` of an `elicit()` request. A request whose `url` does not obey it
+// the `url` of a page that `tools.web` fetches. A request whose `url` does not obey it
 // answers `decline`, with `invalidURLReason` under the `reason` key of
 // `_meta`, and a log line. The context and the host's handler are not asked.
 //
@@ -269,9 +269,8 @@ extension MCPServer {
             return Self.wireResult(
                 of: await resolve(request, urlElicitationId: nil, linkedBy: form._meta, generation: generation))
         case .url(let url):
-            // The url obeys the one URL rule of the web capability, the rule
-            // of the url of an `elicit()` request: an absolute `http` or
-            // `https` URL with a host. Thus a relative url or a `javascript`
+            // The url obeys the one URL rule of the web capability: an
+            // absolute `http` or `https` URL with a host. Thus a relative url or a `javascript`
             // url does not go on to the context or the host's handler.
             guard let link = Fetch.httpURL(url.url) else {
                 // The url is content of the server, thus the record holds the
