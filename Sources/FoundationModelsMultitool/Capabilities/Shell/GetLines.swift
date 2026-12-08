@@ -50,11 +50,11 @@ struct GetLinesArguments {
     var commandID: String
 
     /// The first line number to read, or `nil` for the first stored line.
-    @Guide(description: "The first line number to read. Omit it to read from the first line.")
+    @Guide(description: ShellParameterText.start)
     var start: Int?
 
     /// The last line number to read, or `nil` for the last stored line.
-    @Guide(description: "The last line number to read. Omit it to read to the last line.")
+    @Guide(description: ShellParameterText.end)
     var end: Int?
 }
 

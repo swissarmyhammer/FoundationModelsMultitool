@@ -74,18 +74,16 @@ struct SessionsReadTests {
             try await tool.call(arguments: Fixtures.payload(readOp, [("id", id)] + fields))
         }
 
-        /// Reads ``session`` with the endpoint.
+        /// Reads ``session`` with the endpoint as the agent.
         ///
-        /// - Parameters:
-        ///   - field: The `messages` field with its arguments.
-        ///   - viewer: The client of the call, or `nil` for the agent.
+        /// - Parameter field: The `messages` field with its arguments.
         /// - Returns: The response.
         /// - Throws: What the endpoint throws.
-        func query(_ field: String = "messages", viewer: GraphQLViewer? = nil) async throws -> GraphQLReply {
+        func query(_ field: String = "messages") async throws -> GraphQLReply {
             let selection = "messages { number entryId kind author at title text } nextOffset lastNumber"
             return try await GraphQLReply.run(
                 "query($id: ID!) { session(id: $id) { page: \(field) { \(selection) } } }",
-                variables: ["id": .string(id)], viewer: viewer, on: graph)
+                variables: ["id": .string(id)], on: graph)
         }
     }
 
@@ -618,34 +616,6 @@ struct SessionsReadTests {
 
         #expect(try Self.numbers(in: reply) == [1, 2])
         #expect(reply.rewrote(alias, to: "messages"), "rewrites: \(reply.rewrites)")
-    }
-
-    // MARK: - The access
-
-    @Test(
-        "an external client gets the same answer for a hidden session and for a missing session",
-        arguments: ["messages", "messages(entry: \"entry-4\")", "messages(entry: \"no-such-entry\")"])
-    func aHiddenSessionIsAMissingSession(_ field: String) async throws {
-        let source = Source()
-        let hidden = try await Setup(source: source).query(field, viewer: .external())
-        let missing = try await GraphQLReply.run(
-            "query($id: ID!) { session(id: $id) { page: \(field) { lastNumber } } }",
-            variables: ["id": .string(ULID().ulidString)], viewer: .external(), on: try Setup(source: source).graph)
-
-        #expect(hidden.isNull("session"))
-        #expect(missing.isNull("session"))
-        #expect(hidden.codes == missing.codes)
-        #expect(hidden.messages == missing.messages)
-        #expect(await source.sessions.isEmpty)
-    }
-
-    @Test("an external client reads the messages of a session that it owns")
-    func anExternalClientReadsItsSession() async throws {
-        let setup = try Setup(source: Source())
-
-        let reply = try await setup.query(viewer: .external(owning: [setup.id]))
-
-        #expect(try Self.numbers(in: reply) == [1, 3, 4, 5])
     }
 
     // MARK: - The refusals

@@ -11,8 +11,7 @@ import ULID
 
 @testable import FoundationModelsMultitool
 
-/// Tests for ``EditSession`` and the `updateSession` mutation. The access rules
-/// of an external client are in ``SessionsGraphMutationTests``.
+/// Tests for ``EditSession`` and the `updateSession` mutation.
 @Suite("SessionsEditTests", .ownsTemporaryDirectories)
 struct SessionsEditTests {
     private typealias Fixtures = SessionsToolFixtures

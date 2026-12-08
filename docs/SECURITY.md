@@ -316,39 +316,20 @@ session sets the limit. This loop is the shipped main loop. It runs in the
 `RoutedSession` that a host mounts the vended tools on. It sets how many
 `searchTools` and `runCode` calls one answer to a message can use.
 
-## What an external client can see
+## One kind of connection
 
-A client with the trust `external` sees only a part of the sessions of the
-server. The agent and a device of the user see each session.
+There is one kind of connection to the GraphQL endpoints of this package. A
+client with a valid token has full access. A client with no valid token has no
+access. The host checks the token before a call gets to an endpoint.
 
-- **May the client know the id of a session?** The `sessions` endpoint answers
-  this question. The client sees the sessions that it owns or that its connection
-  started, their subagents, and the sessions that they started, to any depth. The
-  `owner` of a checkpoint in the `snapshots` endpoint has the same rule, and is
-  null for a session that the client cannot see. For this rule, the host must give
-  the session directory to the `snapshots` endpoint. With no directory, `owner` is
-  also null for a subagent of a session of the client.
-- **May the client read the timeline of a session?** This question has a smaller
-  answer: only the sessions that the client owns or that its connection started.
-  The rule applies to the checkpoints, their diffs and their changes. The session
-  directory does not change it. The sessions of one folder share one timeline, so
-  a timeline also shows the files, the diffs, the labels and the times of hidden
-  sessions in that folder. A session that a visible session started can be in a
-  different folder, and its timeline must not open that folder.
-
-### What the feed of the external sessions does not hide
-
-`externalSessionChanges` gives the rows of the sessions of other agents. Each
-row that the host sends goes to an external client, with only the continued
-sessions that the client can see. The feed does not compare a row with an
-earlier row, so it never drops a row that the client can see. A client can get
-a row that its state already has.
-
-When a hidden session continues a row, the host sends the row again. An external
-client then gets the row with no different field (card
-01M977DHX0FX332ZPD7CDS1QEX). The client can thus learn that something that it
-cannot see changed the row, for example a hidden continue. It never gets the id
-of the hidden session.
+- Each client sees each session, and changes each session, as the agent does.
+  The `sessions` and `snapshots` endpoints apply no rule of an owner or of the
+  connection that started a session.
+- Each client reads and changes the servers of the `mcpServers` endpoint, and
+  each client sends each mutation of the `files` endpoint.
+- The viewer of a call still identifies its client. For example, a message from
+  a client comes from the user of that client, and a session that a client
+  starts opens a tab only on that client.
 
 ## What is NOT guaranteed
 

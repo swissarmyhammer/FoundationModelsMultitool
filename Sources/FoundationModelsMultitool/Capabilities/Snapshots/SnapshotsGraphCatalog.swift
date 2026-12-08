@@ -152,8 +152,8 @@ extension SnapshotsGraphResolver {
     /// newest first.
     ///
     /// - Parameters:
-    ///   - context: The context of the call, which gives the viewer and the
-    ///     session of the call.
+    ///   - context: The context of the call, which gives the session of the
+    ///     call.
     ///   - arguments: The session, the filter and the page.
     /// - Returns: The page. With no `sessionId`, the snapshots of the session
     ///   of the call, and an empty page when the call has no session.
@@ -166,7 +166,7 @@ extension SnapshotsGraphResolver {
         let sessionId = arguments.sessionId?.text ?? context.callSession
         let request = try PageRequest(size: arguments.first, cursor: arguments.after)
         let page = try FoundationModelsMetadataRegistry.SearchQuery.listPage(
-            of: try await newestFirst(of: sessionId, context: context).map(SnapshotMetadata.init),
+            of: try await newestFirst(of: sessionId).map(SnapshotMetadata.init),
             filter: arguments.filter, order: nil, request: request, list: Self.listField,
             parts: sessionId.map { [$0] } ?? [])
         return SnapshotsGraphPage(
@@ -176,36 +176,33 @@ extension SnapshotsGraphResolver {
     /// Resolves `Query.snapshot`.
     ///
     /// - Parameters:
-    ///   - context: The context of the call, which gives the viewer.
+    ///   - context: The context of the call. The query does not read it.
     ///   - arguments: The id of the snapshot.
-    /// - Returns: The snapshot, or `nil` for an id that names no snapshot
-    ///   that the viewer can read.
+    /// - Returns: The snapshot, or `nil` for an id that names no snapshot.
     /// - Throws: A ``SnapshotsGraphError`` for each other store error.
     func snapshot(
-        context: SnapshotsGraphContext, arguments: SnapshotsGraphShowArguments
+        context _: SnapshotsGraphContext, arguments: SnapshotsGraphShowArguments
     ) async throws -> SnapshotsGraphSnapshot? {
         guard let parts = SnapshotsGraphSnapshot.parts(of: arguments.id.text) else {
             return nil
         }
-        return try await checkpoint(parts.index, of: parts.sessionId, context: context)
+        return try await checkpoint(parts.index, of: parts.sessionId)
     }
 
     /// Resolves `Mutation.takeSnapshot`: the work tree of the session becomes
     /// a new snapshot with the label.
     ///
     /// - Parameters:
-    ///   - context: The context of the call, which gives the viewer.
+    ///   - context: The context of the call. The mutation does not read it.
     ///   - arguments: The session and the label.
     /// - Returns: The new snapshot, or `nil` when no file changed after the
     ///   last snapshot: then the store adds no snapshot.
-    /// - Throws: `NOT_FOUND` of the toolkit for a session that the viewer
-    ///   cannot change, that the host does not know, or that has its session
-    ///   key not open; a ``SnapshotsGraphError`` for each other store error.
+    /// - Throws: The errors of ``changeTimeline(of:change:)``.
     func takeSnapshot(
-        context: SnapshotsGraphContext, arguments: SnapshotsGraphTakeArguments
+        context _: SnapshotsGraphContext, arguments: SnapshotsGraphTakeArguments
     ) async throws -> SnapshotsGraphSnapshot? {
         let trigger = SnapshotTrigger.manual(label: arguments.input.label)
-        return try await changeTimeline(of: arguments.input.sessionId.text, context: context) { key, owner in
+        return try await changeTimeline(of: arguments.input.sessionId.text) { key, owner in
             try await store.take(sessionKey: key, owner: owner, trigger: trigger)
         }
     }
@@ -214,47 +211,41 @@ extension SnapshotsGraphResolver {
     /// snapshot of the id.
     ///
     /// - Parameters:
-    ///   - context: The context of the call, which gives the viewer.
+    ///   - context: The context of the call. The mutation does not read it.
     ///   - arguments: The id of the snapshot.
     /// - Returns: The new rollback snapshot, or `nil` when the work tree
     ///   already equals the snapshot.
     /// - Throws: `NOT_FOUND` of the toolkit for an id that holds no session
     ///   and no index, and the errors of `rollbackTimeline`.
     func rollbackSnapshot(
-        context: SnapshotsGraphContext, arguments: SnapshotsGraphRollbackSnapshotArguments
+        context _: SnapshotsGraphContext, arguments: SnapshotsGraphRollbackSnapshotArguments
     ) async throws -> SnapshotsGraphSnapshot? {
         let id = arguments.input.id.text
         guard let parts = SnapshotsGraphSnapshot.parts(of: id) else {
             throw GraphQLToolkitError.notFound(kind: Self.snapshotKind, id: id)
         }
-        return try await rollback(parts.sessionId, to: parts.index, context: context)
+        return try await rollback(parts.sessionId, to: parts.index)
     }
 
     /// The snapshots of a session, newest first.
     ///
-    /// - Parameters:
-    ///   - sessionId: The session, or `nil` for none.
-    ///   - context: The context of the call, which gives the viewer.
+    /// - Parameter sessionId: The session, or `nil` for none.
     /// - Returns: The snapshots, or none for no session and for each
-    ///   session that ``timeline(of:context:)`` gives no timeline.
+    ///   session that ``timeline(of:)`` gives no timeline.
     /// - Throws: A ``SnapshotsGraphError`` for each other store error.
-    private func newestFirst(of sessionId: String?, context: SnapshotsGraphContext) async throws
+    private func newestFirst(of sessionId: String?) async throws
         -> [SnapshotsGraphSnapshot]
     {
         guard let sessionId else {
             return []
         }
-        return (try await timeline(of: sessionId, context: context) ?? []).reversed()
+        return (try await timeline(of: sessionId) ?? []).reversed()
     }
 }
 
 // MARK: - The schema
 
 extension SnapshotsGraphAPI {
-    /// The text of the description of the `sessionId` of a take.
-    private static let takeSessionIdDescription =
-        "The id of the session. An external client takes a snapshot only of a session that it owns."
-
     /// The `SnapshotPage` type.
     ///
     /// - Returns: The type.
@@ -273,7 +264,7 @@ extension SnapshotsGraphAPI {
     /// - Returns: The type.
     static func takeInput() -> SchemaType {
         Input(SnapshotsGraphTakeInput.self, as: "TakeSnapshotInput") {
-            InputField("sessionId", at: \.sessionId).description(takeSessionIdDescription)
+            InputField("sessionId", at: \.sessionId).description(sessionIdDescription)
             InputField("label", at: \.label).description("The label of the snapshot, or null for none.")
         }
         .description("The session whose work tree to record as a new snapshot, and its label.")

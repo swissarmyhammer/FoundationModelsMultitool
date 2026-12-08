@@ -56,16 +56,9 @@ import GraphQL
 /// needs the session key open for the session: a released or unknown session
 /// gives the `NOT_FOUND` of the toolkit.
 ///
-/// The agent and a device of the user read and roll back each session. An
-/// external client has these three rules:
-///
-/// - It reads the timeline, and gets the changes, of only the sessions that it
-///   owns or that its connection started.
-/// - It rolls back only the sessions that it owns.
-/// - It gets the `owner` of a snapshot only when it can see that session in
-///   the `sessions` endpoint: also a subagent of its session, or a session that
-///   its session started. This rule needs the session directory of the host, and
-///   it opens no timeline.
+/// There is one kind of connection: a client with a valid token has full
+/// access. Thus each caller, the agent or a client, reads and rolls back each
+/// session, and gets the `owner` of each snapshot.
 ///
 /// The name rewrite takes `rollback`, `reset` and `rewind` for
 /// `rollbackTimeline`, `snapshotChanges` for `changes`, and the general query
@@ -105,13 +98,6 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// Reads the diff of one file of one snapshot, for `Snapshot.changes`.
     private let diff: SnapshotsGraphDiffProvider
 
-    /// Gives the sessions of an external client at each event of a
-    /// subscription, or `nil`.
-    private let accessSource: (any SessionAccessSource)?
-
-    /// The directory of the anchors of the sessions, for the rule of `owner`.
-    private let directory: any SessionDirectory
-
     /// The session of the call: the session that the group `snapshots` gives
     /// to this endpoint (``serving(session:)``), or `nil` for a call with no
     /// session. `Query.snapshots` with no `sessionId` reads its timeline.
@@ -145,26 +131,23 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///     `nil` — the default — to keep the owner.
     ///   - storeOwner: Gives the live owner of the store of a host session,
     ///     or `nil` — the default — to use the host session as the owner.
-    ///   - accessSource: Gives the sessions of an external client at each
-    ///     event of a subscription, or `nil` — the default — to keep the
-    ///     sessions of the start of the subscription.
-    ///   - directory: The session directory of the `sessions` endpoint, so that
-    ///     an external client gets each `owner` that the `sessions` endpoint
-    ///     shows to it, for example a subagent of its session. With `nil` — the
-    ///     default — the `owner` is null for a session that the client does not
-    ///     own and that its connection did not start. The directory opens no
-    ///     timeline: the client reads the same snapshots with and without it.
-    ///     The change log of a store reads the directory of the first endpoint
-    ///     over the store.
+    ///   - accessSource: Has no effect. Each client reads each session, so
+    ///     the endpoint does not ask for the sessions of a client. The
+    ///     parameter goes with the external client (step B of "The external
+    ///     client goes" in the `docs/SHARED-SURFACES.md` of
+    ///     FoundationModelsExtras).
+    ///   - directory: Has no effect. Each client gets each `owner`, so the
+    ///     endpoint reads no chain of anchors. The parameter goes with the
+    ///     external client (step B).
     public init(
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
         hostSession: @escaping @Sendable (String) async -> String? = { _ in nil },
         storeOwner: @escaping @Sendable (String) async -> String? = { _ in nil },
-        accessSource: (any SessionAccessSource)? = nil, directory: (any SessionDirectory)? = nil
+        accessSource _: (any SessionAccessSource)? = nil, directory _: (any SessionDirectory)? = nil
     ) {
         self.init(
             store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner,
-            accessSource: accessSource, directory: directory, changeLogCapacity: Self.changeLogCapacity)
+            changeLogCapacity: Self.changeLogCapacity)
     }
 
     /// Makes the endpoint over a store, with a change log of a given
@@ -177,10 +160,6 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///     `nil` to keep the owner.
     ///   - storeOwner: Gives the live owner of the store of a host session,
     ///     or `nil` to use the host session.
-    ///   - accessSource: Gives the sessions of an external client at each
-    ///     event of a subscription, or `nil`.
-    ///   - directory: The session directory of the `sessions` endpoint, or
-    ///     `nil`.
     ///   - changeLogCapacity: The number of the newest changes that a new
     ///     change log of the store keeps.
     ///   - diff: Reads the diff of one file of one snapshot for
@@ -190,18 +169,12 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
         hostSession: @escaping @Sendable (String) async -> String? = { _ in nil },
         storeOwner: @escaping @Sendable (String) async -> String? = { _ in nil },
-        accessSource: (any SessionAccessSource)? = nil, directory: (any SessionDirectory)? = nil,
         changeLogCapacity: Int, diff: SnapshotsGraphDiffProvider? = nil
     ) {
         resolver = SnapshotsGraphResolver(
             store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner)
-        // An empty directory has no anchor, thus each chain is the session alone.
-        let directory = directory ?? InMemorySessionDirectory()
-        self.directory = directory
         changes = SnapshotsGraphChangeFeed.feed(
-            of: store, sessionKey: sessionKey, hostSession: hostSession,
-            sessions: SessionsVisibility(directory: directory, viewer: nil), capacity: changeLogCapacity)
-        self.accessSource = accessSource
+            of: store, sessionKey: sessionKey, hostSession: hostSession, capacity: changeLogCapacity)
         self.diff = diff ?? { key, index, path in try await store.diff(sessionKey: key, index: index, path: path) }
     }
 
@@ -228,19 +201,17 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func execute(
-        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> String {
         try await api().respond(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context(of: GraphQLClient(start: viewer)))
+            formattedWith: .sortedKeys, context: context)
     }
 
     /// Starts one GraphQL subscription: `changes(after:sessionId:)`, or its
     /// alias `snapshotChanges`. The stream gives one response for each new
-    /// snapshot that the viewer can see, and ends with one
-    /// `RESYNC_REQUIRED` response when a change after the cursor is lost. With
-    /// an access source, each event reads the sessions of an external client
-    /// again.
+    /// snapshot, and ends with one `RESYNC_REQUIRED` response when a change
+    /// after the cursor is lost.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -251,12 +222,11 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func subscribe(
-        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys,
-            context: context(of: GraphQLClient(start: viewer, accessSource: accessSource)))
+            formattedWith: .sortedKeys, context: context)
     }
 
     /// Gives this endpoint with a session of the call.
@@ -273,15 +243,10 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         return graph
     }
 
-    /// The context of one call: its viewer, the session of the call, and the
-    /// change feed and the diff provider of this endpoint.
-    ///
-    /// - Parameter client: The client that makes the call.
-    /// - Returns: The context.
-    private func context(of client: GraphQLClient) -> SnapshotsGraphContext {
-        SnapshotsGraphContext(
-            sessions: SessionsVisibility(directory: directory, client: client), changes: changes, diff: diff,
-            callSession: callSession)
+    /// The context of one call: the session of the call, and the change feed
+    /// and the diff provider of this endpoint.
+    private var context: SnapshotsGraphContext {
+        SnapshotsGraphContext(changes: changes, diff: diff, callSession: callSession)
     }
 
     /// The Graphiti engine of a call: the schema of the process and the

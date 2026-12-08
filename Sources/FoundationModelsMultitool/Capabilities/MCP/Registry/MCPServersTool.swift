@@ -2,7 +2,7 @@
 // edits, removes, and turns on or off one MCP server of the host at a time
 // (D100: the agent can do what the UI can). It is an operation tool over the
 // same `MCPServerRegistry` as the `mcpServers` GraphQL endpoint, and it gives
-// that endpoint in its `graphQLEndpoints`.
+// that endpoint in its `graphQLEndpoints` and its group in `graphQLGroups`.
 //
 // Two rules keep the user in control:
 //
@@ -136,7 +136,7 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// - Returns: The plain-text answer, or a corrective text.
     /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
-        Self.plainText(of: try await operationTool.call(arguments: arguments))
+        OperationToolAnswer.plainText(of: try await operationTool.call(arguments: arguments))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -145,16 +145,7 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// - Returns: The plain-text answer, or a corrective text.
     /// - Throws: The refusal of `OperationTool.perform(_:)`.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        Self.plainText(of: try await operationTool.perform(arguments))
-    }
-
-    /// The plain text of an answer of the operation tool, which encodes the
-    /// text of an operation as a JSON string.
-    ///
-    /// - Parameter answer: The answer.
-    /// - Returns: The plain text.
-    private static func plainText(of answer: String) -> String {
-        (try? JSONDecoder().decode(String.self, from: Data(answer.utf8))) ?? answer
+        OperationToolAnswer.plainText(of: try await operationTool.perform(arguments))
     }
 }
 
@@ -162,6 +153,13 @@ extension MCPServersTool: GraphQLEndpointTool {
     /// One endpoint: ``MCPServersGraph`` over the registry of the tool.
     public var graphQLEndpoints: [any GraphQLEndpoint] {
         [endpoint]
+    }
+}
+
+extension MCPServersTool: GraphQLCatalogGroupProviding {
+    /// The group of the endpoint of the tool (``MCPServersGraph/catalogGroup``).
+    public var graphQLGroups: [GraphQLCatalogGroup] {
+        [endpoint.catalogGroup]
     }
 }
 

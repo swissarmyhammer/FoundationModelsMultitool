@@ -3,7 +3,7 @@
 //
 // Each case registers its sessions in its own `InMemorySessionDirectory`,
 // gives the endpoint of that directory a fake searcher or no searcher, and
-// reads the field with one viewer. The fake searcher gives a fixed page and
+// reads the field as the agent. The fake searcher gives a fixed page and
 // records each request. No case reads a clock or waits.
 
 import Foundation
@@ -151,7 +151,7 @@ struct SessionsGraphSearchTests {
         /// The found session.
         let found: SessionSummary
 
-        /// A second found session, which an external viewer does not own.
+        /// A second found session, in ``SessionsGraphSearchTests/tabFolder``.
         let other: SessionSummary
 
         /// The fake searcher, or `nil` for an endpoint with no searcher.
@@ -190,17 +190,14 @@ struct SessionsGraphSearchTests {
         /// - Parameters:
         ///   - document: The GraphQL document.
         ///   - variables: The other variables of the document.
-        ///   - viewer: The client of the call, or `nil` for the agent.
         /// - Returns: The response.
         /// - Throws: What the endpoint throws.
-        func run(
-            _ document: String, variables: [String: Map] = [:], viewer: GraphQLViewer? = nil
-        ) async throws -> GraphQLReply {
+        func run(_ document: String, variables: [String: Map] = [:]) async throws -> GraphQLReply {
             try await GraphQLReply.run(
                 document,
                 variables: variables.merging(["query": .string(SessionsGraphSearchTests.queryText)]) {
                     own, _ in own
-                }, viewer: viewer, on: graph)
+                }, on: graph)
         }
 
         /// The one request that the searcher got.
@@ -502,28 +499,6 @@ struct SessionsGraphSearchTests {
         _ = try await setup.run(Self.archivedQuery)
 
         #expect(try await setup.onlyRequest().includeArchived)
-    }
-
-    // MARK: - The visibility
-
-    @Test("an external viewer gets only the results of the sessions that it can see")
-    func anExternalViewerGetsOnlyItsSessions() async throws {
-        let setup = Setup()
-        let viewer = GraphQLViewer.external(owning: [setup.found.id.ulidString])
-
-        let reply = try await setup.run(Self.idsQuery, viewer: viewer)
-
-        #expect(try Self.resultIDs(of: reply) == [setup.found.id.ulidString])
-    }
-
-    @Test("an external viewer gets no unavailable folder of a session that it cannot see")
-    func anExternalViewerGetsNoHiddenFolder() async throws {
-        let setup = Setup()
-        let viewer = GraphQLViewer.external(owning: [setup.other.id.ulidString])
-
-        let reply = try await setup.run(Self.foldersQuery, viewer: viewer)
-
-        #expect(try reply.object("searchSessions")["unavailableFolders"] as? [String] == [])
     }
 
     // MARK: - The refusals

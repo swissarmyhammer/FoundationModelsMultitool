@@ -29,12 +29,26 @@ protocol SnippetOutputShaping {
     func snippetValue(ofOutput output: String) async -> InterpreterValue
 }
 
+/// An `OperationDescribing` tool whose answer of an operation has a
+/// structured value for a snippet: the parent of an ``OperationVerbTool``.
+protocol OperationSnippetShaping {
+    /// The value that a snippet gets for one answer of one operation.
+    ///
+    /// - Parameters:
+    ///   - answer: The text that the operation gave.
+    ///   - opString: The op string of the operation.
+    /// - Returns: The value for the snippet, or `nil` to keep the parsed
+    ///   answer.
+    func snippetValue(ofAnswer answer: String, forOperation opString: String) async -> InterpreterValue?
+}
+
 /// The value that an inner `tools.*` call gives a snippet.
 enum SnippetOutput {
     /// The value that a snippet gets for the output of `tool`.
     ///
-    /// A ``SnippetOutputShaping`` tool decides for itself. Every other output
-    /// goes through `ArgumentMarshaler.renderOutput`.
+    /// A ``SnippetOutputShaping`` tool decides for itself, and the
+    /// ``OperationSnippetShaping`` parent of an operation verb decides for the
+    /// verb. Every other output goes through `ArgumentMarshaler.renderOutput`.
     ///
     /// - Parameters:
     ///   - output: The output of the call.
@@ -46,6 +60,12 @@ enum SnippetOutput {
     ) async throws -> InterpreterValue {
         if let text = output as? String, let shaping = tool as? any SnippetOutputShaping {
             return await shaping.snippetValue(ofOutput: text)
+        }
+        if let verb = tool as? OperationVerbTool, let content = output as? GeneratedContent,
+            let shaping = verb.parent as? any OperationSnippetShaping,
+            let value = await shaping.snippetValue(ofAnswer: content.jsonString, forOperation: verb.descriptor.opString)
+        {
+            return value
         }
         return try ArgumentMarshaler.renderOutput(output)
     }

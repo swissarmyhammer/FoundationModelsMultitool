@@ -16,8 +16,7 @@ import ULID
 @testable import MultitoolTestSupport
 
 /// Behavioral tests for `Query.sessionPage`: each session that is not
-/// archived in pages, in the order of the session ids, with the visibility of
-/// each viewer kind.
+/// archived in pages, in the order of the session ids, for each viewer kind.
 @Suite("SessionsGraphPageTests")
 struct SessionsGraphPageTests {
 
@@ -50,7 +49,7 @@ struct SessionsGraphPageTests {
     /// The `sessions` query with a filter.
     private static let sessionsQuery = "query($filter: SessionFilter) { sessions(filter: $filter) { id } }"
 
-    /// The client ID of the archive of a case: a device of the user.
+    /// The client ID of the archive of a case.
     private static let deviceClientId = "client-device"
 
     /// The `sessionPage` query with a filter, with the archive time of each
@@ -80,13 +79,11 @@ struct SessionsGraphPageTests {
     /// fixed time of the fixtures, so the id order is the offset order. A
     /// whole second keeps the millisecond of the id exact.
     ///
-    /// - Parameters:
-    ///   - offset: The seconds after the fixed time.
-    ///   - starter: The session that started this session, or `nil`.
+    /// - Parameter offset: The seconds after the fixed time.
     /// - Returns: The summary.
-    private static func session(at offset: Int, startedBy starter: ULID? = nil) -> SessionSummary {
+    private static func session(at offset: Int) -> SessionSummary {
         let time = Fixtures.fixedDate.addingTimeInterval(TimeInterval(offset))
-        return Fixtures.summary(id: ULID(timestamp: time), startedBy: starter)
+        return Fixtures.summary(id: ULID(timestamp: time))
     }
 
     /// Registers `count` live root sessions, one each second from `first`, in
@@ -122,16 +119,13 @@ struct SessionsGraphPageTests {
     /// - Parameters:
     ///   - cursor: The cursor of the page, or `nil` for the first page.
     ///   - filter: The filter, or no filter.
-    ///   - viewer: The client of the call, or `nil` for the agent.
     ///   - graph: The endpoint.
     /// - Returns: The page.
     /// - Throws: What ``GraphQLReply/run(_:variables:viewer:on:)`` throws, or an error when
     ///   the response has no page.
-    private static func page(
-        after cursor: String?, filter: Map, viewer: GraphQLViewer?, on graph: SessionsGraph
-    ) async throws -> Page {
+    private static func page(after cursor: String?, filter: Map, on graph: SessionsGraph) async throws -> Page {
         let variables: [String: Map] = ["filter": filter, "after": cursor.map(Map.string) ?? .null]
-        let reply = try await GraphQLReply.run(pageQuery, variables: variables, viewer: viewer, on: graph)
+        let reply = try await GraphQLReply.run(pageQuery, variables: variables, on: graph)
         let object = try reply.object("sessionPage")
         let sessions = try #require(object["sessions"] as? [[String: Any]])
         return Page(ids: sessions.compactMap { $0["id"] as? String }, nextCursor: object["nextCursor"] as? String)
@@ -157,20 +151,19 @@ struct SessionsGraphPageTests {
     ///   - cursor: The cursor of the first page to read, or `nil` for the
     ///     first page of all.
     ///   - filter: The filter, or no filter.
-    ///   - viewer: The client of the call, or `nil` for the agent.
     ///   - graph: The endpoint.
     /// - Returns: The pages, in order.
-    /// - Throws: What ``page(after:filter:viewer:on:)`` throws, or an error
+    /// - Throws: What ``page(after:filter:on:)`` throws, or an error
     ///   when the read does not end after more pages than sessions.
     private static func pages(
-        after cursor: String? = nil, filter: Map = .null, viewer: GraphQLViewer? = nil, on graph: SessionsGraph
+        after cursor: String? = nil, filter: Map = .null, on graph: SessionsGraph
     ) async throws -> [Page] {
         var pages: [Page] = []
         var next = cursor
         // A loop and not a `map`: each page needs the cursor of the page
         // before. The bound stops a cursor that never ends.
         for _ in 0...crowdSize + 1 {
-            let page = try await page(after: next, filter: filter, viewer: viewer, on: graph)
+            let page = try await page(after: next, filter: filter, on: graph)
             pages.append(page)
             next = page.nextCursor
             if next == nil {
@@ -240,7 +233,7 @@ struct SessionsGraphPageTests {
         let registered = Self.registerSessions(Self.crowdSize, in: directory)
         let graph = SessionsGraph.endpoint(of: directory)
         let filter: Map = ["limit": .number(Number(Self.largePageSize))]
-        let first = try await Self.page(after: nil, filter: filter, viewer: nil, on: graph)
+        let first = try await Self.page(after: nil, filter: filter, on: graph)
 
         let started = Self.registerSessions(1, from: Self.crowdSize, in: directory)
         let rest = try await Self.pages(after: first.nextCursor, filter: filter, on: graph)
@@ -311,27 +304,6 @@ struct SessionsGraphPageTests {
             filter: ["includeRecorded": true], on: SessionsGraph.endpoint(of: directory))
 
         #expect(try #require(sessions.first)["archivedAt"] is NSNull)
-    }
-
-    /// An external viewer that owns one session gets, on each page, only that
-    /// session and the sessions that it started, and none of the 250
-    /// sessions with no link to it, also when they come first in id order.
-    @Test("an external viewer gets only the sessions that it can see, on each page")
-    func anExternalViewerGetsOnlyVisibleSessions() async throws {
-        let directory = InMemorySessionDirectory()
-        Self.registerSessions(Self.crowdSize, in: directory)
-        let owned = Self.session(at: Self.crowdSize)
-        let started = (1...Self.smallPageSize + 1).map { Self.session(at: Self.crowdSize + $0, startedBy: owned.id) }
-        for summary in [owned] + started {
-            directory.register(summary)
-        }
-        let viewer = GraphQLViewer.external(owning: [owned.id.ulidString])
-
-        let pages = try await Self.pages(
-            filter: ["limit": .number(Number(Self.smallPageSize))], viewer: viewer,
-            on: SessionsGraph.endpoint(of: directory))
-
-        #expect(Self.ids(of: pages) == ([owned] + started).map(\.id.ulidString))
     }
 
     /// The `sessions` query keeps its order: the newest first.
@@ -446,12 +418,12 @@ struct SessionsGraphPageTests {
         SizeCase(size: smallPageSize, count: smallPageSize),
     ]
 
-    @Test("a page with no size has each session, for the agent and for an external client", arguments: sizeCases)
+    @Test("a page with no size has each session, for the agent and for a client", arguments: sizeCases)
     func aPageWithNoSizeHasEachSession(_ sizeCase: SizeCase) async throws {
         let directory = InMemorySessionDirectory()
         let ids = Self.registerSessions(Self.sizeCount, in: directory)
 
-        for viewer in [nil, GraphQLViewer.external(owning: Set(ids))] {
+        for viewer in [nil, GraphQLViewer.testClient] {
             let page = try await SessionsVisibility(directory: directory, viewer: viewer)
                 .page(matching: SessionQuery(), after: nil, size: sizeCase.size) { _ in true }
 

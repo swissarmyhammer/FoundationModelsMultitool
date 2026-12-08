@@ -239,9 +239,9 @@ struct FilesGraphSearchTests {
         #expect(reply.codes == ["INVALID_FILE"])
     }
 
-    @Test("an external client can search: glob and grep are queries")
-    func anExternalClientCanSearch() async throws {
-        let reply = try await Self.sourceTree().run(#"{ grep(pattern: "help") { fileCount } }"#, viewer: .external())
+    @Test("a client can search: glob and grep are queries")
+    func aClientCanSearch() async throws {
+        let reply = try await Self.sourceTree().run(#"{ grep(pattern: "help") { fileCount } }"#, viewer: .testClient)
 
         #expect(reply.codes.isEmpty)
     }

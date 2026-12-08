@@ -18,8 +18,8 @@ import Testing
 @testable import MultitoolTestSupport
 
 /// Behavioral tests for the `snapshots` GraphQL endpoint: the checkpoint
-/// queries, the `rollbackTimeline` mutation, the viewer rules and the error
-/// codes.
+/// queries, the `rollbackTimeline` mutation, the access of a client and the
+/// error codes.
 @Suite("SnapshotsGraphTests", .ownsTemporaryDirectories)
 struct SnapshotsGraphTests {
 
@@ -51,9 +51,6 @@ struct SnapshotsGraphTests {
     /// The index of the checkpoint that another store adds after the two
     /// checkpoints of a fixture.
     private static let thirdIndex = 3
-
-    /// The ID of a device of the user.
-    private static let deviceClientId = "client-device"
 
     /// The file that the base commit holds.
     private static let baseFile = "base.txt"
@@ -343,16 +340,14 @@ struct SnapshotsGraphTests {
     /// - Parameters:
     ///   - index: The index of the checkpoint.
     ///   - id: The session ID.
-    ///   - viewer: The client of the call, or `nil` for the agent.
     ///   - graph: The endpoint.
     /// - Returns: The response.
     /// - Throws: What ``GraphQLReply/run(_:variables:viewer:on:)`` throws.
     private static func checkpoint(
-        _ index: Int, of id: String = sessionId, viewer: GraphQLViewer? = nil, on graph: SnapshotsGraph
+        _ index: Int, of id: String = sessionId, on graph: SnapshotsGraph
     ) async throws -> GraphQLReply {
         try await GraphQLReply.run(
-            checkpointQuery, variables: ["sessionId": .string(id), "index": .number(Number(index))], viewer: viewer,
-            on: graph)
+            checkpointQuery, variables: ["sessionId": .string(id), "index": .number(Number(index))], on: graph)
     }
 
     /// Runs the `rollbackTimeline` mutation to `index` of `id`.
@@ -963,75 +958,20 @@ struct SnapshotsGraphTests {
 
     // MARK: - Viewers
 
-    /// An external client that does not own the session sees no checkpoint,
-    /// and its rollback gives `NOT_FOUND` and restores nothing.
-    @Test("an external viewer cannot see or roll back a session it does not own")
-    func anExternalViewerSeesOnlyItsOwnSessions() async throws {
+    /// A client sees the checkpoints of a session and can roll it back. A
+    /// client with a valid token has full access, so it does not have to own
+    /// the session.
+    @Test("a client sees and rolls back each session")
+    func aClientSeesAndRollsBackEachSession() async throws {
         let fixture = try await Self.makeFixture()
         try await Self.makeTwoCheckpoints(in: fixture)
-        let viewer = GraphQLViewer.external()
-
-        let list = try await Self.checkpoints(viewer: viewer, on: fixture.graph)
-        let single = try await Self.checkpoint(Self.firstIndex, viewer: viewer, on: fixture.graph)
-        let rollback = try await Self.rollback(to: Self.firstIndex, viewer: viewer, on: fixture.graph)
-
-        #expect(try list.list("checkpoints").isEmpty)
-        #expect(single.isNull("checkpoint"))
-        #expect(rollback.codes == [Self.notFoundCode])
-        let stored = try await fixture.store.checkpoints(sessionKey: Self.sessionKey, owner: Self.sessionId)
-        #expect(stored.count == Self.secondIndex)
-    }
-
-    /// An external client that owns the session sees its checkpoints and can
-    /// roll it back.
-    @Test("an external viewer sees and rolls back a session it owns")
-    func anExternalOwnerSeesItsSession() async throws {
-        let fixture = try await Self.makeFixture()
-        try await Self.makeTwoCheckpoints(in: fixture)
-        let viewer = GraphQLViewer.external(owning: [Self.sessionId])
+        let viewer = GraphQLViewer.testClient
 
         let list = try await Self.checkpoints(viewer: viewer, on: fixture.graph).list("checkpoints")
         let rollback = try await Self.rollback(to: Self.firstIndex, viewer: viewer, on: fixture.graph)
 
         #expect(list.count == Self.secondIndex)
         #expect(try rollback.object("rollbackTimeline")["index"] as? Int == Self.rollbackIndex)
-    }
-
-    /// An external client whose connection started the session, and that
-    /// does not own it now, sees its checkpoints and their diffs, but its
-    /// rollback gives `NOT_FOUND` and restores nothing: a rollback stays
-    /// owned-only.
-    @Test("an external viewer sees a session its connection started, but cannot roll it back")
-    func anExternalStarterSeesButCannotRollBack() async throws {
-        let fixture = try await Self.makeFixture()
-        try await Self.makeTwoCheckpoints(in: fixture)
-        let viewer = GraphQLViewer.external(started: [Self.sessionId])
-
-        let list = try await Self.checkpoints(viewer: viewer, on: fixture.graph).list("checkpoints")
-        let single = try await GraphQLReply.run(
-            Self.changesQuery,
-            variables: ["sessionId": .string(Self.sessionId), "index": .number(Number(Self.firstIndex))],
-            viewer: viewer, on: fixture.graph)
-        let rollback = try await Self.rollback(to: Self.firstIndex, viewer: viewer, on: fixture.graph)
-
-        #expect(list.count == Self.secondIndex)
-        let changes = try #require(try single.object("checkpoint")["changes"] as? [[String: Any]])
-        #expect(changes.map { $0["path"] as? String } == [Self.firstFile])
-        #expect(rollback.codes == [Self.notFoundCode])
-        let stored = try await fixture.store.checkpoints(sessionKey: Self.sessionKey, owner: Self.sessionId)
-        #expect(stored.count == Self.secondIndex)
-    }
-
-    /// A device of the user sees each session, also one it does not own.
-    @Test("a user device sees each session")
-    func aUserDeviceSeesEachSession() async throws {
-        let fixture = try await Self.makeFixture()
-        try await Self.makeTwoCheckpoints(in: fixture)
-        let viewer = GraphQLViewer(clientId: Self.deviceClientId, trust: .userDevice)
-
-        let list = try await Self.checkpoints(viewer: viewer, on: fixture.graph).list("checkpoints")
-
-        #expect(list.count == Self.secondIndex)
     }
 
     // MARK: - Error codes

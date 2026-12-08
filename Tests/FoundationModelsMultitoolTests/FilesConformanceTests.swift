@@ -103,7 +103,7 @@ struct FilesConformanceTests {
             "format", onlyIn: .tool, reason: "the line anchors for a model; a client selects the field text"),
     ]
 
-    @Test("the verbs and the endpoint conform to the catalog contract, and each mutation refuses an external client")
+    @Test("the verbs and the endpoint conform to the catalog contract")
     func theNounConforms() async throws {
         let setup = Setup()
         let tool = try FileVerbsTool(verbs: FilesCapability(root: setup.root).tools)

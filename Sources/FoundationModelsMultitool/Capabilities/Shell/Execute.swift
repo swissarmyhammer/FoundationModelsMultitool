@@ -80,14 +80,11 @@ import FoundationModelsExtras
 struct ExecuteArguments {
 
     /// The command line that goes to `sh -c`.
-    @Guide(description: "The shell command to run.")
+    @Guide(description: ShellParameterText.command)
     var command: String
 
     /// The time limit on the wall clock in seconds, or `nil` for no limit.
-    @Guide(
-        description:
-            "Seconds before the command and every process it started are killed. Omit it for no "
-            + "limit.")
+    @Guide(description: ShellParameterText.timeout)
     var timeout: Int?
 
     /// The directory the command runs in, or `nil` for the default working
@@ -98,18 +95,11 @@ struct ExecuteArguments {
     /// The `@Guide` text below names the session and not the process on
     /// purpose. The model cannot see the directory of the host process —
     /// UPSTREAM_ASKS.md Ask 6.
-    @Guide(
-        description:
-            "The directory the command runs in. Omit it to run in the session's working "
-            + "directory; a relative path resolves against that directory.")
+    @Guide(description: ShellParameterText.workingDirectory)
     var workingDirectory: String?
 
     /// The extra environment variables as JSON text, or `nil` for none.
-    @Guide(
-        description:
-            "Extra environment variables, as a JSON object of string values — for example "
-            + "'{\"KEY\":\"value\"}'. They stand on top of the environment this process holds. "
-            + "Omit it to add none.")
+    @Guide(description: ShellParameterText.environment)
     var environment: String?
 }
 
@@ -141,8 +131,13 @@ extension Execute: BackgroundTool {
     /// engine would be a second authority over the same question, firing on
     /// its own schedule.
     var mount: ToolMount? {
-        ToolMount(mode: .background, timeout: nil)
+        Self.backgroundMount
     }
+
+    /// The mount of a run: the background, with no work clock. The `run shell`
+    /// operation of ``ShellTool`` declares the same mount, because it is this
+    /// verb.
+    static let backgroundMount = ToolMount(mode: .background, timeout: nil)
 
     /// What kind of work a background `execute` call is: an OS process group.
     ///
@@ -346,7 +341,7 @@ extension Execute {
         _ arguments: ExecuteArguments, as commandID: String, in context: ToolContext?
     ) async throws -> String {
         if arguments.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return corrected(Self.blankCommandCorrection)
+            return Self.corrected(Self.blankCommandCorrection)
         }
 
         let environment: [String: String]
@@ -354,11 +349,11 @@ extension Execute {
         case .parsed(let parsed):
             environment = parsed
         case .invalid(let message):
-            return corrected(message)
+            return Self.corrected(message)
         }
 
         if let refusal = Self.environmentRefusal(in: environment) {
-            return corrected(refusal)
+            return Self.corrected(refusal)
         }
 
         // noqueue24 django__django-14534: `workingDirectory: "repo"` with the
@@ -445,7 +440,7 @@ extension Execute {
             stream.finish()
             await pump.value
             if ShellRunner.isArgumentListTooLong(error) {
-                return corrected(Self.commandTooLongCorrection(for: request))
+                return Self.corrected(Self.commandTooLongCorrection(for: request))
             }
             throw error
         }
@@ -806,11 +801,13 @@ extension Execute {
             + "commandID to read the rest."
     }
 
-    /// The empty answer one correction stands in place of.
+    /// The empty answer one correction stands in place of. The `read shell`
+    /// and `search shell` operations of ``ShellTool`` answer an error of
+    /// their verb with the same shape.
     ///
     /// - Parameter message: Why nothing ran.
     /// - Returns: The rendered corrective answer.
-    private func corrected(_ message: String) -> String {
+    static func corrected(_ message: String) -> String {
         ResultRenderer.serialize(.object(["correction": .string(message)]))
     }
 

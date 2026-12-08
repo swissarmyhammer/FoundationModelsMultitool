@@ -1,7 +1,7 @@
 // `MCPServersCatalogTests` — the `mcpServers` tool and endpoint as a noun of
 // the catalog contract: the conformance check of Extras, the pages of 10, the
 // search, the tags, the switch with its new connect, the connections, the
-// diagnostics, the access of an external client, and the change feed.
+// diagnostics, and the change feed.
 //
 // Each case uses its own registry over an `InMemoryMCPServerStorage`. No case
 // reads a clock or waits for a time.
@@ -91,8 +91,8 @@ struct MCPServersCatalogTests {
             try await tool.call(arguments: SessionsToolFixtures.payload(op, fields))
         }
 
-        func run(_ document: String, viewer: GraphQLViewer? = nil) async throws -> GraphQLReply {
-            try await GraphQLReply.run(document, viewer: viewer, on: graph)
+        func run(_ document: String) async throws -> GraphQLReply {
+            try await GraphQLReply.run(document, on: graph)
         }
     }
 
@@ -104,10 +104,35 @@ struct MCPServersCatalogTests {
 
         let problems = await GraphQLCatalogConformance.problems(
             tool: setup.tool, endpoint: setup.graph, rules: MCPServersGraph.rules, noun: MCPServerNames.server,
-            columns: [.enabled, .diagnostics, .search], oneSided: MCPServersCatalogTests.oneSided)
+            columns: MCPServersGraph.catalogColumns, oneSided: MCPServersCatalogTests.oneSided)
 
         #expect(problems == [])
     }
+
+    @Test("the group and the tool conform to the group check, beside the old check")
+    func theGroupAndTheToolConform() async throws {
+        let setup = try Setup([Self.server("github")])
+        let group = try #require(setup.tool.graphQLGroups.first)
+
+        let problems = await GraphQLCatalogGroupConformance.problems(
+            group: group, tool: setup.tool, noun: MCPServerNames.server, columns: MCPServersGraph.catalogColumns)
+
+        #expect(problems.filter { !Self.groupCheckProblems.contains($0) } == [])
+        withKnownIssue("mcpServers: the group check asks for more than the old check, card 01M9B5X1D5DZMNG7END1EZ7EQN") {
+            #expect(problems.filter(Self.groupCheckProblems.contains) == [])
+        }
+    }
+
+    /// The problems of the group check that the old check does not give:
+    /// `searchMCPServers` takes no `filter`, and `removeMCPServer` gives a
+    /// payload, and not one server. Each is a change of the endpoint that
+    /// card 01M9B5X1D5DZMNG7END1EZ7EQN names as an open question. Only these
+    /// exact texts are known: each other problem fails the test, and the known
+    /// issue fails when the endpoint changes.
+    private static let groupCheckProblems: Set = [
+        "The field search of the group mcpServers (Query.searchMCPServers) has no argument filter.",
+        "The field remove of the group mcpServers (Mutation.removeMCPServer) does not give one MCPServer.",
+    ]
 
     /// The names that only one side has, each with its reason.
     static let oneSided: Set<GraphQLCatalogOneSidedName> = [
@@ -116,9 +141,9 @@ struct MCPServersCatalogTests {
         GraphQLCatalogOneSidedName(
             "secretEnvNames", onlyIn: .tool, reason: "a model names an env variable, and the user gives its value"),
         GraphQLCatalogOneSidedName(
-            "headerSecrets", onlyIn: .endpoint, reason: "a device of the user gives the value of a header"),
+            "headerSecrets", onlyIn: .endpoint, reason: "the user gives the value of a header through a client"),
         GraphQLCatalogOneSidedName(
-            "envSecrets", onlyIn: .endpoint, reason: "a device of the user gives the value of an env variable"),
+            "envSecrets", onlyIn: .endpoint, reason: "the user gives the value of an env variable through a client"),
         GraphQLCatalogOneSidedName(
             "headers", onlyIn: .endpoint, reason: "each header value is a keychain reference that a device keeps"),
     ]
@@ -395,22 +420,6 @@ struct MCPServersCatalogTests {
         let items = try #require(try reply.object("diagnostics")["items"] as? [[String: Any]])
         #expect(items.first?["code"] as? String == "RELATIVE_COMMAND")
         #expect(tool.contains("local ERROR RELATIVE_COMMAND"), "tool: \(tool)")
-    }
-
-    // MARK: - Access
-
-    @Test("an external client gets EXTERNAL_CLIENT_READ_ONLY for each mutation and UNTRUSTED_CLIENT for a read")
-    func anExternalClientIsRefused() async throws {
-        let setup = try Setup([Self.server("github")])
-        let external = GraphQLViewer.external()
-
-        let mutation = try await setup.run(
-            "mutation { removeMCPServer(input: {id: \"github\"}) { id } }", viewer: external)
-        let read = try await setup.run("{ mcpServers { nextCursor } }", viewer: external)
-
-        #expect(mutation.codes == ["EXTERNAL_CLIENT_READ_ONLY"])
-        #expect(read.codes == ["UNTRUSTED_CLIENT"])
-        #expect(try await setup.storage.loadServers().count == 1)
     }
 
     // MARK: - Changes

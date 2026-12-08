@@ -36,9 +36,9 @@ type Snapshot {
   at: DateTime!
 
   """
-  The session that made the snapshot: this session, or another session of the same working directory, which shares its snapshots. Null when you cannot see that session.
+  The session that made the snapshot: this session, or another session of the same working directory, which shares its snapshots.
   """
-  owner: ID
+  owner: ID!
 
   """
   Each file that the snapshot changed, with its unified diff. Select it only when you need the diffs: each one is read from disk.
@@ -59,43 +59,11 @@ type SnapshotFileChange {
 
 """The snapshot to roll the work tree of a session back to."""
 input RollbackTimelineInput {
-  """
-  The id of the session. An external client rolls back only a session that it owns.
-  """
+  """The id of the session."""
   sessionId: ID!
 
   """The index of the snapshot to restore. 0 is the baseline."""
   index: Int!
-}
-
-"""
-One new snapshot of one session that you can see. Sessions of one working directory share their snapshots, so each of them gets a change for each new snapshot.
-"""
-type SnapshotChange {
-  """The cursor that resumes the subscription after this change."""
-  cursor: String!
-
-  """The time of the change."""
-  at: DateTime!
-
-  """The session whose snapshots changed."""
-  sessionId: ID!
-
-  """
-  The session that made the snapshot: sessionId itself, or another session of the same working directory. Null when you cannot see that session.
-  """
-  owner: ID
-
-  """The new snapshot: query snapshot(id:) for its files and trigger."""
-  added: [ID!]!
-
-  """The snapshots that changed: none, a snapshot never changes."""
-  changed: [ID!]!
-
-  """
-  The snapshots that left the timeline: none, a rollback is a new snapshot.
-  """
-  removed: [ID!]!
 }
 
 """One page of the snapshots of a session."""
@@ -116,9 +84,7 @@ type SnapshotPage {
 The session whose work tree to record as a new snapshot, and its label.
 """
 input TakeSnapshotInput {
-  """
-  The id of the session. An external client takes a snapshot only of a session that it owns.
-  """
+  """The id of the session."""
   sessionId: ID!
 
   """The label of the snapshot, or null for none."""
@@ -131,14 +97,42 @@ input RollbackSnapshotInput {
   id: ID!
 }
 
+"""
+One new snapshot of one session. Sessions of one working directory share their snapshots, so each of them gets a change for each new snapshot.
+"""
+type SnapshotChange {
+  """The cursor that resumes the subscription after this change."""
+  cursor: String!
+
+  """The time of the change."""
+  at: DateTime!
+
+  """The session whose snapshots changed."""
+  sessionId: ID!
+
+  """
+  The session that made the snapshot: sessionId itself, or another session of the same working directory.
+  """
+  owner: ID!
+
+  """The new snapshot: query snapshot(id:) for its files and trigger."""
+  added: [ID!]!
+
+  """The snapshots that changed: none, a snapshot never changes."""
+  changed: [ID!]!
+
+  """
+  The snapshots that left the timeline: none, a rollback is a new snapshot.
+  """
+  removed: [ID!]!
+}
+
 type Query {
   """
   The snapshots of a session, oldest first. An unknown session gives none.
   """
   checkpoints(
-    """
-    The id of the session. An external client names only a session that it owns or that its connection started.
-    """
+    """The id of the session."""
     sessionId: ID!
   ): [Snapshot!]!
 
@@ -146,9 +140,7 @@ type Query {
   One snapshot of a session, or null when the session has no such snapshot.
   """
   checkpoint(
-    """
-    The id of the session. An external client names only a session that it owns or that its connection started.
-    """
+    """The id of the session."""
     sessionId: ID!
 
     """The index of the snapshot, from 1."""
@@ -214,7 +206,7 @@ type Mutation {
 
 type Subscription {
   """
-  The new snapshots of the sessions that you can see, after a cursor. You can get a change that your state already has: read the snapshot of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
+  The new snapshots of the sessions, after a cursor. You can get a change that your state already has: read the snapshot of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
   """
   changes(
     """
@@ -222,9 +214,7 @@ type Subscription {
     """
     after: String
 
-    """
-    The session whose changes to give. None: each session that you can see.
-    """
+    """The session whose changes to give. None: each session."""
     sessionId: ID
   ): SnapshotChange!
 }

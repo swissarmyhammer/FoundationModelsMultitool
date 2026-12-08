@@ -33,12 +33,8 @@ struct SessionsGraphShareTests {
     /// case uses.
     private typealias Changes = SessionsGraphChangesTests
 
-    /// A device of the user, which owns no session.
-    private static let deviceViewer = Changes.deviceViewer
-
-    /// The code of the toolkit for a session that the viewer cannot see or
-    /// does not own.
-    private static let notFound = "NOT_FOUND"
+    /// The client of the cases.
+    private static let clientViewer = GraphQLViewer.testClient
 
     /// The title that a marker action gives its session.
     private static let markerTitle = "Marker"
@@ -117,21 +113,20 @@ struct SessionsGraphShareTests {
         ///
         /// - Parameters:
         ///   - document: The document.
-        ///   - viewer: The client of the call. The default is a device of the
-        ///     user.
+        ///   - viewer: The client of the call. The default is ``clientViewer``.
         /// - Returns: The response.
         /// - Throws: What the endpoint throws.
-        func run(_ document: String, viewer: GraphQLViewer? = deviceViewer) async throws -> GraphQLReply {
+        func run(_ document: String, viewer: GraphQLViewer? = clientViewer) async throws -> GraphQLReply {
             try await GraphQLReply.run(document, variables: variables, viewer: viewer, on: graph)
         }
 
         /// Starts a subscription of the changes after the newest change.
         ///
         /// - Parameter viewer: The client of the subscription. The default is
-        ///   a device of the user.
+        ///   ``clientViewer``.
         /// - Returns: The subscription.
         /// - Throws: What the endpoint throws.
-        func subscribe(viewer: GraphQLViewer = deviceViewer) async throws -> Changes.Subscription {
+        func subscribe(viewer: GraphQLViewer = clientViewer) async throws -> Changes.Subscription {
             let cursor = try await GraphQLReply.cursor(of: graph, viewer: viewer)
             return try await Changes.subscribe(to: graph, after: cursor, viewer: viewer)
         }
@@ -177,16 +172,6 @@ struct SessionsGraphShareTests {
         #expect(unsharedReply.isNull("share"))
     }
 
-    @Test("the share query of a session that the viewer cannot see is null, and reads no share")
-    func theShareQueryOfAnUnseenSessionIsNull() async throws {
-        let setup = Setup(sharedWith: .defaults)
-        let viewer = GraphQLViewer.external(owning: [])
-
-        let reply = try await setup.run(Self.shareRootQuery, viewer: viewer)
-
-        #expect(reply.isNull("share"))
-    }
-
     @Test("the share field of a session with no share is null")
     func theShareFieldOfASessionWithNoShareIsNull() async throws {
         let setup = Setup()
@@ -204,7 +189,7 @@ struct SessionsGraphShareTests {
         directory.register(session)
 
         let reply = try await GraphQLReply.run(
-            Self.shareQuery, variables: ["id": .string(session.id.ulidString)], viewer: Self.deviceViewer,
+            Self.shareQuery, variables: ["id": .string(session.id.ulidString)], viewer: Self.clientViewer,
             on: SessionsGraph.endpoint(of: directory))
 
         #expect(reply.codes == ["SHARING_UNAVAILABLE"])
@@ -336,29 +321,6 @@ struct SessionsGraphShareTests {
 
         #expect(reply.codes == ["NOT_SHARED"])
         #expect(reply.messages == [answer])
-    }
-
-    // MARK: - The external client
-
-    @Test("an external client cannot share a session that it sees but does not own")
-    func anExternalClientCannotShareASessionItDoesNotOwn() async throws {
-        let setup = Setup()
-        let viewer = GraphQLViewer.external(started: [setup.session.id.ulidString])
-
-        let reply = try await setup.run(Self.shareMutation, viewer: viewer)
-
-        #expect(reply.codes == [Self.notFound])
-        #expect(await setup.sharer.calls.isEmpty)
-    }
-
-    @Test("an external client shares a session that it owns")
-    func anExternalClientSharesASessionItOwns() async throws {
-        let setup = Setup()
-        let viewer = GraphQLViewer.external(owning: [setup.session.id.ulidString])
-
-        _ = try await setup.run(Self.shareMutation, viewer: viewer)
-
-        #expect(await setup.sharer.calls == [.share(setup.session.id, .defaults)])
     }
 
     // MARK: - The aliases
@@ -510,18 +472,6 @@ struct SessionsGraphShareTests {
         let change = try await subscription.nextChange()
 
         #expect(change == Changes.Change(cursor: change.cursor, added: [], changed: [setup.session.id.ulidString], removed: []))
-    }
-
-    @Test("an external client receives a share change from outside only for a session that it can see")
-    func anExternalClientGetsAShareChangeOnlyWhenVisible() async throws {
-        let setup = Setup()
-        var subscription = try await setup.subscribe(viewer: .external(owning: [setup.session.id.ulidString]))
-
-        setup.sharer.yieldChange(of: setup.marker.id)
-        setup.sharer.yieldChange(of: setup.session.id)
-        let change = try await subscription.nextChange()
-
-        #expect(change.changed == [setup.session.id.ulidString])
     }
 
     // MARK: - The subscription of the share changes
