@@ -100,12 +100,12 @@ same path guard and the same change journal:
 | Field | The verb that does the work | Aliases |
 |---|---|---|
 | `Query.files` | none: the file tree, whole or below the folder `path` | `listFiles`, `allFiles`, `tree`, `fileTree` |
-| `Query.file` | `read` | `getFile`, `showFile` |
+| `Query.file` | `read` | `showFile`, `getFile`, `readFile`, `catFile`, `viewFile`, `openFile`, `readTextFile` |
 | `Query.diffs` | none | `changedFiles` |
 | `Query.diff` | none | none |
-| `Mutation.addFile` | `write` | `createFile`, `writeFile`, `write` |
-| `Mutation.updateFile` | `edit` | `editFile`, `edit` |
-| `Mutation.removeFile` | `delete` | `deleteFile`, `delete` |
+| `Mutation.addFile` | `write` | `createFile`, `newFile`, `writeFile`, `saveFile`, `write` |
+| `Mutation.updateFile` | `edit` | `editFile`, `changeFile`, `edit` |
+| `Mutation.removeFile` | `delete` | `deleteFile`, `rmFile`, `delFile`, `unlinkFile`, `eraseFile`, `delete` |
 | `Mutation.patchFiles` | `patch` | `patch` |
 | `Mutation.addFolder` | `makeDirectory` | `makeDirectory` |
 | `Mutation.removeFolder` | `removeDirectory` | `removeDirectory` |
@@ -244,10 +244,10 @@ same path guard and the same change journal:
 
   | Verb | The other names |
   |---|---|
-  | `read` | `show`, `get`, `getFile`, `showFile`, `readFile`, `readText`, `cat`, `view`, `open` |
-  | `write` | `add`, `create`, `new`, `addFile`, `createFile`, `writeFile`, `save`, `saveFile` |
-  | `edit` | `update`, `change`, `updateFile`, `editFile` |
-  | `delete` | `remove`, `rm`, `del`, `removeFile`, `deleteFile`, `unlink`, `erase`, `trash` |
+  | `read` | `show`, `get`, `getFile`, `showFile`, `readFile`, `readText`, `cat`, `view`, `open`, `catFile`, `viewFile`, `openFile`, `readTextFile` |
+  | `write` | `add`, `create`, `new`, `addFile`, `createFile`, `newFile`, `writeFile`, `save`, `saveFile` |
+  | `edit` | `update`, `change`, `updateFile`, `editFile`, `changeFile` |
+  | `delete` | `remove`, `rm`, `del`, `removeFile`, `deleteFile`, `rmFile`, `delFile`, `unlink`, `unlinkFile`, `erase`, `eraseFile` |
   | `list` | `all`, `allFiles`, `ls`, `dir`, `listDir`, `listDirectory`, `readDir`, `lsDir`, `listFolder` |
   | `patch` | `patchFiles` |
   | `makeDirectory` | `addFolder`, `mkdir`, `makeDir`, `createDirectory`, `createDir`, `newDirectory` |

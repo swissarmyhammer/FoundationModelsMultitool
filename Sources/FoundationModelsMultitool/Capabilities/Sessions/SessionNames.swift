@@ -48,7 +48,7 @@ enum SessionNames {
             return nil
         }
         return VerbSynonym(
-            path: "\(SessionsTool.toolName).\(verb)", verbs: Set(aliases.map(VerbSynonyms.normalized)), binds: true)
+            path: "\(SessionsTool.toolName).\(verb)", verbs: VerbSynonyms.names(aliases, without: []), binds: true)
     }
 
     // MARK: - The tables

@@ -59,9 +59,9 @@ import GraphQL
 ///   its session started. This rule needs the session directory of the host, and
 ///   it opens no timeline.
 ///
-/// The name rewrite takes `rollback` for `rollbackTimeline`, `snapshotChanges`
-/// for `changes`, and the general query verbs, for example `listCheckpoints`
-/// for `checkpoints`.
+/// The name rewrite takes `rollback`, `reset` and `rewind` for
+/// `rollbackTimeline`, `snapshotChanges` for `changes`, and the general query
+/// verbs, for example `listCheckpoints` for `checkpoints`.
 public struct SnapshotsGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "snapshots"
@@ -72,16 +72,11 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// `RESYNC_REQUIRED`.
     static let changeLogCapacity = 1024
 
-    /// The other names that a call can write for the names of the schema:
-    /// `rollback` for the `rollbackTimeline` mutation, and `snapshotChanges`
-    /// for the `changes` subscription.
-    static let rules = GraphQLNameRules(
-        aliases: GraphQLAliasTable(
-            byType: [
-                "Mutation": ["rollbackTimeline": ["rollback"]],
-                "Subscription": ["changes": ["snapshotChanges"]],
-            ])
-    )
+    /// The other names that a call can write for the names of the schema,
+    /// from the one alias table of the noun `snapshot` (``SnapshotNames``):
+    /// `rollback`, `reset` and `rewind` for the `rollbackTimeline` mutation,
+    /// and `snapshotChanges` for the `changes` subscription.
+    static let rules = GraphQLNameRules(nouns: [SnapshotNames.snapshot])
 
     /// The name of the endpoint.
     public let name = endpointName

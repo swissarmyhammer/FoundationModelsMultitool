@@ -800,6 +800,24 @@ struct SnapshotsGraphTests {
         #expect(reply.rewrote("rollback", to: "rollbackTimeline"))
     }
 
+    /// `reset` and `rewind` are aliases of `rollbackTimeline` in the endpoint
+    /// too, alone and with the noun `timeline`: the endpoint reads the one
+    /// table of the noun `snapshot` (``SnapshotNames``).
+    @Test(
+        "each other name of a rollback works in the endpoint",
+        arguments: ["reset", "rewind", "resetTimeline", "rewindTimeline"])
+    func eachRollbackNameWorks(_ name: String) async throws {
+        let fixture = try await Self.makeFixture()
+        try await Self.makeTwoCheckpoints(in: fixture)
+
+        let reply = try await GraphQLReply.run(
+            "mutation { \(name)(input: {sessionId: \"\(Self.sessionId)\", index: \(Self.firstIndex)}) { index } }",
+            on: fixture.graph)
+
+        #expect(try reply.object(name)["index"] as? Int == Self.rollbackIndex)
+        #expect(reply.rewrote(name, to: "rollbackTimeline"))
+    }
+
     /// A rollback to an index that the timeline does not have gives
     /// `INVALID_CHECKPOINT`.
     @Test("rollbackTimeline to an unknown index gives INVALID_CHECKPOINT")
