@@ -119,17 +119,17 @@ struct SnapshotMetadata: SearchableMetadata {
     let searchMetadata: SearchMetadata
 
     /// The snapshot.
-    let checkpoint: SnapshotsGraphSnapshot
+    let snapshot: SnapshotsGraphSnapshot
 
     /// Makes the metadata of a snapshot.
     ///
-    /// - Parameter checkpoint: The snapshot.
-    init(_ checkpoint: SnapshotsGraphSnapshot) {
-        self.checkpoint = checkpoint
-        id = checkpoint.id.text
+    /// - Parameter snapshot: The snapshot.
+    init(_ snapshot: SnapshotsGraphSnapshot) {
+        self.snapshot = snapshot
+        id = snapshot.id.text
         searchMetadata = SearchMetadata([
-            SearchMetadata.Key.name: .text(checkpoint.trigger),
-            Self.filesKey: .list(checkpoint.files.map(MetadataValue.text)),
+            SearchMetadata.Key.name: .text(snapshot.trigger),
+            Self.filesKey: .list(snapshot.files.map(MetadataValue.text)),
         ])
     }
 
@@ -137,7 +137,7 @@ struct SnapshotMetadata: SearchableMetadata {
     ///
     /// - Returns: The text.
     func renderBlock() -> String {
-        ([checkpoint.trigger] + checkpoint.files).joined(separator: "\n")
+        ([snapshot.trigger] + snapshot.files).joined(separator: "\n")
     }
 }
 
@@ -173,7 +173,7 @@ extension SnapshotsGraphResolver {
             filter: arguments.filter, order: nil, request: request, list: Self.listField,
             parts: sessionId.map { [$0] } ?? [])
         return SnapshotsGraphPage(
-            items: page.items.map(\.checkpoint), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys,
+            items: page.items.map(\.snapshot), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys,
             total: page.total)
     }
 
@@ -293,7 +293,7 @@ extension SnapshotsGraphAPI {
             Argument("sessionId", at: \.sessionId)
                 .description("The id of the session. None: the session of the call.")
             Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
-                .description("The most snapshots of the page. The default is 10.")
+                .description("The most snapshots of the page. The default is \(ListPaging.defaultSize).")
             Argument("after", at: \.after).description("The nextCursor of the page before. None: the first page.")
             Argument(PageList.filterArgument, at: \.filter)
                 .description(

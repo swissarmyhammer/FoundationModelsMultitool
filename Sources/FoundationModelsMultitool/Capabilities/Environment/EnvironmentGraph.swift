@@ -85,7 +85,7 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     /// `environment` with the same name.
     static let queryFields = ["now", "os", "variables"]
 
-    /// The group `environment` of the namespace: a service with no changes,
+    /// The group `environment` of the namespace: a graph with no changes,
     /// because the endpoint keeps no state and has no change feed.
     public var catalogGroup: GraphQLCatalogGroup {
         .readOnlyGraph(of: self, queryFields: Self.queryFields)

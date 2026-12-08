@@ -37,9 +37,10 @@ extension SnapshotsGraph {
 
     /// The operations of the fields of the group whose set is not the set of
     /// the catalog contract, by the name of the field in the group:
-    /// `takeSnapshot` runs `take snapshot` of the `snapshots` tool. The
-    /// rollbacks run no operation of the tool, so a check gets them as fields
-    /// with no operation.
+    /// `takeSnapshot` runs `take snapshot` of the `snapshots` tool. That tool
+    /// has no rollback operation (the verb `rollback` of the capability is not
+    /// an operation of the tool), so the rollbacks get no mark, and a check
+    /// gets them as fields with no operation.
     static let markOperations = [takeField: [TakeSnapshotOperation.opString]]
 
     /// The fields of the endpoint that give the content of a file, each as

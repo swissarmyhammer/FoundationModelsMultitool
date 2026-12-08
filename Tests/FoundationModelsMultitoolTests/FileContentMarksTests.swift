@@ -33,6 +33,10 @@ struct FileContentMarksTests {
         /// The op string of the operation that the check denies.
         let opString: String
 
+        /// Whether the check denies a mutation that runs no operation. The
+        /// default is `true`.
+        var deniesUnresolved = true
+
         /// Denies a field whose operations have ``opString``.
         ///
         /// - Parameter work: The field and its operations.
@@ -44,12 +48,16 @@ struct FileContentMarksTests {
             return GraphQLFieldDenial(code: Self.deniedCode, message: "The field \(work.field) runs \(opString).")
         }
 
-        /// Denies each mutation that runs no operation.
+        /// Denies each mutation that runs no operation, when
+        /// ``deniesUnresolved`` is `true`.
         ///
         /// - Parameter work: The field.
-        /// - Returns: The denial.
+        /// - Returns: The denial, or `nil`.
         func checkUnresolved(_ work: GraphQLUnresolvedFieldWork) async -> GraphQLFieldDenial? {
-            GraphQLFieldDenial(code: Self.unresolvedCode, message: "The field \(work.field) runs no operation.")
+            guard deniesUnresolved else {
+                return nil
+            }
+            return GraphQLFieldDenial(code: Self.unresolvedCode, message: "The field \(work.field) runs no operation.")
         }
     }
 
@@ -68,12 +76,93 @@ struct FileContentMarksTests {
     ///     `read file`.
     /// - Returns: The code of the denial, or `nil` when the document can run.
     private static func denialCode(
-        of document: String, on endpoint: any GraphQLEndpoint, denying opString: String = readFile
+        of document: String, on endpoint: any GraphQLEndpoint, denying opString: String = readFile,
+        deniesUnresolved: Bool = true
     ) async -> String? {
         await GraphQLGate.check(
             query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil,
-            checks: [DenyingCheck(opString: opString)]
+            checks: [DenyingCheck(opString: opString, deniesUnresolved: deniesUnresolved)]
         )?.code
+    }
+
+    /// Requires that a document is valid on an endpoint, so that a case that
+    /// expects no denial does not pass for a document that no field can run.
+    ///
+    /// - Parameters:
+    ///   - document: The document.
+    ///   - endpoint: The endpoint.
+    /// - Throws: An error when the document does not parse or does not
+    ///   validate on the schema of the endpoint.
+    private static func requireValid(_ document: String, on endpoint: any GraphQLEndpoint) throws {
+        let errors = validate(schema: try buildSchema(source: endpoint.schema), ast: try parse(source: document))
+        try #require(errors.isEmpty, "errors: \(errors)")
+    }
+
+    /// The endpoint of a case of ``contentCases``.
+    enum CaseEndpoint: Sendable {
+        /// The `files` endpoint.
+        case files
+
+        /// The `snapshots` endpoint.
+        case snapshots
+
+        /// The `git` endpoint.
+        case git
+    }
+
+    /// One field that gives the content of a file, through one root field.
+    struct ContentCase: Sendable, CustomTestStringConvertible {
+        /// The endpoint.
+        let endpoint: CaseEndpoint
+
+        /// The document that selects the field.
+        let document: String
+
+        /// The name of the case in the test report.
+        var testDescription: String { document }
+    }
+
+    /// Each field of each `contentFields` list, through each root field that
+    /// gives it.
+    static let contentCases = [
+        ContentCase(endpoint: .files, document: "{ diffs { diff } }"),
+        ContentCase(endpoint: .files, document: #"{ diff(path: "a.txt") { diff } }"#),
+        ContentCase(endpoint: .files, document: #"{ grep(pattern: "a") { matches { text } } }"#),
+        ContentCase(endpoint: .files, document: #"{ search(query: "a") { rows { snippet } } }"#),
+        ContentCase(
+            endpoint: .files, document: #"mutation { removeFile(input: { path: "a.txt" }) { file { text } } }"#),
+        ContentCase(endpoint: .snapshots, document: #"{ checkpoints(sessionId: "s") { changes { diff } } }"#),
+        ContentCase(endpoint: .snapshots, document: #"{ checkpoint(sessionId: "s", index: 1) { changes { path } } }"#),
+        ContentCase(
+            endpoint: .snapshots,
+            document: #"mutation { rollbackTimeline(input: { sessionId: "s", index: 1 }) { changes { diff } } }"#),
+        ContentCase(
+            endpoint: .snapshots,
+            document: #"mutation { takeSnapshot(input: { sessionId: "s" }) { changes { diff } } }"#),
+        ContentCase(endpoint: .git, document: #"{ commit(ref: "HEAD") { diff } }"#),
+        ContentCase(endpoint: .git, document: #"{ blame(path: "a.txt") { lines { text } } }"#),
+        ContentCase(endpoint: .git, document: "{ diff { changes { items { beforeContent } } } }"),
+        ContentCase(endpoint: .git, document: "{ diff { changes { items { afterContent } } } }"),
+    ]
+
+    /// Gives the endpoint of a case.
+    ///
+    /// - Parameter endpoint: The endpoint of the case.
+    /// - Returns: The endpoint.
+    private static func endpoint(_ endpoint: CaseEndpoint) -> any GraphQLEndpoint {
+        switch endpoint {
+        case .files: files
+        case .snapshots: snapshots
+        case .git: GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName))
+        }
+    }
+
+    @Test("each field that gives the content of a file runs read file", arguments: contentCases)
+    func eachContentFieldIsARead(_ contentCase: ContentCase) async {
+        let code = await Self.denialCode(
+            of: contentCase.document, on: Self.endpoint(contentCase.endpoint), deniesUnresolved: false)
+
+        #expect(code == DenyingCheck.deniedCode)
     }
 
     /// The `files` endpoint of a new session folder.
@@ -112,8 +201,11 @@ struct FileContentMarksTests {
     }
 
     @Test("file(id:) { id } runs no read")
-    func theIdOfAFileIsNoRead() async {
-        #expect(await Self.denialCode(of: #"{ file(id: "a.txt") { id } }"#, on: Self.files) == nil)
+    func theIdOfAFileIsNoRead() async throws {
+        let document = #"{ file(id: "a.txt") { id } }"#
+        try Self.requireValid(document, on: Self.files)
+
+        #expect(await Self.denialCode(of: document, on: Self.files) == nil)
     }
 
     @Test("the text of a hit of search runs read file")
@@ -163,8 +255,11 @@ struct FileContentMarksTests {
     }
 
     @Test("snapshot(id:) { id } runs no read")
-    func theIdOfASnapshotIsNoRead() async {
-        #expect(await Self.denialCode(of: #"{ snapshot(id: "s:1") { id } }"#, on: Self.snapshots) == nil)
+    func theIdOfASnapshotIsNoRead() async throws {
+        let document = #"{ snapshot(id: "s:1") { id } }"#
+        try Self.requireValid(document, on: Self.snapshots)
+
+        #expect(await Self.denialCode(of: document, on: Self.snapshots) == nil)
     }
 
     @Test("rollbackSnapshot runs no operation, so the check gets it in checkUnresolved")
@@ -186,10 +281,12 @@ struct FileContentMarksTests {
     }
 
     @Test("the paths of the changed files of the status run no read")
-    func thePathsOfTheStatusAreNoRead() async {
+    func thePathsOfTheStatusAreNoRead() async throws {
         let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName))
+        let document = "{ status { files { items { path } } } }"
+        try Self.requireValid(document, on: git)
 
-        #expect(await Self.denialCode(of: "{ status { files { items { path } } } }", on: git) == nil)
+        #expect(await Self.denialCode(of: document, on: git) == nil)
     }
 
     // MARK: - The group and the endpoint
@@ -206,15 +303,20 @@ struct FileContentMarksTests {
         case SnapshotsGraph.endpointName:
             let snapshots = Self.snapshots
             return (snapshots.fieldMarks, snapshots.catalogGroup.fieldMarks)
-        default:
+        case GitGraph.endpointName:
             let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName))
             return (git.fieldMarks, git.catalogGroup.fieldMarks)
+        default:
+            let environment = EnvironmentGraph()
+            return (environment.fieldMarks, environment.catalogGroup.fieldMarks)
         }
     }
 
     @Test(
         "each group gives the marks of its endpoint",
-        arguments: [FilesGraph.endpointName, SnapshotsGraph.endpointName, GitGraph.endpointName])
+        arguments: [
+            FilesGraph.endpointName, SnapshotsGraph.endpointName, GitGraph.endpointName, EnvironmentGraph.endpointName,
+        ])
     func eachGroupGivesTheMarksOfItsEndpoint(_ name: String) {
         let marks = Self.marks(ofGroup: name)
 

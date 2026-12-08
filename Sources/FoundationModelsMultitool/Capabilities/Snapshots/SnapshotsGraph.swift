@@ -384,27 +384,27 @@ enum SnapshotsGraphError: CodedError, Equatable {
         case .notAvailable(let cause):
             "Snapshots are not available for this session: \(cause.rawValue). \(Self.noMoreSnapshots)"
         case .noTimeline:
-            "The session key of this session has no snapshot timeline, thus the session has no checkpoint."
+            "The session key of this session has no snapshot timeline, thus the session has no snapshot."
         case .invalidCheckpoint(let index):
-            "There is no checkpoint \(index). A valid index is from 0 (the baseline, the state when the session "
-                + "opened) to the count of checkpoints. Query checkpoints to see the indexes."
+            "There is no snapshot \(index). A valid index is from 0 (the baseline, the state when the session "
+                + "opened) to the count of snapshots. Query snapshots to see the indexes."
         case .workingDirectoryMismatch:
             "The snapshots of this session key belong to a different working folder, thus no snapshot is "
                 + "available for this working folder."
         case .conflictingTimeline:
             "Another writer changed the snapshot timeline of this session after this session read it. The call "
-                + "recorded no checkpoint. \(Self.noMoreSnapshots)"
+                + "recorded no snapshot. \(Self.noMoreSnapshots)"
         case .unreadableTimeline:
-            "The snapshot timeline of this session holds a checkpoint that cannot be read. \(Self.noMoreSnapshots)"
+            "The snapshot timeline of this session holds a snapshot that cannot be read. \(Self.noMoreSnapshots)"
         case .sessionKeyOpen:
-            "The snapshots of this session cannot be removed while a session has them open. The checkpoints did "
+            "The snapshots of this session cannot be removed while a session has them open. The snapshots did "
                 + "not change."
         case .invalidSessionKey:
             "The session key of this session is not a valid name for its snapshots, thus the session has no "
                 + "snapshot."
         case .fileNotInCheckpoint(let path):
-            "The file \(path) is not one of the files that this checkpoint changed. Query the files of the "
-                + "checkpoint to see its paths."
+            "The file \(path) is not one of the files that this snapshot changed. Query the files of the "
+                + "snapshot to see its paths."
         }
     }
 }

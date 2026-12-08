@@ -290,7 +290,7 @@ extension FilesGraphResolver {
     ///   operation.
     func trashFile(
         context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphTrashFileInput>
-    ) async throws -> FilesGraphFile {
+    ) async throws -> FilesGraphFile? {
         let input = arguments.input
         let path = input.id.text
         return try await write(in: context) {

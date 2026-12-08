@@ -53,8 +53,11 @@ extension FilesGraph {
     ]
 
     /// The fields of the endpoint that give the content of a file, each as
-    /// `Type.field`. Each one runs `read file` (``FileContentMarks``).
-    static let contentFields = ["File.text", "FileDiff.diff", "GrepLine.text", "FileSearchHit.text"]
+    /// `Type.field`. Each one runs `read file` (``FileContentMarks``). The
+    /// `snippet` of a row of the unified search is the line of a hit.
+    static let contentFields = [
+        "File.text", "FileDiff.diff", "GrepLine.text", "FileSearchHit.text", "SearchRow.snippet",
+    ]
 
     /// The marks of the endpoint and of its group: the marks that the group
     /// derives from the operations of the `files` tool
