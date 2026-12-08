@@ -46,19 +46,6 @@ struct InnerCallWitnessOpTests {
     /// directory is traceable to this suite.
     private static let testDirectoryNamePrefix = "inner-call-witness-op-tests"
 
-    /// The file the snippet reads and then edits.
-    private static let seededFileName = "code.txt"
-
-    /// The seeded content of ``seededFileName``: three lines, and the middle
-    /// one is the edit target.
-    private static let seededContent = "one\ntwo\nthree\n"
-
-    /// The `find` text of the edit.
-    private static let findText = "two"
-
-    /// The `replace` text of the edit.
-    private static let replacementText = "TWO"
-
     /// The group the stub code-reading verb registers under, the name the
     /// Router expects a code-context host to register.
     private static let codeContextGroup = "code_context"
@@ -73,6 +60,9 @@ struct InnerCallWitnessOpTests {
         WitnessedPair(tool: "edit", op: "edit files"),
         WitnessedPair(tool: "getSymbol", op: "getSymbol code_context"),
     ]
+
+    /// The seeded file of the snippets, which `NounVerbCallFixtures` owns.
+    private typealias Seed = NounVerbCallFixtures
 
     @Test("a witness sees each inner tools.* call of a runCode snippet as its bare verb and its \"<verb> <group>\" op")
     func aWitnessSeesEachInnerCallAsItsVerbAndOp() async throws {
@@ -98,13 +88,27 @@ struct InnerCallWitnessOpTests {
         let files = try FilesTool(root: try makeSeededRoot())
         let edit = GeneratedContent(
             properties: [
-                "op": Self.shortEditOp, "path": Self.seededFileName, "find": Self.findText,
-                "replace": Self.replacementText,
+                "op": Self.shortEditOp, "path": Seed.seededFileName, "find": Seed.findText,
+                "replace": Seed.replacementText,
             ])
 
         _ = try await RunBinding(context: try await session.makeContext()).invoke(files, arguments: edit)
 
         #expect(session.witness.calls.map { $0.operation?.opString } == [Self.declaredEditOp])
+    }
+
+    @Test(
+        "a witness over a tools.<noun>.<verb> call of a runCode snippet sees the declared operation of the verb",
+        arguments: NounVerbCallFixtures.calls)
+    func aWitnessSeesTheOperationOfAVerbCall(_ call: NounVerbCall) async throws {
+        let session = WitnessedSession()
+        let registry = try NounVerbCallFixtures.makeBuilder().buildRegistry()
+        try #require(registry.tools[call.path] is OperationVerbTool, "paths: \(registry.tools.keys.sorted())")
+
+        let terminal = try await session.run(call.snippet, over: registry)
+
+        #expect(terminal.kind == .completed, "the run ended with: \(terminal.detail)")
+        #expect(session.witness.calls.map { $0.operation?.opString } == [call.operation])
     }
 
     // MARK: - The ground of one test
@@ -116,9 +120,9 @@ struct InnerCallWitnessOpTests {
     /// - Returns: The snippet source.
     private static func snippet() -> String {
         """
-        const read = await tools.files.read({ path: "\(seededFileName)" });
+        const read = await tools.files.read({ path: "\(Seed.seededFileName)" });
         if (read.correction) { return read.correction; }
-        const edited = await tools.files.edit({ path: "\(seededFileName)", find: "\(findText)", replace: "\(replacementText)" });
+        const edited = await tools.files.edit({ path: "\(Seed.seededFileName)", find: "\(Seed.findText)", replace: "\(Seed.replacementText)" });
         if (edited.correction) { return edited.correction; }
         const symbol = await tools.\(codeContextGroup).\(getSymbolVerb)();
         return { status: edited.status, symbol };
@@ -144,8 +148,7 @@ struct InnerCallWitnessOpTests {
     /// - Throws: What `makeDirectory(prefix:)` or the seed write throws.
     private func makeSeededRoot() throws -> URL {
         let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
-        try Data(Self.seededContent.utf8)
-            .write(to: root.appendingPathComponent(Self.seededFileName, isDirectory: false))
+        try Seed.seed(root)
         return root
     }
 }

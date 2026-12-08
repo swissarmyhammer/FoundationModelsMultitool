@@ -387,7 +387,7 @@ struct MCPServersCatalogTests {
         #expect(page["total"] as? Int == 2)
         let rows = try #require(page["rows"] as? [[String: Any]])
         #expect(rows.compactMap { $0["id"] as? String } == ids)
-        #expect(rows.allSatisfy { $0["noun"] as? String == MCPServerSearch.nouns })
+        #expect(rows.allSatisfy { $0["noun"] as? String == "mcp server" })
         #expect(tool.contains("- github") && tool.contains("- gitlab") && !tool.contains("- linear"), "tool: \(tool)")
     }
 

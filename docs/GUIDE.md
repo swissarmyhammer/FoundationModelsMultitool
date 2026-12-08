@@ -99,18 +99,20 @@ same path guard and the same change journal:
 
 | Field | The verb that does the work | Aliases |
 |---|---|---|
-| `Query.files` | none: the file tree, whole or below the folder `path` | `listFiles`, `allFiles`, `tree`, `fileTree` |
+| `Query.files` | none: one page of one level of the tree, or of each level below a folder with `under:` | `listFiles`, `allFiles`, `tree`, `fileTree` |
 | `Query.file` | `read` | `showFile`, `getFile`, `readFile`, `catFile`, `viewFile`, `openFile`, `readTextFile` |
+| `Query.search` | `search files` of the `files` tool | none |
 | `Query.diffs` | none | `changedFiles` |
 | `Query.diff` | none | none |
 | `Mutation.addFile` | `write` | `createFile`, `newFile`, `writeFile`, `saveFile`, `write` |
 | `Mutation.updateFile` | `edit` | `editFile`, `changeFile`, `edit` |
 | `Mutation.removeFile` | `delete` | `deleteFile`, `rmFile`, `delFile`, `unlinkFile`, `eraseFile`, `delete` |
+| `Mutation.trashFile` | `trash file` of the `files` tool | none |
 | `Mutation.patchFiles` | `patch` | `patch` |
 | `Mutation.addFolder` | `makeDirectory` | `makeDirectory` |
 | `Mutation.removeFolder` | `removeDirectory` | `removeDirectory` |
 | `Query.glob` | `glob` | `globFiles`, `matchFiles` |
-| `Query.grep` | `grep` | `grepFiles`, `searchFiles` |
+| `Query.grep` | `grep` | `grepFiles` |
 | `Query.cursor` | none: the place of the newest change | none |
 | `Subscription.changes` | none | `fileChanges`, `filesChanges`; `since` for `after` |
 
@@ -195,14 +197,44 @@ same path guard and the same change journal:
   they removed. `removeFile` also gives `file`, the file that applies after the
   remove. It is always null, because a file has no layer. A path where there is
   nothing gives `NOT_FOUND`. A folder that is not empty needs `recursive: true`.
-- `Query.files` gives each file and each folder, whatever the folder holds. It
-  does not give a hidden path, a symbolic link, a path that git ignores, or a
+- The endpoint is also the group `files` of the one GraphQL namespace
+  (`graphQLGroups`): a catalog keyed by a path. The `id` of a file is its path.
+  `list` is `files`, `show` is `file`, `search` is `search`, `add` is
+  `addFile`, `update` is `updateFile` and `trash` is `trashFile`. The group has
+  no `restore` and no `emptyTrash`: `trashFile` moves a file to the macOS Trash,
+  and Finder puts it back. The feed is `filesChanged`.
+- `Query.file(id:)`, `addFile`, `updateFile` and `trashFile` take the `id` of
+  the file: its path. They take no other name for it: `path` is not a name of
+  that `id`.
+- `Query.files(path:filter:first:after:)` gives a page of one level: the items
+  in the folder `path`, or in the session folder with no `path`, in path order.
+  The filter term `under:<folder>` gives each item at each level below that
+  folder in place of one level, for example `files(filter: "under:.")` for the
+  whole tree. Each other filter key is `name`, `path` or `kind` (`file`,
+  `folder` or `package`). Each page has `total`, the count of the items of the
+  whole list after the filter.
+- `File.text(start:end:)` gives the whole text of a file that is UTF-8 text.
+  With `start`, `end` or the two, it gives the lines from the 1-based line
+  `start` to the 1-based line `end`, each with its line end, as `read shell`
+  takes a range. A range after the last line gives an empty text. A `start`
+  below 1, or an `end` before `start`, gives `INVALID_FILE`. `text` is null for
+  a folder, a package and a file that is not UTF-8 text.
+- `Query.search(query:glob:path:filter:first:after:)` gives a page of the
+  hits of `search files` of the `files` tool, with `query` as its pattern: each
+  hit has the `path`, the `line`, the `text` and `isMatch` of a matched line or
+  a context line. The filter `is:match` keeps only the matched lines. The page
+  also gives `total` and `rows`, the shared `SearchRow` of the unified search,
+  one row for each hit.
+- `trashFile(input: { id, recursive })` moves a file or a folder to the macOS
+  Trash, with the checks of `trash file` of the `files` tool, and gives the item
+  as it was before the move.
+- The tree of `Query.files` has each file and each folder, whatever the folder
+  holds. It does not give a hidden path, a symbolic link, a path that git ignores, or a
   path that an exclude pattern of the host names. A package, for example an
   `.rtfd` document, is one item, and the folders in it are part of it. The
   folder of another repository in the repository of the session is one item too.
-- `Query.files(path:)` gives only the items below that folder, at each depth. The
-  folder itself is not in the result. With no `path`, the field gives the whole
-  tree. The path of an item in the session folder stays relative to it, and the
+- With `under:`, `Query.files(path:)` gives only the items below that folder,
+  at each depth. The folder itself is not in the result. The path of an item in the session folder stays relative to it, and the
   path of the session folder is `.`. The path of an item that is only in another
   root of the session is absolute. Thus a file has the same `id` in `Query.files`
   and in `Query.file`, also when the other root holds the session folder. The
@@ -219,12 +251,7 @@ same path guard and the same change journal:
   repository. The field refuses the same paths as the verb `list`: a
   path outside the session gives `PATH_REFUSED`, and a path with no folder, or with
   a file, gives `INVALID_FILE`. `Query.glob` gives the same codes.
-- `Query.file` takes `offset` and `limit`, with the rules and the ranges of the
-  verb `read`: `offset` is the 1-based number of the first line, and `limit` is
-  the maximum number of lines. `text` then gives only these lines, each with its
-  line end. Each other field, for example `size`, stays the field of the whole
-  file. A value out of its range gives `INVALID_FILE` with the correction of the
-  verb. With none of the two, `text` gives the whole file.
+- `size` is always the size of the whole file, also when `text` gives a range.
 - When the git index and the disk give one folder two names that differ only in
   the letter case, the folder has the name from the list of the files while the
   list has a file in the folder, and else the name from the disk. Thus, when git
@@ -275,8 +302,9 @@ same path guard and the same change journal:
 - `allFiles` and `listFiles` have two meanings. In the endpoint they are
   `Query.files`. In `tools.files`, `allFiles` is `list`, and `listFiles` and
   `findFiles` are `glob`. In the endpoint, `find` names a search and never a
-  list, so `findFiles` is not `Query.files`; it becomes the search of the files
-  with card 01M98A8VK8FJCHQJPRNJDXGEKT.
+  list, so `findFiles` is not `Query.files`. The search of the files in the
+  endpoint is `Query.search`, and `search` and `searchFiles` are no aliases
+  of `grep` there.
 
 ### Web
 
@@ -416,8 +444,10 @@ On a detached HEAD (a checkout of one commit), `tools.git.changes` reads
 HEAD itself, with no parent branch, and needs no `branch` argument.
 
 `GitGraph(root:)` is the `git` GraphQL endpoint: the same repository as a
-graph, with the session-folder scope. Nothing attaches it yet: the git
-capability does not give it in `graphQLEndpoints`. The schema is in
+graph, with the session-folder scope. The git capability does not give it in
+`graphQLEndpoints`. It gives it only as the group `git` of the one GraphQL
+namespace (`graphQLGroups`): a group of the form `graph`, with no changes,
+and a field for each root query field. The schema is in
 `Tests/FoundationModelsMultitoolTests/Goldens/git.graphql`.
 
 - `Query.commit(ref:)` gives one `GitCommit`, or null for a ref that names no
@@ -472,6 +502,11 @@ These are the rules of the capability:
   `environment`, and `buildRegistry()` fails.
 
 `EnvironmentCapability()` gives the same capability.
+
+The capability also gives the `environment` GraphQL endpoint (`now`, `os` and
+`variables`) as the group `environment` of the one GraphQL namespace
+(`graphQLGroups`): a group of the form `graph`, with no changes. It gives no
+endpoint in `graphQLEndpoints`, so a host serves no new endpoint.
 
 ### The MCP server registry
 
@@ -857,11 +892,17 @@ whole snippet. With no check, each call runs as before.
   registry, so a new capability cannot go round it.
 - The check gets an `InnerCall`: the `path` (for example `shell.execute`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
-  Extras) and `isReadOnly`. For a tool, the arguments are the object that the
-  tool runs with: after the merge of positional values, the renames (`cmd` is
-  `command`) and the joins, and after the validation. A call with arguments
-  that are not valid stops before the check and does not run. For the nested
-  `runCode`, the arguments are the code.
+  Extras), `isReadOnly`, and `operation` (`OperationDescriptor` of Extras).
+  `operation` is the operation that the call runs: `edit file` for
+  `tools.files.edit`. A check that classifies a call compares
+  `operation.opString`, not `op`: `op` is the op of the binding,
+  `"<verb> <noun>"` (`edit files`). `operation` is `nil` for the nested
+  `runCode` and for a tool that tells no operation, for example a built-in
+  verb. For a tool, the arguments are the object that the tool runs with:
+  after the merge of positional values, the renames (`cmd` is `command`) and
+  the joins, and after the validation. A call with arguments that are not
+  valid stops before the check and does not run. For the nested `runCode`,
+  the arguments are the code.
 - The facts: a built-in verb has its own (`files.delete` has `delete`,
   `web.fetch` has `network`, and `shell.execute` has each fact); an operation
   verb has the facts of its `@Operation` (`send message` has `send` and

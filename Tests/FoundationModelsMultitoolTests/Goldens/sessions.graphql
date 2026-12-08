@@ -716,7 +716,7 @@ type SessionShare {
   url: String!
 
   """
-  True when anyone with the link can open the share now. False when only the invited people can.
+  The actual access: true when anyone with the link can open the share now, false when only the invited people can. It can be different from the anyoneWithLink of the input: a share of the session that exists keeps its access.
   """
   anyoneWithLink: Boolean!
 

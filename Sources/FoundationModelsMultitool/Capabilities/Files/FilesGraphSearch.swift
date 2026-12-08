@@ -113,7 +113,7 @@ extension FilesGraphResolver {
     ///   folder.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
     ///   guard refuses.
-    private func guardSearchPath(_ path: String?) throws {
+    func guardSearchPath(_ path: String?) throws {
         if let path {
             _ = try guardedURL(of: path)
         }

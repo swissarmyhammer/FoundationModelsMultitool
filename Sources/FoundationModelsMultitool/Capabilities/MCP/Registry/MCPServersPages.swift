@@ -153,8 +153,8 @@ enum MCPServerSearch {
     /// The name of the search in the identity of its cursors: the root field.
     static let name = "searchMCPServers"
 
-    /// The noun of a row of the unified search.
-    static let nouns = "mcp servers"
+    /// The noun of a row of the unified search: the singular noun of the tool table.
+    static let noun = "mcp server"
 
     /// The one text of the argument `filter` of the search, in the tool and in
     /// the endpoint.
@@ -189,7 +189,7 @@ enum MCPServerSearch {
         let page = try await registry.searchPage(query: parsed, filter: filterQuery, first: limit, after: cursor)
         return MCPServerPage(
             items: page.items.map(\.item.entry), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys,
-            total: page.total, rows: page.items.map { $0.row(noun: nouns) })
+            total: page.total, rows: page.items.map { $0.row(noun: noun) })
     }
 }
 

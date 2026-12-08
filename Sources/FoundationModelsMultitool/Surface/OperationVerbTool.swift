@@ -17,6 +17,11 @@
 // the parameters and their choices come from the descriptor and not from how
 // the schema encodes.
 //
+// It is a `SingleOperationTool` of Extras: a rule gate, the witness of an
+// inner call and `OperationLookup` read its one operation for a call, which
+// names no `op`. It is not `OperationDescribing`: the registry expands each
+// `OperationDescribing` tool into its verbs, and a verb is not such a tool.
+//
 // **The type is internal**, the way `MCPTool` is: the capability that
 // registers the verbs of an `OperationDescribing` tool is the production
 // caller, and the tests reach the type with `@testable import`.
@@ -311,6 +316,13 @@ struct OperationVerbTool: Tool, Sendable {
     private static func isJSONContainer(_ text: String) -> Bool {
         (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil
     }
+}
+
+// MARK: - The one operation
+
+extension OperationVerbTool: SingleOperationTool {
+    /// The one operation of the verb: ``descriptor``. Each call runs it.
+    var operation: OperationDescriptor { descriptor }
 }
 
 // MARK: - The aliases of the arguments

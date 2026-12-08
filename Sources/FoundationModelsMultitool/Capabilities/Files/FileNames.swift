@@ -95,6 +95,18 @@ enum FileNames {
     /// The parameter that is the key of a file.
     static let key = "path"
 
+    /// The root field of the search of the files: the standard name of the
+    /// group (`GraphQLCatalogGroup.Standard.search`).
+    static let searchField = GraphQLCatalogGroup.Standard.search
+
+    /// The root field of the search of the files in the catalog contract:
+    /// `search<Nouns>`, the long form that the group maps to ``searchField``.
+    static let contractSearchField = "searchFiles"
+
+    /// The names of the search of the files that no other field takes as an
+    /// alias: ``searchField`` and ``contractSearchField``.
+    static let searchNames = [searchField, contractSearchField]
+
     /// The parameter of the pattern of a search.
     private static let patternParameter = "pattern"
 
@@ -142,10 +154,12 @@ enum FileNames {
         catalog.parameters["layer"] = nil
         catalog.rootFields["Query"]?["diagnostics"] = nil
         // The standard table has the search of a catalog noun from Extras
-        // d89c69a. The files do not have it: `searchFiles` is an alias of `grep`.
+        // d89c69a. The root field `search` is the search of the files, and it
+        // takes no alias of the table: the names of a text search are the
+        // names of `grep`.
         catalog.operationParameters["search"] = nil
-        catalog.rootFields["Query"]?["searchFiles"] = nil
-        catalog.arguments["Query.searchFiles"] = nil
+        catalog.rootFields["Query"]?[contractSearchField] = nil
+        catalog.arguments["Query.\(contractSearchField)"] = nil
         let verbs = verbAliases.merging(groupVerbAliases, uniquingKeysWith: +).compactMap { verb, names in
             let aliases = names.filter { !NameMatcher.hasSameWords($0, as: verb) }
             return aliases.isEmpty ? nil : (verb, aliases)
@@ -160,7 +174,7 @@ enum FileNames {
             rootFields: [
                 "Query": [
                     "files": ["tree", "fileTree"], "diffs": ["changedFiles"], "diff": [],
-                    "glob": ["globFiles", "matchFiles"], "grep": ["grepFiles", "searchFiles"],
+                    "glob": ["globFiles", "matchFiles"], "grep": ["grepFiles"],
                 ],
                 "Mutation": [
                     "patchFiles": ["patch"], "addFolder": ["makeDirectory"], "removeFolder": ["removeDirectory"],
@@ -175,6 +189,7 @@ enum FileNames {
                 continue
             }
             let aliases = table.fieldAliases(of: name, verb: operation.verb, nouns: [table.singular])
+                .filter { alias in !searchNames.contains { NameMatcher.hasSameWords(alias, as: $0) } }
             table.rootFields[root]?[name] = aliases + (bareFieldAliases[name] ?? [])
         }
         return table

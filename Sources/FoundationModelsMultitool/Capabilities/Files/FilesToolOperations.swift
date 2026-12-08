@@ -74,8 +74,26 @@ extension SearchFiles {
         guard let pattern else {
             return try await searchByName(in: context)
         }
+        let hits = try await textHits(matching: pattern, in: context)
+        if let correction = hits.correction {
+            return .corrected(correction)
+        }
+        var page = FilesPage.cut(hits.items, id: \.pageID, item: { $0 }, list: pageList, limit: limit, cursor: cursor)
+        page.counts(matches: hits.matchCount, files: hits.fileCount)
+        return page
+    }
+
+    /// Searches by text with the `grep` verb, with no page. The `files`
+    /// endpoint cuts its own page of these hits.
+    ///
+    /// - Parameters:
+    ///   - pattern: The text or the regular expression that each line must
+    ///     match.
+    ///   - context: The session context of the search.
+    /// - Returns: Each hit, in the order of the verb, or the correction.
+    func textHits(matching pattern: String, in context: FileContext) async throws -> FileSearchHits {
         guard respectGitIgnore != false else {
-            return .corrected(FilesToolText.gitIgnoreNeedsNameSearch)
+            return FileSearchHits(correction: FilesToolText.gitIgnoreNeedsNameSearch)
         }
         let result = try await Grep(context: context)
             .call(
@@ -83,14 +101,12 @@ extension SearchFiles {
                     pattern: pattern, path: path, glob: glob, type: type, caseInsensitive: caseSensitive.map { !$0 },
                     contextLines: contextLines, outputMode: outputMode))
         if let correction = result.correction {
-            return .corrected(correction)
+            return FileSearchHits(correction: correction)
         }
         let items =
             result.matches.map { lines in lines.map(FileSearchItem.init(line:)) }
             ?? (result.files ?? []).map(FileSearchItem.path)
-        var page = FilesPage.cut(items, id: \.pageID, item: { $0 }, list: pageList, limit: limit, cursor: cursor)
-        page.counts(matches: result.matchCount, files: result.fileCount)
-        return page
+        return FileSearchHits(items: items, matchCount: result.matchCount, fileCount: result.fileCount)
     }
 
     /// Searches by name with the `glob` verb: the paths of the files whose
@@ -131,6 +147,21 @@ extension SearchFiles {
                 FilesToolAnswer.listPart(respectGitIgnore),
             ])
     }
+}
+
+/// The hits of one text search of the files, with no page.
+struct FileSearchHits: Sendable {
+    /// The hits, in the order of the verb.
+    var items: [FileSearchItem] = []
+
+    /// The number of matched lines.
+    var matchCount = 0
+
+    /// The number of files with a matched line.
+    var fileCount = 0
+
+    /// Why the search gave no hit, or `nil` when the hits stand.
+    var correction: String?
 }
 
 /// One item of the page of `search files`: the path of a file, or one line
