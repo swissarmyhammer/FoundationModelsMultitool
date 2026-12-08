@@ -505,6 +505,8 @@ struct SessionsEditTests {
         }
 
         #expect(inferred.session == start.session)
-        #expect(inferred.answer.contains("tag session"), "answer: \(inferred.answer)")
+        // The model form of an operation of the tool's own noun is the verb
+        // alone (Extras 062b82f): `tag`, not `tag session`.
+        #expect(inferred.answer.contains("fit the given keys: tag,"), "answer: \(inferred.answer)")
     }
 }

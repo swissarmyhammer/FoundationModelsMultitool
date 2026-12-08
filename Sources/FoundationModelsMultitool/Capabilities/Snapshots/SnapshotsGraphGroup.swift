@@ -46,6 +46,7 @@ extension SnapshotsGraph {
         let standard = GraphQLCatalogGroup.standardFields(of: SnapshotNames.snapshot, columns: Self.catalogColumns)
         return GraphQLCatalogGroup(
             name: Self.endpointName,
+            owner: GraphQLCatalogGroup.multitoolOwner,
             noun: SnapshotNames.snapshot,
             scope: scope,
             sdl: schema,

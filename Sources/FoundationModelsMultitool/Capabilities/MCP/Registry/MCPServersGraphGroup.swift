@@ -31,6 +31,7 @@ extension MCPServersGraph {
     public var catalogGroup: GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: Self.endpointName,
+            owner: GraphQLCatalogGroup.multitoolOwner,
             noun: MCPServerNames.server,
             scope: scope,
             sdl: Self.sdl,

@@ -211,6 +211,7 @@ struct MCPServersGraphAPI: API {
             Field("nextCursor", at: \.nextCursor).description("The cursor of the next page, or null on the last page.")
             Field(GraphQLPage.unknownKeysField, at: \.unknownKeys)
                 .description("The keys of the filter that no server has. Show them when the page is empty.")
+            Field(GraphQLPage.totalField, at: \.total).description(PageTotal.text)
         }
         .description("One page of the MCP servers.")
     }
@@ -235,6 +236,7 @@ struct MCPServersGraphAPI: API {
             Field("nextCursor", at: \.nextCursor).description("The cursor of the next page, or null on the last page.")
             Field("unknownKeys", at: \.unknownKeys)
                 .description("The metadata keys of the query that no server has. Show them when the page is empty.")
+            Field(GraphQLPage.totalField, at: \.total).description(PageTotal.text)
         }
         .description("One page of a search of the MCP servers.")
     }

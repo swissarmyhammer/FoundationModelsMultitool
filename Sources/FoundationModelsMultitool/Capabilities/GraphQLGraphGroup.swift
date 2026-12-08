@@ -27,6 +27,7 @@ extension GraphQLCatalogGroup {
     static func readOnlyGraph(of endpoint: any GraphQLEndpoint, queryFields: [String]) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: endpoint.name,
+            owner: GraphQLCatalogGroup.multitoolOwner,
             scope: endpoint.scope,
             form: .graph,
             hasChanges: false,

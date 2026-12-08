@@ -161,6 +161,9 @@ struct MCPServersGraphPage: Sendable {
     /// The keys of the filter that no server has, sorted. Empty unless a
     /// filtered first page is empty.
     let unknownKeys: [String]
+
+    /// The number of the servers of the whole list after the filter.
+    let total: Int?
 }
 
 /// One server of a search, with its snippets.
@@ -183,6 +186,10 @@ struct MCPServersGraphSearchPage: Sendable {
 
     /// The metadata keys of the query that no server has.
     let unknownKeys: [String]
+
+    /// The number of the servers that match, or `nil`: the search of the
+    /// registry does not count them.
+    var total: Int?
 }
 
 // MARK: - Arguments and input objects

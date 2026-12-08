@@ -23,6 +23,10 @@ struct GitGraphPage<Item: Sendable>: Sendable {
 
     /// The cursor of the next page, or `nil` on the last page.
     let nextCursor: String?
+
+    /// The number of the items of the whole list, or `nil` for a list that
+    /// a git verb pages itself and does not count.
+    var total: Int?
 }
 
 extension GitGraphPage {
@@ -42,7 +46,7 @@ extension GitGraphPage {
         _ items: [Item], arguments: PageArguments, id: (Item) -> String, order: PageOrder<Item>, list: PageList
     ) throws -> GitGraphPage {
         let page = try ListPaging.page(of: items, id: id, order: order, request: arguments.request(), list: list)
-        return GitGraphPage(items: page.items, nextCursor: page.nextCursor)
+        return GitGraphPage(items: page.items, nextCursor: page.nextCursor, total: page.total)
     }
 
     /// Checks the arguments `first` and `after` of a list that a git verb
@@ -108,6 +112,7 @@ extension GitGraphAPI {
             Field(GraphQLPage.itemsField, at: \.items).description("The items of the page, in the order of the list.")
             Field(GraphQLPage.nextCursorField, at: \.nextCursor)
                 .description("The cursor of the next page, for the argument after. Null on the last page.")
+            Field(GraphQLPage.totalField, at: \.total).description(PageTotal.text)
         }
         .description(description)
     }

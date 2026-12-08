@@ -53,6 +53,9 @@ struct SnapshotsGraphPage: Codable, Sendable {
     /// The keys of the filter that no snapshot has. A page that is not empty
     /// has none.
     let unknownKeys: [String]
+
+    /// The number of the snapshots of the whole list after the filter.
+    let total: Int?
 }
 
 /// The arguments of `Query.snapshots`.
@@ -170,7 +173,8 @@ extension SnapshotsGraphResolver {
             filter: arguments.filter, order: nil, request: request, list: Self.listField,
             parts: sessionId.map { [$0] } ?? [])
         return SnapshotsGraphPage(
-            items: page.items.map(\.checkpoint), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys)
+            items: page.items.map(\.checkpoint), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys,
+            total: page.total)
     }
 
     /// Resolves `Query.snapshot`.
@@ -255,6 +259,7 @@ extension SnapshotsGraphAPI {
             Field("nextCursor", at: \.nextCursor).description("The cursor of the next page, or null on the last page.")
             Field(GraphQLPage.unknownKeysField, at: \.unknownKeys)
                 .description("The keys of the filter that no snapshot has. Show them when the page is empty.")
+            Field(GraphQLPage.totalField, at: \.total).description(PageTotal.text)
         }
         .description("One page of the snapshots of a session.")
     }

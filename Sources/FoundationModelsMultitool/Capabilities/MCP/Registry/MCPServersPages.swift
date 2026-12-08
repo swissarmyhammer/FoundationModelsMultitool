@@ -18,6 +18,10 @@ struct MCPServerPage: Sendable {
     /// The metadata keys of the query or of the filter that no server has.
     /// A page that is not empty has none.
     var unknownKeys: [String] = []
+
+    /// The number of the servers of the whole list after the filter, or
+    /// `nil` for a search, which does not count them.
+    var total: Int?
 }
 
 /// The list of the servers: the pages of `list mcp servers` and of
@@ -58,7 +62,8 @@ enum MCPServerList {
             of: servers.map(MCPServerMetadata.init), filter: filter, order: nil,
             request: try PageRequest(size: limit, cursor: cursor), list: name)
         return MCPServerPage(
-            items: page.items.map(\.entry), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys)
+            items: page.items.map(\.entry), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys,
+            total: page.total)
     }
 }
 

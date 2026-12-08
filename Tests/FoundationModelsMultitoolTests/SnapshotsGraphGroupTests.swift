@@ -23,21 +23,6 @@ struct SnapshotsGraphGroupTests {
     /// The suite whose fixture these tests use.
     private typealias Base = SnapshotsGraphTests
 
-    /// The card of the second half of step 3, which each known issue names.
-    private static let card = "01M9B5X64DK068DCEC7DGYHW6Q"
-
-    /// The problems of the group check that need the second half of step 3
-    /// (the exposure marks), by their exact text. The `snapshots` tool gets a
-    /// `list snapshots` and a `show snapshot` operation with the exposure
-    /// `.graphQL` there; an operation with no exposure now would be in the
-    /// model's tool at once.
-    private static let knownIssues: [String: String] = [
-        "The group snapshots has the field list, and the tool has no operation list snapshots.":
-            "card \(card): the snapshots tool gets list snapshots, exposure .graphQL.",
-        "The group snapshots has the field show, and the tool has no operation show snapshot.":
-            "card \(card): the snapshots tool gets show snapshot, exposure .graphQL.",
-    ]
-
     /// An id that holds no session and no index.
     private static let malformedId = "no-index"
 
@@ -120,21 +105,14 @@ struct SnapshotsGraphGroupTests {
         #expect(SnapshotsCapability(store: fixture.store).graphQLGroups.map(\.name) == [SnapshotsGraph.endpointName])
     }
 
-    /// The group check finds no problem other than its named known issues.
-    @Test("the group check finds only the named known issues")
-    func theGroupCheckFindsOnlyTheKnownIssues() async throws {
+    /// The group check finds no problem. A standard field needs no tool
+    /// operation (Extras 80ccfc9), so `list` and `show` with no operation of
+    /// the `snapshots` tool conform.
+    @Test("the group check finds no problem")
+    func theGroupCheckFindsNoProblem() async throws {
         let problems = try await Self.groupProblems(of: try await Base.makeFixture())
 
-        #expect(problems.filter { problem in Self.knownIssues[problem] == nil } == [], "problems: \(problems)")
-    }
-
-    /// Each named known issue is still a problem of the group check, so a
-    /// known issue that the work removes leaves this list.
-    @Test("each named known issue is still a problem of the group check")
-    func eachKnownIssueIsStillAProblem() async throws {
-        let problems = try await Self.groupProblems(of: try await Base.makeFixture())
-
-        #expect(Set(Self.knownIssues.keys).subtracting(problems).isEmpty, "problems: \(problems)")
+        #expect(problems.isEmpty, "problems: \(problems)")
     }
 
     // MARK: - snapshots

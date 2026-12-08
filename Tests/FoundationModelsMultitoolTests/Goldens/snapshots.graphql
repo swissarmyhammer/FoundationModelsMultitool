@@ -78,6 +78,11 @@ type SnapshotPage {
   The keys of the filter that no snapshot has. Show them when the page is empty.
   """
   unknownKeys: [String!]!
+
+  """
+  The number of the items of the whole list after the filter, not of this page, or null when the list does not count them.
+  """
+  total: Int
 }
 
 """

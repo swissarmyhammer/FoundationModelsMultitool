@@ -47,6 +47,11 @@ type DiagnosticPage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
 """How the host reaches an MCP server."""
@@ -148,6 +153,11 @@ type MCPServerPage {
   The keys of the filter that no server has. Show them when the page is empty.
   """
   unknownKeys: [String!]!
+
+  """
+  The number of the items of the whole list after the filter, not of this page, or null when the list does not count them.
+  """
+  total: Int
 }
 
 """One MCP server of a search."""
@@ -171,6 +181,11 @@ type MCPServerSearchPage {
   The metadata keys of the query that no server has. Show them when the page is empty.
   """
   unknownKeys: [String!]!
+
+  """
+  The number of the items of the whole list after the filter, not of this page, or null when the list does not count them.
+  """
+  total: Int
 }
 
 """
