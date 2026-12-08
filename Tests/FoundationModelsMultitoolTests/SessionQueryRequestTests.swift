@@ -97,7 +97,7 @@ struct SessionQueryRequestTests {
         let visibility = SessionsVisibility(directory: directory, viewer: viewer)
         let query = try await visibility.query(
             of: arguments.text, callerFolder: arguments.callerFolder, timeZone: arguments.timeZone)
-        return try await visibility.queryRequest(for: arguments, query: query)
+        return try visibility.queryRequest(for: arguments, query: query)
     }
 
     /// A page of the query port.
@@ -122,16 +122,15 @@ struct SessionQueryRequestTests {
     /// - Parameters:
     ///   - text: The query.
     ///   - directory: The directory of the search.
-    ///   - viewer: The client of the search, or `nil` for the agent.
     ///   - change: A change of the arguments.
     /// - Returns: The refusal.
     /// - Throws: An error when the search is not refused.
     private static func refusal(
         of text: String, in directory: InMemorySessionDirectory = InMemorySessionDirectory(),
-        viewer: GraphQLViewer? = nil, change: (inout SessionSearchArguments) -> Void = { _ in }
+        change: (inout SessionSearchArguments) -> Void = { _ in }
     ) async throws -> SessionsRefusal {
         let error = await #expect(throws: SessionsRefusal.self) {
-            _ = try await request(of: text, in: directory, viewer: viewer, change: change)
+            _ = try await request(of: text, in: directory, change: change)
         }
         return try #require(error)
     }
@@ -142,8 +141,7 @@ struct SessionQueryRequestTests {
     /// - Parameters:
     ///   - request: The request.
     ///   - items: The items of the catalog.
-    /// - Returns: The ids of the sessions of the items, for a message the id of
-    ///   its session.
+    /// - Returns: The ids of the sessions of the items.
     /// - Throws: The error of the search.
     private static func found(
         by request: SessionQueryRequest, among items: [SessionItem]
@@ -171,18 +169,13 @@ struct SessionQueryRequestTests {
         let visible = request.visible.map { Set($0.map(\.ulidString)) }
         return try await searcher.search(
             query: request.query, limit: limit, snippet: nil, cursor: cursor,
-            visible: { id in visible?.contains(SessionItem.session(ofItem: id)) ?? true },
+            visible: { id in visible?.contains(id) ?? true },
             canSeeTarget: request.canSeeTarget)
     }
 
-    /// One session, or one message of it, as an item of a catalog of the
-    /// registry, in the form of the steps for a host: a session item has no
-    /// reference to itself, and a message refers to its session as its parent.
+    /// One session as an item of a catalog of the registry, in the form of the
+    /// steps for a host: a session item has no reference to itself.
     private struct SessionItem: SearchableMetadata {
-        /// The text between the id of a session and the number of a message in
-        /// the id of a message item.
-        private static let messageSeparator = "/"
-
         /// The id of the session of the item.
         let session: ULID
 
@@ -192,50 +185,21 @@ struct SessionQueryRequestTests {
         /// True for an archived session.
         var isArchived = false
 
-        /// The tags of the session.
-        var tags: [String] = []
-
         /// The session that this session refers to as its parent, or `nil`.
         var parent: ULID?
 
-        /// The moniker of the reference to ``parent``, or `nil` for none, which
-        /// is the rule of ``SessionQuerySearcher``.
-        var parentMoniker: String?
+        /// The id of the item: the id of the session.
+        var id: String { session.ulidString }
 
-        /// True for a message of the session, false for the session item.
-        var isMessage = false
-
-        /// The id of the item: the id of the session, or for a message the id
-        /// of the session and the number of the message.
-        var id: String { isMessage ? session.ulidString + Self.messageSeparator + "1" : session.ulidString }
-
-        /// The id of the session of an item, from the id of the item.
-        ///
-        /// - Parameter id: The id of the item.
-        /// - Returns: The id of the session.
-        static func session(ofItem id: String) -> String {
-            String(id.prefix { String($0) != messageSeparator })
-        }
-
-        /// The message of this session, with its facts.
-        var message: SessionItem {
-            var message = self
-            message.isMessage = true
-            message.parent = nil
-            return message
-        }
-
-        /// The metadata of the item. A message refers to its session as its
-        /// parent, and a session refers only to ``parent``.
+        /// The metadata of the item: a session with no tags. The item refers
+        /// only to ``parent``, with no moniker, which is the rule of
+        /// ``SessionQuerySearcher``.
         var searchMetadata: SearchMetadata {
-            let targets = isMessage ? [(session, nil as String?)] : parent.map { [($0, parentMoniker)] } ?? []
-            return SearchMetadata(
-                [
-                    "folder": .text(folder.path), "archived": .bool(isArchived), "tags": .list(tags.map { .text($0) }),
-                ],
-                references: targets.map { target, moniker in
+            SearchMetadata(
+                ["folder": .text(folder.path), "archived": .bool(isArchived), "tags": .list([])],
+                references: (parent.map { [$0] } ?? []).map { target in
                     MetadataReference(
-                        noun: SessionQueryRequest.sessionNoun, id: target.ulidString, moniker: moniker,
+                        noun: SessionQueryRequest.sessionNoun, id: target.ulidString, moniker: nil,
                         role: MetadataReference.Role.parent)
                 })
         }
@@ -312,7 +276,7 @@ struct SessionQueryRequestTests {
 
     @Test("a coded request of the query port keeps its values")
     func theRequestKeepsItsValuesInCode() async throws {
-        let request = try await Self.request(of: "\(Self.word) folder:. || -is:archived", viewer: .external()) {
+        let request = try await Self.request(of: "\(Self.word) folder:. || -is:archived", viewer: .testClient) {
             $0.session = ULID()
             $0.cursor = Self.cursor
         }
@@ -515,182 +479,13 @@ struct SessionQueryRequestTests {
 
     // MARK: - The access rule
 
-    @Test("the agent and a device of the user have no visible set")
-    func theUserSeesEachSession() async throws {
+    @Test("the agent and a client have no visible set")
+    func eachCallerSeesEachSession() async throws {
         let directory = InMemorySessionDirectory()
         directory.register(Fixtures.summary())
-        let device = GraphQLViewer(clientId: "device", trust: .userDevice)
 
         #expect(try await Self.request(of: Self.word, in: directory).visible == nil)
-        #expect(try await Self.request(of: Self.word, in: directory, viewer: device).visible == nil)
-    }
-
-    @Test("an external client that can see no session has an empty set, which gives no session")
-    func anExternalClientWithNoSessionHasAnEmptySet() async throws {
-        let directory = InMemorySessionDirectory()
-        let hidden = Fixtures.summary()
-        directory.register(hidden)
-
-        let request = try await Self.request(of: Self.word, in: directory, viewer: .external())
-
-        #expect(request.visible == [])
-        #expect(try await Self.found(by: request, among: [SessionItem(session: hidden.id)]).isEmpty)
-    }
-
-    @Test(
-        "no query gives an external client a session that it cannot see",
-        arguments: [
-            "budget", "x || is:archived", "not:archived", "is:archived", "x || @HIDDEN", "@HIDDEN", "id:HIDDEN",
-            "^HIDDEN", "folder:/work/other", "x || folder:/work/other", "-nothing", "is:archived || not:archived",
-        ])
-    func noQueryGoesAroundTheAccessRule(text: String) async throws {
-        let directory = InMemorySessionDirectory()
-        let own = Fixtures.summary()
-        let hidden = Fixtures.summary(folder: Self.otherFolder)
-        let hiddenArchived = Fixtures.summary(folder: Self.otherFolder)
-        for summary in [own, hidden, hiddenArchived] {
-            directory.register(summary)
-        }
-        let sessions = [
-            SessionItem(session: own.id), SessionItem(session: hidden.id, folder: Self.otherFolder),
-            SessionItem(session: hiddenArchived.id, folder: Self.otherFolder, isArchived: true),
-        ]
-        // A session item does not refer to itself. Its message refers to it.
-        let items = sessions + sessions.map(\.message)
-        let query = text.replacingOccurrences(of: "HIDDEN", with: hidden.id.ulidString)
-        let viewer = GraphQLViewer.external(owning: [own.id.ulidString])
-
-        let userRequest = try await Self.request(of: query, in: directory)
-        let request = try await Self.request(of: query, in: directory, viewer: viewer)
-
-        // The user finds a hidden session with the same query, so the access
-        // rule, and not the query, keeps it from the client.
-        #expect(!(try await Self.found(by: userRequest, among: items)).isSubset(of: [own.id.ulidString]))
-        #expect(request.visible == [own.id])
-        if query == text {
-            #expect(request.query == userRequest.query)
-        }
-        #expect(try await Self.found(by: request, among: items).isSubset(of: [own.id.ulidString]))
-    }
-
-    /// What a client sees of the search for one target.
-    private struct TargetOutcome: Equatable {
-        /// The places in the catalog of the items that match.
-        var places: [Int] = []
-
-        /// The unknown keys of the page.
-        var unknownKeys: [String] = []
-
-        /// The text of the refusal, with the target replaced, or `nil` for none.
-        var refusal: String?
-
-        /// Whether the query with ``otherTarget`` accepts the cursor of this query.
-        /// `nil` when the first page is the last one.
-        var otherQueryAcceptsCursor: Bool?
-    }
-
-    /// One form of a query with a target.
-    struct TargetForm: Sendable, CustomTestStringConvertible {
-        /// The query, with `%` in the place of the target.
-        let text: String
-
-        /// Whether the target has the Kelvin sign (U+212A) in the place of each K.
-        /// The registry reads the two as equal.
-        var hasKelvinSign = false
-
-        /// The form, as the test report names the case.
-        var testDescription: String { hasKelvinSign ? "\(text) with the Kelvin sign" : text }
-    }
-
-    /// The id of the hidden session. It has the letter K.
-    private static let hiddenTarget = "01KKKKKKKKKKKKKKKKKKKKKKKK"
-
-    /// An id that no session has. It has the letter K.
-    private static let missingTarget = "01KKKKKKKKKKKKKKKKKKKKKKKM"
-
-    /// A different id that no session has, for the use of a cursor with a
-    /// different query.
-    private static let otherTarget = "00000000000000000000000000"
-
-    /// What an external client sees of the search for a target. The catalog has two
-    /// sessions of the client. The first one refers to the hidden session and has
-    /// the two targets as tags.
-    ///
-    /// - Parameters:
-    ///   - target: The target.
-    ///   - form: The form of the query.
-    /// - Returns: What the client sees.
-    /// - Throws: Each error that is not a refusal.
-    private static func outcome(of target: String, in form: TargetForm) async throws -> TargetOutcome {
-        let directory = InMemorySessionDirectory()
-        let hidden = Fixtures.summary(id: try #require(ULID(ulidString: hiddenTarget)))
-        let own = [Fixtures.summary(), Fixtures.summary()]
-        ([hidden] + own).forEach(directory.register)
-        let items = [
-            SessionItem(session: own[0].id, tags: [hiddenTarget, missingTarget], parent: hidden.id),
-            SessionItem(session: own[1].id),
-        ]
-        let viewer = GraphQLViewer.external(owning: Set(own.map(\.id.ulidString)))
-        let written = form.hasKelvinSign ? target.replacingOccurrences(of: "K", with: "\u{212A}") : target
-        do {
-            let request = try await request(
-                of: form.text.replacingOccurrences(of: "%", with: written), in: directory, viewer: viewer)
-            let other = try await Self.request(
-                of: form.text.replacingOccurrences(of: "%", with: otherTarget), in: directory, viewer: viewer)
-            let page = try await registryPage(of: request, among: items)
-            let next = try await registryPage(of: request, among: items, limit: 1).next
-            // The ids of the sessions of the client are new in each call.
-            let places = page.hits.compactMap { hit in items.firstIndex { $0.id == hit.id } }
-            return TargetOutcome(
-                places: places.sorted(), unknownKeys: page.unknownKeys,
-                otherQueryAcceptsCursor: try await accepts(next, by: other, among: items))
-        } catch let refusal as SessionsRefusal {
-            return TargetOutcome(refusal: refusal.message.replacingOccurrences(of: written, with: "%"))
-        }
-    }
-
-    /// Whether a request accepts a cursor.
-    ///
-    /// - Parameters:
-    ///   - cursor: The cursor, or `nil`.
-    ///   - request: The request.
-    ///   - items: The items of the catalog.
-    /// - Returns: `nil` for no cursor.
-    /// - Throws: Each error that is not a wrong cursor.
-    private static func accepts(
-        _ cursor: SearchCursor?, by request: SessionQueryRequest, among items: [SessionItem]
-    ) async throws -> Bool? {
-        guard let cursor else {
-            return nil
-        }
-        do {
-            _ = try await registryPage(of: request, among: items, cursor: cursor)
-            return true
-        } catch is SearchCursorMismatch {
-            return false
-        }
-    }
-
-    /// The one protection is the test of the registry for the target of a
-    /// reference (`canSeeTarget:`), so each key, each form of the id and the cursor
-    /// tell nothing about a hidden session.
-    @Test(
-        "a client cannot tell a hidden target from a target that does not exist",
-        arguments: [
-            TargetForm(text: "@%"), TargetForm(text: "x || @%"), TargetForm(text: "parent:%"),
-            TargetForm(text: "session:%"), TargetForm(text: "^%"), TargetForm(text: "id:%"),
-            TargetForm(text: "-@%"), TargetForm(text: "-parent:%"),
-            TargetForm(text: "budget -(#bug || @%)"), TargetForm(text: "#%"),
-            TargetForm(text: "@%", hasKelvinSign: true),
-            TargetForm(text: "parent:%", hasKelvinSign: true),
-            TargetForm(text: "-parent:%", hasKelvinSign: true),
-        ])
-    func aHiddenTargetIsAsAMissingOne(form: TargetForm) async throws {
-        let hidden = try await Self.outcome(of: Self.hiddenTarget, in: form)
-        let missing = try await Self.outcome(of: Self.missingTarget, in: form)
-
-        #expect(missing.otherQueryAcceptsCursor != true)
-        #expect(hidden == missing)
+        #expect(try await Self.request(of: Self.word, in: directory, viewer: .testClient).visible == nil)
     }
 
     @Test("a full id in lower case finds the sessions that refer to it", arguments: ["@%", "parent:%"])
@@ -702,33 +497,6 @@ struct SessionQueryRequestTests {
             of: form.replacingOccurrences(of: "%", with: parent.ulidString.lowercased()))
 
         #expect(try await Self.found(by: request, among: [child, SessionItem(session: ULID())]) == [child.id])
-    }
-
-    /// A host that gives a moniker to a reference to a hidden session tells
-    /// nothing of its name, because the registry removes the reference before
-    /// each test.
-    @Test(
-        "the name of a hidden parent matches as a name that no session has, also when the host gives a moniker",
-        arguments: ["parent:%", "-parent:%", "session:%"])
-    func aHiddenMonikerMatchesAsAnUnknownName(form: String) async throws {
-        let directory = InMemorySessionDirectory()
-        let own = Fixtures.summary()
-        let hidden = Fixtures.summary(title: Self.title)
-        directory.register(own)
-        directory.register(hidden)
-        let items = [SessionItem(session: own.id, parent: hidden.id, parentMoniker: Self.slug)]
-        let viewer = GraphQLViewer.external(owning: [own.id.ulidString])
-
-        let request = try await Self.request(
-            of: form.replacingOccurrences(of: "%", with: Self.slug), in: directory, viewer: viewer)
-        let unknown = try await Self.request(
-            of: form.replacingOccurrences(of: "%", with: Self.unknownName), in: directory, viewer: viewer)
-        let foundByName = try await Self.found(by: request, among: items)
-        let foundByUnknownName = try await Self.found(by: unknown, among: items)
-
-        #expect(request.visible == [own.id])
-        #expect(foundByUnknownName == (form.hasPrefix("-") ? [own.id.ulidString] : []))
-        #expect(foundByName == foundByUnknownName)
     }
 
     @Test("the user finds the sessions that refer to a session by its id", arguments: ["@%", "parent:%"])
@@ -744,77 +512,18 @@ struct SessionQueryRequestTests {
         #expect(try await Self.found(by: request, among: [child, SessionItem(session: ULID())]) == [child.id])
     }
 
-    @Test("an id stays in the query of an external client, also the id of a hidden session", arguments: [false, true])
-    func anIDStays(isHidden: Bool) async throws {
+    @Test("a full id stays in the query of a client, also an id that no session has", arguments: [false, true])
+    func anIDStays(isRegistered: Bool) async throws {
         let directory = InMemorySessionDirectory()
         let session = Fixtures.summary()
-        if isHidden {
+        if isRegistered {
             directory.register(session)
         }
         let text = "@\(session.id.ulidString)"
 
-        let request = try await Self.request(of: text, in: directory, viewer: .external())
+        let request = try await Self.request(of: text, in: directory, viewer: .testClient)
 
         #expect(request.query.expression == (try Self.expression(of: text)))
-    }
-
-    @Test(
-        "a hidden name and a missing name need one read of the directory",
-        arguments: ["@%", "budget -(@% || #bug)", "@% || @%"])
-    func theNamesNeedOneRead(form: String) async throws {
-        let directory = InMemorySessionDirectory()
-        // The client sees its session only through an archived anchor, which a
-        // lookup of only the open sessions must read apart.
-        let anchor = Fixtures.summary()
-        let own = Fixtures.summary(startedBy: anchor.id)
-        for summary in [anchor, own, Fixtures.summary(title: Self.title)] {
-            directory.register(summary)
-        }
-        _ = try await directory.trash(anchor.id, by: .user(clientID: "user"))
-
-        for name in [Self.slug, Self.unknownName] {
-            let reads = SessionDirectoryReads()
-            let visibility = SessionsVisibility(
-                directory: ForwardingSessionDirectory(backing: directory, reads: reads),
-                viewer: .external(owning: [anchor.id.ulidString]))
-            let text = form.replacingOccurrences(of: "%", with: name)
-            await #expect(throws: SessionsRefusal.self) {
-                _ = try await visibility.query(of: text, callerFolder: nil, timeZone: .gmt)
-            }
-            #expect(reads.count == 1, "name: \(name)")
-        }
-    }
-
-    @Test("the slug of a session that an external client cannot see names no session")
-    func aHiddenSlugNamesNoSession() async throws {
-        let directory = InMemorySessionDirectory()
-        directory.register(Fixtures.summary(title: Self.title))
-
-        let refusal = try await Self.refusal(of: "@\(Self.slug)", in: directory, viewer: .external())
-
-        let unknown = try await Self.refusal(of: "@\(Self.slug)", viewer: .external())
-        #expect(refusal.kind == .notFound)
-        #expect(refusal.message == unknown.message)
-    }
-
-    @Test("a hidden session that the query port gives is not in the results of an external client")
-    func theCheckAfterTheSearchStays() async throws {
-        let directory = InMemorySessionDirectory()
-        let own = Fixtures.summary()
-        let hidden = Fixtures.summary()
-        directory.register(own)
-        directory.register(hidden)
-        let results = [own, hidden].map { SessionQueryResult(session: $0.id, hitCount: 1, hits: []) }
-        let searcher = RecordingQuerySearcher(page: Self.page(sessions: results))
-        let graph = SessionsGraph.endpoint(of: directory, searcher: searcher)
-
-        let reply = try await GraphQLReply.run(
-            Self.document, variables: ["query": .string(Self.word)],
-            viewer: .external(owning: [own.id.ulidString]), on: graph)
-
-        let given = try #require(try reply.object("searchSessions")["results"] as? [[String: Any]])
-        #expect(given.compactMap { ($0["session"] as? [String: Any])?["id"] as? String } == [own.id.ulidString])
-        #expect(await searcher.queryRequests.map(\.visible) == [[own.id]])
     }
 
     // MARK: - The wrong queries
@@ -887,7 +596,7 @@ struct SessionQueryRequestTests {
         arguments: ["budget", "\"retry budget\"", "-budget", "budget || retry", "after:2026-12-01", "is:archived"])
     func aGeneralQueryAsksForTheExternalSessions(text: String) async throws {
         #expect(try await Self.request(of: text).includesExternalSessions)
-        #expect(try await Self.request(of: text, viewer: .external()).includesExternalSessions)
+        #expect(try await Self.request(of: text, viewer: .testClient).includesExternalSessions)
         #expect(try await Self.request(of: text) { $0.includeArchived = true }.includesExternalSessions)
     }
 
@@ -989,24 +698,21 @@ struct SessionQueryRequestTests {
         return (page, sessions)
     }
 
-    @Test("the endpoint keeps the order of the two groups of each list, also for an external client")
+    @Test("the endpoint keeps the order of the two groups of each list, for the agent and for a client")
     func theEndpointKeepsTheOrderOfTheGroups() async throws {
         let directory = InMemorySessionDirectory()
         let (page, sessions) = try Self.groupedPage(in: directory)
         let ids = sessions.map(\.id.ulidString)
-        // The client cannot see a session in the middle of the first group.
-        var visibleIDs = ids
-        visibleIDs.remove(at: 1)
         let graph = SessionsGraph.endpoint(of: directory, searcher: RecordingQuerySearcher(page: page))
 
-        for (viewer, expected) in [(nil, ids), (GraphQLViewer.external(owning: Set(visibleIDs)), visibleIDs)] {
+        for viewer in [nil, GraphQLViewer.testClient] {
             let reply = try await GraphQLReply.run(
                 Self.pageDocument, variables: ["query": .string(Self.word)], viewer: viewer, on: graph)
 
             let answer = try reply.object("searchSessions")
             let results = try #require(answer["results"] as? [[String: Any]])
             let externalResults = try #require(answer["externalSessions"] as? [[String: Any]])
-            #expect(results.compactMap { ($0["session"] as? [String: Any])?["id"] as? String } == expected)
+            #expect(results.compactMap { ($0["session"] as? [String: Any])?["id"] as? String } == ids)
             #expect(
                 externalResults.compactMap { ($0["session"] as? [String: Any])?["sourceId"] as? String }
                     == page.externalSessions.map(\.session.sourceID))
@@ -1120,21 +826,6 @@ struct SessionQueryRequestTests {
 
         #expect(withCursor.codes == ["INVALID_CURSOR"])
         #expect(withNone.codes == ["SEARCH_FAILED"])
-    }
-
-    @Test("the hits of one hidden session need no search")
-    func aHiddenSessionIsNotSearched() async throws {
-        let directory = InMemorySessionDirectory()
-        let hidden = Fixtures.summary()
-        directory.register(hidden)
-        let searcher = RecordingQuerySearcher()
-
-        let reply = try await GraphQLReply.run(
-            #"{ searchSessions(query: "budget", session: "\#(hidden.id.ulidString)") { results { hitCount } } }"#,
-            viewer: .external(), on: SessionsGraph.endpoint(of: directory, searcher: searcher))
-
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(await searcher.queryRequests.isEmpty)
     }
 
     // MARK: - The time zone

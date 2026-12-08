@@ -1,27 +1,14 @@
 import FoundationModelsExtras
 
-/// The external viewer that the GraphQL endpoint tests read with: one client
-/// that is not a device of the user, so the owner and visibility rules of
-/// session.md section 11.3 scope each of its calls.
+/// The client viewer that the GraphQL endpoint tests read with. There is one
+/// kind of connection: a client with a valid token has full access, so the
+/// viewer only identifies its client.
 extension GraphQLViewer {
 
-    /// The ID of the client of ``external(owning:started:clientOwned:)``.
-    static let externalClientId = "client-external"
+    /// The ID of the client of ``testClient``.
+    static let testClientId = "client-test"
 
-    /// An external client that owns the sessions `owned` and whose connection
-    /// started the sessions `started`.
-    ///
-    /// - Parameters:
-    ///   - owned: The session IDs that the client owns.
-    ///   - started: The session IDs that the connection of the client started.
-    ///   - clientOwned: The session IDs that any client owns. The viewer adds
-    ///     each ID of `owned` to this set.
-    /// - Returns: The viewer.
-    static func external(
-        owning owned: Set<String> = [], started: Set<String> = [], clientOwned: Set<String> = []
-    ) -> GraphQLViewer {
-        GraphQLViewer(
-            clientId: externalClientId, trust: .external, ownedSessions: owned, clientOwnedSessions: clientOwned,
-            startedSessions: started)
-    }
+    /// A client of the tests. It identifies the client, for example as the
+    /// sender of a message.
+    static let testClient = GraphQLViewer(clientId: testClientId)
 }

@@ -30,6 +30,7 @@ struct OperationFirstSentenceTests {
             "read session", "search sessions", "show session", "show share",
         ],
         "files": ["list files", "read file", "search files"],
+        "shell": ["read shell", "search shell"],
         "snapshots": [],
     ]
 

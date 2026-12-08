@@ -28,29 +28,19 @@ struct SessionSearchMatch: Sendable {
     let summary: SessionSummary
 }
 
-/// One external result of a search, with its session as the viewer of the
-/// search can see it.
-struct ExternalSessionSearchMatch: Sendable {
-    /// The result of the searcher.
-    let result: ExternalSessionQueryResult
-
-    /// The session of ``result``.
-    let session: SessionsVisibleExternalSession
-}
-
-/// One page of a session search, as the viewer of the search sees it: the
+/// One page of a session search: the
 /// `search sessions` operation and the `searchSessions` field of the
 /// `sessions` endpoint both read it.
 struct SessionSearchOutcome: Sendable {
     /// The page of the searcher.
     let page: SessionQueryPage
 
-    /// The results of ``page`` whose sessions the viewer can see, each with
+    /// The results of ``page`` whose sessions the directory holds, each with
     /// its facts from the directory, in the order of the page.
     let matches: [SessionSearchMatch]
 
     /// The external results of ``page``, in its order.
-    let externalMatches: [ExternalSessionSearchMatch]
+    let externalMatches: [ExternalSessionQueryResult]
 }
 
 /// Helpers of the search operation: the conversion of a first-port page, and
@@ -239,16 +229,12 @@ extension SessionsToolContext {
 }
 
 extension SessionsVisibility {
-    /// Searches the sessions that the viewer can see: the one search of the
-    /// `search sessions` operation and of the `searchSessions` field.
+    /// Searches the sessions: the one search of the `search sessions`
+    /// operation and of the `searchSessions` field.
     ///
     /// The search asks the searcher only after the directory read the query,
-    /// so a call with a wrong query does no search.
-    ///
-    /// A search tells nothing about a session that the viewer cannot see. For
-    /// the hits of one such session there is no search, as for a session that
-    /// does not exist. For an external client, the searcher gets the visible
-    /// sessions as its filter, so the limit and the cursor count only them.
+    /// so a call with a wrong query does no search. For the hits of one
+    /// session that does not exist there is no search.
     ///
     /// - Parameters:
     ///   - arguments: What the search asks for.
@@ -265,12 +251,8 @@ extension SessionsVisibility {
     ) async throws -> SessionSearchOutcome {
         let searcher = try SessionsToolContext.requiredSearcher(searcher)
         let found = try await page(for: arguments, from: searcher)
-        let externalSessions = try await hidingContinuations(of: found.externalSessions.map(\.session))
         return SessionSearchOutcome(
-            page: found, matches: try await matches(in: found),
-            externalMatches: zip(found.externalSessions, externalSessions).map { result, session in
-                ExternalSessionSearchMatch(result: result, session: session)
-            })
+            page: found, matches: try await matches(in: found), externalMatches: found.externalSessions)
     }
 
     /// The page of the searcher: with the query of the metadata registry when
@@ -289,7 +271,7 @@ extension SessionsVisibility {
         if let querySearcher = searcher as? any SessionQuerySearcher {
             let query = try await query(
                 of: arguments.text, callerFolder: arguments.callerFolder, timeZone: arguments.timeZone)
-            let request = try await queryRequest(for: arguments, query: query)
+            let request = try queryRequest(for: arguments, query: query)
             guard try await canSearch(request.session) else {
                 return .empty
             }
@@ -305,13 +287,13 @@ extension SessionsVisibility {
         guard try await canSearch(request.session) else {
             return .empty
         }
-        return SessionQueryPage(try await visiblePage(of: request, from: searcher))
+        return SessionQueryPage(try await SessionsToolContext.page(of: request, from: searcher))
     }
 
-    /// Whether the viewer can search the hits of a session.
+    /// Whether a search can give the hits of a session.
     ///
     /// - Parameter session: The one session of a search, or `nil` for none.
-    /// - Returns: False for a session that the viewer cannot see.
+    /// - Returns: False for a session that the directory does not hold.
     /// - Throws: Each error of the directory.
     private func canSearch(_ session: ULID?) async throws -> Bool {
         guard let session else {
@@ -320,42 +302,8 @@ extension SessionsVisibility {
         return try await summary(of: session) != nil
     }
 
-    /// The page that the searcher gives for the sessions that the viewer can
-    /// see.
-    ///
-    /// A searcher that reads ``SessionSearchRequest/includesExternalSessions``
-    /// gives the sessions of other agents in the one page. A searcher that does
-    /// not read it yet gives them only for a first page with no session filter.
-    /// So an external client with no filter whose first page has none gets them
-    /// from a second search with no filter, which gives nothing else.
-    ///
-    /// - Parameters:
-    ///   - request: The request, with the filter of the query.
-    ///   - searcher: The searcher of the host.
-    /// - Returns: The page.
-    /// - Throws: What ``SessionsToolContext/page(after:of:)`` throws, and each
-    ///   error of the directory.
-    private func visiblePage(
-        of request: SessionSearchRequest, from searcher: any SessionTranscriptSearcher
-    ) async throws -> SessionSearchPage {
-        guard externalViewer != nil, request.sessions == nil else {
-            return try await SessionsToolContext.page(of: request, from: searcher)
-        }
-        var visibleRequest = request
-        if let session = request.session {
-            visibleRequest.sessions = [session]
-            return try await SessionsToolContext.page(of: visibleRequest, from: searcher)
-        }
-        visibleRequest.sessions = Set(try await eachSession().map(\.id))
-        var page = try await SessionsToolContext.page(of: visibleRequest, from: searcher)
-        if request.cursor == nil, page.externalSessions.isEmpty {
-            page.externalSessions = try await SessionsToolContext.page(of: request, from: searcher).externalSessions
-        }
-        return page
-    }
-
     /// Each result of a page with the facts of its session. A result whose
-    /// session the viewer cannot see now, for example a session that was
+    /// session the directory does not hold now, for example a session that was
     /// deleted after the searcher indexed it, is not in the answer.
     ///
     /// - Parameter found: The page of the searcher.

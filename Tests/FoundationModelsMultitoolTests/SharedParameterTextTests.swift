@@ -76,6 +76,7 @@ struct SharedParameterTextTests {
         "files.path":
             "A read and a write name a file, an edit needs it only with no patch, a list names a folder, a search "
             + "names a folder or a file, and a trash names a file or a folder.",
+        "shell.commandID": "A read needs the command, and a search with no command searches each command.",
     ]
 
     /// Finds each shared parameter of each operation tool of the package.
@@ -108,7 +109,8 @@ struct SharedParameterTextTests {
         let parameters = try Self.sharedParameters()
 
         #expect(parameters.filter(\.hasDifferentTexts).map(\.name).sorted() == Self.reasons.keys.sorted())
-        #expect(Set(parameters.map { $0.name.prefix { $0 != "." } }) == ["sessions", "mcpServers", "files"])
+        #expect(
+            Set(parameters.map { $0.name.prefix { $0 != "." } }) == ["sessions", "mcpServers", "files", "shell"])
     }
 
     @Test("the text of each shared parameter is the text that a person read for each of its operations")

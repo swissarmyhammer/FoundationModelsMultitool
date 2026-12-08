@@ -48,5 +48,7 @@ files: edit file
   Change one file: replace each find text with its replace text, or replace the whole content.
 files: trash file
   Move one file or one folder to the Trash.
+shell: run shell
+  Run one shell command with /bin/sh -c: the test suite, one failing test, the build, a script, git status, git diff, or any other program.
 snapshots: take snapshot
   Record the state of the work tree as a new checkpoint, with an optional label.

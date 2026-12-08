@@ -78,8 +78,12 @@ enum ComposedGraphQLResolvers {
         return engineValue(of: fields[key] ?? .null, as: info.returnType)
     }
 
-    /// Gives the resolver of the root field of a group: it delegates the selection to ONE package document on the
-    /// endpoint of the group for the session of the call, with the viewer of the call, and gives the `data`.
+    /// Gives the resolver of the root field of a group.
+    ///
+    /// - In a planning run, it writes the ONE package document of its selection, keeps it as the plan of the
+    ///   selection, and gives `null`: no package runs.
+    /// - In a delegating run, it sends the checked package document of its selection to the endpoint of the group
+    ///   for the session of the call, with the viewer of the call, and gives the `data`.
     ///
     /// - Parameters:
     ///   - group: The group.
@@ -91,17 +95,61 @@ enum ComposedGraphQLResolvers {
             guard let run = context as? GroupRunContext, case .key(let key)? = info.path.elements.last else {
                 throw GraphQLToolkitError.internalFailure(detail: "The composed schema ran with no run context.")
             }
-            let writer = PackageDocumentWriter(
-                schema: info.schema, fragments: info.fragments, typenameAlias: run.typenameAlias)
-            guard
-                let document = try writer.groupDocument(
-                    of: info.fieldASTs, in: group, packageRootTypeName: packageRootTypeName,
-                    operation: info.operation,
-                    variables: info.variableValues.compactMapValues { value in value as? Map })
-            else {
-                return Map.dictionary([:])
+            switch run.phase {
+            case .planning:
+                run.keep(
+                    try plan(of: group, underKey: key, packageRootTypeName: packageRootTypeName, run: run, info: info))
+                return nil
+            case .delegating(let delegations):
+                return try await delegate(delegations[key], of: group, underKey: key, run: run)
             }
-            let json = try await group.endpoint(run.session).execute(
+        }
+    }
+
+    /// Writes the plan of one group selection: the ONE package document of the selection.
+    ///
+    /// - Parameters:
+    ///   - group: The group.
+    ///   - key: The response key of the group in the composed document.
+    ///   - packageRootTypeName: The name of the root type of the package document.
+    ///   - run: The context of the run.
+    ///   - info: The resolve info of the root field of the group.
+    /// - Returns: The plan.
+    /// - Throws: An error of the GraphQL engine when the written text does not parse.
+    private static func plan(
+        of group: GraphQLCatalogGroup, underKey key: String, packageRootTypeName: String, run: GroupRunContext,
+        info: GraphQLResolveInfo
+    ) throws -> GroupSelectionPlan {
+        let writer = PackageDocumentWriter(
+            schema: info.schema, fragments: info.fragments, typenameAlias: run.typenameAlias)
+        let document = try writer.groupDocument(
+            of: info.fieldASTs, in: group, packageRootTypeName: packageRootTypeName, operation: info.operation,
+            variables: info.variableValues.compactMapValues { value in value as? Map })
+        return GroupSelectionPlan(
+            responseKey: key, group: group, operation: info.operation.operation, document: document)
+    }
+
+    /// Sends the checked package document of one group selection to its package, and gives the `data`.
+    ///
+    /// - Parameters:
+    ///   - delegation: The checked delegation of the selection, or `nil` when the pre-pass did not check it.
+    ///   - group: The group.
+    ///   - key: The response key of the group in the composed document.
+    ///   - run: The context of the run.
+    /// - Returns: The `data` of the package, or an empty object for a selection that asks nothing of the package.
+    /// - Throws: `INTERNAL` for a selection that the pre-pass did not check, a fault of the package endpoint, or
+    ///   ``GroupDataMissing`` when the package gives no `data`.
+    private static func delegate(
+        _ delegation: GroupDelegation?, of group: GraphQLCatalogGroup, underKey key: String, run: GroupRunContext
+    ) async throws -> Map {
+        switch delegation {
+        case nil:
+            throw GraphQLToolkitError.internalFailure(
+                detail: "The gate pre-pass did not check the selection \(key) of the group \(group.name).")
+        case .empty?:
+            return Map.dictionary([:])
+        case .package(let document, let endpoint)?:
+            let json = try await endpoint.execute(
                 query: document.text, variables: document.variables, operationName: nil, viewer: run.viewer)
             let response = try PackageResponse(json: json)
             run.collect(response, underGroupKey: key, ofGroup: group.name)

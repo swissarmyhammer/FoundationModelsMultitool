@@ -347,7 +347,7 @@ struct FilesGraphMutationTests {
         let setup = Setup()
         try setup.write("a.txt", text: Self.text)
         defer { TestSupport.unlockTemporaryFileLeftovers(in: setup.root) }
-        let context = FilesGraphContext(changes: setup.graph.changes, viewer: nil)
+        let context = FilesGraphContext(changes: setup.graph.changes)
 
         let payload = try await FilesGraphResolver(context: setup.context).applyPatch(
             "*** Begin Patch\n*** Delete File: a.txt\n*** End Patch\n", in: context, steps: .withKeptFilesThatStay)
@@ -774,7 +774,7 @@ struct FilesGraphMutationTests {
             ])
     }
 
-    // MARK: - Who can write
+    // MARK: - The read-only guard
 
     /// One call of each mutation of the endpoint, over the files that
     /// ``MutationCall/makeSetup(readOnly:recordsChanges:)`` writes.
@@ -841,9 +841,6 @@ struct FilesGraphMutationTests {
         }
     }
 
-    /// A device of the user, which can write.
-    private static let deviceViewer = GraphQLViewer(clientId: "client-device", trust: .userDevice)
-
     /// Reads the changes that the endpoint recorded after a cursor. The read
     /// makes one more file, and the change of that file ends the list, so the
     /// read does not wait for a change that does not come.
@@ -875,29 +872,9 @@ struct FilesGraphMutationTests {
         #expect(try Set(mutation.fields().keys) == Set(MutationCall.allCases.map(\.rawValue)))
     }
 
-    @Test(
-        "each mutation of an external client gives the shared EXTERNAL_CLIENT_READ_ONLY error",
-        arguments: MutationCall.allCases)
-    func anExternalClientGetsTheSharedError(call: MutationCall) async throws {
-        let reply = try await call.run(on: MutationCall.makeSetup(), viewer: .external())
-
-        let error = GraphQLToolkitError.externalClientReadOnly
-        #expect(reply.codes == [error.code] && reply.messages == [error.message])
-    }
-
-    @Test("each mutation of an external client changes nothing", arguments: MutationCall.allCases)
-    func anExternalClientChangesNothing(call: MutationCall) async throws {
-        let setup = try MutationCall.makeSetup()
-        let cursor = try await GraphQLReply.cursor(of: setup.graph)
-
-        _ = try await call.run(on: setup, viewer: .external())
-
-        #expect(try await Self.changes(of: setup, after: cursor).isEmpty)
-    }
-
     @Test("each mutation on a read-only session gives FILE_READ_ONLY", arguments: MutationCall.allCases)
     func aReadOnlySessionGivesFileReadOnly(call: MutationCall) async throws {
-        let reply = try await call.run(on: MutationCall.makeSetup(readOnly: true), viewer: Self.deviceViewer)
+        let reply = try await call.run(on: MutationCall.makeSetup(readOnly: true), viewer: .testClient)
 
         #expect(reply.codes == ["FILE_READ_ONLY"])
     }
@@ -931,12 +908,12 @@ struct FilesGraphMutationTests {
         #expect(changes.map(\.path) == call.journalPaths.map { setup.root.appendingPathComponent($0).path })
     }
 
-    @Test("each mutation of a device of the user gives one change in changes(after:)", arguments: MutationCall.allCases)
+    @Test("each mutation of a client gives one change in changes(after:)", arguments: MutationCall.allCases)
     func aWriteGivesOneChange(call: MutationCall) async throws {
         let setup = try MutationCall.makeSetup()
         let cursor = try await GraphQLReply.cursor(of: setup.graph)
 
-        _ = try await call.run(on: setup, viewer: Self.deviceViewer)
+        _ = try await call.run(on: setup, viewer: .testClient)
 
         #expect(try await Self.changes(of: setup, after: cursor).count == 1)
     }

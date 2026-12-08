@@ -471,11 +471,9 @@ extension MultiTool {
         /// function does not change it. `operationDescriptors` stays the full
         /// list.
         ///
-        /// A tool whose operations all state `.graphQL` has an empty model
-        /// view. That is legal, and means that the noun has no model tool: the
-        /// tool gives no verb. When Extras `OperationTool.hasModelOperations`
-        /// (Extras card ^zpg8a75) is on main, read it here in place of the
-        /// empty model view.
+        /// A tool whose operations all state `.graphQL` has no model
+        /// operation (`hasModelOperations` is `false`). That is legal, and
+        /// means that the noun has no model tool: the tool gives no verb.
         ///
         /// - Parameter tool: the registered tool.
         /// - Returns: the tools to render.
@@ -483,6 +481,7 @@ extension MultiTool {
         ///   of an operation do not make a valid schema.
         private static func verbs(of tool: any Tool) throws -> [any Tool] {
             guard let operationTool = tool as? any OperationDescribing else { return [tool] }
+            guard operationTool.hasModelOperations else { return [] }
             return try operationTool.modelOperationDescriptors.map { descriptor in
                 try OperationVerbTool(parent: operationTool, descriptor: descriptor)
             }

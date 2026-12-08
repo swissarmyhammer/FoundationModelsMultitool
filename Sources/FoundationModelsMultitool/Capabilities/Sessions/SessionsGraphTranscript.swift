@@ -4,9 +4,8 @@
 //
 // The field and the `read session` operation of the `sessions` tool share the
 // arguments, the read step and the page rule
-// (`SessionsToolContext.transcriptPage(of:from:for:)`). A `Session` object
-// shows only a session that the viewer can see, thus the access rule of the
-// session is the access rule of its messages.
+// (`SessionsToolContext.transcriptPage(of:from:for:)`). Each caller sees each
+// session and its messages.
 
 import Foundation
 import FoundationModelsExtras

@@ -495,6 +495,9 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
     /// The transaction of each call in `extensions.txn`, or `nil` for none.
     var transaction: String?
 
+    /// The marks of the root fields of the package, which the gate reads.
+    var fieldMarks = GraphQLFieldMarks.none
+
     /// The schema in SDL.
     var schema: String {
         engine.sdl
@@ -536,14 +539,17 @@ enum CompositionGroups {
     /// - Parameters:
     ///   - probe: The probe of the case.
     ///   - transaction: The transaction of each call of the package in `extensions.txn`, or `nil` for none.
+    ///   - fieldMarks: The marks of the root fields of the package. The default has none.
     /// - Returns: The group.
     /// - Throws: An error of the schema builder of the package.
-    static func notes(probe: CompositionProbe, transaction: String? = nil) throws -> GraphQLCatalogGroup {
+    static func notes(
+        probe: CompositionProbe, transaction: String? = nil, fieldMarks: GraphQLFieldMarks = .none
+    ) throws -> GraphQLCatalogGroup {
         let endpoint = CompositionEndpoint(
             name: "notes",
             engine: CompositionNotesAPI(
                 resolver: CompositionNotesResolver(probe: probe), schema: try CompositionNotesAPI.builtSchema.get()),
-            probe: probe, transaction: transaction)
+            probe: probe, transaction: transaction, fieldMarks: fieldMarks)
         return group(
             "notes", over: endpoint, probe: probe,
             fields: GraphQLCatalogGroup.Fields(

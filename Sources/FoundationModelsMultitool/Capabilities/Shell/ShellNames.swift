@@ -6,10 +6,11 @@ import FoundationModelsExtras
 /// The names and the aliases of the noun `command`, whose verbs are in the
 /// group `shell`.
 ///
-/// Only the sandbox reads this table: ``VerbSynonyms`` takes the other names
-/// of the verbs of `tools.shell` from it, and ``ToolInvoker`` renames the
-/// arguments of each verb with it. The shell has no GraphQL endpoint, so no
-/// `GraphQLNameRules` reads it.
+/// The sandbox reads the table ``command``: ``VerbSynonyms`` takes the other
+/// names of the verbs of `tools.shell` from it, and ``ToolInvoker`` renames the
+/// arguments of each verb with it. The resolver of ``ShellTool`` reads the
+/// table ``shell``. The shell has no GraphQL endpoint, so no
+/// `GraphQLNameRules` reads them.
 enum ShellNames {
     /// The group of the verbs in `tools`.
     static let group = ShellCapability.nounName
@@ -45,6 +46,43 @@ enum ShellNames {
             // `files.grep`.
             "pattern": FileNames.patternAliases,
         ])
+
+    /// The verb of the operation of ``ShellTool`` that runs a command.
+    static let runVerb = "run"
+
+    /// The verb of the operation of ``ShellTool`` that reads stored output.
+    static let readVerb = "read"
+
+    /// The verb of the operation of ``ShellTool`` that searches stored output.
+    static let searchVerb = "search"
+
+    /// The other names of ``runVerb``: its verb family (the user decision of
+    /// 2026-12-08: `start`, `run` and `use` are one verb family), then the
+    /// names of `execute` in the words of a shell.
+    static let runVerbAliases = ["start", "use", executeVerb, "exec", "sh", "bash"]
+
+    /// The other name of ``readVerb``: the verb of `tools.shell` that reads
+    /// stored output.
+    static let readVerbAliases = ["getLines"]
+
+    /// The other name of ``searchVerb``: the verb of `tools.shell` that
+    /// searches stored output.
+    static let searchVerbAliases = ["grepHistory"]
+
+    /// The noun `shell` in the plural.
+    static let shellPlural = "shells"
+
+    /// The table of the noun `shell`: the noun of the operations of
+    /// ``ShellTool``.
+    ///
+    /// Each verb takes the names of the verb of `tools.shell` that does its
+    /// work, and the noun takes `command`, the noun of the verbs of
+    /// `tools.shell`. The parameters are the parameters of ``command``, thus
+    /// the tool takes the same names as the verbs of `tools.shell`.
+    static let shell = NounAliasTable(
+        singular: group, plural: shellPlural,
+        verbs: [runVerb: runVerbAliases, readVerb: readVerbAliases, searchVerb: searchVerbAliases],
+        nouns: [command.singular], parameters: command.parameters)
 
     /// The rows of ``VerbSynonyms`` for the verbs of `tools.shell`.
     static let verbSynonyms = VerbSynonyms.rows(
