@@ -27,8 +27,9 @@ struct ToolParameterDescriptionTests {
 
     // MARK: - The tools
 
-    /// Each tool of the package: the tools of each capability, the `shell`
-    /// tool, the verb of each operation, `runCode` and `searchTools`.
+    /// Each tool of the package: the tools of each capability, the verb of each
+    /// operation, `runCode`, `searchTools`, and the `shell` and `snapshots`
+    /// operation tools, which no builder mounts yet.
     ///
     /// - Returns: The tools.
     /// - Throws: What a tool or the registry throws.
@@ -45,15 +46,16 @@ struct ToolParameterDescriptionTests {
             .withCapability(SnapshotsCapability(store: snapshots))
             .withOperationTool(noun: MCPServersTool.toolName, tool: MCPServersTool(registry: servers) { _ in true })
             .withSessions(SessionsTool(directory: InMemorySessionDirectory()))
-        // The `shell` tool is beside the shell capability, and no builder
-        // method mounts it, so the check takes it here.
+        // The `shell` and `snapshots` operation tools are beside their
+        // capabilities, and no builder method mounts them, so the check takes
+        // them here.
         let shellTool = try ShellTool(
             store: ShellStore(storeDirectory: TestSupport.makeTemporaryDirectory(named: directoryName)))
         let registered =
             builder.registrySource.registrations.flatMap { registration -> [any Tool] in
                 guard case .capability(let capability) = registration else { return [] }
                 return capability.tools
-            } + [shellTool]
+            } + [shellTool, try SnapshotsTool(store: snapshots)]
         let verbs = try registered.compactMap { $0 as? any OperationDescribing }.flatMap { tool in
             try tool.operationDescriptors.map { try OperationVerbTool(parent: tool, descriptor: $0) }
         }

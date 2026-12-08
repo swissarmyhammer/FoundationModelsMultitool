@@ -15,17 +15,24 @@ import FoundationModelsHooks
 @Generable
 struct TakeSnapshotArguments {
 
+    /// The guide of the label, which the `take snapshot` operation of
+    /// ``SnapshotsTool`` also gives.
+    static let labelGuide = "A short label for the checkpoint, for example 'before refactor'. Optional."
+
     /// The label of the checkpoint, or `nil` for no label.
-    @Guide(description: "A short label for the checkpoint, for example 'before refactor'. Optional.")
+    @Guide(description: labelGuide)
     var label: String?
 }
 
 /// The result of `tools.snapshots.take`: the new checkpoint, "no change", or
 /// the correction that says why no snapshot was taken.
+///
+/// The result is `Encodable`, thus the `take snapshot` operation of
+/// ``SnapshotsTool`` gives it as JSON text.
 @Generable(
     description: "the new checkpoint, or isUnchanged when no file changed after the last snapshot, or the "
         + "correction that says why no snapshot was taken.")
-struct TakeSnapshotResult: SnapshotCheckpointResult {
+struct TakeSnapshotResult: SnapshotCheckpointResult, Encodable {
 
     /// The new checkpoint, or `nil` when no checkpoint was made.
     @Guide(description: "The new checkpoint; null when no checkpoint was made.")
@@ -51,9 +58,23 @@ extension TakeSnapshot {
     /// - Returns: The new checkpoint, "no change", or the correction.
     /// - Throws: `CancellationError` when the call is cancelled.
     func call(arguments: TakeSnapshotArguments) async throws -> TakeSnapshotResult {
-        let trigger = SnapshotTrigger.manual(label: arguments.label)
-        return try await context.perform { [context] store, sessionKey, owner in
-            await context.modelCheckpoint(try await store.take(sessionKey: sessionKey, owner: owner, trigger: trigger))
+        try await context.take(label: arguments.label)
+    }
+}
+
+extension SnapshotsContext {
+
+    /// Records the state of the work tree of the session key of the bound
+    /// session, for that session as the owner: the work of the `take` verb
+    /// and of the `take snapshot` operation of ``SnapshotsTool``.
+    ///
+    /// - Parameter label: The label of the checkpoint, or `nil` for no label.
+    /// - Returns: The new checkpoint, "no change", or the correction.
+    /// - Throws: `CancellationError` when the call is cancelled.
+    func take(label: String?) async throws -> TakeSnapshotResult {
+        let trigger = SnapshotTrigger.manual(label: label)
+        return try await perform { [self] store, sessionKey, owner in
+            await modelCheckpoint(try await store.take(sessionKey: sessionKey, owner: owner, trigger: trigger))
         }.resolve(corrective: TakeSnapshotResult.corrective, then: TakeSnapshotResult.result(of:))
     }
 }

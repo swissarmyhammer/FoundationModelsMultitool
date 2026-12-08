@@ -92,8 +92,7 @@ struct SessionsGraphResolver: Sendable {
 
     /// Resolves `Query.inbox`: the unread messages to a session, the oldest
     /// first. The query never marks a message read (D72): only the `read
-    /// inbox` op of the `sessions` tool does, because only the target
-    /// session reads its inbox to act on it.
+    /// inbox` op of the `sessions` tool and the `updateMessage` mutation do.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the visibility.
@@ -113,6 +112,31 @@ struct SessionsGraphResolver: Sendable {
         let messages = try await context.sessions.directory.inbox(of: id, markRead: false)
         let limit = SessionsToolInput.listLimit(arguments.limit) ?? messages.count
         return messages.prefix(limit).map { SessionsGraphMessage($0, to: target) }
+    }
+
+    /// Resolves the field ``SessionNames/messageField``: one message to a
+    /// session, read or not read, found by its id. The query marks nothing
+    /// read.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call, which gives the visibility.
+    ///   - arguments: The id of the message and the session that got it.
+    /// - Returns: The message, or `nil` when the viewer cannot see the
+    ///   session or no message to the session has the id.
+    /// - Throws: ``SessionsRefusal`` for a session id or a message id that is
+    ///   not valid, or an error of the directory.
+    func message(
+        context: SessionsGraphContext, arguments: SessionsGraphMessageArguments
+    ) async throws -> SessionsGraphMessage? {
+        let id = try SessionsToolInput.requiredSessionID(
+            arguments.sessionId.text, parameter: SessionsToolText.sessionIDParameter)
+        let messageID = try SessionsToolInput.messageID(arguments.id.text)
+        guard let target = try await SessionsGraphSession.visible(id, in: context) else {
+            return nil
+        }
+        return try await context.sessions.directory.message(messageID, to: id).map {
+            SessionsGraphMessage($0, to: target)
+        }
     }
 }
 
@@ -345,6 +369,7 @@ struct SessionsGraphAPI: API {
                 forkInput()
                 sendInput()
                 replyInput()
+                editMessageInput()
                 shareType()
                 removeSharePayloadType()
                 addShareInput()
@@ -372,6 +397,7 @@ struct SessionsGraphAPI: API {
                 sessionField()
                 shareField()
                 inboxField()
+                messageField()
                 pinnedSessionsField()
                 recentSessionsField()
                 unreadableFoldersField()
@@ -426,6 +452,19 @@ struct SessionsGraphAPI: API {
         .description(
             "The unread messages to a session, the oldest first. The query does not mark them read: only the "
                 + "session itself reads its inbox. A session that you cannot see gives none.")
+    }
+
+    /// The field ``SessionNames/messageField``.
+    ///
+    /// - Returns: The field.
+    private static func messageField() -> FieldComponent<SessionsGraphResolver, SessionsGraphContext> {
+        Field(SessionNames.messageField, at: SessionsGraphResolver.message) {
+            Argument("id", at: \.id).description("The id of the message.")
+            Argument("sessionId", at: \.sessionId).description("The session that got the message, in any letter case.")
+        }
+        .description(
+            "One message to a session, read or not read. The query does not mark it read. Null when no message to "
+                + "the session has the id, or when you cannot see the session.")
     }
 
     // MARK: Enums
@@ -578,7 +617,9 @@ struct SessionsGraphAPI: API {
             Field("sentAt", at: \.sentAt).description("The time the message was delivered.")
             Field("chainDepth", at: \.chainDepth)
                 .description("1 for a message from a user, plus 1 for each message before it in its chain.")
-            Field("isRead", at: \.isRead).description("True when the target session read the message.")
+            Field("isRead", at: \.isRead).description(
+                "True when the message is read. A read mark is one state for the account: a message that one device "
+                    + "or the session marked read is read on each device.")
         }
         .description("One message that a session or a user sent to a session.")
     }
