@@ -75,7 +75,7 @@ enum ComposedGraphQLResolvers {
         guard case .key(let key)? = info.path.elements.last, let fields = (source as? Map)?.dictionary else {
             return nil
         }
-        return engineValue(of: fields[key] ?? .null)
+        return engineValue(of: fields[key] ?? .null, as: info.returnType)
     }
 
     /// Gives the resolver of the root field of a group: it delegates the selection to ONE package document on the
@@ -128,14 +128,18 @@ enum ComposedGraphQLResolvers {
     }
 
     /// Gives a value of a package in the form that the GraphQL engine completes: `nil` for `null`, a Swift array for
-    /// a list, and the value itself for an object or a leaf.
+    /// a value of a list type, and the value itself for an object or a leaf. A leaf value stays a `Map`, also when it
+    /// is a JSON list, for example `[1, null]` of the `JSON` scalar.
     ///
-    /// - Parameter value: The value.
+    /// - Parameters:
+    ///   - value: The value.
+    ///   - type: The type of the field in the composed schema.
     /// - Returns: The value for the engine.
-    static func engineValue(of value: Map) -> (any Sendable)? {
-        switch value {
-        case .undefined, .null: nil
-        case .array(let items): items.map(engineValue(of:))
+    static func engineValue(of value: Map, as type: any GraphQLType) -> (any Sendable)? {
+        switch (value, type) {
+        case (.undefined, _), (.null, _): nil
+        case (_, let nonNull as GraphQLNonNull): engineValue(of: value, as: nonNull.ofType)
+        case (.array(let items), let list as GraphQLList): items.map { item in engineValue(of: item, as: list.ofType) }
         default: value
         }
     }

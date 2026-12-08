@@ -79,7 +79,37 @@ struct CompositionNote: Codable, Sendable, CompositionNode {
     /// The title of the note.
     let title: String
 
+    /// The kind of the note, a value of an enum type.
+    var kind = CompositionNoteKind.plain
+
+    /// The free data of the note, a value of the `JSON` scalar.
+    var meta: Map = .null
+
+    /// The time when the note was made, a value of the `DateTime` scalar.
+    var created = DateTime(millisecondsSince1970: 0)
+
     /// The id of the note, for the `Node` interface.
+    var nodeID: String { id }
+}
+
+/// The kind of a note.
+enum CompositionNoteKind: String, Codable, CaseIterable, Sendable {
+    /// A note of plain text.
+    case plain = "PLAIN"
+
+    /// A note with a list.
+    case checklist = "CHECKLIST"
+}
+
+/// A folder of the `notes` package: a second type of the `Node` interface.
+struct CompositionFolder: Codable, Sendable, CompositionNode {
+    /// The id of the folder.
+    let id: String
+
+    /// The name of the folder.
+    let name: String
+
+    /// The id of the folder, for the `Node` interface.
     var nodeID: String { id }
 }
 
@@ -170,7 +200,18 @@ struct CompositionContext: GraphQLRunContext {
 /// The resolver of the `notes` package.
 struct CompositionNotesResolver: Sendable {
     /// The notes of the package.
-    static let notes = [CompositionNote(id: "n1", title: "One"), CompositionNote(id: "n2", title: "Two")]
+    static let notes = [
+        CompositionNote(
+            id: "n1", title: "One", kind: .checklist, meta: [1, nil],
+            created: DateTime(millisecondsSince1970: createdMilliseconds)),
+        CompositionNote(id: "n2", title: "Two"),
+    ]
+
+    /// The folders of the package.
+    static let folders = [CompositionFolder(id: "f1", name: "Docs")]
+
+    /// The time when the note `n1` was made, in milliseconds since 1970: 2026-12-08T00:00:00.000Z.
+    static let createdMilliseconds: Int64 = 1_796_688_000_000
 
     /// The events of each feed of the package.
     static let events = [CompositionNoteChange(cursor: "1", id: "n1"), CompositionNoteChange(cursor: "2", id: "n2")]
@@ -200,7 +241,10 @@ struct CompositionNotesResolver: Sendable {
 
     /// Resolves `Query.node`: the note as a value of the `Node` interface.
     func node(context _: CompositionContext, arguments: CompositionIDArguments) throws -> (any CompositionNode)? {
-        try Self.note(withID: arguments.id)
+        if let folder = Self.folders.first(where: { folder in folder.id == arguments.id }) {
+            return folder
+        }
+        return try Self.note(withID: arguments.id)
     }
 
     /// Resolves `Query.cursor`.
@@ -278,13 +322,25 @@ struct CompositionNotesAPI: API {
     /// - Throws: An error of the schema builder.
     private static func makeSchema() throws -> Schema<CompositionNotesResolver, CompositionContext> {
         try SchemaBuilder(CompositionNotesResolver.self, CompositionContext.self)
+            .addToolkitScalars()
             .add {
                 Interface(CompositionNode.self, as: "Node") {
                     Field("id", at: \.nodeID)
                 }
+                Enum(CompositionNoteKind.self, as: "NoteKind") {
+                    Value(.plain)
+                    Value(.checklist)
+                }
                 Type(CompositionNote.self, as: "Note", interfaces: [CompositionNode.self]) {
                     Field("id", at: \.id)
                     Field("title", at: \.title)
+                    Field("kind", at: \.kind)
+                    Field("meta", at: \.meta)
+                    Field("created", at: \.created)
+                }
+                Type(CompositionFolder.self, as: "Folder", interfaces: [CompositionNode.self]) {
+                    Field("id", at: \.id)
+                    Field("name", at: \.name)
                 }
                 Type(CompositionNotePage.self, as: "NotePage") {
                     Field("items", at: \.items)

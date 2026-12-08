@@ -141,6 +141,21 @@ struct ComposedGraphQLDelegationTests {
                 == #"{"data":{"notes":{"node":{"id":"n2","title":"Two"}}}}"#)
     }
 
+    @Test("a value of an interface type with two object types resolves to the object type of the package")
+    func interfaceValueOfTheSecondTypeResolves() async throws {
+        #expect(
+            try await run(#"{ notes { node(id: "f1") { id ... on Note { title } ... on Folder { name } } } }"#)
+                == #"{"data":{"notes":{"node":{"id":"f1","name":"Docs"}}}}"#)
+    }
+
+    @Test("a JSON list with null, an enum value and a DateTime value go through the run")
+    func scalarAndEnumValuesGoThroughTheRun() async throws {
+        #expect(
+            try await run(#"{ notes { show(id: "n1") { meta kind created } } }"#)
+                == #"{"data":{"notes":{"show":{"created":"2026-12-08T00:00:00.000Z","kind":"CHECKLIST","#
+                + #""meta":[1,null]}}}}"#)
+    }
+
     @Test("an alias __typename of another field under an interface type does not clash with the asked type")
     func typenameAliasUnderAnInterfaceDoesNotClash() async throws {
         #expect(
