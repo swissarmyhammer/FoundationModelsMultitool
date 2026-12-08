@@ -104,13 +104,13 @@ public struct SessionsTool: Tool, OperationDescribing {
 
     /// Makes the `sessions` tool over `directory`.
     ///
-    /// The tool keeps `exporter`, `searcher`, `sharer`, `externalSessionHost`,
-    /// `messageSource` and `accessSource` with the one endpoint of the directory
+    /// The tool keeps `exporter`, `searcher`, `sharer`, `externalSessionHost`
+    /// and `messageSource` with the one endpoint of the directory
     /// (``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``).
     /// With no exporter, the tool uses the exporter that an earlier tool over
     /// the same directory gave, if the endpoint is still alive. The searcher,
-    /// the sharer, the external session host, the message source and the
-    /// access source follow the same rule. The endpoint lives only while a tool
+    /// the sharer, the external session host and the message source follow
+    /// the same rule. The endpoint lives only while a tool
     /// or a different caller holds it, so a host gives each value to each tool.
     ///
     /// - Parameters:
@@ -131,21 +131,21 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///   - messageSource: The source of the messages of the transcripts, for
     ///     `read session` and the `offset` and the `entry` of `read external session`, or
     ///     `nil` when the host cannot give them.
-    ///   - accessSource: Gives the sessions of an external client at each
-    ///     event of a subscription of the endpoint, or `nil` when a
-    ///     subscription keeps the sessions of its start.
+    ///   - accessSource: Has no effect. Each client sees each session. The
+    ///     parameter goes with the external client (step B of "The external
+    ///     client goes" in the `docs/SHARED-SURFACES.md` of
+    ///     FoundationModelsExtras).
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     public init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
         searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
-        messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource: (any SessionAccessSource)? = nil
+        messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource _: (any SessionAccessSource)? = nil
     ) throws {
         endpoint = SessionsGraph.endpoint(
             of: directory, exporter: exporter, searcher: searcher, sharer: sharer,
-            externalSessionHost: externalSessionHost, messageSource: messageSource,
-            accessSource: accessSource)
+            externalSessionHost: externalSessionHost, messageSource: messageSource)
         operationTool = try OperationTool(
             name: Self.toolName,
             description: SessionsToolText.toolDescription,

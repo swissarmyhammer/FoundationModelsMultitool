@@ -2,10 +2,8 @@
 // the host for the clients of the host, one item at a time, over the same
 // `MCPServerRegistry` that the `mcpServers` tool changes.
 //
-// A device of the user and the agent read and change the servers. An external
-// client reads none (`UNTRUSTED_CLIENT`), because an env value, an argument or
-// a url can hold a token, and each mutation refuses it with
-// `EXTERNAL_CLIENT_READ_ONLY`, as each catalog mutation does. A secret value
+// Each client and the agent read and change the servers: there is one kind of
+// connection, and a client with a valid token has full access. A secret value
 // of a mutation goes only to the Keychain port of the registry, and each
 // response shows only the `keychain:` reference.
 
@@ -126,15 +124,16 @@ public final class MCPServersGraph: GraphQLEndpoint {
     ///   - query: The document.
     ///   - variables: The values of the variables.
     ///   - operationName: The operation to run.
-    ///   - viewer: The client of the call, or `nil` for the agent.
+    ///   - viewer: The client of the call, or `nil` for the agent. The
+    ///     endpoint does not read it: each caller has full access.
     /// - Returns: The JSON response.
     /// - Throws: An error of the engine.
     public func execute(
-        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> String {
         try await api().respond(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context(of: viewer))
+            formattedWith: .sortedKeys, context: context)
     }
 
     /// Runs a subscription.
@@ -143,23 +142,21 @@ public final class MCPServersGraph: GraphQLEndpoint {
     ///   - query: The document.
     ///   - variables: The values of the variables.
     ///   - operationName: The operation to run.
-    ///   - viewer: The client of the call, or `nil` for the agent.
+    ///   - viewer: The client of the call, or `nil` for the agent. The
+    ///     endpoint does not read it: each caller has full access.
     /// - Returns: The stream of the JSON responses.
     /// - Throws: An error of the engine.
     public func subscribe(
-        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context(of: viewer))
+            formattedWith: .sortedKeys, context: context)
     }
 
     /// The context of one call.
-    ///
-    /// - Parameter viewer: The client of the call.
-    /// - Returns: The context.
-    private func context(of viewer: GraphQLViewer?) -> MCPServersGraphContext {
-        MCPServersGraphContext(registry: registry, log: log, viewer: viewer)
+    private var context: MCPServersGraphContext {
+        MCPServersGraphContext(registry: registry, log: log)
     }
 
     /// The engine.
@@ -193,49 +190,12 @@ struct MCPServersGraphContext: GraphQLRunContext {
     /// The change log of the endpoint.
     let log: ChangeLog<ChangedIDs>
 
-    /// The client of the call, or `nil` for the agent.
-    let viewer: GraphQLViewer?
-
-    /// Checks that the client of the call may read the servers.
-    ///
-    /// - Throws: ``MCPServersRefusal`` with `UNTRUSTED_CLIENT` for an
-    ///   external client.
-    func requireTrusted() throws {
-        guard viewer?.trust != .external else {
-            throw MCPServersRefusal(kind: .untrustedClient, message: MCPServersRefusal.untrustedText)
-        }
-    }
-
-    /// Runs the work of a read, with each refusal of the registry and of a
-    /// page as a coded error.
-    ///
-    /// - Parameter work: The work.
-    /// - Returns: The result of the work.
-    /// - Throws: `UNTRUSTED_CLIENT` for an external client, the coded error of
-    ///   a refusal, and each other error.
-    func trusted<Result>(_ work: () async throws -> Result) async throws -> Result {
-        try requireTrusted()
-        return try await coded(work)
-    }
-
-    /// Runs the work of a mutation, with each refusal of the registry as a
-    /// coded error.
-    ///
-    /// - Parameter work: The work.
-    /// - Returns: The result of the work.
-    /// - Throws: `EXTERNAL_CLIENT_READ_ONLY` for an external client, before
-    ///   the input is read; the coded error of a refusal, and each other error.
-    func mutation<Result>(_ work: () async throws -> Result) async throws -> Result {
-        try GraphQLViewer.requireMutationAccess(for: viewer)
-        return try await coded(work)
-    }
-
     /// Runs work, with each refusal of the registry as a coded error.
     ///
     /// - Parameter work: The work.
     /// - Returns: The result of the work.
     /// - Throws: The coded error of a refusal, and each other error.
-    private func coded<Result>(_ work: () async throws -> Result) async throws -> Result {
+    func coded<Result>(_ work: () async throws -> Result) async throws -> Result {
         do {
             return try await work()
         } catch let error as MCPServerRegistryError {
@@ -262,13 +222,12 @@ struct MCPServersGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: The page and the filter.
     /// - Returns: The page.
-    /// - Throws: `UNTRUSTED_CLIENT` for an external client, `INVALID_CURSOR`
-    ///   or `INVALID_PAGE_SIZE` for a page that is not valid, `INVALID_QUERY`
+    /// - Throws: `INVALID_CURSOR` or `INVALID_PAGE_SIZE` for a page that is not valid, `INVALID_QUERY`
     ///   for a filter that does not parse, and an error of the storage.
     func mcpServers(
         context: MCPServersGraphContext, arguments: MCPServersGraphListArguments
     ) async throws -> MCPServersGraphPage {
-        try await context.trusted {
+        try await context.coded {
             let page = try MCPServerList.page(
                 of: try await context.registry.list(), filter: arguments.filter, limit: arguments.first,
                 cursor: arguments.after)
@@ -284,12 +243,11 @@ struct MCPServersGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: The id of the server.
     /// - Returns: The server, or `nil` when no server has the id.
-    /// - Throws: `UNTRUSTED_CLIENT` for an external client, and an error of
-    ///   the storage.
+    /// - Throws: An error of the storage.
     func mcpServer(
         context: MCPServersGraphContext, arguments: MCPServersGraphIDArguments
     ) async throws -> MCPServersGraphServer? {
-        try await context.trusted {
+        try await context.coded {
             guard let entry = try await context.registry.server(named: arguments.id) else {
                 return nil
             }
@@ -303,13 +261,12 @@ struct MCPServersGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: The query and the page.
     /// - Returns: The page.
-    /// - Throws: `UNTRUSTED_CLIENT` for an external client, `INVALID_QUERY`,
-    ///   `INVALID_CURSOR` or `INVALID_PAGE_SIZE` for a search that is not
+    /// - Throws: `INVALID_QUERY`, `INVALID_CURSOR` or `INVALID_PAGE_SIZE` for a search that is not
     ///   valid, and an error of the storage.
     func searchMCPServers(
         context: MCPServersGraphContext, arguments: MCPServersGraphSearchArguments
     ) async throws -> MCPServersGraphSearchPage {
-        try await context.trusted {
+        try await context.coded {
             let page = try await MCPServerSearch.page(
                 of: try await context.registry.list(), query: arguments.query, limit: arguments.first,
                 cursor: arguments.after)
@@ -326,10 +283,9 @@ struct MCPServersGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: No argument.
     /// - Returns: The findings.
-    /// - Throws: `UNTRUSTED_CLIENT` for an external client, and an error of
-    ///   the storage.
+    /// - Throws: An error of the storage.
     func diagnostics(context: MCPServersGraphContext, arguments _: NoArguments) async throws -> [CatalogDiagnostic] {
-        try await context.trusted { try await context.registry.diagnostics() }
+        try await context.coded { try await context.registry.diagnostics() }
     }
 
     /// Resolves `Query.cursor`: the cursor of the newest change.
@@ -338,10 +294,8 @@ struct MCPServersGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    /// - Throws: `UNTRUSTED_CLIENT` for an external client.
-    func cursor(context: MCPServersGraphContext, arguments _: NoArguments) async throws -> String {
-        try context.requireTrusted()
-        return await context.log.cursor
+    func cursor(context: MCPServersGraphContext, arguments _: NoArguments) async -> String {
+        await context.log.cursor
     }
 
     /// Resolves `Mutation.addMCPServer`.
@@ -350,12 +304,12 @@ struct MCPServersGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: The input.
     /// - Returns: The new server.
-    /// - Throws: `EXTERNAL_CLIENT_READ_ONLY` for an external client, a coded
-    ///   refusal of the registry, and an error of the storage.
+    /// - Throws: A coded refusal of the registry, and an error of the
+    ///   storage.
     func addMCPServer(
         context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphAddInput>
     ) async throws -> MCPServersGraphServer {
-        try await context.mutation {
+        try await context.coded {
             let input = arguments.input
             let secrets = mcpServersGraphSecrets(headers: input.headerSecrets, env: input.envSecrets)
             return try await context.server(try await context.registry.add(try input.entry(), secrets: secrets))
@@ -370,12 +324,12 @@ struct MCPServersGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: The input.
     /// - Returns: The server after the change.
-    /// - Throws: `EXTERNAL_CLIENT_READ_ONLY` for an external client, a coded
-    ///   refusal of the registry, and an error of the storage.
+    /// - Throws: A coded refusal of the registry, and an error of the
+    ///   storage.
     func updateMCPServer(
         context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphUpdateInput>
     ) async throws -> MCPServersGraphServer {
-        try await context.mutation {
+        try await context.coded {
             let input = arguments.input
             let secrets = mcpServersGraphSecrets(headers: input.headerSecrets, env: input.envSecrets)
             return try await context.server(
@@ -389,12 +343,11 @@ struct MCPServersGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: The input.
     /// - Returns: The id, and no item after the remove.
-    /// - Throws: `EXTERNAL_CLIENT_READ_ONLY` for an external client, `NOT_FOUND`
-    ///   for an unknown id, and an error of the storage.
+    /// - Throws: `NOT_FOUND` for an unknown id, and an error of the storage.
     func removeMCPServer(
         context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphRemoveInput>
     ) async throws -> MCPServersGraphRemovePayload {
-        try await context.mutation {
+        try await context.coded {
             MCPServersGraphRemovePayload(id: try await context.registry.remove(named: arguments.input.id).name)
         }
     }
@@ -405,11 +358,9 @@ struct MCPServersGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: The cursor.
     /// - Returns: The changes after the cursor.
-    /// - Throws: `UNTRUSTED_CLIENT` for an external client.
     func changes(
         context: MCPServersGraphContext, arguments: MCPServersGraphChangesArguments
-    ) async throws -> ChangeLog<ChangedIDs>.Changes {
-        try context.requireTrusted()
-        return await context.log.changes(after: arguments.after)
+    ) async -> ChangeLog<ChangedIDs>.Changes {
+        await context.log.changes(after: arguments.after)
     }
 }

@@ -7,8 +7,6 @@
 // The field and the mutations call the share steps of `SessionsToolContext`,
 // thus the tool ops and the mutations share one rule and one corrective, and
 // the same codes: `SHARING_UNAVAILABLE`, `NOT_SHARED` and `SHARE_FAILED`.
-// An external client shares, updates and stops only a session that it owns,
-// as for the other changes of one session (session.md section 11.3).
 //
 // A change of a share is an event of the change feed of its session. The
 // directory does not know about a share, so the endpoint keeps the sharer of
@@ -325,7 +323,7 @@ extension SessionsGraphResolver {
         try await coding {
             _ = try context.actor(of: mutation)
             let sharer = try SessionsToolContext.requiredSharer(context.sharer)
-            let summary = try await context.ownedSummary(try await context.referencedSession(id))
+            let summary = try await context.existingSummary(try await context.referencedSession(id))
             return try await change(summary.id, sharer)
         }
     }
@@ -337,7 +335,7 @@ extension SessionsGraphAPI {
     /// The text of the description of the `id` of a share input.
     private static let shareIDDescription =
         "The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a "
-        + "session that you cannot see, or a session that an external client does not own, is NOT_FOUND."
+        + "session that you cannot see is NOT_FOUND."
 
     /// The text of the rule of each share field with no sharer.
     private static let noSharerRule = "SHARING_UNAVAILABLE when this server cannot share a session."

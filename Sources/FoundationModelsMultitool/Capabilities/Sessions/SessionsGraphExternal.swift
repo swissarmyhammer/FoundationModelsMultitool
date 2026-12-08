@@ -26,11 +26,9 @@
 // The `folder` of each field: a call with no viewer is the agent of the caller session, so `.` is the folder of that
 // session. A client has no caller session, so `.` gives `INVALID_SESSION`.
 //
-// Who acts: a device of the user and the agent continue a session, as for a
-// start. An external client cannot continue a session, as it cannot start
-// one. A device of the user and the agent rebuild the index. An external
-// client cannot rebuild it, because a rebuild removes the rows of each
-// client.
+// Who acts: each client and the agent continue a session, as for a start,
+// and rebuild the index. There is one kind of connection: a client with a
+// valid token has full access.
 
 import Foundation
 import FoundationModelsExtras
@@ -253,14 +251,13 @@ struct SessionsGraphExternalSession: Sendable {
     let displayDate: DateTime
 
     /// The sessions of this server that a continue made from this session,
-    /// the oldest first, and only the sessions that the viewer can see.
+    /// the oldest first.
     let continuedSessions: [SessionsGraphExternalSessionContinuation]
 
     /// Makes the object of an entry of the index.
     ///
-    /// - Parameter session: The entry, as the viewer can see it.
-    init(_ session: SessionsVisibleExternalSession) {
-        let summary = session.summary
+    /// - Parameter summary: The entry.
+    init(_ summary: ExternalSessionSummary) {
         source = summary.source
         sourceId = summary.sourceID
         path = summary.path
@@ -324,11 +321,9 @@ struct SessionsGraphExternalSessionPage: Sendable {
 
     /// Makes the object of a page of the host.
     ///
-    /// - Parameters:
-    ///   - page: The page.
-    ///   - sessions: The sessions of the page, as the viewer can see them.
-    init(_ page: ExternalSessionPage, sessions: [SessionsVisibleExternalSession]) {
-        self.sessions = sessions.map(SessionsGraphExternalSession.init)
+    /// - Parameter page: The page.
+    init(_ page: ExternalSessionPage) {
+        sessions = page.sessions.map(SessionsGraphExternalSession.init)
         indexState = SessionsGraphExternalIndexState(page.indexState)
         nextCursor = page.nextCursor
         unreadableSources = page.unreadableSources
@@ -375,11 +370,9 @@ struct SessionsGraphExternalSessionChange: Sendable {
 
     /// Makes the object of a change of the host.
     ///
-    /// - Parameters:
-    ///   - change: The change.
-    ///   - changed: The changed sessions, as the viewer can see them.
-    init(_ change: ExternalSessionChange, changed: [SessionsVisibleExternalSession]) {
-        self.changed = changed.map(SessionsGraphExternalSession.init)
+    /// - Parameter change: The change.
+    init(_ change: ExternalSessionChange) {
+        changed = change.changed.map(SessionsGraphExternalSession.init)
         removed = change.removed.map(SessionsGraphExternalSessionKey.init)
         indexState = SessionsGraphExternalIndexState(change.indexState)
         folderIndexState = change.folderIndexState.map(SessionsGraphExternalIndexState.init)
@@ -463,8 +456,7 @@ extension SessionsGraphResolver {
         try await Self.coding {
             let listArguments = arguments.listArguments(callerFolder: try await context.callerFolderOfDot())
             let page = try await SessionsToolContext.externalSessions(listArguments, with: context.externalSessionHost)
-            return SessionsGraphExternalSessionPage(
-                page, sessions: try await context.sessions.hidingContinuations(of: page.sessions))
+            return SessionsGraphExternalSessionPage(page)
         }
     }
 
@@ -537,9 +529,8 @@ extension SessionsGraphResolver {
     }
 
     /// Resolves `Mutation.continueExternalSession`: copies an external
-    /// session into a new session. Each call makes a new session. An
-    /// external client cannot continue, as it cannot start a session; the
-    /// actor comes next, as for a start, then the shared continue step. The
+    /// session into a new session. Each call makes a new session. The actor
+    /// comes first, as for a start, then the shared continue step. The
     /// host runs in the task of this resolver, so the cancellation of the
     /// call arrives at the host.
     ///
@@ -553,9 +544,6 @@ extension SessionsGraphResolver {
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphContinueExternalInput>
     ) async throws -> SessionsGraphSession {
         try await Self.coding {
-            guard !context.viewerIsExternal else {
-                throw SessionsRefusal(.externalClientReadOnly, SessionsGraphText.externalContinue)
-            }
             _ = try context.actor(of: .continueExternalSession)
             let continueArguments = arguments.input.continueArguments(
                 callerFolder: try await context.callerFolderOfDot())
@@ -567,27 +555,23 @@ extension SessionsGraphResolver {
     }
 
     /// Resolves `Mutation.rebuildExternalSessionIndex`: makes the index of one
-    /// source again. An external client cannot rebuild the index. The host
-    /// runs in the task of this resolver, so the cancellation of the call
+    /// source again. The host runs in the task of this resolver, so the cancellation of the call
     /// arrives at the host.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the host.
     ///   - arguments: The input object, with the source.
     /// - Returns: True when the host started the rebuild.
-    /// - Throws: ``SessionsRefusal`` with the code `EXTERNAL_CLIENT_READ_ONLY` for an
-    ///   external client, `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint
-    ///   has no host, `INVALID_SESSION` for a blank source, `NO_SOURCE_ACCESS` for
-    ///   a source that the host does not know or cannot read, and
+    /// - Throws: ``SessionsRefusal`` with the code
+    ///   `EXTERNAL_SESSIONS_UNAVAILABLE` when the endpoint has no host,
+    ///   `INVALID_SESSION` for a blank source, `NO_SOURCE_ACCESS` for a source
+    ///   that the host does not know or cannot read, and
     ///   `EXTERNAL_SESSION_FAILED` for a different error of the host;
     ///   `CancellationError`.
     func rebuildExternalSessionIndex(
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphRebuildExternalIndexInput>
     ) async throws -> Bool {
         try await Self.coding {
-            guard !context.viewerIsExternal else {
-                throw SessionsRefusal(.externalClientReadOnly, SessionsGraphText.externalRebuild)
-            }
             _ = try await SessionsToolContext.rebuildExternalSessionIndex(
                 source: arguments.input.source, with: context.externalSessionHost)
             return true
@@ -662,11 +646,9 @@ extension SessionsGraphAPI {
         SubscriptionField(
             "externalSessionChanges",
             at: { (change: ExternalSessionChange) in
-                { (context: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
+                { (_: SessionsGraphContext, _: SessionsGraphExternalChangesArguments) async throws
                     -> SessionsGraphExternalSessionChange in
-                    // One read of the access for the event, so each row has the same access.
-                    SessionsGraphExternalSessionChange(
-                        change, changed: try await context.sessions.now.hidingContinuations(of: change.changed))
+                    SessionsGraphExternalSessionChange(change)
                 }
             },
             atSub: SessionsGraphResolver.externalSessionChanges
@@ -903,8 +885,8 @@ extension SessionsGraphAPI {
             input: "The source session, and the folder and the name of the new session.",
             description: "Continues a session of another agent, such as Claude Code or Codex, in a new session with "
                 + "its full history. The source does not change. Each call makes a new session, also when the "
-                + "source was continued before. Gives the new session. An external client cannot continue a "
-                + "session. \(noExternalHostRule) \(noExternalAccessRule) UNKNOWN_EXTERNAL_SESSION when the index "
+                + "source was continued before. Gives the new session. "
+                + "\(noExternalHostRule) \(noExternalAccessRule) UNKNOWN_EXTERNAL_SESSION when the index "
                 + "has no such session, FOLDER_UNAVAILABLE when the folder does not exist or this server cannot "
                 + "write it, and EXTERNAL_SESSION_FAILED when the copy fails.")
     }
@@ -919,7 +901,7 @@ extension SessionsGraphAPI {
             description: "Rebuilds the index of the sessions of one other agent. The index removes the sessions of "
                 + "the source, and then finds and reads each session file of the source again. The call returns true "
                 + "when the new find starts, not when the read ends: externalSessionChanges gives the removed "
-                + "sessions and then the new sessions. An external client cannot rebuild the index. "
+                + "sessions and then the new sessions. "
                 + "\(noExternalHostRule) NO_SOURCE_ACCESS when this server does not know the source or the user gave "
                 + "no access to its sessions: only the user can give access, with the command Allow Access. "
                 + "EXTERNAL_SESSION_FAILED when the rebuild fails.")

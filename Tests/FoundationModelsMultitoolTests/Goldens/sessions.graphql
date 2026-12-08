@@ -562,7 +562,7 @@ The fields of a session to change. A field that is absent or null does not chang
 """
 input UpdateSessionInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND. With archived and no other field, an external client must only see the session. With archived: false, a short id or a slug names only an archived session.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND. With archived: false, a short id or a slug names only an archived session.
   """
   id: ID!
 
@@ -591,7 +591,7 @@ input UpdateSessionInput {
 """The tags to add to a session."""
 input TagSessionInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
   """
   id: ID!
 
@@ -604,7 +604,7 @@ input TagSessionInput {
 """The tags to remove from a session."""
 input UntagSessionInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
   """
   id: ID!
 
@@ -632,7 +632,7 @@ input RemoveSessionInput {
 """The session to fork, and the first prompt of the fork."""
 input ForkSessionInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
   """
   id: ID!
 
@@ -643,7 +643,7 @@ input ForkSessionInput {
 """A message and its address."""
 input SendMessageInput {
   """
-  The address: a session id, a short id, @<slug>, @<agent name>, or #tag. An external client gives a session id. A session that you cannot see is NOT_FOUND. An external client sends only to a session that it owns: a session that it sees but does not own gives a REFUSED receipt.
+  The address: a session id, a short id, @<slug>, @<agent name>, or #tag. A session that you cannot see is NOT_FOUND.
   """
   to: String!
 
@@ -651,7 +651,7 @@ input SendMessageInput {
   message: String!
 
   """
-  The session in which you wrote the message, in any letter case. Its folder is where a short id or a slug of the address looks first. A session that you cannot see, or that an external client does not own, is NOT_FOUND. A call of the agent gives only its own session.
+  The session in which you wrote the message, in any letter case. Its folder is where a short id or a slug of the address looks first. A session that you cannot see is NOT_FOUND. A call of the agent gives only its own session.
   """
   fromSession: ID
 }
@@ -666,7 +666,7 @@ input ReplyMessageInput {
   sessionId: ID!
 
   """
-  The id of the message to answer. The reply goes to its sender: a sender that you cannot see makes the message NOT_FOUND. An external client sends only to a session that it owns: a session that it sees but does not own gives a REFUSED receipt.
+  The id of the message to answer. The reply goes to its sender: a sender that you cannot see makes the message NOT_FOUND.
   """
   inReplyTo: ID!
 
@@ -713,7 +713,7 @@ The session to share, and the options of the new share. Each option that you do 
 """
 input AddShareInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see is NOT_FOUND.
   """
   id: ID!
 
@@ -734,7 +734,7 @@ The shared session, and the options to change. An option that is absent or null 
 """
 input UpdateShareInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see is NOT_FOUND.
   """
   id: ID!
 
@@ -757,12 +757,12 @@ input UpdateShareInput {
 """The shared session whose share to stop."""
 input RemoveShareInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see, or a session that an external client does not own, is NOT_FOUND.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see is NOT_FOUND.
   """
   id: ID!
 }
 
-"""One change of one session that you can see."""
+"""One change of one session."""
 type SessionChange {
   """The cursor that resumes the subscription after this change."""
   cursor: String!
@@ -1037,16 +1037,14 @@ input RebuildExternalSessionIndexInput {
 }
 
 type Query {
-  """
-  The sessions on this server that match the filter, the newest first. An external client sees only the sessions that it owns or that its connection started, their subagents, and the sessions that they started.
-  """
+  """The sessions on this server that match the filter, the newest first."""
   sessions(
     """The filter. With no filter, each live session."""
     filter: SessionFilter
   ): [Session!]!
 
   """
-  One page of the sessions on this server that match the filter, in the order of their ids. A session that starts during the read comes on a later page, thus each session shows one time. A page has no archived session unless the filter has the state ARCHIVED. An external client sees only the sessions that it can see, as in sessions.
+  One page of the sessions on this server that match the filter, in the order of their ids. A session that starts during the read comes on a later page, thus each session shows one time. A page has no archived session unless the filter has the state ARCHIVED.
   """
   sessionPage(
     """
@@ -1059,7 +1057,7 @@ type Query {
   ): SessionPage!
 
   """
-  The sessions on this server whose transcripts match the query by their words or by their meaning, each with its hits. The sessions of the folder argument come first. The search covers only the sessions that this server records. An external client sees only the sessions that it can see, as in sessions. MISSING_SEARCHER when this server cannot search. INVALID_CURSOR for a wrong after. SEARCH_FAILED when the search fails.
+  The sessions on this server whose transcripts match the query by their words or by their meaning, each with its hits. The sessions of the folder argument come first. The search covers only the sessions that this server records. MISSING_SEARCHER when this server cannot search. INVALID_CURSOR for a wrong after. SEARCH_FAILED when the search fails.
   """
   searchSessions(
     """
@@ -1179,7 +1177,7 @@ type Query {
 
 type Mutation {
   """
-  Starts a new root session of an agent. It works in the background, and only your client opens it in a tab. An external client cannot start a session. Gives the session.
+  Starts a new root session of an agent. It works in the background, and only your client opens it in a tab. Gives the session.
   """
   addSession(
     """The agent, the folder and the first message."""
@@ -1233,7 +1231,7 @@ type Mutation {
   ): Session!
 
   """
-  Sends a message from you to a session, an agent, a folder or a tag. Gives what happened at each target. An external client sends only to a session that it owns: a session that it sees but does not own gives a REFUSED receipt.
+  Sends a message from you to a session, an agent, a folder or a tag. Gives what happened at each target.
   """
   sendMessage(
     """The address and the text."""
@@ -1241,7 +1239,7 @@ type Mutation {
   ): [SendReceipt!]!
 
   """
-  Replies to a message that a session got, from you. Gives what happened at each target. An external client sends only to a session that it owns: a session that it sees but does not own gives a REFUSED receipt.
+  Replies to a message that a session got, from you. Gives what happened at each target.
   """
   replyMessage(
     """The session that got the message, the message and the text."""
@@ -1273,7 +1271,7 @@ type Mutation {
   ): RemoveSharePayload!
 
   """
-  Continues a session of another agent, such as Claude Code or Codex, in a new session with its full history. The source does not change. Each call makes a new session, also when the source was continued before. Gives the new session. An external client cannot continue a session. EXTERNAL_SESSIONS_UNAVAILABLE when this server has no index of the sessions of other agents. NO_SOURCE_ACCESS when the user gave no access to the sessions of the source: only the user can give access, with the command Allow Access. UNKNOWN_EXTERNAL_SESSION when the index has no such session, FOLDER_UNAVAILABLE when the folder does not exist or this server cannot write it, and EXTERNAL_SESSION_FAILED when the copy fails.
+  Continues a session of another agent, such as Claude Code or Codex, in a new session with its full history. The source does not change. Each call makes a new session, also when the source was continued before. Gives the new session. EXTERNAL_SESSIONS_UNAVAILABLE when this server has no index of the sessions of other agents. NO_SOURCE_ACCESS when the user gave no access to the sessions of the source: only the user can give access, with the command Allow Access. UNKNOWN_EXTERNAL_SESSION when the index has no such session, FOLDER_UNAVAILABLE when the folder does not exist or this server cannot write it, and EXTERNAL_SESSION_FAILED when the copy fails.
   """
   continueExternalSession(
     """The source session, and the folder and the name of the new session."""
@@ -1281,7 +1279,7 @@ type Mutation {
   ): Session!
 
   """
-  Rebuilds the index of the sessions of one other agent. The index removes the sessions of the source, and then finds and reads each session file of the source again. The call returns true when the new find starts, not when the read ends: externalSessionChanges gives the removed sessions and then the new sessions. An external client cannot rebuild the index. EXTERNAL_SESSIONS_UNAVAILABLE when this server has no index of the sessions of other agents. NO_SOURCE_ACCESS when this server does not know the source or the user gave no access to its sessions: only the user can give access, with the command Allow Access. EXTERNAL_SESSION_FAILED when the rebuild fails.
+  Rebuilds the index of the sessions of one other agent. The index removes the sessions of the source, and then finds and reads each session file of the source again. The call returns true when the new find starts, not when the read ends: externalSessionChanges gives the removed sessions and then the new sessions. EXTERNAL_SESSIONS_UNAVAILABLE when this server has no index of the sessions of other agents. NO_SOURCE_ACCESS when this server does not know the source or the user gave no access to its sessions: only the user can give access, with the command Allow Access. EXTERNAL_SESSION_FAILED when the rebuild fails.
   """
   rebuildExternalSessionIndex(
     """The source whose index to rebuild."""
@@ -1291,7 +1289,7 @@ type Mutation {
 
 type Subscription {
   """
-  The changes of the sessions that you can see, after a cursor. You can get a change that your state already has: read the session of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
+  The changes of the sessions, after a cursor. You can get a change that your state already has: read the session of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
   """
   changes(
     """

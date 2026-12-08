@@ -151,7 +151,6 @@ same path guard and the same change journal:
   | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
   | `FILE_UNREADABLE` | The file is there, but it cannot be read. |
   | `GIT_FAILED` | The git repository of the session folder cannot be read. |
-  | `EXTERNAL_CLIENT_READ_ONLY` | A mutation of an external client. |
   | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the files again. |
 - `addFile` makes a new file. A path that has a file or a folder gives
   `FILE_EXISTS`, and the call changes nothing, also when another program makes
@@ -526,7 +525,7 @@ contract, and the two read one table of names (`MCPServerNames`):
   `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).
 - A model never gives a secret value. The tool takes the NAMES of the secrets in
   `secretHeaderNames` and `secretEnvNames`, and the host asks the user for the
-  values. The endpoint takes the VALUES from a device of the user in `headerSecrets` and
+  values. The endpoint takes the VALUES from a client in `headerSecrets` and
   `envSecrets`, and its `headers` hold only `keychain:` references. The tool takes
   `env` as a list of `NAME=value` texts, because the operation macro takes no list
   of objects; the endpoint takes a list of `{name value}`.
@@ -538,10 +537,9 @@ contract, and the two read one table of names (`MCPServerNames`):
   id in `removed` and the new id in `changed`. A change of a connection gives the
   id in `changed`.
 
-An external client reads no server, because an env value, an argument or a url
-can hold a token. Each mutation refuses it with `EXTERNAL_CLIENT_READ_ONLY`, as
-each mutation of a catalog noun does. An error of the endpoint has one of these
-codes:
+There is one kind of connection: a client with a valid token has full access.
+Each client reads and changes the servers. An error of the endpoint has one of
+these codes:
 
 | Code | The cause |
 |---|---|
@@ -553,8 +551,6 @@ codes:
 | `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
 | `SECRET_DECLINED` | The user gave no secret. |
 | `NO_SECRET_STORE` | The host cannot store a secret. |
-| `UNTRUSTED_CLIENT` | An external client reads the servers. |
-| `EXTERNAL_CLIENT_READ_ONLY` | An external client sends a mutation. |
 | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the servers again. |
 
 ### Questions from an MCP server
@@ -734,16 +730,14 @@ The parameters have these aliases, in the tool and in the endpoint:
   `cursor`. A page that does not fit in the context of the
   model gives its first items that fit, and the next call starts at the first item
   that it does not give.
-- An external client sees only the sessions that it owns or that its connection
-  started, their subagents and the sessions that they started. It archives and
-  unarchives the sessions that it can see. It changes, forks and shares only the
-  sessions that it owns, and it sends only to them. It cannot start a session,
-  continue an external session or rebuild an index.
+- There is one kind of connection: a client with a valid token has full access.
+  Each client sees each session, and does each operation of the endpoint, as the
+  agent does.
 
 An error of the endpoint has one of these codes, or a code of the GraphQL toolkit,
 for example `INTERNAL` for an error of the host that has no code. After `INTERNAL`
 from a mutation, a part of the work can be done: read the state before a new try. The
-message of the error tells the cause. A read of a session that the caller cannot see can also
+message of the error tells the cause. A read of a session that does not exist can also
 give null or an empty list, with no error. The text of the tool starts with the code
 for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 
@@ -756,7 +750,6 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `INVALID_CURSOR` | The server cannot continue a list or a search from the cursor. | The request is wrong: start again with no cursor. |
 | `INVALID_ADDRESS` | The address of a message names no target that the caller can use. | The request is wrong: give an address in a form of the message. |
 | `INVALID_MESSAGE_ID` | The text is not the id of a message. | The request is wrong: give an id from the inbox. |
-| `EXTERNAL_CLIENT_READ_ONLY` | An external client cannot do this operation. | The user must act: only a device of the user can do it. A retry does not help. |
 | `ARCHIVED_SESSION` | The call cannot use the session, because it is archived. | The request is wrong: unarchive the session first, if it must not stay archived. |
 | `NOT_ARCHIVED` | The call cannot unarchive the session, because it is not archived. | The request is wrong: the session has the necessary state already. |
 | `MISSING_CALLER` | The call acts for its own session, and it runs in no session. | The request is wrong: call it from a session. |

@@ -70,10 +70,9 @@ import Synchronization
 /// tool ops `add share`, `edit share` and `remove share` (D208 (k)), each
 /// with one `input`, and
 /// `continueExternalSession` (D212). Each `continueExternalSession` makes a
-/// new session, and gives that `Session`; an external client cannot continue
-/// a session. `rebuildExternalSessionIndex(source:)` makes the index of one
-/// source again and gives true when the new find starts, with one `input`; an external client
-/// cannot rebuild the index. A `Session` gives its
+/// new session, and gives that `Session`. `rebuildExternalSessionIndex(source:)`
+/// makes the index of one source again and gives true when the new find
+/// starts, with one `input`. A `Session` gives its
 /// `share` from the sharer of the endpoint; with no sharer, the field and the
 /// share mutations give `SHARING_UNAVAILABLE`.
 /// A client acts as its user, and a call with no viewer acts as the caller
@@ -88,9 +87,8 @@ import Synchronization
 /// of its share is `changed` too: each share, update and stop that a tool op
 /// or a mutation makes through the sharer of the endpoint, and each id that
 /// the `shareChanges()` stream of that sharer gives. A
-/// subscription gives a viewer only the changes of the sessions that it can
-/// see, and ends with `RESYNC_REQUIRED` when a change after its cursor is
-/// lost. The endpoint keeps the newest ``changeLogCapacity`` changes.
+/// subscription gives each change, and ends with `RESYNC_REQUIRED` when a
+/// change after its cursor is lost. The endpoint keeps the newest ``changeLogCapacity`` changes.
 ///
 /// Two more subscriptions follow the external sessions (D212):
 /// `Subscription.externalSessionChanges(folder:)` gives each change of the
@@ -101,16 +99,13 @@ import Synchronization
 ///
 /// An id argument reads a session id in any letter case, as the tool does,
 /// and a text that is not a session id gives `INVALID_SESSION` with the
-/// corrective of the tool. A reference that names no session that the viewer
-/// can see gives `NOT_FOUND`. Each refusal is a ``SessionsRefusal``.
+/// corrective of the tool. A reference that names no session gives
+/// `NOT_FOUND`. Each refusal is a ``SessionsRefusal``.
 ///
-/// The visibility rule of session.md section 11.3 (EXTRAS-9 rule 4) applies
-/// to each result through ``SessionsVisibility``, the rule that the `sessions`
-/// tool reads too: the agent and a device of the user see each session, and
-/// an external client sees only the sessions that it owns or that its
-/// connection started, their subagents,
-/// and the sessions that they started, to any depth. A mutation on a session
-/// that the viewer cannot see gives the `NOT_FOUND` of the toolkit.
+/// There is one kind of connection: a client with a valid token has full
+/// access. Thus each caller, the agent or a client, sees and changes each
+/// session, through ``SessionsVisibility``, which the `sessions` tool reads
+/// too.
 ///
 /// One directory has one endpoint (EXTRAS-9 rule 1): ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` gives
 /// the same instance for each call over the same directory, thus each copy of
@@ -186,7 +181,6 @@ public final class SessionsGraph: GraphQLEndpoint {
     ///   of a search, and `INVALID_SESSION` for each folder argument.
     /// - `BLANK_TEXT` is `INVALID_QUERY` for the query of a search, and
     ///   `INVALID_SESSION` for each other text.
-    /// - `UNTRUSTED_CLIENT` is `EXTERNAL_CLIENT_READ_ONLY`.
     /// - `SEARCH_FAILED` is `INVALID_CURSOR` for a wrong `after` of
     ///   `searchSessions`, and stays for each other error of the searcher.
     ///
@@ -231,10 +225,6 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
     private let storedMessageSource = Mutex<(any SessionTranscriptMessageSource)?>(nil)
 
-    /// The access source that
-    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
-    private let storedAccessSource = Mutex<(any SessionAccessSource)?>(nil)
-
     /// Makes the endpoint over a directory, and starts its change feed. A
     /// caller outside this type gets the endpoint with ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``,
     /// which makes one for each directory.
@@ -247,8 +237,8 @@ public final class SessionsGraph: GraphQLEndpoint {
     }
 
     /// Gives the one endpoint of `directory` (EXTRAS-9 rule 1), and keeps
-    /// `exporter`, `searcher`, `sharer`, `externalSessionHost`,
-    /// `messageSource` and `accessSource` with it.
+    /// `exporter`, `searcher`, `sharer`, `externalSessionHost` and
+    /// `messageSource` with it.
     ///
     /// The first call for a directory makes the endpoint, and each later call
     /// gives the same instance while a caller holds it. A directory with no
@@ -259,8 +249,8 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// exporter that an earlier call gave. A call with no exporter keeps the
     /// exporter of the endpoint. Thus a tool that a host makes with no
     /// exporter does not remove the exporter of the directory. The searcher,
-    /// the sharer, the external session host, the message source and the
-    /// access source follow the same rule.
+    /// the sharer, the external session host and the message source follow
+    /// the same rule.
     ///
     /// The endpoint keeps these values only while a caller holds it. After the
     /// last caller releases it, the next call makes a new endpoint with only
@@ -285,17 +275,16 @@ public final class SessionsGraph: GraphQLEndpoint {
     ///     its index (D212), or `nil` to keep the host of the endpoint.
     ///   - messageSource: The source of the messages of the transcripts, or
     ///     `nil` to keep the source of the endpoint.
-    ///   - accessSource: Gives the sessions of an external client at each
-    ///     event of a subscription, or `nil` to keep the source of the
-    ///     endpoint. With no source, a subscription keeps the sessions of its
-    ///     start: an external client then continues to get the changes of a
-    ///     session that a different client took.
+    ///   - accessSource: Has no effect. Each client sees each session, so the
+    ///     endpoint does not ask for the sessions of a client. The parameter
+    ///     goes with the external client (step B of "The external client
+    ///     goes" in the `docs/SHARED-SURFACES.md` of FoundationModelsExtras).
     /// - Returns: The endpoint.
     public static func endpoint(
         of directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
         searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
-        messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource: (any SessionAccessSource)? = nil
+        messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource _: (any SessionAccessSource)? = nil
     ) -> SessionsGraph {
         let endpoint = sharedEndpoint(of: directory)
         storeIfPresent(exporter, in: endpoint.storedExporter)
@@ -303,7 +292,6 @@ public final class SessionsGraph: GraphQLEndpoint {
         endpoint.keep(sharer)
         storeIfPresent(externalSessionHost, in: endpoint.storedExternalSessionHost)
         storeIfPresent(messageSource, in: endpoint.storedMessageSource)
-        storeIfPresent(accessSource, in: endpoint.storedAccessSource)
         return endpoint
     }
 
@@ -429,20 +417,13 @@ public final class SessionsGraph: GraphQLEndpoint {
     ) async throws -> String {
         try await api().respond(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context(of: GraphQLClient(start: viewer)))
+            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
     /// Starts one GraphQL subscription: `changes(after:)`, or its aliases
     /// `sessionChanges` and `sessionsChanges`. `since` is an alias of `after`.
-    /// The stream gives one response for each change that the viewer can see,
-    /// and ends with one `RESYNC_REQUIRED` response when a change after the
-    /// cursor is lost.
-    ///
-    /// With an access source (``SessionAccessSource``), each event reads the
-    /// sessions of an external client again. A client that loses a session
-    /// gets no later change of it, and no event tells of the loss. A client
-    /// that gets a session during the subscription gets the changes from that
-    /// time.
+    /// The stream gives one response for each change, and ends with one
+    /// `RESYNC_REQUIRED` response when a change after the cursor is lost.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -457,20 +438,19 @@ public final class SessionsGraph: GraphQLEndpoint {
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys,
-            context: context(of: GraphQLClient(start: viewer, accessSource: Self.read(storedAccessSource))))
+            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
-    /// The context of one call: the directory, read with the visibility of
-    /// the viewer, the change feed, and the exporter, the searcher, the
-    /// sharer, the external session host and the message source of the
-    /// endpoint.
+    /// The context of one call: the directory with the viewer, the change
+    /// feed, and the exporter, the searcher, the sharer, the external session
+    /// host and the message source of the endpoint.
     ///
-    /// - Parameter client: The client that makes the call.
+    /// - Parameter viewer: The client that makes the call, or `nil` for the
+    ///   agent.
     /// - Returns: The context.
-    private func context(of client: GraphQLClient) -> SessionsGraphContext {
+    private func context(of viewer: GraphQLViewer?) -> SessionsGraphContext {
         SessionsGraphContext(
-            sessions: SessionsVisibility(directory: directory, client: client), changes: changes, exporter: exporter,
+            sessions: SessionsVisibility(directory: directory, viewer: viewer), changes: changes, exporter: exporter,
             searcher: searcher, sharer: sharer, externalSessionHost: externalSessionHost,
             messageSource: messageSource)
     }

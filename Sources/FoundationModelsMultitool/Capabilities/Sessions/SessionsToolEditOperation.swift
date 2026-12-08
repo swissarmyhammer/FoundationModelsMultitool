@@ -142,13 +142,6 @@ struct SessionChanges: Sendable {
     /// The change of the archive state.
     var archive: Archive?
 
-    /// True when the call changes the archive state and nothing else. Each
-    /// client that sees a session can do this (D72). For each other change, an
-    /// external client must own the session.
-    var changesOnlyArchive: Bool {
-        archive != nil && title == nil && tags == nil && pinned == nil
-    }
-
     /// The sessions that a short id and a slug look at: the archived sessions
     /// for an unarchive (D204 (c)), and the other sessions for each other
     /// change.

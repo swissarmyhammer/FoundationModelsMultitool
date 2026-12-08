@@ -158,31 +158,6 @@ struct SessionsGraphExportTests {
         #expect(reply.messages == [SessionsToolText.exportFailed(setup.session.id, error: failure)])
     }
 
-    // MARK: - The visibility
-
-    @Test("an external viewer cannot export a session that it cannot see")
-    func anExternalViewerCannotExportAHiddenSession() async throws {
-        let exporter = RecordingTranscriptExporter(text: Self.markdown)
-        let setup = Setup(exporter: exporter)
-
-        let reply = try await GraphQLReply.run(
-            Self.exportQuery, variables: ["id": .string(setup.id)], viewer: GraphQLViewer.external(), on: setup.graph)
-
-        #expect(reply.isNull("session"))
-        #expect(await exporter.requests.isEmpty)
-    }
-
-    @Test("an external viewer exports a session that it owns")
-    func anExternalViewerExportsAnOwnedSession() async throws {
-        let setup = Setup(exporter: RecordingTranscriptExporter(text: Self.markdown))
-        let viewer = GraphQLViewer.external(owning: [setup.id])
-
-        let reply = try await GraphQLReply.run(
-            Self.exportQuery, variables: ["id": .string(setup.id)], viewer: viewer, on: setup.graph)
-
-        #expect(try reply.object("session")["export"] as? String == Self.markdown, "errors: \(reply.messages)")
-    }
-
     // MARK: - The aliases
 
     @Test("the alias exportSession reaches export, and shows in extensions.rewrites")
