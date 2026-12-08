@@ -3,6 +3,8 @@
 // SHARED-SURFACES, "The unified namespace", part 5; the half of Multitool,
 // section 2).
 
+import FoundationModelsExtras
+
 /// Why the composition of the one schema from the static SDL of the groups
 /// failed.
 ///
@@ -22,6 +24,12 @@ public enum GraphQLCompositionError: Error, Sendable, Equatable, CustomStringCon
     /// the group names, for example `Query.searchNotes`.
     case missingPackageField(group: String, field: String, packageField: String)
 
+    /// Two package root fields of a group have one name in the group: a standard field and an extra field of one
+    /// name in one root type name two different package root fields. `fields` are the coordinates of the two package
+    /// root fields, in the order of the text, for example `Query.note` and `Query.notes`. A standard field and an
+    /// extra field of one name and one package root field are one field, and are not refused.
+    case duplicateGroupField(group: String, name: String, fields: [String])
+
     /// Two definitions of one type name are different. The groups are the
     /// group of each definition, in the order of their names. A type of a
     /// package with the name of the query type or the mutation type of a
@@ -39,6 +47,12 @@ public enum GraphQLCompositionError: Error, Sendable, Equatable, CustomStringCon
     /// error of the GraphQL engine.
     case invalidComposedSchema(reason: String)
 
+    /// The name of a group, or the version of the endpoint of its package, holds a text that
+    /// `GraphQLCatalogGroup.isValidVersionPart(_:)` refuses: a `:` or a `,`. The version of the one endpoint joins
+    /// each group as `<name>:<version>` with `,`, so that version would read in two ways. `text` is the name or the
+    /// version.
+    case invalidVersionPart(group: String, text: String)
+
     /// The text of the refusal, for a log or a doctor row.
     public var description: String {
         switch self {
@@ -49,6 +63,9 @@ public enum GraphQLCompositionError: Error, Sendable, Equatable, CustomStringCon
         case .missingPackageField(let group, let field, let packageField):
             "The field \(field) of the GraphQL catalog group \(group) names \(packageField), and the static SDL of "
                 + "the group does not have it."
+        case .duplicateGroupField(let group, let name, let fields):
+            "The GraphQL catalog group \(group) gives the field \(name) to \(fields.joined(separator: " and ")). "
+                + "Give each package field its own name in the group."
         case .typeClash(let type, let groups):
             "The GraphQL catalog groups \(groups.joined(separator: " and ")) give two different definitions of "
                 + "the type \(type). Give the type one definition, or give each definition its own name."
@@ -57,6 +74,11 @@ public enum GraphQLCompositionError: Error, Sendable, Equatable, CustomStringCon
                 + "keeps that name for itself. Give the type another name."
         case .invalidComposedSchema(let reason):
             "The composed SDL of the GraphQL catalog groups does not build a schema: \(reason)"
+        case .invalidVersionPart(let group, let text):
+            "The GraphQL catalog group \(group) has the name or the version \(text), which holds "
+                + "\"\(GraphQLCatalogGroup.versionNameSeparator)\" or "
+                + "\"\(GraphQLCatalogGroup.versionGroupSeparator)\". The version of the one endpoint joins each "
+                + "group as <name>:<version> with commas, so a group name or version must not hold these characters."
         }
     }
 }

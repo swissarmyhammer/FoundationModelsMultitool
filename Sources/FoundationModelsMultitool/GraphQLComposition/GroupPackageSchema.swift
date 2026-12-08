@@ -22,7 +22,8 @@ struct GroupPackageSchema {
     ///
     /// - Parameter group: The group.
     /// - Throws: ``GraphQLCompositionError/invalidGroupSchema(group:reason:)`` when the SDL does not parse or does
-    ///   not build a schema.
+    ///   not build a schema, and ``GraphQLCompositionError/duplicateGroupField(group:name:fields:)`` when a standard
+    ///   field and an extra field of one name name two package root fields.
     init(group: GraphQLCatalogGroup) throws(GraphQLCompositionError) {
         self.group = group
         do {
@@ -30,6 +31,29 @@ struct GroupPackageSchema {
             document = try parse(source: printSchema(schema: schema))
         } catch {
             throw .invalidGroupSchema(group: group.name, reason: GraphQLCompositionError.reason(of: error))
+        }
+        try refuseDuplicateGroupFields()
+    }
+
+    /// Refuses a name of the group that two package root fields have: a standard field and an extra field of one
+    /// name in one root type, each with another package root field. The final naming rule of a group field (the
+    /// coordinator, 2026-12-08) refuses such a collision when the schema is built.
+    ///
+    /// - Throws: ``GraphQLCompositionError/duplicateGroupField(group:name:fields:)`` for the first such name, in the
+    ///   order of the root types and then of the names.
+    private func refuseDuplicateGroupFields() throws(GraphQLCompositionError) {
+        let declaredFields = [
+            (OperationType.query, group.standardFields.query, group.extraFields.query),
+            (.mutation, group.standardFields.mutation, group.extraFields.mutation),
+        ]
+        for (operation, standardFields, extraFields) in declaredFields {
+            let rootName = rootTypeName(of: operation)
+            for (name, standardField) in standardFields.sorted(by: { first, second in first.key < second.key }) {
+                guard let extraField = extraFields[name], extraField != standardField else { continue }
+                throw .duplicateGroupField(
+                    group: group.name, name: name,
+                    fields: [standardField, extraField].map { field in "\(rootName).\(field)" }.sorted())
+            }
         }
     }
 
@@ -124,8 +148,9 @@ extension OperationType {
 extension GraphQLCatalogGroup {
     /// Gives the package root field of each field of the group in one root
     /// type: for a query and a mutation, the standard fields and the extra
-    /// fields, where a standard field wins over an extra field of the same
-    /// name; for a subscription, the feeds.
+    /// fields, where a standard field and an extra field of one name are one
+    /// field (the composition refuses two of one name with two package root
+    /// fields); for a subscription, the feeds.
     ///
     /// - Parameter operation: The root type.
     /// - Returns: The package root field of each field, by the name of the field in the composed schema.
