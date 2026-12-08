@@ -14,6 +14,10 @@
 //   package document.
 // - A feed `<group>Changed` or `<group><Feed>` runs as ONE package
 //   subscription, whose one root field has the name of the composed field.
+// - All or nothing (M3b): a planning run writes the package document of each
+//   group selection and runs no package. The gate pre-pass (`GroupPrePass`)
+//   checks each one. Only when nothing denies does the delegating run send the
+//   checked documents, and it does not run the gate again.
 
 import FoundationModelsExtras
 import GraphQL
@@ -46,6 +50,14 @@ extension ComposedGraphQLSchema {
     /// each package, each message after "In the group `<group>`: ". Each other `extensions` key of a package is
     /// under `extensions.groups.<response key>.<key>`, with the response key of its group selection.
     ///
+    /// All or nothing: before any group runs, the gate pre-pass checks the scope of each group selection, runs
+    /// `GraphQLGate.check` on each package document, and runs the folder hook of the host for each `sessionFolder`
+    /// group. The first denial is the response, with no `data`, and no group runs. A call with no viewer is a call of a
+    /// model, so a field that only a person can select gives `PERSON_ONLY`. The gate reads the marks of the endpoint of
+    /// each package (``GraphQLEndpoint/fieldMarks``); the `fieldMarks` of its ``GraphQLCatalogGroup`` must be equal to
+    /// them. An error of the planning run, for example a package document that the composer cannot write, also
+    /// refuses the whole call: no group runs, also when the other groups have no error.
+    ///
     /// - Parameters:
     ///   - query: The document.
     ///   - variables: The values of the variables of the document.
@@ -53,12 +65,15 @@ extension ComposedGraphQLSchema {
     ///   - viewer: The client that makes the call, or `nil` for the agent of the session itself. Each package
     ///     document runs with it.
     ///   - session: The session of the call, or `nil`. The endpoint resolver of each group gets it.
+    ///   - gate: The gate of the call: the checks, the child-run flag, the groups of the session and the folder hook
+    ///     that the pre-pass reads. The default has none of them.
     ///   - formatting: The formatting of the JSON text, for example `.sortedKeys`. Slashes are never escaped.
     /// - Returns: The response as JSON text.
     /// - Throws: An error that is not a GraphQL error, for example an error from the JSON encoder.
     public func execute(
         query: String, variables: [String: Map] = [:], operationName: String? = nil, viewer: GraphQLViewer?,
-        session: String?, formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
+        session: String?, gate: ComposedGraphQLGate = ComposedGraphQLGate(),
+        formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> String {
         let refusal = { (errors: [GraphQLError], rewrites: [NameRewrite], warnings: [ResponseWarning]) in
             try GraphQLResponse(result: GraphQLResult(errors: errors), rewrites: rewrites, warnings: warnings)
@@ -76,15 +91,34 @@ extension ComposedGraphQLSchema {
                 rewritten.codedCallerResult(from: GraphQLResult(errors: rewritten.ties)).errors, rewritten.rewrites,
                 rewritten.warnings)
         }
-        let run: GroupRunContext
+        let typenameAlias: String
+        let planning: GraphQLResult
+        let planningRun: GroupRunContext
+        do {
+            typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: try parse(source: rewritten.text))
+            planningRun = GroupRunContext(
+                viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .planning)
+            planning = try await engineResult(of: rewritten, operationName: operationName, in: planningRun)
+        } catch let error as GraphQLError {
+            return try refusal([error.codedAsParseFailure()], rewritten.rewrites, rewritten.warnings)
+        }
+        guard planning.errors.isEmpty else {
+            return try refusal(
+                rewritten.codedCallerResult(from: GraphQLResult(errors: planning.errors)).errors, rewritten.rewrites,
+                rewritten.warnings)
+        }
+        let delegations: [String: GroupDelegation]
+        do {
+            delegations = try await GroupPrePass(viewer: viewer, session: session, gate: gate).delegations(
+                of: planningRun.plans(inOrderOf: planning.data?.dictionary.map { data in Array(data.keys) } ?? []))
+        } catch let denial as any CodedError {
+            return try refusal([GroupPrePass.responseError(of: denial)], rewritten.rewrites, rewritten.warnings)
+        }
+        let run = GroupRunContext(
+            viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations))
         let engineResult: GraphQLResult
         do {
-            run = GroupRunContext(
-                viewer: viewer, session: session,
-                typenameAlias: PackageDocument.typenameAlias(avoidingKeysOf: try parse(source: rewritten.text)))
-            engineResult = try await graphql(
-                schema: schema, request: rewritten.text, rootValue: run, context: run,
-                variableValues: rewritten.variables, operationName: operationName)
+            engineResult = try await self.engineResult(of: rewritten, operationName: operationName, in: run)
         } catch let error as GraphQLError {
             return try refusal([error.codedAsParseFailure()], rewritten.rewrites, rewritten.warnings)
         }
@@ -98,6 +132,22 @@ extension ComposedGraphQLSchema {
             rewrites: rewritten.rewrites + collected.rewrites, warnings: rewritten.warnings + collected.warnings,
             extensions: PackageResponse.groupsExtension(of: collected.extensions)
         ).json(formattedWith: formatting)
+    }
+
+    /// Runs the rewritten document on the composed schema in one run context.
+    ///
+    /// - Parameters:
+    ///   - rewritten: The document after the name rewrite, with its variables.
+    ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
+    ///   - run: The context of the run: the planning run or the delegating run.
+    /// - Returns: The result of the GraphQL engine.
+    /// - Throws: A ``GraphQLError`` of the engine, for example for a document that does not parse.
+    private func engineResult(
+        of rewritten: RewrittenDocument, operationName: String?, in run: GroupRunContext
+    ) async throws -> GraphQLResult {
+        try await graphql(
+            schema: schema, request: rewritten.text, rootValue: run, context: run,
+            variableValues: rewritten.variables, operationName: operationName)
     }
 
     /// Tells if an error of the composed run only repeats the errors of a package: the error of a group whose
