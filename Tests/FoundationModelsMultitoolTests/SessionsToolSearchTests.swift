@@ -38,6 +38,10 @@ struct SessionsToolSearchTests {
         the branch.
         """
 
+    /// The source ids of the external sessions of the order case, in the
+    /// rank order of the searcher, which is not the order of the names.
+    private static let rankedExternalIDs = ["external-c", "external-a", "external-b"]
+
     /// The line after the sessions of other agents in an answer.
     private static let externalAdviceLine = """
         To read a session of another agent, use read external session with its source and its id.
@@ -230,6 +234,25 @@ struct SessionsToolSearchTests {
 
         #expect(!output.contains("No session matches"), "output was: \(output)")
         #expect(output.contains("codex \(Self.externalSession.sourceID) "), "output was: \(output)")
+    }
+
+    @Test("search sessions keeps the order of the external sessions of the searcher: the place is the rank")
+    func theAnswerKeepsTheOrderOfTheExternalSessions() async throws {
+        let externals = Self.rankedExternalIDs.map { id in
+            var session = Self.externalSession
+            session.sourceID = id
+            return ExternalSessionSearchResult(session: session, field: nil)
+        }
+        let page = SessionSearchPage(
+            sessions: [], nextCursor: nil, unavailableFolders: [], externalSessions: externals)
+
+        let output = try await Self.callAsCaller(
+            [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page))
+
+        let lineIDs = output.split(separator: "\n").compactMap { line in
+            Self.rankedExternalIDs.first { line.hasPrefix("codex \($0) ") }
+        }
+        #expect(lineIDs == Self.rankedExternalIDs, "output was: \(output)")
     }
 
     @Test("a coded page with no externalSessions key decodes with no external session")

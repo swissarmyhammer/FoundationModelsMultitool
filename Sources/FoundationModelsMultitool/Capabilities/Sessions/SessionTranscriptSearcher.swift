@@ -47,11 +47,14 @@ import ULID
 /// - ``SessionSearchPage/nextCursor`` has the place in the two lists. It is
 ///   `nil` only when the two lists have no more. On a later page, a list that is
 ///   at its end is empty.
-/// - Each list is in rank order: the best match first. The place of a result
-///   in its list is its rank. A result has no score.
-/// - Results of equal rank have a fixed order.
-/// - The same request, with the same cursor and the same limit, gives the same
-///   page while the index does not change.
+/// - Each list has two groups: first the sessions of the preferred folder,
+///   then the others. Each group is in rank order, the best match first. The
+///   place of a result in its group is its rank. A result has no score.
+/// - A query with no ranking text is the exception: each group is in the
+///   order of the date, the newest hit first.
+/// - The same request gives the same order. The same request, with the same
+///   cursor and the same limit, gives the same page while the index does not
+///   change.
 public protocol SessionTranscriptSearcher: Sendable {
     /// One page of the sessions that match a query.
     ///
@@ -178,7 +181,8 @@ public struct SessionSearchRequest: Sendable, Equatable, Codable {
 public struct SessionSearchPage: Sendable, Equatable, Codable {
     /// The sessions that match, in the order of the search: first the
     /// sessions of the preferred folder, then the others. Each group is in
-    /// rank order, the best match first.
+    /// rank order, the best match first, and the place of a result in its
+    /// group is its rank.
     public var sessions: [SessionSearchResult]
 
     /// The cursor of the next page, or `nil` when ``sessions`` and
@@ -189,8 +193,10 @@ public struct SessionSearchPage: Sendable, Equatable, Codable {
     /// (D207 (b) (7)). Their results show the note "Folder not available".
     public var unavailableFolders: [URL]
 
-    /// The sessions of other agents whose index fields match, in rank order,
-    /// the best match first (D212, design section 5.2).
+    /// The sessions of other agents whose index fields match (D212, design
+    /// section 5.2): first each session of the preferred folder, over all the
+    /// pages, then the others, the best one of each group first. The place of
+    /// a result in its group is its rank.
     ///
     /// Only ``SessionSearchRequest/includesExternalSessions`` decides if the
     /// page gives them. The page gives at most ``SessionSearchRequest/limit`` of

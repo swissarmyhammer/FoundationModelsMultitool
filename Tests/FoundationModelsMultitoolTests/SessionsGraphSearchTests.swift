@@ -268,7 +268,7 @@ struct SessionsGraphSearchTests {
 
         let reply = try await setup.run(Self.scoreQuery)
 
-        #expect(!reply.codes.isEmpty, "data: \(String(describing: reply.data))")
+        #expect(reply.codes == ["GRAPHQL_VALIDATION_FAILED"], "errors: \(reply.messages)")
     }
 
     @Test("searchSessions gives the hit count of each result")

@@ -53,8 +53,8 @@ struct SessionSearchOutcome: Sendable {
     let externalMatches: [ExternalSessionSearchMatch]
 }
 
-/// The page of a searcher with only the first port, in the form of a
-/// ``SessionQuerySearcher``.
+/// Helpers of the search operation: the conversion of a first-port page, and
+/// the empty page.
 extension SessionQueryPage {
     /// Makes the page of a searcher with only the first port. The order of
     /// each list stays the same: the order is the rank.
