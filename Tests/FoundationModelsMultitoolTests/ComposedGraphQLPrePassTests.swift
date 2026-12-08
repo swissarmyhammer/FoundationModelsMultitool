@@ -112,10 +112,18 @@ struct ComposedGraphQLPrePassTests {
         descriptor: OperationDescriptor(
             verb: "trash", noun: "note", opString: "trash note", description: "Trash a note.", parameters: []))
 
-    /// The marks of the `notes` package: `trashNote` runs an operation, `pinNote` only a person can select, and
-    /// `addNote` a child run cannot select.
+    /// The operation of the feed `Subscription.changes`, so that the checks of the gate run on it.
+    static let changesOperation = GraphQLFieldOperation(
+        tool: "notes",
+        descriptor: OperationDescriptor(
+            verb: "watch", noun: "note", opString: "watch note", description: "Watch the notes.", parameters: [],
+            isReadOnly: true))
+
+    /// The marks of the `notes` package: `trashNote` and the feed `changes` run an operation, `pinNote` only a
+    /// person can select, and `addNote` a child run cannot select.
     static let marks = GraphQLFieldMarks([
         "Mutation.trashNote": GraphQLFieldMark(operation: trashOperation),
+        "Subscription.changes": GraphQLFieldMark(operation: changesOperation),
         "Mutation.pinNote": GraphQLFieldMark(parentOnly: false, personOnly: true),
         "Mutation.addNote": GraphQLFieldMark(parentOnly: true),
     ])
@@ -154,6 +162,29 @@ struct ComposedGraphQLPrePassTests {
             query: query, viewer: viewer, session: session, gate: gate, formattedWith: .sortedKeys)
         return try JSONDecoder().decode(Response.self, from: Data(json.utf8))
     }
+
+    /// Starts a subscription on the composed schema, and gives its first response, decoded.
+    ///
+    /// - Parameters:
+    ///   - query: The subscription document.
+    ///   - session: The session of the call.
+    ///   - gate: The gate of the call.
+    ///   - notesScope: The scope of the `notes` group.
+    /// - Returns: The first response.
+    /// - Throws: A fault of the run, a stream with no response, or a response that does not decode.
+    private func firstEvent(
+        of query: String, session: String? = nil, gate: ComposedGraphQLGate = ComposedGraphQLGate(),
+        notesScope: GraphQLEndpointScope = .server
+    ) async throws -> Response {
+        let stream = try await composed(notesScope: notesScope).subscribe(
+            query: query, viewer: Self.person, session: session, gate: gate, formattedWith: .sortedKeys)
+        var iterator = stream.makeAsyncIterator()
+        let json = try #require(try await iterator.next())
+        return try JSONDecoder().decode(Response.self, from: Data(json.utf8))
+    }
+
+    /// The subscription to the standard feed of the `notes` group.
+    private static let notesFeed = "subscription { notesChanged { cursor } }"
 
     /// The mutation that adds a tag, then trashes a note: two groups, the second with a field that runs an
     /// operation.
@@ -305,6 +336,69 @@ struct ComposedGraphQLPrePassTests {
     func folderHookDenialRunsNoGroup() async throws {
         _ = try await run(
             "{ tags { list { name } } notes { cursor } }", session: Self.session,
+            gate: ComposedGraphQLGate(folderCheck: RecordingFolderCheck(denial: Self.denial)),
+            notesScope: .sessionFolder)
+
+        #expect(probe.current.runs.isEmpty)
+    }
+
+    // MARK: - Feeds
+
+    @Test("a feed of a group that the session does not have gives UNKNOWN_GROUP")
+    func feedOfAnUnknownGroupGivesUnknownGroup() async throws {
+        let response = try await firstEvent(
+            of: Self.notesFeed, session: Self.session, gate: ComposedGraphQLGate(sessionGroups: ["tags"]))
+
+        #expect(response.firstCode == ComposedGraphQLRefusal.unknownGroupCode)
+    }
+
+    @Test("a feed of a session folder group with no session gives SESSION_REQUIRED with the path of the feed")
+    func feedOfASessionFolderGroupWithNoSessionGivesSessionRequired() async throws {
+        let response = try await firstEvent(of: Self.notesFeed, notesScope: .sessionFolder)
+
+        #expect(
+            response.firstMessage
+                == ComposedGraphQLRefusal.sessionRequired(groupPath: "subscription.notesChanged").message)
+    }
+
+    @Test("a denial of the gate on a feed starts no package feed")
+    func gateDenialOfAFeedStartsNoPackageFeed() async throws {
+        _ = try await firstEvent(
+            of: Self.notesFeed, gate: ComposedGraphQLGate(checks: [RecordingCheck(denial: Self.denial)]))
+
+        #expect(probe.current.runs.isEmpty)
+    }
+
+    @Test("a denial of the gate on a feed is the response, with its code")
+    func gateDenialOfAFeedIsTheResponse() async throws {
+        let response = try await firstEvent(
+            of: Self.notesFeed, gate: ComposedGraphQLGate(checks: [RecordingCheck(denial: Self.denial)]))
+
+        #expect(response.firstCode == Self.ruleDeniedCode)
+    }
+
+    @Test("the work of a feed carries the path of the feed")
+    func workOfAFeedCarriesThePathOfTheFeed() async throws {
+        let check = RecordingCheck()
+        _ = try await firstEvent(of: Self.notesFeed, gate: ComposedGraphQLGate(checks: [check]))
+
+        #expect(check.works.map(\.groupPath) == ["subscription.notesChanged"])
+    }
+
+    @Test("the folder hook runs for a feed of a session folder group")
+    func folderHookRunsForAFeed() async throws {
+        let hook = RecordingFolderCheck()
+        _ = try await firstEvent(
+            of: Self.notesFeed, session: Self.session, gate: ComposedGraphQLGate(folderCheck: hook),
+            notesScope: .sessionFolder)
+
+        #expect(hook.calls == [RecordingFolderCheck.Call(group: "notes", session: Self.session)])
+    }
+
+    @Test("a denial of the folder hook on a feed starts no package feed")
+    func folderHookDenialOfAFeedStartsNoPackageFeed() async throws {
+        _ = try await firstEvent(
+            of: Self.notesFeed, session: Self.session,
             gate: ComposedGraphQLGate(folderCheck: RecordingFolderCheck(denial: Self.denial)),
             notesScope: .sessionFolder)
 

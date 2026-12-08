@@ -9,6 +9,10 @@
 // The package subscription gives its one root field the name of the composed
 // field, so each event of the package is already in the form of the composed
 // document: the composer adds only the rewrites of the composed document.
+//
+// A feed gets the same gate pre-pass as a group selection (M3b), before the
+// package feed starts: the scope of its group, `GraphQLGate.check` with the
+// path `subscription.<feed>`, and the folder hook of the host.
 
 import FoundationModelsExtras
 import GraphQL
@@ -24,6 +28,11 @@ extension ComposedGraphQLSchema {
     /// `extensions.groups.<response key>.<key>`. Each response has the warnings of the name rewrite, then the
     /// warnings of the package, each message after "In the group `<group>`: ", in `extensions.warnings`.
     ///
+    /// Before the package feed starts, the gate pre-pass checks the scope of the group of the feed, runs
+    /// `GraphQLGate.check` on the package document with the path `subscription.<feed>`, for example
+    /// `subscription.notesChanged`, and runs the folder hook of the host for a `sessionFolder` group. A denial gives a
+    /// stream of one response with the error, and no package feed starts.
+    ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
@@ -31,12 +40,15 @@ extension ComposedGraphQLSchema {
     ///   - viewer: The client that makes the call, or `nil` for the agent of the session itself. The package
     ///     subscription runs with it.
     ///   - session: The session of the call, or `nil`. The endpoint resolver of the group gets it.
+    ///   - gate: The gate of the call, which the pre-pass reads. The default has no check, no child run, no limit on
+    ///     the groups and no folder hook.
     ///   - formatting: The formatting of the JSON text. Slashes are never escaped.
     /// - Returns: The response of each event, in the order of the events.
     /// - Throws: A fault that is not a GraphQL error, for example a fault of the package endpoint.
     public func subscribe(
         query: String, variables: [String: Map] = [:], operationName: String? = nil, viewer: GraphQLViewer?,
-        session: String?, formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
+        session: String?, gate: ComposedGraphQLGate = ComposedGraphQLGate(),
+        formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> AsyncThrowingStream<String, Error> {
         let rewritten: RewrittenDocument
         let document: Document
@@ -68,8 +80,21 @@ extension ComposedGraphQLSchema {
         ).feedDocument(
             of: feed.field, packageField: feed.packageField, operation: feed.operation,
             variables: rewritten.variables)
-        let events = try await feed.group.endpoint(session).subscribe(
-            query: packageDocument.text, variables: packageDocument.variables, operationName: nil, viewer: viewer)
+        let plan = GroupSelectionPlan(
+            feedUnderKey: feed.responseKey, named: feed.field.name.value, of: feed.group, document: packageDocument)
+        let delegation: GroupDelegation?
+        do {
+            delegation = try await GroupPrePass(viewer: viewer, session: session, gate: gate).delegations(of: [plan])[
+                feed.responseKey]
+        } catch let denial as any CodedError {
+            return try refusal([GroupPrePass.responseError(of: denial)])
+        }
+        guard case .package(let checkedDocument, let endpoint)? = delegation else {
+            throw GraphQLToolkitError.internalFailure(
+                detail: "The gate pre-pass did not check the feed \(feed.responseKey).")
+        }
+        let events = try await endpoint.subscribe(
+            query: checkedDocument.text, variables: checkedDocument.variables, operationName: nil, viewer: viewer)
         return .mapping(events) { json in
             let response = try PackageResponse(json: json)
             return try GraphQLResponse(
@@ -231,8 +256,10 @@ extension AsyncThrowingStream where Element == String, Failure == Error {
     /// Gives a stream that changes each response of another stream. It ends when the other stream ends, and it
     /// stops reading the other stream when the reader of this stream stops.
     ///
-    /// It repeats the internal `AsyncThrowingStream.encoding(_:with:)` of Extras `GraphQLRun.swift`, which is not
-    /// public. When Extras makes it public, this function goes.
+    /// It repeats `AsyncThrowingStream.encoding(_:with:)` of Extras `GraphQLRun.swift`. That function is public, but
+    /// it reads a stream of `GraphQLResult`, and a package feed gives JSON text with rewrites, warnings and extensions
+    /// that a `GraphQLResult` does not hold. When the Extras card that makes `encoding(_:with:)` generic over the
+    /// element of its source stream is on main, this function goes.
     ///
     /// - Parameters:
     ///   - responses: The other stream.

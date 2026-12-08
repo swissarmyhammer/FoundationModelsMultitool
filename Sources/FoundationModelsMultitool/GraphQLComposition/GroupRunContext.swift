@@ -125,24 +125,61 @@ final class GroupRunContext: Sendable {
     }
 }
 
-/// The plan of one group selection: its group, and the package document that the planning run wrote for it.
+/// The plan of one group selection or of one feed: its group, and the package document that the composer wrote
+/// for it.
 struct GroupSelectionPlan: Sendable {
-    /// The response key of the group in the composed document, for example `mine`.
+    /// The response key of the group selection or of the feed in the composed document, for example `mine`.
     let responseKey: String
 
     /// The group.
     let group: GraphQLCatalogGroup
 
-    /// The operation of the composed document.
-    let operation: OperationType
+    /// The path of the group selection, for example `mutation.notes`, or of the feed, for example
+    /// `subscription.notesChanged`.
+    let groupPath: String
 
     /// The package document, or `nil` when the selection asks nothing of the package, for example only
     /// `__typename`.
     let document: PackageDocument?
 
-    /// The path of the group selection, for example `mutation.notes`.
-    var groupPath: String {
-        operation.rawValue + "." + group.name
+    /// The path of each root field of the package document in the one namespace, by its response key, for example
+    /// `mutation.notes.trash`. The gate gives it to each check as `GraphQLFieldWork.groupPath`.
+    let fieldPaths: [String: String]
+
+    /// Makes the plan of one group selection: the path of each root field is the path of the group, then the field
+    /// of the group.
+    ///
+    /// - Parameters:
+    ///   - responseKey: The response key of the group in the composed document.
+    ///   - group: The group.
+    ///   - operation: The operation of the composed document.
+    ///   - document: The package document, or `nil` when the selection asks nothing of the package.
+    init(responseKey: String, group: GraphQLCatalogGroup, operation: OperationType, document: PackageDocument?) {
+        let groupPath = operation.rawValue + "." + group.name
+        self.responseKey = responseKey
+        self.group = group
+        self.groupPath = groupPath
+        self.document = document
+        fieldPaths = document?.groupFields.mapValues { field in groupPath + "." + field } ?? [:]
+    }
+
+    /// Makes the plan of one feed: a feed is a root field of `Subscription`, so its one root field has the path
+    /// `subscription.<feed>`.
+    ///
+    /// - Parameters:
+    ///   - responseKey: The response key of the feed in the composed document.
+    ///   - feed: The name of the root field of the feed, for example `notesChanged`.
+    ///   - group: The group of the feed.
+    ///   - document: The package subscription document.
+    init(
+        feedUnderKey responseKey: String, named feed: String, of group: GraphQLCatalogGroup, document: PackageDocument
+    ) {
+        let groupPath = OperationType.subscription.rawValue + "." + feed
+        self.responseKey = responseKey
+        self.group = group
+        self.groupPath = groupPath
+        self.document = document
+        fieldPaths = [responseKey: groupPath]
     }
 }
 

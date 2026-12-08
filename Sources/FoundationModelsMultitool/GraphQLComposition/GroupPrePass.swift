@@ -48,6 +48,15 @@ struct GroupPrePass {
         return Dictionary(delegations.map { plan, delegation in (plan.responseKey, delegation) }) { first, _ in first }
     }
 
+    /// Gives the error of a denial of the pre-pass for the response, with the code of the denial in
+    /// `extensions.code`.
+    ///
+    /// - Parameter denial: The denial that ``delegations(of:)`` throws.
+    /// - Returns: The error.
+    static func responseError(of denial: any CodedError) -> GraphQLError {
+        GraphQLError(message: denial.message, originalError: denial).codedAsResultError()
+    }
+
     /// Checks the scope of one group selection.
     ///
     /// - Parameter plan: The plan of the selection.
@@ -74,6 +83,9 @@ struct GroupPrePass {
     /// Runs `GraphQLGate.check` on one package document, with the viewer, the checks and the child-run flag of the
     /// call, and the group path of each root field of the document, for example `mutation.notes.trash`.
     ///
+    /// The gate reads the marks of the endpoint (``GraphQLEndpoint/fieldMarks``), not the `fieldMarks` of the group.
+    /// A group must give the same marks as the endpoint of its package.
+    ///
     /// - Parameters:
     ///   - document: The package document.
     ///   - endpoint: The endpoint of the package, whose marks the gate reads.
@@ -85,7 +97,7 @@ struct GroupPrePass {
         await GraphQLGate.check(
             query: document.text, variables: document.variables, operationName: nil, endpoint: endpoint,
             viewer: viewer, checks: gate.checks,
-            groupPaths: document.groupFields.mapValues { field in plan.groupPath + "." + field },
+            groupPaths: plan.fieldPaths,
             isChildRun: gate.isChildRun)
     }
 

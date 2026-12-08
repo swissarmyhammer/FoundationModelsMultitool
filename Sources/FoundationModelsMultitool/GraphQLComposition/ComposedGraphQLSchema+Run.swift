@@ -53,7 +53,10 @@ extension ComposedGraphQLSchema {
     /// All or nothing: before any group runs, the gate pre-pass checks the scope of each group selection, runs
     /// `GraphQLGate.check` on each package document, and runs the folder hook of the host for each `sessionFolder`
     /// group. The first denial is the response, with no `data`, and no group runs. A call with no viewer is a call of a
-    /// model, so a field that only a person can select gives `PERSON_ONLY`.
+    /// model, so a field that only a person can select gives `PERSON_ONLY`. The gate reads the marks of the endpoint of
+    /// each package (``GraphQLEndpoint/fieldMarks``); the `fieldMarks` of its ``GraphQLCatalogGroup`` must be equal to
+    /// them. An error of the planning run, for example a package document that the composer cannot write, also
+    /// refuses the whole call: no group runs, also when the other groups have no error.
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -109,9 +112,7 @@ extension ComposedGraphQLSchema {
             delegations = try await GroupPrePass(viewer: viewer, session: session, gate: gate).delegations(
                 of: planningRun.plans(inOrderOf: planning.data?.dictionary.map { data in Array(data.keys) } ?? []))
         } catch let denial as any CodedError {
-            return try refusal(
-                [GraphQLError(message: denial.message, originalError: denial).codedAsResultError()],
-                rewritten.rewrites, rewritten.warnings)
+            return try refusal([GroupPrePass.responseError(of: denial)], rewritten.rewrites, rewritten.warnings)
         }
         let run = GroupRunContext(
             viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations))
