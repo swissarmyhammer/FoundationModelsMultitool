@@ -1,6 +1,7 @@
 // The mutations of the `sessions` GraphQL endpoint (MT-10, EXTRAS-9 rule 7):
 // `addSession`, `startSession`, `updateSession`, `tagSession`, `untagSession`,
-// `removeSession`, `forkSession`, `sendMessage` and `replyMessage`. A change of
+// `removeSession`, `forkSession`, `sendMessage`, `replyMessage` and
+// `updateMessage`. A change of
 // the title, of the pin and of the archive state is a field of
 // `updateSession` (TestudoApp D250). The share mutations
 // `addShare`, `updateShare` and `removeShare` are in
@@ -33,7 +34,9 @@ import ULID
 
 // MARK: - Names
 
-/// One mutation of the endpoint, and the tool op whose rules it shares.
+/// One mutation of the endpoint: the verb and the noun of its work, and the
+/// tool op whose rules it shares. A mutation whose work no tool op has, as
+/// `updateMessage`, has only the verb and the noun.
 ///
 /// The name of the mutation is the code-mode verb of the op
 /// (`tools.sessions.addSession` and `addSession`), or a name of the form
@@ -74,6 +77,11 @@ struct SessionsGraphMutation: Sendable {
     /// `replyMessage`.
     static let reply = Self(ReplyMessage.self)
 
+    /// `updateMessage`: the catalog contract gives this name to the mark of a
+    /// message. No tool op has this work: a mark as read is only in the
+    /// endpoint (the user, 2026-12-08).
+    static let updateMessage = Self(verb: "edit", noun: "message", named: "updateMessage")
+
     /// `addShare` (D208 (k), TestudoApp D250).
     static let addShare = Self(AddShare.self)
 
@@ -92,13 +100,19 @@ struct SessionsGraphMutation: Sendable {
 
     /// Each mutation of the endpoint.
     static let all = [
-        add, start, edit, tag, untag, remove, fork, send, reply,
+        add, start, edit, tag, untag, remove, fork, send, reply, updateMessage,
         addShare, updateShare, removeShare, continueExternalSession, rebuildExternalIndex,
     ]
 
-    /// The tool op of the mutation. The module name tells it from the
-    /// `OperationDefinition` of GraphQL.
-    let operation: any Operations.OperationDefinition.Type
+    /// The verb of the work of the mutation, for example `edit`.
+    let verb: String
+
+    /// The noun of the work of the mutation, for example `session`.
+    let noun: String
+
+    /// The op string of the tool op whose rules the mutation shares, or `nil`
+    /// for a mutation whose work no tool op has.
+    let toolOpString: String?
 
     /// The name of the mutation: the code-mode verb of the op, or the name
     /// that the mutation gives in its place.
@@ -115,8 +129,24 @@ struct SessionsGraphMutation: Sendable {
     ///   - name: The name of the mutation, or `nil` for the code-mode verb of
     ///     the op.
     private init(_ operation: any Operations.OperationDefinition.Type, named name: String? = nil) {
-        self.operation = operation
+        verb = operation.verb
+        noun = operation.noun
+        toolOpString = operation.opString
         self.name = name ?? OperationVerbTool.verbName(for: operation.opString)
+        oldVerb = nil
+    }
+
+    /// Makes a mutation whose work no tool op has.
+    ///
+    /// - Parameters:
+    ///   - verb: The verb of the work.
+    ///   - noun: The noun of the work.
+    ///   - name: The name of the mutation.
+    private init(verb: String, noun: String, named name: String) {
+        self.verb = verb
+        self.noun = noun
+        toolOpString = nil
+        self.name = name
         oldVerb = nil
     }
 
@@ -126,9 +156,17 @@ struct SessionsGraphMutation: Sendable {
     ///   - operation: The tool op.
     ///   - oldVerb: The old verb.
     private init(_ operation: any Operations.OperationDefinition.Type, oldVerb: String) {
-        self.operation = operation
+        verb = operation.verb
+        noun = operation.noun
+        toolOpString = operation.opString
         name = OperationVerbTool.verbName(for: "\(oldVerb) \(operation.noun)")
         self.oldVerb = oldVerb
+    }
+
+    /// The verb and the noun of the work, as one text: two mutations with the
+    /// same work have the same text.
+    var work: String {
+        "\(verb) \(noun)"
     }
 
     /// The name of the input object of the mutation, for example
@@ -175,7 +213,7 @@ extension SessionsGraphContext {
     ///   session.
     func actor(of mutation: SessionsGraphMutation) throws(SessionsRefusal) -> SessionMessageSender {
         guard let viewer = sessions.viewer else {
-            return .session(try actions.callerID(for: mutation.operation.opString))
+            return .session(try actions.callerID(for: mutation.toolOpString ?? mutation.name))
         }
         return .user(clientID: viewer.clientId)
     }
@@ -512,6 +550,37 @@ extension SessionsGraphResolver {
         }
     }
 
+    /// Resolves `Mutation.updateMessage`: marks a message read, or that
+    /// message and each unread message before it.
+    ///
+    /// A client marks the messages of each session. A call of the agent marks
+    /// only the messages to its caller session.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The input object.
+    /// - Returns: The messages that the call marked read, the oldest first.
+    /// - Throws: The coded error of a refusal, and each other error of the
+    ///   directory.
+    func updateMessage(
+        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphEditMessageInput>
+    ) async throws -> [SessionsGraphMessage] {
+        let input = arguments.input
+        return try await Self.coding {
+            let reader = try context.actor(of: .updateMessage)
+            let recipient = try SessionsToolInput.requiredSessionID(
+                input.sessionId.text, parameter: SessionsToolText.sessionIDParameter)
+            if case .session(let callerID) = reader {
+                try SessionsToolContext.requireCaller(recipient, callerID: callerID)
+            }
+            guard let target = try await SessionsGraphSession.visible(recipient, in: context) else {
+                throw GraphQLToolkitError.notFound(kind: Self.sessionKind, id: recipient.ulidString)
+            }
+            let mark = try SessionsToolContext.readMark(of: input.id.text, read: input.read, upTo: input.upTo)
+            return try await context.actions.markRead(mark, of: recipient).map { SessionsGraphMessage($0, to: target) }
+        }
+    }
+
     /// Makes the changes of a mutation on the session of an id argument.
     ///
     /// The directory must hold the session. The actor of `changes` comes
@@ -831,6 +900,28 @@ extension SessionsGraphAPI {
         .description("A reply to a message that a session got. It goes to the session that sent the message.")
     }
 
+    /// The `UpdateMessageInput` input object.
+    ///
+    /// - Returns: The input object.
+    static func editMessageInput() -> SchemaType {
+        Input(SessionsGraphEditMessageInput.self, as: SessionsGraphMutation.updateMessage.inputName) {
+            InputField("id", at: \.id).description("The id of the message to mark.")
+            InputField("sessionId", at: \.sessionId)
+                .description(
+                    "The session that got the message, in any letter case. A session that you cannot see is "
+                        + "NOT_FOUND. A call of the agent gives only its own session.")
+            InputField("read", at: \.read)
+                .description(
+                    "True marks the message read: it never starts a turn. False is INVALID_SESSION: a read message "
+                        + "cannot become unread.")
+            InputField("upTo", at: \.upTo)
+                .description(
+                    "True also marks each unread message that came before this one. A message that came after it "
+                        + "stays unread. None: false.")
+        }
+        .description("A message to mark read, and the session that got it.")
+    }
+
     /// The text of the description of the archive of a session.
     private static let archiveDescription =
         "Archives a session: stops all its work, also its background runs, and hides it from the lists. It is not "
@@ -888,6 +979,12 @@ extension SessionsGraphAPI {
                 .reply, at: SessionsGraphResolver.replyMessage,
                 input: "The session that got the message, the message and the text.",
                 description: "Replies to a message that a session got, from you. \(receiptsDescription)"),
+            mutationField(
+                .updateMessage, at: SessionsGraphResolver.updateMessage,
+                input: "The message, the session that got it, and the mark.",
+                description: "Marks a message to a session read, and with upTo also each unread message before it: a "
+                    + "marked message never starts a turn. Gives the messages that the call marked read, the oldest "
+                    + "first; a message that was read already is not in the list."),
         ] + shareMutationFields() + [continueExternalMutationField(), rebuildExternalIndexMutationField()]
     }
 

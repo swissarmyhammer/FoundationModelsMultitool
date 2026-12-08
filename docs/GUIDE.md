@@ -653,6 +653,8 @@ These are the operations that only a session has:
 | `send message` | none | `Mutation.sendMessage` | `send` |
 | `reply message` | none | `Mutation.replyMessage` | `reply` |
 | `read inbox` | none | `Query.inbox` | none |
+| none | none | `Mutation.updateMessage` | `editMessage` |
+| none | none | `Query.message` | none |
 | none | none | `Query.sessionPage` | `sessionsPage`, `pagedSessions` |
 | none | none | `Query.pinnedSessions` | none |
 | none | none | `Query.recentSessions` | none |
@@ -670,6 +672,20 @@ These are the operations that only a session has:
   the entry of a search hit.
 - `read inbox` reads the messages to the caller and marks them read. `Query.inbox`
   marks nothing.
+- `updateMessage` with `read: true` marks one message to a session read, and with
+  `upTo: true` also each unread message that came before it. A message that came
+  after it stays unread. A marked message never starts a turn. `read: false` is
+  refused, because a read message cannot become unread. A mark as read is only in
+  the endpoint: the tool has no operation for it (the user, 2026-12-08). In a call
+  of the agent, `sessionId` can name only the caller session. A client marks the
+  messages of any session. `updateMessage` gives the messages that the call marked
+  read; a message that was read already is not in the list.
+- `Query.message(id:sessionId:)` gives one message to a session, read or not
+  read, and marks nothing. It is null when no message to that session has the id,
+  or when you cannot see the session.
+- A read mark is one state for the account (the user, 2026-12-08). A message that
+  one device or the session marked read is read on each device: `isRead` is true
+  for each viewer, and `Query.inbox` of each device omits the message.
 
 An external session is a session of another agent, for example of Codex. The host
 reads them from its index:
@@ -706,7 +722,8 @@ The parameters have these aliases, in the tool and in the endpoint:
 | `search sessions` | `archived` | `includeArchived` |
 | a message | `to` | `address`, `target`, `recipient` |
 | a message | `message` | `text`, `content`, `body` |
-| a message | `inReplyTo` | `messageId`, `replyTo`, `id` |
+| a message | `inReplyTo` | `messageId`, `replyTo` |
+| a message | `sessionId` | `sessionID`, `session` |
 | a message | `fromSession` (only the endpoint) | `fromSessionId`, `from_session` |
 | the inbox | `sessionId` (only the endpoint) | `id`, `session` |
 | an external session | `source` | `agent`, `from` |

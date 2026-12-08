@@ -328,7 +328,9 @@ type Message {
   """
   chainDepth: Int!
 
-  """True when the target session read the message."""
+  """
+  True when the message is read. A read mark is one state for the account: a message that one device or the session marked read is read on each device.
+  """
   isRead: Boolean!
 }
 
@@ -672,6 +674,27 @@ input ReplyMessageInput {
 
   """The full text. The target sees only this text."""
   message: String!
+}
+
+"""A message to mark read, and the session that got it."""
+input UpdateMessageInput {
+  """The id of the message to mark."""
+  id: ID!
+
+  """
+  The session that got the message, in any letter case. A session that you cannot see is NOT_FOUND. A call of the agent gives only its own session.
+  """
+  sessionId: ID!
+
+  """
+  True marks the message read: it never starts a turn. False is INVALID_SESSION: a read message cannot become unread.
+  """
+  read: Boolean!
+
+  """
+  True also marks each unread message that came before this one. A message that came after it stays unread. None: false.
+  """
+  upTo: Boolean
 }
 
 """
@@ -1115,6 +1138,17 @@ type Query {
   ): [Message!]!
 
   """
+  One message to a session, read or not read. The query does not mark it read. Null when no message to the session has the id, or when you cannot see the session.
+  """
+  message(
+    """The id of the message."""
+    id: ID!
+
+    """The session that got the message, in any letter case."""
+    sessionId: ID!
+  ): Message
+
+  """
   The Pinned list of this server: each pinned session that you can see, the first pin first. updateSession with pinned changes it.
   """
   pinnedSessions: [Session!]!
@@ -1245,6 +1279,14 @@ type Mutation {
     """The session that got the message, the message and the text."""
     input: ReplyMessageInput!
   ): [SendReceipt!]!
+
+  """
+  Marks a message to a session read, and with upTo also each unread message before it: a marked message never starts a turn. Gives the messages that the call marked read, the oldest first; a message that was read already is not in the list.
+  """
+  updateMessage(
+    """The message, the session that got it, and the mark."""
+    input: UpdateMessageInput!
+  ): [Message!]!
 
   """
   Shares a session as a read-only link over iCloud sharing. A session that has a share gives SHARE_EXISTS, with no change. Gives the share: the link and the state, not the content. SHARING_UNAVAILABLE when this server cannot share a session.

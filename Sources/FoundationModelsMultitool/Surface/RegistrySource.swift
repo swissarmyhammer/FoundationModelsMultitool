@@ -151,12 +151,16 @@ extension MultiTool {
         /// is the verb itself, so a `tools.<group>.<verb>` call goes through
         /// the verb to the parent.
         ///
-        /// The GraphQL endpoints of the capabilities are read before the
-        /// expansion, which keeps no capability — see
-        /// ``capabilityEndpoints()``.
+        /// The GraphQL endpoints and the GraphQL catalog groups of the
+        /// capabilities are read before the expansion, which keeps no
+        /// capability — see ``capabilityEndpoints()`` and
+        /// ``capabilityGroups()``. The groups are examined after the tool
+        /// paths and the nouns, so that a path collision and a second claim
+        /// on a noun keep their own errors.
         ///
         /// - Returns: the rendered catalog paired with its live tool
-        ///   instances and the GraphQL endpoints of its capabilities, in
+        ///   instances and the GraphQL endpoints and groups of its
+        ///   capabilities, in
         ///   `.directMode() == false` (both `runCode` and `searchTools`
         ///   surfaced).
         /// - Throws: `ToolModeError.openModeInSandbox` when ``mode`` is
@@ -174,10 +178,13 @@ extension MultiTool {
         ///   when a group name isn't a legal TypeScript identifier, when two
         ///   tools would collide at the same top-level snippet call path, or
         ///   when anything other than the owning capability registers under a
-        ///   noun a capability claimed.
+        ///   noun a capability claimed. `MultiToolBuilderError` of kind
+        ///   `.illegalGroupName`, `.illegalGroupVersion` or `.duplicateGroup`
+        ///   for a GraphQL catalog group that ``validatedGroups(_:)`` refuses.
         public func buildRegistry() throws -> MultiTool.Registry {
             try validateToolMode()
             let graphQLEndpoints = capabilityEndpoints()
+            let ownedGroups = capabilityGroups()
             let expansion = try expanded()
             var entries: [APISurface.Entry] = []
             var toolsByPath: [String: any Tool] = [:]
@@ -203,15 +210,7 @@ extension MultiTool {
                     toolsByPath[descriptor.name] = tool
 
                 case .grouped(let group, let tool):
-                    guard ToolAPIRenderer.isLegalTSIdentifier(group) else {
-                        throw MultiToolBuilderError(
-                            kind: .illegalGroupName,
-                            name: group,
-                            message: "Group name \"\(group)\" is not a legal TypeScript identifier "
-                                + "(must match ^[A-Za-z_$][A-Za-z0-9_$]*$); refusing to emit a "
-                                + "tools.\(group).<name> namespace for it."
-                        )
-                    }
+                    try Self.validateGroupName(group)
                     let descriptor = try Self.descriptor(of: tool)
                     var namesInGroup = namesByGroup[group] ?? []
                     guard namesInGroup.insert(descriptor.name).inserted else {
@@ -244,10 +243,13 @@ extension MultiTool {
                 )
             }
 
+            let graphQLGroups = try Self.validatedGroups(ownedGroups)
+
             return MultiTool.Registry(
                 surface: APISurface(entries: entries),
                 tools: toolsByPath,
                 graphQLEndpoints: graphQLEndpoints,
+                graphQLGroups: graphQLGroups,
                 innerCallCheck: innerCallCheck
             )
         }
@@ -517,6 +519,28 @@ extension MultiTool {
         }
 
         // MARK: - Validation
+
+        /// Refuses a group name that is not a legal TypeScript identifier.
+        ///
+        /// A group of tools renders as `tools.<group>.<name>`, and a GraphQL
+        /// catalog group is also a `tools.<noun>` name, so both names pass
+        /// this one check.
+        ///
+        /// - Parameter group: the name of the group.
+        /// - Throws: `MultiToolBuilderError` of kind `.illegalGroupName`,
+        ///   naming the group, when the name is not a legal TypeScript
+        ///   identifier.
+        static func validateGroupName(_ group: String) throws {
+            guard ToolAPIRenderer.isLegalTSIdentifier(group) else {
+                throw MultiToolBuilderError(
+                    kind: .illegalGroupName,
+                    name: group,
+                    message: "Group name \"\(group)\" is not a legal TypeScript identifier "
+                        + "(must match ^[A-Za-z_$][A-Za-z0-9_$]*$); refusing to emit a "
+                        + "tools.\(group).<name> namespace for it."
+                )
+            }
+        }
 
         /// Answers which capability owns each claimed noun.
         ///
