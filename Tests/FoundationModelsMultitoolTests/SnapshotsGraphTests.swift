@@ -411,7 +411,7 @@ struct SnapshotsGraphTests {
 
     /// The text of `.toolUse` as the `trigger` field gives it.
     private static var toolTrigger: String {
-        SnapshotCheckpoint.text(of: .toolUse(toolCallID: toolCallId, toolName: toolName))
+        SnapshotRecord.text(of: .toolUse(toolCallID: toolCallId, toolName: toolName))
     }
 
     // MARK: - The endpoint contract
@@ -750,7 +750,7 @@ struct SnapshotsGraphTests {
         let checkpoint = try reply.object("rollbackTimeline")
         #expect(checkpoint["index"] as? Int == Self.rollbackIndex)
         #expect(checkpoint["id"] as? String == "\(Self.sessionId):\(Self.rollbackIndex)")
-        #expect(checkpoint["trigger"] as? String == SnapshotCheckpoint.text(of: .rollback(to: Self.firstIndex)))
+        #expect(checkpoint["trigger"] as? String == SnapshotRecord.text(of: .rollback(to: Self.firstIndex)))
         #expect(checkpoint["files"] as? [String] == [Self.secondFile])
         let secondPath = fixture.repository.workDirectory.appendingPathComponent(Self.secondFile).path
         #expect(!FileManager.default.fileExists(atPath: secondPath))

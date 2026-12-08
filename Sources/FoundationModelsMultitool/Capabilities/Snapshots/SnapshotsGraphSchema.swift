@@ -16,15 +16,15 @@ import GraphQL
 
 // MARK: - Object type
 
-/// The `Snapshot` object: one checkpoint of the timeline of a session.
-struct SnapshotsGraphCheckpoint: Codable, Sendable {
+/// The `Snapshot` object: one snapshot of the timeline of a session.
+struct SnapshotsGraphSnapshot: Codable, Sendable {
     /// The separator between the session ID and the index in ``id``.
     static let idSeparator = ":"
 
-    /// The id of the checkpoint: `<sessionId>:<index>` (EXTRAS-9 rule 6).
+    /// The id of the snapshot: `<sessionId>:<index>` (EXTRAS-9 rule 6).
     let id: ToolkitID
 
-    /// The position of the checkpoint, from 1 for the oldest checkpoint.
+    /// The position of the snapshot, from 1 for the oldest snapshot.
     let index: Int
 
     /// The event that took the snapshot, as text.
@@ -34,18 +34,18 @@ struct SnapshotsGraphCheckpoint: Codable, Sendable {
     /// is not a tool call.
     let toolCallId: String?
 
-    /// The files that the checkpoint changed, relative to the work tree.
+    /// The files that the snapshot changed, relative to the work tree.
     let files: [String]
 
     /// The time of the snapshot.
     let at: DateTime
 
-    /// The session that made the checkpoint: ``sessionId`` itself, or another
+    /// The session that made the snapshot: ``sessionId`` itself, or another
     /// session of the same working directory, whose sessions share one key.
     /// `nil` when the viewer cannot see that other session.
     let owner: ToolkitID?
 
-    /// The session whose timeline holds the checkpoint. Not a field: the
+    /// The session whose timeline holds the snapshot. Not a field: the
     /// `changes` resolver codes its errors for this session.
     let sessionId: String
 
@@ -53,11 +53,11 @@ struct SnapshotsGraphCheckpoint: Codable, Sendable {
     /// reads the diffs of this key.
     let sessionKey: String
 
-    /// Makes the object of a checkpoint of the store.
+    /// Makes the object of a snapshot of the store.
     ///
     /// - Parameters:
-    ///   - checkpoint: The checkpoint of the store.
-    ///   - sessionId: The session whose timeline holds the checkpoint.
+    ///   - checkpoint: The snapshot of the store.
+    ///   - sessionId: The session whose timeline holds the snapshot.
     ///   - sessionKey: The session key of `sessionId`.
     ///   - owner: The host session of the owner of `checkpoint`, or `nil` when
     ///     the viewer cannot see it.
@@ -66,18 +66,18 @@ struct SnapshotsGraphCheckpoint: Codable, Sendable {
         self.sessionKey = sessionKey
         id = Self.id(sessionId: sessionId, index: checkpoint.index)
         index = checkpoint.index
-        trigger = SnapshotCheckpoint.text(of: checkpoint.trigger)
+        trigger = SnapshotRecord.text(of: checkpoint.trigger)
         toolCallId = Self.toolCallId(of: checkpoint.trigger)
         files = checkpoint.files
         at = DateTime(checkpoint.date)
         self.owner = owner
     }
 
-    /// The id of a checkpoint: `<sessionId>:<index>`.
+    /// The id of a snapshot: `<sessionId>:<index>`.
     ///
     /// - Parameters:
-    ///   - sessionId: The session whose timeline holds the checkpoint.
-    ///   - index: The index of the checkpoint.
+    ///   - sessionId: The session whose timeline holds the snapshot.
+    ///   - index: The index of the snapshot.
     /// - Returns: The id.
     static func id(sessionId: String, index: Int) -> ToolkitID {
         ToolkitID([sessionId, String(index)].joined(separator: idSeparator))
@@ -100,17 +100,17 @@ struct SnapshotsGraphCheckpoint: Codable, Sendable {
 // MARK: - Arguments
 
 /// The arguments of `Query.checkpoints`.
-struct SnapshotsGraphCheckpointsArguments: Codable, Sendable {
+struct SnapshotsGraphSnapshotsArguments: Codable, Sendable {
     /// The session whose timeline the query reads.
     let sessionId: ToolkitID
 }
 
 /// The arguments of `Query.checkpoint`.
-struct SnapshotsGraphCheckpointArguments: Codable, Sendable {
+struct SnapshotsGraphSnapshotArguments: Codable, Sendable {
     /// The session whose timeline the query reads.
     let sessionId: ToolkitID
 
-    /// The index of the checkpoint.
+    /// The index of the snapshot.
     let index: Int
 }
 
@@ -119,7 +119,7 @@ struct SnapshotsGraphRollbackInput: Codable, Sendable {
     /// The session whose work tree the mutation rolls back.
     let sessionId: ToolkitID
 
-    /// The index of the checkpoint to restore. 0 is the baseline.
+    /// The index of the snapshot to restore. 0 is the baseline.
     let index: Int
 }
 
@@ -151,7 +151,7 @@ struct SnapshotsGraphContext: GraphQLRunContext, GraphQLViewerScoping {
     /// `changes` subscription. A subscription holds it through its context.
     let changes: SnapshotsGraphChangeFeed
 
-    /// Reads the diff of one file of one checkpoint, for `Snapshot.changes`.
+    /// Reads the diff of one file of one snapshot, for `Snapshot.changes`.
     let diff: SnapshotsGraphDiffProvider
 
     /// The session of the call, or `nil` for none: `Query.snapshots` with no
@@ -207,12 +207,12 @@ struct SnapshotsGraphResolver: Sendable {
     /// the host session as the owner.
     let storeOwner: @Sendable (String) async -> String?
 
-    /// The `owner` of a checkpoint: its owner in the store, mapped to the host
-    /// session. The sessions of one working directory share their checkpoints,
-    /// so a visible session can have a checkpoint of a hidden one.
+    /// The `owner` of a snapshot: its owner in the store, mapped to the host
+    /// session. The sessions of one working directory share their snapshots,
+    /// so a visible session can have a snapshot of a hidden one.
     ///
     /// - Parameters:
-    ///   - storeOwner: The owner of the checkpoint in the store.
+    ///   - storeOwner: The owner of the snapshot in the store.
     ///   - context: The context of the call, which gives the viewer.
     /// - Returns: The host session, or `nil` when the viewer cannot see it.
     private func visibleOwner(_ storeOwner: String, context: SnapshotsGraphContext) async -> ToolkitID? {
@@ -225,13 +225,13 @@ struct SnapshotsGraphResolver: Sendable {
     /// - Parameters:
     ///   - context: The context of the call, which gives the viewer.
     ///   - arguments: The session ID.
-    /// - Returns: The checkpoints, oldest first, of an open or a closed
-    ///   session key. No checkpoint for a session that the viewer cannot see,
+    /// - Returns: The snapshots, oldest first, of an open or a closed
+    ///   session key. No snapshot for a session that the viewer cannot see,
     ///   that the host does not know, or whose session key has no timeline.
     /// - Throws: A ``SnapshotsGraphError`` for each other store error.
     func checkpoints(
-        context: SnapshotsGraphContext, arguments: SnapshotsGraphCheckpointsArguments
-    ) async throws -> [SnapshotsGraphCheckpoint] {
+        context: SnapshotsGraphContext, arguments: SnapshotsGraphSnapshotsArguments
+    ) async throws -> [SnapshotsGraphSnapshot] {
         try await timeline(of: arguments.sessionId.text, context: context) ?? []
     }
 
@@ -240,48 +240,48 @@ struct SnapshotsGraphResolver: Sendable {
     /// - Parameters:
     ///   - context: The context of the call, which gives the viewer.
     ///   - arguments: The session ID and the index.
-    /// - Returns: The checkpoint, or `nil` when the timeline has no checkpoint
+    /// - Returns: The snapshot, or `nil` when the timeline has no snapshot
     ///   with the index, or when ``checkpoints(context:arguments:)`` gives no
-    ///   checkpoint.
+    ///   snapshot.
     /// - Throws: A ``SnapshotsGraphError`` for each other store error.
     func checkpoint(
-        context: SnapshotsGraphContext, arguments: SnapshotsGraphCheckpointArguments
-    ) async throws -> SnapshotsGraphCheckpoint? {
+        context: SnapshotsGraphContext, arguments: SnapshotsGraphSnapshotArguments
+    ) async throws -> SnapshotsGraphSnapshot? {
         try await checkpoint(arguments.index, of: arguments.sessionId.text, context: context)
     }
 
     /// Resolves `Mutation.rollbackTimeline` (D95): the work tree becomes the
-    /// tree after the checkpoint, and the rollback is a new checkpoint at the
+    /// tree after the snapshot, and the rollback is a new snapshot at the
     /// end of the timeline.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the viewer.
-    ///   - arguments: The session ID and the index of the checkpoint.
-    /// - Returns: The new rollback checkpoint, or `nil` when the work tree
-    ///   already equals the checkpoint: then the store adds no checkpoint.
+    ///   - arguments: The session ID and the index of the snapshot.
+    /// - Returns: The new rollback snapshot, or `nil` when the work tree
+    ///   already equals the snapshot: then the store adds no snapshot.
     /// - Throws: `NOT_FOUND` of the toolkit for a session that the viewer
     ///   cannot roll back, that the host does not know, or that has its
     ///   session key not open; a ``SnapshotsGraphError`` for each other store
     ///   error.
     func rollbackTimeline(
         context: SnapshotsGraphContext, arguments: SnapshotsGraphRollbackArguments
-    ) async throws -> SnapshotsGraphCheckpoint? {
+    ) async throws -> SnapshotsGraphSnapshot? {
         try await rollback(arguments.input.sessionId.text, to: arguments.input.index, context: context)
     }
 
-    /// Rolls the work tree of a session back to a checkpoint: the work of
+    /// Rolls the work tree of a session back to a snapshot: the work of
     /// `rollbackTimeline` and of `rollbackSnapshot`.
     ///
     /// - Parameters:
     ///   - sessionId: The session.
-    ///   - index: The index of the checkpoint to restore. 0 is the baseline.
+    ///   - index: The index of the snapshot to restore. 0 is the baseline.
     ///   - context: The context of the call, which gives the viewer.
-    /// - Returns: The new rollback checkpoint, or `nil` when the work tree
-    ///   already equals the checkpoint.
+    /// - Returns: The new rollback snapshot, or `nil` when the work tree
+    ///   already equals the snapshot.
     /// - Throws: The errors of ``changeTimeline(of:context:change:)``.
     func rollback(
         _ sessionId: String, to index: Int, context: SnapshotsGraphContext
-    ) async throws -> SnapshotsGraphCheckpoint? {
+    ) async throws -> SnapshotsGraphSnapshot? {
         try await changeTimeline(of: sessionId, context: context) { key, owner in
             try await store.rollback(sessionKey: key, owner: owner, to: index)
         }
@@ -293,16 +293,16 @@ struct SnapshotsGraphResolver: Sendable {
     ///   - sessionId: The session.
     ///   - context: The context of the call, which gives the viewer.
     ///   - change: The change, over the session key and the owner of the
-    ///     store. It gives the new checkpoint, or `nil` when the store adds
+    ///     store. It gives the new snapshot, or `nil` when the store adds
     ///     none.
-    /// - Returns: The new checkpoint, or `nil` when the store adds none.
+    /// - Returns: The new snapshot, or `nil` when the store adds none.
     /// - Throws: `NOT_FOUND` of the toolkit for a session that the viewer
     ///   cannot change, that the host does not know, or that has its session
     ///   key not open; a ``SnapshotsGraphError`` for each other store error.
     func changeTimeline(
         of sessionId: String, context: SnapshotsGraphContext,
         change: (_ sessionKey: String, _ owner: String) async throws -> Checkpoint?
-    ) async throws -> SnapshotsGraphCheckpoint? {
+    ) async throws -> SnapshotsGraphSnapshot? {
         guard context.canChangeTimeline(of: sessionId), let key = await sessionKey(sessionId) else {
             throw GraphQLToolkitError.notFound(kind: Self.sessionKind, id: sessionId)
         }
@@ -313,7 +313,7 @@ struct SnapshotsGraphResolver: Sendable {
             guard let checkpoint = try await change(key, owner) else {
                 return nil
             }
-            return SnapshotsGraphCheckpoint(
+            return SnapshotsGraphSnapshot(
                 checkpoint, sessionId: sessionId, sessionKey: key,
                 owner: await visibleOwner(checkpoint.owner, context: context))
         } catch {
@@ -321,18 +321,18 @@ struct SnapshotsGraphResolver: Sendable {
         }
     }
 
-    /// One checkpoint of a session.
+    /// One snapshot of a session.
     ///
     /// - Parameters:
-    ///   - index: The index of the checkpoint.
+    ///   - index: The index of the snapshot.
     ///   - sessionId: The session.
     ///   - context: The context of the call, which gives the viewer.
-    /// - Returns: The checkpoint, or `nil` when the timeline has no checkpoint
+    /// - Returns: The snapshot, or `nil` when the timeline has no snapshot
     ///   with the index, or when ``timeline(of:context:)`` gives none.
     /// - Throws: A ``SnapshotsGraphError`` for each other store error.
     func checkpoint(
         _ index: Int, of sessionId: String, context: SnapshotsGraphContext
-    ) async throws -> SnapshotsGraphCheckpoint? {
+    ) async throws -> SnapshotsGraphSnapshot? {
         try await timeline(of: sessionId, context: context)?.first { $0.index == index }
     }
 
@@ -343,25 +343,25 @@ struct SnapshotsGraphResolver: Sendable {
     /// - Parameters:
     ///   - sessionId: The session ID.
     ///   - context: The context of the call, which gives the viewer.
-    /// - Returns: The checkpoints, oldest first, or `nil` for a session that
+    /// - Returns: The snapshots, oldest first, or `nil` for a session that
     ///   the viewer cannot see, that the host does not know, or whose session
     ///   key has no timeline.
     /// - Throws: A ``SnapshotsGraphError`` for each other store error.
     func timeline(of sessionId: String, context: SnapshotsGraphContext) async throws
-        -> [SnapshotsGraphCheckpoint]?
+        -> [SnapshotsGraphSnapshot]?
     {
         guard context.canReadTimeline(of: sessionId), let key = await sessionKey(sessionId) else {
             return nil
         }
         do {
             let checkpoints = try await store.timelineCheckpoints(sessionKey: key)
-            // A timeline has many checkpoints of few owners.
+            // A timeline has many snapshots of few owners.
             var owners: [String: ToolkitID] = [:]
             for owner in Set(checkpoints.map(\.owner)) {
                 owners[owner] = await visibleOwner(owner, context: context)
             }
             return checkpoints.map { checkpoint in
-                SnapshotsGraphCheckpoint(
+                SnapshotsGraphSnapshot(
                     checkpoint, sessionId: sessionId, sessionKey: key, owner: owners[checkpoint.owner])
             }
         } catch SnapshotError.noTimeline {
@@ -407,7 +407,7 @@ struct SnapshotsGraphAPI: API {
             .addToolkitScalars()
             .addToolkitIDScalar()
             .add {
-                Type(SnapshotsGraphCheckpoint.self, as: "Snapshot") {
+                Type(SnapshotsGraphSnapshot.self, as: "Snapshot") {
                     Field("id", at: \.id)
                         .description(
                             "The opaque id of the snapshot, for snapshot(id:) and rollbackSnapshot. Read the "
@@ -428,7 +428,7 @@ struct SnapshotsGraphAPI: API {
                             "The session that made the snapshot: this session, or another session of the same "
                                 + "working directory, which shares its snapshots. Null when you cannot see that "
                                 + "session.")
-                    Field("changes", at: SnapshotsGraphCheckpoint.changes)
+                    Field("changes", at: SnapshotsGraphSnapshot.changes)
                         .description(
                             "Each file that the snapshot changed, with its unified diff. Select it only when you "
                                 + "need the diffs: each one is read from disk.")

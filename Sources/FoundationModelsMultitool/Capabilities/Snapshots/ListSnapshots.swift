@@ -1,8 +1,8 @@
 // `ListSnapshots` — the `tools.snapshots.list` verb.
 //
-// The verb takes no argument, and gives each checkpoint of the session key of
-// the bound session, oldest first. A rollback is a checkpoint too, thus the
-// list keeps each checkpoint after a rollback.
+// The verb takes no argument, and gives each snapshot of the session key of
+// the bound session, oldest first. A rollback is a snapshot too, thus the
+// list keeps each snapshot after a rollback.
 //
 // The verb is a plain `FoundationModels.Tool` that holds the context of the
 // snapshots capability, in the pattern of `Capabilities/Git/Status.swift`. The
@@ -17,21 +17,21 @@ import FoundationModelsHooks
 @Generable
 struct ListSnapshotsArguments {}
 
-/// The result of `tools.snapshots.list`: the checkpoints of the session, or
+/// The result of `tools.snapshots.list`: the snapshots of the session, or
 /// the correction that says why there is no list.
 ///
 /// `correction` and the list are exclusive. A correction carries no
-/// checkpoint.
+/// snapshot.
 @Generable(
     description: "the checkpoints of the session, oldest first, or the correction that says why there is no list.")
 struct ListSnapshotsResult: SnapshotsVerbResult {
 
-    /// The checkpoints, oldest first.
+    /// The snapshots, oldest first.
     @Guide(
         description:
             "The checkpoints of the session, oldest first. The index of each one is the index that "
             + "tools.snapshots.rollback takes.")
-    var checkpoints: [SnapshotCheckpoint] = []
+    var checkpoints: [SnapshotRecord] = []
 
     /// Why there is no list, or `nil` when the list stands.
     @Guide(description: "Why there is no list; null when the list stands.")
@@ -42,11 +42,11 @@ extension ListSnapshots {
 
     // MARK: Execution
 
-    /// Reads the checkpoints of the session key of the bound session, for
+    /// Reads the snapshots of the session key of the bound session, for
     /// that session as the owner.
     ///
     /// - Parameter arguments: None.
-    /// - Returns: The checkpoints, or the correction.
+    /// - Returns: The snapshots, or the correction.
     /// - Throws: `CancellationError` when the call is cancelled.
     func call(arguments: ListSnapshotsArguments) async throws -> ListSnapshotsResult {
         try await context.perform { [context] store, sessionKey, owner in
@@ -58,18 +58,18 @@ extension ListSnapshots {
 
     /// The result of a list.
     ///
-    /// - Parameter checkpoints: The checkpoints, oldest first.
+    /// - Parameter checkpoints: The snapshots, oldest first.
     /// - Returns: The result.
-    private static func result(of checkpoints: [SnapshotCheckpoint]) -> ListSnapshotsResult {
+    private static func result(of checkpoints: [SnapshotRecord]) -> ListSnapshotsResult {
         ListSnapshotsResult(checkpoints: checkpoints, correction: nil)
     }
 }
 
-/// Gives the checkpoints of the session.
+/// Gives the snapshots of the session.
 ///
 /// ```swift
 /// // In a snippet the model writes:
-/// //   const { checkpoints } = await tools.snapshots.list({});
+/// //   const { snapshots } = await tools.snapshots.list({});
 /// ```
 struct ListSnapshots: Tool {
 

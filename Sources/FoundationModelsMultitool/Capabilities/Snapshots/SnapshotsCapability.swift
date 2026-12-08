@@ -28,10 +28,10 @@ import FoundationModelsHooks
 ///     .build()
 /// ```
 ///
-/// The model calls `list` first to find the index of a checkpoint, and then
+/// The model calls `list` first to find the index of a snapshot, and then
 /// `rollback` with that index. A rollback is a revert to a point in time, as
-/// in git: it becomes a new checkpoint at the end of the list, and the later
-/// checkpoints stay. Thus a rollback can roll forward, and a rollback can
+/// in git: it becomes a new snapshot at the end of the list, and the later
+/// snapshots stay. Thus a rollback can roll forward, and a rollback can
 /// itself be rolled back.
 ///
 /// **The session key is read at call time.** The capability gets no session
@@ -41,17 +41,17 @@ import FoundationModelsHooks
 /// and the `sessionID` is the owner that the store checks. Router binds
 /// `HookSession.current` for each model call. Thus a fork in a different
 /// working directory acts on its own key, and a session that did not open the
-/// key gets none of the checkpoints of another owner. A call with no bound
+/// key gets none of the snapshots of another owner. A call with no bound
 /// session gives the correction of `SnapshotError.unavailable`. After a failed
 /// open of the session or a timeline conflict of the key, each verb gives the
 /// correction of `SnapshotError.notAvailable(cause:)`.
 ///
-/// **A rollback inside a `runCode` snippet** makes no second checkpoint. The
+/// **A rollback inside a `runCode` snippet** makes no second snapshot. The
 /// store sets its `last` tree to the restored tree, thus the `PostToolUse`
 /// snapshot of that `runCode` call finds no change from the rollback. A change
 /// in the snippet before the rollback goes into a `SnapshotTrigger.pending`
-/// checkpoint. A change in the snippet after the rollback goes into the
-/// `PostToolUse` checkpoint.
+/// snapshot. A change in the snippet after the rollback goes into the
+/// `PostToolUse` snapshot.
 public struct SnapshotsCapability: Capability {
 
     /// The one namespace each verb of this capability renders under — the
@@ -134,7 +134,7 @@ public struct SnapshotsCapability: Capability {
     ///     event of a subscription, or `nil` — the default — to keep the
     ///     sessions of the start of the subscription.
     ///   - directory: The session directory of the `sessions` endpoint, for the
-    ///     `owner` of a checkpoint, or `nil` — the default — when the host has
+    ///     `owner` of a snapshot, or `nil` — the default — when the host has
     ///     none. It opens no timeline. See ``SnapshotsGraph``.
     public init(
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,

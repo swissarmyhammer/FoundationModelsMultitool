@@ -26,7 +26,7 @@ import Operations
 /// ```
 ///
 /// Each answer is the JSON text of the result of the `tools.snapshots.take`
-/// verb: the new checkpoint, `isUnchanged` when no file changed after the
+/// verb: the new snapshot, `isUnchanged` when no file changed after the
 /// last snapshot, or the `correction` that tells why no snapshot was taken.
 ///
 /// **The session key is read at call time**, as the verbs of

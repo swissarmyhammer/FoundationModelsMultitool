@@ -881,7 +881,7 @@ struct SnapshotsCapabilityTests {
     }
 
     /// A take and a rollback that made no checkpoint each give "no change"
-    /// through the one shared `result(of:)` of `SnapshotCheckpointResult`.
+    /// through the one shared `result(of:)` of `SnapshotRecordResult`.
     @Test("each checkpoint result type builds a no-change result through the shared builder")
     func eachCheckpointResultTypeBuildsANoChangeResult() {
         let take = TakeSnapshotResult.result(of: nil)

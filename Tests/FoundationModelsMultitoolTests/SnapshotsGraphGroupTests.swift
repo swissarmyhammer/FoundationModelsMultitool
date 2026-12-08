@@ -229,7 +229,7 @@ struct SnapshotsGraphGroupTests {
 
         let reply = try await GraphQLReply.run(Self.takeMutation, variables: ["input": input], on: fixture.graph)
 
-        let expected = SnapshotCheckpoint.text(of: .manual(label: Base.firstLabel))
+        let expected = SnapshotRecord.text(of: .manual(label: Base.firstLabel))
         #expect(try reply.object("takeSnapshot")["trigger"] as? String == expected, "errors: \(reply.messages)")
     }
 

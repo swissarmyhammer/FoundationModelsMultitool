@@ -3,11 +3,11 @@
 // and the one change log of each store, which the change stream of the store
 // (HOOKS-1) feeds.
 //
-// Each change of the store is one new checkpoint of one session key: a take,
-// a pending or rollback checkpoint of a rollback, or a change made while the
+// Each change of the store is one new snapshot of one session key: a take,
+// a pending or rollback snapshot of a rollback, or a change made while the
 // key was closed. Sessions that share a working directory share one key, so
 // the feed records one change for EACH host session of the owners of the key
-// that the host knows, whoever made the checkpoint, and each change names that
+// that the host knows, whoever made the snapshot, and each change names that
 // maker (as a host session) as its `owner`. The filters of a subscription read only the session ID of a
 // change, so a subscription filters each change for its viewer at once, and a
 // change that the viewer cannot see is never sent.
@@ -22,15 +22,15 @@ import Synchronization
 // MARK: - The change log
 
 /// One change of the change log of the `snapshots` endpoint: one new
-/// checkpoint of one session.
+/// snapshot of one session.
 struct SnapshotsGraphChangeEvent: Sendable {
-    /// The session whose timeline holds the new checkpoint.
+    /// The session whose timeline holds the new snapshot.
     let sessionId: String
 
-    /// The index of the new checkpoint.
+    /// The index of the new snapshot.
     let index: Int
 
-    /// The session that made the checkpoint: ``sessionId`` itself, or another
+    /// The session that made the snapshot: ``sessionId`` itself, or another
     /// session of the same key.
     let owner: String
 
@@ -42,10 +42,10 @@ struct SnapshotsGraphChangeEvent: Sendable {
 /// The change log of one ``SnapshotStore``, and the task that feeds it with
 /// the change stream of the store.
 ///
-/// The stream of the store carries only the checkpoints that the store adds
+/// The stream of the store carries only the snapshots that the store adds
 /// after the feed subscribes, and the subscription is a call on the actor of
 /// the store, so it ends after the feed is made. ``readyLog`` waits for the
-/// subscription, so each checkpoint after a cursor that ``readyLog`` gives is
+/// subscription, so each snapshot after a cursor that ``readyLog`` gives is
 /// in the log. The log has a random epoch, so a cursor of another feed, for
 /// example of an earlier run, gives `RESYNC_REQUIRED`.
 ///
@@ -108,15 +108,15 @@ final class SnapshotsGraphChangeFeed: Sendable {
         }
     }
 
-    /// Records each new checkpoint as one change for each distinct host
+    /// Records each new snapshot as one change for each distinct host
     /// session of the owners of its key that the host knows, in the order of
     /// the session IDs, until the stream ends or the task is cancelled.
     ///
     /// Each owner of the store maps to its host session, so two Router
     /// sessions of one host session (one before a switch of the model, one
-    /// after) give one change. The maker of the checkpoint maps the same way.
+    /// after) give one change. The maker of the snapshot maps the same way.
     /// A session that the host does not know gives no change, as
-    /// `checkpoints` gives no checkpoint of a session that the host does not
+    /// `checkpoints` gives no snapshot of a session that the host does not
     /// know.
     ///
     /// - Parameters:
@@ -208,12 +208,12 @@ final class SnapshotsGraphChangeFeed: Sendable {
 
 // MARK: - The change type and the arguments
 
-/// The `SnapshotChange` type: one change of the checkpoints, in the shape of
+/// The `SnapshotChange` type: one change of the snapshots, in the shape of
 /// EXTRAS-9 rule 9.
 ///
-/// One change adds one checkpoint, whose id is the `id` of the `Snapshot`
+/// One change adds one snapshot, whose id is the `id` of the `Snapshot`
 /// that `checkpoint(sessionId:index:)` gives. The client queries
-/// `checkpoint` for the rest of the checkpoint.
+/// `checkpoint` for the rest of the snapshot.
 struct SnapshotsGraphChange: Sendable {
     /// The cursor that resumes the subscription after this change.
     let cursor: String
@@ -224,22 +224,22 @@ struct SnapshotsGraphChange: Sendable {
     /// The session whose timeline changed.
     let sessionId: ToolkitID
 
-    /// The session that made the checkpoint: ``sessionId`` itself, or another
+    /// The session that made the snapshot: ``sessionId`` itself, or another
     /// session of the same working directory. `nil` when the viewer cannot see
     /// that other session.
     let owner: ToolkitID?
 
-    /// The checkpoint that the change added.
+    /// The snapshot that the change added.
     let added: [ToolkitID]
 
-    /// The checkpoints that the change changed: none, because a checkpoint
+    /// The snapshots that the change changed: none, because a snapshot
     /// never changes.
     var changed: [ToolkitID] {
         []
     }
 
-    /// The checkpoints that the change removed: none, because the timeline is
-    /// append only; a rollback is a new checkpoint.
+    /// The snapshots that the change removed: none, because the timeline is
+    /// append only; a rollback is a new snapshot.
     var removed: [ToolkitID] {
         []
     }
@@ -248,14 +248,14 @@ struct SnapshotsGraphChange: Sendable {
     ///
     /// - Parameters:
     ///   - entry: The entry, which gives the cursor, the time and the
-    ///     checkpoint.
+    ///     snapshot.
     ///   - context: The context of the subscription, which gives the viewer.
     init(_ entry: ChangeLogEntry<SnapshotsGraphChangeEvent>, for context: SnapshotsGraphContext) {
         cursor = entry.cursor
         at = DateTime(entry.at)
         sessionId = ToolkitID(entry.event.sessionId)
         owner = context.sessions.sees(anchorChain: entry.event.ownerChain) ? ToolkitID(entry.event.owner) : nil
-        added = [SnapshotsGraphCheckpoint.id(sessionId: entry.event.sessionId, index: entry.event.index)]
+        added = [SnapshotsGraphSnapshot.id(sessionId: entry.event.sessionId, index: entry.event.index)]
     }
 }
 

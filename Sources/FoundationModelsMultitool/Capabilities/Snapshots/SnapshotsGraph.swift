@@ -1,5 +1,5 @@
 // `SnapshotsGraph` — the `snapshots` GraphQL endpoint (MT-13): the
-// checkpoints of each session for the clients of the host, over the one
+// snapshots of each session for the clients of the host, over the one
 // `SnapshotStore` that the snapshots capability and `SnapshotHook` share.
 //
 // The schema is in `SnapshotsGraphSchema.swift`, and its change feed and
@@ -12,7 +12,7 @@ import FoundationModelsExtras
 import FoundationModelsHooks
 import GraphQL
 
-/// The `snapshots` GraphQL endpoint: the checkpoint queries and the
+/// The `snapshots` GraphQL endpoint: the snapshot queries and the
 /// `rollbackTimeline` mutation of each session, over one ``SnapshotStore``,
 /// and the standard fields of the group `snapshots` (``catalogGroup``).
 ///
@@ -22,26 +22,26 @@ import GraphQL
 /// gives a resolver that maps a session ID to its session key, and the session
 /// ID is the owner.
 ///
-/// - `Query.checkpoints(sessionId:)` gives the checkpoints of a session, oldest
-///   first, and `Query.checkpoint(sessionId:index:)` gives one checkpoint, or
-///   `null`. The `id` of a checkpoint is `<sessionId>:<index>`, and its
+/// - `Query.checkpoints(sessionId:)` gives the snapshots of a session, oldest
+///   first, and `Query.checkpoint(sessionId:index:)` gives one snapshot, or
+///   `null`. The `id` of a snapshot is `<sessionId>:<index>`, and its
 ///   `changes` give the unified diff of each file that it changed, read only
 ///   when a query selects them.
 /// - `Mutation.rollbackTimeline(input:)` rolls the work tree of a session back
-///   to a checkpoint, and gives the new rollback checkpoint (D95).
+///   to a snapshot, and gives the new rollback snapshot (D95).
 /// - `Query.snapshots(sessionId:filter:first:after:)` gives a page of the
-///   checkpoints of a session, newest first, and `Query.snapshot(id:)` gives
-///   one checkpoint by its id. With no `sessionId`, the page is of the session
+///   snapshots of a session, newest first, and `Query.snapshot(id:)` gives
+///   one snapshot by its id. With no `sessionId`, the page is of the session
 ///   of the call, and empty when the call has no session.
 /// - `Mutation.takeSnapshot(input:)` records the work tree of a session as a
-///   new checkpoint, and `Mutation.rollbackSnapshot(input:)` rolls back to the
-///   checkpoint of an id. The id of a checkpoint is opaque to a caller.
+///   new snapshot, and `Mutation.rollbackSnapshot(input:)` rolls back to the
+///   snapshot of an id. The id of a snapshot is opaque to a caller.
 ///
 /// Its changes follow EXTRAS-9 rule 9: `Query.cursor` gives the cursor of the
 /// newest change, and `Subscription.changes(after:sessionId:)` gives each
-/// change after a cursor, one `SnapshotChange` for each new checkpoint of the
-/// store: a take, a pending or rollback checkpoint of a rollback, or a change
-/// made while the session key was closed. The new checkpoint is `added`, with
+/// change after a cursor, one `SnapshotChange` for each new snapshot of the
+/// store: a take, a pending or rollback snapshot of a rollback, or a change
+/// made while the session key was closed. The new snapshot is `added`, with
 /// the id that `checkpoint(sessionId:index:)` gives. A subscription ends with
 /// `RESYNC_REQUIRED` when a change after its cursor is lost. The endpoint
 /// keeps the newest ``changeLogCapacity`` changes.
@@ -51,8 +51,8 @@ import GraphQL
 ///
 /// The queries read the timeline of the session key from disk with no owner,
 /// so a session whose key is closed (for example a released session) still
-/// gives its checkpoints and their diffs. A session that the resolver does not
-/// know, or whose session key has no timeline, gives no checkpoint. A rollback
+/// gives its snapshots and their diffs. A session that the resolver does not
+/// know, or whose session key has no timeline, gives no snapshot. A rollback
 /// needs the session key open for the session: a released or unknown session
 /// gives the `NOT_FOUND` of the toolkit.
 ///
@@ -62,7 +62,7 @@ import GraphQL
 /// - It reads the timeline, and gets the changes, of only the sessions that it
 ///   owns or that its connection started.
 /// - It rolls back only the sessions that it owns.
-/// - It gets the `owner` of a checkpoint only when it can see that session in
+/// - It gets the `owner` of a snapshot only when it can see that session in
 ///   the `sessions` endpoint: also a subagent of its session, or a session that
 ///   its session started. This rule needs the session directory of the host, and
 ///   it opens no timeline.
@@ -102,7 +102,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// feeds; each endpoint over the store shares it.
     private let changes: SnapshotsGraphChangeFeed
 
-    /// Reads the diff of one file of one checkpoint, for `Snapshot.changes`.
+    /// Reads the diff of one file of one snapshot, for `Snapshot.changes`.
     private let diff: SnapshotsGraphDiffProvider
 
     /// Gives the sessions of an external client at each event of a
@@ -153,7 +153,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///     shows to it, for example a subagent of its session. With `nil` — the
     ///     default — the `owner` is null for a session that the client does not
     ///     own and that its connection did not start. The directory opens no
-    ///     timeline: the client reads the same checkpoints with and without it.
+    ///     timeline: the client reads the same snapshots with and without it.
     ///     The change log of a store reads the directory of the first endpoint
     ///     over the store.
     public init(
@@ -183,7 +183,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///     `nil`.
     ///   - changeLogCapacity: The number of the newest changes that a new
     ///     change log of the store keeps.
-    ///   - diff: Reads the diff of one file of one checkpoint for
+    ///   - diff: Reads the diff of one file of one snapshot for
     ///     `Snapshot.changes`, or `nil` for
     ///     `SnapshotStore.diff(sessionKey:index:path:)` of `store`.
     init(
@@ -237,7 +237,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
 
     /// Starts one GraphQL subscription: `changes(after:sessionId:)`, or its
     /// alias `snapshotChanges`. The stream gives one response for each new
-    /// checkpoint that the viewer can see, and ends with one
+    /// snapshot that the viewer can see, and ends with one
     /// `RESYNC_REQUIRED` response when a change after the cursor is lost. With
     /// an access source, each event reads the sessions of an external client
     /// again.
@@ -308,7 +308,7 @@ enum SnapshotsGraphError: CodedError, Equatable {
     /// `NO_TIMELINE`: the session key has no snapshot timeline.
     case noTimeline
 
-    /// `INVALID_CHECKPOINT`: the timeline has no checkpoint with the index.
+    /// `INVALID_CHECKPOINT`: the timeline has no snapshot with the index.
     case invalidCheckpoint(index: Int)
 
     /// `WORKING_DIRECTORY_MISMATCH`: the snapshots of the session key belong
@@ -319,7 +319,7 @@ enum SnapshotsGraphError: CodedError, Equatable {
     /// session read it.
     case conflictingTimeline
 
-    /// `UNREADABLE_TIMELINE`: the timeline holds a checkpoint that cannot be
+    /// `UNREADABLE_TIMELINE`: the timeline holds a snapshot that cannot be
     /// read.
     case unreadableTimeline
 
@@ -332,7 +332,7 @@ enum SnapshotsGraphError: CodedError, Equatable {
     case invalidSessionKey
 
     /// `FILE_NOT_IN_CHECKPOINT`: the path is not one of the files that the
-    /// checkpoint changed.
+    /// snapshot changed.
     case fileNotInCheckpoint(path: String)
 
     /// The last sentence of each message after which the session gets no
