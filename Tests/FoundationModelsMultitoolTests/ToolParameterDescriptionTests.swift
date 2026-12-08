@@ -28,7 +28,7 @@ struct ToolParameterDescriptionTests {
     // MARK: - The tools
 
     /// Each tool of the package: the tools of each capability, the verb of each
-    /// operation, `runCode`, `searchTools`, and the `files`, `shell`,
+    /// operation, `runCode`, `searchTools`, `graphql`, and the `files`, `shell`,
     /// `snapshots` and `web` operation tools, which no builder mounts yet.
     ///
     /// - Returns: The tools.
@@ -61,8 +61,8 @@ struct ToolParameterDescriptionTests {
             try tool.operationDescriptors.map { try OperationVerbTool(parent: tool, descriptor: $0) }
         }
         let registry = try builder.buildRegistry()
-        return registered + verbs
-            + [MultiTool(registry: registry), try SearchToolsTool(registry: registry, selection: nil)]
+        // The mount of a session: `searchTools`, `runCode` and `graphql`.
+        return registered + verbs + (try registry.makeSessionToolsAndStaging(selection: nil).tools)
     }
 
     /// The paths of the properties with no description in a JSON schema.
