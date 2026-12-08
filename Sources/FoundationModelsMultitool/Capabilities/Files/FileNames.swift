@@ -117,9 +117,15 @@ enum FileNames {
     /// SWE-bench run bench24-1023, where the model called
     /// `tools.files.read({ file: "…" })` and got "missing its required
     /// argument \"path\"".
-    static let pathAliases = [
-        "file", "filePath", "filename", "dir", "directory", "folder", "dirpath", "pathname",
-    ]
+    static let pathAliases = fileNameAliases + folderNameAliases
+
+    /// The names of ``pathAliases`` that name a file. The file that an export
+    /// of a session writes takes only these.
+    static let fileNameAliases = ["file", "filePath", "filename", "pathname"]
+
+    /// The names of ``pathAliases`` that name a folder. A folder is no file
+    /// that a verb writes.
+    static let folderNameAliases = ["dir", "directory", "folder", "dirpath"]
 
     /// The names of the pattern of a search that each tool took before the
     /// alias tables.

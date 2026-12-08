@@ -41,11 +41,9 @@ struct SessionNamesTests {
         "cursor": ["after"],
     ]
 
-    /// The names of a path of the files that the file of an export takes:
-    /// each one but `folder`, which is the folder of a session.
-    private static let exportPathAliases = [
-        "file", "filePath", "filename", "dir", "directory", "dirpath", "pathname",
-    ]
+    /// The names of a file that the file of an export takes and that its
+    /// `path` does not have already. A folder is not the file of an export.
+    private static let exportPathAliases = ["filePath", "pathname"]
 
     /// The table of the noun `session`.
     private static let session = NounAliasTable(

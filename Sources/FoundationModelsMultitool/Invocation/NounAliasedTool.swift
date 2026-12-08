@@ -28,11 +28,11 @@ protocol NounAliasedTool: Tool {
     /// The default has none.
     var declaredArgumentAliases: [String: [String]] { get }
 
-    /// The parameters whose aliases a call does not take, with the arguments
-    /// that the call gives by the name of the schema. The default has none.
+    /// The parameters whose aliases a call does not take, with the
+    /// parameters that the call gives. The default has none.
     ///
-    /// - Parameter names: The arguments that the call gives, by the name in
-    ///   the schema.
+    /// - Parameter names: The parameters that the call gives, by their name
+    ///   in any case or separator, or by an alias of one parameter.
     /// - Returns: The parameters.
     func parametersWithNoAlias(besides names: Set<String>) -> Set<String>
 }

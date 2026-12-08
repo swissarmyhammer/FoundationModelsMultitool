@@ -123,6 +123,23 @@ struct SessionsToolExportTests {
         #expect(Self.text(of: Self.callerFileName, in: folder) == Self.markdown)
     }
 
+    @Test(
+        "a call with no op and the name of a folder runs no export, and writes no file",
+        arguments: [#"{"dir": "notes"}"#, #"{"directory": "x"}"#])
+    func aCallWithNoOpExportsNothing(_ json: String) async throws {
+        let directory = InMemorySessionDirectory()
+        let folder = Self.makeFolder()
+        let exporter = RecordingTranscriptExporter(text: Self.markdown)
+        let tool = try SessionsTool(directory: directory, exporter: exporter)
+
+        let answer = try await Fixtures.asCaller(in: directory, title: Self.callerTitle, folder: folder) { _ in
+            try await tool.call(arguments: GeneratedContent(json: json))
+        }
+
+        #expect(await exporter.requests.isEmpty, "answer: \(answer)")
+        #expect(Self.names(in: folder) == [], "answer: \(answer)")
+    }
+
     @Test("export session with no id exports the caller session")
     func exportWithNoIDExportsTheCaller() async throws {
         let directory = InMemorySessionDirectory()

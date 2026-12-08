@@ -55,9 +55,8 @@ struct ArgumentAliases {
     ///   - tool: The tool that the call goes to.
     ///   - parameters: The names of the parameters, from the schema of the
     ///     tool.
-    ///   - given: The parameters that the call gives by their name, in any
-    ///     case or separator.
-    init(tool: any Tool, parameters: [String], given: Set<String>) {
+    ///   - keys: The names that the call gives.
+    init(tool: any Tool, parameters: [String], keys: Set<String>) {
         parameterOfName = Dictionary(parameters.map { (OperationKeys.normalized($0), $0) }) { first, _ in first }
         guard let aliased = tool as? any NounAliasedTool else {
             parameterOfAlias = [:]
@@ -65,11 +64,11 @@ struct ArgumentAliases {
             ranks = [:]
             return
         }
-        let excluded = aliased.parametersWithNoAlias(besides: given)
+        let allRenames = Self.renames(of: parameters, for: aliased)
+        let named = Self.parametersNamed(by: keys, among: parameters, renames: allRenames)
+        let excluded = aliased.parametersWithNoAlias(besides: named)
         let aliasedParameters = parameters.filter { !excluded.contains($0) }
-        let renames = OperationResolver().argumentRenames(
-            verb: aliased.aliasVerb, parameters: aliasedParameters,
-            declaredAliases: aliased.declaredArgumentAliases, in: aliased.aliasTable)
+        let renames = excluded.isEmpty ? allRenames : Self.renames(of: aliasedParameters, for: aliased)
         parameterOfAlias = Dictionary(renames.renames.map { (OperationKeys.normalized($0.key), $0.value) }) {
             first, _ in first
         }
@@ -80,6 +79,36 @@ struct ArgumentAliases {
             uniqueKeysWithValues: aliasedParameters.map { parameter in
                 (parameter, Self.ranks(of: parameter, for: aliased))
             })
+    }
+
+    /// The renames of the aliases of some parameters of a tool.
+    ///
+    /// - Parameters:
+    ///   - parameters: The parameters.
+    ///   - tool: The tool.
+    /// - Returns: The renames and the conflicts.
+    private static func renames(of parameters: [String], for tool: any NounAliasedTool) -> ArgumentRenames {
+        OperationResolver().argumentRenames(
+            verb: tool.aliasVerb, parameters: parameters, declaredAliases: tool.declaredArgumentAliases,
+            in: tool.aliasTable)
+    }
+
+    /// The parameters that the names of a call give: by the name of the
+    /// parameter in any case or separator, or by an alias of one parameter.
+    /// For example, `oldText` gives `find` in `files.edit`.
+    ///
+    /// - Parameters:
+    ///   - keys: The names that the call gives.
+    ///   - parameters: The names of the parameters.
+    ///   - renames: The renames of the aliases of each parameter.
+    /// - Returns: The parameters.
+    private static func parametersNamed(
+        by keys: Set<String>, among parameters: [String], renames: ArgumentRenames
+    ) -> Set<String> {
+        let forms = Set(keys.map(OperationKeys.normalized))
+        let byName = parameters.filter { forms.contains(OperationKeys.normalized($0)) }
+        let byAlias = renames.renames.filter { forms.contains(OperationKeys.normalized($0.key)) }.map(\.value)
+        return Set(byName + byAlias)
     }
 
     /// The rank of each alias of one parameter.

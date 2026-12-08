@@ -551,9 +551,8 @@ public enum ToolInvoker {
         else { return content }
         let unknown = Set(contentProperties.keys).subtracting(properties.keys)
         guard !unknown.isEmpty else { return content }
-        let callForms = Set(contentProperties.keys.map(OperationKeys.normalized))
-        let named = Set(properties.keys.filter { callForms.contains(OperationKeys.normalized($0)) })
-        let aliases = ArgumentAliases(tool: tool, parameters: properties.keys.sorted(), given: named)
+        let aliases = ArgumentAliases(
+            tool: tool, parameters: properties.keys.sorted(), keys: Set(contentProperties.keys))
         var absent = Set(properties.keys).subtracting(contentProperties.keys)
         var claims: [String: [ArgumentAliases.Claim]] = [:]
         var ambiguous: [String] = []

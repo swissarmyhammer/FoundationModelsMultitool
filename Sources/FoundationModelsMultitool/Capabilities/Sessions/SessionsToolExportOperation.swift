@@ -40,6 +40,9 @@ struct SessionExportOptions: Sendable {
 
 /// Writes the transcript of a session to a Markdown file in the session
 /// folder (`export session`).
+///
+/// A call names the operation: the resolver does not infer it from the keys
+/// of a call with no op, because a write never runs from a guess.
 @Generable
 @Operation(
     verb: "export", noun: "session",
@@ -47,7 +50,7 @@ struct SessionExportOptions: Sendable {
         Write the transcript of a session to a Markdown file in the session folder, over an existing file only with \
         replace true. Gives the path of the file, the number of lines and the title, not the text: to see the text, \
         read the file.
-        """, facts: [.change])
+        """, isInferable: false, facts: [.change])
 struct ExportSession {
     /// The session to export: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)

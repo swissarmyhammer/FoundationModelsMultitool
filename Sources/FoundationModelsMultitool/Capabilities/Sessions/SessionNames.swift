@@ -199,18 +199,20 @@ enum SessionNames {
     /// The parameter of the file that an export writes.
     private static let exportPathParameter = "path"
 
-    /// The names of a path of the files (``FileNames/pathAliases``) that the
-    /// file of an export takes: each one that is no parameter of the noun.
-    /// `folder` is the folder of a session, so it is not the file of an
-    /// export, and a call with no op and a `folder` does not fit `export
+    /// The names of a file (``FileNames/fileNameAliases``) that the file of
+    /// an export takes: each one that is no parameter of the noun and no
+    /// alias that `path` has already. A folder (`dir`, `folder` and the other
+    /// names of ``FileNames/folderNameAliases``) is not the file of an
+    /// export, so a call with no op and a `dir` does not fit `export
     /// session`.
     ///
     /// - Parameter parameters: The parameters of the noun `session`, with
     ///   their aliases.
     /// - Returns: The names, in the order of the list.
     private static func exportPathAliases(besides parameters: [String: [String]]) -> [String] {
-        FileNames.pathAliases.filter { alias in
-            !parameters.keys.contains { NameMatcher.hasSameWords($0, as: alias) }
+        let taken = Array(parameters.keys) + (parameters[exportPathParameter] ?? [])
+        return FileNames.fileNameAliases.filter { alias in
+            !taken.contains { NameMatcher.hasSameWords($0, as: alias) }
         }
     }
 

@@ -13,8 +13,9 @@
 // of the host, takes no alias now: only its own names in another case or
 // separator. A name that is an alias of two parameters that a call does not
 // give stops the call with a corrective that names the two parameters. And
-// `folder` is no longer the `path` of `sessions.exportSession`: it is the
-// folder of a session (``changedPairs``).
+// a name of a folder (`folder`, `dir`, `directory`, `dirpath`) is no longer
+// the `path` of `sessions.exportSession`: a folder is not the file of an
+// export (``changedPairs``).
 
 import Foundation
 import FoundationModels
@@ -197,11 +198,13 @@ struct SharedArgumentAliasTests {
         return Set(schema?.properties.map { Array($0.keys) } ?? [])
     }
 
-    /// The old pairs that change on purpose: `folder` is a parameter of the
-    /// noun `session`, so it is not the file of an export.
-    static let changedPairs = [OldArgumentAlias(verb: "sessions.exportSession", alias: "folder", parameter: "path")]
+    /// The old pairs that change on purpose: a name of a folder is not the
+    /// file of an export.
+    static let changedPairs = FileNames.folderNameAliases.map { alias in
+        OldArgumentAlias(verb: "sessions.exportSession", alias: alias.lowercased(), parameter: "path")
+    }
 
-    @Test("folder is not the path of the export of a session", arguments: changedPairs)
+    @Test("a name of a folder is not the path of the export of a session", arguments: changedPairs)
     func eachChangedPairDoesNotRename(_ pair: OldArgumentAlias) throws {
         let tool = try #require(try Self.verbs()[pair.verb])
 
@@ -369,5 +372,19 @@ struct SharedArgumentAliasTests {
                 code: #"return String(await tools.files.exists({ file: "first.txt", filePath: "absent.txt" }));"#))
 
         #expect(output.contains("true"), "output: \(output)")
+    }
+
+    @Test("a call that gives find by an alias keeps text out of the content of an edit")
+    func findByAnAliasKeepsTextOutOfTheContent() throws {
+        let edit = try #require(try Self.verbs()["files.edit"])
+        let call = Self.arguments(["path": "a.txt", "oldText": "a", "newText": "b", "text": "c"])
+
+        let renamed = try ToolInvoker.renamingArguments(call, for: edit)
+
+        guard case .structure(let properties, _) = renamed.kind else {
+            Issue.record("the arguments are no structure")
+            return
+        }
+        #expect(Set(properties.keys) == ["path", "find", "replace", "text"])
     }
 }

@@ -124,7 +124,7 @@ same path guard and the same change journal:
 
   | Parameter | Aliases |
   |---|---|
-  | `path` | `file`, `filePath`, `filename`, `dir`, `directory`, `folder`, `dirpath`, `pathname`, `id`, `fileId`, `fileID` |
+  | `path` | `file`, `filePath`, `filename`, `pathname`, `dir`, `directory`, `folder`, `dirpath`, `id`, `fileId`, `fileID` |
   | `content` | `text` |
   | `pattern` | `query`, `regex`, `regexp`, `search`, `expression` |
   | `find` | `oldText`, `oldString`, `old`, `search`, `from`, `before`, `original` |
@@ -136,7 +136,8 @@ same path guard and the same change journal:
   `{ file: "a.txt", id: "7" }` is the file `a.txt`, and `{ file, filePath }` uses
   `file`. The git verbs and the export of a session take the same names of a
   path, in the same order. In `edit`, `text` is the content only when the call
-  has no `find`, in any case (`Find` is `find`).
+  gives no `find` by any of its names: `Find`, `oldText`, `oldString`, `search`
+  and the others of this table.
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
   `excludePatterns` of the host, as their verbs do.
 - An error of the endpoint has one of these codes:
@@ -586,9 +587,10 @@ These are the operations that a session has as each catalog noun has them:
   `addSession`. Its input has `agentId` and `cwd`.
 
 The `path` of `export session` and of `Session.export` takes the names of a
-path of the files, in their order: `file`, `filePath`, `filename`, `dir`,
-`directory`, `dirpath` and `pathname`. `folder` is not one of them: it is the
-folder of a session.
+file of the files that it has not already: `filePath` and `pathname`, after
+`file` and `fileName`. A folder (`dir`, `directory`, `folder`, `dirpath`) is not
+the file of an export. A call must name `export session` in `op`: the tool does
+not infer a write from the keys of a call.
 
 These are the operations that only a session has:
 
