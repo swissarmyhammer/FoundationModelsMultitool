@@ -1,6 +1,7 @@
 // The mutations of the `sessions` GraphQL endpoint (MT-10, EXTRAS-9 rule 7):
 // `addSession`, `startSession`, `updateSession`, `tagSession`, `untagSession`,
-// `removeSession`, `forkSession`, `sendMessage` and `replyMessage`. A change of
+// `removeSession`, `forkSession`, `sendMessage`, `replyMessage` and
+// `updateMessage`. A change of
 // the title, of the pin and of the archive state is a field of
 // `updateSession` (TestudoApp D250). The share mutations
 // `addShare`, `updateShare` and `removeShare` are in
@@ -76,6 +77,10 @@ struct SessionsGraphMutation: Sendable {
     /// `replyMessage`.
     static let reply = Self(ReplyMessage.self)
 
+    /// `updateMessage`: the catalog contract gives this name to the mutation
+    /// of `edit message`.
+    static let updateMessage = Self(EditMessage.self, named: "updateMessage")
+
     /// `addShare` (D208 (k), TestudoApp D250).
     static let addShare = Self(AddShare.self)
 
@@ -94,7 +99,7 @@ struct SessionsGraphMutation: Sendable {
 
     /// Each mutation of the endpoint.
     static let all = [
-        add, start, edit, tag, untag, remove, fork, send, reply,
+        add, start, edit, tag, untag, remove, fork, send, reply, updateMessage,
         addShare, updateShare, removeShare, continueExternalSession, rebuildExternalIndex,
     ]
 
@@ -149,6 +154,12 @@ enum SessionsGraphText {
     static let externalStart = """
         An external client cannot start a session: only a device of the user starts one. \
         Send a message to a session that you can see instead.
+        """
+
+    /// The corrective of a mark of a message by an external client.
+    static let externalMarkRead = """
+        An external client cannot mark a message read: only a device of the user or the session itself marks one. \
+        Query inbox to read the messages as they are.
         """
 
     /// The corrective of a continue of an external session by an external
@@ -635,6 +646,41 @@ extension SessionsGraphResolver {
         }
     }
 
+    /// Resolves `Mutation.updateMessage`: marks a message read, or that
+    /// message and each unread message before it, as `edit message` does.
+    ///
+    /// An external client cannot mark a message. A device of the user marks
+    /// the messages of each session that it can see. A call of the agent
+    /// marks only the messages to its caller session.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The input object.
+    /// - Returns: The messages that the call marked read, the oldest first.
+    /// - Throws: The coded error of a refusal, and each other error of the
+    ///   directory.
+    func updateMessage(
+        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphEditMessageInput>
+    ) async throws -> [SessionsGraphMessage] {
+        let input = arguments.input
+        return try await Self.coding {
+            guard !context.viewerIsExternal else {
+                throw SessionsRefusal(.externalClientReadOnly, SessionsGraphText.externalMarkRead)
+            }
+            let reader = try context.actor(of: .updateMessage)
+            let recipient = try SessionsToolInput.requiredSessionID(
+                input.sessionId.text, parameter: SessionsToolText.sessionIDParameter)
+            if case .session(let callerID) = reader {
+                try SessionsToolContext.requireCaller(recipient, callerID: callerID)
+            }
+            guard let target = try await SessionsGraphSession.visible(recipient, in: context) else {
+                throw GraphQLToolkitError.notFound(kind: Self.sessionKind, id: recipient.ulidString)
+            }
+            let mark = try SessionsToolContext.readMark(of: input.id.text, read: input.read, upTo: input.upTo)
+            return try await context.actions.markRead(mark, of: recipient).map { SessionsGraphMessage($0, to: target) }
+        }
+    }
+
     /// Makes the changes of a mutation on the session of an id argument.
     ///
     /// The viewer must own the session (section 11.3). For a change of only
@@ -970,6 +1016,28 @@ extension SessionsGraphAPI {
         .description("A reply to a message that a session got. It goes to the session that sent the message.")
     }
 
+    /// The `UpdateMessageInput` input object.
+    ///
+    /// - Returns: The input object.
+    static func editMessageInput() -> SchemaType {
+        Input(SessionsGraphEditMessageInput.self, as: SessionsGraphMutation.updateMessage.inputName) {
+            InputField("id", at: \.id).description("The id of the message to mark.")
+            InputField("sessionId", at: \.sessionId)
+                .description(
+                    "The session that got the message, in any letter case. A session that you cannot see is "
+                        + "NOT_FOUND. A call of the agent gives only its own session.")
+            InputField("read", at: \.read)
+                .description(
+                    "True marks the message read: it never starts a turn. False is INVALID_SESSION: a read message "
+                        + "cannot become unread.")
+            InputField("upTo", at: \.upTo)
+                .description(
+                    "True also marks each unread message that came before this one. A message that came after it "
+                        + "stays unread. None: false.")
+        }
+        .description("A message to mark read, and the session that got it.")
+    }
+
     /// The text of the description of the archive of a session.
     private static let archiveDescription =
         "Archives a session: stops all its work, also its background runs, and hides it from the lists. It is not "
@@ -1028,6 +1096,13 @@ extension SessionsGraphAPI {
                 input: "The session that got the message, the message and the text.",
                 description: "Replies to a message that a session got, from you. \(receiptsDescription) "
                     + ownedTargetRule),
+            mutationField(
+                .updateMessage, at: SessionsGraphResolver.updateMessage,
+                input: "The message, the session that got it, and the mark.",
+                description: "Marks a message to a session read, and with upTo also each unread message before it: a "
+                    + "marked message never starts a turn. An external client cannot mark a message. Gives the "
+                    + "messages that the call marked read, the oldest first; a message that was read already is not "
+                    + "in the list."),
         ] + shareMutationFields() + [continueExternalMutationField(), rebuildExternalIndexMutationField()]
     }
 

@@ -587,6 +587,7 @@ These are the operations that only a session has:
 | `send message` | none | `Mutation.sendMessage` | `send` |
 | `reply message` | none | `Mutation.replyMessage` | `reply` |
 | `read inbox` | none | `Query.inbox` | none |
+| `edit message` | none | `Mutation.updateMessage` | `editMessage` |
 | none | none | `Query.sessionPage` | `sessionsPage`, `pagedSessions` |
 | none | none | `Query.pinnedSessions` | none |
 | none | none | `Query.recentSessions` | none |
@@ -604,6 +605,14 @@ These are the operations that only a session has:
   the entry of a search hit.
 - `read inbox` reads the messages to the caller and marks them read. `Query.inbox`
   marks nothing.
+- `edit message` with `read: true` marks one message to the caller read, and with
+  `upTo: true` also each unread message that came before it. A message that came
+  after it stays unread. A marked message never starts a turn. `read: false` is
+  refused, because a read message cannot become unread. In the tool, and in a call
+  of the agent to the endpoint, `sessionId` can name only the caller session. A
+  device of the user marks the messages of each session that it can see, and an
+  external client cannot mark a message. `updateMessage` gives the messages that
+  the call marked read; a message that was read already is not in the list.
 
 An external session is a session of another agent, for example of Codex. The host
 reads them from its index:
@@ -640,7 +649,8 @@ The parameters have these aliases, in the tool and in the endpoint:
 | `search sessions` | `archived` | `includeArchived` |
 | a message | `to` | `address`, `target`, `recipient` |
 | a message | `message` | `text`, `content`, `body` |
-| a message | `inReplyTo` | `messageId`, `replyTo`, `id` |
+| a message | `inReplyTo` | `messageId`, `replyTo` |
+| a message | `sessionId` | `sessionID`, `session` |
 | a message | `fromSession` (only the endpoint) | `fromSessionId`, `from_session` |
 | the inbox | `sessionId` (only the endpoint) | `id`, `session` |
 | an external session | `source` | `agent`, `from` |

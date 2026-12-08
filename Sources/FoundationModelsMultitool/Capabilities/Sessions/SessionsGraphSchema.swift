@@ -92,8 +92,8 @@ struct SessionsGraphResolver: Sendable {
 
     /// Resolves `Query.inbox`: the unread messages to a session, the oldest
     /// first. The query never marks a message read (D72): only the `read
-    /// inbox` op of the `sessions` tool does, because only the target
-    /// session reads its inbox to act on it.
+    /// inbox` and `edit message` ops of the `sessions` tool and the
+    /// `updateMessage` mutation do.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the visibility.
@@ -345,6 +345,7 @@ struct SessionsGraphAPI: API {
                 forkInput()
                 sendInput()
                 replyInput()
+                editMessageInput()
                 shareType()
                 removeSharePayloadType()
                 addShareInput()

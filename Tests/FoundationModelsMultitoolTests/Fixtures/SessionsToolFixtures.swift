@@ -110,6 +110,48 @@ enum SessionsToolFixtures {
         GeneratedContent(properties: [("op", op)] + fields, uniquingKeysWith: { _, new in new })
     }
 
+    /// The client id of the user that sends each message of
+    /// ``sendUserMessages(_:to:in:)``.
+    static let userClientID = "client-device"
+
+    /// The text of each message of ``sendUserMessages(_:to:in:)``.
+    static let userMessageText = "Please check the build."
+
+    /// Sends `count` messages from the user ``userClientID`` to `recipient`.
+    ///
+    /// - Parameters:
+    ///   - count: The count of the messages.
+    ///   - recipient: The session that gets the messages.
+    ///   - directory: The directory.
+    /// - Returns: The ids of the messages, in the order of delivery.
+    /// - Throws: What the directory throws, or an error when a send made no
+    ///   message.
+    static func sendUserMessages(
+        _ count: Int, to recipient: ULID, in directory: InMemorySessionDirectory
+    ) async throws -> [MailID] {
+        var ids: [MailID] = []
+        // A loop and not a `map`: each send awaits the directory.
+        for _ in 0..<count {
+            let receipts = try await directory.send(
+                OutgoingSessionMessage(
+                    from: .user(clientID: userClientID), to: .session(recipient), text: userMessageText))
+            ids.append(try #require(receipts.first?.messageID))
+        }
+        return ids
+    }
+
+    /// The ids of the unread messages to `id`. The read does not mark them
+    /// read.
+    ///
+    /// - Parameters:
+    ///   - id: The session id.
+    ///   - directory: The directory.
+    /// - Returns: The ids, in the order of delivery.
+    /// - Throws: What `inbox(of:markRead:)` throws.
+    static func unreadIDs(to id: ULID, in directory: InMemorySessionDirectory) async throws -> [MailID] {
+        try await directory.inbox(of: id, markRead: false).map(\.id)
+    }
+
     /// Runs `body` with the context of a stub run bound, after it registers a
     /// session with the id of that run in `directory`.
     ///

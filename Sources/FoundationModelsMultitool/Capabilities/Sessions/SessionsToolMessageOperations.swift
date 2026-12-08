@@ -1,5 +1,5 @@
-// The message operations of the `sessions` tool: `send message` and
-// `reply message` (session.md sections 8.2, 9 and 10).
+// The message operations of the `sessions` tool: `send message`,
+// `reply message` and `edit message` (session.md sections 8.2, 9 and 10).
 //
 // Each operation acts for the caller session: a call with no caller gives a
 // corrective, as section 8.2 says. The directory applies the address rules,
@@ -10,9 +10,10 @@
 // ``SessionsToolContext/answer(asCallerOf:_:)`` catches each error and gives
 // ``SessionsToolText/corrective(for:)``.
 //
-// The work of each send is in the extension of ``SessionsToolContext`` at the
-// end of this file, which the `sendMessage` and `replyMessage` mutations of
-// the `sessions` endpoint call too (MT-10).
+// The work of each send and of each mark is in the extension of
+// ``SessionsToolContext`` at the end of this file, which the `sendMessage`,
+// `replyMessage` and `updateMessage` mutations of the `sessions` endpoint call
+// too (MT-10).
 //
 // TODO(MT-7): declare the risk facts of session.md section 8.3 on each
 // operation (`send message` and `reply message` each send to another agent),
@@ -104,7 +105,107 @@ extension ReplyMessage {
     }
 }
 
+/// Marks a message to the caller session read, or that message and each
+/// unread message before it (`edit message`).
+@Generable
+@Operation(
+    verb: "edit", noun: "message",
+    description: """
+        Mark a message to your session read, after which it never starts a turn. With upTo true, also mark each \
+        unread message that came before it; a message that came after it stays unread. A read message cannot become \
+        unread. Gives the ids of the messages that the call marked.
+        """, facts: [.change])
+struct EditMessage {
+    /// The id of the message to mark.
+    @Guide(description: "The id of a message to your session, from readInbox.")
+    var id: String
+
+    /// The session that got the message, or `nil` for the caller session.
+    @Guide(
+        description: "Optional. The session that got the message: only your own session. The default is your session.")
+    var sessionId: String?
+
+    /// Whether the message is read. Only `true` is accepted.
+    @Guide(description: "True marks the message read. False is refused: a read message cannot become unread.")
+    var read: Bool
+
+    /// Whether each unread message before the message is marked too.
+    @Guide(
+        description: "Optional. True also marks each unread message that came before this one. The default is false.")
+    var upTo: Bool?
+}
+
+extension EditMessage {
+    /// Marks the message `id` to the caller read, and with `upTo` each
+    /// unread message to the caller before it.
+    ///
+    /// - Parameter context: The shared context of the tool.
+    /// - Returns: The ids of the messages that the call marked read. A
+    ///   corrective for a call with no caller, a `sessionId` that is not the
+    ///   caller session, `read` false, a text that is not a message id, an id
+    ///   that no message to the caller has, or an error of the directory.
+    func execute(in context: SessionsToolContext) async throws -> String {
+        await context.answer(asCallerOf: Self.opString) { callerID in
+            let recipient = try await context.sessionID(referencedBy: sessionId, defaultingTo: callerID)
+            try SessionsToolContext.requireCaller(recipient, callerID: callerID)
+            let mark = try SessionsToolContext.readMark(of: id, read: read, upTo: upTo)
+            return SessionsToolText.markedRead(try await context.markRead(mark, of: recipient), by: mark)
+        }
+    }
+}
+
 extension SessionsToolContext {
+    /// The mark of `edit message` and of the `updateMessage` mutation.
+    ///
+    /// - Parameters:
+    ///   - text: The text of the id of the message.
+    ///   - read: The `read` of the call. Only `true` makes a mark.
+    ///   - upTo: True to mark each unread message before the message too, or
+    ///     `nil` for false.
+    /// - Returns: The mark.
+    /// - Throws: ``SessionsRefusal`` for `read` false and for a text that is
+    ///   not a message id.
+    static func readMark(of text: String, read: Bool, upTo: Bool?) throws(SessionsRefusal) -> SessionMessageMark {
+        guard read else {
+            throw SessionsRefusal(.invalidSession, SessionsToolText.unreadMark)
+        }
+        let id = try SessionsToolInput.messageID(text)
+        return upTo == true ? .throughMessage(id) : .message(id)
+    }
+
+    /// Checks that the agent marks only the messages to its own session.
+    ///
+    /// - Parameters:
+    ///   - recipient: The session that got the messages to mark.
+    ///   - callerID: The caller session.
+    /// - Throws: ``SessionsRefusal`` when `recipient` is not the caller
+    ///   session.
+    static func requireCaller(_ recipient: ULID, callerID: ULID) throws(SessionsRefusal) {
+        guard recipient == callerID else {
+            throw SessionsRefusal(.invalidSession, SessionsToolText.notCallerMessages(recipient, callerID: callerID))
+        }
+    }
+
+    /// Marks the messages of `mark` to `recipient` read, for `edit message`
+    /// and the `updateMessage` mutation. A marked message never starts a
+    /// turn.
+    ///
+    /// - Parameters:
+    ///   - mark: The messages to mark.
+    ///   - recipient: The session that got the messages.
+    /// - Returns: The messages that the call made read, the oldest first,
+    ///   each with its read flag set.
+    /// - Throws: `SessionDirectoryError.unknownMessage` when no message to
+    ///   `recipient` has the id of the mark, and each other error of
+    ///   `SessionDirectory.markRead(_:of:)`.
+    func markRead(_ mark: SessionMessageMark, of recipient: ULID) async throws -> [SessionMessage] {
+        try await directory.markRead(mark, of: recipient).map { message in
+            var marked = message
+            marked.isRead = true
+            return marked
+        }
+    }
+
     /// Sends `text` from `sender` to `address`, for `send message`,
     /// `reply message` and the `sendMessage` and `replyMessage` mutations.
     ///

@@ -684,6 +684,27 @@ input ReplyMessageInput {
   message: String!
 }
 
+"""A message to mark read, and the session that got it."""
+input UpdateMessageInput {
+  """The id of the message to mark."""
+  id: ID!
+
+  """
+  The session that got the message, in any letter case. A session that you cannot see is NOT_FOUND. A call of the agent gives only its own session.
+  """
+  sessionId: ID!
+
+  """
+  True marks the message read: it never starts a turn. False is INVALID_SESSION: a read message cannot become unread.
+  """
+  read: Boolean!
+
+  """
+  True also marks each unread message that came before this one. A message that came after it stays unread. None: false.
+  """
+  upTo: Boolean
+}
+
 """
 The link and the state of the share of a session over iCloud sharing, never its content.
 """
@@ -1257,6 +1278,14 @@ type Mutation {
     """The session that got the message, the message and the text."""
     input: ReplyMessageInput!
   ): [SendReceipt!]!
+
+  """
+  Marks a message to a session read, and with upTo also each unread message before it: a marked message never starts a turn. An external client cannot mark a message. Gives the messages that the call marked read, the oldest first; a message that was read already is not in the list.
+  """
+  updateMessage(
+    """The message, the session that got it, and the mark."""
+    input: UpdateMessageInput!
+  ): [Message!]!
 
   """
   Shares a session as a read-only link over iCloud sharing. A session that has a share gives SHARE_EXISTS, with no change. Gives the share: the link and the state, not the content. SHARING_UNAVAILABLE when this server cannot share a session.

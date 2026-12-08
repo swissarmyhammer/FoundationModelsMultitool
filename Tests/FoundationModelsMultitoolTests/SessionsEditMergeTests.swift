@@ -26,8 +26,9 @@ struct SessionsEditMergeTests {
     private static let editOp = "edit session"
 
     /// The number of operations of the tool: 27 before, less the five
-    /// one-field operations, with `show share` as the fourth share operation.
-    private static let operationCount = 23
+    /// one-field operations, with `show share` as the fourth share operation,
+    /// and `edit message`.
+    private static let operationCount = 24
 
     /// The op strings that the tool does not have now.
     private static let removedOps = [
@@ -65,7 +66,7 @@ struct SessionsEditMergeTests {
 
     // MARK: - The operations
 
-    @Test("the tool has 23 operations, and none of the five one-field operations")
+    @Test("the tool has 24 operations, and none of the five one-field operations")
     func theToolHasNoOneFieldOperation() throws {
         let opStrings = SessionsTool.operations.map(\.opString)
 

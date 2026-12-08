@@ -178,7 +178,8 @@ struct SessionsAliasTests {
         "remove session": ["id": ["sessionId", "sessionID", "session"]],
         "fork session": ["id": ["sessionId", "sessionID", "session"], "message": ["firstPrompt", "prompt", "text"]],
         "send message": ["to": ["address", "target", "recipient"], "message": ["text", "content", "body"]],
-        "reply message": ["inReplyTo": ["messageId", "replyTo", "id"], "message": ["text", "content", "body"]],
+        "reply message": ["inReplyTo": ["messageId", "replyTo"], "message": ["text", "content", "body"]],
+        "edit message": ["sessionId": ["sessionID", "session"]],
         "show share": ["id": ["sessionId", "sessionID", "session"]],
         "add share": [
             "id": ["sessionId", "sessionID", "session"], "thoughts": ["includeThoughts"], "toolOutput": ["includeToolOutput"],

@@ -91,10 +91,13 @@ struct SessionNamesTests {
         parameters: [
             "to": ["address", "target", "recipient"],
             "message": ["text", "content", "body"],
-            "inReplyTo": ["messageId", "replyTo", "id"],
+            "inReplyTo": ["messageId", "replyTo"],
             "fromSession": ["fromSessionId", "from_session"],
+            "sessionId": ["sessionID", "session"],
         ],
-        rootFields: ["Mutation": ["sendMessage": ["send"], "replyMessage": ["reply"]]])
+        rootFields: [
+            "Mutation": ["sendMessage": ["send"], "replyMessage": ["reply"], "updateMessage": ["editMessage"]]
+        ])
 
     /// The table of the noun `externalSession`.
     private static let externalSession = NounAliasTable(

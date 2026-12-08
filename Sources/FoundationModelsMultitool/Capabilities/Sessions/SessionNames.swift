@@ -102,13 +102,16 @@ enum SessionNames {
         return table
     }()
 
-    /// The table of the noun `message`.
+    /// The table of the noun `message`. `id` is the key of a message, so it
+    /// is no alias of `inReplyTo`. `sessionId` is the session that got the
+    /// message, in `edit message` and `updateMessage`.
     static let message: NounAliasTable = {
         var table = NounAliasTable(
             singular: "message", plural: "messages",
             parameters: [
                 "to": ["address", "target", "recipient"], "message": ["text", "content", "body"],
-                "inReplyTo": ["messageId", "replyTo", "id"], "fromSession": ["fromSessionId", "from_session"],
+                "inReplyTo": ["messageId", "replyTo"], "fromSession": ["fromSessionId", "from_session"],
+                "sessionId": ["sessionID", "session"],
             ])
         table.rootFields = ["Mutation": mutationFields(of: table)]
         return table

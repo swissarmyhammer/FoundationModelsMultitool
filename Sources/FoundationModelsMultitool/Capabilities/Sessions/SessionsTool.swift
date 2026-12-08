@@ -18,7 +18,7 @@ import Operations
 /// The `sessions` tool: find the sessions of the server, check one of them,
 /// read its transcript message by message,
 /// read the messages that other sessions sent to the caller session, send a
-/// message and reply to one, start a new session, edit, tag, untag and
+/// message and reply to one, mark a message read, start a new session, edit, tag, untag and
 /// archive a session, fork a session from here, export a session as Markdown,
 /// search the transcripts of the sessions, show, add, edit and remove the
 /// share of a session, list, count, read and continue the
@@ -74,6 +74,7 @@ public struct SessionsTool: Tool, OperationDescribing {
         AnyOperation(ReadInbox.self),
         AnyOperation(SendMessage.self),
         AnyOperation(ReplyMessage.self),
+        AnyOperation(EditMessage.self),
         AnyOperation(AddSession.self),
         AnyOperation(EditSession.self),
         AnyOperation(TagSession.self),

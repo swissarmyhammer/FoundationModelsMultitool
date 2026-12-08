@@ -56,15 +56,16 @@ import Synchronization
 ///   typed and the automated external sessions of the index, with no pages,
 ///   and the `indexState` of the scope (D212).
 /// - `Query.inbox(sessionId:limit:)` gives the unread messages to a session,
-///   the oldest first. It marks none read (D72): only the `read inbox` op of
-///   the tool does.
+///   the oldest first. It marks none read (D72): only the `read inbox` and
+///   `edit message` ops of the tool and the `updateMessage` mutation do.
 ///
 /// Its mutations (EXTRAS-9 rule 7) have the names of the code-mode verbs of
 /// the tool ops, and share their work and their correctives:
 /// `addSession` (and `startSession`, its old name), `updateSession` for the
 /// tool op `edit session`, `tagSession`, `untagSession`, `removeSession`,
 /// `forkSession`, `sendMessage`,
-/// `replyMessage`, and `addShare`, `updateShare` and `removeShare` for the
+/// `replyMessage`, `updateMessage` for the tool op `edit message`, and
+/// `addShare`, `updateShare` and `removeShare` for the
 /// tool ops `add share`, `edit share` and `remove share` (D208 (k)), each
 /// with one `input`, and
 /// `continueExternalSession` (D212). Each `continueExternalSession` makes a

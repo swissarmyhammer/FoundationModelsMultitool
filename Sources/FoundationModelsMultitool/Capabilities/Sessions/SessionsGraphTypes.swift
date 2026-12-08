@@ -550,6 +550,22 @@ struct SessionsGraphSendInput: Codable, Sendable {
     let fromSession: ToolkitID?
 }
 
+/// The `UpdateMessageInput` input object of `Mutation.updateMessage`.
+struct SessionsGraphEditMessageInput: Codable, Sendable {
+    /// The id of the message to mark.
+    let id: ToolkitID
+
+    /// The session that got the message, in any letter case.
+    let sessionId: ToolkitID
+
+    /// True to mark the message read. False is refused.
+    let read: Bool
+
+    /// True to mark each unread message before the message too, or `nil`
+    /// for false.
+    let upTo: Bool?
+}
+
 /// The `ReplyMessageInput` input object of `Mutation.replyMessage`.
 struct SessionsGraphReplyInput: Codable, Sendable {
     /// The session that got the message, in any letter case.
