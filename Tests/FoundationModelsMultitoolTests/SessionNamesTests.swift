@@ -104,7 +104,8 @@ struct SessionNamesTests {
             "sessionId": ["sessionID", "session"],
         ],
         rootFields: [
-            "Mutation": ["sendMessage": ["send"], "replyMessage": ["reply"], "updateMessage": ["editMessage"]]
+            "Query": ["message": []],
+            "Mutation": ["sendMessage": ["send"], "replyMessage": ["reply"], "updateMessage": ["editMessage"]],
         ])
 
     /// The table of the noun `externalSession`.

@@ -60,6 +60,9 @@ import Synchronization
 /// - `Query.inbox(sessionId:limit:)` gives the unread messages to a session,
 ///   the oldest first. It marks none read (D72): only the `read inbox` and
 ///   `edit message` ops of the tool and the `updateMessage` mutation do.
+/// - `Query.message(id:sessionId:)` gives one message to a session, read or
+///   not read, and marks nothing. Its `isRead` is one state for the account
+///   (``SessionsGraphMessage/isReadOnEachDevice(_:)``).
 ///
 /// Its mutations (EXTRAS-9 rule 7) have the names of the code-mode verbs of
 /// the tool ops, and share their work and their correctives:

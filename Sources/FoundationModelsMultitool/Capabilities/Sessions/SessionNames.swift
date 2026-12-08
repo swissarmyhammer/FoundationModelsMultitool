@@ -119,9 +119,14 @@ enum SessionNames {
                 "inReplyTo": ["messageId", "replyTo"], "fromSession": ["fromSessionId", "from_session"],
                 "sessionId": ["sessionID", "session"],
             ])
-        table.rootFields = ["Mutation": mutationFields(of: table)]
+        table.rootFields = ["Query": [messageField: []], "Mutation": mutationFields(of: table)]
         return table
     }()
+
+    /// The name of the root field that gives one message to a session. The
+    /// schema reads the name here, apart from its resolver, so a move of the
+    /// field into a group of the catalog changes only this name.
+    static let messageField = "message"
 
     /// The table of the noun `inbox`. Only the endpoint has the parameter
     /// `sessionId`: the tool reads the inbox of the caller.

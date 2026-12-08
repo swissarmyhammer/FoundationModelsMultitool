@@ -635,6 +635,7 @@ These are the operations that only a session has:
 | `reply message` | none | `Mutation.replyMessage` | `reply` |
 | `read inbox` | none | `Query.inbox` | none |
 | `edit message` | none | `Mutation.updateMessage` | `editMessage` |
+| none | none | `Query.message` | none |
 | none | none | `Query.sessionPage` | `sessionsPage`, `pagedSessions` |
 | none | none | `Query.pinnedSessions` | none |
 | none | none | `Query.recentSessions` | none |
@@ -660,6 +661,12 @@ These are the operations that only a session has:
   device of the user marks the messages of each session that it can see, and an
   external client cannot mark a message. `updateMessage` gives the messages that
   the call marked read; a message that was read already is not in the list.
+- `Query.message(id:sessionId:)` gives one message to a session, read or not
+  read, and marks nothing. It is null when no message to that session has the id,
+  or when you cannot see the session.
+- A read mark is one state for the account (the user, 2026-12-08). A message that
+  one device or the session marked read is read on each device: `isRead` is true
+  for each viewer, and `Query.inbox` of each device omits the message.
 
 An external session is a session of another agent, for example of Codex. The host
 reads them from its index:

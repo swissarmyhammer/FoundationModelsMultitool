@@ -29,6 +29,9 @@ struct SessionsGraphMessageEditTests {
     /// A device of the user: the client of the user that sends each message.
     private static let deviceViewer = GraphQLViewer(clientId: Fixtures.userClientID, trust: .userDevice)
 
+    /// The client id of a second device of the user.
+    private static let otherClientID = "client-other-device"
+
     /// The count of the messages that each case sends.
     private static let sentCount = 3
 
@@ -113,6 +116,26 @@ struct SessionsGraphMessageEditTests {
                 == sent.prefix(Self.markedIndex + 1).map { $0.description })
         let unread = try await Fixtures.unreadIDs(to: target.id, in: directory)
         #expect(unread == Array(sent.dropFirst(Self.markedIndex + 1)))
+    }
+
+    @Test("a message that one device marks read is read on each device: the inbox of another device omits it")
+    func aMarkOfOneDeviceIsReadOnEachDevice() async throws {
+        let directory = InMemorySessionDirectory()
+        let target = Fixtures.summary()
+        directory.register(target)
+        let sent = try await Fixtures.sendUserMessages(Self.sentCount, to: target.id, in: directory)
+        let otherDevice = GraphQLViewer(clientId: Self.otherClientID, trust: .userDevice)
+
+        _ = try await Self.mark(
+            Self.input(of: sent[Self.markedIndex], in: target.id), viewer: Self.deviceViewer, in: directory)
+        let reply = try await GraphQLReply.run(
+            "{ inbox(sessionId: \"\(target.id.ulidString)\") { id } }", viewer: otherDevice,
+            on: SessionsGraph.endpoint(of: directory))
+
+        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
+        #expect(
+            try reply.list("inbox").map { $0["id"] as? String }
+                == (sent[..<Self.markedIndex] + sent[(Self.markedIndex + 1)...]).map { $0.description })
     }
 
     @Test("editMessage is an alias of updateMessage")

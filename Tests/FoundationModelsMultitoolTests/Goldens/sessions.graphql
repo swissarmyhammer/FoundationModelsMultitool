@@ -328,7 +328,9 @@ type Message {
   """
   chainDepth: Int!
 
-  """True when the target session read the message."""
+  """
+  True when the message is read. A read mark is one state for the account: a message that one device or the session marked read is read on each device.
+  """
   isRead: Boolean!
 }
 
@@ -1136,6 +1138,17 @@ type Query {
     """The most messages to give, 1 or more. None: each message."""
     limit: Int
   ): [Message!]!
+
+  """
+  One message to a session, read or not read. The query does not mark it read. Null when no message to the session has the id, or when you cannot see the session.
+  """
+  message(
+    """The id of the message."""
+    id: ID!
+
+    """The session that got the message, in any letter case."""
+    sessionId: ID!
+  ): Message
 
   """
   The Pinned list of this server: each pinned session that you can see, the first pin first. updateSession with pinned changes it.
