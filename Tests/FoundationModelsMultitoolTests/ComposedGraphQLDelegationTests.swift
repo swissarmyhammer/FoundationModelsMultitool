@@ -308,9 +308,11 @@ struct ComposedGraphQLDelegationTests {
     func dataAndErrorTogether() async throws {
         let response = try await response(#"{ notes { cursor node(id: "gone") { id } } }"#)
         let paths: [Map] = response.errors?.map { error in error["path"] } ?? []
-        let expected: [Map] = [["notes": ["cursor": "2", "node": nil]], ["notes", "node"]]
+        // The root fields of a query run at the same time, so the keys of `data` can come in any order.
+        let notes = response.data?["notes"] ?? .undefined
+        let expected: [Map] = ["2", nil, ["notes", "node"]]
 
-        #expect([response.data ?? .undefined] + paths == expected)
+        #expect([notes["cursor"], notes["node"]] + paths == expected)
     }
 
     @Test("a package error with no path gets the path of its group")
