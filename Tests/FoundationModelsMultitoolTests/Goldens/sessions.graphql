@@ -521,6 +521,11 @@ type SessionSearchConnection {
   The keys of the query, as in key:value, that no session has which you can see. A term key:value with such a key matches no session, and not:key matches each session. To search for the text, write the term in quotes.
   """
   unknownKeys: [String!]!
+
+  """
+  The count of the sessions of this server that match, or null when the host does not count them.
+  """
+  total: Int
 }
 
 """A new root session of an agent, with its first message."""
