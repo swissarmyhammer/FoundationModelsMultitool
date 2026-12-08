@@ -390,7 +390,8 @@ extension MultiTool {
         /// registration put under the same noun.
         ///
         /// An `OperationDescribing` tool is queued as one `OperationVerbTool`
-        /// for each of its `operationDescriptors`, in descriptor order. A
+        /// for each of its `modelOperationDescriptors` (``verbs(of:)``), in
+        /// descriptor order. A
         /// standalone operation tool becomes a group named for the tool, so
         /// `notes` gives `tools.notes.addNote`; a grouped one flattens its
         /// verbs into its group; a capability's one flattens its verbs under
@@ -458,8 +459,23 @@ extension MultiTool {
         }
 
         /// The tools that stand for `tool` in the queue: one
-        /// `OperationVerbTool` for each operation of an `OperationDescribing`
-        /// tool, in descriptor order, else the tool itself.
+        /// `OperationVerbTool` for each operation of the model view of an
+        /// `OperationDescribing` tool, in descriptor order, else the tool
+        /// itself.
+        ///
+        /// The model view is `modelOperationDescriptors`: each operation whose
+        /// exposure includes the tool. An operation that states no exposure is
+        /// `.both`, so it is in the model view. A `.graphQL` operation is not a
+        /// verb, thus it is not in `tools.*` and not in the searchTools index.
+        /// The GraphQL group of the noun reads the field view, and this
+        /// function does not change it. `operationDescriptors` stays the full
+        /// list.
+        ///
+        /// A tool whose operations all state `.graphQL` has an empty model
+        /// view. That is legal, and means that the noun has no model tool: the
+        /// tool gives no verb. When Extras `OperationTool.hasModelOperations`
+        /// (Extras card ^zpg8a75) is on main, read it here in place of the
+        /// empty model view.
         ///
         /// - Parameter tool: the registered tool.
         /// - Returns: the tools to render.
@@ -467,7 +483,7 @@ extension MultiTool {
         ///   of an operation do not make a valid schema.
         private static func verbs(of tool: any Tool) throws -> [any Tool] {
             guard let operationTool = tool as? any OperationDescribing else { return [tool] }
-            return try operationTool.operationDescriptors.map { descriptor in
+            return try operationTool.modelOperationDescriptors.map { descriptor in
                 try OperationVerbTool(parent: operationTool, descriptor: descriptor)
             }
         }

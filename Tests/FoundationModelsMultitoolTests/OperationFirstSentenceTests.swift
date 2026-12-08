@@ -29,6 +29,7 @@ struct OperationFirstSentenceTests {
             "count external sessions", "list external sessions", "list sessions", "read external session",
             "read session", "search sessions", "show session", "show share",
         ],
+        "snapshots": [],
     ]
 
     /// Why an operation with a verb that usually writes is read-only, by the op
