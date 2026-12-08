@@ -730,6 +730,8 @@ extension MCPServer {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 guard !Task.isCancelled else {
+                    // A cancel during the replacement of earlier flows: no hold starts, and the record says so.
+                    recordCancelledHold(of: elicitationId)
                     continuation.resume(returning: .cancel(reason: Self.handlerCancelledReason))
                     return
                 }
