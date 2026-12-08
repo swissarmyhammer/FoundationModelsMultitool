@@ -193,7 +193,7 @@ struct MCPServersCatalogTests {
     func aFilterThatMatchesNoServerGivesAnEmptyPage() async throws {
         let setup = try Setup(Self.taggedServers)
 
-        let reply = try await setup.run(#"{ mcpServers(filter: "#absent") { items { id } nextCursor } }"#)
+        let reply = try await setup.run(##"{ mcpServers(filter: "#absent") { items { id } nextCursor } }"##)
         let tool = try await setup.call("list mcp servers", [("filter", "#absent")])
 
         #expect(try Self.ids(of: reply) == [])
