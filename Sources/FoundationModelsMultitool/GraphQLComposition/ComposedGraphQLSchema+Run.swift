@@ -41,7 +41,8 @@ extension ComposedGraphQLSchema {
     /// package has its path under its group, and keeps its `extensions`. The rewrites of the name rewrite come
     /// first in `extensions.rewrites`, then the rewrites of each package, with the response key of the group at the
     /// start of each path. The warnings of the name rewrite come first in `extensions.warnings`, then the warnings of
-    /// each package.
+    /// each package, each message after "In the group `<group>`: ". Each other `extensions` key of a package is
+    /// under `extensions.groups.<group>.<key>`.
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -89,7 +90,8 @@ extension ComposedGraphQLSchema {
                 errors: engineResult.errors.filter { error in !Self.isRepeat(error, of: collected.errors) }))
         return try GraphQLResponse(
             result: GraphQLResult(data: result.data, errors: collected.errors + result.errors),
-            rewrites: rewritten.rewrites + collected.rewrites, warnings: rewritten.warnings + collected.warnings
+            rewrites: rewritten.rewrites + collected.rewrites, warnings: rewritten.warnings + collected.warnings,
+            extensions: PackageResponse.groupsExtension(of: collected.extensions)
         ).json(formattedWith: formatting)
     }
 

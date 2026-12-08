@@ -148,8 +148,21 @@ struct CompositionInputArguments<Input: Codable & Sendable>: Codable, Sendable {
 
 /// The context of one call of a test package.
 struct CompositionContext: GraphQLRunContext {
+    /// The key of the transaction of a call in `extensions`.
+    static let transactionKey = "txn"
+
     /// The warnings of the call.
     let warnings = ResponseWarnings()
+
+    /// The transaction of the call in `extensions.txn`, or `nil` for no `txn` key.
+    let transaction: String?
+
+    /// Gives `txn` when the call has a transaction.
+    ///
+    /// - Returns: The keys of `extensions`.
+    func responseExtensions() async -> [String: Map] {
+        transaction.map { transaction in [Self.transactionKey: .string(transaction)] } ?? [:]
+    }
 }
 
 // MARK: - The notes package
@@ -423,6 +436,9 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
     /// The probe of the case.
     let probe: CompositionProbe
 
+    /// The transaction of each call in `extensions.txn`, or `nil` for none.
+    var transaction: String?
+
     /// The schema in SDL.
     var schema: String {
         engine.sdl
@@ -436,7 +452,8 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
             records.runs.append(Run(package: name, document: query, variables: variables, viewer: viewer))
         }
         return try await engine.respond(
-            to: query, variables: variables, operationName: operationName, context: CompositionContext())
+            to: query, variables: variables, operationName: operationName,
+            context: CompositionContext(transaction: transaction))
     }
 
     /// Starts one subscription, and records it.
@@ -447,7 +464,8 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
             records.runs.append(Run(package: name, document: query, variables: variables, viewer: viewer))
         }
         return try await engine.subscribe(
-            to: query, variables: variables, operationName: operationName, context: CompositionContext())
+            to: query, variables: variables, operationName: operationName,
+            context: CompositionContext(transaction: transaction))
     }
 
     /// One run of the probe.
@@ -459,15 +477,17 @@ enum CompositionGroups {
     /// The `notes` group: `list`, `show`, `cursor` and the extra `node`; `add`, `trash` and the extra `pin`; the
     /// feeds `notesChanged` and `notesPins`.
     ///
-    /// - Parameter probe: The probe of the case.
+    /// - Parameters:
+    ///   - probe: The probe of the case.
+    ///   - transaction: The transaction of each call of the package in `extensions.txn`, or `nil` for none.
     /// - Returns: The group.
     /// - Throws: An error of the schema builder of the package.
-    static func notes(probe: CompositionProbe) throws -> GraphQLCatalogGroup {
+    static func notes(probe: CompositionProbe, transaction: String? = nil) throws -> GraphQLCatalogGroup {
         let endpoint = CompositionEndpoint(
             name: "notes",
             engine: CompositionNotesAPI(
                 resolver: CompositionNotesResolver(probe: probe), schema: try CompositionNotesAPI.builtSchema.get()),
-            probe: probe)
+            probe: probe, transaction: transaction)
         return group(
             "notes", over: endpoint, probe: probe,
             fields: GraphQLCatalogGroup.Fields(
@@ -494,7 +514,7 @@ enum CompositionGroups {
             name: "tags",
             engine: CompositionTagsAPI(
                 resolver: CompositionTagsResolver(probe: probe), schema: try CompositionTagsAPI.builtSchema.get()),
-            probe: probe)
+            probe: probe, transaction: nil)
         return group(
             "tags", over: endpoint, probe: probe,
             fields: GraphQLCatalogGroup.Fields(
@@ -521,7 +541,8 @@ enum CompositionGroups {
     ) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: name, scope: .server, sdl: endpoint.schema, standardFields: fields, extraFields: extraFields,
-            fieldAliases: fieldAliases, feeds: feeds, fieldMarks: .none, descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
+            fieldAliases: fieldAliases, feeds: feeds, fieldMarks: .none,
+            descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
             endpoint: { session in
                 probe.record { records in records.sessions.append(session) }
                 return endpoint
@@ -532,16 +553,21 @@ enum CompositionGroups {
 // MARK: - A package with its own root type name
 
 /// A package endpoint whose SDL names its query root type `RootQuery`. It records each document, and gives the
-/// same data for each one.
+/// same data for each one. Its feed gives one event with the key `txn` in `extensions`.
 struct RootNamedEndpoint: GraphQLEndpoint {
     /// The SDL of the package.
     static let sdl = """
         schema {
           query: RootQuery
+          subscription: Subscription
         }
 
         type RootQuery {
           labels: [String!]!
+        }
+
+        type Subscription {
+          changes: String!
         }
         """
 
@@ -568,11 +594,15 @@ struct RootNamedEndpoint: GraphQLEndpoint {
         return #"{"data":{"list":["red"]}}"#
     }
 
-    /// Gives a stream that ends at once: no case subscribes.
+    /// Records the document, and gives one event with a transaction in `extensions`, then the end.
     func subscribe(
-        query _: String, variables _: [String: Map], operationName _: String?, viewer _: GraphQLViewer?
+        query: String, variables _: [String: Map], operationName _: String?, viewer _: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        AsyncThrowingStream { continuation in continuation.finish() }
+        documents.append(query)
+        return AsyncThrowingStream { continuation in
+            continuation.yield(#"{"data":{"labelsChanged":"red"},"extensions":{"txn":"t1"}}"#)
+            continuation.finish()
+        }
     }
 }
 

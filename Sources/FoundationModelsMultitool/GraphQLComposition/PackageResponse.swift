@@ -7,7 +7,11 @@
 // - `extensions.code` and each other extension of an error stay.
 // - `extensions.rewrites` of the package go into the composed response, with
 //   the response key of the group at the start of each path.
-// - `extensions.warnings` of the package go into the composed response.
+// - `extensions.warnings` of the package go into the composed response, each
+//   message after "In the group `<group>`: ".
+// - Each other key of the `extensions` of the package goes under
+//   `extensions.groups.<group>.<key>` of the composed response, so that two
+//   groups cannot clash and no key is lost.
 
 import Foundation
 import FoundationModelsExtras
@@ -47,6 +51,9 @@ struct PackageResponse: Sendable {
 
         /// The `to` of a rewrite.
         static let to = "to"
+
+        /// The key of the composed `extensions` that holds the other keys of each group.
+        static let groups = "groups"
     }
 
     /// The `data` of the response, or `nil` when it has none.
@@ -60,6 +67,9 @@ struct PackageResponse: Sendable {
 
     /// The warnings of the response.
     let warnings: [ResponseWarning]
+
+    /// The other keys of the `extensions` of the response, for example `txn`, with no `rewrites` and no `warnings`.
+    let extensions: [String: Map]
 
     /// Reads the JSON text of a package response.
     ///
@@ -78,6 +88,45 @@ struct PackageResponse: Sendable {
         warnings = (extensions[Key.warnings].array ?? []).map { warning in
             ResponseWarning(message: warning[Key.message].string ?? "", code: warning[Key.code].string)
         }
+        let ownedKeys = [Key.rewrites, Key.warnings]
+        self.extensions = Dictionary(
+            (extensions.dictionary ?? [:]).filter { key, _ in !ownedKeys.contains(key) }
+                .map { key, value in (key, value) }
+        ) { first, _ in first }
+    }
+
+    /// Gives the warnings of the response, each message after the name of its group.
+    ///
+    /// - Parameter group: The name of the group, for example `notes`.
+    /// - Returns: The warnings, for example "In the group `notes`: The note is pinned already.".
+    func warnings(inGroup group: String) -> [ResponseWarning] {
+        warnings.map { warning in
+            ResponseWarning(message: "In the group `\(group)`: " + warning.message, code: warning.code)
+        }
+    }
+
+    /// Gives the `extensions` of a composed response for the other keys of some groups:
+    /// `groups.<group>.<key>`. A group that gives a key two times keeps the first value.
+    ///
+    /// - Parameter keysOfGroups: The other keys of each group, in the order of the document.
+    /// - Returns: The keys of the composed `extensions`, or none when no group has another key.
+    static func groupsExtension(of keysOfGroups: [(group: String, keys: [String: Map])]) -> [String: Map] {
+        let byGroup = Dictionary(keysOfGroups.map { entry in (entry.group, entry.keys) }) { first, second in
+            first.merging(second) { firstValue, _ in firstValue }
+        }.filter { _, keys in !keys.isEmpty }
+        guard !byGroup.isEmpty else {
+            return [:]
+        }
+        return [Key.groups: sortedMap(byGroup.mapValues(sortedMap))]
+    }
+
+    /// Gives a dictionary as a map object with its keys in their order, so that the JSON text does not change from
+    /// one run to the next.
+    ///
+    /// - Parameter dictionary: The dictionary.
+    /// - Returns: The map object.
+    private static func sortedMap(_ dictionary: [String: Map]) -> Map {
+        .dictionary(.init(uniqueKeysWithValues: dictionary.sorted { first, second in first.key < second.key }))
     }
 
     /// Gives the errors of the response with a path that starts with some response keys.

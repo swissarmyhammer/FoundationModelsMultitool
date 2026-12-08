@@ -104,7 +104,7 @@ enum ComposedGraphQLResolvers {
             let json = try await group.endpoint(run.session).execute(
                 query: document.text, variables: document.variables, operationName: nil, viewer: run.viewer)
             let response = try PackageResponse(json: json)
-            run.collect(response, underGroupKey: key)
+            run.collect(response, underGroupKey: key, ofGroup: group.name)
             guard let data = response.data else {
                 throw GroupDataMissing(group: group.name, responseKey: key)
             }

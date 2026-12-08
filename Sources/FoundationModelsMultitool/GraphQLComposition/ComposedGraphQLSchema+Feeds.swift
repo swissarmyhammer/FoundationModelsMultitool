@@ -20,7 +20,8 @@ extension ComposedGraphQLSchema {
     /// ``execute(query:variables:operationName:viewer:session:formattedWith:)``.
     /// A document that does not parse or validate, or that is not a subscription, gives a stream of one response
     /// with the errors, and the stream then ends. Each response has the rewrites of the name rewrite, then the
-    /// rewrites of the package, in `extensions.rewrites`. A response of a subscription has no `extensions.warnings`.
+    /// rewrites of the package, in `extensions.rewrites`, and each other `extensions` key of the package under
+    /// `extensions.groups.<group>.<key>`. A response of a subscription has no `extensions.warnings`.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -72,7 +73,8 @@ extension ComposedGraphQLSchema {
             let response = try PackageResponse(json: json)
             return try GraphQLResponse(
                 result: GraphQLResult(data: response.data, errors: response.errors(under: [])),
-                rewrites: rewritten.rewrites + response.rewrites
+                rewrites: rewritten.rewrites + response.rewrites,
+                extensions: PackageResponse.groupsExtension(of: [(feed.group.name, response.extensions)])
             ).json(formattedWith: formatting)
         }
     }
@@ -152,6 +154,9 @@ extension Document {
 extension AsyncThrowingStream where Element == String, Failure == Error {
     /// Gives a stream of one response that then ends: the response of a subscription that cannot start.
     ///
+    /// It repeats the internal `AsyncThrowingStream.single(_:)` of Extras `GraphQLRun.swift`, which is not public.
+    /// When Extras makes it public, this function goes.
+    ///
     /// - Parameter response: The response JSON text.
     /// - Returns: The stream.
     static func oneResponse(_ response: String) -> Self {
@@ -163,6 +168,9 @@ extension AsyncThrowingStream where Element == String, Failure == Error {
 
     /// Gives a stream that changes each response of another stream. It ends when the other stream ends, and it
     /// stops reading the other stream when the reader of this stream stops.
+    ///
+    /// It repeats the internal `AsyncThrowingStream.encoding(_:with:)` of Extras `GraphQLRun.swift`, which is not
+    /// public. When Extras makes it public, this function goes.
     ///
     /// - Parameters:
     ///   - responses: The other stream.

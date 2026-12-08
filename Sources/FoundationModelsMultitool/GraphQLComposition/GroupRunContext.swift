@@ -19,8 +19,11 @@ final class GroupRunContext: Sendable {
         /// The rewrites, with their paths in the composed response.
         var rewrites: [NameRewrite] = []
 
-        /// The warnings.
+        /// The warnings, each message after the name of its group.
         var warnings: [ResponseWarning] = []
+
+        /// The other keys of the `extensions` of the packages, for `extensions.groups.<group>.<key>`.
+        var extensions: [(group: String, keys: [String: Map])] = []
     }
 
     /// The client that makes the call, or `nil` for the agent of the session itself.
@@ -43,16 +46,19 @@ final class GroupRunContext: Sendable {
         self.session = session
     }
 
-    /// Keeps the errors, the rewrites and the warnings of one package response, under the response key of its group.
+    /// Keeps the errors, the rewrites, the warnings and the other `extensions` keys of one package response, under
+    /// the response key of its group.
     ///
     /// - Parameters:
     ///   - response: The package response.
-    ///   - key: The response key of the group in the composed document, for example `notes`.
-    func collect(_ response: PackageResponse, underGroupKey key: String) {
+    ///   - key: The response key of the group in the composed document, for example `mine`.
+    ///   - group: The name of the group, for example `notes`.
+    func collect(_ response: PackageResponse, underGroupKey key: String, ofGroup group: String) {
         collected.withLock { collected in
             collected[key, default: Collected()].errors += response.errors(under: [key])
             collected[key, default: Collected()].rewrites += response.rewrites(under: [key])
-            collected[key, default: Collected()].warnings += response.warnings
+            collected[key, default: Collected()].warnings += response.warnings(inGroup: group)
+            collected[key, default: Collected()].extensions.append((group, response.extensions))
         }
     }
 
@@ -67,6 +73,6 @@ final class GroupRunContext: Sendable {
         let groups = order.compactMap { key in table[key] }
         return Collected(
             errors: groups.flatMap(\.errors), rewrites: groups.flatMap(\.rewrites),
-            warnings: groups.flatMap(\.warnings))
+            warnings: groups.flatMap(\.warnings), extensions: groups.flatMap(\.extensions))
     }
 }

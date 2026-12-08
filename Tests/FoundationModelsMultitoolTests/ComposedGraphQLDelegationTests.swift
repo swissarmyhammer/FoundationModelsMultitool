@@ -271,6 +271,45 @@ struct ComposedGraphQLDelegationTests {
         #expect(extensions?["rewrites", 0, "path"] == ["notes", "pinNote", "input", "id"])
     }
 
+    @Test("a package warning starts with the group in the composed response")
+    func packageWarningNamesTheGroup() async throws {
+        let extensions = try await response(#"mutation { notes { pin(input: {id: "n1"}) { id } } }"#).extensions
+
+        #expect(
+            extensions?["warnings", 0, "message"]
+                == .string("In the group `notes`: \(CompositionNotesResolver.pinWarning)"))
+    }
+
+    @Test("another extensions key of a package goes under extensions.groups.<group>")
+    func otherPackageExtensionGoesUnderTheGroup() async throws {
+        let transactions = try ComposedGraphQLSchema(
+            groups: [CompositionGroups.notes(probe: probe, transaction: "t1"), CompositionGroups.tags(probe: probe)])
+
+        #expect(
+            try await transactions.execute(
+                query: "{ notes { cursor } tags { list(first: 1) { name } } }", viewer: nil, session: nil,
+                formattedWith: .sortedKeys)
+                == #"{"data":{"notes":{"cursor":"2"},"tags":{"list":[{"name":"red"}]}},"#
+                + #""extensions":{"groups":{"notes":{"txn":"t1"}}}}"#)
+    }
+
+    @Test("another extensions key of a package feed goes under extensions.groups.<group>")
+    func otherPackageFeedExtensionGoesUnderTheGroup() async throws {
+        let endpoint = RootNamedEndpoint()
+        let labels = ComposedGraphQLSchemaFixtures.group(
+            "labels", sdl: RootNamedEndpoint.sdl,
+            fields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "labels"]),
+            feeds: GraphQLCatalogGroup.feeds(ofGroup: "labels")
+        ).with(endpoint: { _ in endpoint })
+        var events = try await ComposedGraphQLSchema(groups: [labels]).subscribe(
+            query: "subscription { labelsChanged }", viewer: nil, session: nil, formattedWith: .sortedKeys
+        ).makeAsyncIterator()
+
+        #expect(
+            try await events.next()
+                == #"{"data":{"labelsChanged":"red"},"extensions":{"groups":{"labels":{"txn":"t1"}}}}"#)
+    }
+
     // MARK: - Feeds
 
     @Test("<group>Changed delegates to the package feed changes")
