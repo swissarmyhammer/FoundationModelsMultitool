@@ -15,10 +15,6 @@ import FoundationModelsExtras
 ///   aliases of its operation, and the names of the field that does the same
 ///   work.
 /// - ``ToolInvoker`` takes the aliases of the parameters of each ``FileVerb``.
-///
-/// The names that a model uses for a parameter of any tool, for example `file`
-/// for `path`, are in ``ToolInvoker/argumentSynonyms``. The table reads them
-/// from there.
 enum FileNames {
     // MARK: - The operations
 
@@ -111,6 +107,21 @@ enum FileNames {
     /// The parameter of the text that an edit writes.
     static let replaceParameter = "replace"
 
+    /// The names of a path that each tool took before the alias tables, in
+    /// the order that a reader tries them: a call that gives two names of a
+    /// path uses the first one of the table. These come before the names of
+    /// the catalog contract (`id`, `fileId`, `fileID`), so `{ file: "a.txt",
+    /// id: "7" }` is the file `a.txt` (D86). The evidence: SWE-bench run
+    /// bench24-1023, where the model called `tools.files.read({ file: "…" })`
+    /// and got "missing its required argument \"path\"".
+    private static let pathAliases = [
+        "filePath", "file", "filename", "dir", "directory", "dirpath", "folder", "pathname",
+    ]
+
+    /// The names of the pattern of a search that each tool took before the
+    /// alias tables.
+    static let patternAliases = ["expression", "query", "regex", "regexp", "search"]
+
     /// The table of the noun `file`: the standard table of a catalog noun
     /// whose key is `path`, and the names that are special to a file.
     ///
@@ -133,8 +144,7 @@ enum FileNames {
         var table = catalog.adding(
             verbs: Dictionary(uniqueKeysWithValues: verbs),
             parameters: [
-                key: generalAliases(of: key, without: catalog.parameters[key] ?? []),
-                patternParameter: generalAliases(of: patternParameter, without: []),
+                patternParameter: patternAliases,
                 findParameter: ["oldText", "oldString", "old", "search", "from", "before", "original"],
                 replaceParameter: ["newText", "newString", "new", "to", "after", "replacement"],
             ],
@@ -147,6 +157,10 @@ enum FileNames {
                     "patchFiles": ["patch"], "addFolder": ["makeDirectory"], "removeFolder": ["removeDirectory"],
                 ],
             ])
+        let catalogKeyAliases = (catalog.parameters[key] ?? []).filter { alias in
+            !pathAliases.contains { NameMatcher.hasSameWords($0, as: alias) }
+        }
+        table.parameters[key] = pathAliases + catalogKeyAliases
         for operation in operations {
             guard let (root, name) = operation.field, catalog.rootFields[root]?[name] != nil else {
                 continue
@@ -156,21 +170,6 @@ enum FileNames {
         }
         return table
     }()
-
-    /// The aliases of a parameter that each tool takes.
-    ///
-    /// - Parameters:
-    ///   - parameter: The parameter.
-    ///   - aliases: The aliases that the parameter has already.
-    /// - Returns: The other aliases: the names of a file, then the other names,
-    ///   each in alphabetical order. A reader that takes the first name of a
-    ///   call thus takes `file` before `dir`.
-    private static func generalAliases(of parameter: String, without aliases: [String]) -> [String] {
-        let names = (ToolInvoker.argumentSynonyms[parameter] ?? []).sorted().filter { name in
-            !aliases.contains { alias in VerbSynonyms.normalized(alias) == name }
-        }
-        return names.filter { $0.hasPrefix("file") } + names.filter { !$0.hasPrefix("file") }
-    }
 
     // MARK: - The readers
 
@@ -200,21 +199,24 @@ enum FileNames {
         }
         return (name == file.singular ? [] : [name]) + (file.rootFields[root]?[name] ?? [])
     }
-
-    /// The aliases of the parameters, in the form that ``ToolInvoker``
-    /// compares: lowercase, with no `_` or `-`.
-    static let argumentAliases = file.parameters.mapValues { aliases in Set(aliases.map(VerbSynonyms.normalized)) }
 }
 
 // MARK: - The verbs
 
-/// A verb of `tools.files`: its parameters take the aliases of ``FileNames``.
-protocol FileVerb: ArgumentAliasing {}
+/// A verb of `tools.files`: its parameters take the aliases of the table of
+/// the noun `file` (``FileNames/file``).
+protocol FileVerb: NounAliasedTool {}
 
 extension FileVerb {
-    /// The aliases of the parameters of the noun `file`.
-    var argumentAliases: [String: Set<String>] {
-        FileNames.argumentAliases
+    /// The table of the noun `file`.
+    var aliasTable: NounAliasTable {
+        FileNames.file
+    }
+
+    /// The verb of the operation of the table that does the work of this
+    /// verb, for example `show` for `read`.
+    var aliasVerb: String {
+        FileNames.operations.first { $0.toolVerb == name }?.verb ?? name
     }
 }
 
@@ -224,17 +226,14 @@ extension MakeDirectory: FileVerb {}
 extension RemoveDirectory: FileVerb {}
 extension Delete: FileVerb {}
 extension Edit: FileVerb {
-    /// The aliases for a call. A call with `find` edits a part of the file, so
-    /// `text` is not the full content of the file there, and it stops no edit
-    /// (D86).
+    /// The parameters whose aliases a call does not take. A call with `find`
+    /// edits a part of the file, so `text` is not the full content of the
+    /// file there, and it stops no edit (D86).
     ///
     /// - Parameter names: The arguments that the call gives.
-    /// - Returns: The aliases of each argument.
-    func argumentAliases(besides names: Set<String>) -> [String: Set<String>] {
-        guard names.contains(FileNames.findParameter) else {
-            return argumentAliases
-        }
-        return argumentAliases.filter { parameter, _ in parameter != FileNames.contentParameter }
+    /// - Returns: `content` for a call with `find`, else none.
+    func parametersWithNoAlias(besides names: Set<String>) -> Set<String> {
+        names.contains(FileNames.findParameter) ? [FileNames.contentParameter] : []
     }
 }
 extension Patch: FileVerb {}

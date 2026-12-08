@@ -20,7 +20,7 @@
 // The rows are the lines of one text, not a list. `startLine` and `endLine`
 // select the range, and `limit` is the number of rows, with no maximum. A call
 // in the form of `tools.files.read` works too: `offset` is a name of
-// `startLine` (``Blame/argumentAliases``). A range with an `endLine` gives each
+// `startLine` (``Blame/declaredArgumentAliases``). A range with an `endLine` gives each
 // row of the range; a call with neither `endLine` nor `limit` gives
 // ``Blame/defaultLineCount`` rows. When rows of the range follow,
 // `nextStartLine` is the `startLine` of the rest.
@@ -201,7 +201,7 @@ extension Blame {
     /// The other names of the arguments: `offset` is the name of the first
     /// line in `tools.files.read`, thus a call in that form blames the same
     /// window.
-    static let aliases: [String: Set<String>] = ["startLine": ["offset"]]
+    static let aliases = ["startLine": ["offset"]]
 
     /// The bound on `startLine`: a 1-based line number of
     /// ``BlameArguments/minimumLine`` or more.
@@ -547,10 +547,11 @@ struct Blame: Tool {
     let context: GitContext
 }
 
-extension Blame: ArgumentAliasing {
+extension Blame {
 
-    /// The other names of the arguments of the verb: ``aliases``.
-    var argumentAliases: [String: Set<String>] {
+    /// The other names of the arguments that only this verb takes:
+    /// ``aliases``.
+    var declaredArgumentAliases: [String: [String]] {
         Self.aliases
     }
 }

@@ -218,10 +218,8 @@ public enum ToolInvoker {
         journalOp: String? = nil,
         beforeCall: (@Sendable (GeneratedContent) async throws -> Void)? = nil
     ) async throws -> (output: T.Output, notes: [String]) {
+        let renamed = try renamingArguments(content, for: tool)
         let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
-        let renamed = renamingArgumentSynonyms(
-            content, against: schema,
-            aliases: { names in (tool as? any ArgumentAliasing)?.argumentAliases(besides: names) ?? [:] })
         let (normalized, notes) = mappingEnumValueSynonyms(
             encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
             against: schema)
@@ -501,108 +499,56 @@ public enum ToolInvoker {
         return (GeneratedContent(kind: .structure(properties: contentProperties, orderedKeys: orderedKeys)), notes)
     }
 
-    /// The usual other names of an argument, by the name the schema gives it.
+    /// `content` with each argument that the schema of `tool` does not have
+    /// renamed to the parameter that it means ("Postel's rule": be liberal in
+    /// what you accept).
     ///
-    /// SWE-bench run bench24-1023 is the evidence: the model called
-    /// `tools.files.read({ file: "…" })` and got "missing its required
-    /// argument \"path\"". Each name here is lowercase with no `_` or `-`,
-    /// the form ``normalizedArgumentName(_:)`` compares in. Each tool takes
-    /// these names. The names that only some tools take are in their
-    /// ``ArgumentAliasing``. ``FileNames`` reads the names of `path` and
-    /// `pattern` from here, so the `files` GraphQL endpoint takes them too.
-    static let argumentSynonyms: [String: Set<String>] = [
-        "path": ["file", "filepath", "filename", "dir", "directory", "folder", "dirpath", "pathname"],
-        "pattern": ["query", "regex", "regexp", "search", "expression"],
-        "command": ["cmd", "script", "commandline"],
-        // django__django-14534: `shell.execute({ command, cwd: "." })`. `dir`
-        // and `directory` stand for `path` too; a schema with both is not
-        // renamed, since the meaning is not clear.
-        "workingDirectory": ["cwd", "dir", "directory", "workdir", "workingdir", "cd"],
-        // django__django-14999: `git.show({ sha })`. The git verbs name a
-        // commit `ref`, and `git.blame` names it `rev`.
-        "ref": ["sha", "commit", "rev", "revision"],
-        "rev": ["sha", "commit", "ref", "revision"],
-    ]
-
-    /// The argument that a single string stands for when no one string
-    /// property is the main argument.
-    private static let pathArgumentName = "path"
-
-    /// `name` lowercased, with each `_` and `-` removed — thus `file_path`,
-    /// `filePath` and `FilePath` read as one name.
-    private static func normalizedArgumentName(_ name: String) -> String {
-        String(name.lowercased().filter { $0 != "_" && $0 != "-" })
-    }
-
-    /// Renames each argument of `content` that the schema does not have to
-    /// the property it evidently means ("Postel's rule": be liberal in what
-    /// you accept).
-    ///
-    /// A name stands for a property when the property is absent from
-    /// `content` and the name is that property in another letter case or
-    /// with `_` or `-` (`file_path` for `filePath`), or a name of
-    /// ``argumentSynonyms`` (`file` for `path`). The aliases of the tool (`id`
-    /// for the `path` of a file) are only for a property that no such name
-    /// stands for, thus `{ file: "a.txt", id: "7" }` is the file `a.txt`. A
-    /// name that stands for two properties, or a property that two names stand
-    /// for, is not renamed: the meaning is not clear, and validation reports it
-    /// as before.
+    /// A name stands for a parameter that the call does not give when the
+    /// name is that parameter in another letter case or with `_` or `-`
+    /// (`file_path` for `filePath`), or an alias of the parameter in the
+    /// alias table of the noun of the tool (``NounAliasedTool``), as
+    /// `OperationResolver.argumentRenames(verb:parameters:declaredAliases:in:)`
+    /// of Extras gives it. When two names of a call stand for one parameter,
+    /// the name in another case wins, then the alias that comes first in the
+    /// table: `{ file: "a.txt", id: "7" }` is the file `a.txt`. The other name
+    /// stays as the call gave it.
     ///
     /// - Parameters:
-    ///   - content: the marshaled call arguments.
-    ///   - schema: the decoded argument schema of the tool.
-    ///   - aliases: gives the names that only this tool takes, by the name of
-    ///     the property, for a call that gives some properties.
-    /// - Returns: `content` with each such name renamed, or `content`
-    ///   unchanged.
-    private static func renamingArgumentSynonyms(
-        _ content: GeneratedContent,
-        against schema: ArgumentsSchema,
-        aliases: (Set<String>) -> [String: Set<String>]
-    ) -> GeneratedContent {
+    ///   - content: The marshaled call arguments.
+    ///   - tool: The tool that the call goes to.
+    /// - Returns: The arguments with the names of the schema.
+    /// - Throws: `ToolInvokerError` when the schema of `tool` does not
+    ///   decode, or when a name of the call is an alias of two or more
+    ///   parameters that the call does not give: the error names each of
+    ///   them, so that the caller gives one.
+    static func renamingArguments(_ content: GeneratedContent, for tool: any Tool) throws -> GeneratedContent {
+        let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
         guard let properties = schema.properties,
             case .structure(var contentProperties, let orderedKeys) = content.kind
         else { return content }
         let given = Set(contentProperties.keys)
         let unknown = given.subtracting(properties.keys)
-        let general = standIns(among: unknown, for: Set(properties.keys).subtracting(given)) { name, property in
-            normalizedArgumentName(property) == name || argumentSynonyms[property]?.contains(name) == true
+        guard !unknown.isEmpty else { return content }
+        let absent = Set(properties.keys).subtracting(given)
+        let aliases = ArgumentAliases(
+            tool: tool, parameters: properties.keys.sorted(), given: given.intersection(properties.keys))
+        var claims: [String: [ArgumentAliases.Claim]] = [:]
+        for key in unknown.sorted() {
+            guard let claim = try aliases.claim(of: key, among: absent) else { continue }
+            claims[claim.parameter, default: []].append(claim)
         }
-        let named = given.subtracting(unknown).union(general.keys)
-        let ownAliases = aliases(named)
-        let own = standIns(
-            among: unknown.subtracting(general.values.flatMap { $0 }), for: Set(properties.keys).subtracting(named)
-        ) { name, property in ownAliases[property]?.contains(name) == true }
         var keys = orderedKeys
-        for (target, names) in general.merging(own, uniquingKeysWith: { first, _ in first }) {
-            guard names.count == 1, let key = names.first else { continue }
-            contentProperties[target] = contentProperties.removeValue(forKey: key)
-            keys = keys.map { $0 == key ? target : $0 }
+        for (parameter, parameterClaims) in claims {
+            guard let winner = parameterClaims.min(by: { ($0.rank, $0.key) < ($1.rank, $1.key) }) else { continue }
+            contentProperties[parameter] = contentProperties.removeValue(forKey: winner.key)
+            keys = keys.map { $0 == winner.key ? parameter : $0 }
         }
         return GeneratedContent(kind: .structure(properties: contentProperties, orderedKeys: keys))
     }
 
-    /// The unknown names of a call that stand for each property.
-    ///
-    /// - Parameters:
-    ///   - unknown: the names of the call that the schema does not have.
-    ///   - absent: the properties that the call does not give.
-    ///   - matches: whether a name, in its normalized form, stands for a
-    ///     property.
-    /// - Returns: the names, by the property. A name that stands for two
-    ///   properties is not here.
-    private static func standIns(
-        among unknown: Set<String>, for absent: Set<String>, matches: (_ name: String, _ property: String) -> Bool
-    ) -> [String: [String]] {
-        var names: [String: [String]] = [:]
-        for key in unknown {
-            let name = normalizedArgumentName(key)
-            let targets = absent.filter { matches(name, $0) }
-            guard targets.count == 1, let target = targets.first else { continue }
-            names[target, default: []].append(key)
-        }
-        return names
-    }
+    /// The argument that a single string stands for when no one string
+    /// property is the main argument.
+    private static let pathArgumentName = "path"
 
     /// The argument a single string stands for in a call of `tool`, or `nil`.
     ///

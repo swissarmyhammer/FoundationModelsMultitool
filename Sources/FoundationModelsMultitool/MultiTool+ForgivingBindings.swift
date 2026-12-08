@@ -100,6 +100,7 @@
 // of the snippet that the model reads (see `makePreamble`).
 
 import Foundation
+import Operations
 
 extension MultiTool {
 
@@ -164,7 +165,9 @@ extension MultiTool {
     private static func synonymTableSource(of names: KeyPath<VerbSynonym, Set<String>>) -> String {
         var table: [String: [String]] = [:]
         for row in VerbSynonyms.rows where row.binds {
-            for verb in row[keyPath: names] { table[VerbSynonyms.normalized(verb), default: []].append(row.path) }
+            for verb in row[keyPath: names] {
+                table[OperationKeys.normalized(verb), default: []].append(row.path)
+            }
         }
         return jsonSource(of: table, fallback: "{}")
     }
@@ -176,7 +179,7 @@ extension MultiTool {
     /// - Returns: The source.
     private static func fileParameterSource(of parameter: String) -> String {
         let names = [parameter] + (FileNames.file.parameters[parameter] ?? [])
-        return jsonSource(of: names.map(VerbSynonyms.normalized), fallback: "[]")
+        return jsonSource(of: names.map(OperationKeys.normalized), fallback: "[]")
     }
 
     /// The names of a path that `files.exists`, `files.isFile`,
@@ -217,7 +220,7 @@ extension MultiTool {
             let verb = String(path.split(separator: ".").last ?? "")
             let row = VerbSynonyms.rows.first { $0.path == path }
             let names = [verb] + (row.map { $0.verbs.subtracting($0.wholeVerbs).sorted() } ?? [])
-            let keys = Set(names.map(VerbSynonyms.normalized))
+            let keys = Set(names.map(OperationKeys.normalized))
             for name in keys.sorted() where name.count >= VerbSynonyms.containedVerbMinimumLength {
                 table[name, default: []].append(path)
             }

@@ -10,6 +10,7 @@
 // thus the search of the catalog finds an entry by them.
 
 import FoundationModelsExtras
+import Operations
 
 /// One row: a real path, and the verb names a model uses for it.
 struct VerbSynonym: Sendable {
@@ -128,26 +129,12 @@ enum VerbSynonyms {
         return Set(kept)
     }
 
-    /// The shortest name, in the form of ``normalized(_:)``, that a reader
+    /// The shortest name, in the form of `OperationKeys.normalized` (the
+    /// form of the `norm` function of the `tools` preamble), that a reader
     /// finds inside a made-up name: the contained-verb table of the preamble
     /// and the unknown-tool hint. Shorter names (`rm`, `del`) stand inside
     /// too many words: `files.modelRm` is no delete.
     static let containedVerbMinimumLength = 4
-
-    /// `name` in the form of the `norm` function of the `tools` preamble:
-    /// lowercase, with no `_` or `-`.
-    ///
-    /// The preamble looks up a name in its tables by this form, thus each key
-    /// of a table of the preamble has it. The unknown-tool hint finds a name
-    /// inside another name in this form too, and the search metadata gives
-    /// each other name in it (``names(ofPath:)``). To compare two names, use
-    /// `NameMatcher`.
-    ///
-    /// - Parameter name: a verb name as a model wrote it.
-    /// - Returns: the name in the form of the preamble.
-    static func normalized(_ name: String) -> String {
-        String(name.lowercased().filter { $0 != "_" && $0 != "-" })
-    }
 
     /// The row whose verbs hold `verb`, or `nil`.
     ///
@@ -169,8 +156,8 @@ enum VerbSynonyms {
 
     /// The other names of the entry at `path`, for its search metadata.
     ///
-    /// Each name is in the form of ``normalized(_:)``, one word, as before
-    /// the alias tables: the tokenizer of the registry splits a camel-case
+    /// Each name is in the form of `OperationKeys.normalized`, one word, as
+    /// before the alias tables: the tokenizer of the registry splits a camel-case
     /// name into its words (`readFile` gives `read` and `file`), and the
     /// ranking of the catalog search was measured with the names as one word
     /// (``APISurface/Entry/searchMetadata``).
@@ -179,6 +166,6 @@ enum VerbSynonyms {
     /// - Returns: the names in alphabetical order, so that equal catalogs have
     ///   equal metadata. None when no row has the path.
     static func names(ofPath path: String) -> [String] {
-        Set(rows.filter { $0.path == path }.flatMap(\.verbs).map(normalized)).sorted()
+        Set(rows.filter { $0.path == path }.flatMap(\.verbs).map(OperationKeys.normalized)).sorted()
     }
 }

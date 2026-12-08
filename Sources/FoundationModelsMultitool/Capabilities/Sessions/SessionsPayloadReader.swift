@@ -61,8 +61,8 @@ struct SessionsPayloadReader: Sendable {
         /// - Returns: The keys.
         func keys(in fields: [String: GeneratedContent]) -> [String] {
             let exact = names.filter { fields[$0] != nil }
-            let respelled = names.map(VerbSynonyms.normalized).flatMap { name in
-                fields.keys.filter { VerbSynonyms.normalized($0) == name }.sorted()
+            let respelled = names.map(OperationKeys.normalized).flatMap { name in
+                fields.keys.filter { OperationKeys.normalized($0) == name }.sorted()
             }
             return (exact + respelled).reduce(into: []) { keys, key in
                 if !keys.contains(key) {
@@ -143,7 +143,7 @@ struct SessionsPayloadReader: Sendable {
     /// - Parameter op: The op.
     /// - Returns: The words.
     private static func words(of op: String) -> String {
-        VerbSynonyms.normalized(op.filter { !$0.isWhitespace })
+        OperationKeys.normalized(op.filter { !$0.isWhitespace })
     }
 
     // MARK: - The parameters
@@ -201,7 +201,7 @@ struct SessionsPayloadReader: Sendable {
     /// - Parameter key: A key of the payload.
     /// - Returns: `true` for the op key.
     private static func isOpKey(_ key: String) -> Bool {
-        VerbSynonyms.normalized(key) == OperationKeys.opFieldName
+        OperationKeys.normalized(key) == OperationKeys.opFieldName
     }
 
     /// The op string of the operation that a call runs.

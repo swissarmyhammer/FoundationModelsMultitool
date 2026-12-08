@@ -2,6 +2,7 @@ import Foundation
 import FoundationModelsExtras
 import FoundationModelsMetadataRegistry
 import Logging
+import Operations
 
 /// Builds the did-you-mean repair hint appended to a `runCode` error when a
 /// snippet called a `tools.*` path that does not exist.
@@ -437,12 +438,12 @@ enum UnknownToolHint {
     private static func containedVerbEntry(
         in verb: String, group: String, surface: APISurface
     ) -> APISurface.Entry? {
-        let guess = VerbSynonyms.normalized(verb)
+        let guess = OperationKeys.normalized(verb)
         var candidates: [(name: String, entry: APISurface.Entry)] = []
         for entry in surface.entries where entry.group == group {
-            candidates.append((VerbSynonyms.normalized(entry.descriptor.name), entry))
+            candidates.append((OperationKeys.normalized(entry.descriptor.name), entry))
             for row in VerbSynonyms.rows where row.path == entry.path {
-                candidates += row.verbs.map { (VerbSynonyms.normalized($0), entry) }
+                candidates += row.verbs.map { (OperationKeys.normalized($0), entry) }
             }
         }
         return

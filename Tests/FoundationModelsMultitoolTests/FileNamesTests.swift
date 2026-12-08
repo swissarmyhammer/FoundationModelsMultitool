@@ -34,8 +34,8 @@ struct FileNamesTests {
         ],
         parameters: [
             "path": [
-                "id", "fileId", "fileID", "filePath", "file", "filename", "dir", "directory", "dirpath", "folder",
-                "pathname",
+                "filePath", "file", "filename", "dir", "directory", "dirpath", "folder", "pathname", "id", "fileId",
+                "fileID",
             ],
             "content": ["text"],
             "tags": ["tag"],

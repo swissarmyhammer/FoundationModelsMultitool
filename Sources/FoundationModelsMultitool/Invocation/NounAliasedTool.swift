@@ -1,0 +1,49 @@
+// `NounAliasedTool` — a tool whose arguments take the parameter aliases of
+// the alias table of its noun (TestudoApp D250).
+
+import FoundationModels
+import FoundationModelsExtras
+
+/// A tool whose arguments take the aliases of the parameters of the alias
+/// table of its noun.
+///
+/// ``ToolInvoker`` renames each argument that the schema does not have with
+/// `OperationResolver.argumentRenames(verb:parameters:declaredAliases:in:)`
+/// of Extras: the declared aliases of the tool, then the `parameters` of the
+/// table, then the `operationParameters` of the verb of the tool. A tool with
+/// no table takes no alias, only another case or separator of a name of its
+/// schema.
+///
+/// For example, `file` is the `path` of a verb of `tools.files`, and `cwd`
+/// is the `workingDirectory` of `tools.shell.execute`.
+protocol NounAliasedTool: Tool {
+    /// The alias table of the noun of the tool.
+    var aliasTable: NounAliasTable { get }
+
+    /// The canonical verb of the tool in the table. It selects the aliases
+    /// of `operationParameters`.
+    var aliasVerb: String { get }
+
+    /// The aliases that only this tool takes, by the name of the parameter.
+    /// The default has none.
+    var declaredArgumentAliases: [String: [String]] { get }
+
+    /// The parameters whose aliases a call does not take, with the arguments
+    /// that the call gives by the name of the schema. The default has none.
+    ///
+    /// - Parameter names: The arguments that the call gives, by the name in
+    ///   the schema.
+    /// - Returns: The parameters.
+    func parametersWithNoAlias(besides names: Set<String>) -> Set<String>
+}
+
+extension NounAliasedTool {
+    /// No alias of the tool alone.
+    var declaredArgumentAliases: [String: [String]] { [:] }
+
+    /// Each parameter takes its aliases in each call.
+    ///
+    /// - Parameter names: The arguments that the call gives.
+    /// - Returns: No parameter.
+    func parametersWithNoAlias(besides names: Set<String>) -> Set<String> { [] }
+}
