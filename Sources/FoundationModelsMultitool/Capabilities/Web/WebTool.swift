@@ -119,7 +119,7 @@ public struct WebTool: Tool, OperationDescribing {
     /// - Returns: The JSON text of the page, or a corrective text.
     /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
-        OperationAnswer.plainText(of: try await operationTool.call(arguments: arguments))
+        OperationToolAnswer.plainText(of: try await operationTool.call(arguments: arguments))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -130,7 +130,7 @@ public struct WebTool: Tool, OperationDescribing {
     /// - Throws: The refusal of `OperationTool.perform(_:)` for a payload
     ///   that names no operation or lacks a required field.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        OperationAnswer.plainText(of: try await operationTool.perform(arguments))
+        OperationToolAnswer.plainText(of: try await operationTool.perform(arguments))
     }
 }
 

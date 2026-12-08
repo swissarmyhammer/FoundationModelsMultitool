@@ -31,6 +31,7 @@ struct OperationFirstSentenceTests {
         ],
         "shell": ["read shell", "search shell"],
         "snapshots": [],
+        "web": ["read web", "search web"],
     ]
 
     /// Why an operation with a verb that usually writes is read-only, by the op
