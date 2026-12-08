@@ -17,10 +17,22 @@ import FoundationModelsExtras
 import GraphQL
 
 extension ComposedGraphQLSchema {
-    /// The rules of the forgiving name rewrite of the composed schema: the general verbs, and the names of the
-    /// groups, so that each field of a group gets the position `NamePosition.groupField`.
+    /// The rules of the forgiving name rewrite of the composed schema: the general verbs, the names of the groups,
+    /// so that each field of a group gets the position `NamePosition.groupField`, and the aliases of each field of a
+    /// group (`GraphQLCatalogGroup.fieldAliases`) in a selection on its group type, so that `delete` finds `trash`.
+    /// An exact name wins over an alias, and an alias of two fields is a tie.
     public var nameRules: GraphQLNameRules {
-        GraphQLNameRules(groups: Set(groups.map(\.name)))
+        let groupTypes = groups.flatMap { group in
+            [OperationType.query, .mutation].compactMap { operation in
+                group.typeName(of: operation).map { typeName in
+                    let fields = group.packageFields(of: operation)
+                    return (typeName, group.fieldAliases.filter { field, _ in fields[field] != nil })
+                }
+            }
+        }
+        return GraphQLNameRules(
+            aliases: GraphQLAliasTable(byType: Dictionary(groupTypes) { first, _ in first }),
+            groups: Set(groups.map(\.name)))
     }
 
     /// Runs one query or mutation document on the composed schema.

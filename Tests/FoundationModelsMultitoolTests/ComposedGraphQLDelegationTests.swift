@@ -303,6 +303,27 @@ struct ComposedGraphQLDelegationTests {
                 == ["notes": ["create": ["id": "new-x"]]])
     }
 
+    @Test("an alias of a group field finds the field")
+    func aliasOfAGroupFieldFindsTheField() async throws {
+        _ = try await run(#"mutation { notes { delete(input: {id: "n1"}) { id } } }"#)
+
+        #expect(documents == [#"mutation { delete: trashNote(input: { id: "n1" }) { id } }"#])
+    }
+
+    @Test("the exact name of a group field wins over an alias of another field")
+    func exactGroupFieldNameWinsOverAnAlias() async throws {
+        _ = try await run(#"mutation { notes { pin(input: {id: "n1"}) { id } } }"#)
+
+        #expect(documents == [#"mutation { pin: pinNote(input: { id: "n1" }) { id } }"#])
+    }
+
+    @Test("an alias of two group fields is a tie, and the document does not run")
+    func sharedAliasOfTwoGroupFieldsIsATie() async throws {
+        let errors = try await response(#"mutation { notes { discard(input: {id: "n1"}) { id } } }"#).errors
+
+        #expect(errors?.map { error in error["extensions", "code"] } == ["AMBIGUOUS_NAME"])
+    }
+
     @Test("introspection runs on the composed schema")
     func introspectionRunsOnTheComposedSchema() async throws {
         #expect(

@@ -478,6 +478,9 @@ enum CompositionGroups {
                 mutation: [GraphQLCatalogGroup.Standard.add: "addNote", GraphQLCatalogGroup.Standard.trash: "trashNote"]
             ),
             extraFields: GraphQLCatalogGroup.Fields(query: ["node": "node"], mutation: ["pin": "pinNote"]),
+            fieldAliases: [
+                GraphQLCatalogGroup.Standard.trash: ["delete", "discard", "pin"], "pin": ["discard"],
+            ],
             feeds: GraphQLCatalogGroup.feeds(ofGroup: "notes", extraFeeds: ["pins"]))
     }
 
@@ -508,16 +511,17 @@ enum CompositionGroups {
     ///   - probe: The probe of the case.
     ///   - fields: The standard fields.
     ///   - extraFields: The extra fields.
+    ///   - fieldAliases: The verb aliases of the fields of the group.
     ///   - feeds: The feeds.
     /// - Returns: The group.
     private static func group(
         _ name: String, over endpoint: any GraphQLEndpoint, probe: CompositionProbe,
         fields: GraphQLCatalogGroup.Fields, extraFields: GraphQLCatalogGroup.Fields = GraphQLCatalogGroup.Fields(),
-        feeds: [String: String]
+        fieldAliases: [String: [String]] = [:], feeds: [String: String]
     ) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: name, scope: .server, sdl: endpoint.schema, standardFields: fields, extraFields: extraFields,
-            feeds: feeds, fieldMarks: .none, descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
+            fieldAliases: fieldAliases, feeds: feeds, fieldMarks: .none, descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
             endpoint: { session in
                 probe.record { records in records.sessions.append(session) }
                 return endpoint
