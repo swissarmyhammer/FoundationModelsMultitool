@@ -7,7 +7,7 @@
 // of a host checks the groups with the same path.
 //
 // A run of a document delegates each group selection to the endpoint of its
-// package (`ComposedGraphQLSchema+Run.swift`).
+// package (`ComposedGraphQLSchema+Run.swift`, `ComposedGraphQLSchema+Feeds.swift`).
 
 import FoundationModelsExtras
 import GraphQL
@@ -54,6 +54,7 @@ public struct ComposedGraphQLSchema: Sendable {
         } catch {
             throw .invalidComposedSchema(reason: GraphQLCompositionError.reason(of: error))
         }
+        ComposedGraphQLResolvers.install(on: schema, packages: packages)
         self.groups = sortedGroups
     }
 

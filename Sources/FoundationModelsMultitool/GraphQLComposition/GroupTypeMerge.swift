@@ -99,20 +99,20 @@ struct GroupTypeMerge {
         let name = definition.name.value
         switch definition {
         case let object as ObjectTypeDefinition:
-            return "type \(name) \(names(of: object.interfaces)) \(text(of: object.directives)) "
+            return "type \(name) \(names(of: object.interfaces)) \(object.directives.printedText) "
                 + sorted(object.fields.map(shape(of:)))
         case let interface as InterfaceTypeDefinition:
-            return "interface \(name) \(names(of: interface.interfaces)) \(text(of: interface.directives)) "
+            return "interface \(name) \(names(of: interface.interfaces)) \(interface.directives.printedText) "
                 + sorted(interface.fields.map(shape(of:)))
         case let union as UnionTypeDefinition:
-            return "union \(name) \(text(of: union.directives)) \(names(of: union.types))"
+            return "union \(name) \(union.directives.printedText) \(names(of: union.types))"
         case let enumeration as EnumTypeDefinition:
-            return "enum \(name) \(text(of: enumeration.directives)) "
-                + sorted(enumeration.values.map { value in value.name.value + text(of: value.directives) })
+            return "enum \(name) \(enumeration.directives.printedText) "
+                + sorted(enumeration.values.map { value in value.name.value + value.directives.printedText })
         case let input as InputObjectTypeDefinition:
-            return "input \(name) \(text(of: input.directives)) " + sorted(input.fields.map(shape(of:)))
+            return "input \(name) \(input.directives.printedText) " + sorted(input.fields.map(shape(of:)))
         case let scalar as ScalarTypeDefinition:
-            return "scalar \(name) \(text(of: scalar.directives))"
+            return "scalar \(name) \(scalar.directives.printedText)"
         default:
             return GraphQL.print(ast: definition)
         }
@@ -135,7 +135,7 @@ struct GroupTypeMerge {
     /// - Returns: The form.
     private static func shape(of field: FieldDefinition) -> String {
         field.name.value + sorted(field.arguments.map(shape(of:))) + ": " + GraphQL.print(ast: field.type)
-            + text(of: field.directives)
+            + field.directives.printedText
     }
 
     /// Gives the form of an argument or an input field with no description:
@@ -144,8 +144,9 @@ struct GroupTypeMerge {
     /// - Parameter value: The argument or the input field.
     /// - Returns: The form.
     private static func shape(of value: InputValueDefinition) -> String {
-        value.name.value + ": " + GraphQL.print(ast: value.type) + (value.defaultValue.map { " = " + GraphQL.print(ast: $0) } ?? "")
-            + text(of: value.directives)
+        let defaultValue = value.defaultValue.map { defaultValue in " = " + GraphQL.print(ast: defaultValue) }
+        return value.name.value + ": " + GraphQL.print(ast: value.type) + (defaultValue ?? "")
+            + value.directives.printedText
     }
 
     /// Gives some texts in the order of the text, in one text.
@@ -162,13 +163,5 @@ struct GroupTypeMerge {
     /// - Returns: The text.
     private static func names(of types: [NamedType]) -> String {
         sorted(types.map(\.name.value))
-    }
-
-    /// Gives some applied directives in one text, in their order.
-    ///
-    /// - Parameter directives: The directives.
-    /// - Returns: The text.
-    private static func text(of directives: [Directive]) -> String {
-        directives.map { directive in " " + GraphQL.print(ast: directive) }.joined()
     }
 }

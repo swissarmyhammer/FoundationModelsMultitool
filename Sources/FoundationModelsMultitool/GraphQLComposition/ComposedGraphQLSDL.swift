@@ -30,7 +30,9 @@ struct ComposedGraphQLSDL {
     /// - Throws: ``GraphQLCompositionError/missingPackageField(group:field:packageField:)`` when a field or a feed
     ///   of a group names a root field that its package does not have.
     init(packages: [GroupPackageSchema], merge: GroupTypeMerge) throws(GraphQLCompositionError) {
-        let groupTypes = try packages.map { package throws(GraphQLCompositionError) in try Self.groupTypes(of: package) }
+        let groupTypes = try packages.map { package throws(GraphQLCompositionError) in
+            try Self.groupTypes(of: package)
+        }
         let feeds = try packages.map { package throws(GraphQLCompositionError) in try Self.feedFields(of: package) }
             .joined()
         let roots = [
@@ -139,11 +141,8 @@ struct ComposedGraphQLSDL {
     /// - Returns: The text.
     private static func fieldText(of definition: FieldDefinition, named name: String) -> String {
         let description = definition.description.map { description in GraphQL.print(ast: description) + "\n" }
-        let arguments = definition.arguments.map { argument in GraphQL.print(ast: argument) }
-        let argumentText = arguments.isEmpty ? "" : "(" + arguments.joined(separator: ", ") + ")"
-        let directives = definition.directives.map { directive in " " + GraphQL.print(ast: directive) }
-        return (description ?? "") + name + argumentText + ": " + GraphQL.print(ast: definition.type)
-            + directives.joined()
+        return (description ?? "") + name + definition.arguments.printedArgumentList + ": "
+            + GraphQL.print(ast: definition.type) + definition.directives.printedText
     }
 
     /// Gives the SDL text of an object type, or `nil` when it has no field.

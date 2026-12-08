@@ -1,0 +1,162 @@
+// The resolvers of the composed schema (M3 of the unified namespace; the half
+// of Multitool, section 2, "The run").
+//
+// - The root field of a group in `Query` and in `Mutation` delegates its
+//   selection to ONE package document, and gives the `data` of the package.
+// - Each other field reads its RESPONSE KEY from the data of its parent: the
+//   package document keeps each alias, so the data of the package has the
+//   keys of the composed document.
+// - An object type knows its values by the `__typename` that the package
+//   document asks in each selection of an interface or a union type.
+//
+// The delegation awaits the package endpoint in the task of the resolver, and
+// starts no detached task, so each task-local value of the call, for example
+// `ToolContext.current`, reaches the resolvers of the package.
+
+import FoundationModelsExtras
+import GraphQL
+
+/// The resolvers of the composed schema.
+enum ComposedGraphQLResolvers {
+    /// The prefix of the name of each introspection type, for example `__Type`.
+    private static let introspectionPrefix = "__"
+
+    /// Gives each field of the composed schema its resolver, and each object type of a package its type check.
+    ///
+    /// The GraphQL engine reads the fields of a type when it runs, so the fields of each type get their resolver
+    /// here, before the schema runs a document.
+    ///
+    /// - Parameters:
+    ///   - schema: The composed schema.
+    ///   - packages: The package of each group of the schema.
+    static func install(on schema: GraphQLSchema, packages: [GroupPackageSchema]) {
+        let roots = [(schema.queryType, OperationType.query), (schema.mutationType, OperationType.mutation)]
+        for case let type as GraphQLObjectType in schema.typeMap.values
+        where !type.name.hasPrefix(introspectionPrefix) {
+            let operation = roots.first { root, _ in root?.name == type.name }?.1
+            let delegations = operation.map { operation in delegations(of: packages, in: operation) }
+            let fields = type.fields
+            type.fields = {
+                let definitions = try fields()
+                for (name, definition) in definitions {
+                    definition.resolve = delegations.map { delegations in delegations[name] } ?? responseKeyResolve
+                }
+                return definitions
+            }
+            if delegations == nil {
+                type.isTypeOf = isTypeOf(typeNamed: type.name)
+            }
+        }
+    }
+
+    /// Gives the resolver of the root field of each group in one root type.
+    ///
+    /// - Parameters:
+    ///   - packages: The package of each group.
+    ///   - operation: The root type.
+    /// - Returns: The resolver of each group, by the name of the group.
+    private static func delegations(
+        of packages: [GroupPackageSchema], in operation: OperationType
+    ) -> [String: GraphQLFieldResolve] {
+        Dictionary(
+            packages.map { package in
+                (
+                    package.group.name,
+                    delegation(to: package.group, packageRootTypeName: package.rootTypeName(of: operation))
+                )
+            }
+        ) { first, _ in first }
+    }
+
+    // MARK: - The resolvers
+
+    /// Reads the response key of the field from the data of its parent, a value that a package gave.
+    static let responseKeyResolve: GraphQLFieldResolve = { source, _, _, info in
+        guard case .key(let key)? = info.path.elements.last, let fields = (source as? Map)?.dictionary else {
+            return nil
+        }
+        return engineValue(of: fields[key] ?? .null)
+    }
+
+    /// Gives the resolver of the root field of a group: it delegates the selection to ONE package document on the
+    /// endpoint of the group for the session of the call, with the viewer of the call, and gives the `data`.
+    ///
+    /// - Parameters:
+    ///   - group: The group.
+    ///   - packageRootTypeName: The name of the root type of the package document, for example `Query`. A fragment
+    ///     on the group type moves onto it.
+    /// - Returns: The resolver.
+    static func delegation(to group: GraphQLCatalogGroup, packageRootTypeName: String) -> GraphQLFieldResolve {
+        { _, _, context, info in
+            guard let run = context as? GroupRunContext, case .key(let key)? = info.path.elements.last else {
+                throw GraphQLToolkitError.internalFailure(detail: "The composed schema ran with no run context.")
+            }
+            let writer = PackageDocumentWriter(
+                schema: info.schema, fragments: info.fragments, asksTypenameOfAbstractTypes: true)
+            guard
+                let document = try writer.groupDocument(
+                    of: info.fieldASTs, in: group, packageRootTypeName: packageRootTypeName,
+                    operation: info.operation,
+                    variables: info.variableValues.compactMapValues { value in value as? Map })
+            else {
+                return Map.dictionary([:])
+            }
+            let json = try await group.endpoint(run.session).execute(
+                query: document.text, variables: document.variables, operationName: nil, viewer: run.viewer)
+            let response = try PackageResponse(json: json)
+            run.collect(response, underGroupKey: key)
+            guard let data = response.data else {
+                throw GroupDataMissing(group: group.name, responseKey: key)
+            }
+            return data
+        }
+    }
+
+    /// Gives the type check of an object type: a value with a `__typename` is of the type of that name, and a value
+    /// with none is of the type that the field gives.
+    ///
+    /// - Parameter name: The name of the object type.
+    /// - Returns: The type check.
+    static func isTypeOf(typeNamed name: String) -> GraphQLIsTypeOf {
+        { source, _ in
+            (source as? Map)?.dictionary?[PackageDocument.typenameField]?.string.map { typename in typename == name }
+                ?? true
+        }
+    }
+
+    /// Gives a value of a package in the form that the GraphQL engine completes: `nil` for `null`, a Swift array for
+    /// a list, and the value itself for an object or a leaf.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: The value for the engine.
+    static func engineValue(of value: Map) -> (any Sendable)? {
+        switch value {
+        case .undefined, .null: nil
+        case .array(let items): items.map(engineValue(of:))
+        default: value
+        }
+    }
+}
+
+/// The error of the root field of a group whose package gave no `data`, because a field of the package that is not
+/// null failed.
+///
+/// The package response has the errors of that failure, and the composed response gives them. So the composed run
+/// gives this error only when the package response has no error.
+struct GroupDataMissing: CodedError, Equatable {
+    /// The name of the group.
+    let group: String
+
+    /// The response key of the group in the composed document.
+    let responseKey: String
+
+    /// The code of the error.
+    var code: String {
+        GraphQLToolkitError.internalFailure(detail: message).code
+    }
+
+    /// The message of the error.
+    var message: String {
+        "The package of the group \(group) gave no data and no error."
+    }
+}

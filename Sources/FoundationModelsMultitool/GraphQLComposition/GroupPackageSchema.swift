@@ -134,4 +134,16 @@ extension GraphQLCatalogGroup {
         case .subscription: feeds
         }
     }
+
+    /// Gives the name of the group type of the group in a root type.
+    ///
+    /// - Parameter operation: The root type.
+    /// - Returns: `<Group>Query` or `<Group>Mutation`, or `nil` for a subscription, whose feeds are root fields.
+    func typeName(of operation: OperationType) -> String? {
+        switch operation {
+        case .query: queryTypeName
+        case .mutation: mutationTypeName
+        case .subscription: nil
+        }
+    }
 }
