@@ -3,7 +3,7 @@
 //
 // It reads the payload one time, and gives one field for each parameter of the
 // operation, under the name of the parameter. Each operation reads only this
-// result. It has three rules:
+// result. It has six rules:
 //
 // - A key with no value never hides a key with a value. The resolver takes the
 //   name of a parameter before its aliases, also when the name has no value.

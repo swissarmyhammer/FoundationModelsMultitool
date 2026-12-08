@@ -145,6 +145,20 @@ struct SessionsPayloadReaderTests {
         return [fields, #"{"arguments": \#(fields)}"#, #"{"arguments": \#(text)}"#]
     }
 
+    /// The forms of a payload in an `arguments` key next to a blank op: the
+    /// fields in that key as an object and as a text.
+    ///
+    /// - Parameters:
+    ///   - blank: The blank value of the op, as JSON.
+    ///   - key: The spelling of the op key.
+    ///   - fields: The fields as a JSON object.
+    /// - Returns: The payloads as JSON.
+    /// - Throws: When the fields do not encode as a JSON text.
+    private static func formsNextToABlankOp(_ blank: String, key: String, of fields: String) throws -> [String] {
+        let text = String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
+        return [fields, text].map { wrapped in #"{"\#(key)": \#(blank), "arguments": \#(wrapped)}"# }
+    }
+
     @Test("a blank op hides no other spelling of the op", arguments: blankOps, opKeys)
     func aBlankOpHidesNoOp(_ blank: String, _ blankKey: String) async throws {
         let id = Self.targetID.ulidString
@@ -164,7 +178,10 @@ struct SessionsPayloadReaderTests {
         let id = Self.targetID.ulidString
         for rest in [#""id": "\#(id)", "title": "\#(Self.newTitle)""#, #""unknown": "value""#] {
             let expected = try await Self.call("{\(rest)}")
-            for json in try Self.wrapperForms(of: #"{"\#(key)": \#(blank), \#(rest)}"#) {
+            let forms =
+                try Self.wrapperForms(of: #"{"\#(key)": \#(blank), \#(rest)}"#)
+                + Self.formsNextToABlankOp(blank, key: key, of: "{\(rest)}")
+            for json in forms {
                 let changed = try await Self.call(json)
                 #expect(changed.title == expected.title, "payload: \(json), answer: \(changed.answer)")
                 #expect(changed.answer == expected.answer, "payload: \(json)")
@@ -175,9 +192,7 @@ struct SessionsPayloadReaderTests {
     @Test("a blank op next to a wrapper hides no op in the wrapper", arguments: blankOps, opKeys)
     func aBlankOpNextToAWrapperHidesNoOp(_ blank: String, _ blankKey: String) async throws {
         let fields = #"{"op": "rename session", "id": "\#(Self.targetID.ulidString)", "title": "\#(Self.newTitle)"}"#
-        let text = String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
-        for wrapped in [fields, text] {
-            let json = #"{"\#(blankKey)": \#(blank), "arguments": \#(wrapped)}"#
+        for json in try Self.formsNextToABlankOp(blank, key: blankKey, of: fields) {
             let changed = try await Self.call(json)
 
             #expect(changed.title == Self.newTitle, "payload: \(json), answer: \(changed.answer)")
@@ -194,9 +209,11 @@ struct SessionsPayloadReaderTests {
 
     @Test("a blank spelling of a parameter keeps the operations that fit in the corrective of a call with no op")
     func aBlankSpellingKeepsTheFittingOperations() async throws {
+        let given = try await Self.call(#"{"folder": "/b"}"#)
         let withBlank = try await Self.call(#"{"FOLDER": null, "folder": "/b"}"#)
+        try #require(given.answer.contains(Self.fittingOperationsLead), "answer: \(given.answer)")
 
-        #expect(withBlank.answer.contains(Self.fittingOperationsLead), "answer: \(withBlank.answer)")
+        #expect(withBlank.answer == given.answer)
     }
 
     /// The start of the sentence of the corrective of Extras that lists the
@@ -232,7 +249,7 @@ struct SessionsPayloadReaderTests {
     }
 
     @Test("a blank key of a call with no op is read as its other spelling with a value, not lost")
-    func aCallWithNoOpKeepsItsCorrective() async throws {
+    func aBlankKeyIsReadAsItsOtherSpelling() async throws {
         let blank = try await Self.call(#"{"folder": "", "cwd": "/b"}"#)
         let given = try await Self.call(#"{"folder": "/b"}"#)
 
