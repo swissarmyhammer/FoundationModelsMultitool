@@ -59,7 +59,7 @@ extension ComposedGraphQLSchema {
         guard errors.isEmpty else {
             return try refusal(errors)
         }
-        guard let feed = feed(of: document, operationName: operationName) else {
+        guard let feed = feed(of: document, operationName: operationName, variables: rewritten.variables) else {
             return try refusal([GraphQLError(message: Self.notAFeedMessage)])
         }
         let packageDocument = try PackageDocumentWriter(
@@ -79,11 +79,22 @@ extension ComposedGraphQLSchema {
         }
     }
 
-    /// The message of the error of a document that names no feed of a group: a query, a mutation, or a
-    /// subscription whose operation the document does not have.
+    /// The message of the error of a document that is not a subscription to EXACTLY one feed of a group: a query,
+    /// a mutation, a subscription whose operation the document does not have, or a subscription with no feed or
+    /// two feeds after `@skip` and `@include`. The GraphQL engine does not check the one root field of a
+    /// subscription, so the composer checks it.
     static let notAFeedMessage =
-        "The document is not a subscription to a feed. Send a subscription with one feed, for example "
+        "The document is not a subscription to exactly one feed. Send a subscription with one feed, for example "
         + "subscription { notesChanged(after: null) { cursor } }."
+
+    /// The name of the directive that leaves a selection out when its argument `if` is true.
+    fileprivate static let skipDirectiveName = "skip"
+
+    /// The name of the directive that keeps a selection only when its argument `if` is true.
+    fileprivate static let includeDirectiveName = "include"
+
+    /// The name of the argument of `@skip` and `@include`.
+    fileprivate static let conditionArgumentName = "if"
 
     /// One feed of a composed subscription document.
     private struct Feed {
@@ -105,14 +116,20 @@ extension ComposedGraphQLSchema {
     /// - Parameters:
     ///   - document: The parsed document, valid for the composed schema.
     ///   - operationName: The operation to run, or `nil` when the document has one operation.
-    /// - Returns: The feed, or `nil` when the operation is not a subscription of a feed of a group.
-    private func feed(of document: Document, operationName: String?) -> Feed? {
+    ///   - variables: The values of the variables of the document, for `@skip` and `@include`.
+    /// - Returns: The feed, or `nil` when the operation is not a subscription of exactly one feed of a group.
+    private func feed(of document: Document, operationName: String?, variables: [String: Map]) -> Feed? {
         let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
         let operation =
             operationName.map { name in operations.first { operation in operation.name?.value == name } }
             ?? (operations.count == 1 ? operations.first : nil)
-        guard let operation, operation.operation == .subscription,
-            let field = Self.rootFields(of: operation.selectionSet, fragments: document.fragmentsByName).first,
+        guard let operation, operation.operation == .subscription else {
+            return nil
+        }
+        let condition = Condition(variables: variables, definitions: operation.variableDefinitions)
+        let fields = Self.rootFields(
+            of: operation.selectionSet, fragments: document.fragmentsByName, including: condition)
+        guard fields.count == 1, let field = fields.first,
             let route = groups.lazy.compactMap({ group in group.feeds[field.name.value].map { (group, $0) } }).first
         else {
             return nil
@@ -120,22 +137,74 @@ extension ComposedGraphQLSchema {
         return Feed(operation: operation, field: field, group: route.0, packageField: route.1)
     }
 
-    /// Gives the fields of a selection set, also in its fragments.
+    /// Gives the fields of a selection set that `@skip` and `@include` keep, also in its fragments.
     ///
     /// - Parameters:
     ///   - selectionSet: The selection set.
     ///   - fragments: The fragment definitions of the document, by name.
+    ///   - condition: The values that `@skip` and `@include` read.
     /// - Returns: The fields, in the order of the document.
-    private static func rootFields(of selectionSet: SelectionSet, fragments: [String: FragmentDefinition]) -> [Field] {
+    private static func rootFields(
+        of selectionSet: SelectionSet, fragments: [String: FragmentDefinition], including condition: Condition
+    ) -> [Field] {
         selectionSet.selections.flatMap { selection -> [Field] in
             switch selection {
-            case let field as Field: [field]
-            case let fragment as InlineFragment: rootFields(of: fragment.selectionSet, fragments: fragments)
+            case let field as Field:
+                condition.keeps(field.directives) ? [field] : []
+            case let fragment as InlineFragment:
+                condition.keeps(fragment.directives)
+                    ? rootFields(of: fragment.selectionSet, fragments: fragments, including: condition) : []
             case let spread as FragmentSpread:
-                fragments[spread.name.value].map { fragment in
-                    rootFields(of: fragment.selectionSet, fragments: fragments)
-                } ?? []
+                condition.keeps(spread.directives)
+                    ? fragments[spread.name.value].map { fragment in
+                        rootFields(of: fragment.selectionSet, fragments: fragments, including: condition)
+                    } ?? [] : []
             default: []
+            }
+        }
+    }
+
+    /// The values that `@skip` and `@include` read: the variables of the call, and the default values of the
+    /// definitions of the variables.
+    private struct Condition {
+        /// The values of the variables of the call.
+        let variables: [String: Map]
+
+        /// The definitions of the variables of the operation.
+        let definitions: [VariableDefinition]
+
+        /// Tells if some directives keep their selection: no `@skip(if: true)` and no `@include(if: false)`.
+        ///
+        /// - Parameter directives: The directives of the selection.
+        /// - Returns: `true` when the selection stays.
+        func keeps(_ directives: [Directive]) -> Bool {
+            directives.allSatisfy { directive in
+                let value = directive.arguments
+                    .first { argument in argument.name.value == ComposedGraphQLSchema.conditionArgumentName }
+                    .flatMap { argument in boolean(of: argument.value) }
+                switch directive.name.value {
+                case ComposedGraphQLSchema.skipDirectiveName: return value != true
+                case ComposedGraphQLSchema.includeDirectiveName: return value != false
+                default: return true
+                }
+            }
+        }
+
+        /// Gives the Boolean value of a literal or of a variable.
+        ///
+        /// - Parameter value: The value of the argument `if`.
+        /// - Returns: The Boolean, or `nil` when the value is not a Boolean.
+        private func boolean(of value: any GraphQL.Value) -> Bool? {
+            switch value {
+            case let literal as BooleanValue:
+                return literal.value
+            case let variable as Variable:
+                let name = variable.name.value
+                let fallback = definitions.first { definition in definition.variable.name.value == name }?
+                    .defaultValue as? BooleanValue
+                return variables[name]?.bool ?? fallback?.value
+            default:
+                return nil
             }
         }
     }

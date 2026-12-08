@@ -552,8 +552,8 @@ enum CompositionGroups {
 
 // MARK: - A package with its own root type name
 
-/// A package endpoint whose SDL names its query root type `RootQuery`. It records each document, and gives the
-/// same data for each one. Its feed gives one event with the key `txn` in `extensions`.
+/// A package endpoint whose SDL names its query root type `RootQuery`. It records each document, gives the same
+/// response for each one, and gives the events of ``events`` for each subscription.
 struct RootNamedEndpoint: GraphQLEndpoint {
     /// The SDL of the package.
     static let sdl = """
@@ -571,6 +571,10 @@ struct RootNamedEndpoint: GraphQLEndpoint {
         }
         """
 
+    /// The response of the feed by default: one event with a transaction and a warning in `extensions`.
+    static let eventWithExtensions =
+        #"{"data":{"labelsChanged":"red"},"extensions":{"txn":"t1","warnings":[{"message":"Late.","code":"LATE"}]}}"#
+
     /// The name of the package.
     let name = "labels"
 
@@ -586,25 +590,46 @@ struct RootNamedEndpoint: GraphQLEndpoint {
     /// The documents that the endpoint ran, in the order of the runs.
     let documents = RecordedTexts()
 
-    /// Records the document, and gives one label.
+    /// The response of each query or mutation.
+    var response = #"{"data":{"list":["red"]}}"#
+
+    /// Gives the events of each subscription. The default gives ``eventWithExtensions``, then the end.
+    var events: @Sendable () -> AsyncThrowingStream<String, Error> = {
+        AsyncThrowingStream { continuation in
+            continuation.yield(eventWithExtensions)
+            continuation.finish()
+        }
+    }
+
+    /// The `labels` group over this endpoint: `list`, and the feed `labelsChanged`.
+    var group: GraphQLCatalogGroup {
+        let endpoint = self
+        return ComposedGraphQLSchemaFixtures.group(
+            "labels", sdl: Self.sdl,
+            fields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "labels"]),
+            feeds: GraphQLCatalogGroup.feeds(ofGroup: "labels")
+        ).with(endpoint: { _ in endpoint })
+    }
+
+    /// Records the document, and gives ``response``.
     func execute(
         query: String, variables _: [String: Map], operationName _: String?, viewer _: GraphQLViewer?
     ) async throws -> String {
         documents.append(query)
-        return #"{"data":{"list":["red"]}}"#
+        return response
     }
 
-    /// Records the document, and gives one event with a transaction in `extensions`, then the end.
+    /// Records the document, and gives the events of ``events``.
     func subscribe(
         query: String, variables _: [String: Map], operationName _: String?, viewer _: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         documents.append(query)
-        return AsyncThrowingStream { continuation in
-            continuation.yield(#"{"data":{"labelsChanged":"red"},"extensions":{"txn":"t1"}}"#)
-            continuation.finish()
-        }
+        return events()
     }
 }
+
+/// The fault that a test feed ends with.
+struct CompositionFeedFault: Error, Equatable {}
 
 /// Some texts that a test endpoint records, behind a lock.
 final class RecordedTexts: Sendable {

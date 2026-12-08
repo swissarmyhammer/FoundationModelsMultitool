@@ -207,10 +207,7 @@ struct ComposedGraphQLDelegationTests {
     @Test("a fragment on the group type moves onto the root type that the package SDL names")
     func fragmentMovesOntoThePackageRootTypeName() async throws {
         let endpoint = RootNamedEndpoint()
-        let labels = ComposedGraphQLSchemaFixtures.group(
-            "labels", sdl: RootNamedEndpoint.sdl,
-            fields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "labels"])
-        ).with(endpoint: { _ in endpoint })
+        let labels = endpoint.group
         _ = try await ComposedGraphQLSchema(groups: [labels]).execute(
             query: "{ labels { ...All } } fragment All on LabelsQuery { list }", viewer: nil, session: nil)
 
@@ -331,11 +328,7 @@ struct ComposedGraphQLDelegationTests {
     @Test("another extensions key of a package feed goes under extensions.groups.<group>")
     func otherPackageFeedExtensionGoesUnderTheGroup() async throws {
         let endpoint = RootNamedEndpoint()
-        let labels = ComposedGraphQLSchemaFixtures.group(
-            "labels", sdl: RootNamedEndpoint.sdl,
-            fields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "labels"]),
-            feeds: GraphQLCatalogGroup.feeds(ofGroup: "labels")
-        ).with(endpoint: { _ in endpoint })
+        let labels = endpoint.group
         var events = try await ComposedGraphQLSchema(groups: [labels]).subscribe(
             query: "subscription { labelsChanged }", viewer: nil, session: nil, formattedWith: .sortedKeys
         ).makeAsyncIterator()
@@ -359,6 +352,60 @@ struct ComposedGraphQLDelegationTests {
         _ = try await firstEvent(of: #"subscription { notesChanged(after: "0") { cursor } }"#)
 
         #expect(documents == [#"subscription { notesChanged: changes(after: "0") { cursor } }"#])
+    }
+
+    @Test("a subscription with two feeds is refused, and no package feed starts")
+    func twoFeedsAreRefused() async throws {
+        let event = try await firstEvent(of: "subscription { notesChanged { cursor } notesPins { id } }")
+
+        #expect(event.contains("GRAPHQL_VALIDATION_FAILED") && documents.isEmpty)
+    }
+
+    @Test("a feed that @skip leaves out does not count, so the one other feed runs")
+    func skippedFeedDoesNotCount() async throws {
+        _ = try await firstEvent(of: "subscription { notesChanged { cursor } notesPins @skip(if: true) { id } }")
+
+        #expect(documents == ["subscription { notesChanged: changes { cursor } }"])
+    }
+
+    @Test("a subscription of only __typename is refused")
+    func typenameOnlySubscriptionIsRefused() async throws {
+        #expect(try await firstEvent(of: "subscription { __typename }").contains("GRAPHQL_VALIDATION_FAILED"))
+    }
+
+    @Test("the cancel of a composed feed ends the package feed")
+    func cancelEndsThePackageFeed() async throws {
+        let (ended, endedContinuation) = AsyncStream.makeStream(of: Void.self)
+        var endpoint = RootNamedEndpoint()
+        endpoint.events = {
+            AsyncThrowingStream { continuation in
+                continuation.yield(RootNamedEndpoint.eventWithExtensions)
+                continuation.onTermination = { _ in endedContinuation.yield() }
+            }
+        }
+        let stream = try await ComposedGraphQLSchema(groups: [endpoint.group]).subscribe(
+            query: "subscription { labelsChanged }", viewer: nil, session: nil)
+        let reader = Task {
+            for try await _ in stream {}
+        }
+        reader.cancel()
+        var endings = ended.makeAsyncIterator()
+
+        #expect(await endings.next() != nil)
+    }
+
+    @Test("a fault in the stream of a package feed ends the composed feed with the fault")
+    func faultInThePackageFeedEndsTheComposedFeed() async throws {
+        var endpoint = RootNamedEndpoint()
+        endpoint.events = {
+            AsyncThrowingStream { continuation in continuation.finish(throwing: CompositionFeedFault()) }
+        }
+        let stream = try await ComposedGraphQLSchema(groups: [endpoint.group]).subscribe(
+            query: "subscription { labelsChanged }", viewer: nil, session: nil)
+
+        await #expect(throws: CompositionFeedFault.self) {
+            for try await _ in stream {}
+        }
     }
 
     @Test("an extra feed <group><Feed> delegates to its package feed")
