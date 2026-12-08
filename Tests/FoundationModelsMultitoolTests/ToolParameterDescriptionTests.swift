@@ -46,6 +46,7 @@ struct ToolParameterDescriptionTests {
             .withCapability(SnapshotsCapability(store: snapshots))
             .withOperationTool(noun: MCPServersTool.toolName, tool: MCPServersTool(registry: servers) { _ in true })
             .withSessions(SessionsTool(directory: InMemorySessionDirectory()))
+            .withAsk(AskTool())
         // The `shell` and `snapshots` operation tools are beside their
         // capabilities, and no builder method mounts them, so the check takes
         // them here.

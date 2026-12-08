@@ -72,6 +72,8 @@ struct SharedParameterTextTests {
         "mcpServers.id": "A show with no id gives the first page of the list; each other operation needs the id.",
         "mcpServers.tags": "An add gives the tags, a tag adds them, and an untag removes only the named ones.",
         "mcpServers.url": "An edit can remove the command, the arguments and the env.",
+        "ask.max": "A number ask limits the number, and a choose many ask limits the count of the chosen options.",
+        "ask.min": "A number ask limits the number, and a choose many ask limits the count of the chosen options.",
         "shell.commandID": "A read needs the command, and a search with no command searches each command.",
     ]
 
@@ -105,7 +107,7 @@ struct SharedParameterTextTests {
         let parameters = try Self.sharedParameters()
 
         #expect(parameters.filter(\.hasDifferentTexts).map(\.name).sorted() == Self.reasons.keys.sorted())
-        #expect(Set(parameters.map { $0.name.prefix { $0 != "." } }) == ["sessions", "mcpServers", "shell"])
+        #expect(Set(parameters.map { $0.name.prefix { $0 != "." } }) == ["sessions", "mcpServers", "shell", "ask"])
     }
 
     @Test("the text of each shared parameter is the text that a person read for each of its operations")
