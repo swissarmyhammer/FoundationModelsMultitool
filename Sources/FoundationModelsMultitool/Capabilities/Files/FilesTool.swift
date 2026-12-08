@@ -1,0 +1,174 @@
+// `FilesTool` — the `files` noun tool: the operations that search, read,
+// write, edit, list and trash the files of one session root, in the
+// `@Operation` form (Q8 of the unified namespace: the plain capability tools
+// become noun tools).
+//
+// The tool has the form of `SessionsTool`: a public struct that holds an
+// `OperationTool` of its operations. Each operation does its work with the
+// verbs of the files capability (`Read`, `Write`, `Edit`, `Patch`, `List`,
+// `Glob`, `Grep`, `Delete`, `RemoveDirectory`) over one `FileContext`, so the
+// tool and the capability have one set of engines and one set of
+// correctives.
+//
+// The tool is built BESIDE the files capability. No builder mounts it yet,
+// and the capability keeps its ten verbs.
+
+import Foundation
+import FoundationModels
+import FoundationModelsExtras
+import Operations
+
+/// The `files` tool: search, read, write, edit, list and trash the files of
+/// one session root.
+///
+/// The operations are ``operations``: `search files`, `read file`,
+/// `write file`, `edit file`, `list files` and `trash file`. Each answer is
+/// the JSON text of the result. A refusal stays in the answer as its
+/// `correction` field, which the model reads in the same turn; it is never a
+/// thrown error.
+///
+/// The names of the parameters come from the table of the noun `file`
+/// (``FileNames/file``), so `file` and `filePath` are names of `path`, and
+/// `oldText` and `newText` are names of `find` and `replace`. A verb of the
+/// table that names a verb of the files capability runs the operation that
+/// does its work (``FileNames/toolOperationVerbAliases``): `cat file` runs
+/// `read file`, and `delete file` runs `trash file`.
+///
+/// `list files` and `search files` give pages of `ListPaging`: `limit` is the
+/// size of the page, and `cursor` is the `nextCursor` of the page before.
+public struct FilesTool: Tool, OperationDescribing {
+    /// The raw payload: an `op` and the fields of one operation.
+    public typealias Arguments = GeneratedContent
+
+    /// The JSON text of the result of the operation.
+    public typealias Output = String
+
+    /// The model-facing name of the tool, and the noun of its verbs in code
+    /// mode.
+    static let toolName = "files"
+
+    /// The operations of the tool, in the order of the schema.
+    static let operations: [AnyOperation<FileContext>] = [
+        AnyOperation(SearchFiles.self),
+        AnyOperation(ReadFile.self),
+        AnyOperation(WriteFile.self),
+        AnyOperation(EditFile.self),
+        AnyOperation(ListFiles.self),
+        AnyOperation(TrashFile.self),
+    ]
+
+    /// The tool that resolves and dispatches each call.
+    let operationTool: OperationTool<FileContext>
+
+    /// Makes the `files` tool over one session root.
+    ///
+    /// The arguments are the arguments of ``FilesCapability``, and they have
+    /// the same meaning: the tool makes one `FileContext` from them.
+    ///
+    /// - Parameters:
+    ///   - root: The session working directory: the boundary of each path,
+    ///     and the base of a relative path.
+    ///   - additionalRoots: More boundaries that a path can be in. The
+    ///     default, empty, keeps each path in `root`.
+    ///   - readOnly: Whether `write file`, `edit file` and `trash file` give a
+    ///     correction and change nothing. The default is `false`.
+    ///   - allowSymlinks: Whether the path guard follows a symlink. The
+    ///     default, `false`, refuses it.
+    ///   - recordsChanges: Whether the operations that change files record
+    ///     their changes, as the verbs of the capability do. The default is
+    ///     `false`.
+    ///   - excludePatterns: The host exclude patterns, in gitignore syntax,
+    ///     relative to `root`. `search files` and `list files` skip each file
+    ///     that they name. The default, empty, excludes nothing.
+    /// - Throws: The error of `OperationTool.init` when the schema of the
+    ///   operations cannot be fused.
+    public init(
+        root: URL,
+        additionalRoots: Set<URL> = [],
+        readOnly: Bool = false,
+        allowSymlinks: Bool = false,
+        recordsChanges: Bool = false,
+        excludePatterns: [String] = []
+    ) throws {
+        try self.init(
+            context: FileContext(
+                root: root, additionalRoots: additionalRoots, readOnly: readOnly, allowSymlinks: allowSymlinks,
+                recordsChanges: recordsChanges, excludePatterns: excludePatterns))
+    }
+
+    /// Makes the `files` tool over a session context, so the tool and the
+    /// verbs of a files capability can share one context.
+    ///
+    /// - Parameter context: The session context of each operation.
+    /// - Throws: The error of `OperationTool.init` when the schema of the
+    ///   operations cannot be fused.
+    init(context: FileContext) throws {
+        operationTool = try OperationTool(
+            name: Self.toolName,
+            description: FilesToolText.toolDescription,
+            context: context,
+            operations: Self.operations,
+            resolver: OperationResolver(nouns: [FileNames.file], verbAliases: FileNames.toolOperationVerbAliases),
+            namesOperationsInTexts: true)
+    }
+
+    /// The model-facing name of the tool: `files`.
+    public var name: String {
+        operationTool.name
+    }
+
+    /// The description that the model reads.
+    public var description: String {
+        operationTool.description
+    }
+
+    /// The fused schema of the operations.
+    public var parameters: GenerationSchema {
+        operationTool.parameters
+    }
+
+    /// Whether FoundationModels puts ``parameters`` into the prompt. The same
+    /// value as the operation tool.
+    public var includesSchemaInInstructions: Bool {
+        operationTool.includesSchemaInInstructions
+    }
+
+    /// One descriptor for each operation, in tool order.
+    public var operationDescriptors: [OperationDescriptor] {
+        operationTool.operationDescriptors
+    }
+
+    /// Resolves `arguments` to one operation and dispatches it.
+    ///
+    /// - Parameter arguments: The payload of the model.
+    /// - Returns: The JSON text of the result, or the text of a refusal of
+    ///   the resolver.
+    /// - Throws: The error of `OperationTool.call(arguments:)`, or of
+    ///   ``normalized(_:)``.
+    public func call(arguments: GeneratedContent) async throws -> String {
+        try await operationTool.call(arguments: normalized(arguments))
+    }
+
+    /// Dispatches one operation for a host, as a `runCode` verb does.
+    ///
+    /// - Parameter arguments: The payload with the `op` key and the fields of
+    ///   one operation.
+    /// - Returns: The JSON text of the result.
+    /// - Throws: The refusal of `OperationTool.perform(_:)` for a payload
+    ///   that names no operation or lacks a required field.
+    public func perform(_ arguments: GeneratedContent) async throws -> String {
+        try await operationTool.perform(normalized(arguments))
+    }
+
+    /// The payload with one string for an array of strings wrapped in an
+    /// array, as a snippet call gets it from `ToolInvoker`: `find: "old"` is
+    /// `find: ["old"]`.
+    ///
+    /// - Parameter arguments: The payload of the call.
+    /// - Returns: The payload.
+    /// - Throws: The error of `ToolInvoker` for a schema that does not
+    ///   decode.
+    private func normalized(_ arguments: GeneratedContent) throws -> GeneratedContent {
+        try ToolInvoker.wrappingStringsInStringArrays(arguments, of: parameters, toolName: name)
+    }
+}

@@ -50,6 +50,11 @@ extension MultiTool {
         /// the one GraphQL namespace from these groups.
         public let graphQLGroups: [GraphQLCatalogGroup]
 
+        /// The checks of the host on each root field of a package document
+        /// that the model tool `graphql` runs, for example the deny rules —
+        /// see `Builder.withGraphQLFieldChecks(_:)`.
+        public let graphQLFieldChecks: [any GraphQLFieldCheck]
+
         /// The check of the host before each call inside a snippet, or `nil`
         /// for no check — see `Builder.withInnerCallCheck(_:)`.
         public let innerCallCheck: InnerCallCheck?
@@ -75,6 +80,8 @@ extension MultiTool {
         ///     this registry. Defaults to `[]`.
         ///   - graphQLGroups: the GraphQL catalog groups of the capabilities
         ///     of this registry. Defaults to `[]`.
+        ///   - graphQLFieldChecks: the checks of the host on each root field
+        ///     that the model tool `graphql` runs. Defaults to `[]`: no check.
         ///   - innerCallCheck: the check of the host before each call inside a
         ///     snippet. Defaults to `nil`: each call runs with no check.
         public init(
@@ -83,6 +90,7 @@ extension MultiTool {
             isDirectMode: Bool = false,
             graphQLEndpoints: [any GraphQLEndpoint] = [],
             graphQLGroups: [GraphQLCatalogGroup] = [],
+            graphQLFieldChecks: [any GraphQLFieldCheck] = [],
             innerCallCheck: InnerCallCheck? = nil
         ) {
             self.surface = surface
@@ -90,6 +98,7 @@ extension MultiTool {
             self.isDirectMode = isDirectMode
             self.graphQLEndpoints = graphQLEndpoints
             self.graphQLGroups = graphQLGroups
+            self.graphQLFieldChecks = graphQLFieldChecks
             self.innerCallCheck = innerCallCheck
         }
 
@@ -101,19 +110,21 @@ extension MultiTool {
         /// Direct mode takes discovery away and nothing else. Every mounted
         /// `runCode` call still goes to the background, and a settled run
         /// still comes back to the session as mail. The executable surface
-        /// itself (`surface`/`tools`), the `graphQLEndpoints` and the
-        /// `graphQLGroups` are unchanged — only the affordance metadata (`isDirectMode`,
-        /// `affordances`, `supportsSearchTools`) flips.
+        /// itself (`surface`/`tools`), the `graphQLEndpoints`, the
+        /// `graphQLGroups` and the `graphQLFieldChecks` are unchanged — only the
+        /// affordance metadata (`isDirectMode`, `affordances`,
+        /// `supportsSearchTools`) flips. The model tool `graphql` stays.
         public func directMode() -> Registry {
             Registry(
                 surface: surface, tools: tools, isDirectMode: true, graphQLEndpoints: graphQLEndpoints,
-                graphQLGroups: graphQLGroups, innerCallCheck: innerCallCheck)
+                graphQLGroups: graphQLGroups, graphQLFieldChecks: graphQLFieldChecks, innerCallCheck: innerCallCheck)
         }
 
         /// The session-facing operations this registry surfaces —
-        /// `["runCode"]` in direct mode, `["runCode", "searchTools"]`
-        /// otherwise. Plain, checkable metadata for a caller or a test to read
-        /// without knowing `isDirectMode`'s exact semantics.
+        /// `["runCode", "graphql"]` in direct mode,
+        /// `["runCode", "searchTools", "graphql"]` otherwise. Plain, checkable
+        /// metadata for a caller or a test to read without knowing
+        /// `isDirectMode`'s exact semantics.
         ///
         /// It names every tool that
         /// `makeSessionTools(selection:embedder:sampleModel:)` mounts, so
@@ -125,7 +136,9 @@ extension MultiTool {
         /// place to learn one — see
         /// `makeSessionTools(selection:embedder:sampleModel:)`, which owns it.
         public var affordances: [String] {
-            isDirectMode ? ["runCode"] : ["runCode", "searchTools"]
+            isDirectMode
+                ? [MultiTool.runCodePath, MultiTool.graphQLPath]
+                : [MultiTool.runCodePath, MultiTool.searchToolsPath, MultiTool.graphQLPath]
         }
 
         /// Whether this registry surfaces `searchTools` discovery — `false` in
@@ -137,13 +150,16 @@ extension MultiTool {
         /// Builds the tools a host mounts on its session, in the order the
         /// model reads them.
         ///
-        /// `searchTools` comes first and `runCode` second. A session's tool
+        /// `searchTools` comes first, `runCode` second and `graphql` third. A
+        /// session's tool
         /// list is read as a whole before the model picks its opening move, so
         /// the list is itself the first statement of what an answer looks like
         /// here: discover what exists, then execute against what came back.
         /// Presenting `runCode` first states the opposite — that execution is
         /// the primary affordance and discovery an aside — which is the
-        /// reverse of what the tool descriptions ask for.
+        /// reverse of what the tool descriptions ask for. `graphql` is the third
+        /// door: one GraphQL document on the groups of the session, and its
+        /// description is the map of those groups (``UnifiedGraphQLTool``).
         ///
         /// That order is vended rather than only documented because a host
         /// assembling the array by hand has to get it right every time and
@@ -205,8 +221,9 @@ extension MultiTool {
         ///     model that is not the model of the session that mounts these
         ///     tools — see ``SampleSnippetConfig/model``. Unused in direct
         ///     mode.
-        /// - Returns: `searchTools` and `runCode` — or `runCode` alone in
-        ///   direct mode, which takes discovery away but not the background.
+        /// - Returns: `searchTools`, `runCode` and `graphql` — or `runCode` and
+        ///   `graphql` in direct mode, which takes discovery away but not the
+        ///   background.
         /// - Throws: whatever
         ///   `SearchToolsTool.init(registry:selection:embedder:limit:sampleModel:)`
         ///   throws.
@@ -225,11 +242,12 @@ extension MultiTool {
         /// vends beside them the `RegistryStaging` a refresher stages a rebuilt
         /// registry on.
         ///
-        /// The mounted `runCode` and `searchTools` share one `RegistryHolder`.
-        /// A registry staged on the returned `staging` is applied when the
-        /// session calls `runCode`'s `submissionWillBegin()`, and from that tick
-        /// both tools read the new surface: `tools.*`, `help()`, `docs()` and
-        /// discovery swap together.
+        /// The mounted `runCode`, `searchTools` and `graphql` share one
+        /// `RegistryHolder`. A registry staged on the returned `staging` is
+        /// applied when the session calls `runCode`'s `submissionWillBegin()`,
+        /// and from that tick each tool reads the new surface: `tools.*`,
+        /// `help()`, `docs()`, discovery, and the groups and the map of
+        /// `graphql` swap together.
         ///
         /// A method of its own name, and not an overload: two overloads that
         /// differ in the return type alone make
@@ -261,7 +279,7 @@ extension MultiTool {
                         registry: self,
                         shape: RegistryBundleShape(
                             bindsSearchTools: false, discovery: .none, embedder: embedder)))
-                return ([MultiTool(holder: holder)], holder)
+                return ([MultiTool(holder: holder), UnifiedGraphQLTool(holder: holder)], holder)
             }
             let holder = RegistryHolder(
                 current: RegistryBundle(
@@ -281,7 +299,7 @@ extension MultiTool {
             // reaches for it mid-run. One instance means one selection tier and
             // one sample generator, so the two doors cannot answer differently.
             let runCode = MultiTool(holder: holder, searchTools: searchTools)
-            return ([searchTools, runCode], holder)
+            return ([searchTools, runCode, UnifiedGraphQLTool(holder: holder)], holder)
         }
     }
 }
@@ -1137,6 +1155,8 @@ public struct MultiTool: GraphQLEndpointTool {
                 )
             )
         }
+        functions.append(
+            Self.makeGraphQLHostFunction(over: bundle, binding: binding, gate: gate, logger: logger))
         let runCodeCallName = InnerCallName(path: Self.runCodePath, tool: name, op: name, identifierField: nil)
         functions.append(
             (
@@ -1150,6 +1170,40 @@ public struct MultiTool: GraphQLEndpointTool {
         return functions.map { callName, function in
             scope.bind(Self.recording(function, named: callName, into: records))
         }
+    }
+
+    /// The binding of `tools.graphql`: the model tool `graphql` over the
+    /// bundle of this run, through the same path as each other `tools.*` call
+    /// (``invokeAsync(tool:arguments:binding:journalOp:path:gate:logger:)``),
+    /// so it runs with the session of the run and passes the check of the host
+    /// with the path ``graphQLPath``.
+    ///
+    /// The binding takes `(query, variables, operationName)` or one object
+    /// with those keys (``graphQLArgumentObject(_:)``), and gives the `data`
+    /// of the response, or throws its errors (``graphQLData(of:)``).
+    ///
+    /// - Parameters:
+    ///   - bundle: the bundle this run read at its start.
+    ///   - binding: the captured session binding of this run, or `nil`.
+    ///   - gate: gives the check of the host for one binding, or `nil`.
+    ///   - logger: the logger of the run.
+    /// - Returns: the name of the binding and its host function.
+    private static func makeGraphQLHostFunction(
+        over bundle: RegistryBundle, binding: RunBinding?, gate: @Sendable (InnerCallName) -> InnerCallGate?,
+        logger: Logging.Logger
+    ) -> (InnerCallName, AsyncHostFunction) {
+        let callName = InnerCallName(path: graphQLPath, tool: graphQLPath, op: graphQLPath, identifierField: nil)
+        let tool = UnifiedGraphQLTool(holder: RegistryHolder(current: bundle))
+        let callGate = gate(callName)
+        return (
+            callName,
+            AsyncHostFunction(name: graphQLHostName) { arguments in
+                try graphQLData(
+                    of: try await invokeAsync(
+                        tool: tool, arguments: graphQLArgumentObject(arguments), binding: binding, path: graphQLPath,
+                        gate: callGate, logger: logger))
+            }
+        )
     }
 
     /// The per-run records that each `tools.*` binding of one `runCode`
@@ -1518,6 +1572,7 @@ public struct MultiTool: GraphQLEndpointTool {
             lines += siblingBindingLines(path: searchToolsPath, hostName: searchToolsHostName)
         }
         lines += siblingBindingLines(path: runCodePath, hostName: runCodeHostName)
+        lines += siblingBindingLines(path: graphQLPath, hostName: graphQLHostName)
         for (index, entry) in registry.surface.entries.enumerated() {
             guard registry.tools[entry.path] != nil else { continue }
             let hostName = hostFunctionName(at: index)
@@ -1587,7 +1642,7 @@ public struct MultiTool: GraphQLEndpointTool {
     /// `UnknownToolHint` unions these with the catalog before deciding a path
     /// is invented: they are real bindings, so a snippet that calls one must
     /// not be told it does not exist.
-    static let siblingToolPaths: Set<String> = [searchToolsPath, runCodePath]
+    static let siblingToolPaths: Set<String> = [searchToolsPath, runCodePath, graphQLPath]
 
     // MARK: - The async host-function bridge (eventplan.md "Async JavaScript")
 

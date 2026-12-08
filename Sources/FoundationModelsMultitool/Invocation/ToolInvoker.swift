@@ -348,6 +348,26 @@ public enum ToolInvoker {
         }
     }
 
+    /// Replaces each string value of an array-of-strings property of
+    /// `parameters` in `content` with an array that holds that one string, as
+    /// a snippet call gets it. A direct call of a tool that the invoker does
+    /// not run (the `files` noun tool) gets the same step here.
+    ///
+    /// - Parameters:
+    ///   - content: the arguments of the call.
+    ///   - parameters: the schema of the arguments of the tool.
+    ///   - toolName: the name of the tool, for the error message.
+    /// - Returns: `content` with each such string wrapped in a one-item array.
+    /// - Throws: `ToolInvokerError` with kind `.invalidArguments` when the
+    ///   schema does not encode or decode, as `decodeArgumentsSchema` says.
+    static func wrappingStringsInStringArrays(
+        _ content: GeneratedContent,
+        of parameters: GenerationSchema,
+        toolName: String
+    ) throws -> GeneratedContent {
+        wrappingStringsInStringArrays(content, against: try decodeArgumentsSchema(parameters, toolName: toolName))
+    }
+
     /// Replaces each string value of an array-of-strings property in
     /// `content` with an array that holds that one string. A string is the
     /// same as an array with one item.

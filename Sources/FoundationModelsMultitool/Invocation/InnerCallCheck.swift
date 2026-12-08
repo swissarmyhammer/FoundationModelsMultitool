@@ -182,7 +182,7 @@ enum InnerCallFacts {
             return verb.descriptor.facts
         case let mcp as MCPTool:
             return facts(of: mcp.entry.annotations)
-        case is GraphQLTool:
+        case is GraphQLTool, is UnifiedGraphQLTool:
             return graphQLFacts(of: argumentsJSON)
         default:
             return unknown
