@@ -46,7 +46,9 @@ struct SessionsPayloadReaderTests {
         let withFolder = try await Self.call(#"{"op": "\#(op)", "cwd": "", "folder": "/b"}"#)
 
         #expect(alone.answer.contains("absolute path"), "answer: \(alone.answer)")
-        #expect(withFolder.answer == alone.answer)
+        #expect(
+            withFolder.answer
+                == (try Fixtures.answer(alone.answer, ignoring: "folder", of: ListSessions.opString)))
     }
 
     @Test(
@@ -198,10 +200,10 @@ struct SessionsPayloadReaderTests {
         #expect(try await Fixtures.summary(of: Self.targetID, in: directory).tags == [], "answer: \(answer)")
     }
 
-    @Test("a call with no op does not lose a blank key that no fitting operation reads")
+    @Test("a blank key of a call with no op is read as its other spelling with a value, not lost")
     func aCallWithNoOpKeepsItsCorrective() async throws {
         let blank = try await Self.call(#"{"folder": "", "cwd": "/b"}"#)
-        let given = try await Self.call(#"{"folder": "/a", "cwd": "/b"}"#)
+        let given = try await Self.call(#"{"folder": "/b"}"#)
 
         #expect(blank.answer == given.answer)
     }
