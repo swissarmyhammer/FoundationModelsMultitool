@@ -607,7 +607,7 @@ struct FilesGraphTests {
         try handle.truncate(atOffset: size)
         try handle.close()
 
-        let file = try await setup.run("{ file(path: \"movie.mov\") { size } }").object("file")
+        let file = try await setup.run("{ file(id: \"movie.mov\") { size } }").object("file")
 
         #expect((file["size"] as? NSNumber)?.uint64Value == size)
     }
@@ -640,14 +640,14 @@ struct FilesGraphTests {
         try setup.writeLocked("Guide.rtfd/Images", holding: "one.png")
         defer { setup.unlock("Guide.rtfd/Images") }
 
-        let reply = try await setup.run("{ file(path: \"Guide.rtfd\") { size } }")
+        let reply = try await setup.run("{ file(id: \"Guide.rtfd\") { size } }")
 
         #expect(reply.codes == ["FILE_UNREADABLE"])
     }
 
     @Test("file gives null for a path where there is no file")
     func fileGivesNullForAnAbsentPath() async throws {
-        let reply = try await Setup().run("{ file(path: \"Missing/absent.txt\") { path } }")
+        let reply = try await Setup().run("{ file(id: \"Missing/absent.txt\") { path } }")
 
         #expect(reply.isNull("file") && reply.codes.isEmpty)
     }

@@ -209,6 +209,19 @@ struct FilesConformanceTests {
 
         /// The name of the case in the test report.
         var testDescription: String { "\(verb) and \(mutation): \(parameters)" }
+
+        /// The mutations whose input names the file `id`, where the verb
+        /// names it `path`.
+        private static let idKeyedMutations: Set = ["addFile", "updateFile"]
+
+        /// The input of the mutation: the parameters, with `id` for the path
+        /// of a mutation of ``idKeyedMutations``.
+        var input: String {
+            guard Self.idKeyedMutations.contains(mutation) else {
+                return parameters
+            }
+            return parameters.replacingOccurrences(of: "path:", with: "id:")
+        }
     }
 
     /// A call of each write verb, over the files of ``makeSetup()``. The edit
@@ -270,7 +283,7 @@ struct FilesConformanceTests {
         let answer = try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(code: "return await tools.files.\(writeCase.verb)(\(writeCase.parameters));"))
         let reply = try await endpoint.run(
-            "mutation { \(writeCase.mutation)(input: \(writeCase.parameters)) { \(writeCase.selection) } }")
+            "mutation { \(writeCase.mutation)(input: \(writeCase.input)) { \(writeCase.selection) } }")
 
         let disk = try Self.disk(of: tool)
         #expect(disk.keys.sorted() == writeCase.paths, "answer: \(answer)")

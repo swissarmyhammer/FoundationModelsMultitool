@@ -116,7 +116,7 @@ struct FilesGraphFolderTests {
         #expect(paths.map { $0["path"] as? String } == level.map { $0["path"] as? String })
     }
 
-    @Test("the id of an item below a folder works in file(path:)")
+    @Test("the id of an item below a folder works in file(id:)")
     func theIDWorksInFile() async throws {
         let setup = try Self.sourceTree()
         let id = try #require(try await Self.items(of: Self.run("Sources/App", in: setup)).first?["id"] as? String)
@@ -149,7 +149,7 @@ struct FilesGraphFolderTests {
         #expect(paths == (try Setup.hasCaseSensitiveNames() ? ["Docs/a.txt"] : ["docs/a.txt"]))
     }
 
-    @Test("files of a folder in another root of the session gives absolute paths, which work in file(path:)")
+    @Test("files of a folder in another root of the session gives absolute paths, which work in file(id:)")
     func filesOfAnotherRootGivesAbsolutePaths() async throws {
         let other = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphFolderTests"))
         let inner = other.appendingPathComponent("Inner", isDirectory: true)
@@ -227,7 +227,7 @@ struct FilesGraphFolderTests {
         #expect(paths == Self.shownPaths(in: outer))
     }
 
-    @Test("each id of files(path:) is the id that file(path:) gives for the same item")
+    @Test("each id of files(path:) is the id that file(id:) gives for the same item")
     func eachItemHasOneID() async throws {
         let (setup, outer) = try Self.nestedSession()
         let shown = Self.shownPaths(in: outer)
@@ -254,7 +254,7 @@ struct FilesGraphFolderTests {
     /// - Returns: The id.
     private static func id(of path: String, in setup: Setup) async throws -> String? {
         let reply = try await setup.run(
-            "query($path: String!) { file(path: $path) { id } }", variables: ["path": .string(path)])
+            "query($id: ID!) { file(id: $id) { id } }", variables: ["id": .string(path)])
         return try reply.object("file")["id"] as? String
     }
 
@@ -283,7 +283,7 @@ struct FilesGraphFolderTests {
         #expect(files.sorted() == [outer.path + "/key.txt", outer.path + "/private/open.txt", "a.txt"])
     }
 
-    @Test("grep of one file in another root gives the path that file(path:) gives")
+    @Test("grep of one file in another root gives the path that file(id:) gives")
     func grepOfAFileInAnotherRootGivesItsPath() async throws {
         let (setup, outer) = try Self.nestedSession()
         let path = outer.path + "/key.txt"

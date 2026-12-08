@@ -4,7 +4,7 @@
 //
 // The group is a catalog keyed by a path: the id of a file is its path. Each
 // field of the group delegates to a root field of this endpoint: `list` to
-// `files`, `show` to `file`, `search` to `searchFiles`, `add` to `addFile`,
+// `files`, `show` to `file`, `search` to `search`, `add` to `addFile`,
 // `update` to `updateFile`, `trash` to `trashFile` and `cursor` to `cursor`.
 // The other reads and writes of the files are the fields of the noun that are
 // not standard. The feed is `filesChanged`.
@@ -44,7 +44,9 @@ extension FilesGraph {
     /// `sessionFolder` group to the endpoint of the folder of a session with
     /// `with(endpoint:)`.
     public var catalogGroup: GraphQLCatalogGroup {
-        let standard = GraphQLCatalogGroup.standardFields(of: FileNames.file, columns: Self.catalogColumns)
+        let standard = GraphQLCatalogGroup.standardFields(
+            of: FileNames.file, columns: Self.catalogColumns,
+            endpointFields: [FileNames.contractSearchField: FileNames.searchField])
         let sameName = { (names: [String]) in Dictionary(uniqueKeysWithValues: names.map { name in (name, name) }) }
         return GraphQLCatalogGroup(
             name: Self.endpointName,

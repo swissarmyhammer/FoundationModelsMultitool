@@ -110,7 +110,7 @@ struct FilesGraphSearchTests {
 
     /// `find` names a search, never a list (catalog contract, the user
     /// 2026-12-07): a `find` name names no list. The search of the files is
-    /// `searchFiles`, a field of its own, and not an alias of `grep`.
+    /// `search`, a field of its own, and not an alias of `grep`.
     @Test(
         "a name with the verb find names no list",
         arguments: [

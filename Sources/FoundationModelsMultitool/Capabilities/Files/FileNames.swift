@@ -95,13 +95,17 @@ enum FileNames {
     /// The parameter that is the key of a file.
     static let key = "path"
 
-    /// The root field of the search of the files. No other field takes its
-    /// name as an alias.
-    static let searchField = "searchFiles"
+    /// The root field of the search of the files: the standard name of the
+    /// group (`GraphQLCatalogGroup.Standard.search`).
+    static let searchField = GraphQLCatalogGroup.Standard.search
 
-    /// The fields of the endpoint whose argument or `input` field `id` is the
-    /// path of a file, by their coordinate.
-    static let idKeyedFields = ["Query.file", "Mutation.addFile", "Mutation.updateFile", "Mutation.trashFile"]
+    /// The root field of the search of the files in the catalog contract:
+    /// `search<Nouns>`, the long form that the group maps to ``searchField``.
+    static let contractSearchField = "searchFiles"
+
+    /// The names of the search of the files that no other field takes as an
+    /// alias: ``searchField`` and ``contractSearchField``.
+    static let searchNames = [searchField, contractSearchField]
 
     /// The parameter of the pattern of a search.
     private static let patternParameter = "pattern"
@@ -150,12 +154,12 @@ enum FileNames {
         catalog.parameters["layer"] = nil
         catalog.rootFields["Query"]?["diagnostics"] = nil
         // The standard table has the search of a catalog noun from Extras
-        // d89c69a. The root field `searchFiles` is the search of the files, and
-        // it takes no alias of the table: the names of a text search are the
+        // d89c69a. The root field `search` is the search of the files, and it
+        // takes no alias of the table: the names of a text search are the
         // names of `grep`.
         catalog.operationParameters["search"] = nil
-        catalog.rootFields["Query"]?["searchFiles"] = nil
-        catalog.arguments["Query.searchFiles"] = nil
+        catalog.rootFields["Query"]?[contractSearchField] = nil
+        catalog.arguments["Query.\(contractSearchField)"] = nil
         let verbs = verbAliases.merging(groupVerbAliases, uniquingKeysWith: +).compactMap { verb, names in
             let aliases = names.filter { !NameMatcher.hasSameWords($0, as: verb) }
             return aliases.isEmpty ? nil : (verb, aliases)
@@ -180,20 +184,12 @@ enum FileNames {
             !pathAliases.contains { NameMatcher.hasSameWords($0, as: alias) }
         }
         table.parameters[key] = pathAliases + catalogKeyAliases
-        // The fields keyed by the id of a file take `path` and each name of a
-        // path for their `id`, so a call that names the path still reaches it.
-        let idAliases = [key] + table.parameters[key, default: []].filter { alias in
-            !NameMatcher.hasSameWords(alias, as: NounAliasTable.idParameter)
-        }
-        for coordinate in idKeyedFields {
-            table.arguments[coordinate, default: [:]][NounAliasTable.idParameter] = idAliases
-        }
         for operation in operations {
             guard let (root, name) = operation.field, catalog.rootFields[root]?[name] != nil else {
                 continue
             }
             let aliases = table.fieldAliases(of: name, verb: operation.verb, nouns: [table.singular])
-                .filter { alias in !NameMatcher.hasSameWords(alias, as: searchField) }
+                .filter { alias in !searchNames.contains { NameMatcher.hasSameWords(alias, as: $0) } }
             table.rootFields[root]?[name] = aliases + (bareFieldAliases[name] ?? [])
         }
         return table

@@ -183,9 +183,9 @@ struct FilesAliasTests {
         "the endpoint refuses two names of one parameter, and changes nothing",
         arguments: [
             #"removeFile(input: { file: "a.txt", id: "7" })"#,
-            #"updateFile(input: { path: "a.txt", content: "new", text: "other" })"#,
-            #"updateFile(input: { path: "a.txt", find: ["hello"], oldText: ["x"], replace: ["bye"] })"#,
-            #"updateFile(input: { path: "a.txt", find: ["hello"], replace: ["bye"], newText: ["x"] })"#,
+            #"updateFile(input: { id: "a.txt", content: "new", text: "other" })"#,
+            #"updateFile(input: { id: "a.txt", find: ["hello"], oldText: ["x"], replace: ["bye"] })"#,
+            #"updateFile(input: { id: "a.txt", find: ["hello"], replace: ["bye"], newText: ["x"] })"#,
         ])
     func theEndpointRefusesTwoNames(_ mutation: String) async throws {
         let setup = try Self.setupWithFile()
@@ -198,16 +198,16 @@ struct FilesAliasTests {
 
     // MARK: - The parameters
 
-    @Test("the verbs and the endpoint take each alias of the path", arguments: pathAliases)
+    /// `Query.file`, `addFile`, `updateFile` and `trashFile` take only `id`:
+    /// a name of a path is no name of that `id`.
+    @Test("the verbs and removeFile take each alias of the path", arguments: pathAliases)
     func eachPathAliasWorks(_ alias: String) async throws {
         let setup = try Self.setupWithFile()
 
         let read = try await Self.run(#"return await tools.files.read({ \#(alias): "a.txt" });"#, in: setup)
-        let query = try await setup.run(#"{ file(\#(alias): "a.txt") { path } }"#)
         let mutation = try await setup.run(#"mutation { removeFile(input: { \#(alias): "a.txt" }) { path } }"#)
 
         #expect(read.contains("hello"), "read: \(read)")
-        #expect(try query.object("file")["path"] as? String == "a.txt")
         #expect(mutation.data?["removeFile"] as? [String: Any] != nil, "errors: \(mutation.messages)")
     }
 
@@ -245,7 +245,7 @@ struct FilesAliasTests {
         let setup = Setup()
 
         _ = try await Self.run(#"return await tools.files.write({ path: "tool.txt", text: "one" });"#, in: setup)
-        _ = try await setup.run(#"mutation { addFile(input: { path: "endpoint.txt", text: "two" }) { id } }"#)
+        _ = try await setup.run(#"mutation { addFile(input: { id: "endpoint.txt", text: "two" }) { id } }"#)
 
         #expect([setup.text(of: "tool.txt"), setup.text(of: "endpoint.txt")] == ["one", "two"])
     }
@@ -257,7 +257,9 @@ struct FilesAliasTests {
         let fields = #"path: "a.txt", \#(name): "new""#
 
         _ = try await Self.run("return await tools.files.edit({ \(fields) });", in: tool)
-        _ = try await endpoint.run("mutation { updateFile(input: { \(fields) }) { id } }")
+        // The input names the file `id`, and the verb names it `path`.
+        let input = fields.replacingOccurrences(of: "path:", with: "id:")
+        _ = try await endpoint.run("mutation { updateFile(input: { \(input) }) { id } }")
 
         #expect([tool.text(of: "a.txt"), endpoint.text(of: "a.txt")] == ["new", "new"])
     }
@@ -278,7 +280,9 @@ struct FilesAliasTests {
         let fields = #"path: "a.txt", \#(find): ["hello"], \#(replace): ["bye"]"#
 
         _ = try await Self.run("return await tools.files.edit({ \(fields) });", in: tool)
-        _ = try await endpoint.run("mutation { updateFile(input: { \(fields) }) { id } }")
+        // The input names the file `id`, and the verb names it `path`.
+        let input = fields.replacingOccurrences(of: "path:", with: "id:")
+        _ = try await endpoint.run("mutation { updateFile(input: { \(input) }) { id } }")
 
         #expect([tool.text(of: "a.txt"), endpoint.text(of: "a.txt")] == ["bye\n", "bye\n"])
     }

@@ -1,7 +1,7 @@
 // `FilesGraphGroupTests` — the `files` group of the unified GraphQL namespace
 // (step 3; card 01M9B5X64DK068DCEC7DGYHW6Q): the standard form of a noun
 // keyed by a path (`files` as one level with `under:`, `file(id:)`,
-// `File.text` with a range of lines, `searchFiles`, `trashFile`), and the group check.
+// `File.text` with a range of lines, `search`, `trashFile`), and the group check.
 //
 // Each case uses its own temporary session folder. A case that moves an item
 // to the macOS Trash deletes it from the Trash at its end.
@@ -130,6 +130,15 @@ struct FilesGraphGroupTests {
         #expect(file["kind"] as? String == "FILE")
     }
 
+    @Test("file with the old argument path fails validation, with no rewrite")
+    func fileWithPathFailsValidation() async throws {
+        let setup = try Self.nestedTree()
+
+        let reply = try await setup.run(#"{ file(path: "README.md") { id } }"#)
+
+        #expect(reply.data?["file"] == nil && !reply.messages.isEmpty && reply.rewrites.isEmpty)
+    }
+
     @Test("text gives the whole text of a file")
     func textGivesTheWholeText() async throws {
         let setup = Setup()
@@ -159,40 +168,40 @@ struct FilesGraphGroupTests {
         #expect(file["text"] is NSNull)
     }
 
-    // MARK: - searchFiles
+    // MARK: - search
 
-    @Test("searchFiles with the filter is:match gives the matched lines of the files, with no context line")
-    func searchFilesGivesTheMatchedLines() async throws {
+    @Test("search with the filter is:match gives the matched lines of the files, with no context line")
+    func searchGivesTheMatchedLines() async throws {
         let setup = Setup()
         try setup.write("a.txt", text: "needle\nhay\n")
         try setup.write("b.txt", text: "hay\n")
 
         let reply = try await setup.run(
-            #"{ searchFiles(query: "needle", filter: "is:match") { items { path line } } }"#)
+            #"{ search(query: "needle", filter: "is:match") { items { path line } } }"#)
 
-        let page = try reply.object("searchFiles")
+        let page = try reply.object("search")
         let items = try #require(page["items"] as? [[String: Any]], "\(reply.messages)")
         #expect(items.map { [$0["path"] as? String, ($0["line"] as? Int).map(String.init)] } == [["a.txt", "1"]])
     }
 
-    @Test("searchFiles gives the number of the hits of the whole search")
-    func searchFilesGivesTheTotal() async throws {
+    @Test("search gives the number of the hits of the whole search")
+    func searchGivesTheTotal() async throws {
         let setup = Setup()
         try setup.write("a.txt", text: "needle\nneedle\n")
 
-        let reply = try await setup.run(#"{ searchFiles(query: "needle", first: 1) { total } }"#)
+        let reply = try await setup.run(#"{ search(query: "needle", first: 1) { total } }"#)
 
-        #expect(try reply.object("searchFiles")["total"] as? Int == 2)
+        #expect(try reply.object("search")["total"] as? Int == 2)
     }
 
-    @Test("searchFiles gives one row of the unified search for each hit, with the noun file")
-    func searchFilesGivesTheRows() async throws {
+    @Test("search gives one row of the unified search for each hit, with the noun file")
+    func searchGivesTheRows() async throws {
         let setup = Setup()
         try setup.write("a.txt", text: "needle\n")
 
-        let reply = try await setup.run(#"{ searchFiles(query: "needle") { rows { noun title snippet } } }"#)
+        let reply = try await setup.run(#"{ search(query: "needle") { rows { noun title snippet } } }"#)
 
-        let rows = try #require(try reply.object("searchFiles")["rows"] as? [[String: Any]], "\(reply.messages)")
+        let rows = try #require(try reply.object("search")["rows"] as? [[String: Any]], "\(reply.messages)")
         let fields = rows.map { row in [row["noun"] as? String, row["title"] as? String, row["snippet"] as? String] }
         #expect(fields == [["file", "a.txt", "needle"]])
     }

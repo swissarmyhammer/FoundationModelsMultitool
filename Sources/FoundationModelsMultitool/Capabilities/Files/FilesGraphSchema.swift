@@ -379,7 +379,7 @@ struct FilesGraphAPI: API {
                     Argument("path", at: \.path).description(pathDescription)
                 }
                 .description("The diff of one file, or null when the file does not differ from HEAD.")
-                searchFilesField()
+                searchQueryField()
                 globField()
                 grepField()
                 cursorField()

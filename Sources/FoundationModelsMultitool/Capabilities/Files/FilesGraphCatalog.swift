@@ -2,7 +2,7 @@
 // keyed by a path (Extras `docs/SHARED-SURFACES.md`, "The unified namespace",
 // part 4; step 3, card 01M9B5X64DK068DCEC7DGYHW6Q): the page of one level of
 // the tree (`files`), the text of a file with an optional range of lines
-// (`File.text`), the search (`searchFiles`), and the types of these fields.
+// (`File.text`), the search (`search`), and the types of these fields.
 //
 // The id of a file is its path, as a client sees it. The search does its work
 // with the engine of the `files` noun tool (`SearchFiles` of
@@ -91,8 +91,8 @@ struct FilesGraphSearchPage: Codable, Sendable {
 
 // MARK: - Arguments
 
-/// The arguments of `Query.searchFiles`.
-struct FilesGraphSearchFilesArguments: Codable, Sendable {
+/// The arguments of `Query.search`.
+struct FilesGraphSearchArguments: Codable, Sendable {
     /// The text or the regular expression that each line must match.
     let query: String
 
@@ -182,7 +182,7 @@ struct FilesGraphItemMetadata: SearchableMetadata {
     }
 }
 
-/// The metadata of one hit of a search for the filter of `Query.searchFiles`.
+/// The metadata of one hit of a search for the filter of `Query.search`.
 struct FilesGraphSearchHitMetadata: SearchableMetadata {
     /// The key of the path of the file of the hit.
     static let pathKey = "path"
@@ -287,7 +287,7 @@ extension FilesGraphResolver {
             total: page.total)
     }
 
-    /// Resolves `Query.searchFiles`: one page of the hits of the search of the
+    /// Resolves `Query.search`: one page of the hits of the search of the
     /// `files` tool (`search files`), with `query` as its pattern.
     ///
     /// - Parameters:
@@ -300,8 +300,8 @@ extension FilesGraphResolver {
     ///   correction of the search; `INVALID_CURSOR` or `INVALID_PAGE_SIZE` for
     ///   a page that is not valid, and `INVALID_QUERY` for a filter that does
     ///   not parse.
-    func searchFiles(
-        context _: FilesGraphContext, arguments: FilesGraphSearchFilesArguments
+    func search(
+        context _: FilesGraphContext, arguments: FilesGraphSearchArguments
     ) async throws -> FilesGraphSearchPage {
         try guardSearchPath(arguments.path)
         let hits = try await SearchFiles(pattern: arguments.query, glob: arguments.glob, path: arguments.path)
@@ -427,11 +427,11 @@ extension FilesGraphAPI {
         .description("One page of the hits of a search of the files.")
     }
 
-    /// The `Query.searchFiles` field.
+    /// The `Query.search` field.
     ///
     /// - Returns: The field.
-    static func searchFilesField() -> SchemaField {
-        Field(FilesGraphResolver.searchField, at: FilesGraphResolver.searchFiles) {
+    static func searchQueryField() -> SchemaField {
+        Field(FilesGraphResolver.searchField, at: FilesGraphResolver.search) {
             Argument("query", at: \.query)
                 .description("The text or the regular expression, in Swift Regex syntax, that each line must match.")
             Argument("glob", at: \.glob).description("A filter of the file names, such as *.swift. None: each file.")

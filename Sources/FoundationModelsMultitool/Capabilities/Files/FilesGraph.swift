@@ -36,7 +36,7 @@ import GraphQL
 ///   or `null` when nothing is at the path. `File.text(start:end:)` gives its
 ///   whole text, or the lines from `start` to `end`, by the window of the
 ///   `read` verb.
-/// - `Query.searchFiles` gives a page of the hits of the search of the
+/// - `Query.search` gives a page of the hits of the search of the
 ///   `files` tool.
 /// - `Query.diffs` gives each file of the work tree that differs from HEAD,
 ///   with its unified diff, and `Query.diff(path:)` gives one of them.

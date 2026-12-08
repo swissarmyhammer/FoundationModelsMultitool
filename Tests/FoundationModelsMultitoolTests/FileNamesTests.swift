@@ -65,20 +65,10 @@ struct FileNamesTests {
             "Subscription": ["changes": ["fileChanges", "filesChanges"]],
         ],
         arguments: [
-            "Query.file": ["id": idAliases],
-            "Mutation.addFile": ["id": idAliases],
-            "Mutation.updateFile": ["id": idAliases],
-            "Mutation.trashFile": ["id": idAliases],
             "Subscription.changes": ["after": ["since"]],
             "Query.files": ["first": ["limit"], "after": ["cursor"]],
             "Query.diagnostics": ["first": ["limit"], "after": ["cursor"]],
         ])
-
-    /// The names of the `id` of a file in the fields keyed by its id: `path`
-    /// and each name of a path.
-    private static let idAliases = [
-        "path", "file", "filePath", "filename", "pathname", "dir", "directory", "folder", "dirpath", "fileId", "fileID",
-    ]
 
     @Test("the table has each alias at each position, and no other alias")
     func theTableHasEachAlias() {

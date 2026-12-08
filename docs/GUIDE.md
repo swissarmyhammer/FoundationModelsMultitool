@@ -101,7 +101,7 @@ same path guard and the same change journal:
 |---|---|---|
 | `Query.files` | none: one page of one level of the tree, or of each level below a folder with `under:` | `listFiles`, `allFiles`, `tree`, `fileTree` |
 | `Query.file` | `read` | `showFile`, `getFile`, `readFile`, `catFile`, `viewFile`, `openFile`, `readTextFile` |
-| `Query.searchFiles` | `search files` of the `files` tool | none |
+| `Query.search` | `search files` of the `files` tool | none |
 | `Query.diffs` | none | `changedFiles` |
 | `Query.diff` | none | none |
 | `Mutation.addFile` | `write` | `createFile`, `newFile`, `writeFile`, `saveFile`, `write` |
@@ -190,13 +190,13 @@ same path guard and the same change journal:
   nothing gives `NOT_FOUND`. A folder that is not empty needs `recursive: true`.
 - The endpoint is also the group `files` of the one GraphQL namespace
   (`graphQLGroups`): a catalog keyed by a path. The `id` of a file is its path.
-  `list` is `files`, `show` is `file`, `search` is `searchFiles`, `add` is
+  `list` is `files`, `show` is `file`, `search` is `search`, `add` is
   `addFile`, `update` is `updateFile` and `trash` is `trashFile`. The group has
   no `restore` and no `emptyTrash`: `trashFile` moves a file to the macOS Trash,
   and Finder puts it back. The feed is `filesChanged`.
 - `Query.file(id:)`, `addFile`, `updateFile` and `trashFile` take the `id` of
-  the file: its path. Each name of a path in the table above is a name of that
-  `id` too, so `path` still works there.
+  the file: its path. They take no other name for it: `path` is not a name of
+  that `id`.
 - `Query.files(path:filter:first:after:)` gives a page of one level: the items
   in the folder `path`, or in the session folder with no `path`, in path order.
   The filter term `under:<folder>` gives each item at each level below that
@@ -210,7 +210,7 @@ same path guard and the same change journal:
   takes a range. A range after the last line gives an empty text. A `start`
   below 1, or an `end` before `start`, gives `INVALID_FILE`. `text` is null for
   a folder, a package and a file that is not UTF-8 text.
-- `Query.searchFiles(query:glob:path:filter:first:after:)` gives a page of the
+- `Query.search(query:glob:path:filter:first:after:)` gives a page of the
   hits of `search files` of the `files` tool, with `query` as its pattern: each
   hit has the `path`, the `line`, the `text` and `isMatch` of a matched line or
   a context line. The filter `is:match` keeps only the matched lines. The page
@@ -294,8 +294,8 @@ same path guard and the same change journal:
   `Query.files`. In `tools.files`, `allFiles` is `list`, and `listFiles` and
   `findFiles` are `glob`. In the endpoint, `find` names a search and never a
   list, so `findFiles` is not `Query.files`. The search of the files in the
-  endpoint is `Query.searchFiles`, and `searchFiles` is no alias of `grep`
-  there.
+  endpoint is `Query.search`, and `search` and `searchFiles` are no aliases
+  of `grep` there.
 
 ### Web
 

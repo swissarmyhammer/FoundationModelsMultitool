@@ -496,7 +496,7 @@ type Query {
   """
   One page of the lines of the files that match a text or a regular expression, as the search of tools.files does. A correction of the search gives INVALID_FILE.
   """
-  searchFiles(
+  search(
     """
     The text or the regular expression, in Swift Regex syntax, that each line must match.
     """
