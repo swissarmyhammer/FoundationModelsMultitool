@@ -66,7 +66,7 @@ struct MCPServersGraphAPI: API {
                     Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                         .description(firstDescription)
                     Argument("after", at: \.after).description(afterDescription)
-                    Argument(CatalogListFilter.filterArgument, at: \.filter).description(MCPServerList.filterText)
+                    Argument(PageList.filterArgument, at: \.filter).description(MCPServerList.filterText)
                 }
                 .description(
                     "One page of the MCP servers of this Mac that match the filter, in their stored order. "
