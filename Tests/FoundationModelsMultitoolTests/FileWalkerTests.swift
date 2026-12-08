@@ -255,6 +255,7 @@ import Testing
         let accepted = await FileWalker.walkAndFilter(
             walkRoot: walkRoot,
             sessionRoot: root,
+            roots: [root],
             respectGitIgnore: false,
             excludePatterns: ExcludePatterns([]),
             accept: { _, walkRelativePath in walkRelativePath == "b.txt" },
@@ -265,6 +266,7 @@ import Testing
         let dropped = await FileWalker.walkAndFilter(
             walkRoot: root,
             sessionRoot: root,
+            roots: [root],
             respectGitIgnore: false,
             excludePatterns: ExcludePatterns([]),
             accept: { _, _ in true },

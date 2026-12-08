@@ -181,7 +181,8 @@ Run the API tests again.
   - `query`: the search text. It is necessary.
   - `folder`: the absolute path of the folder of the sessions, or `.` for the folder of your session. It is optional.
   - `archived`: `true` to also search the archived sessions. The default is `false`.
-  - `limit`: the most sessions of this server to give. 0 or less gives 1. The default is 10. The sessions of other agents do not count.
+  - `limit`: the most sessions of this server to give. 0 or less gives 1. The default is 10. The sessions of other agents do not count. When they do not all fit in your context, it gives the first ones that fit.
+  - `cursor`: the cursor that the answer before gives when more sessions match. Give the same query with it.
 - The `query` takes words and these tokens:
   - `"a phrase"`: a hit must have the phrase.
   - `-word`: a hit must not have the word.
@@ -227,7 +228,7 @@ Run the API tests again.
 - `count external sessions` takes these parameters, and each is optional:
   - `source`: the source agent, `claude-code` or `codex`. The default is each source.
   - `folder`: the absolute path of the working folder of the sessions, or `.` for the folder of your session. The default is each folder.
-- `read external session` gives the prompts, the answers and the tool calls of a range of turns. It does not give the thoughts. After the first line, it gives the absolute path of the file of the session when the index has it, and one line for each session of this server that a continue made from the session. Do not read that file: use `read external session`. It gives each turn in full. When more turns follow, call it again with the `fromTurn` that the answer gives. With an `offset` or an `entry`, it counts messages in place of turns, as `read session` does. When the server cannot count the messages of the session, the answer tells it: then use `fromTurn` and `turns`.
+- `read external session` gives the prompts, the answers and the tool calls of a range of turns. It does not give the thoughts. After the first line, it gives the absolute path of the file of the session when the index has it, and one line for each session of this server that a continue made from the session. Read that file only for a turn or a message that does not fit in your context: the answer then says so. Else use `read external session`. It gives each turn in full. When more turns follow, call it again with the `cursor` that the answer gives. With an `offset` or an `entry`, it counts messages in place of turns, as `read session` does. When the server cannot count the messages of the session, the answer tells it: then use `fromTurn` and `turns`.
 - `read external session` takes these parameters:
   - `source`: the source agent, `claude-code` or `codex`. It is necessary.
   - `id`: the id that `list external sessions` gives. It is necessary.

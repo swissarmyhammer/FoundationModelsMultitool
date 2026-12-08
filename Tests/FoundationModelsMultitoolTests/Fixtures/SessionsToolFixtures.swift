@@ -88,6 +88,16 @@ enum SessionsToolFixtures {
         try #require(try await directory.summary(of: id))
     }
 
+    /// An answer with no check in each cursor of a read of a transcript: the
+    /// text `m4.<check>` of a cursor is `m4`. A test that compares the whole
+    /// text of an answer does not depend on the hash of the check.
+    ///
+    /// - Parameter answer: The answer.
+    /// - Returns: The answer with no check.
+    static func withoutCursorChecks(_ answer: String) -> String {
+        answer.replacing(#/(cursor [mt]\d+)\.[0-9a-f]+\./#) { "\($0.output.1)." }
+    }
+
     /// The `op` payload of one operation with its fields.
     ///
     /// - Parameters:
@@ -98,6 +108,25 @@ enum SessionsToolFixtures {
         -> GeneratedContent
     {
         GeneratedContent(properties: [("op", op)] + fields, uniquingKeysWith: { _, new in new })
+    }
+
+    /// The answer of an operation that ignored one key: the text of the
+    /// operation, then the note of the operation tool of Extras on a new line.
+    ///
+    /// - Parameters:
+    ///   - text: The text of the operation.
+    ///   - key: The key that the operation ignored.
+    ///   - opString: The op string of the operation.
+    /// - Returns: The answer.
+    /// - Throws: When the tool does not make, or when it has no operation
+    ///   `opString`.
+    static func answer(_ text: String, ignoring key: String, of opString: String) throws -> String {
+        let operation = try #require(
+            try SessionsTool(directory: InMemorySessionDirectory()).operationDescriptors.first {
+                $0.opString == opString
+            })
+        let parameters = operation.parameters.map(\.name).joined(separator: ", ")
+        return "\(text)\nignored: \(key) (this operation has no such parameter; it has: \(parameters))"
     }
 
     /// Runs `body` with the context of a stub run bound, after it registers a

@@ -295,7 +295,7 @@ struct SessionsToolExternalTests {
         let stoppedByTheRead = await terminations.next()
 
         #expect(
-            output
+            Fixtures.withoutCursorChecks(output)
                 == (["The session a1b2c3 of claude-code: turns 1 to 10."] + (1...10).map(Self.turnText) + [
                     "More turns follow. To read more, use read external session with cursor t11."
                 ]).joined(separator: "\n\n"))
@@ -401,7 +401,7 @@ struct SessionsToolExternalTests {
             Self.readOp, Self.readFields([("turns", 1)]), host: Host(batches: batches))
 
         #expect(
-            output
+            Fixtures.withoutCursorChecks(output)
                 == [
                     "The session a1b2c3 of claude-code: turns 1 to 1.", "Turn 1",
                     "More turns follow. To read more, use read external session with cursor t2.",
@@ -481,7 +481,7 @@ struct SessionsToolExternalTests {
             messageSource: source)
 
         #expect(
-            output == """
+            Fixtures.withoutCursorChecks(output) == """
                 The session a1b2c3 of claude-code: messages 3 to 3 of 5. Message 2 is a thought of the agent, and this \
                 read gives no thoughts.
 
@@ -700,11 +700,20 @@ struct SessionsToolExternalTests {
     // MARK: - With no host
 
     @Test(
-        "with no host, each external session operation gives the corrective",
-        arguments: [listOp, countOp, readOp, continueOp, rebuildOp])
+        "with no host, each external session operation of one session gives the corrective",
+        arguments: [readOp, continueOp])
     func eachOperationWithNoHostGivesTheCorrective(op: String) async throws {
         let output = try await Self.callAsCaller(op, Self.typedSessionFields, host: nil)
 
         #expect(output == SessionsToolText.noExternalSessionHost)
+    }
+
+    @Test(
+        "with no host, each external session operation with no id gives the corrective and names the ignored id",
+        arguments: [listOp, countOp, rebuildOp])
+    func eachOperationWithNoIDAndNoHostGivesTheCorrective(op: String) async throws {
+        let output = try await Self.callAsCaller(op, Self.typedSessionFields, host: nil)
+
+        #expect(output == (try Fixtures.answer(SessionsToolText.noExternalSessionHost, ignoring: "id", of: op)))
     }
 }

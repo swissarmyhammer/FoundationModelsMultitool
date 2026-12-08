@@ -38,6 +38,10 @@ struct SessionsToolSearchTests {
         the branch.
         """
 
+    /// The source ids of the external sessions of the order case, in the
+    /// rank order of the searcher, which is not the order of the names.
+    private static let rankedExternalIDs = ["external-c", "external-a", "external-b"]
+
     /// The line after the sessions of other agents in an answer.
     private static let externalAdviceLine = """
         To read a session of another agent, use read external session with its source and its id.
@@ -75,6 +79,10 @@ struct SessionsToolSearchTests {
 
     /// A date token with a month that does not exist.
     private static let wrongDateToken = "after:2026-13-01"
+
+    /// The number of the sessions of other agents of the case of a long
+    /// list.
+    private static let manyExternalSessions = 25
 
     /// The number of hits of the session of the answer cases.
     private static let hitCount = 4
@@ -155,7 +163,7 @@ struct SessionsToolSearchTests {
     /// - Returns: The page.
     private static func page(of session: ULID, hits: [SessionSearchHit]) -> SessionSearchPage {
         SessionSearchPage(
-            sessions: [SessionSearchResult(session: session, score: 1, hitCount: hitCount, hits: hits)],
+            sessions: [SessionSearchResult(session: session, hitCount: hitCount, hits: hits)],
             nextCursor: nil, unavailableFolders: [])
     }
 
@@ -198,7 +206,7 @@ struct SessionsToolSearchTests {
         var page = Self.page(of: found.id, hits: [])
         page.externalSessions = [
             ExternalSessionSearchResult(
-                session: Self.externalSession, score: 0.5, field: ExternalSessionSearchResult.titleField)
+                session: Self.externalSession, field: ExternalSessionSearchResult.titleField)
         ]
         let searcher = RecordingTranscriptSearcher(page: page)
 
@@ -219,13 +227,32 @@ struct SessionsToolSearchTests {
     func onlyExternalSessionsAreNotNoMatch() async throws {
         let page = SessionSearchPage(
             sessions: [], nextCursor: nil, unavailableFolders: [],
-            externalSessions: [ExternalSessionSearchResult(session: Self.externalSession, score: 0.5, field: nil)])
+            externalSessions: [ExternalSessionSearchResult(session: Self.externalSession, field: nil)])
 
         let output = try await Self.callAsCaller(
             [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page))
 
         #expect(!output.contains("No session matches"), "output was: \(output)")
         #expect(output.contains("codex \(Self.externalSession.sourceID) "), "output was: \(output)")
+    }
+
+    @Test("search sessions keeps the order of the external sessions of the searcher: the place is the rank")
+    func theAnswerKeepsTheOrderOfTheExternalSessions() async throws {
+        let externals = Self.rankedExternalIDs.map { id in
+            var session = Self.externalSession
+            session.sourceID = id
+            return ExternalSessionSearchResult(session: session, field: nil)
+        }
+        let page = SessionSearchPage(
+            sessions: [], nextCursor: nil, unavailableFolders: [], externalSessions: externals)
+
+        let output = try await Self.callAsCaller(
+            [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page))
+
+        let lineIDs = output.split(separator: "\n").compactMap { line in
+            Self.rankedExternalIDs.first { line.hasPrefix("codex \($0) ") }
+        }
+        #expect(lineIDs == Self.rankedExternalIDs, "output was: \(output)")
     }
 
     @Test("a coded page with no externalSessions key decodes with no external session")
@@ -243,7 +270,7 @@ struct SessionsToolSearchTests {
             sessions: [], nextCursor: nil, unavailableFolders: [],
             externalSessions: [
                 ExternalSessionSearchResult(
-                    session: Self.externalSession, score: 0.5, field: ExternalSessionSearchResult.titleField)
+                    session: Self.externalSession, field: ExternalSessionSearchResult.titleField)
             ])
 
         let decoded = try JSONDecoder().decode(SessionSearchPage.self, from: try JSONEncoder().encode(page))
@@ -355,7 +382,63 @@ struct SessionsToolSearchTests {
 
     // MARK: - limit
 
-    @Test("search sessions with no limit asks for 20 sessions")
+    @Test("search sessions gives its cursor to the searcher")
+    func theCursorGoesToTheSearcher() async throws {
+        #expect(try await Self.request([("cursor", "page-2")]).cursor == "page-2")
+    }
+
+    @Test("search sessions gives the cursor of the next page when more sessions match")
+    func theAnswerGivesTheNextCursor() async throws {
+        let session = ULID()
+        var page = Self.page(of: session, hits: Self.hits())
+        page.nextCursor = "page-2"
+        let directory = InMemorySessionDirectory()
+        directory.register(Fixtures.summary(id: session))
+
+        let answer = try await Self.callAsCaller(
+            [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page), in: directory)
+
+        #expect(answer.contains("use search sessions with the same query and cursor page-2."), "answer: \(answer)")
+    }
+
+    @Test("a page that does not fit counts the longer list, so no session of another agent is lost")
+    func aPageThatDoesNotFitCountsTheLongerList() async throws {
+        let directory = InMemorySessionDirectory()
+        let found = Fixtures.summary(title: Self.foundTitle)
+        directory.register(found)
+        let externals = (1...Self.manyExternalSessions).map { number in
+            var session = Self.externalSession
+            session.sourceID = "external-\(number)"
+            return ExternalSessionSearchResult(session: session, field: nil)
+        }
+        let searcher = PagingTranscriptSearcher(
+            sessions: [SessionSearchResult(session: found.id, hitCount: 1, hits: [])],
+            externalSessions: externals)
+        let tool = try SessionsTool(directory: directory, searcher: searcher)
+        let call = Fixtures.payload(Self.searchOp, [("query", Self.queryText)])
+        let whole = try await tool.call(arguments: call)
+
+        let answer = try await withModelTextBudget(.units(whole.utf16.count / 2)) {
+            try await tool.call(arguments: call)
+        }
+
+        let shown = answer.matches(of: #/(?m)^codex external-\d+ /#).count
+        let cursor = try #require(answer.firstMatch(of: #/cursor (\d+)\./#)?.output.1, "answer: \(answer)")
+        #expect(Int(cursor) == shown, "answer: \(answer)")
+    }
+
+    @Test("a page with no session that can be shown does not say that no session matches when more match")
+    func aPageWithMoreMatchesIsNotNoMatch() async throws {
+        var page = Self.page(of: ULID(), hits: Self.hits())
+        page.nextCursor = "page-2"
+
+        let answer = try await Self.callAsCaller(
+            [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page))
+
+        #expect(!answer.contains("No session matches"), "answer: \(answer)")
+    }
+
+    @Test("search sessions with no limit asks for 10 sessions")
     func noLimitAsksForTheDefault() async throws {
         #expect(try await Self.request().limit == Self.defaultLimit)
     }
@@ -465,5 +548,39 @@ struct SessionsToolSearchTests {
 
         #expect(output.contains(Self.wrongDateToken), "output was: \(output)")
         #expect(await searcher.requests.isEmpty)
+    }
+}
+
+/// A fake searcher that gives pages: each list of a page has at most the
+/// limit of the request, and the cursor is the place of the next item in the
+/// two lists.
+private actor PagingTranscriptSearcher: SessionTranscriptSearcher {
+    /// The sessions of this server that match, the best first.
+    let sessions: [SessionSearchResult]
+
+    /// The sessions of other agents that match, the best first.
+    let externalSessions: [ExternalSessionSearchResult]
+
+    /// Makes the searcher.
+    ///
+    /// - Parameters:
+    ///   - sessions: The sessions of this server that match.
+    ///   - externalSessions: The sessions of other agents that match.
+    init(sessions: [SessionSearchResult], externalSessions: [ExternalSessionSearchResult]) {
+        self.sessions = sessions
+        self.externalSessions = externalSessions
+    }
+
+    /// Gives the page at the cursor of the request.
+    ///
+    /// - Parameter request: The request of the search.
+    /// - Returns: The page.
+    func search(_ request: SessionSearchRequest) async throws -> SessionSearchPage {
+        let start = request.cursor.flatMap { Int($0) } ?? 0
+        let end = start + request.limit
+        let hasMore = end < max(sessions.count, externalSessions.count)
+        return SessionSearchPage(
+            sessions: Array(sessions.dropFirst(start).prefix(request.limit)), nextCursor: hasMore ? String(end) : nil,
+            unavailableFolders: [], externalSessions: Array(externalSessions.dropFirst(start).prefix(request.limit)))
     }
 }

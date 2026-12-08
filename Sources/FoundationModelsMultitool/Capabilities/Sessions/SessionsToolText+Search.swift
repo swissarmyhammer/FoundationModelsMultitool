@@ -165,7 +165,8 @@ extension SessionsToolText {
     /// at most ``maximumShownHits`` hits, then one line for each session of
     /// another agent and ``externalSearchAdvice``, then the keys of the query
     /// that no item has, then ``searchLimitSentence``. With no session of either kind, the line that
-    /// no session matches the query.
+    /// no session matches the query, or, when more sessions match, the line
+    /// that this page shows none.
     ///
     /// - Parameters:
     ///   - matches: The sessions of the page, in the order of the search.
@@ -174,19 +175,53 @@ extension SessionsToolText {
     ///   - unknownKeys: The metadata keys of the query that no item has.
     ///   - query: The query, as written.
     ///   - timeZone: The time zone of the day of each line.
+    ///   - moreMatch: True when more sessions match after this page. The
+    ///     default is false.
     /// - Returns: The answer.
     static func searchAnswer(
         _ matches: [SessionSearchMatch], externalSessions: [ExternalSessionSummary], unknownKeys: [String],
-        query: String, timeZone: TimeZone
+        query: String, timeZone: TimeZone, moreMatch: Bool = false
     ) -> String {
         let sessionLines = matches.flatMap { searchLines(of: $0, timeZone: timeZone) }
         let externalLines =
             externalSessions.isEmpty
             ? [] : externalSessions.map { externalSessionLine($0) } + [externalSearchAdvice]
-        let lines =
-            sessionLines.isEmpty && externalLines.isEmpty ? [noSearchMatch(query)] : sessionLines + externalLines
+        let emptyLine = moreMatch ? noShownSessionOfPage : noSearchMatch(query)
+        let lines = sessionLines.isEmpty && externalLines.isEmpty ? [emptyLine] : sessionLines + externalLines
         return (lines + [Self.unknownKeys(unknownKeys), searchLimitSentence].compactMap(\.self)).joined(separator: "\n")
     }
+
+    /// The answer of one page of `search sessions`:
+    /// ``searchAnswer(_:externalSessions:unknownKeys:query:timeZone:moreMatch:)``, with the next call before the last
+    /// line when more sessions match.
+    ///
+    /// - Parameters:
+    ///   - outcome: The page of the search.
+    ///   - arguments: What the search asked for.
+    /// - Returns: The answer.
+    static func searchPage(_ outcome: SessionSearchOutcome, arguments: SessionSearchArguments) -> SessionsToolPageText {
+        let next = outcome.page.nextCursor.map { cursor in
+            singleLine(
+                """
+                More sessions match. To read more, use \(own: SearchSessions.opString) with the same query and \
+                cursor \(word: cursor).
+                """)
+        }
+        let answer = searchAnswer(
+            outcome.matches, externalSessions: outcome.page.externalSessions.map(\.session),
+            unknownKeys: outcome.page.unknownKeys, query: arguments.text, timeZone: arguments.timeZone,
+            moreMatch: next != nil)
+        guard let next else {
+            return SessionsToolPageText(text: answer, next: nil)
+        }
+        let text = answer.dropLast(searchLimitSentence.count) + next + "\n" + searchLimitSentence
+        return SessionsToolPageText(text: String(text), next: next)
+    }
+
+    /// The line of a page that shows no session when more sessions match,
+    /// for example when each session of the page was deleted after the
+    /// searcher indexed it.
+    private static let noShownSessionOfPage = "This page shows no session: its sessions are not available now."
 
     /// The line that no session matches a query.
     ///

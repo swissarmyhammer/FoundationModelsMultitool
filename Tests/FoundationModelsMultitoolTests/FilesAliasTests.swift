@@ -92,7 +92,9 @@ struct FilesAliasTests {
         ],
         "write": ["add", "create", "new", "save", "writeFile", "createFile", "addFile", "saveFile"],
         "edit": ["update", "change", "editFile", "updateFile"],
-        "delete": ["remove", "rm", "del", "unlink", "erase", "trash", "deleteFile", "removeFile"],
+        "delete": [
+            "remove", "rm", "del", "unlink", "erase", "deleteFile", "removeFile", "unlinkFile", "eraseFile",
+        ],
         "list": ["all", "allFiles", "ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder"],
         "glob": ["find", "findFiles", "listFiles", "globFiles", "matchFiles"],
         "grep": ["search", "rg", "findText", "searchText", "searchFiles", "grepFiles"],
@@ -292,6 +294,9 @@ struct FilesAliasTests {
         ("getFile", "file", #"{ getFile(id: "a.txt") { path } }"#),
         ("showFile", "file", #"{ showFile(id: "a.txt") { path } }"#),
         ("readFile", "file", #"{ readFile(id: "a.txt") { path } }"#),
+        ("catFile", "file", #"{ catFile(id: "a.txt") { path } }"#),
+        ("viewFile", "file", #"{ viewFile(id: "a.txt") { path } }"#),
+        ("openFile", "file", #"{ openFile(id: "a.txt") { path } }"#),
         ("changedFiles", "diffs", "{ changedFiles { path } }"),
     ]
 

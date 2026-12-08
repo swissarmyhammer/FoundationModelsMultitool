@@ -100,12 +100,12 @@ same path guard and the same change journal:
 | Field | The verb that does the work | Aliases |
 |---|---|---|
 | `Query.files` | none: the file tree, whole or below the folder `path` | `listFiles`, `allFiles`, `tree`, `fileTree` |
-| `Query.file` | `read` | `getFile`, `showFile` |
+| `Query.file` | `read` | `showFile`, `getFile`, `readFile`, `catFile`, `viewFile`, `openFile`, `readTextFile` |
 | `Query.diffs` | none | `changedFiles` |
 | `Query.diff` | none | none |
-| `Mutation.addFile` | `write` | `createFile`, `writeFile`, `write` |
-| `Mutation.updateFile` | `edit` | `editFile`, `edit` |
-| `Mutation.removeFile` | `delete` | `deleteFile`, `delete` |
+| `Mutation.addFile` | `write` | `createFile`, `newFile`, `writeFile`, `saveFile`, `write` |
+| `Mutation.updateFile` | `edit` | `editFile`, `changeFile`, `edit` |
+| `Mutation.removeFile` | `delete` | `deleteFile`, `rmFile`, `delFile`, `unlinkFile`, `eraseFile`, `delete` |
 | `Mutation.patchFiles` | `patch` | `patch` |
 | `Mutation.addFolder` | `makeDirectory` | `makeDirectory` |
 | `Mutation.removeFolder` | `removeDirectory` | `removeDirectory` |
@@ -198,7 +198,14 @@ same path guard and the same change journal:
   `excludePatterns` of the host are relative to the session folder for each
   `path`, and they exclude no item outside it. A
   folder that the whole tree does not show, for example a hidden folder or a
-  package, gives no item. The field refuses the same paths as the verb `list`: a
+  package, gives no item. There is one exception: the nearest repository that
+  contains the folder of the call gives the files and the ignore rules, the same
+  as for `glob` and `grep`. Thus a call for the folder of another repository, or
+  for a folder in it, gives the files of that repository, also when the
+  repository of the session ignores it. The `changes` subscription tells only
+  about the tree that `Query.files` with no `path` gives. Thus, when the session
+  folder is in a repository, it does not tell about a file of an inner
+  repository. The field refuses the same paths as the verb `list`: a
   path outside the session gives `PATH_REFUSED`, and a path with no folder, or with
   a file, gives `INVALID_FILE`. `Query.glob` gives the same codes.
 - `Query.file` takes `offset` and `limit`, with the rules and the ranges of the
@@ -212,7 +219,18 @@ same path guard and the same change journal:
   list has a file in the folder, and else the name from the disk. Thus, when git
   has `docs/a.txt` and the disk has `Docs`, the remove of the last listed file
   in the folder changes the id of the folder from `docs` to `Docs`. Two
-  different folders on a volume with case-sensitive names both stay.
+  different folders on a volume with case-sensitive names both stay. In the
+  session folder, `glob` and `grep` give a listed file the same path as the
+  tree, also when the `path` of the call is `Docs`: `docs/a.txt`. The host
+  `excludePatterns` see that path. In another root, `glob`, `grep` and
+  `Query.files` with a `path` give a file the same absolute path. The git index
+  must name the session folder, and each folder that holds it, as the disk
+  names it. When the index has another spelling there, `glob`, `grep`, the
+  `changes` subscription and `Query.files` of the session folder show no file
+  of that spelling, the same as before the other roots. `Query.files` of
+  another root that holds the session folder joins a spelling that differs only
+  in the letter case, as before. It shows no file of another spelling of the
+  session folder.
 - A folder goes out of `Query.files` only when it goes away or when a rule
   excludes it. A write of an ignored file into a folder changes no folder there.
 - A write to a path that `Query.files` gives is one change in the `changes`
@@ -226,10 +244,10 @@ same path guard and the same change journal:
 
   | Verb | The other names |
   |---|---|
-  | `read` | `show`, `get`, `getFile`, `showFile`, `readFile`, `readText`, `cat`, `view`, `open` |
-  | `write` | `add`, `create`, `new`, `addFile`, `createFile`, `writeFile`, `save`, `saveFile` |
-  | `edit` | `update`, `change`, `updateFile`, `editFile` |
-  | `delete` | `remove`, `rm`, `del`, `removeFile`, `deleteFile`, `unlink`, `erase`, `trash` |
+  | `read` | `show`, `get`, `getFile`, `showFile`, `readFile`, `readText`, `cat`, `view`, `open`, `catFile`, `viewFile`, `openFile`, `readTextFile` |
+  | `write` | `add`, `create`, `new`, `addFile`, `createFile`, `newFile`, `writeFile`, `save`, `saveFile` |
+  | `edit` | `update`, `change`, `updateFile`, `editFile`, `changeFile` |
+  | `delete` | `remove`, `rm`, `del`, `removeFile`, `deleteFile`, `rmFile`, `delFile`, `unlink`, `unlinkFile`, `erase`, `eraseFile` |
   | `list` | `all`, `allFiles`, `ls`, `dir`, `listDir`, `listDirectory`, `readDir`, `lsDir`, `listFolder` |
   | `patch` | `patchFiles` |
   | `makeDirectory` | `addFolder`, `mkdir`, `makeDir`, `createDirectory`, `createDir`, `newDirectory` |
@@ -446,6 +464,13 @@ contract, and the two read one table of names (`MCPServerNames`):
   takes `query`, with the aliases `text` and `q`; `limit` and `first`, and
   `cursor` and `after`, are aliases of each other. `changes(after:)` takes `since`
   for `after`.
+- `list mcp servers` and `mcpServers` take `filter`: a query in the one query
+  syntax of the registry. The list gives each server that matches the filter, in
+  the stored order. The filter does not rank; only the search ranks. A filter
+  that does not parse is `INVALID_QUERY`. The filter is a part of the identity of
+  the list, so a cursor of one filter is `INVALID_CURSOR` in a list with another
+  filter. `list mcp servers` with no server that matches says so, and its line
+  for the next page names the filter with the cursor.
 - `enabled` applies to the sessions that start after the change: a session that
   runs now keeps its connections. `enable mcp server` and `disable mcp server` are
   this edit. A host that gives the live connections through the
@@ -485,9 +510,10 @@ codes:
 |---|---|
 | `NOT_FOUND` | No server has the id. |
 | `MCP_SERVER_EXISTS` | A server has the id already. |
-| `INVALID_MCP_SERVER` | The id is not valid or reserved, a field of the input breaks a rule, or a page has a limit below 1. |
-| `INVALID_QUERY` | The query of a search does not parse. |
-| `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query. |
+| `INVALID_MCP_SERVER` | The id is not valid or reserved, or a field of the input breaks a rule. |
+| `INVALID_PAGE_SIZE` | A page has a limit below 1. |
+| `INVALID_QUERY` | The query of a search or the filter of a list does not parse. |
+| `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
 | `SECRET_DECLINED` | The user gave no secret. |
 | `NO_SECRET_STORE` | The host cannot store a secret. |
 | `UNTRUSTED_CLIENT` | An external client reads the servers. |

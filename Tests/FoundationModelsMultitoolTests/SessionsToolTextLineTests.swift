@@ -290,7 +290,7 @@ struct SessionsToolTextLineTests {
             entryID: text, kind: .agent, author: "a \(text)", date: Fixtures.fixedDate, snippet: text, ranges: [],
             terms: [], messageNumber: messageNumber)
         let match = SessionSearchMatch(
-            result: SessionQueryResult(session: id, hitCount: 1, hits: [hit]), score: nil, summary: summary(text))
+            result: SessionQueryResult(session: id, hitCount: 1, hits: [hit]), summary: summary(text))
         return SessionsToolText.searchAnswer(
             [match], externalSessions: [], unknownKeys: [], query: "parser", timeZone: .gmt)
     }
@@ -339,6 +339,8 @@ struct SessionsToolTextLineTests {
         ///
         /// - Parameter answer: The answer.
         init(of answer: String) {
+            // The check of a cursor is a hash of the session, so it is not the same for two texts.
+            let answer = SessionsToolFixtures.withoutCursorChecks(answer)
             var literal: String.UnicodeScalarView?
             var isEscaped = false
             for scalar in answer.unicodeScalars {

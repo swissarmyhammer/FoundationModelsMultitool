@@ -189,13 +189,16 @@ struct MCPServersGraphIDArguments: Codable, Sendable {
     let id: String
 }
 
-/// The arguments of `Query.mcpServers`: a page.
+/// The arguments of `Query.mcpServers`: a page and a filter.
 struct MCPServersGraphListArguments: Codable, Sendable {
     /// The most servers of the page, or `nil` for 10.
     let first: Int?
 
     /// The cursor of the page before, or `nil` for the first page.
     let after: String?
+
+    /// The query that each server must match, or `nil` for each server.
+    let filter: String?
 }
 
 /// The arguments of `Query.searchMCPServers`.

@@ -84,8 +84,13 @@ struct TranscriptPage: Sendable, Equatable {
     /// The messages of the page, in the order of their numbers.
     private(set) var messages: [SessionTranscriptMessage]
 
+    /// The first message of the next page, or `nil` when no message follows.
+    private(set) var nextMessage: SessionTranscriptMessage?
+
     /// The offset of the next page, or `nil` when no message follows.
-    private(set) var nextOffset: Int?
+    var nextOffset: Int? {
+        nextMessage?.number
+    }
 
     /// The number of the last message of the transcript, or 0 when the
     /// transcript has no message.
@@ -98,6 +103,12 @@ struct TranscriptPage: Sendable, Equatable {
     /// True when the message at ``start`` is a thought that the read does not
     /// give, so that the page starts after the message that the call names.
     let hidesMessageAtStart: Bool
+
+    /// The messages of the transcript that the cursor of a page can read, the
+    /// thoughts too, in the order of their numbers: the message before
+    /// ``start``, then each message from ``start`` to the first message of the
+    /// next page. The cursor reads the message before its message.
+    private let cursorMessages: [SessionTranscriptMessage]
 
     /// Selects a page of a transcript.
     ///
@@ -131,10 +142,24 @@ struct TranscriptPage: Sendable, Equatable {
         self.request = request
         let limit = request.limit ?? shown.count
         messages = Array(shown.prefix(limit))
-        nextOffset = shown.dropFirst(limit).first?.number
+        nextMessage = shown.dropFirst(limit).first
         lastNumber = transcript.last?.number ?? 0
         hidesMessageAtStart =
             !request.includesThoughts && transcript.contains { $0.number == start && $0.kind == .thought }
+        let end = nextMessage?.number ?? messages.last?.number ?? start
+        let before = transcript.last { $0.number < start }
+        cursorMessages = (before.map { [$0] } ?? []) + transcript.filter { $0.number >= start && $0.number <= end }
+    }
+
+    /// The message before a message in the transcript, also when it is a
+    /// thought that the page does not give.
+    ///
+    /// - Parameter message: A message of the page, or the first message of
+    ///   the next page.
+    /// - Returns: The message, or `nil` for the first message of the
+    ///   transcript.
+    func message(before message: SessionTranscriptMessage) -> SessionTranscriptMessage? {
+        cursorMessages.last { $0.number < message.number }
     }
 
     /// The page with only its first messages.
@@ -145,7 +170,7 @@ struct TranscriptPage: Sendable, Equatable {
     func prefix(_ count: Int) -> TranscriptPage {
         var page = self
         page.messages = Array(messages.prefix(count))
-        page.nextOffset = messages.dropFirst(count).first?.number ?? nextOffset
+        page.nextMessage = messages.dropFirst(count).first ?? nextMessage
         return page
     }
 }
@@ -180,8 +205,8 @@ struct ExternalTranscriptReading: Sendable {
     verb: "read", noun: "session",
     description: """
         Read the transcript of a session of this server, message by message, as you read a file line by line. Gives \
-        each message in full with its number, its kind, its author and its date, then the offset of the next \
-        message. Each user message, agent response, thought, message from another session, tool call and plan is \
+        each message in full with its number, its kind, its author and its date, then the cursor of the next \
+        page. Each user message, agent response, thought, message from another session, tool call and plan is \
         one message.
         """,
     isReadOnly: true)
@@ -219,15 +244,15 @@ extension ReadSession {
     /// Reads the messages of the session `id`, or of the caller session.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: The messages of the page, and the offset of the next
-    ///   message. A corrective for an offset that is not valid, an entry that
+    /// - Returns: The messages of the page, and the cursor of the next
+    ///   page. A corrective for an offset that is not valid, an entry that
     ///   the session does not have, a server with no message source, a call with no `id` and no caller, an id that
     ///   names no session that the caller can see, and a source that fails.
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
             let start = try TranscriptCursor.read(cursor)
-            if start != nil, start?.message == nil {
-                throw SessionsRefusal(.invalidCursor, SessionsToolText.transcriptInvalidCursor(cursor ?? ""))
+            if let start, start.kind != .message {
+                throw SessionsRefusal(.invalidCursor, SessionsToolText.transcriptInvalidCursor(start.text))
             }
             let request = try TranscriptPageRequest(
                 offset: start?.message ?? offset, entry: start == nil ? entry : nil,
@@ -235,6 +260,7 @@ extension ReadSession {
             let source = try SessionsToolContext.requiredMessageSource(context.messageSource)
             let summary = try await context.existingSummary(of: try await target(in: context))
             let page = try await SessionsToolContext.transcriptPage(of: summary.id, from: source, for: request)
+            try start?.verify(page, in: TranscriptCursor.scope(ofSession: summary.id.ulidString))
             return try await SessionsToolPageText.fitted(
                 count: page.messages.count, restOfItem: SessionsToolText.restOfMessage,
                 whole: SessionsToolText.transcript(page, of: summary)

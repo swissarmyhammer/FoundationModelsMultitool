@@ -61,7 +61,11 @@ public struct SnapshotsCapability: Capability {
     /// claims the whole `tools.snapshots` namespace, so a second registration
     /// under it fails loudly at `buildRegistry()` rather than quietly at
     /// dispatch.
-    public let noun = "snapshots"
+    public let noun = Self.nounName
+
+    /// The noun of the capability, for a reader with no instance, for
+    /// example the alias table of its verbs (``SnapshotNames``).
+    static let nounName = "snapshots"
 
     /// The verbs of the capability, in the order they render.
     ///

@@ -33,11 +33,11 @@ private struct PagingSearcher: SessionTranscriptSearcher {
         let sessions = request.session == nil ? Array(found.dropFirst(offset).prefix(request.limit)) : found
         let givesExternal = request.sessions == nil && request.session == nil && request.cursor == nil
         return SessionSearchPage(
-            sessions: sessions.map { SessionSearchResult(session: $0.id, score: 1, hitCount: Self.hitCount, hits: []) },
+            sessions: sessions.map { SessionSearchResult(session: $0.id, hitCount: Self.hitCount, hits: []) },
             nextCursor: next < count ? String(next) : nil,
             unavailableFolders: sessions.map(\.workingDirectory),
             externalSessions: givesExternal
-                ? [ExternalSessionSearchResult(session: external, score: 1, field: nil)] : [])
+                ? [ExternalSessionSearchResult(session: external, field: nil)] : [])
     }
 
     /// The external session, with a continuation for each session of the
@@ -109,7 +109,7 @@ struct SessionsSearchVisibilityTests {
             """
             {
               searchSessions(query: "retry"\(arguments)) {
-                nextCursor unavailableFolders results { session { id } score hitCount }
+                nextCursor unavailableFolders results { session { id } hitCount }
                 externalSessions { session { sourceId continuedSessions { id } } }
               }
             }

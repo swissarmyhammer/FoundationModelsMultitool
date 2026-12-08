@@ -8,6 +8,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import GraphQL
 import Testing
 
@@ -41,9 +42,10 @@ struct MCPServersGraphTests {
     /// The external client of a case.
     private static let externalViewer = GraphQLViewer.external()
 
-    /// The codes of the endpoint: the refusals and the codes of a page.
+    /// The codes of the endpoint: the refusals, the codes of a search and the codes of a page.
     private static let codes =
-        MCPServersRefusal.codes + [MCPServersPageError.invalidCursorCode, MCPServersPageError.invalidQueryCode]
+        MCPServersRefusal.codes
+        + [PageError.invalidCursor.code, SearchQueryError.code, PageError.pageSizeBelowOne.code]
 
     /// The registry, its storage and its endpoint, for one case.
     private struct Setup {

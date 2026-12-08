@@ -17,6 +17,7 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import Operations
 import ULID
 
@@ -184,8 +185,8 @@ struct MCPServersToolContext: Sendable {
             return refusal.description
         } catch let refusal as MCPServersToolRefusal {
             return refusal.text
-        } catch let refusal as MCPServersPageError {
-            return refusal.description
+        } catch let refusal as SearchQueryError {
+            return "\(refusal.code): \(refusal.message)"
         } catch let refusal as PageError {
             return "\(refusal.code): \(refusal.message)"
         } catch {

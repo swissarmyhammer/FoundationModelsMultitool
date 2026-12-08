@@ -36,15 +36,31 @@ public enum FolderFiles {
     /// - Returns: The paths relative to `folder`, sorted. A folder that does
     ///   not exist gives an empty list, and so does a cancelled task.
     public static func list(in folder: URL, includeHidden: Bool = false) async -> [String] {
+        await list(in: folder, sessionFolder: folder, includeHidden: includeHidden)
+    }
+
+    /// Lists the regular files under a folder of a session.
+    ///
+    /// The rules are those of ``list(in:includeHidden:)``. The git index can
+    /// name the folders of `folder` with another spelling than the disk: see
+    /// ``FileWalker/collectFiles(walkRoot:sessionFolder:respectGitIgnore:)``.
+    ///
+    /// - Parameters:
+    ///   - folder: The folder to list.
+    ///   - sessionFolder: The session folder.
+    ///   - includeHidden: True to keep a path that has a component that
+    ///     starts with a dot.
+    /// - Returns: The paths relative to `folder`, sorted.
+    static func list(in folder: URL, sessionFolder: URL, includeHidden: Bool = false) async -> [String] {
         let root = FileWalker.canonicalDirectory(folder)
         guard FileWalker.isDirectory(root.path) else {
             return []
         }
-        return await FileWalker.collectFiles(walkRoot: root, respectGitIgnore: true)
+        let session = FileWalker.canonicalDirectory(sessionFolder)
+        return await FileWalker.collectFiles(walkRoot: root, sessionFolder: session, respectGitIgnore: true)
             .compactMap { FileWalker.relativePath(ofAbsolute: $0, under: root.path) }
             .filter { path in
-                let components = path.split(separator: "/")
-                return !components.contains(".git") && (includeHidden || !components.contains { $0.hasPrefix(".") })
+                !path.split(separator: "/").contains(".git") && (includeHidden || !FileWalker.isHidden(path))
             }
             .sorted()
     }

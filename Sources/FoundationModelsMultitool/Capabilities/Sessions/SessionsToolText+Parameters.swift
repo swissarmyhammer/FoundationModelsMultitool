@@ -35,7 +35,7 @@ extension SessionsToolText {
     /// The `cursor` guide of `read session` and `read external session`.
     static let readCursor = """
         Optional. The cursor that the answer before gives when more follow. It wins over offset, entry and fromTurn. \
-        Another text is refused.
+        A cursor of another read, or of a transcript that a resume wrote again in another order, is refused.
         """
 
     /// The `thoughts` guide of a read and of an export.
