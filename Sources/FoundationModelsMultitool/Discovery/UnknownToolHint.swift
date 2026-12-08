@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import FoundationModelsMetadataRegistry
 import Logging
 
@@ -400,9 +401,8 @@ enum UnknownToolHint {
         }
         // A bare verb: a real verb that exactly one group holds, else a row.
         let bareVerbEntry = { (verb: String) -> APISurface.Entry? in
-            let name = VerbSynonyms.normalized(verb)
             let sameVerb = surface.entries.filter {
-                $0.group != nil && VerbSynonyms.normalized($0.descriptor.name) == name
+                $0.group != nil && NameMatcher.hasSameWords($0.descriptor.name, as: verb)
             }
             if sameVerb.count == 1 { return sameVerb.first }
             return synonymEntry(verb, nil)
@@ -447,7 +447,7 @@ enum UnknownToolHint {
         for entry in surface.entries where entry.group == group {
             candidates.append((VerbSynonyms.normalized(entry.descriptor.name), entry))
             for row in VerbSynonyms.rows where row.path == entry.path {
-                candidates += row.verbs.map { ($0, entry) }
+                candidates += row.verbs.map { (VerbSynonyms.normalized($0), entry) }
             }
         }
         return

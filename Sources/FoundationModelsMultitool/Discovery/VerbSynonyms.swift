@@ -9,14 +9,17 @@
 // names are metadata of the catalog entry (`APISurface.Entry.searchMetadata`),
 // thus the search of the catalog finds an entry by them.
 
+import FoundationModelsExtras
+
 /// One row: a real path, and the verb names a model uses for it.
 struct VerbSynonym: Sendable {
 
     /// The catalog path that does the work, without its `tools.` prefix.
     let path: String
 
-    /// The verb names a model calls for that work, in lowercase with no `_`
-    /// or `-` (see ``VerbSynonyms/normalized(_:)``).
+    /// The verb names a model calls for that work, as the alias table of the
+    /// noun writes them. A reader compares them with `NameMatcher`, thus
+    /// `listFiles`, `list_files` and `ListFiles` are one name.
     let verbs: Set<String>
 
     /// Whether the preamble binds the names as callable aliases.
@@ -45,26 +48,28 @@ struct VerbSynonym: Sendable {
 /// the work it does are known here. A row answers only when its path is in
 /// the surface.
 ///
-/// The evidence: the SWE-bench run of 2026-10-05 called `listFiles` and `find`
-/// for `files.glob`, and `run` for `shell.execute`. Run bench24-1023b called
-/// `files.search` for `files.grep` and a bare `ls` for `files.list`. The
-/// other names of each row are the same intent in the words of a shell. The
-/// user named `reset` and `rewind` as the other names of a rollback (task
-/// `^f4d43vr`). The rows of the files come from ``FileNames``, the one alias
-/// table of the noun `file`, which the `files` GraphQL endpoint reads too
-/// (TestudoApp D250 (b), D251). The rows of `sessions` come from the alias
-/// tables of the tool (``SessionNames/verbSynonyms``).
+/// The rows come from the alias table of each noun (`NounAliasTable`), the
+/// tables that the tool and the GraphQL endpoint read too (TestudoApp D250
+/// (b), D251): ``FileNames`` for `files`, ``ShellNames`` for `shell`,
+/// ``SnapshotNames`` for `snapshots`, and ``SessionNames`` for `sessions`.
+/// This type has no list of words of its own, except the rows of
+/// `code_context`: see ``codeContextRows``.
 enum VerbSynonyms {
 
     /// The rows, one for each path.
-    static let rows: [VerbSynonym] = FileNames.verbSynonyms + [
-        VerbSynonym(path: "shell.execute", verbs: ["run", "exec", "runcommand", "command", "sh", "bash"], binds: true),
-        VerbSynonym(path: "snapshots.rollback", verbs: ["reset", "rewind"], binds: false),
-        // The read verbs of the `code_context` group of
-        // FoundationModelsCodeContext. bench24-1023b, django__django-14411:
-        // `tools.code_context.search({ query })` for `searchSymbol`. A name
-        // that a files row holds too (`search`, `find`, `grep`) answers in
-        // the group it is called in.
+    static let rows: [VerbSynonym] =
+        FileNames.verbSynonyms + ShellNames.verbSynonyms + SnapshotNames.verbSynonyms + codeContextRows
+        + SessionNames.verbSynonyms
+
+    /// The rows of the read verbs of the `code_context` group.
+    ///
+    /// The package FoundationModelsCodeContext owns these verbs, and it must
+    /// give their alias table. Until it gives the table, the rows stay here as
+    /// they are. bench24-1023b, django__django-14411:
+    /// `tools.code_context.search({ query })` for `searchSymbol`. A name that
+    /// a files row holds too (`search`, `find`, `grep`) answers in the group
+    /// it is called in.
+    static let codeContextRows = [
         VerbSynonym(
             path: "code_context.searchSymbol",
             verbs: ["search", "find", "lookup", "symbol", "findsymbol", "searchsymbols"], binds: true),
@@ -82,14 +87,57 @@ enum VerbSynonyms {
         VerbSynonym(path: "code_context.grepCode", verbs: ["grep"], binds: true),
         VerbSynonym(path: "code_context.getCallgraph", verbs: ["callgraph"], binds: true),
         VerbSynonym(path: "code_context.getBlastradius", verbs: ["blastradius", "impact"], binds: true),
-    ] + SessionNames.verbSynonyms
+    ]
 
-    /// `name` in the form the table holds: lowercase, with no `_` or `-`.
+    /// The rows of the verbs of one alias table: for each verb, the verb and
+    /// its aliases call the path of the verb.
     ///
-    /// Thus `listFiles`, `list_files` and `ListFiles` read as one name.
+    /// - Parameters:
+    ///   - group: The group of the verbs in `tools`, for example `shell`.
+    ///   - table: The alias table of the noun.
+    ///   - toolVerbs: Each verb of the table, with the name of its verb in
+    ///     the group.
+    ///   - binds: Whether the preamble binds the names (see
+    ///     ``VerbSynonym/binds``).
+    /// - Returns: One row for each verb that has a name other than its verb
+    ///   in the group.
+    static func rows(
+        group: String, table: NounAliasTable, toolVerbs: [(verb: String, toolVerb: String)], binds: Bool
+    ) -> [VerbSynonym] {
+        toolVerbs.compactMap { verb, toolVerb in
+            let names = Self.names([verb] + (table.verbs[verb] ?? []), without: [toolVerb])
+            guard !names.isEmpty else {
+                return nil
+            }
+            return VerbSynonym(path: "\(group).\(toolVerb)", verbs: names, binds: binds)
+        }
+    }
+
+    /// The names that do not have the words of an excluded name, each one
+    /// time.
+    ///
+    /// - Parameters:
+    ///   - names: The names, in the order of a table.
+    ///   - excluded: The names to take out.
+    /// - Returns: The first spelling of each name with other words.
+    static func names(_ names: [String], without excluded: [String]) -> Set<String> {
+        var kept: [String] = []
+        for name in names where !(excluded + kept).contains(where: { NameMatcher.hasSameWords($0, as: name) }) {
+            kept.append(name)
+        }
+        return Set(kept)
+    }
+
+    /// `name` in the form of the `norm` function of the `tools` preamble:
+    /// lowercase, with no `_` or `-`.
+    ///
+    /// The preamble looks up a name in its tables by this form, thus each key
+    /// of a table of the preamble has it. The unknown-tool hint finds a name
+    /// inside another name in this form too. To compare two names, use
+    /// `NameMatcher`.
     ///
     /// - Parameter name: a verb name as a model wrote it.
-    /// - Returns: the normalized name.
+    /// - Returns: the name in the form of the preamble.
     static func normalized(_ name: String) -> String {
         String(name.lowercased().filter { $0 != "_" && $0 != "-" })
     }
@@ -109,8 +157,7 @@ enum VerbSynonyms {
     /// - Parameter verb: a verb name as a model wrote it.
     /// - Returns: the rows.
     static func rows(for verb: String) -> [VerbSynonym] {
-        let name = normalized(verb)
-        return rows.filter { $0.verbs.contains(name) }
+        rows.filter { row in row.verbs.contains { NameMatcher.hasSameWords($0, as: verb) } }
     }
 
     /// The other names of the entry at `path`, for its search metadata.
