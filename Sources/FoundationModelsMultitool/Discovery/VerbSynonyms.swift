@@ -128,12 +128,19 @@ enum VerbSynonyms {
         return Set(kept)
     }
 
+    /// The shortest name, in the form of ``normalized(_:)``, that a reader
+    /// finds inside a made-up name: the contained-verb table of the preamble
+    /// and the unknown-tool hint. Shorter names (`rm`, `del`) stand inside
+    /// too many words: `files.modelRm` is no delete.
+    static let containedVerbMinimumLength = 4
+
     /// `name` in the form of the `norm` function of the `tools` preamble:
     /// lowercase, with no `_` or `-`.
     ///
     /// The preamble looks up a name in its tables by this form, thus each key
     /// of a table of the preamble has it. The unknown-tool hint finds a name
-    /// inside another name in this form too. To compare two names, use
+    /// inside another name in this form too, and the search metadata gives
+    /// each other name in it (``names(ofPath:)``). To compare two names, use
     /// `NameMatcher`.
     ///
     /// - Parameter name: a verb name as a model wrote it.
@@ -162,10 +169,16 @@ enum VerbSynonyms {
 
     /// The other names of the entry at `path`, for its search metadata.
     ///
+    /// Each name is in the form of ``normalized(_:)``, one word, as before
+    /// the alias tables: the tokenizer of the registry splits a camel-case
+    /// name into its words (`readFile` gives `read` and `file`), and the
+    /// ranking of the catalog search was measured with the names as one word
+    /// (``APISurface/Entry/searchMetadata``).
+    ///
     /// - Parameter path: the catalog path.
     /// - Returns: the names in alphabetical order, so that equal catalogs have
     ///   equal metadata. None when no row has the path.
     static func names(ofPath path: String) -> [String] {
-        rows.filter { $0.path == path }.flatMap(\.verbs).sorted()
+        Set(rows.filter { $0.path == path }.flatMap(\.verbs).map(normalized)).sorted()
     }
 }

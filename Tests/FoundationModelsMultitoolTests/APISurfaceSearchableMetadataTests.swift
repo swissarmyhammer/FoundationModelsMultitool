@@ -110,7 +110,7 @@ struct APISurfaceSearchableMetadataTests {
 
         #expect(
             entry.searchMetadata.values[SearchMetadata.Key.aliases]
-                == row.verbs.sorted().map { MetadataScalar.text($0) })
+                == Set(row.verbs.map { $0.lowercased() }).sorted().map { MetadataScalar.text($0) })
     }
 
     @Test("a search finds a package verb by another name of it")

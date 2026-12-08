@@ -37,7 +37,9 @@ extension NounAliasTable {
     /// example `catFile` for the verb `show` of the noun `file`.
     ///
     /// A verb alias that holds the noun already, for example `readFile`, is
-    /// an alias as it is. The result has each name one time.
+    /// an alias as it is. A verb alias that is a name of the noun, for
+    /// example `command` of the noun `command`, gives no alias: `commandCommand`
+    /// is not a name. The result has each name one time.
     ///
     /// - Parameters:
     ///   - field: The name of the field. It is not in the result.
@@ -46,7 +48,10 @@ extension NounAliasTable {
     /// - Returns: The aliases, in camel case, in the order of the verb names.
     func fieldAliases(of field: String, verb: String, nouns: [String]) -> [String] {
         let names = ([verb] + (verbs[verb] ?? []))
-            .flatMap { name in nouns.map { noun in Self.fieldName(verb: name, noun: noun) } }
+            .flatMap { name in
+                nouns.filter { noun in !NameMatcher.hasSameWordsInEitherNumber(name, as: noun) }
+                    .map { noun in Self.fieldName(verb: name, noun: noun) }
+            }
             .filter { name in !NameMatcher.hasSameWords(name, as: field) }
         return names.enumerated()
             .filter { index, name in !names[..<index].contains { NameMatcher.hasSameWords($0, as: name) } }

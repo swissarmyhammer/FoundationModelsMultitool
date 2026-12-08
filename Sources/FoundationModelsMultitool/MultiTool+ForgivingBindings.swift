@@ -208,7 +208,8 @@ extension MultiTool {
         "code_context.getBlastradius",
     ]
 
-    /// The JS object, as source, that maps each name of 4 or more letters of a
+    /// The JS object, as source, that maps each name of
+    /// ``VerbSynonyms/containedVerbMinimumLength`` or more letters of a
     /// ``containedVerbPaths`` verb (the verb and its synonyms) to its paths.
     private static var containedTableSource: String {
         var table: [String: [String]] = [:]
@@ -216,7 +217,8 @@ extension MultiTool {
             let verb = String(path.split(separator: ".").last ?? "")
             let row = VerbSynonyms.rows.first { $0.path == path }
             let names = [verb] + (row.map { $0.verbs.subtracting($0.wholeVerbs).sorted() } ?? [])
-            for name in Set(names.map(VerbSynonyms.normalized)).sorted() where name.count >= 4 {
+            let keys = Set(names.map(VerbSynonyms.normalized))
+            for name in keys.sorted() where name.count >= VerbSynonyms.containedVerbMinimumLength {
                 table[name, default: []].append(path)
             }
         }

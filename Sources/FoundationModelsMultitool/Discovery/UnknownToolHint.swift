@@ -421,11 +421,6 @@ enum UnknownToolHint {
         return synonymEntry(verb, group) ?? synonymEntry(verb, nil) ?? containedVerbEntry(in: verb, group: group, surface: surface)
     }
 
-    /// The shortest name a verb or a synonym of ``VerbSynonyms`` must have
-    /// for ``containedVerbEntry(in:group:surface:)`` to read it inside a
-    /// guess. Shorter names (`rm`, `del`) stand inside too many words.
-    private static let containedVerbMinimumLength = 4
-
     /// The entry whose verb, or a synonym of it, the guessed verb holds — the
     /// longest such name wins — or nil.
     ///
@@ -452,7 +447,7 @@ enum UnknownToolHint {
         }
         return
             candidates
-            .filter { $0.name.count >= containedVerbMinimumLength && guess.contains($0.name) }
+            .filter { $0.name.count >= VerbSynonyms.containedVerbMinimumLength && guess.contains($0.name) }
             .max { $0.name.count < $1.name.count }?.entry
     }
 

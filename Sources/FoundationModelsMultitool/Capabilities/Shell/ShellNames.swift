@@ -5,9 +5,13 @@ import FoundationModelsExtras
 
 /// The names and the aliases of the noun `command`, whose verbs are in the
 /// group `shell`.
+///
+/// Only the sandbox reads this table: ``VerbSynonyms`` takes the other names
+/// of the verbs of `tools.shell` from it. The shell has no GraphQL endpoint,
+/// so no `GraphQLNameRules` reads it.
 enum ShellNames {
     /// The group of the verbs in `tools`.
-    static let group = "shell"
+    static let group = ShellCapability.nounName
 
     /// The verb that runs a command.
     static let executeVerb = "execute"
@@ -18,6 +22,12 @@ enum ShellNames {
     /// `shell.execute`, and run bench24-1023b, django__django-14915 (seq
     /// 21437), called `tools.shell.run(...)`. The other names are the same
     /// intent in the words of a shell.
+    ///
+    /// `command` is the noun, and it is a verb alias of `execute` too:
+    /// `tools.shell.command(...)` ran the command before the table, and the
+    /// shell has no other verb of the noun, so the name has one meaning in
+    /// the group. No reader joins a verb alias of this table with its noun:
+    /// the shell has no endpoint field.
     static let command = NounAliasTable(
         singular: "command", plural: "commands",
         verbs: [executeVerb: ["run", "exec", "runCommand", "command", "sh", "bash"]])
