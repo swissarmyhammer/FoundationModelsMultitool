@@ -28,8 +28,8 @@ struct ToolParameterDescriptionTests {
     // MARK: - The tools
 
     /// Each tool of the package: the tools of each capability, the verb of each
-    /// operation, `runCode`, `searchTools`, and the `shell` and `snapshots`
-    /// operation tools, which no builder mounts yet.
+    /// operation, `runCode`, `searchTools`, and the `files`, `shell`,
+    /// `snapshots` and `web` operation tools, which no builder mounts yet.
     ///
     /// - Returns: The tools.
     /// - Throws: What a tool or the registry throws.
@@ -46,16 +46,17 @@ struct ToolParameterDescriptionTests {
             .withCapability(SnapshotsCapability(store: snapshots))
             .withOperationTool(noun: MCPServersTool.toolName, tool: MCPServersTool(registry: servers) { _ in true })
             .withSessions(SessionsTool(directory: InMemorySessionDirectory()))
-        // The `shell` and `snapshots` operation tools are beside their
-        // capabilities, and no builder method mounts them, so the check takes
-        // them here.
+        // The `files`, `shell`, `snapshots` and `web` operation tools are
+        // beside their capabilities, and no builder method mounts them, so the
+        // check takes them here.
         let shellTool = try ShellTool(
             store: ShellStore(storeDirectory: TestSupport.makeTemporaryDirectory(named: directoryName)))
+        let webTool = try WebTool(configuration: WebConfiguration(providers: []))
         let registered =
             builder.registrySource.registrations.flatMap { registration -> [any Tool] in
                 guard case .capability(let capability) = registration else { return [] }
                 return capability.tools
-            } + [shellTool, try SnapshotsTool(store: snapshots)]
+            } + [try FilesTool(root: root), shellTool, try SnapshotsTool(store: snapshots), webTool]
         let verbs = try registered.compactMap { $0 as? any OperationDescribing }.flatMap { tool in
             try tool.operationDescriptors.map { try OperationVerbTool(parent: tool, descriptor: $0) }
         }

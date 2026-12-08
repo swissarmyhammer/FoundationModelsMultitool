@@ -138,7 +138,7 @@ extension Delete {
             context.changes.capturesChanges(through: toolContext)
             ? [FileChange(kind: .delete, path: url.path, oldContent: AtomicWriter.decodedText(at: url))] : []
         do {
-            try FileManager.default.removeItem(at: url)
+            try removal.remove(url)
         } catch {
             return corrective(Self.deleteFailureDescription, path: path)
         }
@@ -227,4 +227,8 @@ struct Delete: Tool {
 
     /// The session context this verb works against, which the files capability owns.
     let context: FileContext
+
+    /// How the verb takes the file away. The default deletes it for good;
+    /// `trash file` of the `files` tool moves it to the macOS Trash.
+    var removal = FileRemoval.delete
 }

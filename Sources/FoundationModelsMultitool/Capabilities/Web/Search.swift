@@ -35,11 +35,11 @@ struct SearchArguments {
     var count: Int?
 
     /// The age limit name, or `nil` for no age limit.
-    @Guide(description: "The age limit of the results: day, week, month, or year. Omit it for no age limit.")
+    @Guide(description: SearchArguments.freshnessGuide)
     var freshness: String?
 
     /// The one host name that the results must come from, or `nil` for all hosts.
-    @Guide(description: "One host name that each result must come from, for example developer.apple.com.")
+    @Guide(description: SearchArguments.siteGuide)
     var site: String?
 }
 
@@ -54,6 +54,15 @@ extension SearchArguments {
     /// The generation schema and the verb's own bound check read this one
     /// constant, thus the two cannot disagree.
     static let minimumCount = 1
+
+    /// The guide of `freshness`. The `search web` operation of ``WebTool``
+    /// reads the same text.
+    static let freshnessGuide =
+        "The age limit of the results: day, week, month, or year. Omit it for no age limit."
+
+    /// The guide of `site`. The `search web` operation of ``WebTool`` reads
+    /// the same text.
+    static let siteGuide = "One host name that each result must come from, for example developer.apple.com."
 }
 
 /// The result of `tools.web.search`: the ranked hits, or the correction that

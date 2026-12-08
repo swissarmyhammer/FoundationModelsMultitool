@@ -49,7 +49,7 @@ public struct WebCapability: Capability {
     /// The capability OWNS this noun. `MultiTool.Builder.withCapability(_:)`
     /// claims the whole `tools.web` namespace, thus a second owner of the noun
     /// fails at `buildRegistry()` and not at dispatch.
-    public let noun = "web"
+    public let noun = WebNames.noun
 
     /// The two verbs of the web session, in the order they render.
     ///
