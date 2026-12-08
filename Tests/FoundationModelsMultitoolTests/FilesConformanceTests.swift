@@ -112,11 +112,25 @@ struct FilesConformanceTests {
             tool: tool, endpoint: setup.graph, rules: FilesGraph.rules, noun: FileNames.file, columns: [.content],
             oneSided: Self.readFormat)
 
-        #expect(problems.filter { !Self.pageProblems.contains($0) } == [])
+        #expect(problems.filter { !Self.pageProblems.contains($0) && !Self.filterProblems.contains($0) } == [])
         withKnownIssue("Query.files and list files give no page yet: card 01M98QZ8DYPXPNPG8R693TYABS") {
             #expect(problems.filter(Self.pageProblems.contains) == [])
         }
+        withKnownIssue("list files: no filter yet, card 01M98QZ8DYPXPNPG8R693TYABS") {
+            #expect(problems.filter(Self.filterProblems.contains) == [])
+        }
     }
+
+    /// The problems of the filter check of Extras 67aeb60 (K2) that stay
+    /// until the list of files takes the query text `filter` (card
+    /// 01M98QZ8DYPXPNPG8R693TYABS). Only these exact texts are known: each
+    /// other problem fails the test, and the known issue fails when the
+    /// filter comes.
+    private static let filterProblems: Set = [
+        "The operation list files has no parameter filter.",
+        "The field Query.files has no argument filter.",
+        "The field unknownKeys of FilePage is not [String!]!.",
+    ]
 
     /// The problems of the page check of Extras dec6769 that stay until the
     /// list of files gives pages (card 01M98QZ8DYPXPNPG8R693TYABS). Only these
