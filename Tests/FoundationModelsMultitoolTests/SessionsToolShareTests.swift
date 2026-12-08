@@ -150,6 +150,61 @@ struct SessionsToolShareTests {
         #expect(await sharer.calls == [.share(other.id, .defaults)])
     }
 
+    @Test("add share that asks for anyone with the link, when the share stays private, says why")
+    func addThatStaysPrivateSaysWhy() async throws {
+        let output = try await Self.callAsCaller(
+            Self.shareOp, [("anyoneWithLink", true)], sharer: RecordingSessionSharer(keepsPrivate: true))
+
+        #expect(output.contains(SessionsToolText.stayedPrivate), "\(output)")
+    }
+
+    @Test("edit share that asks for anyone with the link, when the share stays private, says why")
+    func editThatStaysPrivateSaysWhy() async throws {
+        let (_, output) = try await Self.callAsSharedCaller(
+            Self.updateOp, [("anyoneWithLink", true)], sharer: RecordingSessionSharer(keepsPrivate: true))
+
+        #expect(output.contains(SessionsToolText.stayedPrivate), "\(output)")
+    }
+
+    @Test("add share with no access asks for anyone with the link, so a share that stays private says why")
+    func addWithTheDefaultAccessThatStaysPrivateSaysWhy() async throws {
+        let output = try await Self.callAsCaller(Self.shareOp, sharer: RecordingSessionSharer(keepsPrivate: true))
+
+        #expect(output.contains(SessionsToolText.stayedPrivate), "\(output)")
+    }
+
+    /// One call whose request agrees with the result: the op, the fields, whether the sharer keeps
+    /// each share private, and the sentence of a call that succeeded.
+    static let agreeingCalls: [(op: String, fields: [(String, Bool)], keepsPrivate: Bool, done: String)] = [
+        (shareOp, [("anyoneWithLink", true)], false, "Shared session"),
+        (shareOp, [("anyoneWithLink", false)], true, "Shared session"),
+        (updateOp, [("anyoneWithLink", false)], true, "Updated the share"),
+        (updateOp, [("thoughts", false)], true, "Updated the share"),
+    ]
+
+    @Test("a share answer that agrees with the request does not say why a share stayed private", arguments: agreeingCalls)
+    func anAnswerThatAgreesHasNoSentence(
+        call: (op: String, fields: [(String, Bool)], keepsPrivate: Bool, done: String)
+    ) async throws {
+        let sharer = RecordingSessionSharer(keepsPrivate: call.keepsPrivate)
+        let fields = call.fields.map { ($0.0, $0.1 as any ConvertibleToGeneratedContent) }
+
+        let output: String
+        switch call.op {
+        case Self.shareOp: output = try await Self.callAsCaller(call.op, fields, sharer: sharer)
+        case Self.updateOp: output = try await Self.callAsSharedCaller(call.op, fields, sharer: sharer).output
+        default:
+            Issue.record("No case for the op \(call.op).")
+            return
+        }
+
+        // The call succeeded, with the access that the sharer gave: an error answer also has no sentence.
+        let access = call.keepsPrivate ? "only the invited people" : "anyone with the link"
+        #expect(output.contains(call.done), "\(output)")
+        #expect(output.contains(access), "\(output)")
+        #expect(!output.contains(SessionsToolText.stayedPrivate), "\(output)")
+    }
+
     @Test("add share of a session that has a share makes no new share")
     func shareOfASharedSessionMakesNoNewShare() async throws {
         let sharer = RecordingSessionSharer()
