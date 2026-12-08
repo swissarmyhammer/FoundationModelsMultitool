@@ -162,22 +162,6 @@ extension GraphQLCatalogGroup {
         }
     }
 
-    /// The verb aliases of the fields of the group: ``fieldAliases`` with no long form of a declared extra field.
-    ///
-    /// Another spelling of a name is not an alias (the coordinator, 2026-12-08; Extras SHARED-SURFACES part 4, rule
-    /// 5). The Extras of the pin of this package put the long form of each declared extra field with a short name,
-    /// its verb and its noun (`forkSession` for `fork`), in ``fieldAliases``. The composer takes it out, so that a
-    /// long form gets the ordinary unknown-name answer, which names the near fields. A verb synonym of the noun table
-    /// (`delete` for `trash`) stays.
-    var verbAliases: [String: [String]] {
-        let longForms = declaredExtraFields.compactMap { field in
-            field.verb.flatMap { verb in field.noun.map { noun in "\(verb) \(noun)" } }
-        }
-        return fieldAliases.mapValues { aliases in
-            aliases.filter { alias in !longForms.contains { NameMatcher.hasSameWords(alias, as: $0) } }
-        }
-    }
-
     /// Gives the name of the group type of the group in a root type.
     ///
     /// - Parameter operation: The root type.

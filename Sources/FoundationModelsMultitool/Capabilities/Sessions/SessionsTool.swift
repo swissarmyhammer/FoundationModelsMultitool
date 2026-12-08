@@ -190,6 +190,26 @@ public struct SessionsTool: Tool, OperationDescribing {
         operationTool.operationDescriptors
     }
 
+    /// The descriptor of the operation that a call names: the operation of
+    /// the op that ``call(arguments:)`` reads (the short form, a verb synonym,
+    /// a verb family, a bare verb or an alias of a whole op).
+    ///
+    /// As for each operation tool of Extras, `show session` with no `id`
+    /// gives `show session`, also when the call runs `list sessions`.
+    ///
+    /// - Parameter arguments: The payload of the model call.
+    /// - Returns: The descriptor, or `nil` when the call names no operation,
+    ///   or names an operation that is now a field of `edit session`.
+    public func operationDescriptor(for arguments: GeneratedContent) -> OperationDescriptor? {
+        guard payloadReader.retiredOpCorrective(of: arguments) == nil,
+            let opString = payloadReader.namedOpString(of: arguments)
+        else {
+            return nil
+        }
+        return operationTool.operationDescriptor(
+            for: GeneratedContent(properties: [OperationKeys.opFieldName: opString]))
+    }
+
     /// Resolves `arguments` to one operation and dispatches it.
     ///
     /// - Parameter arguments: The payload of the model.

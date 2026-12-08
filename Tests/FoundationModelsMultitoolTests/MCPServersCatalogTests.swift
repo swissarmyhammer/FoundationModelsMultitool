@@ -123,6 +123,17 @@ struct MCPServersCatalogTests {
         }
     }
 
+    @Test("the group states the package that gives it, so the group check gives no owner line")
+    func theGroupStatesItsOwner() throws {
+        let setup = try Setup([Self.server("github")])
+        let group = try #require(setup.tool.graphQLGroups.first)
+
+        let lines = GraphQLCatalogGroupConformance.diagnostics(
+            group: group, tool: setup.tool, noun: MCPServerNames.server)
+
+        #expect(lines.filter { $0.hasPrefix("The group \(group.name) states no owner.") } == [])
+    }
+
     /// The problems of the group check that the old check does not give:
     /// `searchMCPServers` takes no `filter`, and `removeMCPServer` gives a
     /// payload, and not one server. Each is a change of the endpoint that
