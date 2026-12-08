@@ -63,7 +63,7 @@ extension ComposedGraphQLSchema {
             return try refusal([GraphQLError(message: Self.notAFeedMessage)])
         }
         let packageDocument = try PackageDocumentWriter(
-            schema: schema, fragments: document.fragmentsByName, asksTypenameOfAbstractTypes: false
+            schema: schema, fragments: document.fragmentsByName, typenameAlias: nil
         ).feedDocument(
             of: feed.field, packageField: feed.packageField, operation: feed.operation,
             variables: rewritten.variables)

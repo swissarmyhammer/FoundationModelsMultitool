@@ -141,6 +141,41 @@ struct ComposedGraphQLDelegationTests {
                 == #"{"data":{"notes":{"node":{"id":"n2","title":"Two"}}}}"#)
     }
 
+    @Test("an alias __typename of another field under an interface type does not clash with the asked type")
+    func typenameAliasUnderAnInterfaceDoesNotClash() async throws {
+        #expect(
+            try await run(#"{ notes { node(id: "n2") { __typename: id ... on Note { title } } } }"#)
+                == #"{"data":{"notes":{"node":{"__typename":"n2","title":"Two"}}}}"#)
+    }
+
+    // MARK: - Literals
+
+    /// Gives the root fields of the one package document of a run, and the value of the argument `id` of each.
+    ///
+    /// - Returns: The value of `id` of each root field of the package document.
+    /// - Throws: When the package ran no document, or a document that does not parse.
+    private func idArgumentsOfThePackageDocument() throws -> [String?] {
+        let document = try parse(source: try #require(documents.first))
+        let operation = try #require(document.definitions.first as? OperationDefinition)
+        return operation.selectionSet.selections.map { selection in
+            ((selection as? Field)?.arguments.first?.value as? StringValue)?.value
+        }
+    }
+
+    @Test("a string literal with quotes and braces reaches the package as one field with the same value")
+    func hostileStringLiteralIsOneArgument() async throws {
+        _ = try await run(#"{ notes { show(id: "a\" } evil: delete(id: \"1\") { ok } x: list(filter: \"") { id } } }"#)
+
+        #expect(try idArgumentsOfThePackageDocument() == [#"a" } evil: delete(id: "1") { ok } x: list(filter: ""#])
+    }
+
+    @Test("a block string with an escaped triple quote and a backslash reaches the package with the same value")
+    func blockStringIsOneArgument() async throws {
+        _ = try await run(#"{ notes { show(id: """a \""" b \ c""") { id } } }"#)
+
+        #expect(try idArgumentsOfThePackageDocument() == [#"a """ b \ c"#])
+    }
+
     // MARK: - Variables
 
     @Test("a package document declares only the variables that it reads")

@@ -32,6 +32,10 @@ final class GroupRunContext: Sendable {
     /// The session of the call, or `nil` when the call has no session. The endpoint resolver of each group gets it.
     let session: String?
 
+    /// The alias of the `__typename` that each package document of the run asks under an interface or a union
+    /// type: a name that no response key of the composed document has.
+    let typenameAlias: String
+
     /// What each group selection gave back, by the response key of the group. The root query fields run at the same
     /// time, so a lock guards the table.
     private let collected = Mutex<[String: Collected]>([:])
@@ -41,9 +45,11 @@ final class GroupRunContext: Sendable {
     /// - Parameters:
     ///   - viewer: The client that makes the call, or `nil`.
     ///   - session: The session of the call, or `nil`.
-    init(viewer: GraphQLViewer?, session: String?) {
+    ///   - typenameAlias: The alias of the `__typename` that the package documents ask.
+    init(viewer: GraphQLViewer?, session: String?, typenameAlias: String) {
         self.viewer = viewer
         self.session = session
+        self.typenameAlias = typenameAlias
     }
 
     /// Keeps the errors, the rewrites, the warnings and the other `extensions` keys of one package response, under

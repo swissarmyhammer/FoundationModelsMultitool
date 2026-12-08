@@ -92,7 +92,7 @@ enum ComposedGraphQLResolvers {
                 throw GraphQLToolkitError.internalFailure(detail: "The composed schema ran with no run context.")
             }
             let writer = PackageDocumentWriter(
-                schema: info.schema, fragments: info.fragments, asksTypenameOfAbstractTypes: true)
+                schema: info.schema, fragments: info.fragments, typenameAlias: run.typenameAlias)
             guard
                 let document = try writer.groupDocument(
                     of: info.fieldASTs, in: group, packageRootTypeName: packageRootTypeName,
@@ -112,15 +112,18 @@ enum ComposedGraphQLResolvers {
         }
     }
 
-    /// Gives the type check of an object type: a value with a `__typename` is of the type of that name, and a value
-    /// with none is of the type that the field gives.
+    /// Gives the type check of an object type: a value with the `__typename` that the package document asked under
+    /// the alias of the run (``GroupRunContext/typenameAlias``, the root value of the run) is of the type of that
+    /// name, and a value with none is of the type that the field gives.
     ///
     /// - Parameter name: The name of the object type.
     /// - Returns: The type check.
     static func isTypeOf(typeNamed name: String) -> GraphQLIsTypeOf {
-        { source, _ in
-            (source as? Map)?.dictionary?[PackageDocument.typenameField]?.string.map { typename in typename == name }
-                ?? true
+        { source, info in
+            guard let alias = (info.rootValue as? GroupRunContext)?.typenameAlias else {
+                return true
+            }
+            return (source as? Map)?.dictionary?[alias]?.string.map { typename in typename == name } ?? true
         }
     }
 

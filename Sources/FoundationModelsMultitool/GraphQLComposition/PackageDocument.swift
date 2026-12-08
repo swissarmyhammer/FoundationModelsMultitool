@@ -10,7 +10,9 @@
 //
 // The composed run completes the data of the package again on the composed
 // schema. A value of an interface or a union type then needs its object type,
-// so the document asks `__typename` in each selection of such a type.
+// so the document asks `__typename` in each selection of such a type, under an
+// alias that no response key of the composed document has (a user document
+// can use `__typename` itself as the alias of another field).
 
 import FoundationModelsExtras
 import GraphQL
@@ -20,6 +22,41 @@ import GraphQL
 struct PackageDocument: Sendable {
     /// The name of the meta field that gives the object type of a value.
     static let typenameField = "__typename"
+
+    /// The first choice of the alias of the `__typename` that a package document asks.
+    static let typenameAliasBase = "__composedTypename"
+
+    /// The text that the alias of `__typename` gets after it, one more time for each response key that has it.
+    private static let typenameAliasSuffix = "_"
+
+    /// Gives the alias of the `__typename` that the package documents of a composed document ask: the first of
+    /// ``typenameAliasBase``, then the same name with more `_` after it, that is no response key of the document.
+    ///
+    /// - Parameter document: The composed document.
+    /// - Returns: The alias.
+    static func typenameAlias(avoidingKeysOf document: Document) -> String {
+        let selectionSets = document.definitions.compactMap { definition -> SelectionSet? in
+            (definition as? OperationDefinition)?.selectionSet ?? (definition as? FragmentDefinition)?.selectionSet
+        }
+        let keys = Set(selectionSets.flatMap(responseKeys(of:)))
+        return sequence(first: typenameAliasBase) { alias in alias + typenameAliasSuffix }
+            .first { alias in !keys.contains(alias) } ?? typenameAliasBase
+    }
+
+    /// Gives each response key of a selection set, at all depths, also in its inline fragments.
+    ///
+    /// - Parameter selectionSet: The selection set.
+    /// - Returns: The response keys.
+    private static func responseKeys(of selectionSet: SelectionSet) -> [String] {
+        selectionSet.selections.flatMap { selection -> [String] in
+            switch selection {
+            case let field as Field:
+                [field.alias?.value ?? field.name.value] + (field.selectionSet.map(responseKeys(of:)) ?? [])
+            case let fragment as InlineFragment: responseKeys(of: fragment.selectionSet)
+            default: []
+            }
+        }
+    }
 
     /// The text of the document.
     let text: String
@@ -36,9 +73,9 @@ struct PackageDocumentWriter {
     /// The fragment definitions of the composed document, by name.
     let fragments: [String: FragmentDefinition]
 
-    /// Tells if each selection of an interface or a union type asks `__typename`, so that the composed run can
-    /// complete the data again. A feed gives the data of the package as it is, and asks nothing more.
-    let asksTypenameOfAbstractTypes: Bool
+    /// The alias of the `__typename` that each selection of an interface or a union type asks, so that the composed
+    /// run can complete the data again, or `nil` to ask none: a feed gives the data of the package as it is.
+    let typenameAlias: String?
 
     // MARK: - The documents
 
@@ -250,7 +287,8 @@ private struct Writing {
     /// - Returns: The text.
     private mutating func setText(of selectionSet: SelectionSet, type: (any GraphQLNamedType)?) -> String {
         let isAbstract = type is GraphQLInterfaceType || type is GraphQLUnionType
-        let typename = writer.asksTypenameOfAbstractTypes && isAbstract ? [PackageDocument.typenameField] : []
+        let typename = (isAbstract ? writer.typenameAlias : nil)
+            .map { alias in [alias + ": " + PackageDocument.typenameField] } ?? []
         return PackageDocumentWriter.setText(
             typename + selectionSet.selections.map { selection in selectionText(of: selection, type: type) })
     }

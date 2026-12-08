@@ -74,12 +74,15 @@ extension ComposedGraphQLSchema {
                 rewritten.codedCallerResult(from: GraphQLResult(errors: rewritten.ties)).errors, rewritten.rewrites,
                 rewritten.warnings)
         }
-        let run = GroupRunContext(viewer: viewer, session: session)
+        let run: GroupRunContext
         let engineResult: GraphQLResult
         do {
+            run = GroupRunContext(
+                viewer: viewer, session: session,
+                typenameAlias: PackageDocument.typenameAlias(avoidingKeysOf: try parse(source: rewritten.text)))
             engineResult = try await graphql(
-                schema: schema, request: rewritten.text, context: run, variableValues: rewritten.variables,
-                operationName: operationName)
+                schema: schema, request: rewritten.text, rootValue: run, context: run,
+                variableValues: rewritten.variables, operationName: operationName)
         } catch let error as GraphQLError {
             return try refusal([error.codedAsParseFailure()], rewritten.rewrites, rewritten.warnings)
         }
