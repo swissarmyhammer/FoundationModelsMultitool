@@ -198,7 +198,14 @@ same path guard and the same change journal:
   `excludePatterns` of the host are relative to the session folder for each
   `path`, and they exclude no item outside it. A
   folder that the whole tree does not show, for example a hidden folder or a
-  package, gives no item. The field refuses the same paths as the verb `list`: a
+  package, gives no item. There is one exception: the nearest repository that
+  contains the folder of the call gives the files and the ignore rules, the same
+  as for `glob` and `grep`. Thus a call for the folder of another repository, or
+  for a folder in it, gives the files of that repository, also when the
+  repository of the session ignores it. The `changes` subscription tells only
+  about the tree that `Query.files` with no `path` gives. Thus, when the session
+  folder is in a repository, it does not tell about a file of an inner
+  repository. The field refuses the same paths as the verb `list`: a
   path outside the session gives `PATH_REFUSED`, and a path with no folder, or with
   a file, gives `INVALID_FILE`. `Query.glob` gives the same codes.
 - `Query.file` takes `offset` and `limit`, with the rules and the ranges of the
@@ -212,7 +219,18 @@ same path guard and the same change journal:
   list has a file in the folder, and else the name from the disk. Thus, when git
   has `docs/a.txt` and the disk has `Docs`, the remove of the last listed file
   in the folder changes the id of the folder from `docs` to `Docs`. Two
-  different folders on a volume with case-sensitive names both stay.
+  different folders on a volume with case-sensitive names both stay. In the
+  session folder, `glob` and `grep` give a listed file the same path as the
+  tree, also when the `path` of the call is `Docs`: `docs/a.txt`. The host
+  `excludePatterns` see that path. In another root, `glob`, `grep` and
+  `Query.files` with a `path` give a file the same absolute path. The git index
+  must name the session folder, and each folder that holds it, as the disk
+  names it. When the index has another spelling there, `glob`, `grep`, the
+  `changes` subscription and `Query.files` of the session folder show no file
+  of that spelling, the same as before the other roots. `Query.files` of
+  another root that holds the session folder joins a spelling that differs only
+  in the letter case, as before. It shows no file of another spelling of the
+  session folder.
 - A folder goes out of `Query.files` only when it goes away or when a rule
   excludes it. A write of an ignored file into a folder changes no folder there.
 - A write to a path that `Query.files` gives is one change in the `changes`

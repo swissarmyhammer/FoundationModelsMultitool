@@ -78,6 +78,22 @@ enum GitFixture {
         try LibGit2.check(git_index_write(index))
     }
 
+    /// Adds the file at `path` to the index with the text of `path`, and
+    /// writes the index. The index can then have two names of one file on a
+    /// volume that finds the two names equal.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the file, relative to the work folder.
+    ///   - directory: The work folder of the repository, or a folder in it.
+    /// - Throws: ``LibGit2Error`` when no repository contains `directory`, or
+    ///   when a libgit2 call fails.
+    static func addPath(_ path: String, in directory: URL) throws {
+        try LibGit2Repository(discoveringFrom: directory).withIndex { index throws(LibGit2Error) in
+            try LibGit2.check(path.withCString { cPath in git_index_add_bypath(index, cPath) })
+            try LibGit2.check(git_index_write(index))
+        }
+    }
+
     /// Adds a gitlink entry (the index entry of a submodule) at `path` to the
     /// index, and writes the index. The work folder does not change.
     ///
