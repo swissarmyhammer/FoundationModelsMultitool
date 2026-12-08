@@ -63,6 +63,10 @@ struct PackageDocument: Sendable {
 
     /// The values of the variables that the document reads.
     let variables: [String: Map]
+
+    /// The field of the group of each root field of the document, by its response key, for example `trash` for
+    /// `gone: trashNote(...)`. A feed document has none.
+    let groupFields: [String: String]
 }
 
 /// Writes the package document of one group selection or of one feed.
@@ -161,6 +165,9 @@ private struct Writing {
     /// The names of the fragments that the document holds.
     private var writtenFragments: Set<String> = []
 
+    /// The field of the group of each root field of the document, by its response key.
+    private var groupFields: [String: String] = [:]
+
     /// Makes a writing.
     ///
     /// - Parameter writer: The writer.
@@ -190,7 +197,7 @@ private struct Writing {
         let declaration = definitions.isEmpty ? "" : " (" + definitions.joined(separator: ", ") + ")"
         return PackageDocument(
             text: keyword + declaration + " " + body + fragments,
-            variables: variables.filter { name, _ in readNames.contains(name) })
+            variables: variables.filter { name, _ in readNames.contains(name) }, groupFields: groupFields)
     }
 
     // MARK: Group selections
@@ -208,6 +215,7 @@ private struct Writing {
                 return nil
             }
             let groupType = group.groupTypeName.flatMap { name in writer.schema.getType(name: name) }
+            groupFields[field.alias?.value ?? field.name.value] = field.name.value
             return fieldText(of: field, named: packageField, parentType: groupType, keepsResponseKey: true)
         case let fragment as InlineFragment:
             return groupSetText(of: fragment.selectionSet, in: group).map { set in
