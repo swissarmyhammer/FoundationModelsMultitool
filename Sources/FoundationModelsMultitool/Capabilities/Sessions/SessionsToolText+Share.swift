@@ -47,8 +47,8 @@ extension SessionsToolText {
     /// open it. A share of the session exists, and its access does not change (TestudoApp 77e3a438).
     static let stayedPrivate = """
         This session already has a private share that only invited people can open, so its access \
-        didn’t change. To let anyone with the link open it, remove the share and add it again, or \
-        change it with the command \(shareUICommand) of the Session menu. Don’t repeat this call.
+        did not change. To let anyone with the link open it, remove the share and add it again, or \
+        change it with the command \(shareUICommand) of the Session menu. Do not repeat this call.
         """
 
     /// The answer of `remove share`.
