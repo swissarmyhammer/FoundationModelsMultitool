@@ -29,19 +29,34 @@ struct OperationVerbToolTests {
         ("Delete NOTE", "deleteNote"),
     ]
 
-    /// The verb name of the `add note` operation.
-    private static let addNoteVerbName = "addNote"
+    /// The verb name of the `add note` operation in the tool `notes`: the
+    /// verb alone, because the noun is the noun of the tool.
+    private static let addNoteVerbName = "add"
+
+    /// The name of a tool whose noun is not `note`.
+    private static let otherToolName = "pad"
+
+    /// The verb name of the `add note` operation in a tool whose noun is not
+    /// `note`: the verb and the noun.
+    private static let addNoteLongVerbName = "addNote"
+
+    /// The op string of an operation whose short name is the short name of
+    /// `list note` in the tool `notes`.
+    private static let listNotesOp = "list notes"
+
+    /// The verb name of `list note` when `list notes` has the same short name.
+    private static let listNoteLongVerbName = "listNote"
 
     /// The declaration the renderer writes for `add note`: `title` required,
     /// `body` and `tags` optional, in descriptor order, with a parsed JSON result.
     private static let addNoteDeclaration =
-        "declare function addNote(args: { title: string; body?: string; tags?: string[] }): Promise<object>;"
+        "declare function add(args: { title: string; body?: string; tags?: string[] }): Promise<object>;"
 
     /// The example call the renderer writes for `add note`; it names `title` only.
-    private static let addNoteExample = #"await tools.addNote({ title: "title" });"#
+    private static let addNoteExample = #"await tools.add({ title: "title" });"#
 
     /// The `@example` line inside the doc block of `add note`.
-    private static let addNoteExampleLine = #"@example const r = await tools.addNote({ title: "title" });"#
+    private static let addNoteExampleLine = #"@example const r = await tools.add({ title: "title" });"#
 
     /// The op string of the hand-built descriptor of the choices case.
     private static let setUnitOp = "set unit"
@@ -123,13 +138,37 @@ struct OperationVerbToolTests {
         #expect(OperationVerbTool.verbName(for: opString) == verbName)
     }
 
-    @Test("name is the verb name of the op string, and description is the descriptor's")
+    @Test("name is the model name of the operation in its tool, and description is the descriptor's")
     func nameAndDescriptionComeFromTheDescriptor() throws {
         let parent = NotesOperationTool()
         let verb = try Self.verb(for: NotesOperationTool.addNoteOp, on: parent)
 
         #expect(verb.name == Self.addNoteVerbName)
         #expect(verb.description == verb.descriptor.description)
+    }
+
+    @Test("name keeps the noun of an operation whose noun is not the noun of the tool")
+    func nameKeepsAnotherNoun() throws {
+        let parent = RenamedNotesOperationTool(name: Self.otherToolName)
+        let descriptor = try #require(
+            parent.operationDescriptors.first { $0.opString == NotesOperationTool.addNoteOp })
+
+        let verb = try OperationVerbTool(parent: parent, descriptor: descriptor)
+
+        #expect(verb.name == Self.addNoteLongVerbName)
+    }
+
+    @Test("two operations with one short name each keep the long form")
+    func aCollisionKeepsTheLongForm() throws {
+        let listNotes = OperationDescriptor(
+            verb: "list", noun: "notes", opString: Self.listNotesOp, description: "Lists the notes.", parameters: [])
+        let parent = RenamedNotesOperationTool(name: NotesOperationTool().name, addedDescriptors: [listNotes])
+        let descriptor = try #require(
+            parent.operationDescriptors.first { $0.opString == NotesOperationTool.listNoteOp })
+
+        let verb = try OperationVerbTool(parent: parent, descriptor: descriptor)
+
+        #expect(verb.name == Self.listNoteLongVerbName)
     }
 
     // MARK: - The rendered surface

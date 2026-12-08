@@ -25,16 +25,17 @@ struct OperationRunCodeTests {
     /// The group of the verbs, which is the name of the fixture tool.
     private static let notesGroup = "notes"
 
-    /// The verb name of the `tag note` operation.
-    private static let tagNoteVerbName = "tagNote"
+    /// The verb name of the `tag note` operation: the verb alone, because the
+    /// noun is the noun of the tool `notes`.
+    private static let tagNoteVerbName = "tag"
 
-    /// The journal op of a `tagNote` call: the verb, then the group.
+    /// The journal op of a `tag` call: the verb, then the group.
     private static let tagNoteJournalOp = "\(tagNoteVerbName) \(notesGroup)"
 
-    /// The title the `addNote` snippet sends.
+    /// The title the `add` snippet sends.
     private static let noteTitle = "Plan"
 
-    /// The body the `addNote` snippet sends.
+    /// The body the `add` snippet sends.
     private static let noteBody = "deadline Friday"
 
     /// The text the loop snippet looks for in the body of each note.
@@ -64,7 +65,7 @@ struct OperationRunCodeTests {
 
     // MARK: - What a snippet reports back
 
-    /// What the list snippet reports about the value `listNote` gave it.
+    /// What the list snippet reports about the value `list` gave it.
     private struct ListReport: Decodable {
         /// Whether `Array.isArray` accepted the value.
         let isArray: Bool
@@ -73,7 +74,7 @@ struct OperationRunCodeTests {
         let count: Int
     }
 
-    /// What the plain-text snippet reports about the value `deleteNote` gave it.
+    /// What the plain-text snippet reports about the value `delete` gave it.
     private struct TextReport: Decodable {
         /// The `typeof` of the value.
         let kind: String
@@ -150,15 +151,15 @@ struct OperationRunCodeTests {
         """
     }
 
-    // MARK: - Snippet 1: addNote
+    // MARK: - Snippet 1: add
 
-    @Test("tools.notes.addNote returns the note the store assigned, and the fixture saw one payload with op, title and body")
+    @Test("tools.notes.add returns the note the store assigned, and the fixture saw one payload with op, title and body")
     func addNoteReachesTheFixtureWithTheOpKey() async throws {
         let parent = NotesOperationTool()
 
         let output = try await Self.run(
             """
-            const n = await tools.notes.addNote({ title: "\(Self.noteTitle)", body: "\(Self.noteBody)" });
+            const n = await tools.notes.add({ title: "\(Self.noteTitle)", body: "\(Self.noteBody)" });
             return n.id;
             """,
             over: parent)
@@ -181,7 +182,7 @@ struct OperationRunCodeTests {
         #expect(recorded.string(NotesOperationTool.bodyParameter) == Self.noteBody)
     }
 
-    @Test("a host tool mounted with withOperationTool(noun:tool:) is called as tools.<noun>.addNote in a snippet")
+    @Test("a host tool mounted with withOperationTool(noun:tool:) is called as tools.<noun>.add in a snippet")
     func hostToolIsCalledUnderTheHostNoun() async throws {
         let parent = NotesOperationTool()
         let multiTool = MultiTool(
@@ -190,7 +191,7 @@ struct OperationRunCodeTests {
         let output = try await multiTool.call(
             arguments: RunCodeArguments(
                 code: """
-                    const n = await tools.settings.addNote({ title: "\(Self.noteTitle)", body: "\(Self.noteBody)" });
+                    const n = await tools.settings.add({ title: "\(Self.noteTitle)", body: "\(Self.noteBody)" });
                     return n.id;
                     """))
 
@@ -200,16 +201,16 @@ struct OperationRunCodeTests {
         #expect(parent.recordedCalls.first?.string(NotesOperationTool.opParameter) == NotesOperationTool.addNoteOp)
     }
 
-    // MARK: - Snippet 2: listNote
+    // MARK: - Snippet 2: list
 
-    @Test("tools.notes.listNote gives the snippet an array, and its length is a number")
+    @Test("tools.notes.list gives the snippet an array, and its length is a number")
     func listNoteGivesAnArray() async throws {
         let parent = NotesOperationTool()
         try await Self.seed(parent, with: Self.seededNotes)
 
         let output = try await Self.run(
             """
-            const all = await tools.notes.listNote({});
+            const all = await tools.notes.list({});
             return { isArray: Array.isArray(all), count: all.length };
             """,
             over: parent)
@@ -221,7 +222,7 @@ struct OperationRunCodeTests {
 
     // MARK: - Snippet 3: the loop
 
-    @Test("a loop that lists, filters on body and tags each hit sends op: tag note on every tagNote payload")
+    @Test("a loop that lists, filters on body and tags each hit sends op: tag note on every tag payload")
     func loopTagsEachHitThroughTheVerb() async throws {
         let parent = NotesOperationTool()
         try await Self.seed(parent, with: Self.seededNotes)
@@ -229,11 +230,11 @@ struct OperationRunCodeTests {
 
         let output = try await Self.run(
             """
-            const all = await tools.notes.listNote({});
+            const all = await tools.notes.list({});
             let count = 0;
             for (const note of all) {
               if (note.body.includes("\(Self.bodyFilter)")) {
-                await tools.notes.tagNote({ id: note.id, tag: "\(Self.addedTag)" });
+                await tools.notes.tag({ id: note.id, tag: "\(Self.addedTag)" });
                 count += 1;
               }
             }
@@ -252,12 +253,12 @@ struct OperationRunCodeTests {
 
     // MARK: - Snippet 4: validation before the fixture
 
-    @Test("tools.notes.tagNote with no tag rejects before the fixture sees a payload, and the text names the missing parameter")
+    @Test("tools.notes.tag with no tag rejects before the fixture sees a payload, and the text names the missing parameter")
     func missingRequiredParameterRejectsBeforeTheFixture() async throws {
         let parent = NotesOperationTool()
 
         let output = try await Self.run(
-            Self.catchingSnippet(awaiting: #"tools.notes.tagNote({ id: "\#(Self.unreachedNoteID)" })"#),
+            Self.catchingSnippet(awaiting: #"tools.notes.tag({ id: "\#(Self.unreachedNoteID)" })"#),
             over: parent)
 
         let message = try RunOutput.decoded(String.self, from: output)
@@ -273,7 +274,7 @@ struct OperationRunCodeTests {
         let parent = NotesOperationTool()
 
         let output = try await Self.run(
-            Self.catchingSnippet(awaiting: #"tools.notes.getNote({ id: "\#(Self.absentNoteID)" })"#),
+            Self.catchingSnippet(awaiting: #"tools.notes.get({ id: "\#(Self.absentNoteID)" })"#),
             over: parent)
 
         let message = try RunOutput.decoded(String.self, from: output)
@@ -292,7 +293,7 @@ struct OperationRunCodeTests {
 
         let output = try await Self.run(
             """
-            const r = await tools.notes.deleteNote({ id: "\(stored.id)" });
+            const r = await tools.notes.delete({ id: "\(stored.id)" });
             return { kind: typeof r, text: r };
             """,
             over: parent)
@@ -329,7 +330,7 @@ struct OperationRunCodeTests {
 
     // MARK: - The journal op
 
-    @Test("under a RunBinding, a tagNote call reaches the fixture stamped with the op \"tagNote notes\"")
+    @Test("under a RunBinding, a tag call reaches the fixture stamped with the op \"tag notes\"")
     func tagNoteCallCarriesTheJournalOp() async throws {
         let parent = NotesOperationTool()
         try await Self.seed(parent, with: [Self.seededNotes[0]])
@@ -339,7 +340,7 @@ struct OperationRunCodeTests {
             _ = try await ToolContext.$current.withValue(context) {
                 try await multiTool.call(
                     arguments: RunCodeArguments(
-                        code: #"return await tools.notes.tagNote({ id: "\#(stored.id)", tag: "\#(Self.addedTag)" });"#))
+                        code: #"return await tools.notes.tag({ id: "\#(stored.id)", tag: "\#(Self.addedTag)" });"#))
             }
         }
 

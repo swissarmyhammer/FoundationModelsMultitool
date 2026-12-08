@@ -319,6 +319,11 @@ struct SessionsGraphExternalSessionPage: Sendable {
     /// folder.
     let folderIndexState: SessionsGraphExternalIndexState?
 
+    /// The count of the sessions that match the query (`Page.total`). It is
+    /// always `nil`: the page of the host (`ExternalSessionPage`) gives no
+    /// count.
+    let total: Int? = nil
+
     /// Makes the object of a page of the host.
     ///
     /// - Parameter page: The page.
@@ -798,6 +803,8 @@ extension SessionsGraphAPI {
                 .description(
                     "The source agents whose sessions this server cannot read: the user gave no access to their "
                         + "folder. Only the user can give access, with the command Allow Access.")
+            Field(GraphQLPage.totalField, at: \.total)
+                .description("The count of the sessions that match the query. Null: the host gives no count.")
         }
         .description("One page of the sessions of other agents.")
     }

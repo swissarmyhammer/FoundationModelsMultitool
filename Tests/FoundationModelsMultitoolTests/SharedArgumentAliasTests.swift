@@ -14,7 +14,7 @@
 // separator. A name that is an alias of two parameters that a call does not
 // give stops the call with a corrective that names the two parameters. And
 // a name of a folder (`folder`, `dir`, `directory`, `dirpath`) is no longer
-// the `path` of `sessions.exportSession`: a folder is not the file of an
+// the `path` of `sessions.export`: a folder is not the file of an
 // export (``changedPairs``).
 
 import Foundation
@@ -201,7 +201,7 @@ struct SharedArgumentAliasTests {
     /// The old pairs that change on purpose: a name of a folder is not the
     /// file of an export.
     static let changedPairs = FileNames.folderNameAliases.map { alias in
-        OldArgumentAlias(verb: "sessions.exportSession", alias: alias.lowercased(), parameter: "path")
+        OldArgumentAlias(verb: "sessions.export", alias: alias.lowercased(), parameter: "path")
     }
 
     @Test("a name of a folder is not the path of the export of a session", arguments: changedPairs)
@@ -343,7 +343,7 @@ struct SharedArgumentAliasTests {
 
     @Test(
         "a call with file and filePath uses file in each verb with a path",
-        arguments: ["files.read", "git.show", "sessions.exportSession"])
+        arguments: ["files.read", "git.show", "sessions.export"])
     func fileComesBeforeFilePath(_ path: String) throws {
         let verb = try #require(try Self.verbs()[path])
         let call = Self.arguments(["file": "first.txt", "filePath": "second.txt"])

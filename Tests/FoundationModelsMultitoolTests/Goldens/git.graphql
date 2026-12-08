@@ -124,6 +124,11 @@ type GitCommitPage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
 """One page of the files that a commit changed."""
@@ -135,6 +140,11 @@ type GitCommitFilePage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
 """One local branch of the repository of the session folder."""
@@ -177,6 +187,11 @@ type GitBranchPage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
 """The files that changed on a branch, as tools.git.changes gives them."""
@@ -222,6 +237,11 @@ type GitChangedFilePage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
 """The working tree of the session folder: its uncommitted files."""
@@ -287,6 +307,11 @@ type GitStatusFilePage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
 """Where a line of a blame comes from."""
@@ -415,6 +440,11 @@ type GitEntityChangePage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
 """

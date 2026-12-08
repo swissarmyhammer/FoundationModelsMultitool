@@ -505,6 +505,6 @@ struct SessionsEditTests {
         }
 
         #expect(inferred.session == start.session)
-        #expect(inferred.answer.contains("tag session"), "answer: \(inferred.answer)")
+        #expect(inferred.answer.contains("fit the given keys: tag, untag."), "answer: \(inferred.answer)")
     }
 }

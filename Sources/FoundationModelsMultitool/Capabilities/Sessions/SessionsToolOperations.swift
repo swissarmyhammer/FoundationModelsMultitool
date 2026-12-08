@@ -91,7 +91,7 @@ extension ListSessions {
             let after = try SessionsToolInput.nonBlank(cursor).map { text throws(SessionsRefusal) in
                 try SessionListCursor(text)
             }
-            let (summaries, nextID) = try await context.sessions.page(
+            let (summaries, nextID, _) = try await context.sessions.page(
                 matching: query, after: after?.lastID, size: query.limit, newestFirst: true
             ) { _ in true }
             let page = { (count: Int) in

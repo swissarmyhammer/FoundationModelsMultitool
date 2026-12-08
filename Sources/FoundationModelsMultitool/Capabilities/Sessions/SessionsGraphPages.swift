@@ -33,6 +33,10 @@ struct SessionsGraphPage: Sendable {
 
     /// The cursor of the next page, or `nil` when this page is the last.
     let nextCursor: String?
+
+    /// The count of the sessions that match the filter and that the viewer
+    /// can see, on each page (`Page.total`).
+    let total: Int?
 }
 
 // MARK: - Resolver
@@ -61,7 +65,8 @@ extension SessionsGraphResolver {
             includesArchived || summary.state != .trashed
         }
         return SessionsGraphPage(
-            sessions: page.summaries.map(SessionsGraphSession.init), nextCursor: page.nextCursor?.ulidString)
+            sessions: page.summaries.map(SessionsGraphSession.init), nextCursor: page.nextCursor?.ulidString,
+            total: page.total)
     }
 }
 
@@ -126,6 +131,8 @@ extension SessionsGraphAPI {
             Field("sessions", at: \.sessions).description("The sessions of the page, in the order of their ids.")
             Field("nextCursor", at: \.nextCursor)
                 .description("The cursor of the next page, or null when this page is the last.")
+            Field(GraphQLPage.totalField, at: \.total)
+                .description("The count of the sessions that match the filter, on each page.")
         }
         .description("One page of sessions, and the cursor of the next page.")
     }

@@ -81,7 +81,7 @@ struct TypedMockDryRunTests {
 
     /// The verb entries of the notes fixture
     /// (`Fixtures/OperationToolFixtures.swift`). Each verb returns a parsed
-    /// JSON value, and `listNote` returns a JSON array.
+    /// JSON value, and `list` returns a JSON array.
     static func notesEntries() throws -> [APISurface.Entry] {
         try MultiTool.Builder(mode: .open)
             .addTool(NotesOperationTool())
@@ -355,7 +355,7 @@ struct TypedMockDryRunTests {
     func jsonResultFiltersAsAnArray() async throws {
         let failure = try await Self.failure(
             for: """
-            const notes = await tools.notes.listNote({});
+            const notes = await tools.notes.list({});
             return notes.filter((n) => n.id).length;
             """,
             against: Self.notesEntries()
@@ -367,8 +367,8 @@ struct TypedMockDryRunTests {
     func jsonResultIteratesAsAnArray() async throws {
         let failure = try await Self.failure(
             for: """
-            const notes = await tools.notes.listNote({});
-            for (const note of notes) { await tools.notes.tagNote({ id: note.id, tag: "due" }); }
+            const notes = await tools.notes.list({});
+            for (const note of notes) { await tools.notes.tag({ id: note.id, tag: "due" }); }
             """,
             against: Self.notesEntries()
         )
@@ -379,7 +379,7 @@ struct TypedMockDryRunTests {
     func jsonElementFieldMethodCallPassesClean() async throws {
         let failure = try await Self.failure(
             for: """
-            const notes = await tools.notes.listNote({});
+            const notes = await tools.notes.list({});
             const hits = notes.filter((note) => note.body.includes("Friday"));
             return hits.map((note) => note.title.toUpperCase());
             """,

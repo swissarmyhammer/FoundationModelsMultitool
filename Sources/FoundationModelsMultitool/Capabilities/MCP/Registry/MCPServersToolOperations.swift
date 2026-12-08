@@ -139,7 +139,9 @@ extension ListMCPServers {
             // The page arguments are checked first, as the endpoint does: a wrong cursor is wrong also for no server.
             let page = try MCPServerList.page(of: servers, filter: filter, limit: limit, cursor: cursor)
             guard !servers.isEmpty else {
-                return "This Mac has no MCP server. Add one with addMcpServer."
+                let add = ModelOperationName.of(
+                    verb: AddMCPServer.verb, noun: AddMCPServer.noun, toolNoun: MCPServersTool.toolName)
+                return "This Mac has no MCP server. Add one with \(add.snippet) (op `\(add.op)`)."
             }
             let filterText = CatalogListFilter.text(of: filter)
             if page.items.isEmpty, let filterText {
