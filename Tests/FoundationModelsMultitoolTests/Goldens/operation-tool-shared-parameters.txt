@@ -111,12 +111,11 @@ sessions.folder
     continue external session: Optional. The absolute path of the folder of the new session, or . for the folder of your session. ~ expands. The default is the working folder of the source session.
 
 sessions.id
-  operations: show session, read session, edit message, edit session, tag session, untag session, remove session, fork session, export session, show share, add share, edit share, remove share, read external session, continue external session
-  reason: The default and the cut of a fork differ, a change of archived needs the id, and a message has its own id.
+  operations: show session, read session, edit session, tag session, untag session, remove session, fork session, export session, show share, add share, edit share, remove share, read external session, continue external session
+  reason: The default and the cut of a fork differ, and a change of archived needs the id.
   text:
     show session: Optional. The session: its id or short id, with or without @, or @ and its slug. With no id, you get the list of the sessions.
     read session, tag session, untag session, export session, show share, add share, edit share, remove share: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session.
-    edit message: The id of a message to your session, from readInbox.
     edit session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session. A change of archived needs the id.
     remove session: The session: its id or short id, with or without @, or @ and its slug. You can archive any session that you can see.
     fork session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session, forked at this call. With an id, also your own, the session is forked at its last completed turn.

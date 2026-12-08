@@ -1,6 +1,6 @@
 // `SessionsGraphMessageEditTests` — the behavioral suite of the
 // `updateMessage` mutation of the `sessions` GraphQL endpoint: the mark of
-// some messages read, with the rules of `edit message` of the tool.
+// some messages read. No tool op marks a message read.
 //
 // Each case uses its own `InMemorySessionDirectory`, and reads the inbox in
 // the directory after the call. No case waits.

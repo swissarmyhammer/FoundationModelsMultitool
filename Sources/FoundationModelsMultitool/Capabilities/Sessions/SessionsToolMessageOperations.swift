@@ -1,5 +1,5 @@
-// The message operations of the `sessions` tool: `send message`,
-// `reply message` and `edit message` (session.md sections 8.2, 9 and 10).
+// The message operations of the `sessions` tool: `send message` and
+// `reply message` (session.md sections 8.2, 9 and 10).
 //
 // Each operation acts for the caller session: a call with no caller gives a
 // corrective, as section 8.2 says. The directory applies the address rules,
@@ -105,57 +105,8 @@ extension ReplyMessage {
     }
 }
 
-/// Marks a message to the caller session read, or that message and each
-/// unread message before it (`edit message`).
-@Generable
-@Operation(
-    verb: "edit", noun: "message",
-    description: """
-        Mark a message to your session read, after which it never starts a turn. With upTo true, also mark each \
-        unread message that came before it; a message that came after it stays unread. A read message cannot become \
-        unread. Gives the ids of the messages that the call marked.
-        """, facts: [.change])
-struct EditMessage {
-    /// The id of the message to mark.
-    @Guide(description: "The id of a message to your session, from readInbox.")
-    var id: String
-
-    /// The session that got the message, or `nil` for the caller session.
-    @Guide(
-        description: "Optional. The session that got the message: only your own session. The default is your session.")
-    var sessionId: String?
-
-    /// Whether the message is read. Only `true` is accepted.
-    @Guide(description: "True marks the message read. False is refused: a read message cannot become unread.")
-    var read: Bool
-
-    /// Whether each unread message before the message is marked too.
-    @Guide(
-        description: "Optional. True also marks each unread message that came before this one. The default is false.")
-    var upTo: Bool?
-}
-
-extension EditMessage {
-    /// Marks the message `id` to the caller read, and with `upTo` each
-    /// unread message to the caller before it.
-    ///
-    /// - Parameter context: The shared context of the tool.
-    /// - Returns: The ids of the messages that the call marked read. A
-    ///   corrective for a call with no caller, a `sessionId` that is not the
-    ///   caller session, `read` false, a text that is not a message id, an id
-    ///   that no message to the caller has, or an error of the directory.
-    func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answer(asCallerOf: Self.opString) { callerID in
-            let recipient = try await context.sessionID(referencedBy: sessionId, defaultingTo: callerID)
-            try SessionsToolContext.requireCaller(recipient, callerID: callerID)
-            let mark = try SessionsToolContext.readMark(of: id, read: read, upTo: upTo)
-            return SessionsToolText.markedRead(try await context.markRead(mark, of: recipient), by: mark)
-        }
-    }
-}
-
 extension SessionsToolContext {
-    /// The mark of `edit message` and of the `updateMessage` mutation.
+    /// The mark of the `updateMessage` mutation.
     ///
     /// - Parameters:
     ///   - text: The text of the id of the message.
@@ -186,9 +137,8 @@ extension SessionsToolContext {
         }
     }
 
-    /// Marks the messages of `mark` to `recipient` read, for `edit message`
-    /// and the `updateMessage` mutation. A marked message never starts a
-    /// turn.
+    /// Marks the messages of `mark` to `recipient` read, for the
+    /// `updateMessage` mutation. A marked message never starts a turn.
     ///
     /// - Parameters:
     ///   - mark: The messages to mark.

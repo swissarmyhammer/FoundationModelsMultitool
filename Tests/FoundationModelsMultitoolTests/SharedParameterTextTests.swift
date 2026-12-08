@@ -55,9 +55,7 @@ struct SharedParameterTextTests {
         "sessions.archived": "One changes a session, and one makes a search wider.",
         "sessions.cursor": "A list starts at the newest session, and a read can also start at an offset.",
         "sessions.folder": "One group finds sessions, and two make a session: the default and the rule of . differ.",
-        "sessions.id":
-            "The default and the cut of a fork differ, a change of archived needs the id, and a message has its "
-            + "own id.",
+        "sessions.id": "The default and the cut of a fork differ, and a change of archived needs the id.",
         "sessions.limit":
             "The items are sessions, messages or turns, and the search counts only its own sessions.",
         "sessions.message": "Only a fork can have no message.",

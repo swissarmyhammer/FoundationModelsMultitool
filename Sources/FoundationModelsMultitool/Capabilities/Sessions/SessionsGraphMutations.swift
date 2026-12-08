@@ -36,7 +36,9 @@ import ULID
 
 // MARK: - Names
 
-/// One mutation of the endpoint, and the tool op whose rules it shares.
+/// One mutation of the endpoint: the verb and the noun of its work, and the
+/// tool op whose rules it shares. A mutation whose work no tool op has, as
+/// `updateMessage`, has only the verb and the noun.
 ///
 /// The name of the mutation is the code-mode verb of the op
 /// (`tools.sessions.addSession` and `addSession`), or a name of the form
@@ -77,9 +79,10 @@ struct SessionsGraphMutation: Sendable {
     /// `replyMessage`.
     static let reply = Self(ReplyMessage.self)
 
-    /// `updateMessage`: the catalog contract gives this name to the mutation
-    /// of `edit message`.
-    static let updateMessage = Self(EditMessage.self, named: "updateMessage")
+    /// `updateMessage`: the catalog contract gives this name to the mark of a
+    /// message. No tool op has this work: a mark as read is only in the
+    /// endpoint (the user, 2026-12-08).
+    static let updateMessage = Self(verb: "edit", noun: "message", named: "updateMessage")
 
     /// `addShare` (D208 (k), TestudoApp D250).
     static let addShare = Self(AddShare.self)
@@ -103,9 +106,15 @@ struct SessionsGraphMutation: Sendable {
         addShare, updateShare, removeShare, continueExternalSession, rebuildExternalIndex,
     ]
 
-    /// The tool op of the mutation. The module name tells it from the
-    /// `OperationDefinition` of GraphQL.
-    let operation: any Operations.OperationDefinition.Type
+    /// The verb of the work of the mutation, for example `edit`.
+    let verb: String
+
+    /// The noun of the work of the mutation, for example `session`.
+    let noun: String
+
+    /// The op string of the tool op whose rules the mutation shares, or `nil`
+    /// for a mutation whose work no tool op has.
+    let toolOpString: String?
 
     /// The name of the mutation: the code-mode verb of the op, or the name
     /// that the mutation gives in its place.
@@ -122,8 +131,24 @@ struct SessionsGraphMutation: Sendable {
     ///   - name: The name of the mutation, or `nil` for the code-mode verb of
     ///     the op.
     private init(_ operation: any Operations.OperationDefinition.Type, named name: String? = nil) {
-        self.operation = operation
+        verb = operation.verb
+        noun = operation.noun
+        toolOpString = operation.opString
         self.name = name ?? OperationVerbTool.verbName(for: operation.opString)
+        oldVerb = nil
+    }
+
+    /// Makes a mutation whose work no tool op has.
+    ///
+    /// - Parameters:
+    ///   - verb: The verb of the work.
+    ///   - noun: The noun of the work.
+    ///   - name: The name of the mutation.
+    private init(verb: String, noun: String, named name: String) {
+        self.verb = verb
+        self.noun = noun
+        toolOpString = nil
+        self.name = name
         oldVerb = nil
     }
 
@@ -133,9 +158,17 @@ struct SessionsGraphMutation: Sendable {
     ///   - operation: The tool op.
     ///   - oldVerb: The old verb.
     private init(_ operation: any Operations.OperationDefinition.Type, oldVerb: String) {
-        self.operation = operation
+        verb = operation.verb
+        noun = operation.noun
+        toolOpString = operation.opString
         name = OperationVerbTool.verbName(for: "\(oldVerb) \(operation.noun)")
         self.oldVerb = oldVerb
+    }
+
+    /// The verb and the noun of the work, as one text: two mutations with the
+    /// same work have the same text.
+    var work: String {
+        "\(verb) \(noun)"
     }
 
     /// The name of the input object of the mutation, for example
@@ -247,7 +280,7 @@ extension SessionsGraphContext {
     ///   session.
     func actor(of mutation: SessionsGraphMutation) throws(SessionsRefusal) -> SessionMessageSender {
         guard let viewer = sessions.viewer else {
-            return .session(try actions.callerID(for: mutation.operation.opString))
+            return .session(try actions.callerID(for: mutation.toolOpString ?? mutation.name))
         }
         return .user(clientID: viewer.clientId)
     }
@@ -647,7 +680,7 @@ extension SessionsGraphResolver {
     }
 
     /// Resolves `Mutation.updateMessage`: marks a message read, or that
-    /// message and each unread message before it, as `edit message` does.
+    /// message and each unread message before it.
     ///
     /// An external client cannot mark a message. A device of the user marks
     /// the messages of each session that it can see. A call of the agent

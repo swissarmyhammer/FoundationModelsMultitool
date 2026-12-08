@@ -110,7 +110,7 @@ enum SessionNames {
 
     /// The table of the noun `message`. `id` is the key of a message, so it
     /// is no alias of `inReplyTo`. `sessionId` is the session that got the
-    /// message, in `edit message` and `updateMessage`.
+    /// message, in `updateMessage`.
     static let message: NounAliasTable = {
         var table = NounAliasTable(
             singular: "message", plural: "messages",
@@ -317,23 +317,23 @@ enum SessionNames {
     /// - Returns: The aliases, by the name of the mutation.
     private static func mutationFields(of table: NounAliasTable) -> [String: [String]] {
         let mutations = SessionsGraphMutation.all.filter { mutation in
-            NameMatcher.hasSameWords(mutation.operation.noun, as: table.singular)
+            NameMatcher.hasSameWords(mutation.noun, as: table.singular)
         }
         let mutationNames = SessionsGraphMutation.all.map(\.name)
         return Dictionary(
             uniqueKeysWithValues: mutations.map { mutation in
-                let oldVerbs = mutations.filter { $0.operation == mutation.operation }.compactMap(\.oldVerb)
+                let oldVerbs = mutations.filter { $0.work == mutation.work }.compactMap(\.oldVerb)
                 let verbs = mutation.oldVerb.map { [$0] }
-                    ?? table.verbNames(of: mutation.operation).filter { !oldVerbs.contains($0) }
-                let names = verbs.map { verb in OperationVerbTool.verbName(for: "\(verb) \(mutation.operation.noun)") }
-                let otherVerbs = SessionsGraphMutation.all.filter { $0.operation != mutation.operation }
-                    .map { $0.operation.verb }
+                    ?? table.verbNames(of: mutation.verb).filter { !oldVerbs.contains($0) }
+                let names = verbs.map { verb in OperationVerbTool.verbName(for: "\(verb) \(mutation.noun)") }
+                let otherVerbs = SessionsGraphMutation.all.filter { $0.work != mutation.work }
+                    .map(\.verb)
                 let earlierNounVerbs = Set(
                     verbsByNoun.prefix { $0.0 != table.singular }.flatMap { _, verbs in
                         verbs.flatMap { [$0.key] + $0.value }
                     })
                 let bareVerbs = verbs.filter { verb in
-                    !earlierNounVerbs.contains(verb) && (verb == mutation.operation.verb || !otherVerbs.contains(verb))
+                    !earlierNounVerbs.contains(verb) && (verb == mutation.verb || !otherVerbs.contains(verb))
                 }
                 return (mutation.name, bareVerbs + names.filter { !mutationNames.contains($0) })
             })

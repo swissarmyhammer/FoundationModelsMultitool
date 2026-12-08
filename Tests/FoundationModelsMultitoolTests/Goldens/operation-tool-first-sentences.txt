@@ -18,8 +18,6 @@ sessions: send message
   Send a message that cannot be taken back, which can start a turn of each target, or a new session of an agent.
 sessions: reply message
   Reply to the session that sent you a message, with a message that cannot be taken back and can start a turn there.
-sessions: edit message
-  Mark a message to your session read, after which it never starts a turn.
 sessions: add session
   Start a new session of an agent, which does the work of your first message in the background and can change files.
 sessions: edit session

@@ -58,8 +58,8 @@ import Synchronization
 ///   typed and the automated external sessions of the index, with no pages,
 ///   and the `indexState` of the scope (D212).
 /// - `Query.inbox(sessionId:limit:)` gives the unread messages to a session,
-///   the oldest first. It marks none read (D72): only the `read inbox` and
-///   `edit message` ops of the tool and the `updateMessage` mutation do.
+///   the oldest first. It marks none read (D72): only the `read inbox` op of
+///   the tool and the `updateMessage` mutation do.
 /// - `Query.message(id:sessionId:)` gives one message to a session, read or
 ///   not read, and marks nothing. Its `isRead` is one state for the account
 ///   (``SessionsGraphMessage/isReadOnEachDevice(_:)``).
@@ -69,7 +69,8 @@ import Synchronization
 /// `addSession` (and `startSession`, its old name), `updateSession` for the
 /// tool op `edit session`, `tagSession`, `untagSession`, `removeSession`,
 /// `forkSession`, `sendMessage`,
-/// `replyMessage`, `updateMessage` for the tool op `edit message`, and
+/// `replyMessage`, `updateMessage`, which no tool op has (a mark as read is
+/// only in the endpoint), and
 /// `addShare`, `updateShare` and `removeShare` for the
 /// tool ops `add share`, `edit share` and `remove share` (D208 (k)), each
 /// with one `input`, and

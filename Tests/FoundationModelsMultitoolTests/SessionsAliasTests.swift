@@ -132,12 +132,15 @@ struct SessionsAliasTests {
     ]
 
     /// The operations that a mutation does, each with the input object of the
-    /// mutation.
-    private static let mutationCases = SessionsGraphMutation.all.map { mutation in
-        ParameterCase(
-            op: mutation.operation.opString,
-            scope: .inputField(type: mutation.inputName, coordinate: "Mutation.\(mutation.name)"),
-            renamed: renamedInputFields[mutation.name] ?? [:])
+    /// mutation. `updateMessage` has no operation of the tool (a mark as read
+    /// is only in the endpoint), so its input is in ``endpointParameterCases``.
+    private static let mutationCases = SessionsGraphMutation.all.compactMap { mutation in
+        mutation.toolOpString.map { op in
+            ParameterCase(
+                op: op,
+                scope: .inputField(type: mutation.inputName, coordinate: "Mutation.\(mutation.name)"),
+                renamed: renamedInputFields[mutation.name] ?? [:])
+        }
     }
 
     /// Each case of the parameters.
@@ -180,7 +183,6 @@ struct SessionsAliasTests {
         "fork session": ["id": ["sessionId", "sessionID", "session"], "message": ["firstPrompt", "prompt", "text"]],
         "send message": ["to": ["address", "target", "recipient"], "message": ["text", "content", "body"]],
         "reply message": ["inReplyTo": ["messageId", "replyTo"], "message": ["text", "content", "body"]],
-        "edit message": ["sessionId": ["sessionID", "session"]],
         "show share": ["id": ["sessionId", "sessionID", "session"]],
         "add share": [
             "id": ["sessionId", "sessionID", "session"], "thoughts": ["includeThoughts"], "toolOutput": ["includeToolOutput"],
@@ -248,6 +250,10 @@ struct SessionsAliasTests {
             name: "fromSession", scope: .inputField(type: "SendMessageInput", coordinate: "Mutation.sendMessage"),
             aliases: ["fromSessionId", "from_session"]),
         EndpointParameterCase(name: "sessionId", scope: .argument(coordinate: "Query.inbox"), aliases: ["id", "session"]),
+        EndpointParameterCase(
+            name: "sessionId",
+            scope: .inputField(type: "UpdateMessageInput", coordinate: "Mutation.updateMessage"),
+            aliases: ["sessionID", "session"]),
         EndpointParameterCase(
             name: "session", scope: .argument(coordinate: "Query.searchSessions"),
             aliases: ["sessionId", "sessionID"]),

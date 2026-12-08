@@ -26,13 +26,14 @@ struct SessionsEditMergeTests {
     private static let editOp = "edit session"
 
     /// The number of operations of the tool: 27 before, less the five
-    /// one-field operations, with `show share` as the fourth share operation,
-    /// and `edit message`.
-    private static let operationCount = 24
+    /// one-field operations, with `show share` as the fourth share operation.
+    private static let operationCount = 23
 
-    /// The op strings that the tool does not have now.
+    /// The op strings that the tool does not have now. `edit message` is not
+    /// an operation of the tool: a mark as read is only the `updateMessage`
+    /// mutation of the endpoint (the user, 2026-12-08).
     private static let removedOps = [
-        "rename session", "pin session", "unpin session", "archive session", "unarchive session",
+        "rename session", "pin session", "unpin session", "archive session", "unarchive session", "edit message",
     ]
 
     /// The mutations that the endpoint does not have now.
@@ -66,7 +67,7 @@ struct SessionsEditMergeTests {
 
     // MARK: - The operations
 
-    @Test("the tool has 24 operations, and none of the five one-field operations")
+    @Test("the tool has 23 operations, none of the five one-field operations, and no edit message")
     func theToolHasNoOneFieldOperation() throws {
         let opStrings = SessionsTool.operations.map(\.opString)
 

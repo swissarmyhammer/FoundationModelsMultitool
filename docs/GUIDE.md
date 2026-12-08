@@ -634,7 +634,7 @@ These are the operations that only a session has:
 | `send message` | none | `Mutation.sendMessage` | `send` |
 | `reply message` | none | `Mutation.replyMessage` | `reply` |
 | `read inbox` | none | `Query.inbox` | none |
-| `edit message` | none | `Mutation.updateMessage` | `editMessage` |
+| none | none | `Mutation.updateMessage` | `editMessage` |
 | none | none | `Query.message` | none |
 | none | none | `Query.sessionPage` | `sessionsPage`, `pagedSessions` |
 | none | none | `Query.pinnedSessions` | none |
@@ -653,14 +653,15 @@ These are the operations that only a session has:
   the entry of a search hit.
 - `read inbox` reads the messages to the caller and marks them read. `Query.inbox`
   marks nothing.
-- `edit message` with `read: true` marks one message to the caller read, and with
+- `updateMessage` with `read: true` marks one message to a session read, and with
   `upTo: true` also each unread message that came before it. A message that came
   after it stays unread. A marked message never starts a turn. `read: false` is
-  refused, because a read message cannot become unread. In the tool, and in a call
-  of the agent to the endpoint, `sessionId` can name only the caller session. A
-  device of the user marks the messages of each session that it can see, and an
-  external client cannot mark a message. `updateMessage` gives the messages that
-  the call marked read; a message that was read already is not in the list.
+  refused, because a read message cannot become unread. A mark as read is only in
+  the endpoint: the tool has no operation for it (the user, 2026-12-08). In a call
+  of the agent, `sessionId` can name only the caller session. A device of the user
+  marks the messages of each session that it can see, and an external client
+  cannot mark a message. `updateMessage` gives the messages that the call marked
+  read; a message that was read already is not in the list.
 - `Query.message(id:sessionId:)` gives one message to a session, read or not
   read, and marks nothing. It is null when no message to that session has the id,
   or when you cannot see the session.

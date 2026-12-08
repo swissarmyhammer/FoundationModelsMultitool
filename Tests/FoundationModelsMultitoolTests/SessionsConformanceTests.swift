@@ -96,11 +96,11 @@ struct SessionsConformanceTests {
     }
 
     /// `read inbox` is a name that the catalog contract does not have (rule
-    /// 5: a message is a noun, and there is no `read inbox`). It stays until
-    /// `edit message` can mark some messages read: card
-    /// 01M98NHYXFFSG17Z78911DP6EW, which waits for the `markRead(_:of:)` of the
-    /// Router and Extras (decision of the coordinator, 2026-12-07, option A).
-    @Test("read inbox is a stated name outside the contract, until edit message comes")
+    /// 5: a message is a noun, and there is no `read inbox`). It stays: it is
+    /// the one way of the tool to read and mark its inbox, because a mark of
+    /// some messages is only the `updateMessage` mutation of the endpoint (the
+    /// user, 2026-12-08). Card 01M98NHYXFFSG17Z78911DP6EW.
+    @Test("read inbox is a stated name outside the contract")
     func readInboxIsAStatedName() throws {
         let opStrings = try SessionsTool(directory: InMemorySessionDirectory()).operationDescriptors.map(\.opString)
 

@@ -1,6 +1,7 @@
 // The text of the message operations of the `sessions` tool: the answers of
-// `send message`, `reply message` and `edit message`, and their correctives
-// (session.md sections 8.2, 9 and 10).
+// `send message` and `reply message`, and their correctives (session.md
+// sections 8.2, 9 and 10), and the correctives of the `updateMessage`
+// mutation of the endpoint.
 //
 // The answer gives one line for each receipt of the directory. When no target
 // took the message, the answer is a corrective: it says so first, and each
@@ -173,37 +174,6 @@ extension SessionsToolText {
         sessionId is \(recipient.ulidString), but you can mark only the messages to your own session \
         \(callerID.ulidString). Remove sessionId, or give the id of your own session.
         """
-    }
-
-    /// The answer of `edit message`: the count and the ids of the messages
-    /// that the call marked read, or why it marked none.
-    ///
-    /// - Parameters:
-    ///   - messages: The messages that the call marked read, the oldest
-    ///     first.
-    ///   - mark: The mark of the call.
-    /// - Returns: The answer.
-    static func markedRead(_ messages: [SessionMessage], by mark: SessionMessageMark) -> String {
-        let heading = "Messages marked read: \(messages.count)."
-        guard !messages.isEmpty else {
-            return "\(heading) \(noMarkReason(of: mark))"
-        }
-        let ids = messages.map(\.id.description).joined(separator: ", ")
-        return "\(heading) They never start a turn: \(ids)."
-    }
-
-    /// Why a mark made no message read: each message that it names was read
-    /// already, or started a turn before the mark.
-    ///
-    /// - Parameter mark: The mark.
-    /// - Returns: The sentence.
-    private static func noMarkReason(of mark: SessionMessageMark) -> String {
-        switch mark {
-        case .message(let id):
-            "Message \(id) is read already, or it started a turn."
-        case .throughMessage(let id):
-            "Message \(id) and each message before it are read already, or they started a turn."
-        }
     }
 
     /// The corrective of a reply to a message from the user.
