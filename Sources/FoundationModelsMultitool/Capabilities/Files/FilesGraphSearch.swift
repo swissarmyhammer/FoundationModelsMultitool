@@ -71,15 +71,16 @@ extension FilesGraphResolver {
     ///   - arguments: The parameters of the verb.
     /// - Returns: The result of the verb.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses, and ``FilesGraphError/invalidFile(correction:)`` for a
-    ///   correction of the verb.
+    ///   guard refuses, `PageError` with the shared page code for a bad
+    ///   `first` or `after`, and ``FilesGraphError/invalidFile(correction:)``
+    ///   for another correction of the verb.
     func glob(context _: FilesGraphContext, arguments: FilesGraphGlobArguments) async throws -> GlobResult {
         try guardSearchPath(arguments.path)
-        let result = try await Glob(context: context)
-            .call(
-                arguments: GlobArguments(
-                    pattern: arguments.pattern, path: arguments.path, caseSensitive: arguments.caseSensitive,
-                    respectGitIgnore: arguments.respectGitIgnore, first: arguments.first, after: arguments.after))
+        let globArguments = GlobArguments(
+            pattern: arguments.pattern, path: arguments.path, caseSensitive: arguments.caseSensitive,
+            respectGitIgnore: arguments.respectGitIgnore, first: arguments.first, after: arguments.after)
+        try Glob.checkPage(of: globArguments)
+        let result = try await Glob(context: context).call(arguments: globArguments)
         try Self.require(no: result.correction)
         return result
     }
@@ -201,8 +202,9 @@ extension FilesGraphAPI {
         }
         .description(
             "Finds files by a glob pattern, as tools.files.glob does, one page at a time, newest first. A broad "
-                + "pattern needs a path. A refused call, a bad page size and a cursor of another search give "
-                + "INVALID_FILE with the correction of the verb.")
+                + "pattern needs a path. A first below 1 gives \(PageError.pageSizeBelowOne.code), and an after that "
+                + "is not a cursor of this search gives \(PageError.invalidCursor.code). Another refused call gives INVALID_FILE with the "
+                + "correction of the verb.")
     }
 
     /// The `Query.grep` field.

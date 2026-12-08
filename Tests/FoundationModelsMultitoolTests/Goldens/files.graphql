@@ -344,7 +344,7 @@ type Query {
   ): FileDiff
 
   """
-  Finds files by a glob pattern, as tools.files.glob does, one page at a time, newest first. A broad pattern needs a path. A refused call, a bad page size and a cursor of another search give INVALID_FILE with the correction of the verb.
+  Finds files by a glob pattern, as tools.files.glob does, one page at a time, newest first. A broad pattern needs a path. A first below 1 gives INVALID_PAGE_SIZE, and an after that is not a cursor of this search gives INVALID_CURSOR. Another refused call gives INVALID_FILE with the correction of the verb.
   """
   glob(
     """

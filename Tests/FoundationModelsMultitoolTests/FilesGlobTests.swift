@@ -310,8 +310,9 @@ import Testing
         #expect(result.files.count == Self.pagedTestFileCount && result.nextCursor == nil)
     }
 
-    /// A cursor of another search is a correction, not a page.
-    @Test func cursorOfAnotherSearchIsCorrective() async throws {
+    /// A cursor of another search is a correction with the shared code
+    /// `INVALID_CURSOR`, not a page.
+    @Test func cursorOfAnotherSearchIsInvalidCursor() async throws {
         let root = Self.makeDirectory()
         try Self.writeDatedFiles(in: root)
         let verb = Self.makeVerb(root: root)
@@ -319,18 +320,19 @@ import Testing
 
         let other = try await verb.call(arguments: GlobArguments(pattern: "f*", after: first.nextCursor))
 
-        #expect(other.correction != nil && other.files.isEmpty)
+        #expect(other.correction?.hasPrefix("\(PageError.invalidCursor.code): ") == true && other.files.isEmpty)
     }
 
-    /// A page size below 1 is a correction, not a page.
-    @Test func pageSizeBelowOneIsCorrective() async throws {
+    /// A page size below 1 is a correction with the shared code
+    /// `INVALID_PAGE_SIZE`, not a page.
+    @Test func pageSizeBelowOneIsInvalidPageSize() async throws {
         let root = Self.makeDirectory()
         try Self.writeDatedFiles(in: root)
 
         let result = try await Self.makeVerb(root: root)
             .call(arguments: GlobArguments(pattern: "*.txt", first: 0))
 
-        #expect(result.correction != nil && result.files.isEmpty)
+        #expect(result.correction?.hasPrefix("\(PageError.pageSizeBelowOne.code): ") == true && result.files.isEmpty)
     }
 
     /// A direct call of the verb, with no page bound, gives at most one

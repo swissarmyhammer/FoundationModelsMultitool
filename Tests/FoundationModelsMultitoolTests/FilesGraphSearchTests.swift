@@ -214,6 +214,27 @@ struct FilesGraphSearchTests {
                 == ["Sources/main.swift", "Sources/util.swift"])
     }
 
+    @Test("glob with first below 1 gives the shared code INVALID_PAGE_SIZE")
+    func globWithAPageSizeBelowOneIsInvalidPageSize() async throws {
+        let reply = try await Self.sourceTree().run(
+            #"{ glob(pattern: "*.swift", path: "Sources", first: 0) { files } }"#)
+
+        #expect(reply.codes == [PageError.pageSizeBelowOne.code])
+    }
+
+    @Test("glob with a cursor of another search gives the shared code INVALID_CURSOR")
+    func globWithACursorOfAnotherSearchIsInvalidCursor() async throws {
+        let setup = try Self.sourceTree()
+        let first = try await setup.run(
+            #"{ glob(pattern: "*.swift", path: "Sources", first: 1) { nextCursor } }"#
+        ).object("glob")
+        let cursor = try #require(first["nextCursor"] as? String)
+
+        let reply = try await setup.run(#"{ glob(pattern: "*.md", path: ".", after: "\#(cursor)") { files } }"#)
+
+        #expect(reply.codes == [PageError.invalidCursor.code])
+    }
+
     @Test("glob with a broad pattern and no path gives INVALID_FILE with the correction of the glob verb")
     func globWithABroadPatternIsInvalid() async throws {
         let reply = try await Self.sourceTree().run(#"{ glob(pattern: "*") { files } }"#)

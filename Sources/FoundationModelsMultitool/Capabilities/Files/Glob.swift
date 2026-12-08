@@ -110,6 +110,49 @@ extension Glob {
     /// The pattern the verb uses when `pattern` is absent: every file.
     private static let everyFilePattern = "*"
 
+    /// The arguments of a call with the defaults of the verb in place of
+    /// each absent one.
+    private struct Resolved {
+        /// The glob pattern.
+        let pattern: String
+
+        /// Whether matching is case-sensitive.
+        let caseSensitive: Bool
+
+        /// Whether a present repository's ignore rules are honored.
+        let respectGitIgnore: Bool
+
+        /// Puts the defaults of the verb in place of each absent argument.
+        ///
+        /// `tools.listFiles({ path: "." })` (noturn24 django__django-14855):
+        /// a path with no pattern lists every file under the path. With no
+        /// path either, `*` meets the broad-pattern guard, which says so.
+        ///
+        /// - Parameter arguments: The arguments of the call.
+        init(_ arguments: GlobArguments) {
+            pattern = arguments.pattern ?? Glob.everyFilePattern
+            caseSensitive = arguments.caseSensitive ?? Glob.defaultCaseSensitive
+            respectGitIgnore = arguments.respectGitIgnore ?? Glob.defaultRespectGitIgnore
+        }
+    }
+
+    /// Checks the page of a call before the search: the size and the cursor,
+    /// with the defaults of the verb. An endpoint calls it, thus a bad page
+    /// gives the shared page code and not the correction of the verb.
+    ///
+    /// - Parameter arguments: The arguments of the call.
+    /// - Throws: ``PageError/pageSizeBelowOne`` for a `first` below 1, and
+    ///   ``PageError/invalidCursor`` for an `after` that is not a cursor of
+    ///   this search.
+    static func checkPage(of arguments: GlobArguments) throws(PageError) {
+        let resolved = Resolved(arguments)
+        _ = try GlobEngine.pageRequest(
+            PageArguments(first: arguments.first, after: arguments.after),
+            in: GlobEngine.pageList(
+                pattern: resolved.pattern, path: arguments.path, caseSensitive: resolved.caseSensitive,
+                respectGitIgnore: resolved.respectGitIgnore))
+    }
+
     /// Finds the matching files and answers them newest first, or answers
     /// the correction that says why there are none.
     ///
@@ -128,15 +171,13 @@ extension Glob {
     ///   a cancel stops the git-aware listing of the files, and the answer
     ///   would hold no file.
     func call(arguments: GlobArguments) async throws -> GlobResult {
-        // `tools.listFiles({ path: "." })` (noturn24 django__django-14855):
-        // a path with no pattern lists every file under the path. With no
-        // path either, `*` meets the broad-pattern guard, which says so.
-        let pattern = arguments.pattern ?? Self.everyFilePattern
+        let resolved = Resolved(arguments)
+        let pattern = resolved.pattern
         let output = await GlobEngine().run(
             pattern: pattern,
             path: arguments.path,
-            caseSensitive: arguments.caseSensitive ?? Self.defaultCaseSensitive,
-            respectGitIgnore: arguments.respectGitIgnore ?? Self.defaultRespectGitIgnore,
+            caseSensitive: resolved.caseSensitive,
+            respectGitIgnore: resolved.respectGitIgnore,
             page: PageArguments(first: arguments.first, after: arguments.after),
             in: context
         )

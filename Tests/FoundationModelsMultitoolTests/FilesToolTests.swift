@@ -506,6 +506,26 @@ import Testing
         #expect(page.items.count == Self.rustResultCap + 1)
     }
 
+    @Test("search files by name with a limit below 1 gives the shared code INVALID_PAGE_SIZE")
+    func searchByNameWithALimitBelowOneIsInvalidPageSize() async throws {
+        let setup = try Setup(["a.swift": "x\n"])
+
+        let page = try await setup.decoded(
+            NamePage.self, "search files", [("glob", "*.swift"), ("path", "."), ("limit", 0)])
+
+        #expect(page.correction?.hasPrefix("\(PageError.pageSizeBelowOne.code): ") == true)
+    }
+
+    @Test("search files by name with a cursor that is not a cursor gives the shared code INVALID_CURSOR")
+    func searchByNameWithABadCursorIsInvalidCursor() async throws {
+        let setup = try Setup(["a.swift": "x\n"])
+
+        let page = try await setup.decoded(
+            NamePage.self, "search files", [("glob", "*.swift"), ("path", "."), ("cursor", "not-a-cursor")])
+
+        #expect(page.correction?.hasPrefix("\(PageError.invalidCursor.code): ") == true)
+    }
+
     @Test("search files with a pattern gives the matched line")
     func searchByText() async throws {
         let setup = try Setup(["a.txt": "hay\nneedle\n"])

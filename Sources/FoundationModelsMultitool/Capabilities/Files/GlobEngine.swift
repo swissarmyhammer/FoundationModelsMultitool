@@ -147,8 +147,8 @@ struct GlobEngine: Sendable {
     private static let pageListName = "glob"
 
     /// The identity of the list of one glob: each argument that changes the
-    /// set or the order of its matches. A cursor of another list gives a
-    /// correction.
+    /// set or the order of its matches. A cursor of another list gives
+    /// ``PageError/invalidCursor``.
     ///
     /// - Parameters:
     ///   - pattern: the glob pattern.
@@ -156,7 +156,7 @@ struct GlobEngine: Sendable {
     ///   - caseSensitive: whether matching is case-sensitive.
     ///   - respectGitIgnore: whether a present repository's ignore rules are honored.
     /// - Returns: the identity of the list.
-    private static func pageList(
+    static func pageList(
         pattern: String, path: String?, caseSensitive: Bool, respectGitIgnore: Bool
     ) -> PageList {
         PageList(
@@ -165,6 +165,25 @@ struct GlobEngine: Sendable {
                 FilesToolAnswer.listPart(pattern), FilesToolAnswer.listPart(path),
                 FilesToolAnswer.listPart(caseSensitive), FilesToolAnswer.listPart(respectGitIgnore),
             ])
+    }
+
+    /// Checks the page of one glob, before the walk: the size and the cursor.
+    ///
+    /// A caller that gives the shared page codes (an endpoint) calls it before
+    /// the search, thus the error keeps its type; ``run(pattern:path:caseSensitive:respectGitIgnore:page:in:)``
+    /// calls it too and gives the error as a correction.
+    ///
+    /// - Parameters:
+    ///   - page: the size of the page and the cursor of the page before.
+    ///   - list: the identity of the list, which the cursor must name.
+    /// - Returns: the request of the page.
+    /// - Throws: ``PageError/pageSizeBelowOne`` for a size below 1, and
+    ///   ``PageError/invalidCursor`` for a text that is not a cursor or a
+    ///   cursor of another list.
+    static func pageRequest(_ page: PageArguments, in list: PageList) throws(PageError) -> PageRequest {
+        let request = try page.request()
+        _ = try request.after(in: list)
+        return request
     }
 
     /// The order of the matches: the newest modification first, and for one
@@ -251,8 +270,7 @@ struct GlobEngine: Sendable {
     ) -> Result<PreparedSearch, Rejection> {
         let request: PageRequest
         do throws(PageError) {
-            request = try page.request()
-            _ = try request.after(in: list)
+            request = try pageRequest(page, in: list)
         } catch {
             return .failure(Rejection(correctiveMessage: pageErrorMessage(error)))
         }
@@ -444,8 +462,8 @@ struct GlobEngine: Sendable {
 
     // MARK: Corrective messages
 
-    /// The corrective message of a page that cannot be cut: its code and its
-    /// text, as `search files` gives it.
+    /// The corrective message of a page that cannot be cut: the shared code
+    /// of the error, then its text, as each page of a tool gives it.
     ///
     /// - Parameter error: the page error.
     /// - Returns: the corrective message.
