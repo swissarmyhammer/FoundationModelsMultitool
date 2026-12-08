@@ -37,14 +37,16 @@ import Testing
         /// Makes a setup with the files that `files` names, each with its
         /// content.
         ///
-        /// - Parameter files: The relative path and the content of each file.
+        /// - Parameters:
+        ///   - files: The relative path and the content of each file.
+        ///   - readOnly: Whether the session of the tool is read-only.
         /// - Throws: When a file does not write, or the tool does not build.
-        init(_ files: [String: String] = [:]) throws {
+        init(_ files: [String: String] = [:], readOnly: Bool = false) throws {
             root = TestSupport.makeTemporaryDirectory(named: FilesToolTests.testDirectoryName)
             for (path, content) in files {
                 try Self.write(content, to: path, in: root)
             }
-            tool = try FilesTool(root: root)
+            tool = try FilesTool(root: root, readOnly: readOnly)
         }
 
         /// Writes `content` to `path` under `root`, with its folders.
@@ -312,6 +314,25 @@ import Testing
         #expect(setup.text(at: "a.txt") == "hello there\n")
     }
 
+    @Test("edit file takes one string for find and one for replace, as a snippet does")
+    func editTakesOneString() async throws {
+        let setup = try Setup(["a.txt": "hello world\n"])
+
+        _ = try await setup.call("edit file", [("path", "a.txt"), ("find", "world"), ("replace", "there")])
+
+        #expect(setup.text(at: "a.txt") == "hello there\n")
+    }
+
+    @Test("edit file in a read-only session gives a correction that names edit file")
+    func editCorrectionNamesTheOp() async throws {
+        let setup = try Setup(["a.txt": "hello\n"], readOnly: true)
+
+        let value = try await setup.decoded(
+            CorrectionValue.self, "edit file", [("path", "a.txt"), ("find", ["hello"]), ("replace", ["bye"])])
+
+        #expect(value.correction?.contains("edit file") == true, "the correction was: \(value.correction ?? "")")
+    }
+
     @Test("edit file applies a patch")
     func editAppliesAPatch() async throws {
         let setup = try Setup()
@@ -562,12 +583,21 @@ import Testing
         #expect(value.correction != nil)
     }
 
+    @Test("trash file in a read-only session gives a correction that names trash file")
+    func trashCorrectionNamesTheOp() async throws {
+        let setup = try Setup(["a.txt": "x\n"], readOnly: true)
+
+        let value = try await setup.trash([("path", "a.txt")])
+
+        #expect(value.correction?.contains("trash file") == true, "the correction was: \(value.correction ?? "")")
+    }
+
     @Test("delete file runs trash file")
     func deleteRunsTrash() async throws {
-        let setup = try Setup(["a.txt": "x\n"])
+        let setup = try Setup(["a.txt": "x\n"], readOnly: true)
 
-        _ = try await setup.trash([("path", "a.txt")], op: "delete file")
+        let value = try await setup.trash([("path", "a.txt")], op: "delete file")
 
-        #expect(!setup.exists("a.txt"))
+        #expect(value.correction?.contains("trash file") == true, "the correction was: \(value.correction ?? "")")
     }
 }

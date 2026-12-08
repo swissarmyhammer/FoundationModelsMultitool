@@ -143,9 +143,10 @@ public struct FilesTool: Tool, OperationDescribing {
     /// - Parameter arguments: The payload of the model.
     /// - Returns: The JSON text of the result, or the text of a refusal of
     ///   the resolver.
-    /// - Throws: The error of `OperationTool.call(arguments:)`.
+    /// - Throws: The error of `OperationTool.call(arguments:)`, or of
+    ///   ``normalized(_:)``.
     public func call(arguments: GeneratedContent) async throws -> String {
-        try await operationTool.call(arguments: arguments)
+        try await operationTool.call(arguments: normalized(arguments))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -156,6 +157,18 @@ public struct FilesTool: Tool, OperationDescribing {
     /// - Throws: The refusal of `OperationTool.perform(_:)` for a payload
     ///   that names no operation or lacks a required field.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        try await operationTool.perform(arguments)
+        try await operationTool.perform(normalized(arguments))
+    }
+
+    /// The payload with one string for an array of strings wrapped in an
+    /// array, as a snippet call gets it from `ToolInvoker`: `find: "old"` is
+    /// `find: ["old"]`.
+    ///
+    /// - Parameter arguments: The payload of the call.
+    /// - Returns: The payload.
+    /// - Throws: The error of `ToolInvoker` for a schema that does not
+    ///   decode.
+    private func normalized(_ arguments: GeneratedContent) throws -> GeneratedContent {
+        try ToolInvoker.wrappingStringsInStringArrays(arguments, of: parameters, toolName: name)
     }
 }

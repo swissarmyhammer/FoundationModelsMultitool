@@ -128,6 +128,37 @@ enum FilesToolText {
 
     // MARK: - The corrections
 
+    /// The words of a correction of a verb of the files capability that name
+    /// a verb, each with the words of the operation of this tool that does
+    /// the work. A correction of a reused verb goes through
+    /// ``withOwnNames(_:)``, so the model reads the name of an operation it
+    /// can call.
+    private static let ownNames: [(verbWords: String, operationWords: String)] = [
+        ("the `write` verb cannot change files", "write file cannot change files"),
+        ("the `edit` verb cannot change files", "edit file cannot change files"),
+        ("the `patch` verb cannot change files", "edit file cannot change files"),
+        ("the `makeDirectory` verb cannot make a directory", "write file cannot make a folder"),
+        ("the `delete` verb cannot delete a file", "trash file cannot move a file to the Trash"),
+        ("the `removeDirectory` verb cannot remove a directory", "trash file cannot move a folder to the Trash"),
+        ("The file could not be deleted", "The file could not be moved to the Trash"),
+        ("The directory could not be removed completely", "The folder could not be moved to the Trash"),
+        ("tools.files.removeDirectory", "trash file"),
+        ("tools.files.delete", "trash file"),
+        ("tools.files.read", "read file"),
+    ]
+
+    /// A correction of a verb of the files capability, with the name of each
+    /// verb in it replaced by the name of the operation of this tool
+    /// (``ownNames``).
+    ///
+    /// - Parameter correction: The correction of the verb.
+    /// - Returns: The correction that the tool gives.
+    static func withOwnNames(_ correction: String) -> String {
+        ownNames.reduce(correction) { text, names in
+            text.replacingOccurrences(of: names.verbWords, with: names.operationWords)
+        }
+    }
+
     /// The correction of `edit file` with a patch and another field.
     static let patchAlone = """
         Give patch alone. A patch names its files, so it takes no path, find, replace, replacesAll, occurrence or \
@@ -159,12 +190,18 @@ enum FilesToolText {
 /// The JSON forms of the answers of the `files` tool.
 enum FilesToolAnswer {
     /// The JSON value of the result of a verb of the files capability, with
-    /// the fields of the result.
+    /// the fields of the result. A correction names the operations of the
+    /// tool (``FilesToolText/withOwnNames(_:)``).
     ///
     /// - Parameter result: The result of the verb.
     /// - Returns: The value.
     static func value(of result: some ConvertibleToGeneratedContent) -> Value {
-        GeneratedContentCodec.value(from: result.generatedContent)
+        let value = GeneratedContentCodec.value(from: result.generatedContent)
+        guard case .object(var fields) = value, case .string(let correction)? = fields[correctionKey] else {
+            return value
+        }
+        fields[correctionKey] = .string(FilesToolText.withOwnNames(correction))
+        return .object(fields)
     }
 
     /// The JSON value of a correction of the tool itself: one `correction`
@@ -243,12 +280,13 @@ struct FilesPage<Item: Encodable & Sendable>: Encodable, Sendable {
         }
     }
 
-    /// A page with no item and a correction.
+    /// A page with no item and a correction, which names the operations of
+    /// the tool (``FilesToolText/withOwnNames(_:)``).
     ///
     /// - Parameter text: The correction.
     /// - Returns: The page.
     static func corrected(_ text: String) -> Self {
-        Self(items: [], correction: text)
+        Self(items: [], correction: FilesToolText.withOwnNames(text))
     }
 
     /// Adds the counts of the whole text search.

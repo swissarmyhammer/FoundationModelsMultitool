@@ -174,7 +174,11 @@ enum FileSearchItem: Encodable, Sendable {
 @Generable
 @Operation(
     verb: "read", noun: "file",
-    description: "Read the lines of one file, a page of lines at a time.",
+    description: """
+        Read the lines of one file, a page at a time: 10 lines when you give no first. To read more lines in one \
+        call, give first, for example { op: "read file", path: "Sources/App.swift", first: 200 }. To read the \
+        next lines, give after: the nextCursor of the page before.
+        """,
     isReadOnly: true)
 struct ReadFile {
     /// The path of the file: its id.
@@ -409,13 +413,13 @@ extension TrashFile {
                 .call(arguments: DeleteArguments(path: path))
             return TrashFileResult(
                 path: result.path, trashed: result.deleted, trashPath: trash.resultingPath, filesTrashed: nil,
-                correction: result.correction)
+                correction: result.correction.map(FilesToolText.withOwnNames))
         }
         let result = try await RemoveDirectory(context: context, removal: trash.removal)
             .call(arguments: RemoveDirectoryArguments(path: path, recursive: recursive))
         return TrashFileResult(
             path: result.path, trashed: result.removed, trashPath: trash.resultingPath,
-            filesTrashed: result.filesRemoved, correction: result.correction)
+            filesTrashed: result.filesRemoved, correction: result.correction.map(FilesToolText.withOwnNames))
     }
 }
 
