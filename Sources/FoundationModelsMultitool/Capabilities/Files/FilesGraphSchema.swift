@@ -187,9 +187,6 @@ struct FilesGraphContext: GraphQLRunContext {
     /// `changes` subscription. A subscription holds it through its context,
     /// and a mutation reads the tree again through it.
     let changes: FilesGraphChangeFeed
-
-    /// The client of the call, or `nil` for the agent.
-    let viewer: GraphQLViewer?
 }
 
 /// The root resolver of the `files` endpoint over the file context.

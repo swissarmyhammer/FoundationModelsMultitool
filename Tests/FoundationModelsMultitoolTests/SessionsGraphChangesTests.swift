@@ -18,8 +18,7 @@ import ULID
 
 /// Behavioral tests for the `changes(after:)` subscription of the `sessions`
 /// endpoint: the change of each action, the cursor, the resync, the alias,
-/// the one change log of a directory, and the visibility of an external
-/// client.
+/// and the one change log of a directory.
 @Suite("SessionsGraphChangesTests", .timeLimit(.minutes(1)))
 struct SessionsGraphChangesTests {
 
@@ -27,12 +26,6 @@ struct SessionsGraphChangesTests {
 
     /// The shared fixtures of the `sessions` tool tests.
     private typealias Fixtures = SessionsToolFixtures
-
-    /// The ID of a device of the user.
-    static let deviceClientId = "client-device"
-
-    /// A device of the user, which owns no session.
-    static let deviceViewer = GraphQLViewer(clientId: deviceClientId, trust: .userDevice)
 
     /// The subscription of each case, with every field of a change.
     private static let changesDocument =
@@ -137,7 +130,7 @@ struct SessionsGraphChangesTests {
     /// - Returns: The subscription.
     /// - Throws: What the endpoint throws.
     static func subscribe(
-        to graph: SessionsGraph, after cursor: String, viewer: GraphQLViewer? = deviceViewer,
+        to graph: SessionsGraph, after cursor: String, viewer: GraphQLViewer? = .testClient,
         document: String = changesDocument
     ) async throws -> Subscription {
         let stream = try await graph.subscribe(
@@ -242,10 +235,10 @@ struct SessionsGraphChangesTests {
         directory.register(marker)
         try action.prepare(target.id, directory)
         let graph = SessionsGraph.endpoint(of: directory)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
+        let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
         var subscription = try await Self.subscribe(to: graph, after: before)
 
-        let reply = try await GraphQLReply.run(action.mutation(target.id), viewer: Self.deviceViewer, on: graph)
+        let reply = try await GraphQLReply.run(action.mutation(target.id), viewer: .testClient, on: graph)
         try await Self.mark(marker, in: directory)
         let first = try await subscription.nextChange()
         let second = try await subscription.nextChange()
@@ -271,7 +264,7 @@ struct SessionsGraphChangesTests {
     /// - Throws: What the directory throws.
     private static func archive(_ sessions: [SessionSummary], in directory: InMemorySessionDirectory) async throws {
         for session in sessions {
-            _ = try await directory.trash(session.id, by: .user(clientID: deviceClientId))
+            _ = try await directory.trash(session.id, by: .user(clientID: GraphQLViewer.testClientId))
         }
     }
 
@@ -288,10 +281,10 @@ struct SessionsGraphChangesTests {
         directory.register(marker)
         try await Self.archive([target], in: directory)
         let graph = SessionsGraph.endpoint(of: directory)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
+        let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
         var subscription = try await Self.subscribe(to: graph, after: before)
 
-        _ = try await directory.putBack(target.id, by: .user(clientID: Self.deviceClientId))
+        _ = try await directory.putBack(target.id, by: .user(clientID: GraphQLViewer.testClientId))
         try await Self.mark(marker, in: directory)
         let changes = [
             try await subscription.nextChange(), try await subscription.nextChange(),
@@ -318,12 +311,12 @@ struct SessionsGraphChangesTests {
         directory.register(marker)
         try await Self.archive([target], in: directory)
         let graph = SessionsGraph.endpoint(of: directory)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
+        let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
         var subscription = try await Self.subscribe(to: graph, after: before)
 
         let reply = try await GraphQLReply.run(
             "mutation { updateSession(input: {id: \"\(target.id.ulidString)\", archived: false}) { id } }",
-            viewer: Self.deviceViewer, on: graph)
+            viewer: .testClient, on: graph)
         try await Self.mark(marker, in: directory)
         var changes: [Change] = []
         for _ in 0...Self.changesOfAnUnarchive {
@@ -335,44 +328,6 @@ struct SessionsGraphChangesTests {
             changes.map(\.changed)
                 == Array(repeating: [target.id.ulidString], count: Self.changesOfAnUnarchive) + [[marker.id.ulidString]]
         )
-    }
-
-    /// An external client gets the changes of an unarchive only for a
-    /// session that it can see: the unarchive of a stranger is not sent to
-    /// it, while a device of the user gets both unarchives.
-    @Test("an external client receives the change of an unarchive only for a session that it can see")
-    func anExternalClientGetsTheUnarchiveChangeOnlyWhenVisible() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let owned = Fixtures.summary()
-        let stranger = Fixtures.summary()
-        for session in [owned, stranger] {
-            directory.register(session)
-        }
-        try await Self.archive([owned, stranger], in: directory)
-        let graph = SessionsGraph.endpoint(of: directory)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
-        var external = try await Self.subscribe(
-            to: graph, after: before, viewer: GraphQLViewer.external(owning: [owned.id.ulidString]))
-        var device = try await Self.subscribe(to: graph, after: before)
-
-        for session in [stranger, owned] {
-            _ = try await directory.putBack(session.id, by: .user(clientID: Self.deviceClientId))
-        }
-        var externalChanges: [Change] = []
-        for _ in 0..<Self.changesOfAnUnarchive {
-            externalChanges.append(try await external.nextChange())
-        }
-        var deviceChanges: [Change] = []
-        for _ in 0..<(Self.changesOfAnUnarchive * [stranger, owned].count) {
-            deviceChanges.append(try await device.nextChange())
-        }
-
-        #expect(externalChanges.map(\.changed) == [[owned.id.ulidString], [owned.id.ulidString]])
-        #expect(
-            deviceChanges.map(\.changed) == [
-                [stranger.id.ulidString], [stranger.id.ulidString], [owned.id.ulidString], [owned.id.ulidString],
-            ])
-        #expect(externalChanges.map(\.cursor) == deviceChanges.suffix(Self.changesOfAnUnarchive).map(\.cursor))
     }
 
     // MARK: - The change of a message that waits
@@ -448,14 +403,14 @@ struct SessionsGraphChangesTests {
         directory.register(marker)
         let graph = SessionsGraph.endpoint(of: directory)
         var subscription = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer))
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient))
 
-        let reply = try await GraphQLReply.run(Self.sendMutation(to: target.id), viewer: Self.deviceViewer, on: graph)
+        let reply = try await GraphQLReply.run(Self.sendMutation(to: target.id), viewer: .testClient, on: graph)
         try await Self.mark(marker, in: directory)
         let changes = [try await subscription.nextChange(), try await subscription.nextChange()]
         let session = try await graph.execute(
             query: Self.unreadQuery, variables: ["id": .string(target.id.ulidString)], operationName: nil,
-            viewer: Self.deviceViewer)
+            viewer: .testClient)
 
         #expect(try reply.list("sendMessage").map { $0["outcome"] as? String } == [waiting.outcome])
         #expect(changes.map(\.changed) == [[target.id.ulidString], [marker.id.ulidString]])
@@ -477,14 +432,14 @@ struct SessionsGraphChangesTests {
         directory.register(marker)
         let graph = SessionsGraph.endpoint(of: directory)
         var subscription = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer))
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient))
 
         let repin = try await GraphQLReply.run(
             "mutation { updateSession(input: {id: \"\(pinned.id.ulidString)\", pinned: true}) { id } }",
-            viewer: Self.deviceViewer, on: graph)
+            viewer: .testClient, on: graph)
         let unpin = try await GraphQLReply.run(
             "mutation { updateSession(input: {id: \"\(pinned.id.ulidString)\", pinned: false}) { id } }",
-            viewer: Self.deviceViewer, on: graph)
+            viewer: .testClient, on: graph)
         _ = try await directory.markUsed(used.id)
         try await Self.mark(marker, in: directory)
         let changes = [
@@ -509,7 +464,7 @@ struct SessionsGraphChangesTests {
         directory.register(marker)
         let graph = SessionsGraph.endpoint(of: directory)
         var subscription = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer))
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient))
 
         try directory.setRecap(of: target.id, Self.recap, at: Fixtures.fixedDate)
         try await Self.mark(marker, in: directory)
@@ -528,15 +483,15 @@ struct SessionsGraphChangesTests {
         directory.register(target)
         let graph = SessionsGraph.endpoint(of: directory)
         var subscription = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer))
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient))
         let id = target.id.ulidString
 
         let rename = try await GraphQLReply.run(
             "mutation { updateSession(input: {id: \"\(id)\", title: \"\(Self.renameTitle)\"}) { id } }",
-            viewer: Self.deviceViewer, on: graph)
+            viewer: .testClient, on: graph)
         let change = try await subscription.nextChange()
         let session = try await GraphQLReply.run(
-            "{ session(id: \"\(id)\") { slug } }", viewer: Self.deviceViewer, on: graph
+            "{ session(id: \"\(id)\") { slug } }", viewer: .testClient, on: graph
         ).object("session")
 
         #expect(rename.codes.isEmpty, "errors: \(rename.messages)")
@@ -550,12 +505,12 @@ struct SessionsGraphChangesTests {
     func aStartGivesAddedThenTheTurn() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let graph = SessionsGraph.endpoint(of: directory)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
+        let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
         var subscription = try await Self.subscribe(to: graph, after: before)
 
         let reply = try await GraphQLReply.run(
             "mutation { startSession(input: {agentId: \"\(Fixtures.agentID)\", message: \"\(Self.messageText)\"}) "
-                + "{ id } }", viewer: Self.deviceViewer, on: graph)
+                + "{ id } }", viewer: .testClient, on: graph)
         let startedID = try #require(try reply.object("startSession")["id"] as? String)
         let started = try #require(ULID(ulidString: startedID))
         let added = try await subscription.nextChange()
@@ -575,11 +530,11 @@ struct SessionsGraphChangesTests {
         let source = Fixtures.summary()
         directory.register(source)
         let graph = SessionsGraph.endpoint(of: directory)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
+        let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
         var subscription = try await Self.subscribe(to: graph, after: before)
 
         let reply = try await GraphQLReply.run(
-            "mutation { forkSession(input: {id: \"\(source.id.ulidString)\"}) { id } }", viewer: Self.deviceViewer,
+            "mutation { forkSession(input: {id: \"\(source.id.ulidString)\"}) { id } }", viewer: .testClient,
             on: graph)
         let forkID = try #require(try reply.object("forkSession")["id"] as? String)
         let fork = try #require(ULID(ulidString: forkID))
@@ -597,12 +552,12 @@ struct SessionsGraphChangesTests {
         directory.register(marker)
         let graph = SessionsGraph.endpoint(of: directory)
         var subscription = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer))
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient))
 
         try await Self.mark(marker, in: directory)
         let change = try await subscription.nextChange()
 
-        #expect(try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer) == change.cursor)
+        #expect(try await GraphQLReply.cursor(of: graph, viewer: .testClient) == change.cursor)
     }
 
     // MARK: - Resync
@@ -623,7 +578,7 @@ struct SessionsGraphChangesTests {
     /// A too-old cursor, a cursor of another epoch, and a future cursor.
     static let resyncCases: [ResyncCase] = [
         ResyncCase(name: "too old") { graph, directory, session in
-            let old = try await GraphQLReply.cursor(of: graph, viewer: deviceViewer)
+            let old = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
             var subscription = try await subscribe(to: graph, after: old)
             // One change more than the log holds. Each change is read before
             // the next is made, so the feed of the directory loses none.
@@ -635,10 +590,10 @@ struct SessionsGraphChangesTests {
         },
         ResyncCase(name: "another epoch") { _, _, _ in
             try await GraphQLReply.cursor(
-                of: SessionsGraph.endpoint(of: InMemorySessionDirectory()), viewer: deviceViewer)
+                of: SessionsGraph.endpoint(of: InMemorySessionDirectory()), viewer: .testClient)
         },
         ResyncCase(name: "in the future") { graph, _, _ in
-            let current = try await GraphQLReply.cursor(of: graph, viewer: deviceViewer)
+            let current = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
             let epoch = try #require(current.split(separator: cursorSeparator).first)
             return "\(epoch)\(cursorSeparator)\(try sequence(of: current) + 1)"
         },
@@ -671,7 +626,7 @@ struct SessionsGraphChangesTests {
         directory.register(marker)
         let graph = SessionsGraph.endpoint(of: directory)
         var subscription = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer),
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient),
             document: "subscription($after: String) { \(alias)(since: $after) { cursor at added changed removed } }")
 
         try await Self.mark(marker, in: directory)
@@ -695,94 +650,14 @@ struct SessionsGraphChangesTests {
         let copy = tool
         let graph = try #require(tool.graphQLEndpoints.first as? SessionsGraph)
         let copiedGraph = try #require(copy.graphQLEndpoints.first as? SessionsGraph)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
+        let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
         var subscription = try await Self.subscribe(to: graph, after: before)
 
         try await Self.mark(marker, in: directory)
         let change = try await subscription.nextChange()
 
-        #expect(try await GraphQLReply.cursor(of: copiedGraph, viewer: Self.deviceViewer) == change.cursor)
-        #expect(try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer) == change.cursor)
+        #expect(try await GraphQLReply.cursor(of: copiedGraph, viewer: .testClient) == change.cursor)
+        #expect(try await GraphQLReply.cursor(of: graph, viewer: .testClient) == change.cursor)
         #expect(before != change.cursor)
-    }
-
-    // MARK: - Visibility
-
-    /// An external client gets no change of a session that it cannot see:
-    /// the change of a stranger is not sent to it, while a device of the user
-    /// gets it.
-    @Test("an external client receives no change of a session that it cannot see")
-    func anExternalClientGetsNoChangeOfAHiddenSession() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let owned = Fixtures.summary()
-        let subagent = Fixtures.summary(kind: .subagent, parentID: owned.id)
-        let stranger = Fixtures.summary()
-        for session in [owned, subagent, stranger] {
-            directory.register(session)
-        }
-        let graph = SessionsGraph.endpoint(of: directory)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
-        var external = try await Self.subscribe(
-            to: graph, after: before, viewer: GraphQLViewer.external(owning: [owned.id.ulidString]))
-        var device = try await Self.subscribe(to: graph, after: before)
-
-        try await Self.mark(stranger, in: directory)
-        try await Self.mark(subagent, in: directory)
-        let externalChange = try await external.nextChange()
-        let deviceChanges = [try await device.nextChange(), try await device.nextChange()]
-
-        #expect(externalChange.changed == [subagent.id.ulidString])
-        #expect(deviceChanges.map(\.changed) == [[stranger.id.ulidString], [subagent.id.ulidString]])
-        #expect(externalChange.cursor == deviceChanges.last?.cursor)
-    }
-
-    /// An external client gets the change of a waiting message only for a
-    /// session that it can see: the send to a stranger is not sent to it,
-    /// while a device of the user gets both sends.
-    @Test("an external client receives the change of a waiting message only for a session that it can see")
-    func anExternalClientGetsTheWaitingMessageChangeOnlyWhenVisible() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let owned = Fixtures.summary()
-        let stranger = Fixtures.summary()
-        for session in [owned, stranger] {
-            directory.register(session)
-            try directory.startUserTurn(of: session.id)
-        }
-        let graph = SessionsGraph.endpoint(of: directory)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
-        var external = try await Self.subscribe(
-            to: graph, after: before, viewer: GraphQLViewer.external(owning: [owned.id.ulidString]))
-        var device = try await Self.subscribe(to: graph, after: before)
-
-        let toStranger = try await GraphQLReply.run(
-            Self.sendMutation(to: stranger.id), viewer: Self.deviceViewer, on: graph)
-        let toOwned = try await GraphQLReply.run(Self.sendMutation(to: owned.id), viewer: Self.deviceViewer, on: graph)
-        let externalChange = try await external.nextChange()
-        let deviceChanges = [try await device.nextChange(), try await device.nextChange()]
-
-        #expect(toStranger.codes.isEmpty, "errors: \(toStranger.messages)")
-        #expect(toOwned.codes.isEmpty, "errors: \(toOwned.messages)")
-        #expect(externalChange.changed == [owned.id.ulidString])
-        #expect(deviceChanges.map(\.changed) == [[stranger.id.ulidString], [owned.id.ulidString]])
-        #expect(externalChange.cursor == deviceChanges.last?.cursor)
-    }
-
-    /// A root session that a session of the client starts reaches the client
-    /// as added: the client sees the sessions that its sessions started.
-    @Test("a root session that an owned session starts reaches its owner as added")
-    func aStartedSessionReachesItsOwnerAsAdded() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let owned = Fixtures.summary()
-        directory.register(owned)
-        let graph = SessionsGraph.endpoint(of: directory)
-        let viewer = GraphQLViewer.external(owning: [owned.id.ulidString])
-        var external = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer), viewer: viewer)
-
-        let started = Fixtures.summary(startedBy: owned.id)
-        directory.register(started)
-        let change = try await external.nextChange()
-
-        #expect(change == Self.change(cursor: change.cursor, added: started.id))
     }
 }

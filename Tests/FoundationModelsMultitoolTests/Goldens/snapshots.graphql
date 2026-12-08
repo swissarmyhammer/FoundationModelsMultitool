@@ -31,9 +31,9 @@ type Checkpoint {
   at: DateTime!
 
   """
-  The session that made the checkpoint: this session, or another session of the same working directory, which shares its checkpoints. Null when you cannot see that session.
+  The session that made the checkpoint: this session, or another session of the same working directory, which shares its checkpoints.
   """
-  owner: ID
+  owner: ID!
 
   """
   Each file that the checkpoint changed, with its unified diff. Select it only when you need the diffs: each one is read from disk.
@@ -54,9 +54,7 @@ type FileChange {
 
 """The checkpoint to roll the work tree of a session back to."""
 input RollbackTimelineInput {
-  """
-  The id of the session. An external client rolls back only a session that it owns.
-  """
+  """The id of the session."""
   sessionId: ID!
 
   """The index of the checkpoint to restore. 0 is the baseline."""
@@ -64,7 +62,7 @@ input RollbackTimelineInput {
 }
 
 """
-One new checkpoint of one session that you can see. Sessions of one working directory share their checkpoints, so each of them gets a change for each new checkpoint.
+One new checkpoint of one session. Sessions of one working directory share their checkpoints, so each of them gets a change for each new checkpoint.
 """
 type SnapshotChange {
   """The cursor that resumes the subscription after this change."""
@@ -77,9 +75,9 @@ type SnapshotChange {
   sessionId: ID!
 
   """
-  The session that made the checkpoint: sessionId itself, or another session of the same working directory. Null when you cannot see that session.
+  The session that made the checkpoint: sessionId itself, or another session of the same working directory.
   """
-  owner: ID
+  owner: ID!
 
   """
   The new checkpoint: query checkpoint(sessionId:index:) for its files and trigger.
@@ -100,9 +98,7 @@ type Query {
   The checkpoints of a session, oldest first. An unknown session gives none.
   """
   checkpoints(
-    """
-    The id of the session. An external client names only a session that it owns or that its connection started.
-    """
+    """The id of the session."""
     sessionId: ID!
   ): [Checkpoint!]!
 
@@ -110,9 +106,7 @@ type Query {
   One checkpoint of a session, or null when the session has no such checkpoint.
   """
   checkpoint(
-    """
-    The id of the session. An external client names only a session that it owns or that its connection started.
-    """
+    """The id of the session."""
     sessionId: ID!
 
     """The index of the checkpoint, from 1."""
@@ -137,7 +131,7 @@ type Mutation {
 
 type Subscription {
   """
-  The new checkpoints of the sessions that you can see, after a cursor. You can get a change that your state already has: read the checkpoint of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
+  The new checkpoints of the sessions, after a cursor. You can get a change that your state already has: read the checkpoint of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
   """
   changes(
     """
@@ -145,9 +139,7 @@ type Subscription {
     """
     after: String
 
-    """
-    The session whose changes to give. None: each session that you can see.
-    """
+    """The session whose changes to give. None: each session."""
     sessionId: ID
   ): SnapshotChange!
 }

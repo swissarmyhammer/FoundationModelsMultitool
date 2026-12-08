@@ -10,8 +10,8 @@
 //   of an `@` term becomes the id of the session. The reader changes the terms
 //   of the expression, not the text, so it needs no quotes for a path with a
 //   space, and it works in a group and below an "or" and a "not".
-// - The access rule is the set of the sessions that the viewer can see. It is
-//   never a term of the query.
+// - The access rule is a set of sessions apart from the query, never a term
+//   of the query. Each caller sees each session, so the set is `nil`.
 
 import Foundation
 import FoundationModelsExtras
@@ -154,21 +154,22 @@ extension SessionsVisibility {
 // MARK: - The request of a search
 
 extension SessionsVisibility {
-    /// The request of one session search with the query of the registry, as the
-    /// viewer sees the sessions.
+    /// The request of one session search with the query of the registry, over
+    /// each session.
     ///
     /// - Parameters:
     ///   - arguments: What the search asks for.
     ///   - query: The query of the text of the arguments, from
     ///     ``query(of:callerFolder:timeZone:)``.
     /// - Returns: The request for the searcher of the host.
-    /// - Throws: ``SessionsRefusal`` for a folder argument that is not absolute,
-    ///   and each error of the directory.
-    func queryRequest(for arguments: SessionSearchArguments, query: SearchQuery) async throws -> SessionQueryRequest {
+    /// - Throws: ``SessionsRefusal`` for a folder argument that is not absolute.
+    func queryRequest(
+        for arguments: SessionSearchArguments, query: SearchQuery
+    ) throws(SessionsRefusal) -> SessionQueryRequest {
         let expression = query.expression.adding(try Self.addedTerms(of: arguments))
         return SessionQueryRequest(
             query: SearchQuery(expression: expression, timeZone: query.timeZone),
-            visible: try await visibleSessionIDs(),
+            visible: nil,
             preferredFolder: arguments.callerFolder,
             session: arguments.session,
             limit: SessionsToolInput.listLimit(arguments.limit) ?? SessionsToolInput.defaultPageSize,

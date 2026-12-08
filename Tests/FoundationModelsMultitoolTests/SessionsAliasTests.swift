@@ -21,8 +21,8 @@ struct SessionsAliasTests {
     /// The fixtures of the `sessions` tests.
     private typealias Fixtures = SessionsToolFixtures
 
-    /// The client of each document: a device of the user.
-    private static let deviceViewer = GraphQLViewer(clientId: "client-device", trust: .userDevice)
+    /// The client of each document.
+    private static let clientViewer = GraphQLViewer.testClient
 
     /// The text of a document that becomes the id of the session of the case,
     /// as a string literal.
@@ -63,7 +63,7 @@ struct SessionsAliasTests {
             try await tool.call(arguments: Fixtures.payload(op, fields))
         }
 
-        /// Runs a document on the endpoint as a device of the user.
+        /// Runs a document on the endpoint as ``clientViewer``.
         ///
         /// - Parameter document: The document, with ``idPlaceholder`` for the
         ///   id of the registered session.
@@ -71,7 +71,7 @@ struct SessionsAliasTests {
         /// - Throws: What the endpoint throws.
         func run(_ document: String) async throws -> GraphQLReply {
             try await GraphQLReply.run(
-                document.replacingOccurrences(of: idPlaceholder, with: "\"\(id)\""), viewer: deviceViewer,
+                document.replacingOccurrences(of: idPlaceholder, with: "\"\(id)\""), viewer: clientViewer,
                 on: SessionsGraph.endpoint(of: directory))
         }
     }

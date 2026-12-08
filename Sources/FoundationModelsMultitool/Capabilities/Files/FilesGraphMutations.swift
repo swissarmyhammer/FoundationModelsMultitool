@@ -5,8 +5,7 @@
 // A mutation calls its verb, so the `PathGuard`, the size cap, the refusals
 // and the change journal are the code of the verb. The verb gives a refusal
 // in band, as a `correction`; the mutation gives it as `INVALID_FILE`. Before
-// the verb runs, the mutation refuses an external client
-// (`EXTERNAL_CLIENT_READ_ONLY`) and a read-only session (`FILE_READ_ONLY`),
+// the verb runs, the mutation refuses a read-only session (`FILE_READ_ONLY`),
 // and it sends the path through the guard, so a path outside the session
 // gives `PATH_REFUSED`, the same code as the queries. The change feed runs the
 // mutations one after the other and reads the tree again after each one, so
@@ -389,23 +388,19 @@ extension FilesGraphResolver {
 
     // MARK: The rules of each mutation
 
-    /// Runs the work of one mutation: it refuses an external client and a
-    /// read-only session, then runs the work in the change feed, which
-    /// records the change before the response comes.
+    /// Runs the work of one mutation: it refuses a read-only session, then
+    /// runs the work in the change feed, which records the change before the
+    /// response comes.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - work: The work of the mutation.
     /// - Returns: The result of the work.
-    /// - Throws: The `EXTERNAL_CLIENT_READ_ONLY` of the toolkit for an
-    ///   external client, ``FilesGraphError/readOnly`` for a read-only
-    ///   session, and the error of the work.
+    /// - Throws: ``FilesGraphError/readOnly`` for a read-only session, and the
+    ///   error of the work.
     private func write<Output: Sendable>(
         in context: FilesGraphContext, _ work: @escaping @Sendable () async throws -> Output
     ) async throws -> Output {
-        guard context.viewer?.trust != .external else {
-            throw GraphQLToolkitError.externalClientReadOnly
-        }
         guard !self.context.readOnly else {
             throw FilesGraphError.readOnly
         }
@@ -637,7 +632,7 @@ extension FilesGraphAPI {
     /// The text that ends the description of each mutation: the refusals
     /// that each mutation can give.
     private static let refusals =
-        " EXTERNAL_CLIENT_READ_ONLY for an external client, FILE_READ_ONLY for a read-only session, PATH_REFUSED "
+        " FILE_READ_ONLY for a read-only session, PATH_REFUSED "
         + "for a path outside the session, and INVALID_FILE with the correction of the verb."
 
     /// The mutations.

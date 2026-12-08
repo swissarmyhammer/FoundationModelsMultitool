@@ -52,8 +52,8 @@ struct SessionsToolForkTests {
     /// The kind that the endpoint gives for a fork.
     private static let forkKind = "FORK"
 
-    /// A device of the user.
-    private static let deviceViewer = GraphQLViewer(clientId: "client-device", trust: .userDevice)
+    /// The client of the cases.
+    private static let clientViewer = GraphQLViewer.testClient
 
     // MARK: - Helpers
 
@@ -185,7 +185,7 @@ struct SessionsToolForkTests {
         let directory = Fixtures.directoryWithLauncher()
         let archived = Fixtures.summary()
         directory.register(archived)
-        _ = try await directory.trash(archived.id, by: .user(clientID: Self.deviceViewer.clientId))
+        _ = try await directory.trash(archived.id, by: .user(clientID: Self.clientViewer.clientId))
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
             try await SessionsTool(directory: directory).call(
@@ -246,7 +246,7 @@ struct SessionsToolForkTests {
 
         let reply = try await GraphQLReply.run(
             "mutation { forkSession(input: {id: \"\(source.id.ulidString)\"}) { kind parent { id } } }",
-            viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: directory))
+            viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
 
         let fork = try reply.object("forkSession")
         #expect(fork["kind"] as? String == Self.forkKind)
@@ -261,7 +261,7 @@ struct SessionsToolForkTests {
 
         _ = try await GraphQLReply.run(
             "mutation { forkSession(input: {id: \"\(source.id.ulidString)\", message: \"\(Self.firstPrompt)\"}) "
-                + "{ id } }", viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: directory))
+                + "{ id } }", viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
 
         let fork = try #require(try await Self.forks(of: source.id, in: directory).first)
         let request = try #require(directory.forkRequest(of: fork.id))
@@ -269,17 +269,17 @@ struct SessionsToolForkTests {
         #expect(request.firstPrompt == Self.firstPrompt)
     }
 
-    @Test("forkSession from a device opens a tab only for that client")
-    func forkSessionFromADeviceNamesTheClient() async throws {
+    @Test("forkSession from a client opens a tab only for that client")
+    func forkSessionFromAClientNamesTheClient() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let source = Fixtures.summary()
         directory.register(source)
 
         _ = try await GraphQLReply.run(
-            "mutation { forkSession(input: {id: \"\(source.id.ulidString)\"}) { id } }", viewer: Self.deviceViewer,
+            "mutation { forkSession(input: {id: \"\(source.id.ulidString)\"}) { id } }", viewer: Self.clientViewer,
             on: SessionsGraph.endpoint(of: directory))
 
         let fork = try #require(try await Self.forks(of: source.id, in: directory).first)
-        #expect(directory.forkRequest(of: fork.id)?.requestedByClient == Self.deviceViewer.clientId)
+        #expect(directory.forkRequest(of: fork.id)?.requestedByClient == Self.clientViewer.clientId)
     }
 }

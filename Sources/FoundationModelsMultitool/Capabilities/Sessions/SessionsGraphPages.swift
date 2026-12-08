@@ -115,8 +115,7 @@ extension SessionsGraphAPI {
         .description(
             "One page of the sessions on this server that match the filter, in the order of their ids. A session "
                 + "that starts during the read comes on a later page, thus each session shows one time. A page has "
-                + "no archived session unless the filter has the state ARCHIVED. An external client sees only the "
-                + "sessions that it can see, as in sessions.")
+                + "no archived session unless the filter has the state ARCHIVED.")
     }
 
     /// The `SessionPage` type.

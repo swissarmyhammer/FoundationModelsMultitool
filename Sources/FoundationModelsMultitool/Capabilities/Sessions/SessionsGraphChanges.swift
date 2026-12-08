@@ -4,13 +4,9 @@
 //
 // Each event of the directory names one session. The feed records it as one
 // change of that session, `added` for a start and `changed` for each other
-// event, an archive and an unarchive included, together with the chain of
-// anchors of the session. The visibility rule reads only that chain, so a
-// subscription filters each change for its viewer at once, with no read of
-// the directory, and a change that the viewer cannot see is never sent. With
-// the `SessionAccessSource` of the host, the filter reads the sessions of an
-// external client again for each change, thus a session that a different
-// client took gives no later change.
+// event, an archive and an unarchive included. Each subscription gets each
+// change: there is one kind of connection, and a client with a valid token
+// has full access.
 //
 // A message changes the inbox of its target two times. When the target
 // cannot take the message at the send, the message waits in the queue of a
@@ -28,8 +24,8 @@ import ULID
 
 // MARK: - The change log
 
-/// One change of the change log of the `sessions` endpoint: one session, how
-/// it changed, and its chain of anchors.
+/// One change of the change log of the `sessions` endpoint: one session, and
+/// how it changed.
 struct SessionsGraphChangeEvent: Sendable {
     /// How a change touched its session.
     enum Kind: Sendable {
@@ -50,10 +46,6 @@ struct SessionsGraphChangeEvent: Sendable {
 
     /// How the change touched the session.
     let kind: Kind
-
-    /// The session and its anchors, as ``SessionsVisibility/anchorChain(of:)``
-    /// gives them, which the visibility rule reads for each viewer.
-    let anchorChain: [ULID]
 }
 
 extension SessionDirectoryEvent {
@@ -82,20 +74,15 @@ extension SessionDirectoryEvent {
 }
 
 /// Records one change of one session into the change log of the `sessions`
-/// endpoint, with the chain of anchors of the session.
+/// endpoint.
 ///
 /// This is the one code path of each entry of the log: the events of the
 /// directory, the share changes from outside that the sharer of the host
 /// sends, and each share change that a share operation or a share mutation
-/// makes. Thus each entry has the same chain of anchors, and a subscription
-/// filters each entry with the same visibility rule.
+/// makes.
 struct SessionsGraphChangeRecorder: Sendable {
     /// The change log: the cursor and the changes of the endpoint.
     let log: ChangeLog<SessionsGraphChangeEvent>
-
-    /// The directory, read with no viewer, for the chain of anchors of each
-    /// changed session.
-    let sessions: SessionsVisibility
 
     /// Records one change of a session as one entry of the log.
     ///
@@ -103,8 +90,7 @@ struct SessionsGraphChangeRecorder: Sendable {
     ///   - kind: How the change touched the session.
     ///   - sessionID: The session that changed.
     func record(_ kind: SessionsGraphChangeEvent.Kind, of sessionID: ULID) async {
-        let chain = await sessions.anchorChain(ofSession: sessionID)
-        await log.append(SessionsGraphChangeEvent(sessionID: sessionID, kind: kind, anchorChain: chain))
+        await log.append(SessionsGraphChangeEvent(sessionID: sessionID, kind: kind))
     }
 
     /// Records each id of a stream as one `changed` entry, until the stream
@@ -130,7 +116,7 @@ struct SessionsGraphChangeRecorder: Sendable {
 ///
 /// The endpoint holds its feed, and the context of each call holds it too, so
 /// a running subscription keeps its feed. Each task holds the recorder, which
-/// holds the log and the directory and never the feed, so the last release of
+/// holds the log and never the feed, so the last release of
 /// the feed cancels the tasks, and the tasks then stop reading.
 final class SessionsGraphChangeFeed: Sendable {
     /// The one recorder of each entry of ``log``.
@@ -151,9 +137,7 @@ final class SessionsGraphChangeFeed: Sendable {
     ///     so that a subscription resumes after a cursor at most this many
     ///     changes old.
     init(directory: any SessionDirectory, capacity: Int) {
-        let recorder = SessionsGraphChangeRecorder(
-            log: ChangeLog<SessionsGraphChangeEvent>(capacity: capacity),
-            sessions: SessionsVisibility(directory: directory, viewer: nil))
+        let recorder = SessionsGraphChangeRecorder(log: ChangeLog<SessionsGraphChangeEvent>(capacity: capacity))
         let events = directory.events()
         self.recorder = recorder
         task = Task { await Self.record(events, with: recorder) }
@@ -243,21 +227,17 @@ extension SessionsGraphResolver {
     }
 
     /// Resolves the source stream of `Subscription.changes`: the changes
-    /// after the cursor that the viewer of the call can see.
+    /// after the cursor.
     ///
     /// - Parameters:
-    ///   - context: The context of the call, which holds the change feed and
-    ///     the visibility of the viewer.
+    ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: The cursor to resume after.
     /// - Returns: The stream of the entries. It ends with `RESYNC_REQUIRED`
     ///   when the log cannot give each change after the cursor.
     func changes(
         context: SessionsGraphContext, arguments: SessionsGraphChangesArguments
     ) async -> ChangeLog<SessionsGraphChangeEvent>.Changes {
-        let sessions = context.sessions
-        return await context.changes.log.changes(after: arguments.after) { change in
-            sessions.sees(anchorChain: change.anchorChain)
-        }
+        await context.changes.log.changes(after: arguments.after)
     }
 }
 
@@ -277,7 +257,7 @@ extension SessionsGraphAPI {
             Field("removed", at: \.removed)
                 .description("The sessions that left the server: none, because an archived session stays.")
         }
-        .description("One change of one session that you can see.")
+        .description("One change of one session.")
     }
 
     /// The `Query.cursor` field.
@@ -306,7 +286,7 @@ extension SessionsGraphAPI {
                     "The cursor to resume after, from the cursor query or a change. None: the changes from now.")
         }
         .description(
-            "The changes of the sessions that you can see, after a cursor. You can get a change that your state "
+            "The changes of the sessions, after a cursor. You can get a change that your state "
                 + "already has: read the session of each change again. RESYNC_REQUIRED ends it when a change after the "
                 + "cursor is lost: forget your cursor and your state. \(GraphQLChangeFeedText.order)")
     }

@@ -60,7 +60,6 @@ struct GuideNamesTests {
             .union(Self.rootFields(of: graph.schema))
             .union(FilesGraphError.codes)
             .union(Self.toolkitCodes)
-            .union(["EXTERNAL_CLIENT_READ_ONLY"])
 
         let missing = try expected.subtracting(Self.codeTexts(ofSection: "Files")).sorted()
         #expect(missing == [], "the guide does not name: \(missing)")
@@ -75,10 +74,7 @@ struct GuideNamesTests {
             .union(Self.rootFields(of: MCPServersGraph.endpoint(of: registry).schema))
             .union(MCPServersRefusal.codes)
             .union(Self.toolkitCodes)
-            .union([
-                PageError.invalidCursor.code, SearchQueryError.code,
-                PageError.pageSizeBelowOne.code, "EXTERNAL_CLIENT_READ_ONLY",
-            ])
+            .union([PageError.invalidCursor.code, SearchQueryError.code, PageError.pageSizeBelowOne.code])
 
         let missing = try expected.subtracting(Self.codeTexts(ofSection: "The MCP server registry")).sorted()
         #expect(missing == [], "the guide does not name: \(missing)")

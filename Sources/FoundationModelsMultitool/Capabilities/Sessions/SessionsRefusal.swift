@@ -64,10 +64,6 @@ struct SessionsRefusal: CodedError {
         /// session.
         case missingCaller = "MISSING_CALLER"
 
-        /// A client that is not a device of the user asks for a change that
-        /// only a device of the user can make.
-        case externalClientReadOnly = "EXTERNAL_CLIENT_READ_ONLY"
-
         /// A call of the agent names, as the source session of a message, a
         /// session that is not its caller session (D199 (f)).
         case sourceNotCaller = "SOURCE_NOT_CALLER"
