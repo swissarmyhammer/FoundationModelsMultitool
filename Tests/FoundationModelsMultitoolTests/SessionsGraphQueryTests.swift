@@ -2,8 +2,8 @@
 // `sessions` GraphQL endpoint (MT-10, task `^9c0fp9m`).
 //
 // Each case registers its sessions in its own `InMemorySessionDirectory`, and
-// reads them through `SessionsGraph` with one viewer: the agent (no viewer), a
-// device of the user, or an external client. No case reads a clock or waits.
+// reads them through `SessionsGraph` with one viewer: the agent (no viewer) or
+// a client. No case reads a clock or waits.
 
 import Foundation
 import FoundationModels
@@ -17,14 +17,14 @@ import ULID
 
 /// Behavioral tests for the queries of the `sessions` GraphQL endpoint: the
 /// endpoint contract, the `sessions`, `session` and `inbox` queries, and the
-/// visibility of each viewer kind.
+/// sessions that each viewer sees.
 @Suite("SessionsGraphQueryTests", .ownsTemporaryDirectories)
 struct SessionsGraphQueryTests {
 
     // MARK: - Constants
 
-    /// The ID of a device of the user.
-    private static let deviceClientId = "client-device"
+    /// The ID of the client of ``clientViewer``.
+    private static let clientId = GraphQLViewer.testClientId
 
     /// The title of the owned session of the tree.
     private static let ownedTitle = "Review the parser"
@@ -43,10 +43,6 @@ struct SessionsGraphQueryTests {
 
     /// A limit that the `sessions` cases name.
     private static let smallLimit = 2
-
-    /// The number of sessions that are newer than the owned session of a
-    /// case.
-    private static let crowdSize = 60
 
     /// The selection of each session that a case reads.
     private static let sessionSelection =
@@ -98,15 +94,12 @@ struct SessionsGraphQueryTests {
     /// The shared fixtures of the `sessions` tool tests.
     private typealias Fixtures = SessionsToolFixtures
 
-    /// The sessions of the visibility cases, registered in this order in one
-    /// directory. An external client that owns ``owned`` sees ``owned``,
-    /// ``subagent``, ``started``, ``startedByStarted`` and
-    /// ``deepSubagent``, and none of the others.
+    /// The sessions of the cases, registered in this order in one directory.
     private struct Tree {
         /// The directory that holds each session.
         let directory = InMemorySessionDirectory()
 
-        /// A root session that the external client owns.
+        /// A root session with ``SessionsGraphQueryTests/ownedTags`` and ``SessionsGraphQueryTests/ownedTitle``.
         let owned = Fixtures.summary(tags: ownedTags, title: ownedTitle)
 
         /// A subagent of ``owned``.
@@ -146,11 +139,6 @@ struct SessionsGraphQueryTests {
         /// Each session, in the order of registration.
         var all: [SessionSummary] {
             [owned, subagent, fork, started, startedByStarted, deepSubagent, stranger, strangerSubagent]
-        }
-
-        /// The id of each session that the owner of ``owned`` sees.
-        var visibleToOwner: Set<String> {
-            Set([owned, subagent, started, startedByStarted, deepSubagent].map(\.id.ulidString))
         }
 
         /// The endpoint over ``directory``.
@@ -263,8 +251,8 @@ struct SessionsGraphQueryTests {
         return fields
     }
 
-    /// A device of the user, which owns no session.
-    private static let deviceViewer = GraphQLViewer(clientId: deviceClientId, trust: .userDevice)
+    /// A client, which owns no session.
+    private static let clientViewer = GraphQLViewer.testClient
 
     /// Sends `text` from the session `sender` to the session `target`, in a
     /// turn of the sender.
@@ -282,7 +270,7 @@ struct SessionsGraphQueryTests {
         _ = try await directory.send(OutgoingSessionMessage(from: .session(sender), to: .session(target), text: text))
     }
 
-    /// Sends `text` from the device of the user to the session `target`.
+    /// Sends `text` from ``clientViewer`` to the session `target`.
     ///
     /// - Parameters:
     ///   - text: The text of the message.
@@ -293,34 +281,19 @@ struct SessionsGraphQueryTests {
         _ text: String, to target: ULID, in directory: InMemorySessionDirectory
     ) async throws {
         _ = try await directory.send(
-            OutgoingSessionMessage(from: .user(clientID: deviceClientId), to: .session(target), text: text))
+            OutgoingSessionMessage(from: .user(clientID: clientId), to: .session(target), text: text))
     }
 
     /// Runs the `inbox` query of `id`.
     ///
     /// - Parameters:
     ///   - id: The session id.
-    ///   - viewer: The client of the call, or `nil` for the agent.
     ///   - graph: The endpoint.
     /// - Returns: The messages of the response.
     /// - Throws: What ``GraphQLReply/run(_:variables:viewer:on:)`` throws, or an error when
     ///   the response has no `inbox` list.
-    private static func inbox(
-        of id: ULID, viewer: GraphQLViewer? = nil, on graph: SessionsGraph
-    ) async throws -> [[String: Any]] {
-        try await GraphQLReply.run(inboxQuery, variables: ["id": .string(id.ulidString)], viewer: viewer, on: graph)
-            .list("inbox")
-    }
-
-    /// Registers `count` live root sessions in `directory`.
-    ///
-    /// - Parameters:
-    ///   - count: The number of sessions.
-    ///   - directory: The directory.
-    private static func registerSessions(_ count: Int, in directory: InMemorySessionDirectory) {
-        for _ in 0..<count {
-            directory.register(Fixtures.summary())
-        }
+    private static func inbox(of id: ULID, on graph: SessionsGraph) async throws -> [[String: Any]] {
+        try await GraphQLReply.run(inboxQuery, variables: ["id": .string(id.ulidString)], on: graph).list("inbox")
     }
 
     // MARK: - The endpoint contract
@@ -474,7 +447,7 @@ struct SessionsGraphQueryTests {
         #expect(names == [SessionsGraph.endpointName])
     }
 
-    // MARK: - Visibility of each viewer kind
+    // MARK: - The sessions of each viewer kind
 
     /// The agent of the session, a call with no viewer, sees each session.
     @Test("the agent sees each session")
@@ -486,114 +459,26 @@ struct SessionsGraphQueryTests {
         #expect(Set(ids) == Set(tree.all.map(\.id.ulidString)))
     }
 
-    /// A device of the user sees each session, also the sessions that it
-    /// does not own.
-    @Test("a device of the user sees each session")
-    func aUserDeviceSeesEachSession() async throws {
+    /// A client sees each session, also the sessions that it does not own.
+    @Test("a client sees each session")
+    func aClientSeesEachSession() async throws {
         let tree = Tree()
 
-        let ids = try Self.ids(of: await Self.sessions(viewer: Self.deviceViewer, on: tree.graph))
+        let ids = try Self.ids(of: await Self.sessions(viewer: Self.clientViewer, on: tree.graph))
 
         #expect(Set(ids) == Set(tree.all.map(\.id.ulidString)))
     }
 
-    /// An external client sees the sessions that it owns, their subagents,
-    /// and the sessions that they started, to any depth; not a fork, and no
-    /// other session.
-    @Test("an external viewer sees only its sessions, their subagents and the sessions they started")
-    func anExternalViewerSeesOnlyItsTree() async throws {
-        let tree = Tree()
-        let viewer = GraphQLViewer.external(owning: [tree.owned.id.ulidString])
-
-        let ids = try Self.ids(of: await Self.sessions(viewer: viewer, on: tree.graph))
-
-        #expect(Set(ids) == tree.visibleToOwner)
-        #expect(ids.count == tree.visibleToOwner.count)
-    }
-
-    /// An external client that owns no session sees none.
-    @Test("an external viewer that owns no session sees none")
-    func anExternalViewerWithNoSessionSeesNone() async throws {
-        let tree = Tree()
-
-        let ids = try Self.ids(of: await Self.sessions(viewer: GraphQLViewer.external(), on: tree.graph))
-
-        #expect(ids.isEmpty)
-    }
-
-    /// The limit of an external viewer counts only the sessions that it can
-    /// see: its session is in the list after more newer sessions than the
-    /// limit that it cannot see.
-    @Test("the limit of an external viewer counts only the sessions it sees")
-    func theLimitCountsOnlyVisibleSessions() async throws {
-        let tree = Tree()
-        Self.registerSessions(Self.crowdSize, in: tree.directory)
-        let viewer = GraphQLViewer.external(owning: [tree.owned.id.ulidString])
-
-        let ids = try Self.ids(of: await Self.sessions(viewer: viewer, on: tree.graph))
-
-        #expect(Set(ids) == tree.visibleToOwner)
-    }
-
-    /// `session(id:)` gives a session that the external viewer can see, and
-    /// `null` with no error for one that it cannot see, so the response does
-    /// not tell that the session exists.
-    @Test("session(id:) gives a visible session, and null for a hidden one")
-    func sessionIsNullWhenHidden() async throws {
-        let tree = Tree()
-        let viewer = GraphQLViewer.external(owning: [tree.owned.id.ulidString])
-
-        let visible = try await GraphQLReply.run(
-            Self.sessionQuery, variables: ["id": .string(tree.deepSubagent.id.ulidString)], viewer: viewer,
-            on: tree.graph)
-        let hidden = try await GraphQLReply.run(
-            Self.sessionQuery, variables: ["id": .string(tree.fork.id.ulidString)], viewer: viewer, on: tree.graph)
-
-        #expect(try visible.object("session")["id"] as? String == tree.deepSubagent.id.ulidString)
-        #expect(hidden.codes.isEmpty)
-        #expect(hidden.isNull("session"))
-    }
-
-    /// An external client also sees the sessions that its connection
-    /// started and no longer owns, their subagents, and the sessions that
-    /// they started; no other session.
-    @Test("an external viewer sees the sessions that its connection started, and their tree")
-    func anExternalViewerSeesTheSessionsItStarted() async throws {
-        let tree = Tree()
-        let viewer = GraphQLViewer.external(started: [tree.started.id.ulidString])
-        let visibleToStarter = Set([tree.started, tree.startedByStarted, tree.deepSubagent].map(\.id.ulidString))
-
-        let ids = try Self.ids(of: await Self.sessions(viewer: viewer, on: tree.graph))
-
-        #expect(Set(ids) == visibleToStarter)
-        #expect(ids.count == visibleToStarter.count)
-    }
-
     // MARK: - Ownership of each viewer kind
 
-    /// An external client reads `ownedByViewer` from the sessions that it
-    /// owns, and `hasOwner` from the sessions that any client owns: its own
-    /// session, a subagent that another client owns, and a session that no
-    /// client owns.
-    @Test("an external viewer reads ownedByViewer and hasOwner from the owner registry")
-    func anExternalViewerReadsTheOwnership() async throws {
-        let tree = Tree()
-        let viewer = GraphQLViewer.external(
-            owning: [tree.owned.id.ulidString], clientOwned: [tree.subagent.id.ulidString])
-
-        let ownership = try await Self.ownership(
-            of: [tree.owned, tree.subagent, tree.started], viewer: viewer, on: tree)
-
-        #expect(ownership == [.ownedByViewer, .ownedByOtherClient, .noOwner])
-    }
-
-    /// A device of the user reads the same two fields from the owner
-    /// registry, also for a session that it does not own.
-    @Test("a device of the user reads ownedByViewer and hasOwner from the owner registry")
-    func aUserDeviceReadsTheOwnership() async throws {
+    /// A client reads `ownedByViewer` from the sessions that it owns, and
+    /// `hasOwner` from the sessions that any client owns: its own session, a
+    /// session that another client owns, and a session that no client owns.
+    @Test("a client reads ownedByViewer and hasOwner from the owner registry")
+    func aClientReadsTheOwnership() async throws {
         let tree = Tree()
         let viewer = GraphQLViewer(
-            clientId: Self.deviceClientId, trust: .userDevice, ownedSessions: [tree.owned.id.ulidString],
+            clientId: Self.clientId, ownedSessions: [tree.owned.id.ulidString],
             clientOwnedSessions: [tree.stranger.id.ulidString])
 
         let ownership = try await Self.ownership(of: [tree.owned, tree.stranger, tree.fork], viewer: viewer, on: tree)
@@ -709,20 +594,6 @@ struct SessionsGraphQueryTests {
         #expect(reply.isNull("session"))
     }
 
-    /// The slug of a session that an external client cannot see is `null`,
-    /// so the response does not tell that the session exists.
-    @Test("session(id:) of the slug of a hidden session is null for an external viewer")
-    func aHiddenSlugIsNull() async throws {
-        let tree = Tree()
-
-        let reply = try await GraphQLReply.run(
-            Self.sessionQuery, variables: ["id": .string("@\(tree.owned.slug)")],
-            viewer: GraphQLViewer.external(owning: [tree.stranger.id.ulidString]), on: tree.graph)
-
-        #expect(reply.codes.isEmpty)
-        #expect(reply.isNull("session"))
-    }
-
     // MARK: - Relatives
 
     /// `parent` is the parent of a subagent, `startedBy` the session that
@@ -750,24 +621,6 @@ struct SessionsGraphQueryTests {
         #expect((owned["children"] as? [[String: Any]])?.map { $0["id"] as? String } == [tree.subagent.id.ulidString])
         #expect((subagent["parent"] as? [String: Any])?["id"] as? String == tree.owned.id.ulidString)
         #expect((started["startedBy"] as? [String: Any])?["id"] as? String == tree.owned.id.ulidString)
-    }
-
-    /// The parent or the starter of a session that an external viewer
-    /// cannot see is `null`.
-    @Test("a parent or a starter that the external viewer cannot see is null")
-    func aHiddenRelativeIsNull() async throws {
-        let tree = Tree()
-        let viewer = GraphQLViewer.external(owning: [tree.subagent.id.ulidString, tree.started.id.ulidString])
-
-        let subagent = try await GraphQLReply.run(
-            Self.relativesQuery, variables: ["id": .string(tree.subagent.id.ulidString)], viewer: viewer, on: tree.graph
-        )
-        let started = try await GraphQLReply.run(
-            Self.relativesQuery, variables: ["id": .string(tree.started.id.ulidString)], viewer: viewer, on: tree.graph)
-
-        #expect(subagent.codes.isEmpty)
-        #expect(try subagent.object("session")["parent"] is NSNull)
-        #expect(try started.object("session")["startedBy"] is NSNull)
     }
 
     // MARK: - The names of a session
@@ -854,7 +707,7 @@ struct SessionsGraphQueryTests {
     @Test("state ARCHIVED finds the archived sessions, which are not live")
     func archivedStateFindsRecordedSessions() async throws {
         let tree = Tree()
-        _ = try await tree.directory.trash(tree.stranger.id, by: .user(clientID: Self.deviceClientId))
+        _ = try await tree.directory.trash(tree.stranger.id, by: .user(clientID: Self.clientId))
 
         let ids = try Self.ids(of: await Self.sessions(filter: ["state": "ARCHIVED"], on: tree.graph))
 
@@ -906,7 +759,7 @@ struct SessionsGraphQueryTests {
         #expect((senders.first?["session"] as? [String: Any])?["id"] as? String == tree.started.id.ulidString)
         #expect(senders.first?["clientId"] is NSNull)
         #expect(senders.last?["session"] is NSNull)
-        #expect(senders.last?["clientId"] as? String == Self.deviceClientId)
+        #expect(senders.last?["clientId"] as? String == Self.clientId)
     }
 
     /// The `inbox` query does not mark the messages read (D72): a following
@@ -944,25 +797,6 @@ struct SessionsGraphQueryTests {
             Self.limitedInboxQuery, variables: ["id": .string(tree.owned.id.ulidString), "limit": 1], on: tree.graph)
 
         #expect(try reply.list("inbox").map { $0["text"] as? String } == [Self.firstText])
-    }
-
-    /// An external viewer gets no message of a session that it cannot see,
-    /// and the sender of a message that it cannot see is `null`.
-    @Test("an external viewer gets no message of a hidden session, and a hidden sender is null")
-    func anExternalViewerGetsOnlyVisibleMessages() async throws {
-        let tree = Tree()
-        try await Self.send(Self.firstText, from: tree.stranger.id, to: tree.owned.id, in: tree.directory)
-        try await Self.send(Self.secondText, from: tree.owned.id, to: tree.stranger.id, in: tree.directory)
-        let viewer = GraphQLViewer.external(owning: [tree.owned.id.ulidString])
-
-        let owned = try await Self.inbox(of: tree.owned.id, viewer: viewer, on: tree.graph)
-        let hidden = try await GraphQLReply.run(
-            Self.inboxQuery, variables: ["id": .string(tree.stranger.id.ulidString)], viewer: viewer, on: tree.graph)
-
-        #expect(owned.map { $0["text"] as? String } == [Self.firstText])
-        #expect((owned.first?["from"] as? [String: Any])?["session"] is NSNull)
-        #expect(hidden.codes.isEmpty)
-        #expect(try hidden.list("inbox").isEmpty)
     }
 
     /// `inbox` of an id that no session has is empty, and of a text that is

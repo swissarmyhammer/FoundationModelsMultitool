@@ -2,8 +2,8 @@
 // resolver and the Graphiti API over one `SessionDirectory`.
 //
 // Each resolver reads the directory through the `SessionsVisibility` of the
-// call, thus a session that the viewer cannot see never shows: a list leaves
-// it out, and one session is `null` (EXTRAS-9 rules 4 and 5).
+// call. Each caller sees each session: there is one kind of connection, and a
+// client with a valid token has full access.
 
 import Foundation
 import FoundationModelsExtras
@@ -424,9 +424,7 @@ struct SessionsGraphAPI: API {
             Argument("filter", at: \.filter).description("The filter. With no filter, each live session.")
         }
         .description(
-            "The sessions on this server that match the filter, the newest first. An external client sees only "
-                + "the sessions that it owns or that its connection started, their subagents, and the sessions "
-                + "that they started.")
+            "The sessions on this server that match the filter, the newest first.")
     }
 
     /// The `Query.session` field.

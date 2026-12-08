@@ -399,18 +399,10 @@ struct MCPServersRefusal: CodedError {
 
         /// The host cannot store a secret.
         case noSecretStore = "NO_SECRET_STORE"
-
-        /// An external client reads no MCP server. Each mutation refuses it
-        /// with `EXTERNAL_CLIENT_READ_ONLY` of the toolkit.
-        case untrustedClient = "UNTRUSTED_CLIENT"
     }
 
     /// The code of each refusal, for the conformance check.
     static let codes = Kind.allCases.map(\.rawValue)
-
-    /// The text of the refusal of an external client.
-    static let untrustedText =
-        "An external client cannot read the MCP servers: an env value, an argument or a url can hold a token."
 
     /// The kind.
     let kind: Kind

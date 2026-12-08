@@ -18,8 +18,7 @@ import ULID
 
 /// Behavioral tests for the mutations of the `sessions` GraphQL endpoint: the
 /// parity of each mutation with its tool op, the sender of each viewer kind,
-/// the tab rule of a start, the visibility rule of an external client, the
-/// refusals, and the aliases.
+/// the tab rule of a start, the refusals, and the aliases.
 @Suite("SessionsGraphMutationTests", .ownsTemporaryDirectories)
 struct SessionsGraphMutationTests {
 
@@ -28,8 +27,8 @@ struct SessionsGraphMutationTests {
     /// The shared fixtures of the `sessions` tool tests.
     private typealias Fixtures = SessionsToolFixtures
 
-    /// The ID of a device of the user.
-    private static let deviceClientId = "client-device"
+    /// The ID of the client of the cases.
+    private static let clientId = "client-test"
 
     /// The folder that a start names in its `cwd`.
     private static let namedFolder = URL(fileURLWithPath: "/work/other")
@@ -74,11 +73,11 @@ struct SessionsGraphMutationTests {
     private static let relativeFolder = "work/other"
 
     /// The code of the toolkit for a session or a message that the endpoint
-    /// does not hold, or that the viewer cannot see.
+    /// does not hold.
     private static let notFound = "NOT_FOUND"
 
-    /// A device of the user, which owns no session.
-    private static let deviceViewer = GraphQLViewer(clientId: deviceClientId, trust: .userDevice)
+    /// The client of the cases.
+    private static let clientViewer = GraphQLViewer(clientId: clientId)
 
     // MARK: - Scenes
 
@@ -117,13 +116,13 @@ struct SessionsGraphMutationTests {
     ) async throws -> Scene {
         directory.register(Fixtures.summary(id: target, tags: [reviewTag, keptTag]))
         directory.register(Fixtures.summary(id: archived))
-        _ = try await directory.trash(archived, by: .user(clientID: deviceClientId))
+        _ = try await directory.trash(archived, by: .user(clientID: clientId))
         try directory.startUserTurn(of: target)
         let original = try await deliver(
             OutgoingSessionMessage(from: .session(target), to: .session(caller), text: messageText), in: directory)
         try directory.finishTurn(of: target, lastSummary: nil)
         let fromUser = try await deliver(
-            OutgoingSessionMessage(from: .user(clientID: deviceClientId), to: .session(caller), text: messageText),
+            OutgoingSessionMessage(from: .user(clientID: clientId), to: .session(caller), text: messageText),
             in: directory)
         return Scene(caller: caller, target: target, archived: archived, original: original, fromUser: fromUser)
     }
@@ -585,7 +584,7 @@ struct SessionsGraphMutationTests {
 
         let reply = try await Self.inScenes([directory]) { scenes in
             try await GraphQLReply.run(
-                Self.unarchiveMutation(of: scenes[0].archived), viewer: Self.deviceViewer,
+                Self.unarchiveMutation(of: scenes[0].archived), viewer: Self.clientViewer,
                 on: SessionsGraph.endpoint(of: directory))
         }
 
@@ -602,9 +601,9 @@ struct SessionsGraphMutationTests {
         let reply = try await Self.inScenes([directory]) { scenes in
             let mutation = Self.unarchiveMutation(of: scenes[0].archived)
             _ = try await GraphQLReply.run(
-                mutation, viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: directory))
+                mutation, viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
             return try await GraphQLReply.run(
-                mutation, viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: directory))
+                mutation, viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
         }
 
         #expect(reply.codes == ["NOT_ARCHIVED"])
@@ -612,25 +611,25 @@ struct SessionsGraphMutationTests {
 
     // MARK: - Who acts
 
-    /// A start from a device of the user is a start of the user on that
+    /// A start from a client is a start of the user on that
     /// client: the origin is `CLIENT`, no session started it, and the
     /// `started` event names that client, so only that client opens a tab
     /// (D90).
-    @Test("a start from a device opens a tab only for that client")
-    func aDeviceStartOpensATabOnlyForThatClient() async throws {
+    @Test("a start from a client opens a tab only for that client")
+    func aClientStartOpensATabOnlyForThatClient() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let events = directory.events()
 
         let reply = try await GraphQLReply.run(
             "mutation { startSession(input: \(Self.startInput)) { id origin startedBy { id } } }",
-            viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: directory))
+            viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
         directory.finishEventStreams()
         let session = try reply.object("startSession")
         let started = try #require(await Self.start(of: session["id"] as? String, in: events))
 
         #expect(session["origin"] as? String == "CLIENT")
         #expect(session["startedBy"] is NSNull)
-        #expect(started.requestedByClient == Self.deviceClientId)
+        #expect(started.requestedByClient == Self.clientId)
         #expect(started.summary.workingDirectory.path == Fixtures.launcherFolder.path)
     }
 
@@ -655,31 +654,31 @@ struct SessionsGraphMutationTests {
         #expect(started.requestedByClient == nil)
     }
 
-    /// A send from a device of the user is input of the user: the target gets
+    /// A send from a client is input of the user: the target gets
     /// the message from the user on that client, at depth 1.
-    @Test("a send from a device comes from the user on that client")
-    func aDeviceSendComesFromTheUser() async throws {
+    @Test("a send from a client comes from the user on that client")
+    func aClientSendComesFromTheUser() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let target = Fixtures.summary()
         directory.register(target)
 
         let reply = try await GraphQLReply.run(
             "mutation { sendMessage(input: {to: \"\(target.id.ulidString)\", message: \"\(Self.messageText)\"}) "
-                + "{ outcome target { id } } }", viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: directory))
+                + "{ outcome target { id } } }", viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
         let inbox = try await directory.inbox(of: target.id, markRead: false)
 
         let receipts = try reply.list("sendMessage")
         #expect(receipts.map { $0["outcome"] as? String } == ["DELIVERED"])
         #expect(receipts.map { ($0["target"] as? [String: Any])?["id"] as? String } == [target.id.ulidString])
-        #expect(inbox.map(\.from) == [.user(clientID: Self.deviceClientId)])
+        #expect(inbox.map(\.from) == [.user(clientID: Self.clientId)])
         #expect(inbox.map(\.text) == [Self.messageText])
     }
 
-    /// A reply from a device of the user answers a message that a session got:
+    /// A reply from a client answers a message that a session got:
     /// the reply goes to the sender of that message, from the user, with
     /// the id of the message that it answers.
-    @Test("a reply from a device goes to the sender of the message, from the user")
-    func aDeviceReplyGoesToTheSender() async throws {
+    @Test("a reply from a client goes to the sender of the message, from the user")
+    func aClientReplyGoesToTheSender() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let sender = Fixtures.summary()
         let recipient = Fixtures.summary()
@@ -693,201 +692,14 @@ struct SessionsGraphMutationTests {
 
         let reply = try await GraphQLReply.run(
             "mutation { replyMessage(input: {sessionId: \"\(recipient.id.ulidString)\", inReplyTo: \"\(original)\", "
-                + "message: \"\(Self.replyText)\"}) { outcome } }", viewer: Self.deviceViewer,
+                + "message: \"\(Self.replyText)\"}) { outcome } }", viewer: Self.clientViewer,
             on: SessionsGraph.endpoint(of: directory))
         let inbox = try await directory.inbox(of: sender.id, markRead: false)
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(inbox.map(\.from) == [.user(clientID: Self.deviceClientId)])
+        #expect(inbox.map(\.from) == [.user(clientID: Self.clientId)])
         #expect(inbox.map(\.inReplyTo) == [original])
         #expect(inbox.map(\.text) == [Self.replyText])
-    }
-
-    // MARK: - An external client
-
-    /// The sessions of the external cases: a session that the external client
-    /// owns, a stranger with no link to it, and a message from the stranger
-    /// to each.
-    struct ExternalScene: Sendable {
-        /// The session that the external client owns.
-        let owned: ULID
-
-        /// A session with no link to ``owned``.
-        let stranger: ULID
-
-        /// The message that ``stranger`` sent to ``owned``.
-        let toOwned: MailID
-
-        /// The message that ``owned`` sent to ``stranger``.
-        let toStranger: MailID
-
-        /// A subagent of ``owned``: the external client sees it, but does
-        /// not own it.
-        let subagent: ULID
-
-        /// The message that ``subagent`` sent to ``owned``.
-        let fromSubagent: MailID
-
-        /// The external client that owns ``owned``.
-        var viewer: GraphQLViewer {
-            GraphQLViewer.external(owning: [owned.ulidString])
-        }
-
-        /// The external client that owns ``owned``, and whose connection
-        /// started ``stranger``, which another client owns now: it sees
-        /// ``stranger``, but does not own it.
-        var starterViewer: GraphQLViewer {
-            GraphQLViewer.external(owning: [owned.ulidString], started: [stranger.ulidString])
-        }
-    }
-
-    /// Stages an external scene in `directory`.
-    ///
-    /// - Parameter directory: The directory.
-    /// - Returns: The scene.
-    /// - Throws: What the directory throws.
-    private static func stageExternal(in directory: InMemorySessionDirectory) async throws -> ExternalScene {
-        let owned = Fixtures.summary(tags: [keptTag])
-        let stranger = Fixtures.summary(tags: [keptTag])
-        let subagent = Fixtures.summary(tags: [keptTag], kind: .subagent, parentID: owned.id)
-        directory.register(owned)
-        directory.register(stranger)
-        directory.register(subagent)
-        try directory.startUserTurn(of: subagent.id)
-        let fromSubagent = try await deliver(
-            OutgoingSessionMessage(from: .session(subagent.id), to: .session(owned.id), text: messageText),
-            in: directory)
-        try directory.finishTurn(of: subagent.id, lastSummary: nil)
-        try directory.finishTurn(of: owned.id, lastSummary: nil)
-        try directory.startUserTurn(of: stranger.id)
-        let toOwned = try await deliver(
-            OutgoingSessionMessage(from: .session(stranger.id), to: .session(owned.id), text: messageText),
-            in: directory)
-        try directory.finishTurn(of: stranger.id, lastSummary: nil)
-        try directory.startUserTurn(of: owned.id)
-        let toStranger = try await deliver(
-            OutgoingSessionMessage(from: .session(owned.id), to: .session(stranger.id), text: messageText),
-            in: directory)
-        try directory.finishTurn(of: owned.id, lastSummary: nil)
-        return ExternalScene(
-            owned: owned.id, stranger: stranger.id, toOwned: toOwned, toStranger: toStranger, subagent: subagent.id,
-            fromSubagent: fromSubagent)
-    }
-
-    /// One mutation of an external client that reaches a session it cannot
-    /// see.
-    struct HiddenCase: Sendable, CustomTestStringConvertible {
-        /// What the mutation does.
-        let action: String
-
-        /// The mutation document in a scene.
-        let mutation: @Sendable (ExternalScene) -> String
-
-        /// The name of the case in the test report.
-        var testDescription: String { action }
-    }
-
-    /// One case for each mutation that names a session.
-    static let hiddenCases: [HiddenCase] = [
-        HiddenCase(action: "tag a hidden session") { scene in
-            "mutation { tagSession(input: {id: \"\(scene.stranger.ulidString)\", tags: [\"\(reviewTag)\"]}) { id } }"
-        },
-        HiddenCase(action: "untag a hidden session") { scene in
-            "mutation { untagSession(input: {id: \"\(scene.stranger.ulidString)\", tags: [\"\(keptTag)\"]}) { id } }"
-        },
-        HiddenCase(action: "edit a hidden session") { scene in
-            "mutation { updateSession(input: {id: \"\(scene.stranger.ulidString)\", title: \"\(title)\"}) { id } }"
-        },
-        HiddenCase(action: "archive a hidden session with an edit") { scene in
-            "mutation { updateSession(input: {id: \"\(scene.stranger.ulidString)\", archived: true}) { id } }"
-        },
-        HiddenCase(action: "remove a hidden session") { scene in
-            "mutation { removeSession(input: {id: \"\(scene.stranger.ulidString)\"}) { id } }"
-        },
-        HiddenCase(action: "unarchive a hidden session with an edit") { scene in
-            "mutation { updateSession(input: {id: \"\(scene.stranger.ulidString)\", archived: false}) { id } }"
-        },
-        HiddenCase(action: "fork a hidden session") { scene in
-            "mutation { forkSession(input: {id: \"\(scene.stranger.ulidString)\"}) { id } }"
-        },
-        HiddenCase(action: "send to a hidden session") { scene in
-            "mutation { sendMessage(input: {to: \"\(scene.stranger.ulidString)\", message: \"\(messageText)\"}) "
-                + "{ outcome } }"
-        },
-        HiddenCase(action: "reply for a hidden session") { scene in
-            "mutation { replyMessage(input: {sessionId: \"\(scene.stranger.ulidString)\", "
-                + "inReplyTo: \"\(scene.toStranger)\", message: \"\(replyText)\"}) { outcome } }"
-        },
-        HiddenCase(action: "reply to a hidden sender") { scene in
-            "mutation { replyMessage(input: {sessionId: \"\(scene.owned.ulidString)\", "
-                + "inReplyTo: \"\(scene.toOwned)\", message: \"\(replyText)\"}) { outcome } }"
-        },
-    ]
-
-    /// An external client gets `NOT_FOUND` for a session that it cannot see,
-    /// so the response does not tell that the session exists, and the
-    /// mutation changes nothing.
-    @Test("an external viewer gets NOT_FOUND for a session it cannot see", arguments: hiddenCases)
-    func anExternalViewerGetsNotFoundForAHiddenSession(_ hidden: HiddenCase) async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-        let known: Set<ULID> = [scene.owned, scene.stranger]
-        let staged = try await Self.facts(of: directory, known: known)
-
-        let reply = try await GraphQLReply.run(
-            hidden.mutation(scene), viewer: scene.viewer, on: SessionsGraph.endpoint(of: directory))
-
-        #expect(reply.codes == [Self.notFound])
-        #expect(try await Self.facts(of: directory, known: known) == staged)
-    }
-
-    /// An external client changes a session that it can see.
-    @Test("an external viewer tags a session that it owns")
-    func anExternalViewerTagsItsSession() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-
-        let reply = try await GraphQLReply.run(
-            "mutation { tagSession(input: {id: \"\(scene.owned.ulidString)\", tags: [\"\(Self.reviewTag)\"]}) "
-                + "{ tags } }", viewer: scene.viewer, on: SessionsGraph.endpoint(of: directory))
-
-        #expect(try reply.object("tagSession")["tags"] as? [String] == [Self.keptTag, Self.reviewTag])
-    }
-
-    /// An external client edits each field of a session that it owns.
-    @Test("an external viewer edits a session that it owns")
-    func anExternalViewerEditsItsSession() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-
-        let reply = try await GraphQLReply.run(
-            "mutation { updateSession(input: {id: \"\(scene.owned.ulidString)\", title: \"\(Self.title)\", "
-                + "addTags: [\"\(Self.reviewTag)\"], pinned: true, archived: true}) { title tags state } }",
-            viewer: scene.viewer, on: SessionsGraph.endpoint(of: directory))
-        let session = try reply.object("updateSession")
-
-        #expect(session["title"] as? String == Self.title)
-        #expect((session["tags"] as? [String])?.contains(Self.reviewTag) == true)
-        #expect(session["state"] as? String == "ARCHIVED")
-        #expect(try await Fixtures.summary(of: scene.owned, in: directory).isPinned)
-    }
-
-    /// An external client archives each session that it sees (D72), so an edit
-    /// of only `archived` has the same rule.
-    @Test(
-        "an external viewer archives a session that it sees but does not own, as removeSession does",
-        arguments: ["removeSession(input: {id: $id})", "updateSession(input: {id: $id, archived: true})"])
-    func anExternalViewerArchivesASeenSession(_ field: String) async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-        let call = field.replacingOccurrences(of: "$id", with: "\"\(scene.subagent.ulidString)\"")
-
-        let reply = try await GraphQLReply.run(
-            "mutation { session: \(call) { id } }", viewer: scene.viewer,
-            on: SessionsGraph.endpoint(of: directory))
-
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(try await Fixtures.summary(of: scene.subagent, in: directory).state == .trashed)
     }
 
     /// A mutation reads its `id` as its tool op reads it (D200 (e)): a short
@@ -900,124 +712,9 @@ struct SessionsGraphMutationTests {
 
         let reply = try await GraphQLReply.run(
             "mutation { updateSession(input: {id: \"\(target.shortID)\", title: \"\(Self.title)\"}) { title } }",
-            viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: directory))
+            viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
 
         #expect(try reply.object("updateSession")["title"] as? String == Self.title)
-    }
-
-    /// The slug of a session that an external client cannot see names no
-    /// session: the mutation refuses it as an id that names no session, so
-    /// the response does not tell that the session exists, and nothing
-    /// changes.
-    @Test("an external viewer gets NOT_FOUND for the slug of a session it cannot see")
-    func anExternalViewerCannotNameAHiddenSessionBySlug() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-        _ = try await directory.setTitle(Self.title, of: scene.stranger)
-        let known: Set<ULID> = [scene.owned, scene.stranger]
-        let staged = try await Self.facts(of: directory, known: known)
-
-        let reply = try await GraphQLReply.run(
-            "mutation { updateSession(input: {id: \"@\(Self.titleSlug)\", pinned: true}) { id } }",
-            viewer: scene.viewer,
-            on: SessionsGraph.endpoint(of: directory))
-
-        #expect(reply.codes == [Self.notFound])
-        #expect(try await Self.facts(of: directory, known: known) == staged)
-    }
-
-    /// One case for each change of a session that the external client sees
-    /// but does not own: the subagent of its session (section 11.3).
-    static let unownedChanges: [HiddenCase] = [
-        HiddenCase(action: "tag a subagent of its session") { scene in
-            "mutation { tagSession(input: {id: \"\(scene.subagent.ulidString)\", tags: [\"\(reviewTag)\"]}) { id } }"
-        },
-        HiddenCase(action: "untag a subagent of its session") { scene in
-            "mutation { untagSession(input: {id: \"\(scene.subagent.ulidString)\", tags: [\"\(keptTag)\"]}) { id } }"
-        },
-        HiddenCase(action: "edit the tags of a subagent of its session") { scene in
-            "mutation { updateSession(input: {id: \"\(scene.subagent.ulidString)\", removeTags: [\"\(keptTag)\"]}) { id } }"
-        },
-        HiddenCase(action: "edit the pin of a subagent of its session") { scene in
-            "mutation { updateSession(input: {id: \"\(scene.subagent.ulidString)\", pinned: true}) { id } }"
-        },
-        HiddenCase(action: "edit the title of a subagent of its session and archive it") { scene in
-            "mutation { updateSession(input: {id: \"\(scene.subagent.ulidString)\", title: \"\(title)\", "
-                + "archived: true}) { id } }"
-        },
-    ]
-
-    /// An external client sees the subagent of its session, but tags,
-    /// untags and renames only the sessions that it owns: a session that it
-    /// does not own is `NOT_FOUND`, and nothing changes.
-    @Test(
-        "an external viewer gets NOT_FOUND for a change of a session it sees but does not own",
-        arguments: unownedChanges)
-    func anExternalViewerChangesOnlyOwnedSessions(_ unowned: HiddenCase) async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-        let known: Set<ULID> = [scene.owned, scene.stranger, scene.subagent]
-        let staged = try await Self.facts(of: directory, known: known)
-
-        let seen = try await GraphQLReply.run(
-            "{ session(id: \"\(scene.subagent.ulidString)\") { id } }", viewer: scene.viewer,
-            on: SessionsGraph.endpoint(of: directory))
-        let reply = try await GraphQLReply.run(
-            unowned.mutation(scene), viewer: scene.viewer, on: SessionsGraph.endpoint(of: directory))
-
-        #expect(try seen.object("session")["id"] as? String == scene.subagent.ulidString)
-        #expect(reply.codes == [Self.notFound])
-        #expect(reply.messages == [SessionsGraphText.notOwned(scene.subagent)])
-        #expect(try await Self.facts(of: directory, known: known) == staged)
-    }
-
-    /// One case for each message of the external client to a session that
-    /// it sees but does not own: the subagent of its session.
-    static let unownedMessages: [HiddenCase] = [
-        HiddenCase(action: "send to a subagent of its session") { scene in
-            "mutation { sendMessage(input: {to: \"\(scene.subagent.ulidString)\", message: \"\(messageText)\"}) "
-                + "{ outcome reason target { id } } }"
-        },
-        HiddenCase(action: "reply to a subagent of its session") { scene in
-            "mutation { sendMessage: replyMessage(input: {sessionId: \"\(scene.owned.ulidString)\", "
-                + "inReplyTo: \"\(scene.fromSubagent)\", message: \"\(replyText)\"}) { outcome reason target { id } } }"
-        },
-    ]
-
-    /// An external client sends and replies only to the sessions that it
-    /// owns: a message to a session that it sees but does not own gives a
-    /// refused receipt, and no message goes.
-    @Test("an external viewer's message to a session it sees but does not own is refused", arguments: unownedMessages)
-    func anExternalViewerMessagesOnlyOwnedSessions(_ unowned: HiddenCase) async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-        let known: Set<ULID> = [scene.owned, scene.stranger, scene.subagent]
-        let staged = try await Self.facts(of: directory, known: known)
-
-        let reply = try await GraphQLReply.run(
-            unowned.mutation(scene), viewer: scene.viewer, on: SessionsGraph.endpoint(of: directory))
-
-        let receipts = try reply.list("sendMessage")
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(receipts.map { $0["outcome"] as? String } == ["REFUSED"])
-        #expect(receipts.map { $0["reason"] as? String } == [SessionsGraphText.notOwnedReason])
-        #expect(receipts.map { ($0["target"] as? [String: Any])?["id"] as? String } == [scene.subagent.ulidString])
-        #expect(try await Self.facts(of: directory, known: known) == staged)
-    }
-
-    /// An external client sends to a session that it owns.
-    @Test("an external viewer sends to a session that it owns")
-    func anExternalViewerSendsToItsSession() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-
-        let reply = try await GraphQLReply.run(
-            "mutation { sendMessage(input: {to: \"\(scene.owned.ulidString)\", message: \"\(Self.messageText)\"}) "
-                + "{ outcome } }", viewer: scene.viewer, on: SessionsGraph.endpoint(of: directory))
-        let inbox = try await directory.inbox(of: scene.owned, markRead: false)
-
-        #expect(try reply.list("sendMessage").map { $0["outcome"] as? String } == ["DELIVERED"])
-        #expect(inbox.last?.from == .user(clientID: GraphQLViewer.externalClientId))
     }
 
     /// A message to an archived session gives the receipt note `archived`
@@ -1028,105 +725,13 @@ struct SessionsGraphMutationTests {
         let directory = InMemorySessionDirectory()
         let archived = Fixtures.summary()
         directory.register(archived)
-        _ = try await directory.trash(archived.id, by: .user(clientID: Self.deviceClientId))
+        _ = try await directory.trash(archived.id, by: .user(clientID: Self.clientId))
 
         let reply = try await GraphQLReply.run(
             "mutation { sendMessage(input: {to: \"\(archived.id.ulidString)\", message: \"\(Self.messageText)\"}) "
-                + "{ reason } }", viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: directory))
+                + "{ reason } }", viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
 
         #expect(try reply.list("sendMessage").map { $0["reason"] as? String } == [SessionsToolText.archivedReason])
-    }
-
-    /// One case for each change of a session that the connection of the
-    /// external client started, and that another client owns now.
-    static let startedChanges: [HiddenCase] = [
-        HiddenCase(action: "tag a session that its connection started") { scene in
-            "mutation { tagSession(input: {id: \"\(scene.stranger.ulidString)\", tags: [\"\(reviewTag)\"]}) { id } }"
-        },
-        HiddenCase(action: "untag a session that its connection started") { scene in
-            "mutation { untagSession(input: {id: \"\(scene.stranger.ulidString)\", tags: [\"\(keptTag)\"]}) { id } }"
-        },
-        HiddenCase(action: "edit a session that its connection started") { scene in
-            "mutation { updateSession(input: {id: \"\(scene.stranger.ulidString)\", title: \"\(title)\"}) { id } }"
-        },
-    ]
-
-    /// An external client sees a session that its connection started after
-    /// another client takes it over, but tags, untags and renames stay
-    /// owned-only (section 11.3): a change of it is `NOT_FOUND`, and nothing
-    /// changes.
-    @Test(
-        "an external viewer gets NOT_FOUND for a change of a session its connection started but does not own",
-        arguments: startedChanges)
-    func anExternalViewerChangesNoStartedSession(_ started: HiddenCase) async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-        let known: Set<ULID> = [scene.owned, scene.stranger, scene.subagent]
-        let staged = try await Self.facts(of: directory, known: known)
-
-        let seen = try await GraphQLReply.run(
-            "{ session(id: \"\(scene.stranger.ulidString)\") { id } }", viewer: scene.starterViewer,
-            on: SessionsGraph.endpoint(of: directory))
-        let reply = try await GraphQLReply.run(
-            started.mutation(scene), viewer: scene.starterViewer, on: SessionsGraph.endpoint(of: directory))
-
-        #expect(try seen.object("session")["id"] as? String == scene.stranger.ulidString)
-        #expect(reply.codes == [Self.notFound])
-        #expect(try await Self.facts(of: directory, known: known) == staged)
-    }
-
-    /// An external client sends only to the sessions that it owns: a message
-    /// to a session that its connection started, and that another client
-    /// owns now, gives a refused receipt, and no message goes.
-    @Test("an external viewer's message to a session its connection started but does not own is refused")
-    func anExternalViewerMessagesNoStartedSession() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-        let staged = try await directory.inbox(of: scene.stranger, markRead: false)
-
-        let reply = try await GraphQLReply.run(
-            "mutation { sendMessage(input: {to: \"\(scene.stranger.ulidString)\", message: \"\(Self.messageText)\"}) "
-                + "{ outcome reason } }", viewer: scene.starterViewer, on: SessionsGraph.endpoint(of: directory))
-
-        let receipts = try reply.list("sendMessage")
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(receipts.map { $0["outcome"] as? String } == ["REFUSED"])
-        #expect(receipts.map { $0["reason"] as? String } == [SessionsGraphText.notOwnedReason])
-        #expect(try await directory.inbox(of: scene.stranger, markRead: false).map(\.id) == staged.map(\.id))
-    }
-
-    /// An external client cannot start a session: only a device of the user
-    /// starts one (section 11.3). It gets `EXTERNAL_CLIENT_READ_ONLY`, and nothing
-    /// starts.
-    @Test("an external viewer cannot start a session", arguments: ["addSession", "startSession"])
-    func anExternalViewerCannotStart(_ mutation: String) async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let viewer = GraphQLViewer.external()
-
-        let reply = try await GraphQLReply.run(
-            "mutation { \(mutation)(input: \(Self.startInput)) { id } }", viewer: viewer,
-            on: SessionsGraph.endpoint(of: directory))
-
-        #expect(reply.codes == ["EXTERNAL_CLIENT_READ_ONLY"])
-        #expect(try await directory.sessions(matching: SessionQuery(includesRecorded: true)).isEmpty)
-    }
-
-    /// An external client sends only to a session id that it can see: a tag
-    /// address could reach sessions that it cannot see, so it gets
-    /// `INVALID_ADDRESS`, and no message goes.
-    @Test("an external viewer cannot send to a tag")
-    func anExternalViewerCannotSendToATag() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-        let known: Set<ULID> = [scene.owned, scene.stranger]
-        let staged = try await Self.facts(of: directory, known: known)
-
-        let reply = try await GraphQLReply.run(
-            "mutation { sendMessage(input: {to: \"#\(Self.keptTag)\", message: \"\(Self.messageText)\"}) { outcome } }",
-            viewer: scene.viewer, on: SessionsGraph.endpoint(of: directory))
-
-        #expect(reply.codes == ["INVALID_ADDRESS"])
-        #expect(try await Self.facts(of: directory, known: known) == staged)
     }
 
     // MARK: - The references of a session (D199)
@@ -1161,28 +766,6 @@ struct SessionsGraphMutationTests {
             try reply.list("sendMessage").map { ($0["target"] as? [String: Any])?["id"] as? String }
                 == [local.ulidString])
         #expect(try await Self.facts(of: byGraph, known: known) == Self.facts(of: byTool, known: known))
-    }
-
-    /// An external client that names, by its slug, a session that it sees
-    /// but does not own gets a refused receipt, and no message goes.
-    @Test("an external viewer's message to the slug of a session it does not own is refused")
-    func anExternalViewerMessagesNoUnownedSlug() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-        _ = try await directory.setTitle(Self.title, of: scene.subagent)
-        let known: Set<ULID> = [scene.owned, scene.stranger, scene.subagent]
-        let staged = try await Self.facts(of: directory, known: known)
-
-        let reply = try await GraphQLReply.run(
-            "mutation { sendMessage(input: {to: \"@\(Self.titleSlug)\", message: \"\(Self.messageText)\"}) "
-                + "{ outcome reason target { id } } }", viewer: scene.viewer, on: SessionsGraph.endpoint(of: directory))
-
-        let receipts = try reply.list("sendMessage")
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(receipts.map { $0["outcome"] as? String } == ["REFUSED"])
-        #expect(receipts.map { $0["reason"] as? String } == [SessionsGraphText.notOwnedReason])
-        #expect(receipts.map { ($0["target"] as? [String: Any])?["id"] as? String } == [scene.subagent.ulidString])
-        #expect(try await Self.facts(of: directory, known: known) == staged)
     }
 
     // MARK: - The removed address forms (D199 (e))
@@ -1230,7 +813,7 @@ struct SessionsGraphMutationTests {
 
         let reply = try await GraphQLReply.run(
             "mutation { sendMessage(input: {to: \"\(addressCase.address)\", message: \"\(Self.messageText)\"}) "
-                + "{ outcome } }", viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: directory))
+                + "{ outcome } }", viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
 
         #expect(reply.codes == [addressCase.code], "errors: \(reply.messages)")
         #expect(try await Self.facts(of: directory, known: []) == staged)
@@ -1258,7 +841,7 @@ struct SessionsGraphMutationTests {
             + "\(field): \"\(source.ulidString)\"}) { outcome target { id } } }"
     }
 
-    /// A send from a device with `fromSession` gives a receipt, and the
+    /// A send from a client with `fromSession` gives a receipt, and the
     /// message in the directory has that session as its source session.
     @Test("sendMessage with fromSession records the source session of the message")
     func aSendWithASourceSessionRecordsIt() async throws {
@@ -1269,7 +852,7 @@ struct SessionsGraphMutationTests {
         directory.register(target)
 
         let reply = try await GraphQLReply.run(
-            Self.sourceSendDocument(from: source.id), viewer: Self.deviceViewer,
+            Self.sourceSendDocument(from: source.id), viewer: Self.clientViewer,
             on: SessionsGraph.endpoint(of: directory))
         let inbox = try await directory.inbox(of: target.id, markRead: false)
 
@@ -1290,39 +873,13 @@ struct SessionsGraphMutationTests {
         directory.register(local)
 
         let reply = try await GraphQLReply.run(
-            Self.sourceSendDocument(from: source.id), viewer: Self.deviceViewer,
+            Self.sourceSendDocument(from: source.id), viewer: Self.clientViewer,
             on: SessionsGraph.endpoint(of: directory))
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
         #expect(
             try reply.list("sendMessage").map { ($0["target"] as? [String: Any])?["id"] as? String }
                 == [local.id.ulidString])
-    }
-
-    /// One source session that an external client cannot use: a session
-    /// that it cannot see, and a session that it sees but does not own.
-    static let unusableSources: [HiddenCase] = [
-        HiddenCase(action: "a hidden source session") { scene in sourceSendDocument(from: scene.stranger) },
-        HiddenCase(action: "a source session that it does not own") { scene in
-            sourceSendDocument(from: scene.subagent)
-        },
-    ]
-
-    /// An external client gets `NOT_FOUND` for a source session that it
-    /// cannot see or does not own, and no message goes.
-    @Test("an external viewer gets NOT_FOUND for a fromSession that it cannot use", arguments: unusableSources)
-    func anExternalViewerGetsNotFoundForAnUnusableSource(_ unusable: HiddenCase) async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let scene = try await Self.stageExternal(in: directory)
-        directory.register(Fixtures.summary(title: Self.fixTitle))
-        let known: Set<ULID> = [scene.owned, scene.stranger, scene.subagent]
-        let staged = try await Self.facts(of: directory, known: known)
-
-        let reply = try await GraphQLReply.run(
-            unusable.mutation(scene), viewer: scene.viewer, on: SessionsGraph.endpoint(of: directory))
-
-        #expect(reply.codes == [Self.notFound])
-        #expect(try await Self.facts(of: directory, known: known) == staged)
     }
 
     /// A call of the agent sends from its caller session: a `fromSession`
@@ -1377,7 +934,7 @@ struct SessionsGraphMutationTests {
         directory.register(target)
 
         let reply = try await GraphQLReply.run(
-            Self.sourceSendDocument(from: source.id, field: alias), viewer: Self.deviceViewer,
+            Self.sourceSendDocument(from: source.id, field: alias), viewer: Self.clientViewer,
             on: SessionsGraph.endpoint(of: directory))
         let inbox = try await directory.inbox(of: target.id, markRead: false)
 
@@ -1475,7 +1032,7 @@ struct SessionsGraphMutationTests {
 
         let reply = try await GraphQLReply.run(
             "mutation { startSession(input: {agent: \"\(Fixtures.agentID)\", folder: \"\(Self.namedFolder.path)\", "
-                + "prompt: \"\(Self.firstMessage)\"}) { agentId cwd } }", viewer: Self.deviceViewer,
+                + "prompt: \"\(Self.firstMessage)\"}) { agentId cwd } }", viewer: Self.clientViewer,
             on: SessionsGraph.endpoint(of: directory))
 
         let session = try reply.object("startSession")
@@ -1495,7 +1052,7 @@ struct SessionsGraphMutationTests {
         let reply = try await GraphQLReply.run(
             "mutation Start($input: StartSessionInput!) { startSession(input: $input) { agentId cwd origin } }",
             variables: ["input": .dictionary(.init(uniqueKeysWithValues: variables.map { ($0, .string($1)) }))],
-            viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: Fixtures.directoryWithLauncher()))
+            viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: Fixtures.directoryWithLauncher()))
         let added = try await GraphQLReply.run(
             "mutation Add($input: AddSessionInput!) { addSession(input: $input) { agentId cwd origin } }",
             variables: [
@@ -1504,7 +1061,7 @@ struct SessionsGraphMutationTests {
                     "message": .string(Self.firstMessage),
                 ]
             ],
-            viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: Fixtures.directoryWithLauncher()))
+            viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: Fixtures.directoryWithLauncher()))
 
         let session = try reply.object("startSession")
         #expect(session["agentId"] as? String == Fixtures.agentID)
@@ -1524,7 +1081,7 @@ struct SessionsGraphMutationTests {
 
         let reply = try await GraphQLReply.run(
             "mutation { sendMessage(input: {address: \"\(target.id.ulidString)\", text: \"\(Self.messageText)\"}) "
-                + "{ outcome } }", viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: directory))
+                + "{ outcome } }", viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
 
         #expect(try reply.list("sendMessage").map { $0["outcome"] as? String } == ["DELIVERED"])
         #expect(reply.rewrote("address", to: "to"))

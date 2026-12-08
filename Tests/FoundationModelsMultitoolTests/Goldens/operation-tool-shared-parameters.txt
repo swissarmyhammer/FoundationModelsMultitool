@@ -179,6 +179,33 @@ sessions.toolOutput
     add share: Optional. True to put the output of the tool calls in the share. The default is true.
     edit share: Optional. True to put the output of the tool calls in the share, false to leave it out.
 
+files.content
+  operations: write file, edit file
+  reason: A write makes or replaces the file, and an edit replaces only a file that is there.
+  text:
+    write file: The full content of the file. It replaces the file that is there.
+    edit file: Optional. The full new content of the file, in place of find and replace. The file must be there.
+
+files.cursor
+  operations: search files, list files
+  text:
+    Optional. The nextCursor of the page before. Leave it out for the first page.
+
+files.limit
+  operations: search files, list files
+  text:
+    Optional. The most items of the page. The default is 10.
+
+files.path
+  operations: search files, read file, write file, edit file, list files, trash file
+  reason: A read and a write name a file, an edit needs it only with no patch, a list names a folder, a search names a folder or a file, and a trash names a file or a folder.
+  text:
+    search files: Optional. The folder to search, or one file for a text search. None: the session folder. A search by name with a broad glob, such as * or **/*.swift, must give a path.
+    read file, write file: The path of the file, relative to the session folder: the id of the file.
+    edit file: The path of the file to change. Give it with find and replace, or with content.
+    list files: Optional. The folder to list. None: the session folder.
+    trash file: The path of the file or the folder to move to the Trash.
+
 shell.commandID
   operations: read shell, search shell
   reason: A read needs the command, and a search with no command searches each command.

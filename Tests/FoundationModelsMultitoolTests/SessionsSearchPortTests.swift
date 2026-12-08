@@ -52,14 +52,17 @@ private struct TwoListSearcher: SessionTranscriptSearcher {
 struct SessionsSearchPortTests {
     private typealias Fixtures = SessionsToolFixtures
 
-    /// The tag of the first owned session.
+    /// The tag of the first and the third own session.
     private static let tag = "review"
 
-    /// The sessions that the external client owns.
-    private static let owned = [Fixtures.summary(tags: [tag]), Fixtures.summary(), Fixtures.summary()]
+    /// The sessions of this server, in the order of the results.
+    private static let own = [
+        Fixtures.summary(tags: [tag]), Fixtures.summary(), Fixtures.summary(tags: [tag]), Fixtures.summary(),
+        Fixtures.summary(),
+    ]
 
-    /// The sessions that the external client cannot see.
-    private static let hidden = [Fixtures.summary(tags: [tag]), Fixtures.summary()]
+    /// The id of each session of ``own``, in order.
+    private static var ownIDs: [String] { own.map(\.id.ulidString) }
 
     /// The sessions of other agents: more than the own sessions, so the list
     /// ends later.
@@ -73,23 +76,15 @@ struct SessionsSearchPortTests {
     enum Caller: String, CaseIterable, Sendable {
         /// The agent.
         case agent
-        /// A device of the user.
-        case device
-        /// An external client that owns ``owned``.
-        case externalClient
+        /// A client.
+        case client
 
         /// The viewer of the call.
         var viewer: GraphQLViewer? {
             switch self {
             case .agent: nil
-            case .device: GraphQLViewer(clientId: "device", trust: .userDevice)
-            case .externalClient: .external(owning: Set(owned.map(\.id.ulidString)))
+            case .client: GraphQLViewer.testClient
             }
-        }
-
-        /// The ids of the own sessions that the caller can see.
-        var visible: [String] {
-            (self == .externalClient ? owned : hidden + owned).map(\.id.ulidString)
         }
     }
 
@@ -111,8 +106,8 @@ struct SessionsSearchPortTests {
     /// - Returns: The directory and the searcher.
     private static func server(obeysField: Bool) -> (InMemorySessionDirectory, TwoListSearcher) {
         let directory = InMemorySessionDirectory()
-        (hidden + owned).forEach(directory.register)
-        return (directory, TwoListSearcher(own: hidden + owned, external: external, obeysField: obeysField))
+        own.forEach(directory.register)
+        return (directory, TwoListSearcher(own: own, external: external, obeysField: obeysField))
     }
 
     /// Runs one search of the endpoint.
@@ -167,7 +162,7 @@ struct SessionsSearchPortTests {
         let old = try await Self.page(#"query: "retry", first: 10"#, by: caller, obeysField: false)
         let new = try await Self.page(#"query: "retry", first: 10"#, by: caller, obeysField: true)
 
-        #expect(old == Page(own: caller.visible, external: Self.external.map(\.sourceID), nextCursor: nil))
+        #expect(old == Page(own: Self.ownIDs, external: Self.external.map(\.sourceID), nextCursor: nil))
         #expect(new == old)
     }
 
@@ -177,7 +172,7 @@ struct SessionsSearchPortTests {
 
         #expect(pages.count > 1)
         #expect(pages.last?.nextCursor == nil)
-        #expect(pages.flatMap(\.own) == caller.visible)
+        #expect(pages.flatMap(\.own) == Self.ownIDs)
         #expect(pages.flatMap(\.external) == Self.external.map(\.sourceID))
         #expect(pages.dropFirst().contains { !$0.external.isEmpty } == obeysField)
     }
@@ -186,8 +181,8 @@ struct SessionsSearchPortTests {
         "a search with a filter gives no external session from the two hosts", arguments: Caller.allCases,
         [
             #"query: "retry #review""#, #"query: "retry agent:none""#, #"query: "retry folder:/work/none""#,
-            #"query: "retry", session: "\#(owned[0].id.ulidString)""#,
-            #"query: "retry @\#(owned[0].id.ulidString)""#,
+            #"query: "retry", session: "\#(own[0].id.ulidString)""#,
+            #"query: "retry @\#(own[0].id.ulidString)""#,
         ])
     func aFilterGivesNoExternalSession(_ caller: Caller, _ arguments: String) async throws {
         let old = try await Self.page(arguments, by: caller, obeysField: false)
@@ -195,7 +190,7 @@ struct SessionsSearchPortTests {
 
         #expect(old.external == [])
         #expect(new == old)
-        #expect(Set(new.own).isSubset(of: caller.visible))
+        #expect(Set(new.own).isSubset(of: Self.ownIDs))
     }
 
     @Test("the tool gives the same answer from the two hosts", arguments: ["", #", "folder": "/work/none""#])

@@ -180,6 +180,29 @@ enum FileNames {
         return table
     }()
 
+    // MARK: - The operations of the noun tool
+
+    /// The verb of the operation of the `files` noun tool (``FilesTool``)
+    /// that does the work of each verb of the table. `makeDirectory` has
+    /// none: `write file` makes each folder of its path.
+    static let toolOperationVerbs = [
+        "show": "read", "add": "write", "edit": "edit", "list": "list", "search": "search", "glob": "search",
+        "grep": "search", "patch": "edit", "remove": "trash", "removeDirectory": "trash",
+    ]
+
+    /// The verb aliases of the `files` noun tool: each verb of
+    /// ``toolOperationVerbs`` that is not the verb of an operation, and each
+    /// alias of that verb in the table, to the verb of the operation that
+    /// does its work. Thus `cat file` runs `read file`, `rm file` runs
+    /// `trash file`, and `find files` runs `search files`. When an alias
+    /// names two operations, the lesser verb wins, as in the resolver.
+    static let toolOperationVerbAliases: [String: String] = {
+        let pairs = toolOperationVerbs.flatMap { verb, operationVerb in
+            ([verb] + (file.verbs[verb] ?? [])).filter { $0 != operationVerb }.map { ($0, operationVerb) }
+        }
+        return Dictionary(pairs, uniquingKeysWith: min)
+    }()
+
     // MARK: - The readers
 
     /// The rows of ``VerbSynonyms`` for the verbs of `tools.files`, from the

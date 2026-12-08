@@ -38,6 +38,8 @@ public struct ComposedGraphQLSchema: Sendable {
     /// - Parameter groups: The groups, in any order.
     /// - Throws: ``GraphQLCompositionError/duplicateGroup(name:)`` for two groups of one name,
     ///   ``GraphQLCompositionError/invalidGroupSchema(group:reason:)`` for a group SDL that does not build,
+    ///   ``GraphQLCompositionError/duplicateGroupField(group:name:fields:)`` for a standard field and an extra field
+    ///   of one name with two package root fields,
     ///   ``GraphQLCompositionError/missingPackageField(group:field:packageField:)`` for a group field or a feed with
     ///   no package root field, ``GraphQLCompositionError/typeClash(type:groups:)`` for two different definitions of
     ///   one type, and ``GraphQLCompositionError/invalidComposedSchema(reason:)`` when the composed SDL does not

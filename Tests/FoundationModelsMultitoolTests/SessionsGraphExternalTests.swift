@@ -12,6 +12,7 @@ import Foundation
 import FoundationModelsExtras
 import GraphQL
 import Testing
+import ULID
 
 @testable import FoundationModelsMultitool
 
@@ -28,8 +29,8 @@ struct SessionsGraphExternalTests {
     /// The fake host type.
     private typealias Host = FakeExternalSessionHost
 
-    /// A device of the user, which owns no session.
-    private static let deviceViewer = SessionsGraphChangesTests.deviceViewer
+    /// A client, which owns no session.
+    private static let clientViewer = GraphQLViewer.testClient
 
     /// The folder of a continue case: not the folder of the source.
     private static let otherFolder = URL(fileURLWithPath: "/work/other")
@@ -108,11 +109,11 @@ struct SessionsGraphExternalTests {
         ///
         /// - Parameters:
         ///   - document: The document.
-        ///   - viewer: The client of the call. The default is a device of the
-        ///     user.
+        ///   - viewer: The client of the call. The default is
+        ///     ``SessionsGraphExternalTests/clientViewer``.
         /// - Returns: The response.
         /// - Throws: What the endpoint throws.
-        func run(_ document: String, viewer: GraphQLViewer? = deviceViewer) async throws -> GraphQLReply {
+        func run(_ document: String, viewer: GraphQLViewer? = clientViewer) async throws -> GraphQLReply {
             try await GraphQLReply.run(document, viewer: viewer, on: graph)
         }
 
@@ -126,13 +127,13 @@ struct SessionsGraphExternalTests {
             try await Fixtures.asCaller(in: directory) { _ in try await run(document, viewer: nil) }
         }
 
-        /// Starts one subscription on ``graph`` as a device of the user.
+        /// Starts one subscription on ``graph`` as a client.
         ///
         /// - Parameter document: The subscription document.
         /// - Returns: The responses.
         /// - Throws: What the endpoint throws.
         func subscribe(_ document: String) async throws -> AsyncThrowingStream<String, Error> {
-            try await graph.subscribe(query: document, variables: [:], operationName: nil, viewer: deviceViewer)
+            try await graph.subscribe(query: document, variables: [:], operationName: nil, viewer: clientViewer)
         }
     }
 
@@ -188,7 +189,7 @@ struct SessionsGraphExternalTests {
         var cancellations = setup.host.queryCancellations.makeAsyncIterator()
         let graph = setup.graph
         let call = Task {
-            try await graph.execute(query: Self.idsQuery, variables: [:], operationName: nil, viewer: Self.deviceViewer)
+            try await graph.execute(query: Self.idsQuery, variables: [:], operationName: nil, viewer: Self.clientViewer)
         }
 
         _ = await starts.next()
@@ -207,7 +208,7 @@ struct SessionsGraphExternalTests {
         var cancellations = setup.host.queryCancellations.makeAsyncIterator()
         let graph = setup.graph
         let call = Task {
-            try await graph.execute(query: Self.countsQuery, variables: [:], operationName: nil, viewer: Self.deviceViewer)
+            try await graph.execute(query: Self.countsQuery, variables: [:], operationName: nil, viewer: Self.clientViewer)
         }
 
         _ = await starts.next()
@@ -226,7 +227,7 @@ struct SessionsGraphExternalTests {
         var cancellations = setup.host.continueCancellations.makeAsyncIterator()
         let graph = setup.graph
         let call = Task {
-            try await graph.execute(query: Self.continueMutation, variables: [:], operationName: nil, viewer: Self.deviceViewer)
+            try await graph.execute(query: Self.continueMutation, variables: [:], operationName: nil, viewer: Self.clientViewer)
         }
 
         _ = await starts.next()
@@ -372,16 +373,16 @@ struct SessionsGraphExternalTests {
         let graph = SessionsGraph.endpoint(of: directory)
         let code = SessionsRefusal.Kind.externalSessionsUnavailable.rawValue
 
-        let query = try await GraphQLReply.run(Self.idsQuery, viewer: Self.deviceViewer, on: graph)
-        let mutation = try await GraphQLReply.run(Self.continueMutation, viewer: Self.deviceViewer, on: graph)
-        let rebuild = try await GraphQLReply.run(Self.rebuildMutation, viewer: Self.deviceViewer, on: graph)
-        let counts = try await GraphQLReply.run(Self.countsQuery, viewer: Self.deviceViewer, on: graph)
+        let query = try await GraphQLReply.run(Self.idsQuery, viewer: Self.clientViewer, on: graph)
+        let mutation = try await GraphQLReply.run(Self.continueMutation, viewer: Self.clientViewer, on: graph)
+        let rebuild = try await GraphQLReply.run(Self.rebuildMutation, viewer: Self.clientViewer, on: graph)
+        let counts = try await GraphQLReply.run(Self.countsQuery, viewer: Self.clientViewer, on: graph)
         let changes = try await Self.firstReply(
             of: graph.subscribe(
-                query: Self.changesSubscription, variables: [:], operationName: nil, viewer: Self.deviceViewer))
+                query: Self.changesSubscription, variables: [:], operationName: nil, viewer: Self.clientViewer))
         let updates = try await Self.firstReply(
             of: graph.subscribe(
-                query: Self.updatesSubscription, variables: [:], operationName: nil, viewer: Self.deviceViewer))
+                query: Self.updatesSubscription, variables: [:], operationName: nil, viewer: Self.clientViewer))
 
         for reply in [query, mutation, rebuild, counts, changes, updates] {
             #expect(reply.codes == [code])
@@ -440,6 +441,107 @@ struct SessionsGraphExternalTests {
         #expect(state["filesFound"] as? Int == 12)
         #expect(state["filesRead"] as? Int == 5)
         #expect(state["isComplete"] as? Bool == false)
+    }
+
+    /// The subscription with each field that a continue can change.
+    private static let fullChangesSubscription = """
+        subscription { externalSessionChanges { changed { sourceId title modified continuedSessions { id createdAt } } \
+        removed { source sourceId } indexState { filesFound filesRead isComplete } } }
+        """
+
+    /// The session that a continue makes.
+    private static let newSessionID = ULID()
+
+    /// The typed session with a new title.
+    private static let renamedSession: ExternalSessionSummary = {
+        var session = Host.typedSession
+        session.title = "Fix the lexer"
+        return session
+    }()
+
+    /// A row of the source after a continue.
+    ///
+    /// - Parameter session: The row before the continue.
+    /// - Returns: The row with ``newSessionID``.
+    private static func continued(_ session: ExternalSessionSummary) -> ExternalSessionSummary {
+        var session = session
+        session.continuedSessions.append(
+            ExternalSessionContinuation(sessionID: newSessionID, createdAt: Fixtures.fixedDate))
+        return session
+    }
+
+    /// A change of the index with a complete state.
+    ///
+    /// - Parameter changed: The changed rows.
+    /// - Returns: The change.
+    private static func indexChange(_ changed: [ExternalSessionSummary]) -> ExternalSessionChange {
+        ExternalSessionChange(changed: changed, indexState: Host.completeIndex)
+    }
+
+    /// The events of ``fullChangesSubscription`` that a caller gets: the first
+    /// element of the host, and one event for each change after it. The
+    /// directory has the session that a continue makes.
+    ///
+    /// - Parameters:
+    ///   - changes: The changes that the host sends after its first element.
+    ///   - viewer: The client of the call, or `nil` for the agent. The default
+    ///     is ``clientViewer``.
+    /// - Returns: The full response texts.
+    /// - Throws: What the endpoint throws.
+    private static func changeEvents(
+        of changes: [ExternalSessionChange], viewer: GraphQLViewer? = clientViewer
+    ) async throws -> [String] {
+        let directory = InMemorySessionDirectory()
+        directory.register(Fixtures.summary(id: newSessionID))
+        let host = Host(sessions: [Host.typedSession])
+        let graph = SessionsGraph.endpoint(of: directory, externalSessionHost: host)
+        var responses = try await graph.subscribe(
+            query: fullChangesSubscription, variables: [:], operationName: nil, viewer: viewer
+        ).makeAsyncIterator()
+        // The host follows the stream before it gives the first element.
+        var events = [try #require(try await responses.next())]
+        for change in changes {
+            host.send(change)
+            events.append(try #require(try await responses.next()))
+        }
+        return events
+    }
+
+    /// The feed drops no row. A row that goes back to an earlier value reaches
+    /// the client too, so its last row is the row of the index, whatever state
+    /// the client read between the two.
+    @Test("a row that goes back to its earlier value reaches a client")
+    func aRowThatGoesBackReachesTheClient() async throws {
+        let events = try await Self.changeEvents(
+            of: [Self.indexChange([Self.renamedSession]), Self.indexChange([Host.typedSession])])
+
+        let titles = events.dropFirst().flatMap { event in ["Fix the parser", "Fix the lexer"].filter(event.contains) }
+        #expect(titles == ["Fix the lexer", "Fix the parser"], "\(events)")
+    }
+
+    /// The agent and a client get the row of the source with the session that
+    /// a continue made.
+    @Test("the agent and a client get the row of the source with the new session")
+    func theAgentAndAClientGetTheContinue() async throws {
+        for viewer in [nil, Self.clientViewer] {
+            let events = try await Self.changeEvents(
+                of: [Self.indexChange([Self.continued(Host.typedSession)])], viewer: viewer)
+
+            #expect(events.first?.contains("\"changed\":[]") == true, "\(events)")
+            #expect(events.last?.contains(Self.newSessionID.ulidString) == true, "\(events)")
+        }
+    }
+
+    /// A change with only the progress of the index reaches the client. A
+    /// client that waits for a complete index needs it.
+    @Test("each change with only progress reaches a client")
+    func eachChangeWithNoRowGivesAnEvent() async throws {
+        let plain = ExternalSessionChange(changed: [], indexState: Host.completeIndex)
+
+        let events = try await Self.changeEvents(of: [plain, plain])
+
+        #expect(events.count == 3)
+        #expect(events.allSatisfy { $0.contains("\"isComplete\":true") }, "\(events)")
     }
 
     // MARK: - externalSessionUpdates
@@ -528,17 +630,6 @@ struct SessionsGraphExternalTests {
         #expect(try reply.object("continueExternalSession")["cwd"] as? String == Fixtures.workingFolder.path)
     }
 
-    @Test("an external client cannot continue an external session, and the host gets no call")
-    func anExternalClientCannotContinue() async throws {
-        let setup = Setup()
-
-        let reply = try await setup.run(Self.continueMutation, viewer: .external())
-
-        #expect(reply.codes == ["EXTERNAL_CLIENT_READ_ONLY"])
-        #expect(reply.messages == [SessionsGraphText.externalContinue])
-        #expect(setup.host.continueRequests.isEmpty)
-    }
-
     @Test("continueExternalSession into a folder that the host cannot write gives FOLDER_UNAVAILABLE")
     func theContinueIntoAnUnavailableFolderGivesTheCode() async throws {
         let setup = Setup(host: FakeExternalSessionHost(unavailableFolders: [Self.otherFolder]))
@@ -585,17 +676,6 @@ struct SessionsGraphExternalTests {
         #expect(reply.messages == [SessionsToolText.unreadableExternalSource(Host.codex)])
     }
 
-    @Test("an external client cannot rebuild the index, and the host gets no call")
-    func anExternalClientCannotRebuild() async throws {
-        let setup = Setup()
-
-        let reply = try await setup.run(Self.rebuildMutation, viewer: .external())
-
-        #expect(reply.codes == ["EXTERNAL_CLIENT_READ_ONLY"])
-        #expect(reply.messages == [SessionsGraphText.externalRebuild])
-        #expect(setup.host.rebuildSources.isEmpty)
-    }
-
     // MARK: - continuedSessions
 
     @Test("an external session gives the sessions that a continue made from it, the oldest first")
@@ -618,79 +698,6 @@ struct SessionsGraphExternalTests {
                 DateTime(Host.secondContinuation.createdAt).rfc3339,
             ])
         #expect((sessions.last?["continuedSessions"] as? [Any])?.isEmpty == true)
-    }
-
-    @Test("continuedSessions gives an external client only the sessions that it can see")
-    func continuedSessionsHidesTheHiddenSessions() async throws {
-        let setup = Setup(host: FakeExternalSessionHost(sessions: [Host.continuedSession]))
-        let hidden = Host.firstContinuation.sessionID
-        let owned = Host.secondContinuation.sessionID
-        setup.directory.register(Fixtures.summary(id: hidden))
-        setup.directory.register(Fixtures.summary(id: owned))
-
-        let reply = try await setup.run(
-            "{ externalSessions(automated: true) { sessions { continuedSessions { id } } } }",
-            viewer: .external(owning: [owned.ulidString]))
-
-        let sessions = try #require(try reply.object("externalSessions")["sessions"] as? [[String: Any]])
-        let continued = sessions.flatMap { $0["continuedSessions"] as? [[String: Any]] ?? [] }
-        #expect(continued.map { $0["id"] as? String } == [owned.ulidString], "errors: \(reply.messages)")
-    }
-
-    @Test("a change of an external session gives an external client only the continued sessions that it can see")
-    func aChangeHidesTheHiddenSessions() async throws {
-        let setup = Setup()
-        let owned = Host.secondContinuation.sessionID
-        setup.directory.register(Fixtures.summary(id: Host.firstContinuation.sessionID))
-        setup.directory.register(Fixtures.summary(id: owned))
-        let responses = try await setup.graph.subscribe(
-            query: "subscription { externalSessionChanges { changed { continuedSessions { id } } } }", variables: [:],
-            operationName: nil, viewer: .external(owning: [owned.ulidString]))
-
-        setup.host.add(
-            Host.continuedSession,
-            indexState: ExternalSessionIndexState(filesFound: 1, filesRead: 1, isComplete: true))
-        let reply = try await Self.firstChange(of: responses)
-
-        let changed = try #require(try reply.object("externalSessionChanges")["changed"] as? [[String: Any]])
-        let continued = changed.flatMap { $0["continuedSessions"] as? [[String: Any]] ?? [] }
-        #expect(continued.map { $0["id"] as? String } == [owned.ulidString], "errors: \(reply.messages)")
-    }
-
-    @Test("the number of directory reads of a page does not increase with the number of continued sessions")
-    func theReadsOfAPageDoNotIncrease() async throws {
-        let owned = Fixtures.summary()
-        var counts: [Int] = []
-        for size in [1, 40] {
-            let backing = InMemorySessionDirectory()
-            backing.register(owned)
-            let rows = (0..<size).map { index in
-                var continuation = Fixtures.summary(startedBy: owned.id)
-                continuation.isLive = false
-                backing.register(continuation)
-                var row = ExternalSessionSummary(
-                    source: Host.codex, sourceID: "row-\(index)", path: "\(index).jsonl", size: 1,
-                    modified: Fixtures.fixedDate, state: .read)
-                row.continuedSessions = [
-                    ExternalSessionContinuation(sessionID: continuation.id, createdAt: Fixtures.fixedDate)
-                ]
-                return row
-            }
-            let reads = SessionDirectoryReads()
-            let graph = SessionsGraph.endpoint(
-                of: ForwardingSessionDirectory(backing: backing, reads: reads),
-                externalSessionHost: FakeExternalSessionHost(sessions: rows))
-            let reply = try await GraphQLReply.run(
-                "{ externalSessions { sessions { continuedSessions { id } } } }",
-                viewer: .external(owning: [owned.id.ulidString]), on: graph)
-
-            let sessions = try #require(try reply.object("externalSessions")["sessions"] as? [[String: Any]])
-            #expect(sessions.allSatisfy { ($0["continuedSessions"] as? [Any])?.count == 1 })
-            #expect(!sessions.isEmpty)
-            counts.append(reads.count)
-        }
-
-        #expect(counts.first == counts.last, "reads: \(counts)")
     }
 
     @Test("continuedSessions takes the aliases continuations and sessionId")

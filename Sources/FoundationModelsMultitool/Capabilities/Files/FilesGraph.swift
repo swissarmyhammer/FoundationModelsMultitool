@@ -11,7 +11,7 @@
 //
 // The endpoint does the same work as the verbs of `tools.files` (D251 (i)):
 // each mutation and each search query calls the verb that does its work, over
-// the same `FileContext`. An external client reads, and changes nothing.
+// the same `FileContext`.
 
 import Foundation
 import FoundationModelsExtras
@@ -45,8 +45,7 @@ import GraphQL
 ///   `Mutation.patchFiles`, `addFolder` and `removeFolder` do the work of the
 ///   `patch`, `makeDirectory` and `removeDirectory` verbs.
 ///
-/// A mutation of an external client gives `EXTERNAL_CLIENT_READ_ONLY`, and a
-/// mutation on a read-only session gives `FILE_READ_ONLY`. A write goes to the
+/// A mutation on a read-only session gives `FILE_READ_ONLY`. A write goes to the
 /// change journal of the session, as a write of the verb does. The endpoint
 /// runs the writes one after the other and reads the tree again after each
 /// one, so each write gives one change, and the change is in the change feed
@@ -57,10 +56,6 @@ import GraphQL
 /// tree after a cursor, with the paths that the change added, changed and
 /// removed. The endpoint starts its watch of the disk at the first `cursor`
 /// or `changes` call.
-///
-/// The host checks the folder of an external client before the call reaches
-/// the endpoint (EXTRAS-9 rule 4): an external client reads only the folders
-/// of the sessions that it owns or started.
 ///
 /// The name rewrite takes the names of ``FileNames``, the one alias table of
 /// the noun `file`: for example `tree` and `listFiles` for `files`, `writeFile`
@@ -125,17 +120,16 @@ public struct FilesGraph: GraphQLEndpoint {
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     host already checked its folder. A mutation of an external client
-    ///     gives `EXTERNAL_CLIENT_READ_ONLY`.
+    ///     endpoint does not read it: each caller has full access.
     /// - Returns: The GraphQL response as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func execute(
-        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> String {
         try await api().respond(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context(of: viewer))
+            formattedWith: .sortedKeys, context: context)
     }
 
     /// Starts one GraphQL subscription: `changes(after:)`, or its alias
@@ -148,25 +142,21 @@ public struct FilesGraph: GraphQLEndpoint {
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     host already checked its folder.
+    ///     endpoint does not read it: each caller has full access.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func subscribe(
-        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context(of: viewer))
+            formattedWith: .sortedKeys, context: context)
     }
 
-    /// The context of one call: the change feed of this endpoint, and the
-    /// client of the call.
-    ///
-    /// - Parameter viewer: The client of the call, or `nil` for the agent.
-    /// - Returns: The context.
-    private func context(of viewer: GraphQLViewer?) -> FilesGraphContext {
-        FilesGraphContext(changes: changes, viewer: viewer)
+    /// The context of one call: the change feed of this endpoint.
+    private var context: FilesGraphContext {
+        FilesGraphContext(changes: changes)
     }
 
     /// The Graphiti engine of a call: the schema of the process and the
@@ -204,7 +194,7 @@ enum FilesGraphError: CodedError, Equatable {
     }
 
     /// Each code of the endpoint itself, for the conformance check. The
-    /// toolkit owns its own codes, for example `EXTERNAL_CLIENT_READ_ONLY`.
+    /// toolkit owns its own codes, for example `NOT_FOUND`.
     static let codes = Code.allCases.map(\.rawValue)
 
     /// `PATH_REFUSED`: the `PathGuard` of the files capability refuses the

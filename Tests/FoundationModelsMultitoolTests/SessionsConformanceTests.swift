@@ -34,22 +34,6 @@ struct SessionsConformanceTests {
         "startedBy": "startedById", "includeRecorded": "includeRecorded", "limit": "limit",
     ]
 
-    /// The mutations with their own access rule for an external client.
-    ///
-    /// The tests of the mutations (`SessionsGraphMutationTests` and
-    /// `SessionsGraphShareTests`) prove the rules.
-    private static let ownAccess = Set(
-        [
-            "updateSession", "tagSession", "untagSession", "forkSession", "addShare", "updateShare",
-            "removeShare",
-        ].map { GraphQLCatalogOwnAccess($0, reason: "an external client changes the sessions that it owns") }
-            + ["removeSession"].map {
-                GraphQLCatalogOwnAccess($0, reason: "an external client archives the sessions that it can see")
-            }
-            + ["sendMessage", "replyMessage"].map {
-                GraphQLCatalogOwnAccess($0, reason: "an external client sends to the sessions that it owns")
-            })
-
     /// The one problem that stays until the list takes the query text
     /// (^5aq3yh1).
     ///
@@ -90,15 +74,12 @@ struct SessionsConformanceTests {
 
     @Test("the tool and the endpoint conform to the catalog contract of the noun session")
     func theNounConforms() async throws {
-        // The check sends each mutation of `ownAccess`, so this directory is
-        // only for this test.
         let directory = SessionsToolFixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory)
 
         let problems = await GraphQLCatalogConformance.problems(
             tool: tool, endpoint: SessionsGraph.endpoint(of: directory), rules: SessionsGraph.rules,
-            noun: SessionNames.session, columns: [], oneSided: Self.oneSided, hostMakesKey: true,
-            ownAccess: Self.ownAccess)
+            noun: SessionNames.session, columns: [], oneSided: Self.oneSided, hostMakesKey: true)
 
         let known = Self.pageProblems.union(Self.filterProblems)
         #expect(problems.filter { $0 != Self.filterObjectProblem && !known.contains($0) } == [])

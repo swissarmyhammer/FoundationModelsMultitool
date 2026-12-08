@@ -283,6 +283,28 @@ struct ComposedGraphQLSchemaTests {
                 == .missingPackageField(group: "tags", field: "tagsChanged", packageField: "Subscription.changes"))
     }
 
+    @Test("a standard field and an extra field of one name with two package fields are refused with duplicateGroupField")
+    func twoPackageFieldsOfOneGroupFieldAreRefused() throws {
+        let notes = Fixtures.group(
+            "notes", sdl: Fixtures.notesSDL,
+            fields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "notes"]),
+            extraFields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "note"]))
+
+        #expect(
+            try Self.compositionError(of: [notes])
+                == .duplicateGroupField(group: "notes", name: "list", fields: ["Query.note", "Query.notes"]))
+    }
+
+    @Test("a standard field and an extra field of one name with one package field are one group field")
+    func onePackageFieldOfOneGroupFieldIsOneField() throws {
+        let notes = Fixtures.group(
+            "notes", sdl: Fixtures.notesSDL,
+            fields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "notes"]),
+            extraFields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "notes"]))
+
+        #expect(try Self.fieldNames(of: "NotesQuery", in: ComposedGraphQLSchema(groups: [notes])) == ["list"])
+    }
+
     @Test("two groups of one name are refused with duplicateGroup")
     func twoGroupsOfOneNameAreRefused() throws {
         #expect(try Self.compositionError(of: [Fixtures.notes, Fixtures.notes]) == .duplicateGroup(name: "notes"))

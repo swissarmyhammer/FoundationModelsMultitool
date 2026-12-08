@@ -82,7 +82,8 @@ public struct SessionQueryRequest: Sendable, Equatable, Codable {
     ///
     /// This is the access rule. No term of ``query`` can make it wider, so the
     /// searcher applies it apart from the query. It does not filter the sessions
-    /// of other agents.
+    /// of other agents. Each caller sees each session, so the `sessions` tool
+    /// and endpoint of this package give `nil`.
     public var visible: Set<ULID>?
 
     /// Whether the caller can see the target of a cross reference, for the

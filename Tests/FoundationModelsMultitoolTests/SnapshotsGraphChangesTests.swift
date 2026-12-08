@@ -47,12 +47,6 @@ struct SnapshotsGraphChangesTests {
     /// The owner of ``unknownSessionKey`` on the store.
     private static let unknownSessionId = "session-unknown"
 
-    /// The ID of a device of the user.
-    private static let deviceClientId = "client-device"
-
-    /// A device of the user, which sees each session.
-    private static let deviceViewer = GraphQLViewer(clientId: deviceClientId, trust: .userDevice)
-
     /// The file that the base commit holds.
     private static let baseFile = "base.txt"
 
@@ -238,18 +232,14 @@ struct SnapshotsGraphChangesTests {
     ///     default maps none.
     ///   - storeOwners: The live owner of the store of each host session.
     ///     The default maps none.
-    ///   - accessSource: The access source of the host. The default is none.
-    ///   - directory: The session directory of the host. The default is none.
     /// - Returns: The endpoint.
     private static func graph(
         of fixture: Fixture, capacity: Int = SnapshotsGraph.changeLogCapacity, keys: [String: String] = stubKeys,
-        hostSessions: [String: String] = [:], storeOwners: [String: String] = [:],
-        accessSource: (any SessionAccessSource)? = nil, directory: (any SessionDirectory)? = nil
+        hostSessions: [String: String] = [:], storeOwners: [String: String] = [:]
     ) -> SnapshotsGraph {
         SnapshotsGraph(
             store: fixture.store, sessionKey: { keys[$0] }, hostSession: { hostSessions[$0] },
-            storeOwner: { storeOwners[$0] }, accessSource: accessSource, directory: directory,
-            changeLogCapacity: capacity)
+            storeOwner: { storeOwners[$0] }, changeLogCapacity: capacity)
     }
 
     /// The `id` of one checkpoint, from the query `checkpoint`.
@@ -265,7 +255,7 @@ struct SnapshotsGraphChangesTests {
     ) async throws -> String {
         let variables: [String: Map] = ["sessionId": .string(sessionId), "index": .number(Number(index))]
         let reply = try await GraphQLReply.run(
-            checkpointQuery, variables: variables, viewer: Self.deviceViewer, on: graph)
+            checkpointQuery, variables: variables, viewer: .testClient, on: graph)
         return try #require(try reply.object("checkpoint")["id"] as? String)
     }
 
@@ -282,7 +272,7 @@ struct SnapshotsGraphChangesTests {
     /// - Throws: What the endpoint throws.
     private static func subscribe(
         to graph: SnapshotsGraph, after cursor: String, sessionId: String? = nil,
-        viewer: GraphQLViewer? = deviceViewer, document: String = changesDocument
+        viewer: GraphQLViewer? = .testClient, document: String = changesDocument
     ) async throws -> Subscription {
         var variables: [String: Map] = ["after": .string(cursor)]
         variables["sessionId"] = sessionId.map(Map.string)
@@ -336,7 +326,7 @@ struct SnapshotsGraphChangesTests {
         ActionCase(name: "rollback") { _, graph in
             let input: Map = ["sessionId": .string(firstSessionId), "index": .number(Number(firstIndex))]
             let reply = try await GraphQLReply.run(
-                rollbackMutation, variables: ["input": input], viewer: Self.deviceViewer, on: graph)
+                rollbackMutation, variables: ["input": input], viewer: .testClient, on: graph)
             #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
         },
     ]
@@ -350,7 +340,7 @@ struct SnapshotsGraphChangesTests {
         try await fixture.takeFirst()
         try await fixture.takeFirst()
         let graph = Self.graph(of: fixture)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
+        let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
         var subscription = try await Self.subscribe(to: graph, after: before)
 
         try await action.act(fixture, graph)
@@ -374,12 +364,12 @@ struct SnapshotsGraphChangesTests {
         let fixture = try await Fixture()
         let graph = Self.graph(of: fixture)
         var subscription = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer))
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient))
 
         try await fixture.takeFirst()
         let change = try await subscription.nextChange()
 
-        #expect(try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer) == change.cursor)
+        #expect(try await GraphQLReply.cursor(of: graph, viewer: .testClient) == change.cursor)
     }
 
     /// `changes(after:)` with the cursor of a change gives only the later
@@ -389,7 +379,7 @@ struct SnapshotsGraphChangesTests {
         let fixture = try await Fixture()
         let graph = Self.graph(of: fixture)
         var live = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer))
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient))
         try await fixture.takeFirst()
         let earlier = try await live.nextChange()
         let later = try await fixture.takeFirst()
@@ -409,7 +399,7 @@ struct SnapshotsGraphChangesTests {
             keys: Self.stubKeys.merging([Self.unknownSessionId: Self.unknownSessionKey]) { known, _ in known })
         let graph = Self.graph(of: fixture)
         var subscription = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer))
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient))
 
         try await fixture.take(owner: Self.unknownSessionId, key: Self.unknownSessionKey)
         let marker = try await fixture.takeFirst()
@@ -436,7 +426,7 @@ struct SnapshotsGraphChangesTests {
     /// A too-old cursor, a cursor of another epoch, and a future cursor.
     static let resyncCases: [ResyncCase] = [
         ResyncCase(name: "too old") { fixture, graph in
-            let old = try await GraphQLReply.cursor(of: graph, viewer: deviceViewer)
+            let old = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
             var subscription = try await subscribe(to: graph, after: old)
             // One change more than the log holds. Each change is read before
             // the next is made.
@@ -447,10 +437,10 @@ struct SnapshotsGraphChangesTests {
             return old
         },
         ResyncCase(name: "another epoch") { _, _ in
-            try await GraphQLReply.cursor(of: graph(of: try await Fixture()), viewer: deviceViewer)
+            try await GraphQLReply.cursor(of: graph(of: try await Fixture()), viewer: .testClient)
         },
         ResyncCase(name: "in the future") { _, graph in
-            let current = try await GraphQLReply.cursor(of: graph, viewer: deviceViewer)
+            let current = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
             let epoch = try #require(current.split(separator: cursorSeparator).first)
             return "\(epoch)\(cursorSeparator)\(try sequence(of: current) + 1)"
         },
@@ -479,7 +469,7 @@ struct SnapshotsGraphChangesTests {
         let fixture = try await Fixture()
         let graph = Self.graph(of: fixture)
         var subscription = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer),
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient),
             document: Self.aliasDocument)
 
         let index = try await fixture.takeFirst()
@@ -500,16 +490,16 @@ struct SnapshotsGraphChangesTests {
         let fixture = try await Fixture(keys: [Self.firstSessionId: Self.firstSessionId])
         let graph = try #require(SnapshotsCapability(store: fixture.store).graphQLEndpoints.first as? SnapshotsGraph)
         let other = try #require(SnapshotsCapability(store: fixture.store).graphQLEndpoints.first as? SnapshotsGraph)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
-        let otherBefore = try await GraphQLReply.cursor(of: other, viewer: Self.deviceViewer)
+        let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
+        let otherBefore = try await GraphQLReply.cursor(of: other, viewer: .testClient)
         var subscription = try await Self.subscribe(to: graph, after: before)
 
         try await fixture.take(owner: Self.firstSessionId, key: Self.firstSessionId)
         let change = try await subscription.nextChange()
 
         #expect(otherBefore == before)
-        #expect(try await GraphQLReply.cursor(of: other, viewer: Self.deviceViewer) == change.cursor)
-        #expect(try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer) == change.cursor)
+        #expect(try await GraphQLReply.cursor(of: other, viewer: .testClient) == change.cursor)
+        #expect(try await GraphQLReply.cursor(of: graph, viewer: .testClient) == change.cursor)
         #expect(before != change.cursor)
     }
 
@@ -522,7 +512,7 @@ struct SnapshotsGraphChangesTests {
         let fixture = try await Fixture()
         let graph = Self.graph(of: fixture)
         var subscription = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer),
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient),
             sessionId: Self.secondSessionId)
 
         try await fixture.takeFirst()
@@ -531,67 +521,6 @@ struct SnapshotsGraphChangesTests {
 
         let id = try await Self.checkpointId(index, of: Self.secondSessionId, on: graph)
         #expect(change == Self.added(cursor: change.cursor, sessionId: Self.secondSessionId, id: id))
-    }
-
-    /// An external client gets no change of a session that it does not own,
-    /// while a device of the user gets it.
-    @Test("an external client receives no change of a session that it does not own")
-    func anExternalClientGetsOnlyItsSessions() async throws {
-        let fixture = try await Fixture()
-        let graph = Self.graph(of: fixture)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
-        var external = try await Self.subscribe(
-            to: graph, after: before, viewer: GraphQLViewer.external(owning: [Self.secondSessionId]))
-        var device = try await Self.subscribe(to: graph, after: before)
-
-        try await fixture.takeFirst()
-        try await fixture.takeSecond()
-        let externalChange = try await external.nextChange()
-        let deviceChanges = [try await device.nextChange(), try await device.nextChange()]
-
-        #expect(externalChange.sessionId == Self.secondSessionId)
-        #expect(deviceChanges.map(\.sessionId) == [Self.firstSessionId, Self.secondSessionId])
-        #expect(externalChange.cursor == deviceChanges.last?.cursor)
-    }
-
-    /// An external client also gets the changes of a session that its
-    /// connection started and that another client owns now, and no change
-    /// of another session.
-    @Test("an external client receives the changes of a session that its connection started")
-    func anExternalClientGetsTheSessionsItStarted() async throws {
-        let fixture = try await Fixture()
-        let graph = Self.graph(of: fixture)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
-        var external = try await Self.subscribe(
-            to: graph, after: before, viewer: GraphQLViewer.external(started: [Self.secondSessionId]))
-
-        try await fixture.takeFirst()
-        try await fixture.takeSecond()
-        let externalChange = try await external.nextChange()
-
-        #expect(externalChange.sessionId == Self.secondSessionId)
-    }
-
-    /// The client gets the change before a different client takes the
-    /// session, and no change of the session after that. Its other changes
-    /// continue.
-    @Test("an external client that loses a session receives no later change of it")
-    func aLostSessionGivesNoLaterChange() async throws {
-        let fixture = try await Fixture()
-        let access = ChangingSessionAccess([Self.firstSessionId, Self.secondSessionId])
-        let graph = Self.graph(of: fixture, accessSource: access)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
-        var external = try await Self.subscribe(to: graph, after: before, viewer: access.viewer)
-
-        try await fixture.takeFirst()
-        let first = try await external.nextChange()
-        access.set([Self.secondSessionId])
-        try await fixture.takeFirst()
-        try await fixture.takeSecond()
-        let next = try await external.nextChange()
-
-        #expect(first.sessionId == Self.firstSessionId)
-        #expect(next.sessionId == Self.secondSessionId)
     }
 
     // MARK: - Sessions that share one key
@@ -603,7 +532,7 @@ struct SnapshotsGraphChangesTests {
     func aTakeOnASharedKeyGivesEachSessionAChange() async throws {
         let fixture = try await Fixture(keys: Self.sharedKeys)
         let graph = Self.graph(of: fixture, keys: Self.sharedKeys)
-        let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
+        let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
         var all = try await Self.subscribe(to: graph, after: before)
         var second = try await Self.subscribe(to: graph, after: before, sessionId: Self.secondSessionId)
 
@@ -640,192 +569,10 @@ struct SnapshotsGraphChangesTests {
         for sessionId in [Self.firstSessionId, Self.secondSessionId] {
             let variables: [String: Map] = ["sessionId": .string(sessionId), "index": .number(Number(index))]
             let reply = try await GraphQLReply.run(
-                Self.checkpointOwnerQuery, variables: variables, viewer: Self.deviceViewer, on: graph)
+                Self.checkpointOwnerQuery, variables: variables, viewer: .testClient, on: graph)
             #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
             #expect(try reply.object("checkpoint")["owner"] as? String == Self.secondSessionId)
         }
-    }
-
-    /// A client that sees only one session of a shared key gets the checkpoints
-    /// of the hidden session with no owner, in the query and in the change. The
-    /// owner of its own checkpoint stays.
-    @Test("an external client gets no owner that it cannot see")
-    func aHiddenOwnerIsNull() async throws {
-        let fixture = try await Fixture(keys: Self.sharedKeys)
-        let graph = Self.graph(of: fixture, keys: Self.sharedKeys)
-        let viewer = GraphQLViewer.external(owning: [Self.firstSessionId])
-        let stream = try await graph.subscribe(
-            query: "subscription { changes { owner } }", variables: [:], operationName: nil, viewer: viewer)
-        var responses = stream.makeAsyncIterator()
-
-        var owners: [String?] = []
-        for owner in [Self.secondSessionId, Self.firstSessionId] {
-            let index = try await fixture.take(owner: owner, key: Self.sharedSessionKey)
-            let change = try GraphQLReply(json: try #require(try await responses.next()))
-            owners.append(try change.object("changes")["owner"] as? String)
-            let variables: [String: Map] = [
-                "sessionId": .string(Self.firstSessionId), "index": .number(Number(index)),
-            ]
-            let reply = try await GraphQLReply.run(
-                Self.checkpointOwnerQuery, variables: variables, viewer: viewer, on: graph)
-            #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-            owners.append(try reply.object("checkpoint")["owner"] as? String)
-        }
-
-        #expect(owners == [nil, nil, Self.firstSessionId, Self.firstSessionId])
-    }
-
-    /// The number of sessions of each chain of a visibility case: a root session,
-    /// its subagent, and the subagent of that one.
-    private static let depths = 3
-
-    /// A root session, its subagent, and the subagent of that one, in a directory.
-    ///
-    /// - Parameter directory: The directory that gets the sessions.
-    /// - Returns: The sessions, the root session first.
-    private static func chain(in directory: InMemorySessionDirectory) -> [SessionSummary] {
-        var chain: [SessionSummary] = []
-        for _ in 0..<depths {
-            let parent = chain.last
-            let session = SessionsToolFixtures.summary(
-                kind: parent == nil ? .root : .subagent, parentID: parent?.id)
-            directory.register(session)
-            chain.append(session)
-        }
-        return chain
-    }
-
-    /// The client owns one root session. The folder has the checkpoints of that
-    /// session, of a hidden root session, and of a subagent and a subagent of a
-    /// subagent of each one. The `snapshots` endpoint gives each owner that
-    /// `session(id:)` gives to the same client, and no other one.
-    @Test("an external client gets each owner that the sessions endpoint shows", arguments: [false, true])
-    func theOwnerFollowsTheSessionsEndpoint(isOwnedRoot: Bool) async throws {
-        let directory = InMemorySessionDirectory()
-        let chains = [Self.chain(in: directory), Self.chain(in: directory)]
-        let root = chains[0][0].id.ulidString
-        let viewer = GraphQLViewer.external(owning: [root])
-        let keys = Dictionary(
-            uniqueKeysWithValues: chains.joined().map { ($0.id.ulidString, Self.sharedSessionKey) })
-        let fixture = try await Fixture(keys: keys)
-        let sessions = SessionsGraph.endpoint(of: directory)
-        for maker in chains[isOwnedRoot ? 0 : 1].map(\.id.ulidString) {
-            // The live owner of the root session is the maker, so the rollback
-            // has the maker as its owner too.
-            let graph = Self.graph(of: fixture, keys: keys, storeOwners: [root: maker], directory: directory)
-            let shown = try await GraphQLReply.run(
-                "query($id: ID!) { session(id: $id) { id } }", variables: ["id": .string(maker)], viewer: viewer,
-                on: sessions)
-            let expected = shown.isNull("session") ? nil : maker
-            #expect((expected != nil) == isOwnedRoot)
-            let cursor = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
-            let stream = try await graph.subscribe(
-                query: "subscription($after: String, $id: ID) { changes(after: $after, sessionId: $id) { owner } }",
-                variables: ["after": .string(cursor), "id": .string(root)], operationName: nil, viewer: viewer)
-            var responses = stream.makeAsyncIterator()
-
-            let index = try await fixture.take(owner: maker, key: Self.sharedSessionKey)
-            let change = try GraphQLReply(json: try #require(try await responses.next()))
-            let query = try await GraphQLReply.run(
-                Self.checkpointOwnerQuery,
-                variables: ["sessionId": .string(root), "index": .number(Number(index))], viewer: viewer, on: graph)
-            let list = try await GraphQLReply.run(
-                "query($id: ID!) { checkpoints(sessionId: $id) { owner } }", variables: ["id": .string(root)],
-                viewer: viewer, on: graph)
-            let rollback = try await GraphQLReply.run(
-                "mutation($input: RollbackTimelineInput!) { rollbackTimeline(input: $input) { owner } }",
-                variables: ["input": ["sessionId": .string(root), "index": 0]], viewer: viewer, on: graph)
-            // The next turn starts after the change of the rollback.
-            let rollbackChange = try GraphQLReply(json: try #require(try await responses.next()))
-
-            #expect(try change.object("changes")["owner"] as? String == expected)
-            #expect(try query.object("checkpoint")["owner"] as? String == expected)
-            #expect(try list.list("checkpoints").last?["owner"] as? String == expected)
-            #expect(try rollback.object("rollbackTimeline")["owner"] as? String == expected)
-            #expect(try rollbackChange.object("changes")["owner"] as? String == expected)
-        }
-    }
-
-    /// The client owns a root session, and can see its subagent, the subagent of
-    /// that one, and a session that the root session started in a different
-    /// folder. It reads only the timeline of the session that it owns, with and
-    /// without the directory: the timeline of the other folder has the files of
-    /// hidden sessions.
-    @Test("the session directory opens no timeline to an external client", arguments: [false, true])
-    func theDirectoryOpensNoTimeline(hasDirectory: Bool) async throws {
-        let directory = InMemorySessionDirectory()
-        let chain = Self.chain(in: directory)
-        let started = SessionsToolFixtures.summary(startedBy: chain[0].id)
-        directory.register(started)
-        let root = chain[0].id.ulidString
-        let others = (chain.dropFirst() + [started]).map(\.id.ulidString)
-        var keys = Dictionary(uniqueKeysWithValues: chain.map { ($0.id.ulidString, Self.sharedSessionKey) })
-        keys[started.id.ulidString] = Self.secondSessionKey
-        let fixture = try await Fixture(keys: keys)
-        let graph = Self.graph(of: fixture, keys: keys, directory: hasDirectory ? directory : nil)
-        let viewer = GraphQLViewer.external(owning: [root])
-        let sessions = SessionsGraph.endpoint(of: directory)
-        var external = try await graph.subscribe(
-            query: "subscription { changes { sessionId } }", variables: [:], operationName: nil, viewer: viewer
-        ).makeAsyncIterator()
-
-        // The last checkpoint is of the root session, so its change comes last.
-        for maker in others + [root] {
-            let index = try await fixture.take(owner: maker, key: try #require(keys[maker]))
-            for id in [maker, root] {
-                let variables: [String: Map] = ["sessionId": .string(id), "index": .number(Number(index))]
-                let list = try await GraphQLReply.run(
-                    "query($sessionId: ID!) { checkpoints(sessionId: $sessionId) { index } }",
-                    variables: ["sessionId": .string(id)], viewer: viewer, on: graph)
-                let one = try await GraphQLReply.run(
-                    Self.checkpointQuery, variables: variables, viewer: viewer, on: graph)
-                let isReadable = id == root
-                #expect(try list.list("checkpoints").isEmpty == !isReadable)
-                if !isReadable { #expect(one.isNull("checkpoint")) }
-            }
-            let shown = try await GraphQLReply.run(
-                "query($id: ID!) { session(id: $id) { id } }", variables: ["id": .string(maker)], viewer: viewer,
-                on: sessions)
-            #expect(!shown.isNull("session"))
-        }
-        // Each take of the shared key gives one change to the root session.
-        for _ in chain {
-            let change = try GraphQLReply(json: try #require(try await external.next()))
-            #expect(try change.object("changes")["sessionId"] as? String == root)
-        }
-    }
-
-    /// A read of the directory that fails is a fault of the machine. The client
-    /// then sees less, and the query gives its answer.
-    @Test("a directory that fails gives no owner to an external client, and the checkpoint stays")
-    func aFailedDirectoryGivesNoOwner() async throws {
-        let backing = InMemorySessionDirectory()
-        let chain = Self.chain(in: backing)
-        let (root, subagent) = (chain[0].id.ulidString, chain[1].id.ulidString)
-        let keys = [root: Self.sharedSessionKey, subagent: Self.sharedSessionKey]
-        let fixture = try await Fixture(keys: keys)
-        let failure = SessionReadFailure()
-        let graph = Self.graph(
-            of: fixture, keys: keys, directory: ForwardingSessionDirectory(backing: backing, readFailure: failure))
-        var device = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer))
-        let index = try await fixture.take(owner: subagent, key: Self.sharedSessionKey)
-        // The feed read the directory before it gave the change.
-        _ = try await device.nextChange()
-
-        var owners: [String?] = []
-        for fails in [true, false] {
-            if fails { failure.arm() }
-            let reply = try await GraphQLReply.run(
-                Self.checkpointOwnerQuery,
-                variables: ["sessionId": .string(root), "index": .number(Number(index))],
-                viewer: .external(owning: [root]), on: graph)
-            #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-            owners.append(try reply.object("checkpoint")["owner"] as? String)
-        }
-
-        #expect(!failure.isWaiting)
-        #expect(owners == [nil, subagent])
     }
 
     // MARK: - Host sessions over Router sessions
@@ -851,7 +598,7 @@ struct SnapshotsGraphChangesTests {
         let fixture = try await Fixture(keys: Self.routerKeys)
         let graph = Self.graph(of: fixture, keys: Self.hostKeys, hostSessions: Self.hostOfRouter)
         var subscription = try await Self.subscribe(
-            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer))
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient))
 
         let index = try await fixture.take(owner: Self.secondSessionId, key: Self.sharedSessionKey)
         let marker = try await fixture.take(owner: Self.firstSessionId, key: Self.sharedSessionKey)
@@ -864,7 +611,7 @@ struct SnapshotsGraphChangesTests {
         #expect(next == Self.added(cursor: next.cursor, sessionId: Self.hostSessionId, id: markerId))
         let variables: [String: Map] = ["sessionId": .string(Self.hostSessionId), "index": .number(Number(index))]
         let reply = try await GraphQLReply.run(
-            Self.checkpointOwnerQuery, variables: variables, viewer: Self.deviceViewer, on: graph)
+            Self.checkpointOwnerQuery, variables: variables, viewer: .testClient, on: graph)
         #expect(try reply.object("checkpoint")["owner"] as? String == Self.hostSessionId)
     }
 
@@ -883,7 +630,7 @@ struct SnapshotsGraphChangesTests {
         let input: Map = ["sessionId": .string(Self.hostSessionId), "index": .number(0)]
         let reply = try await GraphQLReply.run(
             "mutation($input: RollbackTimelineInput!) { rollbackTimeline(input: $input) { id owner } }",
-            variables: ["input": input], viewer: Self.deviceViewer, on: graph)
+            variables: ["input": input], viewer: .testClient, on: graph)
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
         let checkpoint = try reply.object("rollbackTimeline")
