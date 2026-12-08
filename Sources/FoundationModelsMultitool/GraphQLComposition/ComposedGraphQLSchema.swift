@@ -1,0 +1,64 @@
+// The one GraphQL schema of the catalog groups (M3 of the unified namespace;
+// Extras SHARED-SURFACES, "The unified namespace", parts 4, 5 and 7; the half
+// of Multitool, section 2).
+//
+// The composition reads only the STATIC SDL of each group, so it runs with no
+// session and no model: a host composes the schema with it, and the doctor
+// of a host checks the groups with the same path.
+//
+// A run of a document delegates each group selection to the endpoint of its
+// package (`ComposedGraphQLSchema+Run.swift`).
+
+import FoundationModelsExtras
+import GraphQL
+
+/// The one GraphQL schema of some catalog groups: a root `Query` and a root
+/// `Mutation` with one field for each group (`notes: NotesQuery!`), the group
+/// types, the root `Subscription` with the feeds of the groups, and the merged
+/// types of the packages.
+public struct ComposedGraphQLSchema: Sendable {
+    /// The composed schema. Introspection runs on it.
+    public let schema: GraphQLSchema
+
+    /// The groups of the schema, in the order of their names.
+    public let groups: [GraphQLCatalogGroup]
+
+    /// Composes the one schema from the static SDL of each group.
+    ///
+    /// Equal definitions of one type merge; their descriptions are not
+    /// compared, and the description of the group that comes first by name
+    /// stays. The composition calls no endpoint resolver of a group.
+    ///
+    /// - Parameter groups: The groups, in any order.
+    /// - Throws: ``GraphQLCompositionError/duplicateGroup(name:)`` for two groups of one name,
+    ///   ``GraphQLCompositionError/invalidGroupSchema(group:reason:)`` for a group SDL that does not build,
+    ///   ``GraphQLCompositionError/missingPackageField(group:field:packageField:)`` for a group field or a feed with
+    ///   no package root field, ``GraphQLCompositionError/typeClash(type:groups:)`` for two different definitions of
+    ///   one type, and ``GraphQLCompositionError/invalidComposedSchema(reason:)`` when the composed SDL does not
+    ///   build.
+    public init(groups: [GraphQLCatalogGroup]) throws(GraphQLCompositionError) {
+        let sortedGroups = groups.sorted { first, second in first.name < second.name }
+        if let duplicate = zip(sortedGroups, sortedGroups.dropFirst()).first(where: { $0.name == $1.name }) {
+            throw .duplicateGroup(name: duplicate.0.name)
+        }
+        let packages = try sortedGroups.map { group throws(GraphQLCompositionError) in
+            try GroupPackageSchema(group: group)
+        }
+        let reservedNames = Dictionary(
+            sortedGroups.flatMap { group in [(group.queryTypeName, group.name), (group.mutationTypeName, group.name)] }
+        ) { first, _ in first }
+        let merge = try GroupTypeMerge(packages: packages, reservedNames: reservedNames)
+        let sdl = try ComposedGraphQLSDL(packages: packages, merge: merge).text
+        do {
+            schema = try buildSchema(source: sdl)
+        } catch {
+            throw .invalidComposedSchema(reason: GraphQLCompositionError.reason(of: error))
+        }
+        self.groups = sortedGroups
+    }
+
+    /// The composed schema in SDL.
+    public var sdl: String {
+        printSchema(schema: schema)
+    }
+}
