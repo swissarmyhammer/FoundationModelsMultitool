@@ -265,7 +265,7 @@ struct MCPServersGraphResolver: Sendable {
     ///
     /// - Parameters:
     ///   - context: The context of the call.
-    ///   - arguments: The query and the page.
+    ///   - arguments: The query, the filter and the page.
     /// - Returns: The page.
     /// - Throws: `INVALID_QUERY`, `INVALID_CURSOR` or `INVALID_PAGE_SIZE` for a search that is not
     ///   valid, and an error of the storage.
@@ -274,11 +274,11 @@ struct MCPServersGraphResolver: Sendable {
     ) async throws -> MCPServersGraphSearchPage {
         try await context.coded {
             let page = try await MCPServerSearch.page(
-                of: try await context.registry.list(), query: arguments.query, limit: arguments.first,
+                in: context.registry, query: arguments.query, filter: arguments.filter, limit: arguments.first,
                 cursor: arguments.after)
             let servers = try await MCPServersGraphServer.servers(of: page.items, in: context.registry)
             return MCPServersGraphSearchPage(
-                items: servers.map { MCPServersGraphSearchItem(item: $0, snippets: []) },
+                rows: page.rows, items: servers.map { MCPServersGraphSearchItem(item: $0, snippets: []) },
                 nextCursor: page.nextCursor, unknownKeys: page.unknownKeys, total: page.total)
         }
     }

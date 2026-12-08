@@ -19,10 +19,13 @@ struct MCPServerPage: Sendable {
     /// A page that is not empty has none.
     var unknownKeys: [String] = []
 
-    /// The count of the servers that match the request (`Page.total`): a
-    /// number for the list, which holds each server, and `nil` for a search,
-    /// because the page of the registry search gives no count.
+    /// The count of the servers that match the request (`Page.total`): of
+    /// the list, or of the search, which counts its matches before the cut.
     var total: Int?
+
+    /// The row of each server of a search in the unified search, in the order
+    /// of `items`. The list has none.
+    var rows: [SearchRow] = []
 }
 
 /// The list of the servers: the pages of `list mcp servers` and of
@@ -109,35 +112,49 @@ struct MCPServerMetadata: SearchableMetadata, Hashable {
     }
 }
 
-/// The search of the servers.
+/// The search of the servers: the standard `search` of the group, through
+/// `searchPage` of the metadata registry.
 enum MCPServerSearch {
-    /// One page of the servers that match `query`, the best match first.
+    /// The name of the search in the identity of its cursors: the root field.
+    static let name = "searchMCPServers"
+
+    /// The noun of a row of the unified search.
+    static let nouns = "mcp servers"
+
+    /// The one text of the argument `filter` of the search, in the tool and in
+    /// the endpoint.
+    static let filterText =
+        "Optional. A query that only tests: a server that does not match it is not in the result, and its "
+        + "words do not rank. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of "
+        + "another query or filter."
+
+    /// One page of the servers that match `query` and `filter`, the best match
+    /// first, with the one searcher of `registry`
+    /// (``MCPServerRegistry/searchPage(query:filter:first:after:)``).
     ///
     /// - Parameters:
-    ///   - servers: The servers.
+    ///   - registry: The registry of the servers, which keeps the searcher.
     ///   - query: The query, in the syntax of the metadata registry.
+    ///   - filter: A query that only tests, or `nil` or a blank text for none.
     ///   - limit: The most items, or `nil` for the size of `ListPaging`.
     ///   - cursor: The cursor of the page before, or `nil`.
-    /// - Returns: The page.
-    /// - Throws: `SearchQueryError` for a query that does not parse, and
-    ///   `PageError` for a cursor of another query and for a limit below 1.
+    /// - Returns: The page, with `total` and one row of the unified search for
+    ///   each server.
+    /// - Throws: `SearchQueryError` (`INVALID_QUERY`) for a query or a filter that
+    ///   does not parse, `PageError` (`INVALID_CURSOR`) for a cursor of another
+    ///   query, filter or list and (`INVALID_PAGE_SIZE`) for a size below 1, and
+    ///   an error of the storage.
     static func page(
-        of servers: [MCPServerEntry], query: String, limit: Int?, cursor: String?
+        in registry: MCPServerRegistry, query: String, filter: String?, limit: Int?, cursor: String?
     ) async throws -> MCPServerPage {
         let parsed = try FoundationModelsMetadataRegistry.SearchQuery(parsing: query, timeZone: .current)
-        let count = try PageRequest(size: limit, cursor: nil).size
-        let place = cursor.map(SearchCursor.init)
-        if case .some(.none) = place {
-            throw PageError.invalidCursor
+        let filterQuery = try CatalogListFilter.text(of: filter).map {
+            try FoundationModelsMetadataRegistry.SearchQuery(parsing: $0, timeZone: .current)
         }
-        let searcher = MetadataSearcher(items: servers.map(MCPServerMetadata.init), mode: .retrieval, embedder: nil)
-        do {
-            let page = try await searcher.search(query: parsed, limit: count, snippetLength: nil, cursor: place ?? nil)
-            return MCPServerPage(
-                items: page.hits.map(\.item.entry), nextCursor: page.next?.description, unknownKeys: page.unknownKeys)
-        } catch is SearchCursorMismatch {
-            throw PageError.invalidCursor
-        }
+        let page = try await registry.searchPage(query: parsed, filter: filterQuery, first: limit, after: cursor)
+        return MCPServerPage(
+            items: page.items.map(\.item.entry), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys,
+            total: page.total, rows: page.items.map { $0.row(noun: nouns) })
     }
 }
 

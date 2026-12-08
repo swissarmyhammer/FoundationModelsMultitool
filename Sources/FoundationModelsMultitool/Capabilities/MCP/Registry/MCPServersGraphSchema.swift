@@ -44,6 +44,8 @@ struct MCPServersGraphAPI: API {
         try SchemaBuilder(MCPServersGraphResolver.self, MCPServersGraphContext.self)
             .addToolkitScalars()
             .addToolkitIDScalar()
+            // `SearchRow`, the shared row type of the unified search, for `MCPServerSearchPage`.
+            .addUnifiedSearchTypes()
             .addDiagnostics(at: MCPServersGraphResolver.diagnostics)
             .add {
                 transportEnum()
@@ -75,16 +77,18 @@ struct MCPServersGraphAPI: API {
                     Argument("id", at: \.id).description(idDescription)
                 }
                 .description("One MCP server, or null when no server has the id.")
-                Field("searchMCPServers", at: MCPServersGraphResolver.searchMCPServers) {
+                Field(MCPServerSearch.name, at: MCPServersGraphResolver.searchMCPServers) {
                     Argument("query", at: \.query)
                         .description(FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
+                    Argument(PageList.filterArgument, at: \.filter).description(MCPServerSearch.filterText)
                     Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                         .description(firstDescription)
                     Argument("after", at: \.after).description(afterDescription)
                 }
                 .description(
-                    "One page of the MCP servers that match a query, the best match first. INVALID_QUERY for a "
-                        + "query that does not parse, INVALID_CURSOR for a cursor of another query.")
+                    "One page of the MCP servers that match a query and a filter, the best match first. "
+                        + "INVALID_QUERY for a query or a filter that does not parse, INVALID_CURSOR for a cursor "
+                        + "of another query or filter.")
                 Field("cursor", at: MCPServersGraphResolver.cursor)
                     .description(GraphQLChangeFeedText.cursor)
             }
@@ -236,9 +240,13 @@ struct MCPServersGraphAPI: API {
             Field("items", at: \.items).description("The servers of the page, the best match first.")
             Field("nextCursor", at: \.nextCursor).description("The cursor of the next page, or null on the last page.")
             Field("unknownKeys", at: \.unknownKeys)
-                .description("The metadata keys of the query that no server has. Show them when the page is empty.")
+                .description(
+                    "The metadata keys of the query or of the filter that no server has. Show them when the page is "
+                        + "empty.")
             Field(GraphQLPage.totalField, at: \.total)
-                .description("The count of the servers that match the query, or null: a search does not count them.")
+                .description("The count of the servers that match the query and the filter.")
+            Field("rows", at: \.rows)
+                .description("The row of each server of the page in the unified search, in the order of items.")
         }
         .description("One page of a search of the MCP servers.")
     }

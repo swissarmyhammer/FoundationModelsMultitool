@@ -6,6 +6,72 @@ scalar DateTime
 """Any JSON value. The keys of each object are in sorted order."""
 scalar JSON
 
+"""
+One row of the unified search: one item of a noun that matches the query.
+"""
+type SearchRow {
+  """The id of the item."""
+  id: ID!
+
+  """The noun, for example skill."""
+  noun: String!
+
+  """The title of the item."""
+  title: String!
+
+  """A short text of the item that shows the match. Null when none."""
+  snippet: String
+
+  """The keys of the item that the query matches."""
+  matchedKeys: [String!]!
+}
+
+"""One section of the unified search: the rows of one noun."""
+type SearchSection {
+  """The noun, for example skill."""
+  noun: String!
+
+  """The rows of the section, in the order of the search of the noun."""
+  rows: [SearchRow!]!
+
+  """
+  The cursor of the next rows of the noun, for the argument after. Null when no more rows follow.
+  """
+  nextCursor: String
+
+  """
+  The number of the rows that match. Null when the noun does not count them.
+  """
+  total: Int
+
+  """The error of the search of the noun. Null when it did not fail."""
+  error: SectionError
+}
+
+"""
+The error of one section: the search of its noun failed, and the other sections stay.
+"""
+type SectionError {
+  """The code of the error, in UPPER_SNAKE."""
+  code: String!
+
+  """The text of the error."""
+  message: String!
+}
+
+"""
+The result of the unified search: one section for each noun that has rows or an error.
+"""
+type SearchResult {
+  """
+  The sections, in the fixed order of the groups. A noun with no row and no error has no section.
+  """
+  sections: [SearchSection!]!
+
+  """The filter keys that no section knows, sorted."""
+  unknownKeys: [String!]!
+}
+
 """How serious a diagnostic is."""
 enum DiagnosticSeverity {
   """The item does not load."""
@@ -178,14 +244,17 @@ type MCPServerSearchPage {
   nextCursor: String
 
   """
-  The metadata keys of the query that no server has. Show them when the page is empty.
+  The metadata keys of the query or of the filter that no server has. Show them when the page is empty.
   """
   unknownKeys: [String!]!
 
-  """
-  The count of the servers that match the query, or null: a search does not count them.
-  """
+  """The count of the servers that match the query and the filter."""
   total: Int
+
+  """
+  The row of each server of the page in the unified search, in the order of items.
+  """
+  rows: [SearchRow!]!
 }
 
 """
@@ -359,13 +428,18 @@ type Query {
   ): MCPServer
 
   """
-  One page of the MCP servers that match a query, the best match first. INVALID_QUERY for a query that does not parse, INVALID_CURSOR for a cursor of another query.
+  One page of the MCP servers that match a query and a filter, the best match first. INVALID_QUERY for a query or a filter that does not parse, INVALID_CURSOR for a cursor of another query or filter.
   """
   searchMCPServers(
     """
     The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
     """
     query: String!
+
+    """
+    Optional. A query that only tests: a server that does not match it is not in the result, and its words do not rank. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another query or filter.
+    """
+    filter: String
 
     """The most servers of the page. The default is 10."""
     first: Int = 10
