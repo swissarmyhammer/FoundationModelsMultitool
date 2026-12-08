@@ -199,8 +199,8 @@ struct MCPServersToolContext: Sendable {
             return refusal.text
         } catch let refusal as any CodedError {
             // A refusal of a query, a page or a tag edit: `INVALID_QUERY`, `INVALID_CURSOR`, `INVALID_PAGE_SIZE`
-            // or `INVALID_TAGS`.
-            return "\(refusal.code): \(refusal.message)"
+            // or `INVALID_TAGS`. A model reads the correction of the error when it has one, and else its message.
+            return "\(refusal.code): \(refusal.correction ?? refusal.message)"
         } catch {
             return "The change of the MCP servers failed: \(error.localizedDescription). Nothing changed."
         }

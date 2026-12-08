@@ -662,7 +662,7 @@ struct MCPServersCatalogTests {
             #"mutation { updateMCPServer(input: {id: "github", addTags: ["x"], removeTags: ["x"]}) { tags } }"#)
 
         let refusal = TagEditError.inBothLists(tag: "x")
-        #expect(tool == "\(refusal.code): \(refusal.message)", "tool: \(tool)")
+        #expect(tool == "\(refusal.code): \(refusal.correction ?? refusal.message)", "tool: \(tool)")
         #expect(reply.codes == [CatalogTags.Code.invalidTags])
         #expect(try await setup.registry.server(named: "github")?.tags == ["kept"])
     }
