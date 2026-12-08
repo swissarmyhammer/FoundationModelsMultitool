@@ -55,8 +55,10 @@ enum SessionNames {
 
     /// The table of the noun `session`.
     ///
-    /// `archive` is an alias of `remove`, as the catalog contract says, and
-    /// `rename` is an alias of `edit`: `rename session` is `edit session` with
+    /// `archive` is an alias of `remove`, the old verb of this tool. The
+    /// session table of Extras now gives `trash` in its place, and this tool
+    /// does not take `trash` yet. `rename` is an alias of `edit`:
+    /// `rename session` is `edit session` with
     /// the same `id` and `title`.
     static let session: NounAliasTable = {
         let parameters = sessionKey

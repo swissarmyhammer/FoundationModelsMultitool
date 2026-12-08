@@ -56,9 +56,9 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphPage {
         let query = try (arguments.filter ?? SessionsGraphFilter()).query()
         let cursor = try SessionsGraphInput.cursor(arguments.after)
-        let includesArchived = query.state == .archived
+        let includesArchived = query.state == .trashed
         let page = try await context.sessions.page(matching: query, after: cursor, size: query.limit) { summary in
-            includesArchived || summary.state != .archived
+            includesArchived || summary.state != .trashed
         }
         return SessionsGraphPage(
             sessions: page.summaries.map(SessionsGraphSession.init), nextCursor: page.nextCursor?.ulidString)

@@ -214,28 +214,41 @@ struct ForwardingSessionDirectory: SessionDirectory {
         try await backing.message(id, to: recipient)
     }
 
-    /// Archives a session in the backing directory.
+    /// Moves a session to the Trash in the backing directory.
     ///
     /// - Parameters:
     ///   - id: The session id.
-    ///   - archiver: The session or the user that archives it.
-    /// - Returns: The summary of the archived session.
+    ///   - mover: The session or the user that moves it.
+    /// - Returns: The summary of the session in the Trash.
     /// - Throws: The error of the backing directory.
-    func archive(_ id: ULID, by archiver: SessionMessageSender) async throws -> SessionSummary {
+    func trash(_ id: ULID, by mover: SessionMessageSender) async throws -> SessionSummary {
         targets?.add(id)
-        return try await backing.archive(id, by: archiver)
+        return try await backing.trash(id, by: mover)
     }
 
-    /// Unarchives a session in the backing directory.
+    /// Takes a session out of the Trash in the backing directory.
     ///
     /// - Parameters:
     ///   - id: The session id.
-    ///   - unarchiver: The session or the user that unarchives it.
+    ///   - mover: The session or the user that moves it.
     /// - Returns: The summary of the session after the call.
     /// - Throws: The error of the backing directory.
-    func unarchive(_ id: ULID, by unarchiver: SessionMessageSender) async throws -> SessionSummary {
+    func putBack(_ id: ULID, by mover: SessionMessageSender) async throws -> SessionSummary {
         targets?.add(id)
-        return try await backing.unarchive(id, by: unarchiver)
+        return try await backing.putBack(id, by: mover)
+    }
+
+    /// Deletes sessions in the Trash of the backing directory.
+    ///
+    /// - Parameters:
+    ///   - ids: The sessions to delete, or `nil` for each session in the
+    ///     Trash.
+    ///   - mover: The session or the user that empties the Trash.
+    /// - Returns: The ids of the deleted sessions.
+    /// - Throws: The error of the backing directory.
+    func emptyTrash(_ ids: [ULID]?, by mover: SessionMessageSender) async throws -> [ULID] {
+        ids?.forEach { targets?.add($0) }
+        return try await backing.emptyTrash(ids, by: mover)
     }
 
     /// The events of the backing directory.

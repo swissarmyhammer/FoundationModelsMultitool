@@ -251,11 +251,27 @@ enum SessionsToolInput {
 
     /// The work state of `text`, or `nil` for no text.
     ///
-    /// - Parameter text: A state, in any letter case.
+    /// - Parameter text: A state, in any letter case, as ``stateName(of:)``
+    ///   gives it.
     /// - Returns: The state, or `nil` when `text` is `nil`.
     /// - Throws: ``SessionsRefusal`` for a text that names no state.
     static func state(_ text: String?) throws(SessionsRefusal) -> SessionState? {
-        try value(of: text, among: SessionState.allCases, parameter: SessionsToolText.stateParameter)
+        try value(
+            of: text, among: SessionState.allCases, named: stateName(of:), parameter: SessionsToolText.stateParameter)
+    }
+
+    /// The name of the state `archived` in the tool: the name of
+    /// `SessionState.trashed`.
+    static let archivedStateName = "archived"
+
+    /// The name of a work state in the tool: the raw value of the state, and
+    /// ``archivedStateName`` for `SessionState.trashed`. The tool keeps the
+    /// name `archived` for a session in the Trash of the directory.
+    ///
+    /// - Parameter state: The state of the directory.
+    /// - Returns: The name.
+    static func stateName(of state: SessionState) -> String {
+        state == .trashed ? archivedStateName : state.rawValue
     }
 
     /// The agent id of `text`, or `nil` for no text or a blank text.
@@ -372,7 +388,9 @@ enum SessionsToolInput {
         _ filter: SessionQuery, includeRecorded: Bool?, limit: Int?
     ) -> SessionQuery {
         var query = filter
-        query.includesRecorded = (includeRecorded ?? false) || filter.state == .archived
+        query.includesRecorded = (includeRecorded ?? false) || filter.state == .trashed
+        // A query with the recorded sessions also reads the Trash, as it did before the Trash.
+        query.trashed = query.includesRecorded ? nil : false
         query.limit = listLimit(limit)
         return query
     }
@@ -388,14 +406,29 @@ enum SessionsToolInput {
     private static func value<Value: RawRepresentable>(
         of text: String?, among values: [Value], parameter: String
     ) throws(SessionsRefusal) -> Value? where Value.RawValue == String {
+        try value(of: text, among: values, named: \.rawValue, parameter: parameter)
+    }
+
+    /// The case of `values` whose name is `text`, in any letter case.
+    ///
+    /// - Parameters:
+    ///   - text: The text of the argument, or `nil`.
+    ///   - values: Each case of the type.
+    ///   - name: The name of a case in the tool.
+    ///   - parameter: The name of the argument, for the corrective.
+    /// - Returns: The case, or `nil` when `text` is `nil`.
+    /// - Throws: ``SessionsRefusal`` for a text that names no case.
+    private static func value<Value>(
+        of text: String?, among values: [Value], named name: (Value) -> String, parameter: String
+    ) throws(SessionsRefusal) -> Value? {
         guard let text else {
             return nil
         }
         let wanted = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard let match = values.first(where: { $0.rawValue.lowercased() == wanted }) else {
+        guard let match = values.first(where: { name($0).lowercased() == wanted }) else {
             throw SessionsRefusal(
                 .invalidSession,
-                SessionsToolText.unknownValue(text, parameter: parameter, allowed: values.map(\.rawValue)))
+                SessionsToolText.unknownValue(text, parameter: parameter, allowed: values.map(name)))
         }
         return match
     }

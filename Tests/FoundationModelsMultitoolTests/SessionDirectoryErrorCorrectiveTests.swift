@@ -19,7 +19,7 @@ struct SessionDirectoryErrorCorrectiveTests {
 
     /// An archived session names the session and says that it is archived.
     @Test func anArchivedSessionNamesTheSession() {
-        let text = SessionsToolText.corrective(for: .archivedSession(Self.sessionID))
+        let text = SessionsToolText.corrective(for: .trashedSession(Self.sessionID))
 
         #expect(text.contains(Self.sessionID.ulidString), "text was: \(text)")
         #expect(text.contains("archived"), "text was: \(text)")
@@ -53,7 +53,7 @@ struct SessionDirectoryErrorCorrectiveTests {
 
     /// Each new error has the code of its refusal.
     @Test func eachForkErrorHasItsCode() {
-        #expect(SessionsGraphResolver.refusalKind(of: .archivedSession(Self.sessionID))?.rawValue == "ARCHIVED_SESSION")
+        #expect(SessionsGraphResolver.refusalKind(of: .trashedSession(Self.sessionID))?.rawValue == "ARCHIVED_SESSION")
         #expect(
             SessionsGraphResolver.refusalKind(of: .forkCutOutOfRange(.lastCompletedTurn))?.rawValue
                 == "FORK_CUT_OUT_OF_RANGE")

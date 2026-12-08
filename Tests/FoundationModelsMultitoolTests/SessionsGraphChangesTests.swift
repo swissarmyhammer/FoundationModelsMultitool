@@ -271,7 +271,7 @@ struct SessionsGraphChangesTests {
     /// - Throws: What the directory throws.
     private static func archive(_ sessions: [SessionSummary], in directory: InMemorySessionDirectory) async throws {
         for session in sessions {
-            _ = try await directory.archive(session.id, by: .user(clientID: deviceClientId))
+            _ = try await directory.trash(session.id, by: .user(clientID: deviceClientId))
         }
     }
 
@@ -291,7 +291,7 @@ struct SessionsGraphChangesTests {
         let before = try await GraphQLReply.cursor(of: graph, viewer: Self.deviceViewer)
         var subscription = try await Self.subscribe(to: graph, after: before)
 
-        _ = try await directory.unarchive(target.id, by: .user(clientID: Self.deviceClientId))
+        _ = try await directory.putBack(target.id, by: .user(clientID: Self.deviceClientId))
         try await Self.mark(marker, in: directory)
         let changes = [
             try await subscription.nextChange(), try await subscription.nextChange(),
@@ -356,7 +356,7 @@ struct SessionsGraphChangesTests {
         var device = try await Self.subscribe(to: graph, after: before)
 
         for session in [stranger, owned] {
-            _ = try await directory.unarchive(session.id, by: .user(clientID: Self.deviceClientId))
+            _ = try await directory.putBack(session.id, by: .user(clientID: Self.deviceClientId))
         }
         var externalChanges: [Change] = []
         for _ in 0..<Self.changesOfAnUnarchive {

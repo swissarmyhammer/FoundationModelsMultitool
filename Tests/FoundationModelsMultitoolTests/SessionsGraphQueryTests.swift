@@ -854,7 +854,7 @@ struct SessionsGraphQueryTests {
     @Test("state ARCHIVED finds the archived sessions, which are not live")
     func archivedStateFindsRecordedSessions() async throws {
         let tree = Tree()
-        _ = try await tree.directory.archive(tree.stranger.id, by: .user(clientID: Self.deviceClientId))
+        _ = try await tree.directory.trash(tree.stranger.id, by: .user(clientID: Self.deviceClientId))
 
         let ids = try Self.ids(of: await Self.sessions(filter: ["state": "ARCHIVED"], on: tree.graph))
 
