@@ -103,7 +103,10 @@ struct FilesGraphTreeRoot: Sendable {
     ///   - sessionFolder: The session folder.
     ///   - excludePatterns: The host exclude patterns of the files capability.
     ///   - holder: The canonical root of the session that holds `folder`, or
-    ///     `nil` when `folder` is a root of the session.
+    ///     `nil` when no root is given: `folder` is a root of the session, or
+    ///     the root of an inner repository that ``root(at:)`` makes. Only
+    ///     `walkAndFilter` reads it, for the shown path of a file in another
+    ///     root; the resolver of the `files` endpoint uses the outer root.
     ///   - joinsLetterCase: Whether a path whose first folders are the session
     ///     folder on the disk, with another letter case, is in the session
     ///     folder. The tree of the `files` endpoint joins it, as on the main
