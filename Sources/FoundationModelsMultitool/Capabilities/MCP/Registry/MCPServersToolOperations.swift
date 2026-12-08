@@ -230,14 +230,14 @@ extension SearchMCPServers {
     description: "List each rule that a stored MCP server breaks, also for a server that does not connect, a page at a time.",
     isReadOnly: true)
 struct ListMCPServerDiagnostics {
-    /// The most findings of the page.
+    /// The most findings of the page. The shared table of the diagnostics
+    /// (`NounAliasTable.diagnostics` of Extras) gives its alias `first`.
     @Guide(description: MCPServersParameterText.limit)
-    @OperationParam(aliases: ["first"])
     var limit: Int?
 
-    /// The cursor of the page.
+    /// The cursor of the page. The shared table of the diagnostics gives its
+    /// alias `after`.
     @Guide(description: MCPServersParameterText.cursor)
-    @OperationParam(aliases: ["after"])
     var cursor: String?
 }
 

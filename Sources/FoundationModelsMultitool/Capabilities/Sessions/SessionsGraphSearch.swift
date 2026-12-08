@@ -158,10 +158,6 @@ struct SessionsGraphSearchResult: Sendable {
     /// The session, with its facts from the directory.
     let session: SessionsGraphSession
 
-    /// The score in `[0, 1]` of the first match of the session, or `nil` from a
-    /// searcher that gives only an order.
-    let score: Double?
-
     /// The number of hits of the session.
     let hitCount: Int
 
@@ -173,7 +169,6 @@ struct SessionsGraphSearchResult: Sendable {
     /// - Parameter match: The result and the facts of its session.
     init(_ match: SessionSearchMatch) {
         session = SessionsGraphSession(match.summary)
-        score = match.score
         hitCount = match.result.hitCount
         hits = match.result.hits.map(SessionsGraphSearchHit.init)
     }
@@ -185,10 +180,6 @@ struct SessionsGraphExternalSearchResult: Sendable {
     /// The session, as the index of the host gives it.
     let session: SessionsGraphExternalSession
 
-    /// The score in `[0, 1]` of the match, or `nil` from a searcher that gives
-    /// only an order.
-    let score: Double?
-
     /// The index field of the best match, or `nil`.
     let field: String?
 
@@ -198,7 +189,6 @@ struct SessionsGraphExternalSearchResult: Sendable {
     ///   it.
     init(_ match: ExternalSessionSearchMatch) {
         session = SessionsGraphExternalSession(match.session)
-        score = match.score
         field = match.result.field
     }
 }
@@ -377,10 +367,6 @@ extension SessionsGraphAPI {
             Field("session", at: \.session)
                 .description(
                     "The session, with its facts from this server now: the name, the folder, the state and the recap.")
-            Field("score", at: \.score)
-                .description(
-                    "The score from 0 to 1 of the first match of the session, or null when the search of this server "
-                        + "gives only an order. The results are always in their order.")
             Field("hitCount", at: \.hitCount).description("The number of hits. It can be more than the hits given.")
             Field("hits", at: \.hits).description("The hits of the session, the best hit first.")
         }
@@ -393,10 +379,6 @@ extension SessionsGraphAPI {
     static func externalSearchResultType() -> SchemaType {
         Type(SessionsGraphExternalSearchResult.self, as: "ExternalSessionSearchResult") {
             Field("session", at: \.session).description("The session of the other agent, as the index gives it.")
-            Field("score", at: \.score)
-                .description(
-                    "The score from 0 to 1 of the match, on the scale of the score of SessionSearchResult, or null "
-                        + "when the search of this server gives only an order.")
             Field("field", at: \.field)
                 .description(
                     "The index field of the best match: title, firstPrompt, lastPrompt, cwd or gitBranch. Null for "

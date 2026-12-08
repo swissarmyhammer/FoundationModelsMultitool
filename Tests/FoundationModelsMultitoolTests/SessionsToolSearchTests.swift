@@ -38,6 +38,10 @@ struct SessionsToolSearchTests {
         the branch.
         """
 
+    /// The source ids of the external sessions of the order case, in the
+    /// rank order of the searcher, which is not the order of the names.
+    private static let rankedExternalIDs = ["external-c", "external-a", "external-b"]
+
     /// The line after the sessions of other agents in an answer.
     private static let externalAdviceLine = """
         To read a session of another agent, use read external session with its source and its id.
@@ -159,7 +163,7 @@ struct SessionsToolSearchTests {
     /// - Returns: The page.
     private static func page(of session: ULID, hits: [SessionSearchHit]) -> SessionSearchPage {
         SessionSearchPage(
-            sessions: [SessionSearchResult(session: session, score: 1, hitCount: hitCount, hits: hits)],
+            sessions: [SessionSearchResult(session: session, hitCount: hitCount, hits: hits)],
             nextCursor: nil, unavailableFolders: [])
     }
 
@@ -202,7 +206,7 @@ struct SessionsToolSearchTests {
         var page = Self.page(of: found.id, hits: [])
         page.externalSessions = [
             ExternalSessionSearchResult(
-                session: Self.externalSession, score: 0.5, field: ExternalSessionSearchResult.titleField)
+                session: Self.externalSession, field: ExternalSessionSearchResult.titleField)
         ]
         let searcher = RecordingTranscriptSearcher(page: page)
 
@@ -223,13 +227,32 @@ struct SessionsToolSearchTests {
     func onlyExternalSessionsAreNotNoMatch() async throws {
         let page = SessionSearchPage(
             sessions: [], nextCursor: nil, unavailableFolders: [],
-            externalSessions: [ExternalSessionSearchResult(session: Self.externalSession, score: 0.5, field: nil)])
+            externalSessions: [ExternalSessionSearchResult(session: Self.externalSession, field: nil)])
 
         let output = try await Self.callAsCaller(
             [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page))
 
         #expect(!output.contains("No session matches"), "output was: \(output)")
         #expect(output.contains("codex \(Self.externalSession.sourceID) "), "output was: \(output)")
+    }
+
+    @Test("search sessions keeps the order of the external sessions of the searcher: the place is the rank")
+    func theAnswerKeepsTheOrderOfTheExternalSessions() async throws {
+        let externals = Self.rankedExternalIDs.map { id in
+            var session = Self.externalSession
+            session.sourceID = id
+            return ExternalSessionSearchResult(session: session, field: nil)
+        }
+        let page = SessionSearchPage(
+            sessions: [], nextCursor: nil, unavailableFolders: [], externalSessions: externals)
+
+        let output = try await Self.callAsCaller(
+            [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page))
+
+        let lineIDs = output.split(separator: "\n").compactMap { line in
+            Self.rankedExternalIDs.first { line.hasPrefix("codex \($0) ") }
+        }
+        #expect(lineIDs == Self.rankedExternalIDs, "output was: \(output)")
     }
 
     @Test("a coded page with no externalSessions key decodes with no external session")
@@ -247,7 +270,7 @@ struct SessionsToolSearchTests {
             sessions: [], nextCursor: nil, unavailableFolders: [],
             externalSessions: [
                 ExternalSessionSearchResult(
-                    session: Self.externalSession, score: 0.5, field: ExternalSessionSearchResult.titleField)
+                    session: Self.externalSession, field: ExternalSessionSearchResult.titleField)
             ])
 
         let decoded = try JSONDecoder().decode(SessionSearchPage.self, from: try JSONEncoder().encode(page))
@@ -386,10 +409,10 @@ struct SessionsToolSearchTests {
         let externals = (1...Self.manyExternalSessions).map { number in
             var session = Self.externalSession
             session.sourceID = "external-\(number)"
-            return ExternalSessionSearchResult(session: session, score: 0.5, field: nil)
+            return ExternalSessionSearchResult(session: session, field: nil)
         }
         let searcher = PagingTranscriptSearcher(
-            sessions: [SessionSearchResult(session: found.id, score: 1, hitCount: 1, hits: [])],
+            sessions: [SessionSearchResult(session: found.id, hitCount: 1, hits: [])],
             externalSessions: externals)
         let tool = try SessionsTool(directory: directory, searcher: searcher)
         let call = Fixtures.payload(Self.searchOp, [("query", Self.queryText)])

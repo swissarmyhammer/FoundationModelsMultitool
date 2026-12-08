@@ -38,11 +38,11 @@ private struct TwoListSearcher: SessionTranscriptSearcher {
         let count = max(found.count, obeysField && givesExternal ? external.count : 0)
         return SessionSearchPage(
             sessions: found.dropFirst(offset).prefix(request.limit).map {
-                SessionSearchResult(session: $0.id, score: 1, hitCount: 0, hits: [])
+                SessionSearchResult(session: $0.id, hitCount: 0, hits: [])
             },
             nextCursor: next < count ? String(next) : nil, unavailableFolders: [],
             externalSessions: (givesExternal ? external : []).dropFirst(offset).prefix(externalLimit).map {
-                ExternalSessionSearchResult(session: $0, score: 1, field: nil)
+                ExternalSessionSearchResult(session: $0, field: nil)
             })
     }
 }
