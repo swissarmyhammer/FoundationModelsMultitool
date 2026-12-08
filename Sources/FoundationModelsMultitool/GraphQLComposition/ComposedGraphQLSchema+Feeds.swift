@@ -45,12 +45,12 @@ extension ComposedGraphQLSchema {
                 .rewrittenDocument(from: query, variables: variables, operationName: operationName)
             document = try parse(source: rewritten.text)
         } catch let error as GraphQLError {
-            return .oneResponse(
+            return .single(
                 try GraphQLResponse(result: GraphQLResult(errors: [error.codedAsParseFailure()]))
                     .json(formattedWith: formatting))
         }
         let refusal = { (errors: [GraphQLError]) throws -> AsyncThrowingStream<String, Error> in
-            .oneResponse(
+            .single(
                 try GraphQLResponse(
                     result: rewritten.codedCallerResult(from: GraphQLResult(errors: errors)),
                     rewrites: rewritten.rewrites
@@ -228,20 +228,6 @@ extension Document {
 }
 
 extension AsyncThrowingStream where Element == String, Failure == Error {
-    /// Gives a stream of one response that then ends: the response of a subscription that cannot start.
-    ///
-    /// It repeats the internal `AsyncThrowingStream.single(_:)` of Extras `GraphQLRun.swift`, which is not public.
-    /// When Extras makes it public, this function goes.
-    ///
-    /// - Parameter response: The response JSON text.
-    /// - Returns: The stream.
-    static func oneResponse(_ response: String) -> Self {
-        AsyncThrowingStream { continuation in
-            continuation.yield(response)
-            continuation.finish()
-        }
-    }
-
     /// Gives a stream that changes each response of another stream. It ends when the other stream ends, and it
     /// stops reading the other stream when the reader of this stream stops.
     ///
