@@ -443,15 +443,6 @@ enum MultitoolTelemetry {
         /// other facts stand. Level: `error`.
         case hostNameReadFailed = "host name read failed"
 
-        /// The change feed of the `sessions` endpoint, or a query or the
-        /// change feed of the `snapshots` endpoint, could not read the chain
-        /// of anchors of a session from the directory. The chain is then the
-        /// session alone. An external client that sees the session only
-        /// through an anchor gets no change of it from the `sessions`
-        /// endpoint, and no `owner` from the `snapshots` endpoint. Level:
-        /// `error`.
-        case sessionAnchorChainReadFailed = "session anchor chain read failed"
-
         /// The report of a `shell` `execute` call is not a JSON object. The
         /// snippet then gets the text of the report and no fields. Level:
         /// `error`.

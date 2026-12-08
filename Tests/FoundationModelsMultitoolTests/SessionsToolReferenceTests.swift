@@ -196,21 +196,4 @@ struct SessionsToolReferenceTests {
         #expect(output.contains(Self.travelName), "output was: \(output)")
         #expect(sessions.allSatisfy { $0.agentID != Self.travelName })
     }
-
-    @Test("a slug of a session that the caller cannot see is not a match")
-    func aSlugOfAHiddenSessionIsNotAMatch() async throws {
-        let directory = InMemorySessionDirectory()
-        let owned = Fixtures.summary()
-        let hidden = Fixtures.summary(title: Self.apiTitle, folder: Self.otherFolder)
-        directory.register(owned)
-        directory.register(hidden)
-        let sessions = SessionsVisibility(
-            directory: directory, viewer: GraphQLViewer.external(owning: [owned.id.ulidString]))
-
-        let error = await #expect(throws: SessionsRefusal.self) {
-            try await sessions.sessionID(referencedBy: "@\(Self.apiSlug)", lookupFolder: nil)
-        }
-
-        #expect(error?.code == "NOT_FOUND")
-    }
 }

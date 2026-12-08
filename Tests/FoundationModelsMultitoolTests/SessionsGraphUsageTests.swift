@@ -202,24 +202,6 @@ struct SessionsGraphUsageTests {
         #expect(try Self.ids("recentSessions", of: reply) == Self.ids([usage.newest, usage.middle]))
     }
 
-    // MARK: - Visibility
-
-    /// An external client sees in each list only the sessions that it can
-    /// see.
-    @Test("an external viewer sees only its own sessions in the Pinned and Recent lists")
-    func anExternalViewerSeesOnlyItsSessions() async throws {
-        let usage = Usage()
-        let viewer = GraphQLViewer.external(owning: [usage.secondPin.id.ulidString, usage.middle.id.ulidString])
-
-        let pinnedReply = try await GraphQLReply.run(Self.pinnedQuery, viewer: viewer, on: usage.graph)
-        let recentReply = try await GraphQLReply.run(Self.recentQuery, viewer: viewer, on: usage.graph)
-        let pinned = try Self.ids("pinnedSessions", of: pinnedReply)
-        let recent = try Self.ids("recentSessions", of: recentReply)
-
-        #expect(pinned == Self.ids([usage.secondPin]))
-        #expect(recent == Self.ids([usage.middle]))
-    }
-
     // MARK: - The pin facts of a session
 
     /// A pinned session reads `pinned`, its pin time and its last-use time.
@@ -306,19 +288,14 @@ struct SessionsGraphUsageTests {
         #expect(try await usage.directory.summary(of: usage.newest.id)?.isPinned == true)
     }
 
-    /// An id that no session has, and a session that an external client does
-    /// not own, are `NOT_FOUND`, and nothing is pinned.
-    @Test("updateSession with pinned true of an unknown or a not-owned session is NOT_FOUND and pins nothing")
-    func pinOfANotOwnedSessionIsNotFound() async throws {
+    /// An id that no session has is `NOT_FOUND`, and nothing is pinned.
+    @Test("updateSession with pinned true of an unknown session is NOT_FOUND and pins nothing")
+    func pinOfAnUnknownSessionIsNotFound() async throws {
         let usage = Usage()
-        let viewer = GraphQLViewer.external(started: [usage.newest.id.ulidString])
 
         let unknown = try await GraphQLReply.run(Self.mutation(pinned: true, ULID()), on: usage.graph)
-        let notOwned = try await GraphQLReply.run(
-            Self.mutation(pinned: true, usage.newest.id), viewer: viewer, on: usage.graph)
 
         #expect(unknown.codes == ["NOT_FOUND"], "messages: \(unknown.messages)")
-        #expect(notOwned.codes == ["NOT_FOUND"], "messages: \(notOwned.messages)")
         #expect(try await usage.directory.summary(of: usage.newest.id)?.isPinned == false)
     }
     /// `unreadableFolders` gives the path of each recording root that the directory cannot list

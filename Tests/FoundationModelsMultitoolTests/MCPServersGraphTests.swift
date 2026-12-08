@@ -1,7 +1,6 @@
 // `MCPServersGraphTests` — the behavioral suite of the `mcpServers` GraphQL
 // endpoint: the toolkit conformance, the schema golden file, each query and
-// mutation, the coded errors, the refusal of an external client, the secrets,
-// and the change subscription.
+// mutation, the coded errors, the secrets, and the change subscription.
 //
 // Each case uses its own registry over an `InMemoryMCPServerStorage`. No case
 // reads a clock or waits for a time.
@@ -38,9 +37,6 @@ struct MCPServersGraphTests {
     /// The selection of each server that a case reads.
     private static let selection =
         "{ name enabled transport command args env { name value secret } url headers { name value secret } }"
-
-    /// The external client of a case.
-    private static let externalViewer = GraphQLViewer.external()
 
     /// The codes of the endpoint: the refusals, the codes of a search and the codes of a page.
     private static let codes =
@@ -234,21 +230,6 @@ struct MCPServersGraphTests {
 
         #expect(reply.codes == [refusal.code], "messages: \(reply.messages)")
         #expect(try await setup.storage.loadServers() == [Self.github, Self.linear])
-    }
-
-    @Test("an external client reads no MCP server, and each mutation refuses it")
-    func anExternalClientIsRefused() async throws {
-        let setup = Setup()
-
-        let list = try await GraphQLReply.run(
-            "{ mcpServers { nextCursor } }", viewer: Self.externalViewer, on: setup.graph)
-        let remove = try await GraphQLReply.run(
-            "mutation { removeMCPServer(input: {name: \"github\"}) { id } }", viewer: Self.externalViewer,
-            on: setup.graph)
-
-        #expect(list.codes == ["UNTRUSTED_CLIENT"])
-        #expect(remove.codes == ["EXTERNAL_CLIENT_READ_ONLY"])
-        #expect(try await setup.storage.loadServers().count == 2)
     }
 
     // MARK: - Changes

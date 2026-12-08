@@ -27,7 +27,7 @@ struct SessionsGraphMessageEditTests {
     private static let mutation = "updateMessage"
 
     /// A device of the user: the client of the user that sends each message.
-    private static let deviceViewer = GraphQLViewer(clientId: Fixtures.userClientID, trust: .userDevice)
+    private static let deviceViewer = GraphQLViewer(clientId: Fixtures.userClientID)
 
     /// The client id of a second device of the user.
     private static let otherClientID = "client-other-device"
@@ -43,9 +43,6 @@ struct SessionsGraphMessageEditTests {
 
     /// The code of a message or a session that the caller cannot use.
     private static let notFoundCode = "NOT_FOUND"
-
-    /// The code of a mutation that an external client cannot make.
-    private static let externalCode = "EXTERNAL_CLIENT_READ_ONLY"
 
     // MARK: - Helpers
 
@@ -124,7 +121,7 @@ struct SessionsGraphMessageEditTests {
         let target = Fixtures.summary()
         directory.register(target)
         let sent = try await Fixtures.sendUserMessages(Self.sentCount, to: target.id, in: directory)
-        let otherDevice = GraphQLViewer(clientId: Self.otherClientID, trust: .userDevice)
+        let otherDevice = GraphQLViewer(clientId: Self.otherClientID)
 
         _ = try await Self.mark(
             Self.input(of: sent[Self.markedIndex], in: target.id), viewer: Self.deviceViewer, in: directory)
@@ -155,21 +152,6 @@ struct SessionsGraphMessageEditTests {
     }
 
     // MARK: - The refusals
-
-    @Test("updateMessage from an external client is EXTERNAL_CLIENT_READ_ONLY and marks nothing")
-    func anExternalClientIsRefused() async throws {
-        let directory = InMemorySessionDirectory()
-        let target = Fixtures.summary()
-        directory.register(target)
-        let sent = try await Fixtures.sendUserMessages(Self.sentCount, to: target.id, in: directory)
-
-        let reply = try await Self.mark(
-            Self.input(of: sent[Self.markedIndex], in: target.id),
-            viewer: GraphQLViewer.external(owning: [target.id.ulidString]), in: directory)
-
-        #expect(reply.codes == [Self.externalCode])
-        #expect(try await Fixtures.unreadIDs(to: target.id, in: directory) == sent)
-    }
 
     @Test("updateMessage of the agent for another session is INVALID_SESSION and marks nothing")
     func theAgentCannotMarkAnotherSession() async throws {

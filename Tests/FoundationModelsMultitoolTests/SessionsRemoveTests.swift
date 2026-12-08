@@ -10,10 +10,8 @@ import ULID
 
 @testable import FoundationModelsMultitool
 
-/// Tests for ``RemoveSession`` and the `removeSession` mutation. The access
-/// rules of an external client that sees no session are in
-/// ``SessionsGraphMutationTests``, and the change feed is in
-/// ``SessionsGraphChangesTests``.
+/// Tests for ``RemoveSession`` and the `removeSession` mutation. The change
+/// feed is in ``SessionsGraphChangesTests``.
 @Suite("SessionsRemoveTests", .ownsTemporaryDirectories)
 struct SessionsRemoveTests {
     private typealias Fixtures = SessionsToolFixtures
@@ -79,19 +77,16 @@ struct SessionsRemoveTests {
             arguments: Fixtures.payload(editOp, [("id", id), ("archived", archived)]))
     }
 
-    /// Runs `removeSession` of one id.
+    /// Runs `removeSession` of one id as the agent.
     ///
     /// - Parameters:
     ///   - id: The session id.
-    ///   - viewer: The client, or `nil` for the agent.
     ///   - directory: The directory.
     /// - Returns: The response.
     /// - Throws: What the endpoint throws.
-    private static func remove(
-        _ id: ULID, viewer: GraphQLViewer? = nil, on directory: InMemorySessionDirectory
-    ) async throws -> GraphQLReply {
+    private static func remove(_ id: ULID, on directory: InMemorySessionDirectory) async throws -> GraphQLReply {
         try await GraphQLReply.run(
-            "mutation { removeSession(input: {id: \"\(id.ulidString)\"}) { id session { id state } } }", viewer: viewer,
+            "mutation { removeSession(input: {id: \"\(id.ulidString)\"}) { id session { id state } } }",
             on: SessionsGraph.endpoint(of: directory))
     }
 
@@ -209,20 +204,5 @@ struct SessionsRemoveTests {
 
         #expect(byGraph.answer.codes == ["ARCHIVED_SESSION"])
         #expect(byGraph.answer.messages == [byTool.answer])
-    }
-
-    @Test("an external client removes a session that it sees but does not own, as an archive of updateSession does")
-    func anExternalClientRemovesASeenSession() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let owned = Fixtures.summary()
-        let subagent = Fixtures.summary(kind: .subagent, parentID: owned.id)
-        directory.register(owned)
-        directory.register(subagent)
-
-        let reply = try await Self.remove(
-            subagent.id, viewer: GraphQLViewer.external(owning: [owned.id.ulidString]), on: directory)
-
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(try await Fixtures.summary(of: subagent.id, in: directory).state == .trashed)
     }
 }

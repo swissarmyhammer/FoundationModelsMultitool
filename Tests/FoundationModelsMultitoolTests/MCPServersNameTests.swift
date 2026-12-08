@@ -61,7 +61,7 @@ struct MCPServersNameTests {
     /// gives its value.
     private static let secretNames: Set = ["secretHeaderNames", "secretEnvNames"]
 
-    /// The names of the endpoint for a device of the user: the secret values
+    /// The names of the endpoint for a client: the secret values
     /// and the headers, whose values are keychain references.
     private static let clientNames: Set = ["headerSecrets", "envSecrets", "headers"]
 

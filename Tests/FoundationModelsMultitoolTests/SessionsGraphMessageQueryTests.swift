@@ -26,10 +26,10 @@ struct SessionsGraphMessageQueryTests {
     private static let field = "message"
 
     /// The device of the user that sends each message.
-    private static let deviceViewer = GraphQLViewer(clientId: Fixtures.userClientID, trust: .userDevice)
+    private static let deviceViewer = GraphQLViewer(clientId: Fixtures.userClientID)
 
     /// A second device of the user.
-    private static let otherDeviceViewer = GraphQLViewer(clientId: "client-other-device", trust: .userDevice)
+    private static let otherDeviceViewer = GraphQLViewer(clientId: "client-other-device")
 
     /// The count of the messages that each case sends.
     private static let sentCount = 2
@@ -117,18 +117,6 @@ struct SessionsGraphMessageQueryTests {
         let (session, _) = try await Self.sessionWithMessages(in: directory)
 
         let reply = try await Self.show(MailID(ULID()), in: session, viewer: Self.deviceViewer, directory: directory)
-
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.isNull(Self.field))
-    }
-
-    @Test("message of a session that the viewer cannot see is null")
-    func aHiddenSessionIsNull() async throws {
-        let directory = InMemorySessionDirectory()
-        let (session, sent) = try await Self.sessionWithMessages(in: directory)
-
-        let reply = try await Self.show(
-            try #require(sent.first), in: session, viewer: GraphQLViewer.external(owning: []), directory: directory)
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
         #expect(reply.isNull(Self.field))

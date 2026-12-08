@@ -198,7 +198,7 @@ struct SessionsErrorCodeTests {
 
     @Test(
         "only a wrong cursor that the caller gave is INVALID_CURSOR, and each other error is SEARCH_FAILED",
-        arguments: [nil, GraphQLViewer.external()])
+        arguments: [nil, GraphQLViewer.testClient])
     func theErrorsOfTheSearcherHaveTheirCodes(_ viewer: GraphQLViewer?) async throws {
         let cases: [(arguments: String, error: any Error, code: String)] = [
             (#", after: "bad""#, SessionSearchError.invalidCursor("bad"), "INVALID_CURSOR"),
@@ -276,54 +276,8 @@ struct SessionsErrorCodeTests {
 
     @Test("no refusal has a code that version 2 of the endpoint does not have")
     func theOldCodesAreGone() {
-        let oldCodes = Set(Self.codeCases.map(\.oldCode)).union(["UNTRUSTED_CLIENT"])
+        let oldCodes = Set(Self.codeCases.map(\.oldCode))
 
         #expect(oldCodes.isDisjoint(with: SessionsRefusal.codes))
-    }
-
-    // MARK: - The hidden sessions
-
-    /// The mutation calls of the hidden session case, with `$id` for the
-    /// reference: a pin, a remove, an archive and an unarchive.
-    static let hiddenSessionCalls = [
-        "updateSession(input: {id: $id, pinned: true})", "removeSession(input: {id: $id})",
-        "updateSession(input: {id: $id, archived: true})", "updateSession(input: {id: $id, archived: false})",
-    ]
-
-    /// The text of a call of ``hiddenSessionCalls`` that unarchives.
-    private static let unarchiveField = "archived: false"
-
-    /// The forms of a reference to a session.
-    static let referenceForms: [@Sendable (SessionSummary) -> String] = [
-        { $0.id.ulidString }, { $0.shortID }, { "@\($0.shortID)" }, { _ in "@hidden-work" },
-    ]
-
-    @Test(
-        "an external client gets one answer for a hidden session and for a session that does not exist",
-        arguments: referenceForms.indices, hiddenSessionCalls)
-    func aHiddenSessionIsAMissingSession(_ form: Int, _ call: String) async throws {
-        let owned = Fixtures.summary()
-        let hidden = Fixtures.summary(title: "hidden work")
-        let viewer = GraphQLViewer.external(owning: [owned.id.ulidString])
-        let reference = "\"\(Self.referenceForms[form](hidden))\""
-        let document = "mutation { \(call.replacingOccurrences(of: "$id", with: reference)) { id } }"
-        let empty = Fixtures.directoryWithLauncher()
-        empty.register(owned)
-        let full = Fixtures.directoryWithLauncher()
-        full.register(owned)
-        full.register(hidden)
-        if call.contains(Self.unarchiveField) {
-            _ = try await empty.trash(owned.id, by: .user(clientID: "test"))
-            _ = try await full.trash(owned.id, by: .user(clientID: "test"))
-            _ = try await full.trash(hidden.id, by: .user(clientID: "test"))
-        }
-
-        let missingReply = try await GraphQLReply.run(
-            document, viewer: viewer, on: SessionsGraph.endpoint(of: empty))
-        let hiddenReply = try await GraphQLReply.run(document, viewer: viewer, on: SessionsGraph.endpoint(of: full))
-
-        #expect(hiddenReply.codes == ["NOT_FOUND"])
-        #expect(hiddenReply.codes == missingReply.codes)
-        #expect(hiddenReply.messages == missingReply.messages)
     }
 }

@@ -27,9 +27,6 @@ struct SessionsGraphProvenanceTests {
     /// The shared fixtures of the `sessions` tool tests.
     private typealias Fixtures = SessionsToolFixtures
 
-    /// A device of the user, which owns no session.
-    private static let deviceViewer = SessionsGraphChangesTests.deviceViewer
-
     /// The number of records that each import of a case does not read.
     private static let skippedRecordCount = 3
 
@@ -94,13 +91,13 @@ struct SessionsGraphProvenanceTests {
             graph = SessionsGraph.endpoint(of: directory)
         }
 
-        /// Runs one document on ``graph`` as a device of the user.
+        /// Runs one document on ``graph`` as a client.
         ///
         /// - Parameter document: The document.
         /// - Returns: The response.
         /// - Throws: What the endpoint throws.
         func run(_ document: String) async throws -> GraphQLReply {
-            try await GraphQLReply.run(document, viewer: deviceViewer, on: graph)
+            try await GraphQLReply.run(document, viewer: .testClient, on: graph)
         }
 
         /// Imports one session with a provenance into ``directory``.

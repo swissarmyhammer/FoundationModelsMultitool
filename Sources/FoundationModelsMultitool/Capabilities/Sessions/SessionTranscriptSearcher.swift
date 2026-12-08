@@ -82,18 +82,14 @@ public struct SessionSearchRequest: Sendable, Equatable, Codable {
     /// The sessions of this server to search: no other session of this server
     /// can be in the page. The set does not filter the sessions of other agents.
     ///
-    /// They are the sessions that the caller can see and that the `@<session>`,
-    /// `#tag`, `agent:` and `folder:` tokens of the query keep. For an external
-    /// client, the set is there with no token too. The searcher must obey these
-    /// rules, because a caller must learn nothing about another session:
+    /// They are the sessions that the `@<session>`, `#tag`, `agent:` and
+    /// `folder:` tokens of the query keep. The searcher must obey these rules:
     ///
     /// - The set applies before ``limit`` and ``cursor``: a session that is not
     ///   in the set takes no place in a page, and does not make a
     ///   ``SessionSearchPage/nextCursor``.
     /// - An empty set is no session. It is not the absence of a filter.
-    /// - `nil` is each session of the server, with no filter. For the first page
-    ///   of an external client, a second request can have `nil`, and only the
-    ///   external sessions of its page are used.
+    /// - `nil` is each session of the server, with no filter.
     public var sessions: Set<ULID>?
 
     /// True to include the archived sessions (`is:archived`, or the
@@ -121,8 +117,7 @@ public struct SessionSearchRequest: Sendable, Equatable, Codable {
     ///
     /// It is true when the query has no `@<session>`, `#tag`, `agent:` or
     /// `folder:` token, the call has no folder filter, and ``session`` is `nil`.
-    /// It does not depend on ``sessions``: an external client has a set there
-    /// with no token too.
+    /// It does not depend on ``sessions``.
     public var includesExternalSessions: Bool
 
     /// Makes a request.

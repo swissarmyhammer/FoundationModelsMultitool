@@ -8,9 +8,8 @@
 // key was closed. Sessions that share a working directory share one key, so
 // the feed records one change for EACH host session of the owners of the key
 // that the host knows, whoever made the checkpoint, and each change names that
-// maker (as a host session) as its `owner`. The filters of a subscription read only the session ID of a
-// change, so a subscription filters each change for its viewer at once, and a
-// change that the viewer cannot see is never sent.
+// maker (as a host session) as its `owner`. Each caller gets each change: there
+// is one kind of connection, and a client with a valid token has full access.
 
 import Foundation
 import FoundationModelsExtras
@@ -33,10 +32,6 @@ struct SnapshotsGraphChangeEvent: Sendable {
     /// The session that made the checkpoint: ``sessionId`` itself, or another
     /// session of the same key.
     let owner: String
-
-    /// The chain of anchors of ``owner``, which the visibility rule reads for
-    /// each viewer, with no read of the directory.
-    let ownerChain: [String]
 }
 
 /// The change log of one ``SnapshotStore``, and the task that feeds it with
@@ -49,7 +44,7 @@ struct SnapshotsGraphChangeEvent: Sendable {
 /// in the log. The log has a random epoch, so a cursor of another feed, for
 /// example of an earlier run, gives `RESYNC_REQUIRED`.
 ///
-/// One store has one feed (EXTRAS-9 rule 1): ``feed(of:sessionKey:hostSession:sessions:capacity:)``
+/// One store has one feed (EXTRAS-9 rule 1): ``feed(of:sessionKey:hostSession:capacity:)``
 /// gives the same instance for each endpoint over the same store. Each
 /// endpoint and the context of each call hold the feed, so a running
 /// subscription keeps its feed. The task holds the log
@@ -68,7 +63,7 @@ final class SnapshotsGraphChangeFeed: Sendable {
 
     /// Makes the feed of a store, subscribes to the change stream of the
     /// store, and starts to read it. A caller outside this type gets the feed
-    /// with ``feed(of:sessionKey:hostSession:sessions:capacity:)``, which makes one for each store.
+    /// with ``feed(of:sessionKey:hostSession:capacity:)``, which makes one for each store.
     ///
     /// - Parameters:
     ///   - store: The store.
@@ -76,22 +71,19 @@ final class SnapshotsGraphChangeFeed: Sendable {
     ///     session that the host does not know.
     ///   - hostSession: Gives the host session of an owner of the store, or
     ///     `nil` to keep the owner.
-    ///   - sessions: The directory, read with no viewer, for the chain of
-    ///     anchors of the maker of each change.
     ///   - capacity: The number of the newest changes that the log holds, so
     ///     that a subscription resumes after a cursor at most this many
     ///     changes old.
     private init(
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
-        hostSession: @escaping @Sendable (String) async -> String?, sessions: SessionsVisibility, capacity: Int
+        hostSession: @escaping @Sendable (String) async -> String?, capacity: Int
     ) {
         let log = ChangeLog<SnapshotsGraphChangeEvent>(capacity: capacity)
         let subscription = Task { await store.changes() }
         self.log = log
         self.subscription = subscription
         task = Task {
-            await Self.record(
-                await subscription.value, into: log, knowing: sessionKey, hosting: hostSession, sessions: sessions)
+            await Self.record(await subscription.value, into: log, knowing: sessionKey, hosting: hostSession)
         }
     }
 
@@ -125,12 +117,11 @@ final class SnapshotsGraphChangeFeed: Sendable {
     ///   - sessionKey: Gives the session key of a session ID, or `nil`.
     ///   - hostSession: Gives the host session of an owner of the store, or
     ///     `nil` to keep the owner.
-    ///   - visibility: The directory, for the chain of anchors of the maker.
     private static func record(
         _ changes: AsyncStream<SnapshotChange>,
         into log: ChangeLog<SnapshotsGraphChangeEvent>,
         knowing sessionKey: @Sendable (String) async -> String?,
-        hosting hostSession: @Sendable (String) async -> String?, sessions visibility: SessionsVisibility
+        hosting hostSession: @Sendable (String) async -> String?
     ) async {
         for await change in changes {
             var sessions: Set<String> = []
@@ -138,11 +129,9 @@ final class SnapshotsGraphChangeFeed: Sendable {
                 sessions.insert(await hostSession(owner) ?? owner)
             }
             let maker = await hostSession(change.owner) ?? change.owner
-            let makerChain = await visibility.anchorChain(ofSessionText: maker)
             for session in sessions.sorted() where await sessionKey(session) != nil {
                 await log.append(
-                    SnapshotsGraphChangeEvent(
-                        sessionId: session, index: change.checkpoint.index, owner: maker, ownerChain: makerChain))
+                    SnapshotsGraphChangeEvent(sessionId: session, index: change.checkpoint.index, owner: maker))
             }
         }
     }
@@ -152,7 +141,7 @@ final class SnapshotsGraphChangeFeed: Sendable {
     /// Gives the one feed of `store` (EXTRAS-9 rule 1).
     ///
     /// The first call for a store makes the feed with `sessionKey`,
-    /// `hostSession`, `sessions` and `capacity`, and each later call gives the
+    /// `hostSession` and `capacity`, and each later call gives the
     /// same instance while a caller holds it; the values of the later call are
     /// not read. A host gives each endpoint
     /// over one store the same resolvers. This call does no I/O.
@@ -163,14 +152,11 @@ final class SnapshotsGraphChangeFeed: Sendable {
     ///     session that the host does not know.
     ///   - hostSession: Gives the host session of an owner of the store, or
     ///     `nil` to keep the owner.
-    ///   - sessions: The directory, read with no viewer, for the chain of
-    ///     anchors of the maker of each change.
     ///   - capacity: The number of the newest changes that the log holds.
     /// - Returns: The feed.
     static func feed(
         of store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
-        hostSession: @escaping @Sendable (String) async -> String? = { _ in nil }, sessions: SessionsVisibility,
-        capacity: Int
+        hostSession: @escaping @Sendable (String) async -> String? = { _ in nil }, capacity: Int
     ) -> SnapshotsGraphChangeFeed {
         let key = ObjectIdentifier(store)
         return feeds.withLock { feeds in
@@ -179,7 +165,7 @@ final class SnapshotsGraphChangeFeed: Sendable {
                 return feed
             }
             let feed = SnapshotsGraphChangeFeed(
-                store: store, sessionKey: sessionKey, hostSession: hostSession, sessions: sessions, capacity: capacity)
+                store: store, sessionKey: sessionKey, hostSession: hostSession, capacity: capacity)
             feeds[key] = WeakFeed(feed: feed, store: store)
             return feed
         }
@@ -225,9 +211,8 @@ struct SnapshotsGraphChange: Sendable {
     let sessionId: ToolkitID
 
     /// The session that made the checkpoint: ``sessionId`` itself, or another
-    /// session of the same working directory. `nil` when the viewer cannot see
-    /// that other session.
-    let owner: ToolkitID?
+    /// session of the same working directory.
+    let owner: ToolkitID
 
     /// The checkpoint that the change added.
     let added: [ToolkitID]
@@ -249,12 +234,11 @@ struct SnapshotsGraphChange: Sendable {
     /// - Parameters:
     ///   - entry: The entry, which gives the cursor, the time and the
     ///     checkpoint.
-    ///   - context: The context of the subscription, which gives the viewer.
-    init(_ entry: ChangeLogEntry<SnapshotsGraphChangeEvent>, for context: SnapshotsGraphContext) {
+    init(_ entry: ChangeLogEntry<SnapshotsGraphChangeEvent>) {
         cursor = entry.cursor
         at = DateTime(entry.at)
         sessionId = ToolkitID(entry.event.sessionId)
-        owner = context.sessions.sees(anchorChain: entry.event.ownerChain) ? ToolkitID(entry.event.owner) : nil
+        owner = ToolkitID(entry.event.owner)
         added = [SnapshotsGraphCheckpoint.id(sessionId: entry.event.sessionId, index: entry.event.index)]
     }
 }
@@ -282,12 +266,10 @@ extension SnapshotsGraphResolver {
     }
 
     /// Resolves the source stream of `Subscription.changes`: the changes
-    /// after the cursor, of the named session or of each session, that the
-    /// viewer of the call can see.
+    /// after the cursor, of the named session or of each session.
     ///
     /// - Parameters:
-    ///   - context: The context of the call, which holds the change feed and
-    ///     the viewer.
+    ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: The cursor to resume after, and the session.
     /// - Returns: The stream of the entries. It ends with `RESYNC_REQUIRED`
     ///   when the log cannot give each change after the cursor.
@@ -296,7 +278,7 @@ extension SnapshotsGraphResolver {
     ) async -> ChangeLog<SnapshotsGraphChangeEvent>.Changes {
         let named = arguments.sessionId?.text
         return await context.changes.readyLog.changes(after: arguments.after) { change in
-            context.canReadTimeline(of: change.sessionId) && (named ?? change.sessionId) == change.sessionId
+            (named ?? change.sessionId) == change.sessionId
         }
     }
 }
@@ -321,7 +303,7 @@ extension SnapshotsGraphAPI {
             Field("owner", at: \.owner)
                 .description(
                     "The session that made the checkpoint: sessionId itself, or another session of the same working "
-                        + "directory. Null when you cannot see that session.")
+                        + "directory.")
             Field("added", at: \.added)
                 .description("The new checkpoint: query checkpoint(sessionId:index:) for its files and trigger.")
             Field("changed", at: \.changed)
@@ -330,7 +312,7 @@ extension SnapshotsGraphAPI {
                 .description("The checkpoints that left the timeline: none, a rollback is a new checkpoint.")
         }
         .description(
-            "One new checkpoint of one session that you can see. Sessions of one working directory share their "
+            "One new checkpoint of one session. Sessions of one working directory share their "
                 + "checkpoints, so each of them gets a change for each new checkpoint.")
     }
 
@@ -349,9 +331,9 @@ extension SnapshotsGraphAPI {
         SubscriptionField(
             "changes",
             at: { (entry: ChangeLogEntry<SnapshotsGraphChangeEvent>) in
-                { (context: SnapshotsGraphContext, _: SnapshotsGraphChangesArguments) async throws
+                { (_: SnapshotsGraphContext, _: SnapshotsGraphChangesArguments) async throws
                     -> SnapshotsGraphChange in
-                    SnapshotsGraphChange(entry, for: context)
+                    SnapshotsGraphChange(entry)
                 }
             },
             atSub: SnapshotsGraphResolver.changes
@@ -360,10 +342,10 @@ extension SnapshotsGraphAPI {
                 .description(
                     "The cursor to resume after, from the cursor query or a change. None: the changes from now.")
             Argument("sessionId", at: \.sessionId)
-                .description("The session whose changes to give. None: each session that you can see.")
+                .description("The session whose changes to give. None: each session.")
         }
         .description(
-            "The new checkpoints of the sessions that you can see, after a cursor. You can get a change "
+            "The new checkpoints of the sessions, after a cursor. You can get a change "
                 + "that your state already has: read the checkpoint of each change again. "
                 + "RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and "
                 + "your state. \(GraphQLChangeFeedText.order)")
