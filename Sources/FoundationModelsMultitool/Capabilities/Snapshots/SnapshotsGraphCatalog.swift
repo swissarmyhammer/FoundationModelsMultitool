@@ -41,8 +41,8 @@ extension SnapshotsGraphCheckpoint {
 
 // MARK: - Types
 
-/// The `CheckpointPage` object: one page of the snapshots of a session. The
-/// group check names the page of `list` after its item type, `Checkpoint`.
+/// The `SnapshotPage` object: one page of the snapshots of a session. The
+/// group check names the page of `list` after its item type, `Snapshot`.
 struct SnapshotsGraphPage: Codable, Sendable {
     /// The snapshots of the page, newest first.
     let items: [SnapshotsGraphCheckpoint]
@@ -255,11 +255,11 @@ extension SnapshotsGraphAPI {
     private static let takeSessionIdDescription =
         "The id of the session. An external client takes a snapshot only of a session that it owns."
 
-    /// The `CheckpointPage` type.
+    /// The `SnapshotPage` type.
     ///
     /// - Returns: The type.
     static func pageType() -> SchemaType {
-        Type(SnapshotsGraphPage.self, as: "CheckpointPage") {
+        Type(SnapshotsGraphPage.self, as: "SnapshotPage") {
             Field("items", at: \.items).description("The snapshots of the page, newest first.")
             Field("nextCursor", at: \.nextCursor).description("The cursor of the next page, or null on the last page.")
             Field(GraphQLPage.unknownKeysField, at: \.unknownKeys)

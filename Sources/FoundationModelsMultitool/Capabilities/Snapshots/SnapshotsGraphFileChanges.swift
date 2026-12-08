@@ -1,5 +1,5 @@
 // The file changes of the `snapshots` GraphQL endpoint (MT-13, HOOKS-2): the
-// `Checkpoint.changes` field, which gives the unified diff of each file that a
+// `Snapshot.changes` field, which gives the unified diff of each file that a
 // checkpoint changed.
 //
 // The field is resolved lazily: a query that does not select `changes` reads
@@ -33,7 +33,7 @@ extension SnapshotsGraphCheckpoint {
     /// file in ``files``.
     private typealias PlacedChange = (offset: Int, change: SnapshotsGraphFileChange)
 
-    /// Resolves `Checkpoint.changes`: the diff of each file of ``files``, in
+    /// Resolves `Snapshot.changes`: the diff of each file of ``files``, in
     /// the same order. It reads the diffs only when a query selects the field.
     ///
     /// The diffs are independent reads, so one child task reads each of them
@@ -81,6 +81,6 @@ extension SnapshotsGraphAPI {
                     "The unified diff of the file, as git diff gives it. An added file diffs from /dev/null, a "
                         + "deleted file to /dev/null, and a binary file gives a 'Binary files ... differ' line.")
         }
-        .description("One file that a checkpoint changed, with its diff.")
+        .description("One file that a snapshot changed, with its diff.")
     }
 }

@@ -16,7 +16,7 @@ import GraphQL
 
 // MARK: - Object type
 
-/// The `Checkpoint` object: one checkpoint of the timeline of a session.
+/// The `Snapshot` object: one checkpoint of the timeline of a session.
 struct SnapshotsGraphCheckpoint: Codable, Sendable {
     /// The separator between the session ID and the index in ``id``.
     static let idSeparator = ":"
@@ -151,7 +151,7 @@ struct SnapshotsGraphContext: GraphQLRunContext, GraphQLViewerScoping {
     /// `changes` subscription. A subscription holds it through its context.
     let changes: SnapshotsGraphChangeFeed
 
-    /// Reads the diff of one file of one checkpoint, for `Checkpoint.changes`.
+    /// Reads the diff of one file of one checkpoint, for `Snapshot.changes`.
     let diff: SnapshotsGraphDiffProvider
 
     /// The session of the call, or `nil` for none: `Query.snapshots` with no
@@ -161,7 +161,7 @@ struct SnapshotsGraphContext: GraphQLRunContext, GraphQLViewerScoping {
     /// Tells if the client of the call can read the timeline of a session
     /// (EXTRAS-9 rule 4): the agent and a device of the user read each one, and
     /// an external client reads only those of the sessions that it owns or that
-    /// its connection started. The queries, `Checkpoint.changes` and the
+    /// its connection started. The queries, `Snapshot.changes` and the
     /// `changes` subscription read this rule.
     ///
     /// This is not the rule of ``sessions``. A session that a visible session
@@ -397,7 +397,7 @@ struct SnapshotsGraphAPI: API {
 
     /// Builds the schema of the endpoint. The `cursor` query, the `changes`
     /// subscription and its type are in `SnapshotsGraphChanges.swift`, and
-    /// the `SnapshotFileChange` type of `Checkpoint.changes` is in
+    /// the `SnapshotFileChange` type of `Snapshot.changes` is in
     /// `SnapshotsGraphFileChanges.swift`.
     ///
     /// - Returns: The schema.
@@ -407,40 +407,40 @@ struct SnapshotsGraphAPI: API {
             .addToolkitScalars()
             .addToolkitIDScalar()
             .add {
-                Type(SnapshotsGraphCheckpoint.self, as: "Checkpoint") {
+                Type(SnapshotsGraphCheckpoint.self, as: "Snapshot") {
                     Field("id", at: \.id)
                         .description(
-                            "The opaque id of the checkpoint, for snapshot(id:) and rollbackSnapshot. Read the "
+                            "The opaque id of the snapshot, for snapshot(id:) and rollbackSnapshot. Read the "
                                 + "session and the index from sessionId and index.")
-                    Field("sessionId", at: \.session).description("The session whose timeline holds the checkpoint.")
+                    Field("sessionId", at: \.session).description("The session whose timeline holds the snapshot.")
                     Field("index", at: \.index)
-                        .description("The position of the checkpoint, from 1 for the oldest checkpoint.")
+                        .description("The position of the snapshot, from 1 for the oldest snapshot.")
                     Field("trigger", at: \.trigger)
                         .description(
                             "What took the snapshot: 'tool <name> (call <id>)', 'label <text>', 'manual', "
                                 + "'rollback to <index>', 'pending', or 'changed while closed'.")
                     Field("toolCallId", at: \.toolCallId)
                         .description("The tool call that took the snapshot, or null when no tool call took it.")
-                    Field("files", at: \.files).description("The files that the checkpoint changed.")
+                    Field("files", at: \.files).description("The files that the snapshot changed.")
                     Field("at", at: \.at).description("The time of the snapshot.")
                     Field("owner", at: \.owner)
                         .description(
-                            "The session that made the checkpoint: this session, or another session of the same "
-                                + "working directory, which shares its checkpoints. Null when you cannot see that "
+                            "The session that made the snapshot: this session, or another session of the same "
+                                + "working directory, which shares its snapshots. Null when you cannot see that "
                                 + "session.")
                     Field("changes", at: SnapshotsGraphCheckpoint.changes)
                         .description(
-                            "Each file that the checkpoint changed, with its unified diff. Select it only when you "
+                            "Each file that the snapshot changed, with its unified diff. Select it only when you "
                                 + "need the diffs: each one is read from disk.")
                 }
-                .description("One checkpoint: a recorded change of the work tree of a session.")
+                .description("One snapshot: a recorded change of the work tree of a session.")
                 fileChangeType()
                 Input(SnapshotsGraphRollbackInput.self, as: "RollbackTimelineInput") {
                     InputField("sessionId", at: \.sessionId).description(Self.rollbackSessionIdDescription)
                     InputField("index", at: \.index)
-                        .description("The index of the checkpoint to restore. 0 is the baseline.")
+                        .description("The index of the snapshot to restore. 0 is the baseline.")
                 }
-                .description("The checkpoint to roll the work tree of a session back to.")
+                .description("The snapshot to roll the work tree of a session back to.")
                 changeType()
                 pageType()
                 takeInput()
@@ -450,24 +450,24 @@ struct SnapshotsGraphAPI: API {
                 Field("checkpoints", at: SnapshotsGraphResolver.checkpoints) {
                     Argument("sessionId", at: \.sessionId).description(Self.sessionIdDescription)
                 }
-                .description("The checkpoints of a session, oldest first. An unknown session gives none.")
+                .description("The snapshots of a session, oldest first. An unknown session gives none.")
                 Field("checkpoint", at: SnapshotsGraphResolver.checkpoint) {
                     Argument("sessionId", at: \.sessionId).description(Self.sessionIdDescription)
-                    Argument("index", at: \.index).description("The index of the checkpoint, from 1.")
+                    Argument("index", at: \.index).description("The index of the snapshot, from 1.")
                 }
-                .description("One checkpoint of a session, or null when the session has no such checkpoint.")
+                .description("One snapshot of a session, or null when the session has no such snapshot.")
                 listField()
                 showField()
                 cursorField()
             }
             .addMutation {
                 Field("rollbackTimeline", at: SnapshotsGraphResolver.rollbackTimeline) {
-                    Argument("input", at: \.input).description("The session and the checkpoint to restore.")
+                    Argument("input", at: \.input).description("The session and the snapshot to restore.")
                 }
                 .description(
-                    "Makes the work tree of a session equal to the tree after a checkpoint. The rollback is a new "
-                        + "checkpoint at the end of the timeline, which this gives, and the later checkpoints stay. "
-                        + "Null when the work tree already equals that checkpoint. An unknown session gives "
+                    "Makes the work tree of a session equal to the tree after a snapshot. The rollback is a new "
+                        + "snapshot at the end of the timeline, which this gives, and the later snapshots stay. "
+                        + "Null when the work tree already equals that snapshot. An unknown session gives "
                         + "NOT_FOUND.")
                 takeField()
                 rollbackSnapshotField()

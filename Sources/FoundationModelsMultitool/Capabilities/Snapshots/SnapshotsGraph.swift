@@ -4,7 +4,7 @@
 //
 // The schema is in `SnapshotsGraphSchema.swift`, and its change feed and
 // `changes` subscription are in `SnapshotsGraphChanges.swift`, and the diffs
-// of `Checkpoint.changes` are in `SnapshotsGraphFileChanges.swift`. This file
+// of `Snapshot.changes` are in `SnapshotsGraphFileChanges.swift`. This file
 // holds the endpoint and its coded errors.
 
 import Foundation
@@ -102,7 +102,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// feeds; each endpoint over the store shares it.
     private let changes: SnapshotsGraphChangeFeed
 
-    /// Reads the diff of one file of one checkpoint, for `Checkpoint.changes`.
+    /// Reads the diff of one file of one checkpoint, for `Snapshot.changes`.
     private let diff: SnapshotsGraphDiffProvider
 
     /// Gives the sessions of an external client at each event of a
@@ -184,7 +184,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///   - changeLogCapacity: The number of the newest changes that a new
     ///     change log of the store keeps.
     ///   - diff: Reads the diff of one file of one checkpoint for
-    ///     `Checkpoint.changes`, or `nil` for
+    ///     `Snapshot.changes`, or `nil` for
     ///     `SnapshotStore.diff(sessionKey:index:path:)` of `store`.
     init(
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,

@@ -28,10 +28,10 @@ extension SnapshotsGraph {
     /// its reason, by the standard name.
     static let standardFieldExceptions: [String: String] = [
         GraphQLCatalogGroup.Standard.add:
-            "A caller does not add a snapshot: takeSnapshot records the work tree of a session as a new checkpoint.",
-        GraphQLCatalogGroup.Standard.update: "A checkpoint never changes.",
+            "A caller does not add a snapshot: takeSnapshot records the work tree of a session as a new snapshot.",
+        GraphQLCatalogGroup.Standard.update: "A snapshot never changes.",
         GraphQLCatalogGroup.Standard.remove:
-            "A checkpoint never leaves the timeline: a rollback is a new checkpoint, and the later checkpoints stay.",
+            "A snapshot never leaves the timeline: a rollback is a new snapshot, and the later snapshots stay.",
     ]
 
     /// The group of this endpoint.

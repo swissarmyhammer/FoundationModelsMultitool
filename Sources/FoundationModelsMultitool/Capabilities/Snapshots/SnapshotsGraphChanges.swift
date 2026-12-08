@@ -211,7 +211,7 @@ final class SnapshotsGraphChangeFeed: Sendable {
 /// The `SnapshotChange` type: one change of the checkpoints, in the shape of
 /// EXTRAS-9 rule 9.
 ///
-/// One change adds one checkpoint, whose id is the `id` of the `Checkpoint`
+/// One change adds one checkpoint, whose id is the `id` of the `Snapshot`
 /// that `checkpoint(sessionId:index:)` gives. The client queries
 /// `checkpoint` for the rest of the checkpoint.
 struct SnapshotsGraphChange: Sendable {
@@ -317,21 +317,21 @@ extension SnapshotsGraphAPI {
         Type(SnapshotsGraphChange.self, as: "SnapshotChange") {
             Field("cursor", at: \.cursor).description("The cursor that resumes the subscription after this change.")
             Field("at", at: \.at).description("The time of the change.")
-            Field("sessionId", at: \.sessionId).description("The session whose checkpoints changed.")
+            Field("sessionId", at: \.sessionId).description("The session whose snapshots changed.")
             Field("owner", at: \.owner)
                 .description(
-                    "The session that made the checkpoint: sessionId itself, or another session of the same working "
+                    "The session that made the snapshot: sessionId itself, or another session of the same working "
                         + "directory. Null when you cannot see that session.")
             Field("added", at: \.added)
-                .description("The new checkpoint: query checkpoint(sessionId:index:) for its files and trigger.")
+                .description("The new snapshot: query snapshot(id:) for its files and trigger.")
             Field("changed", at: \.changed)
-                .description("The checkpoints that changed: none, a checkpoint never changes.")
+                .description("The snapshots that changed: none, a snapshot never changes.")
             Field("removed", at: \.removed)
-                .description("The checkpoints that left the timeline: none, a rollback is a new checkpoint.")
+                .description("The snapshots that left the timeline: none, a rollback is a new snapshot.")
         }
         .description(
-            "One new checkpoint of one session that you can see. Sessions of one working directory share their "
-                + "checkpoints, so each of them gets a change for each new checkpoint.")
+            "One new snapshot of one session that you can see. Sessions of one working directory share their "
+                + "snapshots, so each of them gets a change for each new snapshot.")
     }
 
     /// The `Query.cursor` field.
@@ -363,8 +363,8 @@ extension SnapshotsGraphAPI {
                 .description("The session whose changes to give. None: each session that you can see.")
         }
         .description(
-            "The new checkpoints of the sessions that you can see, after a cursor. You can get a change "
-                + "that your state already has: read the checkpoint of each change again. "
+            "The new snapshots of the sessions that you can see, after a cursor. You can get a change "
+                + "that your state already has: read the snapshot of each change again. "
                 + "RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and "
                 + "your state. \(GraphQLChangeFeedText.order)")
     }
