@@ -135,11 +135,11 @@ struct ReadShell {
     var commandID: String
 
     /// The first line number to read, or `nil` for the first stored line.
-    @Guide(description: ShellParameterText.start)
+    @Guide(description: LineRange.startText)
     var start: Int?
 
     /// The last line number to read, or `nil` for the last stored line.
-    @Guide(description: ShellParameterText.end)
+    @Guide(description: LineRange.endText)
     var end: Int?
 }
 

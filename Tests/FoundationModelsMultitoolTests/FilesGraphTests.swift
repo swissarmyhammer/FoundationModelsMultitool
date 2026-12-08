@@ -551,10 +551,9 @@ struct FilesGraphTests {
         #expect(file["text"] as? String == read.lines.map { $0 + "\n" }.joined())
     }
 
-    /// The values of `offset` and `limit` next to the ranges of the verb.
+    /// The values of `offset` and `limit` below the minimums of the verb.
     static let refusedWindows: [(Int?, Int?)] = [
-        (ReadArguments.offsetRange.lowerBound - 1, nil), (ReadArguments.offsetRange.upperBound + 1, nil),
-        (nil, ReadArguments.limitRange.lowerBound - 1), (nil, ReadArguments.limitRange.upperBound + 1),
+        (ReadArguments.minimumOffset - 1, nil), (nil, ReadArguments.minimumLimit - 1),
     ]
 
     @Test(

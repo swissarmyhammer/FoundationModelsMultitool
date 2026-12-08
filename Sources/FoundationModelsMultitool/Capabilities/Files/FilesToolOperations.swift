@@ -170,14 +170,19 @@ enum FileSearchItem: Encodable, Sendable {
 
 // MARK: - Read
 
-/// Reads the lines of one file, a page at a time (`read file`).
+/// Reads the whole text of one file, or the lines from `start` to `end`
+/// (`read file`).
+///
+/// The decision of the user (2026-12-08): a read of a file is not a page. A
+/// read gives the whole file, or the one range of lines that the call names,
+/// as `read shell` does. It has no cursor.
 @Generable
 @Operation(
     verb: "read", noun: "file",
     description: """
-        Read the lines of one file, a page at a time: 10 lines when you give no first. To read more lines in one \
-        call, give first, for example { op: "read file", path: "Sources/App.swift", first: 200 }. To read the \
-        next lines, give after: the nextCursor of the page before.
+        Read the whole text of one file, or the lines from start to end. Give start and end for a range, the \
+        same start and end for one line, or neither for the whole file, for example { op: "read file", path: \
+        "Sources/App.swift", start: 40, end: 80 }.
         """,
     isReadOnly: true)
 struct ReadFile {
@@ -185,15 +190,13 @@ struct ReadFile {
     @Guide(description: FilesToolText.filePath)
     var path: String
 
-    /// The most lines of the page.
-    @Guide(description: FilesToolText.firstLines)
-    @OperationParam(aliases: ["limit"])
-    var first: Int?
+    /// The first line number to read, or `nil` for the first line.
+    @Guide(description: LineRange.startText)
+    var start: Int?
 
-    /// The cursor of the page before: it names the last line of that page.
-    @Guide(description: FilesToolText.afterLine)
-    @OperationParam(aliases: ["cursor"])
-    var after: String?
+    /// The last line number to read, or `nil` for the last line.
+    @Guide(description: LineRange.endText)
+    var end: Int?
 
     /// The format of the lines.
     @Guide(description: FilesToolText.format)
@@ -201,23 +204,22 @@ struct ReadFile {
 }
 
 extension ReadFile {
-    /// Reads the file with the `read` verb, and cuts one page of its lines.
+    /// Reads the lines from ``start`` to ``end`` with the `read` verb.
     ///
-    /// The id of a line in its page is its 1-based line number, so the
-    /// cursor names the last line of the page before.
+    /// A range that reads nothing gives the correction of ``LineRange``. Each
+    /// other refusal is the correction of the verb.
     ///
     /// - Parameter context: The session context of the tool.
-    /// - Returns: One page of the lines, or the correction.
-    func execute(in context: FileContext) async throws -> FilesPage<String> {
-        let result = try await Read(context: context)
-            .call(arguments: ReadArguments(path: path, offset: nil, limit: nil, format: format))
-        if let correction = result.correction {
-            return .corrected(correction)
+    /// - Returns: The result of the `read` verb, or the correction.
+    func execute(in context: FileContext) async throws -> Value {
+        let first = start ?? LineRange.firstLineNumber
+        if let repair = LineRange.repair(start: first, end: end) {
+            return FilesToolAnswer.correction(repair)
         }
-        let numbered = result.lines.enumerated().map { index, line in (number: index + 1, line: line) }
-        let list = PageList(
-            Self.opString, parts: [FilesToolAnswer.listPart(path), FilesToolAnswer.listPart(format)])
-        return .cut(numbered, id: { String($0.number) }, item: { $0.line }, list: list, limit: first, cursor: after)
+        let count = end.map { $0 - first + 1 }
+        let result = try await Read(context: context)
+            .call(arguments: ReadArguments(path: path, offset: start, limit: count, format: format))
+        return FilesToolAnswer.value(of: result)
     }
 }
 

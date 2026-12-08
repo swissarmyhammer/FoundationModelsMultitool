@@ -38,21 +38,21 @@ struct ReadArguments {
     /// The 1-based line number to start reading from, or `nil` for the
     /// first line.
     ///
-    /// The guide carries ``offsetRange``, thus a guided generator cannot
+    /// The guide carries ``minimumOffset``, thus a guided generator cannot
     /// write a value that the verb refuses.
     @Guide(
         description: "The 1-based line number to start reading from. Omit it to start at the first line.",
-        .range(ReadArguments.offsetRange))
+        .minimum(ReadArguments.minimumOffset))
     var offset: Int?
 
     /// The maximum number of lines to return, or `nil` for the whole tail.
     ///
-    /// The guide carries ``limitRange``, thus a guided generator cannot
+    /// The guide carries ``minimumLimit``, thus a guided generator cannot
     /// write `0`. A live run of the on-device model wrote `limit: 0`, read
     /// the correction, and answered that a one-line file held no lines.
     @Guide(
         description: "The maximum number of lines to return. Omit it to read to the end of the file.",
-        .range(ReadArguments.limitRange))
+        .minimum(ReadArguments.minimumLimit))
     var limit: Int?
 
     /// The output format name: `hashline` anchors (the default) or `plain`
@@ -66,19 +66,20 @@ struct ReadArguments {
 
 extension ReadArguments {
 
-    /// The accepted `offset` values: a 1-based line number up to the
-    /// millionth line, matching the Rust `files` tool.
+    /// The smallest accepted `offset`: the first line of the file. The offset
+    /// has no upper end: a window past the end of the file gives a note.
     ///
     /// The generation schema and the verb's own bound check read this one
-    /// range, thus the two cannot disagree.
-    static let offsetRange = 1...1_000_000
+    /// value, thus the two cannot disagree.
+    static let minimumOffset = LineRange.firstLineNumber
 
-    /// The accepted `limit` values: a line count up to a hundred thousand
-    /// lines, matching the Rust `files` tool.
+    /// The smallest accepted `limit`: one line. A window of no line reads
+    /// nothing. The limit has no upper end: a window stops at the end of the
+    /// file.
     ///
     /// The generation schema and the verb's own bound check read this one
-    /// range, thus the two cannot disagree.
-    static let limitRange = 1...100_000
+    /// value, thus the two cannot disagree.
+    static let minimumLimit = 1
 }
 
 /// The result of `tools.files.read`: the windowed lines, or the correction
@@ -112,19 +113,20 @@ extension Read {
 
     // MARK: Bounds
 
-    /// The bound on `offset`: a 1-based line number in
-    /// ``ReadArguments/offsetRange``.
+    /// The bound on `offset`: a 1-based line number of
+    /// ``ReadArguments/minimumOffset`` or more.
     private static let offsetBound = BoundParameter(
         parameterName: "offset",
         typeDescription: "1-based line number",
-        range: ReadArguments.offsetRange
+        minimum: ReadArguments.minimumOffset
     )
 
-    /// The bound on `limit`: a line count in ``ReadArguments/limitRange``.
+    /// The bound on `limit`: a line count of ``ReadArguments/minimumLimit``
+    /// or more.
     private static let limitBound = BoundParameter(
         parameterName: "limit",
         typeDescription: "line count",
-        range: ReadArguments.limitRange
+        minimum: ReadArguments.minimumLimit
     )
 
     // MARK: Format names
