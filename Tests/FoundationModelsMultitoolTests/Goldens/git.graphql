@@ -1,0 +1,555 @@
+"""
+A point in time: RFC 3339 text in UTC with milliseconds, like 2026-10-06T14:49:10.690Z.
+"""
+scalar DateTime
+
+"""Any JSON value. The keys of each object are in sorted order."""
+scalar JSON
+
+"""The status of a file against the side before it."""
+enum GitFileStatus {
+  """A file that the side before does not hold."""
+  ADDED
+
+  """A file with other content than on the side before."""
+  MODIFIED
+
+  """A file that the side before holds and the side after does not."""
+  DELETED
+
+  """A file with a rename from oldPath."""
+  RENAMED
+}
+
+"""
+One commit of the repository of the session folder: a node of the git graph.
+"""
+type GitCommit {
+  """The id of the commit: its full sha."""
+  id: ID!
+
+  """The full sha of the commit."""
+  sha: String!
+
+  """The first 7 characters of the sha."""
+  shortSha: String!
+
+  """The name of the author."""
+  author: String!
+
+  """The author date."""
+  date: DateTime!
+
+  """The first line of the message."""
+  subject: String!
+
+  """The whole message."""
+  message: String!
+
+  """The parent commits, the first parent first. None for a root commit."""
+  parents: [GitCommit!]!
+
+  """
+  The files that the commit changed against its first parent, in path order, with the paths of the session folder. A file outside the session folder is not in the list.
+  """
+  files(
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): GitCommitFilePage!
+
+  """
+  The unified diff of the commit against its first parent, as git show prints it, with the paths of the repository. Empty for a commit that changed no file of the path.
+  """
+  diff(
+    """
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED. None: each file of the session folder.
+    """
+    path: String
+  ): String!
+
+  """
+  Each line of one file at this commit, with the commit that last changed it.
+  """
+  blame(
+    """
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED.
+    """
+    path: String!
+
+    """The 1-based first line to blame. None: the first line."""
+    startLine: Int
+
+    """The 1-based last line to blame, included. None: the last line."""
+    endLine: Int
+
+    """
+    The most lines to give. None: each line to endLine, or 1000 lines when endLine is none too. nextStartLine then reads the rest.
+    """
+    limit: Int
+  ): GitBlame!
+}
+
+"""One file that a commit changed."""
+type GitCommitFile {
+  """The id of the file: <sha>:<path>."""
+  id: ID!
+
+  """The path of the file, relative to the session folder."""
+  path: String!
+
+  """The path before a rename, relative to the session folder, or null."""
+  oldPath: String
+
+  """The status of the file against the first parent."""
+  status: GitFileStatus!
+
+  """The number of lines that the commit added, or null for a binary file."""
+  additions: Int
+
+  """
+  The number of lines that the commit removed, or null for a binary file.
+  """
+  deletions: Int
+}
+
+"""One page of commits."""
+type GitCommitPage {
+  """The items of the page, in the order of the list."""
+  items: [GitCommit!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+}
+
+"""One page of the files that a commit changed."""
+type GitCommitFilePage {
+  """The items of the page, in the order of the list."""
+  items: [GitCommitFile!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+}
+
+"""One local branch of the repository of the session folder."""
+type GitBranch {
+  """The id of the branch: its name."""
+  id: ID!
+
+  """The name of the branch, with no refs/heads/."""
+  name: String!
+
+  """True when HEAD names this branch."""
+  isCurrent: Boolean!
+
+  """True for the main branch: main, else master."""
+  isMain: Boolean!
+
+  """
+  The commit at the tip of the branch, or null for a branch with no commit.
+  """
+  commit: GitCommit
+
+  """The branch that this branch merges back to, or null when it has none."""
+  parent: GitBranch
+
+  """The files that changed on the branch, by the rules of Query.changes."""
+  changes(
+    """
+    The range: from..to, for example HEAD~1..HEAD, or one ref such as HEAD~3, which reads up to HEAD. None: the files since the merge-base with the parent branch; with no parent, the files of the last commit of a clean branch, or no committed file of a dirty branch.
+    """
+    range: String
+  ): GitChanges!
+}
+
+"""One page of local branches."""
+type GitBranchPage {
+  """The items of the page, in the order of the list."""
+  items: [GitBranch!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+}
+
+"""The files that changed on a branch, as tools.git.changes gives them."""
+type GitChanges {
+  """
+  The branch: its name, or HEAD for a detached HEAD, which has no parent.
+  """
+  branch: String!
+
+  """The branch that the branch merges back to, or null when it has none."""
+  parent: GitBranch
+
+  """The range of the committed files, or null when no range gave them."""
+  range: String
+
+  """
+  Each changed file, relative to the session folder, in path order: the committed files and each uncommitted file (staged, unstaged, renamed or untracked).
+  """
+  files(
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): GitChangedFilePage!
+}
+
+"""One file that changed on a branch."""
+type GitChangedFile {
+  """The id of the file: its path."""
+  id: ID!
+
+  """The path of the file, relative to the session folder."""
+  path: String!
+}
+
+"""One page of the files that changed on a branch."""
+type GitChangedFilePage {
+  """The items of the page, in the order of the list."""
+  items: [GitChangedFile!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+}
+
+"""The working tree of the session folder: its uncommitted files."""
+type GitStatus {
+  """
+  The branch that HEAD names, or null for a detached HEAD and for a repository with no commit.
+  """
+  branch: GitBranch
+
+  """The commit of HEAD, or null for a repository with no commit."""
+  head: GitCommit
+
+  """True when no file below the session folder differs from HEAD."""
+  isClean: Boolean!
+
+  """Each uncommitted file below the session folder, in path order."""
+  files(
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): GitStatusFilePage!
+}
+
+"""One uncommitted file of the working tree."""
+type GitStatusFile {
+  """The id of the file: its path."""
+  id: ID!
+
+  """The path of the file, relative to the session folder."""
+  path: String!
+
+  """The path in HEAD before a staged rename, or null."""
+  oldPath: String
+
+  """True when the index holds a change of the file."""
+  isStaged: Boolean!
+
+  """
+  True when the work folder holds a change that is not in the index, or a merge conflict.
+  """
+  isUnstaged: Boolean!
+
+  """True when git does not track the file."""
+  isUntracked: Boolean!
+
+  """True for a staged rename from oldPath."""
+  isRenamed: Boolean!
+
+  """
+  The unified diff from HEAD to the working tree, as the files endpoint gives it, or null when the file does not differ from HEAD. A side that is not UTF-8 text gives a 'Binary files ... differ' line.
+  """
+  diff: String
+}
+
+"""One page of the uncommitted files of the working tree."""
+type GitStatusFilePage {
+  """The items of the page, in the order of the list."""
+  items: [GitStatusFile!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+}
+
+"""Where a line of a blame comes from."""
+enum GitBlameState {
+  """A commit holds the line."""
+  COMMITTED
+
+  """
+  The work folder changed the line, or git tracks the file but no commit holds it yet.
+  """
+  UNCOMMITTED
+
+  """git does not track the file."""
+  UNTRACKED
+}
+
+"""
+The lines of one file, each with the commit that last changed it, as tools.git.blame gives them.
+"""
+type GitBlame {
+  """The path of the file, relative to the session folder."""
+  path: String!
+
+  """One line for each line of the range, in line order."""
+  lines: [GitBlameLine!]!
+
+  """
+  The startLine of the rest of the range, or null at the end of the range.
+  """
+  nextStartLine: Int
+}
+
+"""One line of a blame."""
+type GitBlameLine {
+  """The 1-based number of the line in the file."""
+  line: Int!
+
+  """The text of the line, with no newline."""
+  text: String!
+
+  """Where the line comes from."""
+  state: GitBlameState!
+
+  """
+  The commit that last changed the line, or null when state is not COMMITTED.
+  """
+  commit: GitCommit
+}
+
+"""The counts of the changes of a semantic diff."""
+type GitDiffSummary {
+  """
+  The number of files with at least one change. The inline mode counts its one text pair.
+  """
+  files: Int!
+
+  """The number of added entities."""
+  added: Int!
+
+  """The number of modified entities."""
+  modified: Int!
+
+  """The number of deleted entities."""
+  deleted: Int!
+
+  """The number of entities that moved to another file."""
+  moved: Int!
+
+  """The number of renamed entities."""
+  renamed: Int!
+}
+
+"""
+One changed entity of a semantic diff, or one changed run of lines that no entity holds.
+"""
+type GitEntityChange {
+  """The id of the change: its place in the diff, from 0."""
+  id: ID!
+
+  """
+  What happened to the entity: added, modified, deleted, moved, or renamed.
+  """
+  changeType: String!
+
+  """
+  The kind of the entity, for example function, class, or property; lines for changed lines that no entity holds.
+  """
+  entityType: String!
+
+  """The name of the entity."""
+  entityName: String!
+
+  """The id of the entity."""
+  entityId: String!
+
+  """
+  The path of the file that holds the entity, relative to the session folder.
+  """
+  filePath: String!
+
+  """The path of the file that held the entity before a move, or null."""
+  oldFilePath: String
+
+  """
+  For a modified entity: true when its structure changed, false when only comments or format changed; null otherwise.
+  """
+  isStructuralChange: Boolean
+
+  """
+  The source text of the entity before the change, or null for an added entity.
+  """
+  beforeContent: String
+
+  """
+  The source text of the entity after the change, or null for a deleted entity.
+  """
+  afterContent: String
+}
+
+"""One page of the changes of a semantic diff."""
+type GitEntityChangePage {
+  """The items of the page, in the order of the list."""
+  items: [GitEntityChange!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+}
+
+"""
+A semantic diff, as tools.git.diff gives it: the counts and the changes of the entities.
+"""
+type GitDiff {
+  """The counts of the changes."""
+  summary: GitDiffSummary!
+
+  """The changes, file by file, in the order of tools.git.diff."""
+  changes(
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): GitEntityChangePage!
+}
+
+type Query {
+  """
+  The working tree of the session folder. A session folder in no git repository gives GIT_FAILED.
+  """
+  status: GitStatus!
+
+  """The local branches, in name order."""
+  branches(
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): GitBranchPage!
+
+  """One local branch, or null when no local branch has the name."""
+  branch(
+    """The name of the branch, with no refs/heads/."""
+    name: String!
+  ): GitBranch
+
+  """One commit, or null when the ref names no commit."""
+  commit(
+    """A branch, a tag, a sha, or a form such as HEAD~1."""
+    ref: String!
+  ): GitCommit
+
+  """
+  The commits that a ref reaches, newest first, as tools.git.log gives them. A new commit between two calls does not move a page. A ref that names no commit gives INVALID_GIT_REQUEST.
+  """
+  commits(
+    """
+    A branch, a tag, a sha, or a form such as HEAD~1. None: HEAD. The cursor of after holds the commit, thus a call with after does not read ref.
+    """
+    ref: String
+
+    """
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED. Only the commits that change the file, or a file below the folder.
+    """
+    path: String
+
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): GitCommitPage!
+
+  """
+  The files that changed on a branch, as tools.git.changes gives them. An unknown branch, a bad range and a repository with no commit give INVALID_GIT_REQUEST.
+  """
+  changes(
+    """
+    The local branch. None: the branch that HEAD names, or HEAD itself when HEAD is detached.
+    """
+    branch: String
+
+    """
+    The range: from..to, for example HEAD~1..HEAD, or one ref such as HEAD~3, which reads up to HEAD. None: the files since the merge-base with the parent branch; with no parent, the files of the last commit of a clean branch, or no committed file of a dirty branch.
+    """
+    range: String
+  ): GitChanges!
+
+  """
+  Each line of one file, with the commit that last changed it, as tools.git.blame gives them. A bad line range, a file that the ref does not hold and a binary file give INVALID_GIT_REQUEST.
+  """
+  blame(
+    """
+    A branch, a tag, a sha, or a form such as HEAD~1. None: the file in the work folder.
+    """
+    ref: String
+
+    """
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED.
+    """
+    path: String!
+
+    """The 1-based first line to blame. None: the first line."""
+    startLine: Int
+
+    """The 1-based last line to blame, included. None: the last line."""
+    endLine: Int
+
+    """
+    The most lines to give. None: each line to endLine, or 1000 lines when endLine is none too. nextStartLine then reads the rest.
+    """
+    limit: Int
+  ): GitBlame!
+
+  """
+  A semantic diff, as tools.git.diff gives it: of two texts, of two files, or with no argument of each uncommitted file against HEAD. A missing side and a side that cannot be read give INVALID_GIT_REQUEST.
+  """
+  diff(
+    """
+    The old side for the file mode: a path, or path@ref to read the file at a ref. Give it with right.
+    """
+    left: String
+
+    """
+    The new side for the file mode: a path, or path@ref. A path with no ref reads the work folder. Give it with left.
+    """
+    right: String
+
+    """
+    The old source text for the inline mode. Give it with rightText and language.
+    """
+    leftText: String
+
+    """
+    The new source text for the inline mode. Give it with leftText and language.
+    """
+    rightText: String
+
+    """
+    The language of the inline texts, for example swift, rust, typescript, or python. An unknown language compares chunks of lines.
+    """
+    language: String
+  ): GitDiff!
+}

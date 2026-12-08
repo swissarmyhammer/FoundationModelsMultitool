@@ -407,6 +407,28 @@ change too, with the `entityType` `lines` and a name such as `lines 12-14`.
 On a detached HEAD (a checkout of one commit), `tools.git.changes` reads
 HEAD itself, with no parent branch, and needs no `branch` argument.
 
+`GitGraph(root:)` is the `git` GraphQL endpoint: the same repository as a
+graph, with the session-folder scope. Nothing attaches it yet: the git
+capability does not give it in `graphQLEndpoints`. The schema is in
+`Tests/FoundationModelsMultitoolTests/Goldens/git.graphql`.
+
+- `Query.commit(ref:)` gives one `GitCommit`, or null for a ref that names no
+  commit. A commit is a node: its `parents`, its changed `files`, its `diff`
+  and the `blame` of a file at the commit are fields of it.
+- `Query.commits` gives the pages of `tools.git.log`, `Query.branches` and
+  `Query.branch(name:)` give the local branches, and `Query.changes`,
+  `Query.blame` and `Query.diff` do the work of the verbs of the same names.
+  A branch points to its `commit` and its `parent` branch. Each blame line
+  points to its `commit`.
+- `Query.status` is the working tree: its `branch`, its `head` commit, and
+  its changed `files`, each with the diff that the `files` endpoint gives.
+- Each list gives pages with `first` and `after`. The endpoint only reads: it
+  has no mutation. It has no `changes` subscription, because the git
+  capability has no watch source of the repository.
+- A path outside the session folder gives `PATH_REFUSED`, a folder in no
+  repository gives `GIT_FAILED`, and a correction of a verb gives
+  `INVALID_GIT_REQUEST`.
+
 ### Environment
 
 The environment capability is off by default. Call `withEnvironment()` on the
