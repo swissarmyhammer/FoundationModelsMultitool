@@ -85,6 +85,28 @@ struct InnerCallWitnessOpTests {
         #expect(calls.allSatisfy { $0.sessionID == session.sessionID })
     }
 
+    /// The short op of `edit file` in the `files` tool, as a model or a
+    /// snippet writes it.
+    private static let shortEditOp = "edit"
+
+    /// The declared name of the operation that ``shortEditOp`` resolves to.
+    private static let declaredEditOp = "edit file"
+
+    @Test("a witness over an inner call of an operation tool sees the operation that the call resolves to")
+    func aWitnessSeesTheResolvedOperationOfAnInnerCall() async throws {
+        let session = WitnessedSession()
+        let files = try FilesTool(root: try makeSeededRoot())
+        let edit = GeneratedContent(
+            properties: [
+                "op": Self.shortEditOp, "path": Self.seededFileName, "find": Self.findText,
+                "replace": Self.replacementText,
+            ])
+
+        _ = try await RunBinding(context: try await session.makeContext()).invoke(files, arguments: edit)
+
+        #expect(session.witness.calls.map { $0.operation?.opString } == [Self.declaredEditOp])
+    }
+
     // MARK: - The ground of one test
 
     /// The snippet that reads the seeded file, edits it, and calls the stub
@@ -110,13 +132,21 @@ struct InnerCallWitnessOpTests {
     /// - Throws: What `makeDirectory(prefix:)`, the seed write or
     ///   `buildRegistry()` throws.
     private func makeRegistry() throws -> MultiTool.Registry {
+        try MultiTool.Builder(mode: .open)
+            .withFiles(root: try makeSeededRoot())
+            .addGroup(named: Self.codeContextGroup, [AmbientRecordingTool(name: Self.getSymbolVerb)])
+            .buildRegistry()
+    }
+
+    /// Makes a temporary root that holds the seeded file.
+    ///
+    /// - Returns: The root.
+    /// - Throws: What `makeDirectory(prefix:)` or the seed write throws.
+    private func makeSeededRoot() throws -> URL {
         let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
         try Data(Self.seededContent.utf8)
             .write(to: root.appendingPathComponent(Self.seededFileName, isDirectory: false))
-        return try MultiTool.Builder(mode: .open)
-            .withFiles(root: root)
-            .addGroup(named: Self.codeContextGroup, [AmbientRecordingTool(name: Self.getSymbolVerb)])
-            .buildRegistry()
+        return root
     }
 }
 
@@ -198,5 +228,21 @@ private struct WitnessedSession {
         try #require(PendingRunEnvelope.isRendered(text: output), "answer was: \(output)")
         let token = try JSONDecoder().decode(PendingRunEnvelope.self, from: Data(output.utf8)).completionToken
         return try await TerminalDetail.settledEvent(of: token, on: runPlane)
+    }
+
+    /// Gives the context of one outer call on ``site``, as a `runCode` call
+    /// reads it: each inner call that a binding over it mounts goes to
+    /// ``witness``.
+    ///
+    /// - Returns: The context of the call.
+    /// - Throws: When the mount is not the capture tool, or when the call read
+    ///   no context.
+    func makeContext() async throws -> ToolContext {
+        let box = CapturedContextBox()
+        let mounted = try #require(
+            ToolMounting.makeWrapped(tool: ContextCaptureTool(box: box), site: site, configuration: .synchronous)
+                as? any Tool<CaptureArguments, String>)
+        _ = try await mounted.call(arguments: CaptureArguments(note: "outer"))
+        return try #require(box.context, "the outer call read no context")
     }
 }
