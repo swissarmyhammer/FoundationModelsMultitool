@@ -1,0 +1,85 @@
+// The context of one run of a document on the composed schema (M3 of the
+// unified namespace): the viewer and the session of the call, and what the
+// package documents of the run gave back besides their data.
+
+import FoundationModelsExtras
+import GraphQL
+import Synchronization
+
+/// The context of one run of a document on the composed schema.
+///
+/// Make a new context for each call, so that the errors and the extensions of
+/// one call do not go into the response of a different call.
+final class GroupRunContext: Sendable {
+    /// What the package documents of one group selection gave back besides their data.
+    struct Collected: Sendable {
+        /// The errors, with their paths in the composed response.
+        var errors: [GraphQLError] = []
+
+        /// The rewrites, with their paths in the composed response.
+        var rewrites: [NameRewrite] = []
+
+        /// The warnings, each message after the name of its group.
+        var warnings: [ResponseWarning] = []
+
+        /// The other keys of the `extensions` of the packages, by the response key of the group selection, for
+        /// `extensions.groups.<response key>.<key>`.
+        var extensions: [(responseKey: String, keys: [String: Map])] = []
+    }
+
+    /// The client that makes the call, or `nil` for the agent of the session itself.
+    let viewer: GraphQLViewer?
+
+    /// The session of the call, or `nil` when the call has no session. The endpoint resolver of each group gets it.
+    let session: String?
+
+    /// The alias of the `__typename` that each package document of the run asks under an interface or a union
+    /// type: a name that no response key of the composed document has.
+    let typenameAlias: String
+
+    /// What each group selection gave back, by the response key of the group. The root query fields run at the same
+    /// time, so a lock guards the table.
+    private let collected = Mutex<[String: Collected]>([:])
+
+    /// Makes the context of one call.
+    ///
+    /// - Parameters:
+    ///   - viewer: The client that makes the call, or `nil`.
+    ///   - session: The session of the call, or `nil`.
+    ///   - typenameAlias: The alias of the `__typename` that the package documents ask.
+    init(viewer: GraphQLViewer?, session: String?, typenameAlias: String) {
+        self.viewer = viewer
+        self.session = session
+        self.typenameAlias = typenameAlias
+    }
+
+    /// Keeps the errors, the rewrites, the warnings and the other `extensions` keys of one package response, under
+    /// the response key of its group.
+    ///
+    /// - Parameters:
+    ///   - response: The package response.
+    ///   - key: The response key of the group in the composed document, for example `mine`.
+    ///   - group: The name of the group, for example `notes`.
+    func collect(_ response: PackageResponse, underGroupKey key: String, ofGroup group: String) {
+        collected.withLock { collected in
+            collected[key, default: Collected()].errors += response.errors(under: [key])
+            collected[key, default: Collected()].rewrites += response.rewrites(under: [key])
+            collected[key, default: Collected()].warnings += response.warnings(inGroup: group)
+            collected[key, default: Collected()].extensions.append((key, response.extensions))
+        }
+    }
+
+    /// Gives what each group selection gave back, in the order of the response keys of the groups.
+    ///
+    /// - Parameter keys: The response keys of the composed data, in the order of the document. A group whose key is
+    ///   not there, for example because the data is `null`, comes after them, in the order of the keys.
+    /// - Returns: The errors, the rewrites and the warnings of each group, in that order.
+    func collected(inOrderOf keys: [String]) -> Collected {
+        let table = collected.withLock { collected in collected }
+        let order = keys.filter { key in table[key] != nil } + table.keys.filter { key in !keys.contains(key) }.sorted()
+        let groups = order.compactMap { key in table[key] }
+        return Collected(
+            errors: groups.flatMap(\.errors), rewrites: groups.flatMap(\.rewrites),
+            warnings: groups.flatMap(\.warnings), extensions: groups.flatMap(\.extensions))
+    }
+}
