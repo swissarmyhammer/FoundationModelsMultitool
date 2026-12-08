@@ -104,20 +104,56 @@ struct FilesGraphDiffReader {
         guard case .success(let location) = GitContext(root: root).repository else {
             return []
         }
-        let status: GitStatus
-        let repository: LibGit2Repository
-        do {
-            status = try GitContext.readStatus(in: location)
-            repository = try LibGit2Repository(discoveringFrom: location.workDirectory)
-        } catch where error.isCancelled {
-            throw CancellationError()
-        } catch {
-            throw Self.failure(error, reading: "the status of the repository")
+        let (status, repository) = try Self.reading("the status of the repository") { () throws(LibGit2Error) in
+            (try GitContext.readStatus(in: location), try LibGit2Repository(discoveringFrom: location.workDirectory))
         }
         let diffs = try status.allFiles.map { path throws(FilesGraphError) in
             try diff(of: path, renamedFrom: status.oldPathsOfRenamedFiles[path], in: location, of: repository)
         }
         return diffs.compactMap(\.self)
+    }
+
+    /// Reads the diff of one file of the status. The `git` endpoint reads
+    /// the diff of each file of its status with it.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the file, relative to the session folder.
+    ///   - oldPath: The path in HEAD before a staged rename, or `nil`.
+    /// - Returns: The diff, or `nil` for a folder in no repository and when
+    ///   neither HEAD nor the work tree holds the file.
+    /// - Throws: ``FilesGraphError/gitFailed(reason:)`` when libgit2 cannot
+    ///   open the repository or read the file in HEAD; `CancellationError`
+    ///   when the task of the call is cancelled.
+    func diff(ofPath path: String, renamedFrom oldPath: String?) throws -> FilesGraphDiff? {
+        guard case .success(let location) = GitContext(root: root).repository else {
+            return nil
+        }
+        let repository = try Self.reading("the repository") { () throws(LibGit2Error) in
+            try LibGit2Repository(discoveringFrom: location.workDirectory)
+        }
+        return try diff(of: path, renamedFrom: oldPath, in: location, of: repository)
+    }
+
+    /// Runs one read of libgit2, and gives its failure as the error of the
+    /// endpoint.
+    ///
+    /// - Parameters:
+    ///   - subject: What the read reads, with no absolute path.
+    ///   - read: The read.
+    /// - Returns: The value of the read.
+    /// - Throws: ``FilesGraphError/gitFailed(reason:)`` when libgit2 cannot
+    ///   make the read; `CancellationError` when the task of the call is
+    ///   cancelled.
+    private static func reading<Value>(
+        _ subject: String, _ read: () throws(LibGit2Error) -> Value
+    ) throws -> Value {
+        do {
+            return try read()
+        } catch where error.isCancelled {
+            throw CancellationError()
+        } catch {
+            throw failure(error, reading: subject)
+        }
     }
 
     /// The error for a read that libgit2 could not do.
