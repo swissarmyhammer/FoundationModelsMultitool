@@ -98,15 +98,19 @@ struct SessionsEditMergeTests {
         #expect(try await Fixtures.summary(of: session.id, in: renamedDirectory).title == Self.newTitle)
     }
 
-    @Test("archive session gives the answer of remove session")
-    func archiveIsAnAliasOfRemove() async throws {
+    /// The ops of the aliases of `remove session`: the old verb `archive`,
+    /// and `trash`, the verb of the shared session table of Extras.
+    static let removeAliases = ["archive session", "trash session"]
+
+    @Test("archive session and trash session give the answer of remove session", arguments: removeAliases)
+    func eachRemoveAliasIsRemove(_ aliasOp: String) async throws {
         let (archivedDirectory, session) = try await Self.directory()
         let (removedDirectory, _) = try await Self.directory(with: session)
         let fields: [(String, any ConvertibleToGeneratedContent)] = [("id", session.id.ulidString)]
 
         let archived = try await Fixtures.asCaller(in: archivedDirectory) { _ in
             try await SessionsTool(directory: archivedDirectory).call(
-                arguments: Fixtures.payload("archive session", fields))
+                arguments: Fixtures.payload(aliasOp, fields))
         }
         let removed = try await Fixtures.asCaller(in: removedDirectory) { _ in
             try await SessionsTool(directory: removedDirectory).call(

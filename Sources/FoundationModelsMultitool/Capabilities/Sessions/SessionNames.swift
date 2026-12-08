@@ -55,11 +55,10 @@ enum SessionNames {
 
     /// The table of the noun `session`.
     ///
-    /// `archive` is an alias of `remove`, the old verb of this tool. The
-    /// session table of Extras now gives `trash` in its place, and this tool
-    /// does not take `trash` yet. `rename` is an alias of `edit`:
-    /// `rename session` is `edit session` with
-    /// the same `id` and `title`.
+    /// `trash` is an alias of `remove`, as the session table of Extras says,
+    /// and `archive`, the old verb of this tool, stays an alias of `remove`
+    /// too. `rename` is an alias of `edit`: `rename session` is
+    /// `edit session` with the same `id` and `title`.
     static let session: NounAliasTable = {
         let parameters = sessionKey
             .merging(entryKey, uniquingKeysWith: +)
@@ -221,6 +220,10 @@ enum SessionNames {
     /// The old verb of an archive: an alias of ``RemoveSession``.
     static let archiveVerb = "archive"
 
+    /// The verb of the shared session table of Extras for a move to the
+    /// Trash: an alias of ``RemoveSession``.
+    static let trashVerb = "trash"
+
     /// The old verb of a change of the title: an alias of ``EditSession``.
     static let renameVerb = "rename"
 
@@ -236,7 +239,7 @@ enum SessionNames {
         ListSessions.verb: ["all"], ShowSession.verb: ["get", "check"],
         AddSession.verb: ["create", "new", startVerb], EditSession.verb: ["update", "change", renameVerb],
         ExportSession.verb: ["save"],
-        ForkSession.verb: ["branch"], RemoveSession.verb: ["delete", "rm", "del", archiveVerb],
+        ForkSession.verb: ["branch"], RemoveSession.verb: ["delete", "rm", "del", archiveVerb, trashVerb],
         SearchSessions.verb: ["grep", findVerb], TagSession.verb: ["label"], UntagSession.verb: ["unlabel"],
     ]
 
