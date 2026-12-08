@@ -8,8 +8,13 @@ scalar JSON
 
 """One checkpoint: a recorded change of the work tree of a session."""
 type Checkpoint {
-  """The id of the checkpoint: <sessionId>:<index>."""
+  """
+  The opaque id of the checkpoint, for snapshot(id:) and rollbackSnapshot. Read the session and the index from sessionId and index.
+  """
   id: ID!
+
+  """The session whose timeline holds the checkpoint."""
+  sessionId: ID!
 
   """The position of the checkpoint, from 1 for the oldest checkpoint."""
   index: Int!
@@ -38,11 +43,11 @@ type Checkpoint {
   """
   Each file that the checkpoint changed, with its unified diff. Select it only when you need the diffs: each one is read from disk.
   """
-  changes: [FileChange!]!
+  changes: [SnapshotFileChange!]!
 }
 
 """One file that a checkpoint changed, with its diff."""
-type FileChange {
+type SnapshotFileChange {
   """The path of the file, relative to the working folder."""
   path: String!
 
@@ -95,6 +100,39 @@ type SnapshotChange {
   removed: [ID!]!
 }
 
+"""One page of the snapshots of a session."""
+type CheckpointPage {
+  """The snapshots of the page, newest first."""
+  items: [Checkpoint!]!
+
+  """The cursor of the next page, or null on the last page."""
+  nextCursor: String
+
+  """
+  The keys of the filter that no snapshot has. Show them when the page is empty.
+  """
+  unknownKeys: [String!]!
+}
+
+"""
+The session whose work tree to record as a new snapshot, and its label.
+"""
+input TakeSnapshotInput {
+  """
+  The id of the session. An external client takes a snapshot only of a session that it owns.
+  """
+  sessionId: ID!
+
+  """The label of the snapshot, or null for none."""
+  label: String
+}
+
+"""The snapshot to roll the work tree of its session back to."""
+input RollbackSnapshotInput {
+  """The id of the snapshot to restore."""
+  id: ID!
+}
+
 type Query {
   """
   The checkpoints of a session, oldest first. An unknown session gives none.
@@ -120,6 +158,31 @@ type Query {
   ): Checkpoint
 
   """
+  One page of the snapshots of a session, newest first. With no sessionId and no session of the call, an empty page. An unknown session gives none.
+  """
+  snapshots(
+    """The id of the session. None: the session of the call."""
+    sessionId: ID
+
+    """The most snapshots of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. None: the first page."""
+    after: String
+
+    """
+    Optional. Only the snapshots that match this query; none gives each snapshot. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
+    """
+    filter: String
+  ): CheckpointPage!
+
+  """One snapshot, or null when no snapshot that you can read has the id."""
+  snapshot(
+    """The id of the snapshot, from a page or a change."""
+    id: ID!
+  ): Checkpoint
+
+  """
   The cursor of the newest change. To follow the changes: Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor. You can get a change that the state already has: read the changed object again.
   """
   cursor: String!
@@ -132,6 +195,22 @@ type Mutation {
   rollbackTimeline(
     """The session and the checkpoint to restore."""
     input: RollbackTimelineInput!
+  ): Checkpoint
+
+  """
+  Records the work tree of a session as a new snapshot at the end of its timeline, which this gives. Null when no file changed after the last snapshot. An unknown session gives NOT_FOUND.
+  """
+  takeSnapshot(
+    """The session and the label."""
+    input: TakeSnapshotInput!
+  ): Checkpoint
+
+  """
+  Makes the work tree of the session of a snapshot equal to the tree after it. The rollback is a new snapshot at the end of the timeline, which this gives, and the later snapshots stay. Null when the work tree already equals that snapshot. An unknown id gives NOT_FOUND.
+  """
+  rollbackSnapshot(
+    """The snapshot to restore."""
+    input: RollbackSnapshotInput!
   ): Checkpoint
 }
 

@@ -85,6 +85,12 @@ public struct SnapshotsCapability: Capability {
         [graph]
     }
 
+    /// The GraphQL catalog groups of the capability: the one group
+    /// `snapshots` of its endpoint (``SnapshotsGraph/catalogGroup``).
+    public var graphQLGroups: [GraphQLCatalogGroup] {
+        [graph.catalogGroup]
+    }
+
     /// Makes the snapshots capability over the store that the host gives to
     /// it, for a host whose session keys are the session IDs: the GraphQL
     /// endpoint treats a session ID as its session key.

@@ -27,15 +27,15 @@ struct SnapshotsGraphTests {
 
     /// The name of each temporary folder of a test. Thus a leaked folder is
     /// traceable to this suite.
-    private static let testDirectoryName = "SnapshotsGraphTests"
+    static let testDirectoryName = "SnapshotsGraphTests"
 
     /// The session ID of the session of a test, which the store reads as the
     /// owner.
-    private static let sessionId = "session-one"
+    static let sessionId = "session-one"
 
     /// The session key (the lineage key) that the stub resolver gives for
     /// ``sessionId``.
-    private static let sessionKey = "lineage-one"
+    static let sessionKey = "lineage-one"
 
     /// A session ID that the stub resolver does not know.
     private static let unknownSessionId = "session-unknown"
@@ -59,7 +59,7 @@ struct SnapshotsGraphTests {
     private static let baseFile = "base.txt"
 
     /// The file that the first checkpoint adds.
-    private static let firstFile = "first.txt"
+    static let firstFile = "first.txt"
 
     /// The file that the second checkpoint adds.
     private static let secondFile = "second.txt"
@@ -68,7 +68,7 @@ struct SnapshotsGraphTests {
     private static let thirdFile = "third.txt"
 
     /// The label of the first checkpoint.
-    private static let firstLabel = "one"
+    static let firstLabel = "one"
 
     /// The tool call ID of the second checkpoint.
     private static let toolCallId = "call-7"
@@ -77,13 +77,13 @@ struct SnapshotsGraphTests {
     private static let toolName = "runCode"
 
     /// The index of the first checkpoint.
-    private static let firstIndex = 1
+    static let firstIndex = 1
 
     /// The index of the second checkpoint.
-    private static let secondIndex = 2
+    static let secondIndex = 2
 
     /// The index of the checkpoint after two checkpoints and one rollback.
-    private static let rollbackIndex = 3
+    static let rollbackIndex = 3
 
     /// An index that no checkpoint of a fixture has.
     private static let missingIndex = 9
@@ -93,7 +93,7 @@ struct SnapshotsGraphTests {
     private static let goldenFileName = "snapshots.graphql"
 
     /// The code of the toolkit for an id that the endpoint does not hold.
-    private static let notFoundCode = GraphQLToolkitError.notFound(kind: "", id: "").code
+    static let notFoundCode = GraphQLToolkitError.notFound(kind: "", id: "").code
 
     /// The code of the toolkit for a fault that is not a coded error.
     private static let internalCode = GraphQLToolkitError.internalFailure(detail: "").code
@@ -166,7 +166,7 @@ struct SnapshotsGraphTests {
 
     /// One open session key over one temporary repository, and the endpoint
     /// over its store.
-    private struct Fixture {
+    struct Fixture {
 
         /// The repository whose work tree the store records.
         let repository: TemporaryGitRepository
@@ -198,7 +198,7 @@ struct SnapshotsGraphTests {
     ///   - resolver: The session-key resolver of the endpoint.
     /// - Returns: The fixture.
     /// - Throws: What the repository or the store throws.
-    private static func makeFixture(
+    static func makeFixture(
         key: String = sessionKey,
         resolver: @escaping @Sendable (String) async -> String? = stubSessionKey
     ) async throws -> Fixture {
@@ -301,7 +301,7 @@ struct SnapshotsGraphTests {
     ///   - fixture: The fixture whose work tree changes.
     ///   - key: The session key of the fixture.
     /// - Throws: What the repository or the store throws.
-    private static func makeTwoCheckpoints(in fixture: Fixture, key: String = sessionKey) async throws {
+    static func makeTwoCheckpoints(in fixture: Fixture, key: String = sessionKey) async throws {
         try fixture.repository.write("one\n", to: firstFile)
         _ = try await fixture.store.take(sessionKey: key, owner: sessionId, trigger: .manual(label: firstLabel))
         try fixture.repository.write("two\n", to: secondFile)

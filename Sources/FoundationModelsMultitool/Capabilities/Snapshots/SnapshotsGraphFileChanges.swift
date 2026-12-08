@@ -18,7 +18,7 @@ import Graphiti
 typealias SnapshotsGraphDiffProvider =
     @Sendable (_ sessionKey: String, _ index: Int, _ path: String) async throws -> String
 
-/// The `FileChange` object: one file that a checkpoint changed, with its diff.
+/// The `SnapshotFileChange` object: one file that a checkpoint changed, with its diff.
 struct SnapshotsGraphFileChange: Codable, Sendable {
     /// The path of the file, relative to the work tree.
     let path: String
@@ -68,11 +68,13 @@ extension SnapshotsGraphCheckpoint {
 }
 
 extension SnapshotsGraphAPI {
-    /// The `FileChange` type.
+    /// The `SnapshotFileChange` type. Its name is not `FileChange`, the name of
+    /// a change of the `files` endpoint, so the two endpoints compose into one
+    /// schema.
     ///
     /// - Returns: The type.
     static func fileChangeType() -> SchemaType {
-        Type(SnapshotsGraphFileChange.self, as: "FileChange") {
+        Type(SnapshotsGraphFileChange.self, as: "SnapshotFileChange") {
             Field("path", at: \.path).description("The path of the file, relative to the working folder.")
             Field("diff", at: \.diff)
                 .description(

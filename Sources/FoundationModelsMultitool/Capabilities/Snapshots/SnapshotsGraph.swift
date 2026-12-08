@@ -13,7 +13,8 @@ import FoundationModelsHooks
 import GraphQL
 
 /// The `snapshots` GraphQL endpoint: the checkpoint queries and the
-/// `rollbackTimeline` mutation of each session, over one ``SnapshotStore``.
+/// `rollbackTimeline` mutation of each session, over one ``SnapshotStore``,
+/// and the standard fields of the group `snapshots` (``catalogGroup``).
 ///
 /// The endpoint has the server scope: one endpoint serves each session, and a
 /// call names its session with `sessionId`. The store takes a session key (the
@@ -28,6 +29,13 @@ import GraphQL
 ///   when a query selects them.
 /// - `Mutation.rollbackTimeline(input:)` rolls the work tree of a session back
 ///   to a checkpoint, and gives the new rollback checkpoint (D95).
+/// - `Query.snapshots(sessionId:filter:first:after:)` gives a page of the
+///   checkpoints of a session, newest first, and `Query.snapshot(id:)` gives
+///   one checkpoint by its id. With no `sessionId`, the page is of the session
+///   of the call, and empty when the call has no session.
+/// - `Mutation.takeSnapshot(input:)` records the work tree of a session as a
+///   new checkpoint, and `Mutation.rollbackSnapshot(input:)` rolls back to the
+///   checkpoint of an id. The id of a checkpoint is opaque to a caller.
 ///
 /// Its changes follow EXTRAS-9 rule 9: `Query.cursor` gives the cursor of the
 /// newest change, and `Subscription.changes(after:sessionId:)` gives each
@@ -103,6 +111,11 @@ public struct SnapshotsGraph: GraphQLEndpoint {
 
     /// The directory of the anchors of the sessions, for the rule of `owner`.
     private let directory: any SessionDirectory
+
+    /// The session of the call: the session that the group `snapshots` gives
+    /// to this endpoint (``serving(session:)``), or `nil` for a call with no
+    /// session. `Query.snapshots` with no `sessionId` reads its timeline.
+    private var callSession: String?
 
     /// Makes the endpoint over a store.
     ///
@@ -246,14 +259,29 @@ public struct SnapshotsGraph: GraphQLEndpoint {
             context: context(of: GraphQLClient(start: viewer, accessSource: accessSource)))
     }
 
-    /// The context of one call: its viewer, and the change feed and the diff
-    /// provider of this endpoint.
+    /// Gives this endpoint with a session of the call.
+    ///
+    /// The endpoint shares its store, its change log and its resolver with
+    /// this one. Only the session that `Query.snapshots` reads with no
+    /// `sessionId` is different.
+    ///
+    /// - Parameter session: The session of the call, or `nil` for none.
+    /// - Returns: The endpoint.
+    func serving(session: String?) -> SnapshotsGraph {
+        var graph = self
+        graph.callSession = session
+        return graph
+    }
+
+    /// The context of one call: its viewer, the session of the call, and the
+    /// change feed and the diff provider of this endpoint.
     ///
     /// - Parameter client: The client that makes the call.
     /// - Returns: The context.
     private func context(of client: GraphQLClient) -> SnapshotsGraphContext {
         SnapshotsGraphContext(
-            sessions: SessionsVisibility(directory: directory, client: client), changes: changes, diff: diff)
+            sessions: SessionsVisibility(directory: directory, client: client), changes: changes, diff: diff,
+            callSession: callSession)
     }
 
     /// The Graphiti engine of a call: the schema of the process and the
