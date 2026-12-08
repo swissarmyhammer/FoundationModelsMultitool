@@ -295,11 +295,44 @@ struct ComposedGraphQLDelegationTests {
         #expect(errors?.map { error in error["extensions", "code"] } == ["NOT_FOUND"])
     }
 
-    @Test("a package error at a field that is not null gives one error, not a second one of the composed run")
+    @Test("a package error at a field that is not null gives the group null and the one package error")
     func errorAtANonNullFieldGivesOneError() async throws {
-        let errors = try await response(#"{ notes { show(id: "gone") { id } cursor } }"#).errors
+        let response = try await response(#"{ notes { show(id: "gone") { id } cursor } }"#)
+        let errors: [Map] = response.errors?.map { error in [error["path"], error["extensions", "code"]] } ?? []
+        let expected: [Map] = [["notes": nil], [["notes", "show"], "NOT_FOUND"]]
 
-        #expect(errors?.count == 1)
+        #expect([response.data ?? .undefined] + errors == expected)
+    }
+
+    @Test("a package response with data and an error gives both, the error under the group")
+    func dataAndErrorTogether() async throws {
+        let response = try await response(#"{ notes { cursor node(id: "gone") { id } } }"#)
+        let paths: [Map] = response.errors?.map { error in error["path"] } ?? []
+        let expected: [Map] = [["notes": ["cursor": "2", "node": nil]], ["notes", "node"]]
+
+        #expect([response.data ?? .undefined] + paths == expected)
+    }
+
+    @Test("a package error with no path gets the path of its group")
+    func errorWithNoPathGetsTheGroupPath() async throws {
+        var endpoint = RootNamedEndpoint()
+        endpoint.response = #"{"errors":[{"message":"Boom.","extensions":{"code":"BOOM"}}]}"#
+
+        #expect(
+            try await ComposedGraphQLSchema(groups: [endpoint.group]).execute(
+                query: "{ labels { list } }", viewer: nil, session: nil, formattedWith: .sortedKeys)
+                == #"{"data":{"labels":null},"#
+                + #""errors":[{"extensions":{"code":"BOOM"},"message":"Boom.","path":["labels"]}]}"#)
+    }
+
+    @Test("a group that fails in a mutation is null, and the data of another group stays")
+    func failedGroupKeepsTheDataOfAnotherGroup() async throws {
+        let response = try await response(
+            #"mutation { tags { add(input: {name: "c"}) { name } } notes { pin(input: {id: "gone"}) { id } } }"#)
+
+        let expected: Map = ["tags": ["add": ["name": "c"]], "notes": nil]
+
+        #expect(response.data == expected)
     }
 
     // MARK: - Extensions

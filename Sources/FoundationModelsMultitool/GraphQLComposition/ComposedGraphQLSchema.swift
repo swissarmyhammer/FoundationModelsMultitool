@@ -13,9 +13,15 @@ import FoundationModelsExtras
 import GraphQL
 
 /// The one GraphQL schema of some catalog groups: a root `Query` and a root
-/// `Mutation` with one field for each group (`notes: NotesQuery!`), the group
+/// `Mutation` with one field for each group (`notes: NotesQuery`), the group
 /// types, the root `Subscription` with the feeds of the groups, and the merged
 /// types of the packages.
+///
+/// The root field of a group can be null (the coordinator, 2026-12-08): when a
+/// field of a package that is not null fails, only the key of that group is
+/// null, with the errors of its package, and the data of each other group
+/// stays. So a write of another group in the same mutation stays visible, and
+/// a model does not send it again.
 public struct ComposedGraphQLSchema: Sendable {
     /// The composed schema. Introspection runs on it.
     public let schema: GraphQLSchema

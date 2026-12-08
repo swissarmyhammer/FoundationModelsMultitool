@@ -75,14 +75,14 @@ struct ComposedGraphQLSchemaTests {
         #expect(try Self.fieldNames(of: "Query", in: Self.notesAndTags()) == ["notes", "tags"])
     }
 
-    @Test("the root field of a group in Query gives its query type, not null")
+    @Test("the root field of a group in Query gives its query type, and can be null")
     func rootQueryFieldGivesTheGroupQueryType() throws {
-        #expect(try Self.signature(of: "notes", in: "Query", of: Self.notesAndTags()) == "notes: NotesQuery!")
+        #expect(try Self.signature(of: "notes", in: "Query", of: Self.notesAndTags()) == "notes: NotesQuery")
     }
 
-    @Test("the root field of a group in Mutation gives its mutation type, not null")
+    @Test("the root field of a group in Mutation gives its mutation type, and can be null")
     func rootMutationFieldGivesTheGroupMutationType() throws {
-        #expect(try Self.signature(of: "tags", in: "Mutation", of: Self.notesAndTags()) == "tags: TagsMutation!")
+        #expect(try Self.signature(of: "tags", in: "Mutation", of: Self.notesAndTags()) == "tags: TagsMutation")
     }
 
     @Test("a group with no mutation field has no field in Mutation")

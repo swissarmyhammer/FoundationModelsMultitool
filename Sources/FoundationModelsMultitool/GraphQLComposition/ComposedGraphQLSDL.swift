@@ -90,7 +90,7 @@ struct ComposedGraphQLSDL {
             named: group.mutationTypeName, description: group.descriptions.mutationType,
             fields: try fields(group.packageFields(of: .mutation), of: .mutation, in: package))
         let rootField = { (typeName: String) in
-            quoted(group.descriptions.field) + "\n" + group.name + ": " + typeName + "!"
+            quoted(group.descriptions.field) + "\n" + group.name + ": " + typeName
         }
         return GroupTypes(
             typeDefinitions: [query, mutation].compactMap(\.self),
