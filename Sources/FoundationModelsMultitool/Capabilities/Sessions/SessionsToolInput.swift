@@ -251,27 +251,11 @@ enum SessionsToolInput {
 
     /// The work state of `text`, or `nil` for no text.
     ///
-    /// - Parameter text: A state, in any letter case, as ``stateName(of:)``
-    ///   gives it.
+    /// - Parameter text: A state, in any letter case: its raw value.
     /// - Returns: The state, or `nil` when `text` is `nil`.
     /// - Throws: ``SessionsRefusal`` for a text that names no state.
     static func state(_ text: String?) throws(SessionsRefusal) -> SessionState? {
-        try value(
-            of: text, among: SessionState.allCases, named: stateName(of:), parameter: SessionsToolText.stateParameter)
-    }
-
-    /// The name of the state `archived` in the tool: the name of
-    /// `SessionState.trashed`.
-    static let archivedStateName = "archived"
-
-    /// The name of a work state in the tool: the raw value of the state, and
-    /// ``archivedStateName`` for `SessionState.trashed`. The tool keeps the
-    /// name `archived` for a session in the Trash of the directory.
-    ///
-    /// - Parameter state: The state of the directory.
-    /// - Returns: The name.
-    static func stateName(of state: SessionState) -> String {
-        state == .trashed ? archivedStateName : state.rawValue
+        try value(of: text, among: SessionState.allCases, parameter: SessionsToolText.stateParameter)
     }
 
     /// The agent id of `text`, or `nil` for no text or a blank text.
@@ -373,8 +357,8 @@ enum SessionsToolInput {
 
     /// The directory query of one listing, with the rules that `list
     /// sessions` and the `sessions` query of the endpoint share: a `state` of
-    /// `archived` also finds the sessions that are not live, because an
-    /// archived session is never live, and the limit is that of
+    /// `trashed` also finds the sessions that are not live, because a session
+    /// in the Trash is never live, and the limit is that of
     /// ``listLimit(_:)``.
     ///
     /// - Parameters:

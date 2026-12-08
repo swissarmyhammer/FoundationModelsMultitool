@@ -1,11 +1,11 @@
-// `SessionsToolUnarchiveTests` — `edit session` with `archived` false, the
-// unarchive of the `sessions` tool (D204 (c)).
+// `SessionsToolRestoreTests` — `restore session`, the restore of a session
+// from the Trash of the `sessions` tool (D204 (c)).
 //
-// The `id` of an unarchive takes `<id>`, `@<id>`, `<short id>`,
+// The `id` of a restore takes `<id>`, `@<id>`, `<short id>`,
 // `@<short id>` and `@<slug>` through the one reader of the tool. For this
-// change only, a short id and a slug match only the archived sessions:
+// operation only, a short id and a slug match only the sessions in the Trash:
 // first in the folder of the caller, then in all the sessions. The other
-// operations keep the rule that an archived session matches only its id. Each
+// operations keep the rule that a session in the Trash matches only its id. Each
 // case uses its own `InMemorySessionDirectory`, and reads the state of the
 // directory after the call, so it proves the change and not only the text of
 // the answer. No case waits.
@@ -19,10 +19,9 @@ import ULID
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// Behavioral tests for `edit session` with `archived` false of the `sessions`
-/// tool.
-@Suite("SessionsToolUnarchiveTests", .ownsTemporaryDirectories)
-struct SessionsToolUnarchiveTests {
+/// Behavioral tests for `restore session` of the `sessions` tool.
+@Suite("SessionsToolRestoreTests", .ownsTemporaryDirectories)
+struct SessionsToolRestoreTests {
 
     // MARK: - Constants
 
@@ -30,6 +29,9 @@ struct SessionsToolUnarchiveTests {
     private typealias Fixtures = SessionsToolFixtures
 
     /// The op string of the operation under test.
+    private static let restoreOp = "restore session"
+
+    /// The op string of `edit session`, which never reads the Trash.
     private static let editOp = "edit session"
 
     /// A folder that is not the folder of the caller.
@@ -50,8 +52,8 @@ struct SessionsToolUnarchiveTests {
     /// The words of the corrective of an ambiguous reference.
     private static let ambiguousWords = "names more than one session"
 
-    /// The words of the corrective of a session that is not archived.
-    private static let notArchivedWords = "is not archived"
+    /// The words of the corrective of a session that is not in the Trash.
+    private static let notInTrashWords = "is not in the Trash"
 
     /// The call of the code-mode verb `list` that the corrective about a
     /// session id names. `listSessions` is no name of the verb.
@@ -89,13 +91,14 @@ struct SessionsToolUnarchiveTests {
         try #require(try await answers(to: [Fixtures.payload(op, fields)], in: directory).first)
     }
 
-    /// Archives each session in `sessions` with the directory, as the user.
+    /// Moves each session in `sessions` to the Trash with the directory, as
+    /// the user.
     ///
     /// - Parameters:
     ///   - sessions: The sessions.
     ///   - directory: The directory.
     /// - Throws: What the directory throws.
-    private static func archive(_ sessions: [SessionSummary], in directory: InMemorySessionDirectory) async throws {
+    private static func trash(_ sessions: [SessionSummary], in directory: InMemorySessionDirectory) async throws {
         for session in sessions {
             _ = try await directory.trash(session.id, by: .user(clientID: "test"))
         }
@@ -124,77 +127,77 @@ struct SessionsToolUnarchiveTests {
         ReferenceForm(name: "@<id>") { "@\($0.id.ulidString)" },
     ]
 
-    @Test("archive, then edit session with archived false by each form of a reference, makes the session idle", arguments: referenceForms)
-    func editSessionUnarchiveByEachFormMakesTheSessionIdle(_ form: ReferenceForm) async throws {
+    @Test("trash, then restore session by each form of a reference, makes the session idle", arguments: referenceForms)
+    func restoreSessionByEachFormMakesTheSessionIdle(_ form: ReferenceForm) async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
         directory.register(target)
 
         _ = try await Self.answers(
             to: [
-                Fixtures.payload(Self.editOp, [("id", target.id.ulidString), ("archived", true)]),
-                Fixtures.payload(Self.editOp, [("id", form.text(target)), ("archived", false)]),
+                Fixtures.payload("trash session", [("id", target.id.ulidString)]),
+                Fixtures.payload(Self.restoreOp, [("id", form.text(target))]),
             ],
             in: directory)
 
         #expect(try await Fixtures.summary(of: target.id, in: directory).state == .idle)
     }
 
-    @Test("edit session with archived false gives the session, its agent and its folder")
-    func editSessionUnarchiveGivesTheIdentity() async throws {
+    @Test("restore session gives the session, its agent and its folder")
+    func restoreSessionGivesTheIdentity() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(folder: Self.otherFolder)
         directory.register(target)
-        try await Self.archive([target], in: directory)
+        try await Self.trash([target], in: directory)
 
-        let output = try await Self.answer(Self.editOp, [("id", target.id.ulidString), ("archived", false)], in: directory)
+        let output = try await Self.answer(Self.restoreOp, [("id", target.id.ulidString)], in: directory)
 
         #expect(output.contains(target.id.ulidString), "output was: \(output)")
         #expect(output.contains(Fixtures.agentID), "output was: \(output)")
         #expect(output.contains(Self.otherFolder.path), "output was: \(output)")
     }
 
-    @Test("edit session with archived false with @<slug> takes the archived session in the folder of the caller first")
-    func editSessionUnarchiveWithASlugPrefersTheFolderOfTheCaller() async throws {
+    @Test("restore session with @<slug> takes the session in the Trash in the folder of the caller first")
+    func restoreSessionWithASlugPrefersTheFolderOfTheCaller() async throws {
         let directory = InMemorySessionDirectory()
         let elsewhere = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
         let local = Fixtures.summary(title: Self.buildTitle)
         directory.register(elsewhere)
         directory.register(local)
-        try await Self.archive([elsewhere, local], in: directory)
+        try await Self.trash([elsewhere, local], in: directory)
 
-        _ = try await Self.answer(Self.editOp, [("id", "@\(Self.buildSlug)"), ("archived", false)], in: directory)
+        _ = try await Self.answer(Self.restoreOp, [("id", "@\(Self.buildSlug)")], in: directory)
 
         #expect(try await Fixtures.summary(of: local.id, in: directory).state == .idle)
         #expect(try await Fixtures.summary(of: elsewhere.id, in: directory).state == .trashed)
     }
 
-    @Test("edit session with archived false with @<slug> passes over a session with that slug that is not archived")
-    func editSessionUnarchiveWithASlugPassesOverALiveSession() async throws {
+    @Test("restore session with @<slug> passes over a session with that slug that is not in the Trash")
+    func restoreSessionWithASlugPassesOverALiveSession() async throws {
         let directory = InMemorySessionDirectory()
         let live = Fixtures.summary(title: Self.buildTitle)
-        let archived = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
+        let trashed = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
         directory.register(live)
-        directory.register(archived)
-        try await Self.archive([archived], in: directory)
+        directory.register(trashed)
+        try await Self.trash([trashed], in: directory)
 
-        _ = try await Self.answer(Self.editOp, [("id", "@\(Self.buildSlug)"), ("archived", false)], in: directory)
+        _ = try await Self.answer(Self.restoreOp, [("id", "@\(Self.buildSlug)")], in: directory)
 
-        #expect(try await Fixtures.summary(of: archived.id, in: directory).state == .idle)
+        #expect(try await Fixtures.summary(of: trashed.id, in: directory).state == .idle)
     }
 
     // MARK: - Refusals
 
-    @Test("edit session with archived false with a slug of two archived sessions gives AMBIGUOUS_REFERENCE with each match")
-    func editSessionUnarchiveWithAnAmbiguousSlugListsEachMatch() async throws {
+    @Test("restore session with a slug of two sessions in the Trash gives AMBIGUOUS_REFERENCE with each match")
+    func restoreSessionWithAnAmbiguousSlugListsEachMatch() async throws {
         let directory = InMemorySessionDirectory()
         let first = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
         let second = Fixtures.summary(title: Self.buildTitle, folder: Self.thirdFolder)
         directory.register(first)
         directory.register(second)
-        try await Self.archive([first, second], in: directory)
+        try await Self.trash([first, second], in: directory)
 
-        let output = try await Self.answer(Self.editOp, [("id", "@\(Self.buildSlug)"), ("archived", false)], in: directory)
+        let output = try await Self.answer(Self.restoreOp, [("id", "@\(Self.buildSlug)")], in: directory)
 
         #expect(output.contains(Self.ambiguousWords), "output was: \(output)")
         #expect(output.contains(Self.buildTitle), "output was: \(output)")
@@ -205,41 +208,107 @@ struct SessionsToolUnarchiveTests {
         }
     }
 
-    @Test("edit session with archived false of a session that is not archived gives the NOT_ARCHIVED corrective")
-    func editSessionUnarchiveOfASessionThatIsNotArchivedIsACorrective() async throws {
+    @Test("restore session of a session that is not in the Trash gives the NOT_IN_TRASH corrective")
+    func restoreSessionOfASessionThatIsNotInTheTrashIsACorrective() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(folder: Self.otherFolder)
         directory.register(target)
 
-        let output = try await Self.answer(Self.editOp, [("id", target.id.ulidString), ("archived", false)], in: directory)
+        let output = try await Self.answer(Self.restoreOp, [("id", target.id.ulidString)], in: directory)
 
-        #expect(output.contains(Self.notArchivedWords), "output was: \(output)")
+        #expect(output.contains(Self.notInTrashWords), "output was: \(output)")
         #expect(output.contains(target.id.ulidString), "output was: \(output)")
     }
 
-    @Test("edit session with archived false with a slug of no archived session gives the corrective that names listSessions")
-    func editSessionUnarchiveWithASlugOfNoArchivedSessionNamesListSessions() async throws {
+    @Test("restore session with a slug of no session in the Trash gives the corrective that names listSessions")
+    func restoreSessionWithASlugOfNoTrashedSessionNamesListSessions() async throws {
         let directory = InMemorySessionDirectory()
         let live = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
         directory.register(live)
 
-        let output = try await Self.answer(Self.editOp, [("id", "@\(Self.buildSlug)"), ("archived", false)], in: directory)
+        let output = try await Self.answer(Self.restoreOp, [("id", "@\(Self.buildSlug)")], in: directory)
 
         #expect(output.contains(Self.listSessionsVerb), "output was: \(output)")
         #expect(output.contains(Self.buildSlug), "output was: \(output)")
     }
 
-    @Test("edit session with a title and the slug of an archived session still finds no session")
-    func editSessionTitleWithTheSlugOfAnArchivedSessionFindsNoSession() async throws {
+    @Test("edit session with a title and the slug of a session in the Trash still finds no session")
+    func editSessionTitleWithTheSlugOfATrashedSessionFindsNoSession() async throws {
         let directory = InMemorySessionDirectory()
-        let archived = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
-        directory.register(archived)
-        try await Self.archive([archived], in: directory)
+        let trashed = Fixtures.summary(title: Self.buildTitle, folder: Self.otherFolder)
+        directory.register(trashed)
+        try await Self.trash([trashed], in: directory)
 
         let output = try await Self.answer(
             Self.editOp, [("id", "@\(Self.buildSlug)"), ("title", Self.newTitle)], in: directory)
 
         #expect(output.contains(Self.listSessionsVerb), "output was: \(output)")
-        #expect(try await Fixtures.summary(of: archived.id, in: directory).title == Self.buildTitle)
+        #expect(try await Fixtures.summary(of: trashed.id, in: directory).title == Self.buildTitle)
+    }
+    // MARK: - The other names, and the endpoint
+
+    @Test("untrash session and putBack session, the aliases of restore session, restore the session", arguments: [
+        "untrash session", "putBack session",
+    ])
+    func eachAliasRestoresTheSession(_ op: String) async throws {
+        let directory = InMemorySessionDirectory()
+        let target = Fixtures.summary(folder: Self.otherFolder)
+        directory.register(target)
+        try await Self.trash([target], in: directory)
+
+        let output = try await Self.answer(op, [("id", target.id.ulidString)], in: directory)
+
+        #expect(try await Fixtures.summary(of: target.id, in: directory).state == .idle, "output was: \(output)")
+    }
+
+    @Test("unarchive session is no name of an operation: the session stays in the Trash")
+    func unarchiveIsNoName() async throws {
+        let directory = InMemorySessionDirectory()
+        let target = Fixtures.summary(folder: Self.otherFolder)
+        directory.register(target)
+        try await Self.trash([target], in: directory)
+
+        let output = try await Self.answer("unarchive session", [("id", target.id.ulidString)], in: directory)
+
+        #expect(!output.contains(Self.editOp), "output was: \(output)")
+        #expect(try await Fixtures.summary(of: target.id, in: directory).state == .trashed)
+    }
+
+    @Test("restoreSession and its alias putBackSession restore the session and give it", arguments: [
+        "restoreSession", "putBackSession",
+    ])
+    func theMutationRestoresTheSession(_ field: String) async throws {
+        let directory = InMemorySessionDirectory()
+        let target = Fixtures.summary(folder: Self.otherFolder)
+        directory.register(target)
+        try await Self.trash([target], in: directory)
+
+        let reply = try await Fixtures.asCaller(in: directory) { _ in
+            try await GraphQLReply.run(
+                "mutation { \(field)(input: {id: \"\(target.id.ulidString)\"}) { id state trashedAt } }",
+                on: SessionsGraph.endpoint(of: directory))
+        }
+        let session = try reply.object(field)
+
+        #expect(session["state"] as? String == "IDLE")
+        #expect(session["trashedAt"] is NSNull)
+        #expect(try await Fixtures.summary(of: target.id, in: directory).state == .idle)
+    }
+
+    @Test("restoreSession of a session that is not in the Trash gives NOT_IN_TRASH with the text of the tool")
+    func theMutationOfASessionOutsideTheTrashIsRefused() async throws {
+        let directory = InMemorySessionDirectory()
+        let target = Fixtures.summary(folder: Self.otherFolder)
+        directory.register(target)
+
+        let byTool = try await Self.answer(Self.restoreOp, [("id", target.id.ulidString)], in: directory)
+        let byGraph = try await Fixtures.asCaller(in: directory) { _ in
+            try await GraphQLReply.run(
+                "mutation { restoreSession(input: {id: \"\(target.id.ulidString)\"}) { id } }",
+                on: SessionsGraph.endpoint(of: directory))
+        }
+
+        #expect(byGraph.codes == ["NOT_IN_TRASH"])
+        #expect(byGraph.messages == [byTool])
     }
 }

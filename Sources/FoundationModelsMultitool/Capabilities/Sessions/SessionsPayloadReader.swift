@@ -13,7 +13,7 @@
 // - A new name never wins against a name that worked before. `cwd` was the name
 //   of the `folder` of `add session`, so `cwd` comes first there.
 // - An op that the tool had before and that is now a field of `edit session`
-//   (`pin session`, `unpin session` and `unarchive session`) gives a
+//   (`pin session` and `unpin session`) gives a
 //   corrective that names `edit session` with that field. No alias can add a
 //   fixed field, and a hidden operation is not permitted, so the call changes
 //   nothing (TestudoApp D250).
@@ -149,7 +149,6 @@ struct SessionsPayloadReader: Sendable {
     private static let retiredOps = [
         (name: "pin session", field: "pinned true"),
         (name: "unpin session", field: "pinned false"),
-        (name: "unarchive session", field: "archived false"),
     ]
 
     /// The words of an op in lower case, with no space, `_` or `-`: thus
@@ -236,11 +235,13 @@ struct SessionsPayloadReader: Sendable {
 
     /// The op string of the operation that an op names.
     ///
-    /// An alias of a whole op (``SessionNames/opAliases``) names its target.
+    /// An alias of a whole op (``SessionNames/opAliases``) names its target,
+    /// also as the bare verb, for example `delete` for `delete session`.
     ///
     /// A bare verb, for example `show`, fits a session and a share. It names
     /// the operation of a session, as it did before the share was a noun
-    /// (D86).
+    /// (D86), so the verb with the noun `session` comes first: `remove` is
+    /// `trash session`, not `remove share`.
     /// The resolver does not read an op of one word that has the verb and the
     /// noun, for example the name `showSessions` of code mode. Thus such an op
     /// is split at each place, until the two parts name an operation.
@@ -248,18 +249,26 @@ struct SessionsPayloadReader: Sendable {
     /// - Parameter op: The op, as the model wrote it.
     /// - Returns: The op string, or `nil` when the op names no operation.
     private func opString(named op: String) -> String? {
-        let words = Self.words(of: op)
-        if let alias = SessionNames.opAliases.first(where: { Self.words(of: $0.key) == words }) {
-            return alias.value
-        }
         let splits = op.indices.dropFirst().lazy.map { index in "\(op[..<index]) \(op[index...])" }
         let bareVerb = op.contains(where: \.isWhitespace) ? [] : ["\(op) \(SessionNames.session.singular)"]
-        let names = [[op], op.contains(where: \.isWhitespace) ? [] : Array(splits), bareVerb].joined()
+        let names = [bareVerb, [op], op.contains(where: \.isWhitespace) ? [] : Array(splits)].joined()
         return names.lazy
             .compactMap { name in
-                try? tool.operation(for: Self.payload(of: [OperationKeys.opFieldName: GeneratedContent(name)]))
+                Self.aliasedOpString(of: name)
+                    ?? (try? tool.operation(for: Self.payload(of: [OperationKeys.opFieldName: GeneratedContent(name)])))?
+                    .opString
             }
-            .first?.opString
+            .first
+    }
+
+    /// The target of an alias of a whole op (``SessionNames/opAliases``).
+    ///
+    /// - Parameter op: The op, in any spelling.
+    /// - Returns: The op string of the target, or `nil` when `op` is no such
+    ///   alias.
+    private static func aliasedOpString(of op: String) -> String? {
+        let given = words(of: op)
+        return SessionNames.opAliases.first { words(of: $0.key) == given }?.value
     }
 
     /// The payload of some fields, in one `arguments` key.

@@ -119,12 +119,12 @@ struct SessionsToolContext: Sendable {
     ///   - text: The `id` as written, or `nil`.
     ///   - callerID: The caller session.
     ///   - scope: The sessions that a short id and a slug look at. The default
-    ///     is the sessions that are not archived.
+    ///     is the sessions that are not in the Trash.
     /// - Returns: The session id.
     /// - Throws: What ``SessionsVisibility/sessionID(referencedBy:callerID:scope:)``
     ///   throws.
     func sessionID(
-        referencedBy text: String?, defaultingTo callerID: ULID, scope: SessionsReferenceScope = .unarchived
+        referencedBy text: String?, defaultingTo callerID: ULID, scope: SessionsReferenceScope = .outsideTrash
     ) async throws -> ULID {
         guard let text else {
             return callerID

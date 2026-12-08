@@ -30,8 +30,8 @@ import Synchronization
 /// - `Query.sessionPage(filter:after:)` gives the sessions that match a filter
 ///   in pages, in the order of their ids, with no limit on the count of the
 ///   pages (D199). Each page gives `nextCursor`, which is `null` on the last
-///   page. A page has no archived session unless the filter has the state
-///   `ARCHIVED`.
+///   page. A page has no session in the Trash unless the filter has the state
+///   `TRASHED`.
 /// - `Query.session(id:)` gives one session, or `null`. A `Session` gives its
 ///   `parent`, its `startedBy`, its `children` (the subagent tree of a client)
 ///   and its `unreadCount`. Its `export(format:thoughts:)` gives the text
@@ -67,8 +67,9 @@ import Synchronization
 /// Its mutations (EXTRAS-9 rule 7) have the names of the tool ops, the verb
 /// and the noun in camel case, and share their work and their correctives:
 /// `addSession` (and `startSession`, its old name), `updateSession` for the
-/// tool op `edit session`, `tagSession`, `untagSession`, `removeSession`,
-/// `forkSession`, `sendMessage`,
+/// tool op `edit session`, `tagSession`, `untagSession`, the Trash
+/// `trashSession`, `restoreSession` and `emptyTrash`, `forkSession`,
+/// `sendMessage`,
 /// `replyMessage`, `updateMessage`, which no tool op has (a mark as read is
 /// only in the endpoint), and
 /// `addShare`, `updateShare` and `removeShare` for the
@@ -88,7 +89,8 @@ import Synchronization
 /// the newest change, and `Subscription.changes(after:)` gives each change
 /// after a cursor, one `SessionChange` for each event of the directory. A
 /// started session, a new root session and a fork among them, is `added`; a change of
-/// its facts, its state or its inbox, and its archive, is `changed`. A change
+/// its facts, its state or its inbox, its trash and its restore, is `changed`,
+/// and a session that `emptyTrash` deleted is `removed`. A change
 /// of its share is `changed` too: each share, update and stop that a tool op
 /// or a mutation makes through the sharer of the endpoint, and each id that
 /// the `shareChanges()` stream of that sharer gives. A
@@ -200,7 +202,16 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// `removeShare`) in place of `shareSession`, `updateSessionShare` and
     /// `stopSharingSession`, `SessionShare` has the flat fields `thoughts` and
     /// `toolOutput` in place of `options`, and the new code `SHARE_EXISTS`.
-    public let version = "3"
+    ///
+    /// Version 4 has the Trash of a session (Extras SHARED-SURFACES, Form 3)
+    /// in place of the archive: `trashSession`, `restoreSession` and
+    /// `emptyTrash` in place of `removeSession` and of `archived` of
+    /// `updateSession`; the state `TRASHED` in place of `ARCHIVED`; the field
+    /// `trashedAt` in place of `archivedAt`; the codes `TRASHED_SESSION` and
+    /// `NOT_IN_TRASH` in place of `ARCHIVED_SESSION` and `NOT_ARCHIVED`; the
+    /// receipt note `trashed` in place of `archived`; and `removed` in the
+    /// change feed for a deleted session.
+    public let version = "4"
 
     /// The scope of the endpoint: the server.
     public let scope = GraphQLEndpointScope.server

@@ -51,11 +51,13 @@ struct SessionsRefusal: CodedError {
         /// A message is longer than the limit.
         case longMessage = "LONG_MESSAGE"
 
-        /// The session is archived already.
-        case archivedSession = "ARCHIVED_SESSION"
+        /// The session is in the Trash: a trash of it, or another call that
+        /// needs a session that is not in the Trash.
+        case trashedSession = "TRASHED_SESSION"
 
-        /// The session of an unarchive is not archived (D204 (c)).
-        case notArchived = "NOT_ARCHIVED"
+        /// The session of a restore or of an empty of the Trash is not in the
+        /// Trash (D204 (c)).
+        case notInTrash = "NOT_IN_TRASH"
 
         /// A reply answers a message from the user, not from a session.
         case userMessage = "USER_MESSAGE"

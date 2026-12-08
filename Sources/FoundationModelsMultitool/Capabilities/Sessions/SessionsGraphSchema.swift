@@ -364,8 +364,10 @@ struct SessionsGraphAPI: API {
                 editInput()
                 tagInput()
                 untagInput()
-                removePayloadType()
-                removeInput()
+                trashInput()
+                restoreInput()
+                emptyTrashInput()
+                emptyTrashPayloadType()
                 forkInput()
                 sendInput()
                 replyInput()
@@ -487,8 +489,9 @@ struct SessionsGraphAPI: API {
             Value(.working).description("The session runs a turn.")
             Value(.needsInput).description("The session waits for an answer: an elicitation or a permission.")
             Value(.idle).description("The session runs no turn. A message to it starts a turn.")
-            Value(.archived).description(
-                "The session is archived: hidden from the lists, not live. `updateSession` with archived: false brings it back.")
+            Value(.trashed).description(
+                "The session is in the Trash: hidden from the lists, not live. `restoreSession` puts it back, and only "
+                    + "`emptyTrash` deletes it.")
         }
         .description("The work state of a session.")
     }
@@ -558,8 +561,8 @@ struct SessionsGraphAPI: API {
                 .description("The time of the pin, or null when the session is not pinned.")
             Field("lastUsedAt", at: \.lastUsedAt)
                 .description("The last time that a client opened the session on this server, or null.")
-            Field("archivedAt", at: \.archivedAt)
-                .description("The time of the archive, or null when the session is not archived.")
+            Field("trashedAt", at: \.trashedAt)
+                .description("The time that the session went to the Trash, or null when it is not in the Trash.")
             Field("importedFrom", at: \.importedFrom)
                 .description("Where the session came from when an import made it, or null when no import made it.")
             Field("export", at: SessionsGraphSession.export) {
@@ -632,7 +635,7 @@ struct SessionsGraphAPI: API {
             InputField("tag", at: \.tag).description("A tag that each session has.")
             InputField("kind", at: \.kind).description("The kind of the sessions.")
             InputField("state", at: \.state)
-                .description("The work state of the sessions. ARCHIVED also finds the sessions that are not live.")
+                .description("The work state of the sessions. TRASHED also finds the sessions that are not live.")
             InputField("parentId", at: \.parentId).description("Finds the subagents and the forks of this session.")
             InputField("startedById", at: \.startedById).description("Finds the sessions that this session started.")
             InputField("includeRecorded", at: \.includeRecorded)

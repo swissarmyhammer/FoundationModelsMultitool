@@ -91,8 +91,8 @@ struct SessionsGraphMutationTests {
         /// An idle root session with the tags ``reviewTag`` and ``keptTag``.
         let target: ULID
 
-        /// An archived session.
-        let archived: ULID
+        /// A session in the Trash.
+        let trashed: ULID
 
         /// The message that ``target`` sent to ``caller``.
         let original: MailID
@@ -105,18 +105,18 @@ struct SessionsGraphMutationTests {
     ///
     /// - Parameters:
     ///   - target: The id of the target session.
-    ///   - archived: The id of the archived session.
+    ///   - trashed: The id of the session in the Trash.
     ///   - caller: The caller session.
     ///   - directory: The directory.
     /// - Returns: The scene.
     /// - Throws: What the directory throws, or an error when a send makes no
     ///   message.
     private static func stage(
-        target: ULID, archived: ULID, caller: ULID, in directory: InMemorySessionDirectory
+        target: ULID, trashed: ULID, caller: ULID, in directory: InMemorySessionDirectory
     ) async throws -> Scene {
         directory.register(Fixtures.summary(id: target, tags: [reviewTag, keptTag]))
-        directory.register(Fixtures.summary(id: archived))
-        _ = try await directory.trash(archived, by: .user(clientID: clientId))
+        directory.register(Fixtures.summary(id: trashed))
+        _ = try await directory.trash(trashed, by: .user(clientID: clientId))
         try directory.startUserTurn(of: target)
         let original = try await deliver(
             OutgoingSessionMessage(from: .session(target), to: .session(caller), text: messageText), in: directory)
@@ -124,7 +124,7 @@ struct SessionsGraphMutationTests {
         let fromUser = try await deliver(
             OutgoingSessionMessage(from: .user(clientID: clientId), to: .session(caller), text: messageText),
             in: directory)
-        return Scene(caller: caller, target: target, archived: archived, original: original, fromUser: fromUser)
+        return Scene(caller: caller, target: target, trashed: trashed, original: original, fromUser: fromUser)
     }
 
     /// Sends one message to one session.
@@ -153,11 +153,11 @@ struct SessionsGraphMutationTests {
         _ directories: [InMemorySessionDirectory], _ body: ([Scene]) async throws -> Result
     ) async throws -> Result {
         let target = ULID()
-        let archived = ULID()
+        let trashed = ULID()
         return try await withOuterRunContext { context in
             let scenes = try await directories.mappedInOrder { directory in
                 directory.register(Fixtures.summary(id: context.sessionID))
-                return try await stage(target: target, archived: archived, caller: context.sessionID, in: directory)
+                return try await stage(target: target, trashed: trashed, caller: context.sessionID, in: directory)
             }
             return try await ToolContext.$current.withValue(context) { try await body(scenes) }
         }
@@ -177,7 +177,7 @@ struct SessionsGraphMutationTests {
     }
 
     /// The facts of a directory that a change can reach, one line for each
-    /// session, sorted, with each session id that is not in `known` written
+    /// session, also each session in the Trash, sorted, with each session id that is not in `known` written
     /// as `new`, and each message id left out, so two directories compare.
     ///
     /// - Parameters:
@@ -187,7 +187,8 @@ struct SessionsGraphMutationTests {
     /// - Throws: What the directory throws.
     private static func facts(of directory: InMemorySessionDirectory, known: Set<ULID>) async throws -> [String] {
         let name: (ULID?) -> String = { id in id.map { known.contains($0) ? $0.ulidString : "new" } ?? "none" }
-        let summaries = try await directory.sessions(matching: SessionQuery(includesRecorded: true, limit: .max))
+        let summaries = try await directory.sessions(
+            matching: SessionQuery(trashed: nil, includesRecorded: true, limit: .max))
         return try await summaries.mappedInOrder { summary in
             try await factLine(of: summary, in: directory, naming: name)
         }
@@ -316,21 +317,17 @@ struct SessionsGraphMutationTests {
                 "mutation { updateSession(input: {id: \"\(scene.target.ulidString)\", title: \"\(title)\"}) { id } }"
             }),
         ParityCase(
-            op: "edit session with archived true",
-            payload: { scene in
-                Fixtures.payload("edit session", [("id", scene.target.ulidString), ("archived", true)])
-            },
-            mutation: { scene in
-                "mutation { updateSession(input: {id: \"\(scene.target.ulidString)\", archived: true}) { id } }"
-            }),
+            op: "trash session",
+            payload: { scene in Fixtures.payload("trash session", [("id", scene.target.ulidString)]) },
+            mutation: { scene in "mutation { trashSession(input: {id: \"\(scene.target.ulidString)\"}) { id } }" }),
         ParityCase(
-            op: "edit session with archived false",
-            payload: { scene in
-                Fixtures.payload("edit session", [("id", scene.archived.ulidString), ("archived", false)])
-            },
-            mutation: { scene in
-                "mutation { updateSession(input: {id: \"\(scene.archived.ulidString)\", archived: false}) { id } }"
-            }),
+            op: "restore session",
+            payload: { scene in Fixtures.payload("restore session", [("id", scene.trashed.ulidString)]) },
+            mutation: { scene in "mutation { restoreSession(input: {id: \"\(scene.trashed.ulidString)\"}) { id } }" }),
+        ParityCase(
+            op: "empty trash",
+            payload: { scene in Fixtures.payload("empty trash", [("ids", [scene.trashed.ulidString])]) },
+            mutation: { scene in "mutation { emptyTrash(input: {ids: [\"\(scene.trashed.ulidString)\"]}) { count } }" }),
         ParityCase(
             op: "fork session",
             payload: { scene in
@@ -368,7 +365,7 @@ struct SessionsGraphMutationTests {
         let byGraph = Fixtures.directoryWithLauncher()
 
         let (reply, staged, known) = try await Self.inScenes([byTool, byGraph]) { scenes in
-            let known: Set<ULID> = [scenes[0].caller, scenes[0].target, scenes[0].archived]
+            let known: Set<ULID> = [scenes[0].caller, scenes[0].target, scenes[0].trashed]
             let staged = try await Self.facts(of: byTool, known: known)
             _ = try await Self.callTool(parity.payload(scenes[0]), on: byTool)
             let reply = try await GraphQLReply.run(parity.mutation(scenes[1]), on: SessionsGraph.endpoint(of: byGraph))
@@ -457,24 +454,22 @@ struct SessionsGraphMutationTests {
                 "mutation { startSession(input: {cwd: \"\(relativeFolder)\", message: \"\(firstMessage)\"}) { id } }"
             }),
         RefusalCase(
-            code: "ARCHIVED_SESSION", fault: "an archive of an archived session",
-            payload: { scene in
-                Fixtures.payload("edit session", [("id", scene.archived.ulidString), ("archived", true)])
-            },
-            mutation: { scene in
-                "mutation { updateSession(input: {id: \"\(scene.archived.ulidString)\", archived: true}) { id } }"
-            }),
+            code: "TRASHED_SESSION", fault: "a trash of a session in the Trash",
+            payload: { scene in Fixtures.payload("trash session", [("id", scene.trashed.ulidString)]) },
+            mutation: { scene in "mutation { trashSession(input: {id: \"\(scene.trashed.ulidString)\"}) { id } }" }),
         RefusalCase(
-            code: "ARCHIVED_SESSION", fault: "a fork of an archived session",
-            payload: { scene in Fixtures.payload("fork session", [("id", scene.archived.ulidString)]) },
-            mutation: { scene in "mutation { forkSession(input: {id: \"\(scene.archived.ulidString)\"}) { id } }" }),
+            code: "TRASHED_SESSION", fault: "a fork of a session in the Trash",
+            payload: { scene in Fixtures.payload("fork session", [("id", scene.trashed.ulidString)]) },
+            mutation: { scene in "mutation { forkSession(input: {id: \"\(scene.trashed.ulidString)\"}) { id } }" }),
         RefusalCase(
-            code: "NOT_ARCHIVED", fault: "an unarchive of a session that is not archived",
-            payload: { scene in
-                Fixtures.payload("edit session", [("id", scene.target.ulidString), ("archived", false)])
-            },
+            code: "NOT_IN_TRASH", fault: "a restore of a session that is not in the Trash",
+            payload: { scene in Fixtures.payload("restore session", [("id", scene.target.ulidString)]) },
+            mutation: { scene in "mutation { restoreSession(input: {id: \"\(scene.target.ulidString)\"}) { id } }" }),
+        RefusalCase(
+            code: "NOT_IN_TRASH", fault: "an empty of the Trash with a session that is not in the Trash",
+            payload: { scene in Fixtures.payload("empty trash", [("ids", [scene.target.ulidString])]) },
             mutation: { scene in
-                "mutation { updateSession(input: {id: \"\(scene.target.ulidString)\", archived: false}) { id } }"
+                "mutation { emptyTrash(input: {ids: [\"\(scene.target.ulidString)\"]}) { count } }"
             }),
         RefusalCase(
             code: "USER_MESSAGE", fault: "a reply to a message from the user",
@@ -517,7 +512,7 @@ struct SessionsGraphMutationTests {
         let directory = Fixtures.directoryWithLauncher()
 
         let (answer, reply, staged, known) = try await Self.inScenes([directory]) { scenes in
-            let known: Set<ULID> = [scenes[0].caller, scenes[0].target, scenes[0].archived]
+            let known: Set<ULID> = [scenes[0].caller, scenes[0].target, scenes[0].trashed]
             let staged = try await Self.facts(of: directory, known: known)
             let answer = try await Self.callTool(refusal.payload(scenes[0]), on: directory)
             let reply = try await GraphQLReply.run(
@@ -562,51 +557,66 @@ struct SessionsGraphMutationTests {
         #expect(reply.codes == [Self.notFound])
     }
 
-    // MARK: - Unarchive
+    // MARK: - Restore
 
     /// The state that the endpoint gives for a session that is idle.
     private static let idleState = "IDLE"
 
-    /// The `updateSession` mutation with `archived: false` of one session,
-    /// with the state of the session after the call.
+    /// The `restoreSession` mutation of one session, with the state of the
+    /// session after the call.
     ///
     /// - Parameter id: The session.
     /// - Returns: The mutation document.
-    private static func unarchiveMutation(of id: ULID) -> String {
-        "mutation { updateSession(input: {id: \"\(id.ulidString)\", archived: false}) { id state } }"
+    private static func restoreMutation(of id: ULID) -> String {
+        "mutation { restoreSession(input: {id: \"\(id.ulidString)\"}) { id state } }"
     }
 
-    /// `updateSession` with `archived: false` gives the session, which is idle
-    /// after the call.
-    @Test("updateSession with archived false gives the session with the state IDLE")
-    func updateSessionUnarchiveGivesTheIdleSession() async throws {
+    /// `restoreSession` gives the session, which is idle after the call.
+    @Test("restoreSession gives the session with the state IDLE")
+    func restoreSessionGivesTheIdleSession() async throws {
         let directory = Fixtures.directoryWithLauncher()
 
         let reply = try await Self.inScenes([directory]) { scenes in
             try await GraphQLReply.run(
-                Self.unarchiveMutation(of: scenes[0].archived), viewer: Self.clientViewer,
+                Self.restoreMutation(of: scenes[0].trashed), viewer: Self.clientViewer,
                 on: SessionsGraph.endpoint(of: directory))
         }
 
-        #expect(try reply.object("updateSession")["state"] as? String == Self.idleState)
+        #expect(try reply.object("restoreSession")["state"] as? String == Self.idleState)
     }
 
-    /// A second `updateSession` with `archived: false` of the same session
-    /// gives the coded error `NOT_ARCHIVED`: it is not silent, so a client
-    /// knows the state.
-    @Test("a second updateSession with archived false of a session gives NOT_ARCHIVED")
-    func aSecondUnarchiveGivesNotArchived() async throws {
+    /// A second `restoreSession` of the same session gives the coded error
+    /// `NOT_IN_TRASH`: it is not silent, so a client knows the state.
+    @Test("a second restoreSession of a session gives NOT_IN_TRASH")
+    func aSecondRestoreGivesNotInTrash() async throws {
         let directory = Fixtures.directoryWithLauncher()
 
         let reply = try await Self.inScenes([directory]) { scenes in
-            let mutation = Self.unarchiveMutation(of: scenes[0].archived)
+            let mutation = Self.restoreMutation(of: scenes[0].trashed)
             _ = try await GraphQLReply.run(
                 mutation, viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
             return try await GraphQLReply.run(
                 mutation, viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
         }
 
-        #expect(reply.codes == ["NOT_ARCHIVED"])
+        #expect(reply.codes == ["NOT_IN_TRASH"])
+    }
+
+    /// `updateSession` has no input field `archived`: the Trash is the
+    /// mutations `trashSession` and `restoreSession`.
+    @Test("updateSession with archived is an error, and changes nothing")
+    func updateSessionHasNoArchived() async throws {
+        let directory = Fixtures.directoryWithLauncher()
+
+        let (reply, state) = try await Self.inScenes([directory]) { scenes in
+            let reply = try await GraphQLReply.run(
+                "mutation { updateSession(input: {id: \"\(scenes[0].target.ulidString)\", archived: true}) { id } }",
+                viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
+            return (reply, try await Fixtures.summary(of: scenes[0].target, in: directory).state)
+        }
+
+        #expect(!reply.codes.isEmpty)
+        #expect(state != .trashed)
     }
 
     // MARK: - Who acts
@@ -717,21 +727,20 @@ struct SessionsGraphMutationTests {
         #expect(try reply.object("updateSession")["title"] as? String == Self.title)
     }
 
-    /// A message to an archived session gives the receipt note `archived`
-    /// (D204). The directory gives the note `trashed`, and the endpoint keeps
-    /// the name `archived` until the names of the Trash come.
-    @Test("sendMessage to an archived session gives the reason archived")
-    func aSendToAnArchivedSessionGivesTheReasonArchived() async throws {
+    /// A message to a session in the Trash gives the receipt note `trashed`
+    /// of the directory (D204).
+    @Test("sendMessage to a session in the Trash gives the reason trashed")
+    func aSendToATrashedSessionGivesTheReasonTrashed() async throws {
         let directory = InMemorySessionDirectory()
-        let archived = Fixtures.summary()
-        directory.register(archived)
-        _ = try await directory.trash(archived.id, by: .user(clientID: Self.clientId))
+        let trashed = Fixtures.summary()
+        directory.register(trashed)
+        _ = try await directory.trash(trashed.id, by: .user(clientID: Self.clientId))
 
         let reply = try await GraphQLReply.run(
-            "mutation { sendMessage(input: {to: \"\(archived.id.ulidString)\", message: \"\(Self.messageText)\"}) "
+            "mutation { sendMessage(input: {to: \"\(trashed.id.ulidString)\", message: \"\(Self.messageText)\"}) "
                 + "{ reason } }", viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
 
-        #expect(try reply.list("sendMessage").map { $0["reason"] as? String } == [SessionsToolText.archivedReason])
+        #expect(try reply.list("sendMessage").map { $0["reason"] as? String } == ["trashed"])
     }
 
     // MARK: - The references of a session (D199)
@@ -752,7 +761,7 @@ struct SessionsGraphMutationTests {
         let to = "@\(Self.titleSlug)"
 
         let (reply, known) = try await Self.inScenes([byTool, byGraph]) { scenes in
-            let known: Set<ULID> = [scenes[0].caller, scenes[0].target, scenes[0].archived, local, elsewhere]
+            let known: Set<ULID> = [scenes[0].caller, scenes[0].target, scenes[0].trashed, local, elsewhere]
             _ = try await Self.callTool(
                 Fixtures.payload("send message", [("to", to), ("message", Self.messageText)]), on: byTool)
             let reply = try await GraphQLReply.run(
@@ -889,7 +898,7 @@ struct SessionsGraphMutationTests {
         let directory = Fixtures.directoryWithLauncher()
 
         let (reply, staged, facts) = try await Self.inScenes([directory]) { scenes in
-            let known: Set<ULID> = [scenes[0].caller, scenes[0].target, scenes[0].archived]
+            let known: Set<ULID> = [scenes[0].caller, scenes[0].target, scenes[0].trashed]
             let staged = try await Self.facts(of: directory, known: known)
             let reply = try await GraphQLReply.run(
                 Self.sourceSendDocument(from: scenes[0].target), on: SessionsGraph.endpoint(of: directory))
@@ -983,14 +992,17 @@ struct SessionsGraphMutationTests {
             verb: "renameSession", mutation: "updateSession",
             input: { scene in "{id: \"\(scene.target.ulidString)\", title: \"\(title)\"}" }, selection: "id"),
         AliasCase(
-            verb: "deleteSession", mutation: "removeSession",
+            verb: "deleteSession", mutation: "trashSession",
             input: { scene in "{id: \"\(scene.target.ulidString)\"}" }, selection: "id"),
         AliasCase(
-            verb: "archive", mutation: "removeSession", input: { scene in "{id: \"\(scene.target.ulidString)\"}" },
+            verb: "removeSession", mutation: "trashSession",
+            input: { scene in "{id: \"\(scene.target.ulidString)\"}" }, selection: "id"),
+        AliasCase(
+            verb: "trash", mutation: "trashSession", input: { scene in "{id: \"\(scene.target.ulidString)\"}" },
             selection: "id"),
         AliasCase(
-            verb: "archiveSession", mutation: "removeSession",
-            input: { scene in "{id: \"\(scene.target.ulidString)\"}" }, selection: "id"),
+            verb: "untrashSession", mutation: "restoreSession",
+            input: { scene in "{id: \"\(scene.trashed.ulidString)\"}" }, selection: "id"),
         AliasCase(
             verb: "fork", mutation: "forkSession", input: { scene in "{id: \"\(scene.target.ulidString)\"}" },
             selection: "id"),

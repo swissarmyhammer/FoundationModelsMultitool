@@ -12,30 +12,16 @@ import FoundationModelsExtras
 import ULID
 
 extension SessionsToolText {
-    /// The note of a `sent` receipt to an archived target (D204), as the
-    /// tool and the endpoint give it. The directory does not refuse an
-    /// archived target: the message waits in its inbox.
-    static let archivedReason = "archived"
-
     /// The note that the directory gives to a `sent` receipt to a target in
-    /// its Trash. The tool and the endpoint give ``archivedReason`` in its
-    /// place.
+    /// its Trash (D204). The directory does not refuse such a target: the
+    /// message waits in its inbox. The tool and the endpoint give the note as
+    /// the directory gives it.
     static let trashedReason = "trashed"
 
-    /// The reason or the note of `receipt`, as the tool and the endpoint give
-    /// it: ``archivedReason`` for the note ``trashedReason`` of the
-    /// directory, and each other reason as the directory gives it.
-    ///
-    /// - Parameter receipt: The receipt of the directory.
-    /// - Returns: The reason, or `nil` when the receipt has no reason.
-    static func reason(of receipt: SessionSendReceipt) -> String? {
-        receipt.reason == trashedReason ? archivedReason : receipt.reason
-    }
-
-    /// The sentence of a `sent` receipt with the note ``archivedReason``: the
-    /// message waits in the inbox of the archived session (D204).
-    static let archivedNoteSentence =
-        "The session is archived. The message waits in its inbox until the user unarchives and opens it."
+    /// The sentence of a `sent` receipt with the note ``trashedReason``: the
+    /// message waits in the inbox of the session in the Trash (D204).
+    static let trashedNoteSentence =
+        "The session is in the Trash. The message waits in its inbox until the user restores and opens it."
 
     /// The first sentence of an answer in which no target took the message.
     static let notSentSentence = "The message was not sent."
@@ -75,7 +61,7 @@ extension SessionsToolText {
 
     /// The answer of `send message` and `reply message`: one line for each
     /// receipt. When no receipt took the message, ``notSentSentence`` comes
-    /// first. An archived target does not refuse a message (D204), so a
+    /// first. A target in the Trash does not refuse a message (D204), so a
     /// refusal gets no advice after its line.
     ///
     /// - Parameter receipts: The receipts of the send.
@@ -142,14 +128,14 @@ extension SessionsToolText {
     }
 
     /// The corrective of a message address with no `@` that is the short id of
-    /// no session: for example a folder, or the short id of an archived
-    /// session.
+    /// no session: for example a folder, or the short id of a session in the
+    /// Trash.
     ///
     /// - Parameter text: The address.
     /// - Returns: The corrective, which names each form of an address.
     static func notAShortID(_ text: String) -> String {
         notAnAddress(
-            text, because: "it has no @, and it is the short id of no session that you can see and that is not archived")
+            text, because: "it has no @, and it is the short id of no session that you can see and that is not in the Trash")
     }
 
     /// The corrective of a text that is not a message id.
@@ -220,7 +206,7 @@ extension SessionsToolText {
             return "- Started \(session) with the message as its first message. \(startSentence)\(messageID)"
         case .refused:
             let refuser: SessionsToolLine = receipt.target.map { " by session \($0)" } ?? ""
-            let reason: SessionsToolLine = Self.reason(of: receipt).map { "\($0)" } ?? "\(own: noReason)"
+            let reason: SessionsToolLine = receipt.reason.map { "\($0)" } ?? "\(own: noReason)"
             return singleLine("- Refused\(refuser): \(reason)")
         case .sent:
             let written =
@@ -230,11 +216,11 @@ extension SessionsToolText {
     }
 
     /// The note of a `sent` receipt, after the outcome of its line: the
-    /// sentence of the note ``archivedReason``, or nothing.
+    /// sentence of the note ``trashedReason``, or nothing.
     ///
     /// - Parameter receipt: The `sent` receipt.
     /// - Returns: The note with a space before it, or an empty text.
     private static func note(of receipt: SessionSendReceipt) -> String {
-        reason(of: receipt) == archivedReason ? " \(archivedNoteSentence)" : ""
+        receipt.reason == trashedReason ? " \(trashedNoteSentence)" : ""
     }
 }

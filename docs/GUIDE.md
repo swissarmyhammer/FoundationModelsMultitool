@@ -610,7 +610,9 @@ These are the operations that a session has as each catalog noun has them:
 | `show session` | `get`, `check` | `Query.session` | `showSession`, `getSession`, `checkSession` |
 | `add session` | `create`, `new`, `start` | `Mutation.addSession` | `add`, `create`, `new`, `createSession`, `newSession` |
 | `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` | `edit`, `update`, `change`, `rename`, `editSession`, `changeSession`, `renameSession` |
-| `remove session` | `delete`, `rm`, `del`, `archive`, `trash` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `archive`, `trash`, `deleteSession`, `rmSession`, `delSession`, `archiveSession`, `trashSession` |
+| `trash session` | `remove`, `delete`, `rm`, `del` | `Mutation.trashSession` | `trash`, `delete`, `rm`, `del`, `removeSession`, `deleteSession`, `rmSession`, `delSession` |
+| `restore session` | `untrash`, `putBack` | `Mutation.restoreSession` | `restore`, `untrash`, `putBack`, `untrashSession`, `putBackSession` |
+| `empty trash` | none | `Mutation.emptyTrash` | none |
 | `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions`, `findSessions` |
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `sessionChanges`, `sessionsChanges` |
@@ -620,16 +622,24 @@ These are the operations that a session has as each catalog noun has them:
   `changes(after:)` with that cursor. One request with both is not safe, because
   the fields of one query are resolved at the same time. A change can come that
   the state already has, thus the client reads the session of each change again.
-- `remove session` archives the session: it stops all its work, also its
-  background runs, and hides it from the lists. It deletes nothing, and
-  `edit session` with `archived` false puts the session back in the lists. No
-  operation deletes a session.
+- A session has the Trash (Extras SHARED-SURFACES, Form 3). `trash session`
+  moves the session to the Trash: it stops all its work, also its background
+  runs, and hides it from the lists. It deletes nothing. `restore session` puts
+  it back in the lists. `empty trash` is the one delete of a session: with
+  `ids` it deletes those sessions in the Trash, and with no `ids` each session
+  in the Trash, with their subagent sessions. `Mutation.emptyTrash` gives
+  `EmptyTrashPayload { count, ids }`, and its input field `ids` takes the alias
+  `id`. The `id` of a restore and each id of an empty of the Trash look at the
+  sessions in the Trash for a short id and a slug.
+- The state of a session in the Trash is `trashed` in the tool and `TRASHED` in
+  the endpoint, and `Session.trashedAt` gives the time of the trash. `list
+  sessions` with the state `trashed` and `sessionPage` with the state `TRASHED`
+  give the sessions in the Trash. The change feed gives a trash and a restore in
+  `changed`, and each session that `emptyTrash` deleted in `removed`.
 - `edit session` has the work of the old operations `rename session`,
-  `pin session`, `unpin session`, `archive session` and `unarchive session`.
-  `rename` is an alias of `edit`, and `archive` and `trash` are aliases of
-  `remove`. A call
-  of `pin session`, `unpin session` or `unarchive session` gives a corrective
-  that names `edit session` with `pinned` or `archived`.
+  `pin session` and `unpin session`. `rename` is an alias of `edit`. A call of
+  `pin session` or `unpin session` gives a corrective that names
+  `edit session` with `pinned`.
 - `show session` with no `id` gives the list. `Query.session` needs the `id`.
 - `edit session` changes each field that the call gives. `addTags` adds tags and
   `removeTags` removes tags; the other tags stay. A tag in the two lists is
@@ -776,8 +786,8 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `INVALID_CURSOR` | The server cannot continue a list or a search from the cursor. | The request is wrong: start again with no cursor. |
 | `INVALID_ADDRESS` | The address of a message names no target that the caller can use. | The request is wrong: give an address in a form of the message. |
 | `INVALID_MESSAGE_ID` | The text is not the id of a message. | The request is wrong: give an id from the inbox. |
-| `ARCHIVED_SESSION` | The call cannot use the session, because it is archived. | The request is wrong: unarchive the session first, if it must not stay archived. |
-| `NOT_ARCHIVED` | The call cannot unarchive the session, because it is not archived. | The request is wrong: the session has the necessary state already. |
+| `TRASHED_SESSION` | The call cannot use the session, because it is in the Trash. | The request is wrong: restore the session first, if it must not stay in the Trash. |
+| `NOT_IN_TRASH` | The call cannot restore or delete the session, because it is not in the Trash. | The request is wrong: the session has the necessary state already, or move it to the Trash first. |
 | `MISSING_CALLER` | The call acts for its own session, and it runs in no session. | The request is wrong: call it from a session. |
 | `SOURCE_NOT_CALLER` | An agent sends only from its own session. | The request is wrong: remove `fromSession`. |
 | `UNKNOWN_AGENT` | The server has no agent with the name. | The request is wrong: give the address of a session or the id of an agent that exists. |

@@ -26,8 +26,12 @@ sessions: tag session
   Add tags to a session, so that a message to one of these tags can reach it.
 sessions: untag session
   Remove tags from a session, so that a message to one of these tags does not reach it.
-sessions: remove session
-  Archive a session: stop all its work, also its background runs, and hide it from the lists until an `edit session` with archived false.
+sessions: trash session
+  Move a session to the Trash: stop all its work, also its background runs, and hide it from the lists.
+sessions: restore session
+  Restore a session from the Trash: it shows in the lists again.
+sessions: empty trash
+  Delete sessions in the Trash for good, with their subagent sessions.
 sessions: fork session
   Copy the history of a session to a new session in the same folder, which can change files; a source that is not live opens too, and the messages that wait in its inbox can then start a turn of the source.
 sessions: export session

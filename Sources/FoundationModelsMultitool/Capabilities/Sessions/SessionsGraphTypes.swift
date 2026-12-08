@@ -55,9 +55,9 @@ enum SessionsGraphState: String, Codable, CaseIterable, Sendable {
     /// The session runs no turn.
     case idle = "IDLE"
 
-    /// The session is archived: in the Trash of the directory
-    /// (`SessionState.trashed`). The endpoint keeps the name `ARCHIVED`.
-    case archived = "ARCHIVED"
+    /// The session is in the Trash of the directory
+    /// (`SessionState.trashed`).
+    case trashed = "TRASHED"
 
     /// Makes the enum value of a state of the directory.
     ///
@@ -67,7 +67,7 @@ enum SessionsGraphState: String, Codable, CaseIterable, Sendable {
         case .working: self = .working
         case .needsInput: self = .needsInput
         case .idle: self = .idle
-        case .trashed: self = .archived
+        case .trashed: self = .trashed
         }
     }
 
@@ -77,7 +77,7 @@ enum SessionsGraphState: String, Codable, CaseIterable, Sendable {
         case .working: .working
         case .needsInput: .needsInput
         case .idle: .idle
-        case .archived: .trashed
+        case .trashed: .trashed
         }
     }
 }
@@ -200,9 +200,9 @@ struct SessionsGraphSession: Sendable {
     /// `nil` when no client opened it.
     let lastUsedAt: DateTime?
 
-    /// The time of the archive, or `nil` when the session is not archived.
-    /// The Archived list is in the order of this time, the newest first.
-    let archivedAt: DateTime?
+    /// The time that the session went to the Trash, or `nil` when it is not
+    /// in the Trash.
+    let trashedAt: DateTime?
 
     /// Where the session came from when an import made it, or `nil` when no
     /// import made it (D209).
@@ -244,7 +244,7 @@ struct SessionsGraphSession: Sendable {
         pinned = summary.isPinned
         pinnedAt = summary.pinnedAt.map(DateTime.init)
         lastUsedAt = summary.lastUsedAt.map(DateTime.init)
-        archivedAt = summary.trashedAt.map(DateTime.init)
+        trashedAt = summary.trashedAt.map(DateTime.init)
         importedFrom = summary.importedFrom.map(SessionsGraphImportProvenance.init)
     }
 }
@@ -450,7 +450,7 @@ struct SessionsGraphReceipt: Sendable {
     let outcome: SessionsGraphOutcome
 
     /// Why the message was refused, or a note of a `sent` receipt, for
-    /// example "archived" for an archived target (D204). `nil` when there is
+    /// example "trashed" for a target in the Trash (D204). `nil` when there is
     /// no reason and no note.
     let reason: String?
 
@@ -463,7 +463,7 @@ struct SessionsGraphReceipt: Sendable {
     init(_ receipt: SessionSendReceipt) {
         messageId = receipt.messageID.map { ToolkitID($0.description) }
         outcome = SessionsGraphOutcome(receipt.outcome)
-        reason = SessionsToolText.reason(of: receipt)
+        reason = receipt.reason
         targetID = receipt.target
     }
 }
@@ -515,9 +515,6 @@ struct SessionsGraphEditInput: Codable, Sendable {
 
     /// True to pin the session, false to unpin it.
     let pinned: Bool?
-
-    /// True to archive the session, false to unarchive it.
-    let archived: Bool?
 }
 
 /// The `TagSessionInput` input object of `Mutation.tagSession`.
@@ -536,23 +533,6 @@ struct SessionsGraphUntagInput: Codable, Sendable {
 
     /// The tags to remove.
     let tags: [String]
-}
-
-/// The `RemoveSessionInput` input object of `Mutation.removeSession`.
-struct SessionsGraphRemoveInput: Codable, Sendable {
-    /// The session to archive, in any letter case.
-    let id: ToolkitID
-}
-
-/// The `RemoveSessionPayload` object of `Mutation.removeSession`.
-struct SessionsGraphRemovePayload: Sendable {
-    /// The session after the archive.
-    let session: SessionsGraphSession
-
-    /// The id of the session.
-    var id: ToolkitID {
-        session.id
-    }
 }
 
 /// The `ForkSessionInput` input object of `Mutation.forkSession` (D205).

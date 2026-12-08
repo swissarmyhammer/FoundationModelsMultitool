@@ -45,9 +45,10 @@ extension SessionsGraphResolver {
     /// Resolves `Query.sessionPage`: one page of the sessions that match the
     /// filter and that the viewer can see, in the order of their ids.
     ///
-    /// A page has no archived session unless the filter asks for the state
-    /// `ARCHIVED`. Thus a filter with `includeRecorded` gives each session
-    /// that is not archived. The limit of the filter is the page size.
+    /// A page has no session in the Trash unless the filter asks for the
+    /// state `TRASHED`. Thus a filter with `includeRecorded` gives each
+    /// session that is not in the Trash. The limit of the filter is the page
+    /// size.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the visibility.
@@ -60,9 +61,9 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphPage {
         let query = try (arguments.filter ?? SessionsGraphFilter()).query()
         let cursor = try SessionsGraphInput.cursor(arguments.after)
-        let includesArchived = query.state == .trashed
+        let includesTrash = query.state == .trashed
         let page = try await context.sessions.page(matching: query, after: cursor, size: query.limit) { summary in
-            includesArchived || summary.state != .trashed
+            includesTrash || summary.state != .trashed
         }
         return SessionsGraphPage(
             sessions: page.summaries.map(SessionsGraphSession.init), nextCursor: page.nextCursor?.ulidString,
@@ -112,15 +113,15 @@ extension SessionsGraphAPI {
         Field("sessionPage", at: SessionsGraphResolver.sessionPage) {
             Argument("filter", at: \.filter)
                 .description(
-                    "The filter. Its limit is the page size. Set includeRecorded to get each session that is not "
-                        + "archived.")
+                    "The filter. Its limit is the page size. Set includeRecorded to get each session that is not in "
+                        + "the Trash.")
             Argument("after", at: \.after)
                 .description("The nextCursor of the page before, or no cursor for the first page.")
         }
         .description(
             "One page of the sessions on this server that match the filter, in the order of their ids. A session "
                 + "that starts during the read comes on a later page, thus each session shows one time. A page has "
-                + "no archived session unless the filter has the state ARCHIVED.")
+                + "no session in the Trash unless the filter has the state TRASHED.")
     }
 
     /// The `SessionPage` type.
