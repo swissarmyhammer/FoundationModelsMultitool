@@ -38,15 +38,25 @@ struct GroupTypeMerge {
     /// query type and mutation type of a group.
     private let reservedNames: [String: String]
 
+    /// The names of the root types of the composed schema, which no type of a
+    /// package that is not a root type of the package can have.
+    private let rootNames: Set<String>
+
     /// Merges the types and the directives of some packages.
     ///
     /// - Parameters:
     ///   - packages: The packages, in the order of the names of their groups.
     ///   - reservedNames: The group that owns each type name of a group.
+    ///   - rootNames: The names of the root types of the composed schema.
     /// - Throws: ``GraphQLCompositionError/typeClash(type:groups:)`` when two definitions of one name are different,
-    ///   or when a package type has a reserved name.
-    init(packages: [GroupPackageSchema], reservedNames: [String: String]) throws(GraphQLCompositionError) {
+    ///   or when a package type has the type name of another group, and
+    ///   ``GraphQLCompositionError/reservedTypeName(type:group:)`` when a package type has the type name of its own
+    ///   group or the name of a root type of the composed schema.
+    init(
+        packages: [GroupPackageSchema], reservedNames: [String: String], rootNames: Set<String>
+    ) throws(GraphQLCompositionError) {
         self.reservedNames = reservedNames
+        self.rootNames = rootNames
         for package in packages {
             for definition in package.namedTypeDefinitions {
                 try add(definition, named: definition.name.value, shape: Self.shape(of: definition), from: package)
@@ -73,6 +83,9 @@ struct GroupTypeMerge {
         _ definition: any Node, named name: String, shape: String, from package: GroupPackageSchema
     ) throws(GraphQLCompositionError) {
         let group = package.group.name
+        if rootNames.contains(name) {
+            throw .reservedTypeName(type: name, group: group)
+        }
         if let owner = reservedNames[name] {
             throw owner == group
                 ? .reservedTypeName(type: name, group: group) : .typeClash(type: name, groups: [owner, group].sorted())

@@ -53,7 +53,8 @@ public struct ComposedGraphQLSchema: Sendable {
         let reservedNames = Dictionary(
             sortedGroups.flatMap { group in [(group.queryTypeName, group.name), (group.mutationTypeName, group.name)] }
         ) { first, _ in first }
-        let merge = try GroupTypeMerge(packages: packages, reservedNames: reservedNames)
+        let rootNames = Set(OperationType.allCases.map(\.conventionalRootTypeName))
+        let merge = try GroupTypeMerge(packages: packages, reservedNames: reservedNames, rootNames: rootNames)
         let sdl = try ComposedGraphQLSDL(packages: packages, merge: merge).text
         do {
             schema = try buildSchema(source: sdl)

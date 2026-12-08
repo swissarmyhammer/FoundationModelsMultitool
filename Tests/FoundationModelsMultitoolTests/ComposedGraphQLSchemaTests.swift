@@ -189,6 +189,60 @@ struct ComposedGraphQLSchemaTests {
                 == .typeClash(type: "NotesQuery", groups: ["labels", "notes"]))
     }
 
+    @Test("a package type with the name of the type of its own group is refused with reservedTypeName")
+    func packageTypeWithItsOwnGroupTypeNameIsReserved() throws {
+        let notes = Fixtures.group(
+            "notes", sdl: Fixtures.ownGroupTypeNameSDL,
+            fields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "labels"]))
+
+        #expect(
+            try Self.compositionError(of: [notes]) == .reservedTypeName(type: "NotesQuery", group: "notes"))
+    }
+
+    @Test("a package type that is not a root type and has the name Query is refused with reservedTypeName")
+    func packageTypeWithARootNameIsReserved() throws {
+        let labels = Fixtures.group(
+            "labels", sdl: Fixtures.remappedRootSDL,
+            fields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "labels"]))
+
+        #expect(try Self.compositionError(of: [labels]) == .reservedTypeName(type: "Query", group: "labels"))
+    }
+
+    // MARK: - Type extensions
+
+    @Test("a field that only a type extension of a package gives is in the composed type")
+    func fieldOfATypeExtensionIsComposed() throws {
+        let labels = Fixtures.group(
+            "labels", sdl: Fixtures.extendedTypeSDL,
+            fields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "labels"]))
+
+        #expect(try Self.fieldNames(of: "Label", in: ComposedGraphQLSchema(groups: [labels])) == ["id", "name"])
+    }
+
+    @Test("a type with an extension and the same type without it are refused with typeClash")
+    func typeWithAnExtensionClashesWithTheTypeWithout() throws {
+        let labels = Fixtures.group(
+            "labels", sdl: Fixtures.extendedTypeSDL,
+            fields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "labels"]))
+        let marks = Fixtures.group(
+            "marks", sdl: Fixtures.unextendedTypeSDL,
+            fields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "marks"]))
+
+        #expect(
+            try Self.compositionError(of: [labels, marks]) == .typeClash(type: "Label", groups: ["labels", "marks"]))
+    }
+
+    @Test("a group field whose package root field is in an extension of the root type is composed")
+    func groupFieldInARootTypeExtensionIsComposed() throws {
+        let labels = Fixtures.group(
+            "labels", sdl: Fixtures.extendedRootSDL,
+            fields: GraphQLCatalogGroup.Fields(query: [GraphQLCatalogGroup.Standard.list: "labels"]))
+
+        #expect(
+            try Self.signature(of: "list", in: "LabelsQuery", of: ComposedGraphQLSchema(groups: [labels]))
+                == "list: [String!]!")
+    }
+
     // MARK: - The refusals
 
     @Test("a group SDL that does not build is refused with invalidGroupSchema, naming the group")

@@ -123,6 +123,69 @@ enum ComposedGraphQLSchemaFixtures {
         }
         """
 
+    /// The SDL of a package of the group `notes` with a type of the name of the query type of its own group.
+    static let ownGroupTypeNameSDL = """
+        type Query {
+          labels: NotesQuery
+        }
+
+        type NotesQuery {
+          count: Int!
+        }
+        """
+
+    /// The SDL of a package whose query root type is `RootQuery`, and which has another type named `Query`.
+    static let remappedRootSDL = """
+        schema {
+          query: RootQuery
+        }
+
+        type RootQuery {
+          labels: Query
+        }
+
+        type Query {
+          count: Int!
+        }
+        """
+
+    /// The SDL of a package whose type `Label` gets its field `name` from a type extension.
+    static let extendedTypeSDL = """
+        type Query {
+          labels: [Label!]!
+        }
+
+        type Label {
+          id: ID!
+        }
+
+        extend type Label {
+          name: String!
+        }
+        """
+
+    /// The SDL of a package with the type `Label` and no extension of it.
+    static let unextendedTypeSDL = """
+        type Query {
+          marks: [Label!]!
+        }
+
+        type Label {
+          id: ID!
+        }
+        """
+
+    /// The SDL of a package whose root field `labels` is in an extension of the query type.
+    static let extendedRootSDL = """
+        type Query {
+          count: Int!
+        }
+
+        extend type Query {
+          labels: [String!]!
+        }
+        """
+
     /// An SDL text that does not build: a field names a type that the text
     /// does not define.
     static let brokenSDL = """
