@@ -72,6 +72,10 @@ struct SharedParameterTextTests {
         "mcpServers.id": "A show with no id gives the first page of the list; each other operation needs the id.",
         "mcpServers.tags": "An add gives the tags, a tag adds them, and an untag removes only the named ones.",
         "mcpServers.url": "An edit can remove the command, the arguments and the env.",
+        "files.content": "A write makes or replaces the file, and an edit replaces only a file that is there.",
+        "files.path":
+            "A read and a write name a file, an edit needs it only with no patch, a list names a folder, a search "
+            + "names a folder or a file, and a trash names a file or a folder.",
         "shell.commandID": "A read needs the command, and a search with no command searches each command.",
     ]
 
@@ -105,7 +109,8 @@ struct SharedParameterTextTests {
         let parameters = try Self.sharedParameters()
 
         #expect(parameters.filter(\.hasDifferentTexts).map(\.name).sorted() == Self.reasons.keys.sorted())
-        #expect(Set(parameters.map { $0.name.prefix { $0 != "." } }) == ["sessions", "mcpServers", "shell"])
+        #expect(
+            Set(parameters.map { $0.name.prefix { $0 != "." } }) == ["sessions", "mcpServers", "files", "shell"])
     }
 
     @Test("the text of each shared parameter is the text that a person read for each of its operations")
