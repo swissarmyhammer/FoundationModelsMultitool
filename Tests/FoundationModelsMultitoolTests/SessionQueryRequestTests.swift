@@ -914,13 +914,13 @@ struct SessionQueryRequestTests {
         query($query: String!, $after: String) {
           searchSessions(query: $query, after: $after) {
             nextCursor unknownKeys
-            results { score hitCount session { id } }
-            externalSessions { score field session { sourceId } }
+            results { hitCount session { id } }
+            externalSessions { field session { sourceId } }
           }
         }
         """
 
-    @Test("the endpoint gives the two lists, the cursor and the unknown keys of the query port, with no score")
+    @Test("the endpoint gives the two lists, the cursor and the unknown keys of the query port")
     func theEndpointGivesThePageOfTheQueryPort() async throws {
         let directory = InMemorySessionDirectory()
         let session = Fixtures.summary()
@@ -945,10 +945,8 @@ struct SessionQueryRequestTests {
         let externalResult = try #require((page["externalSessions"] as? [[String: Any]])?.first)
         #expect(page["nextCursor"] as? String == Self.cursor)
         #expect(page["unknownKeys"] as? [String] == ["error"])
-        #expect(result["score"] is NSNull)
         #expect(result["hitCount"] as? Int == 2)
         #expect((result["session"] as? [String: Any])?["id"] as? String == session.id.ulidString)
-        #expect(externalResult["score"] is NSNull)
         #expect(externalResult["field"] as? String == field)
         #expect((externalResult["session"] as? [String: Any])?["sourceId"] as? String == external.sourceID)
     }

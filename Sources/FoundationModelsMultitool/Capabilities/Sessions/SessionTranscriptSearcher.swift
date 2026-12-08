@@ -47,9 +47,14 @@ import ULID
 /// - ``SessionSearchPage/nextCursor`` has the place in the two lists. It is
 ///   `nil` only when the two lists have no more. On a later page, a list that is
 ///   at its end is empty.
-/// - Results with equal scores have a fixed order.
-/// - The same request, with the same cursor and the same limit, gives the same
-///   page while the index does not change.
+/// - Each list has two groups: first the sessions of the preferred folder,
+///   then the others. Each group is in rank order, the best match first. The
+///   place of a result in its group is its rank. A result has no score.
+/// - A query with no ranking text is the exception: each group is in the
+///   order of the date, the newest hit first.
+/// - The same request gives the same order. The same request, with the same
+///   cursor and the same limit, gives the same page while the index does not
+///   change.
 public protocol SessionTranscriptSearcher: Sendable {
     /// One page of the sessions that match a query.
     ///
@@ -175,7 +180,9 @@ public struct SessionSearchRequest: Sendable, Equatable, Codable {
 /// One page of the sessions that match a search.
 public struct SessionSearchPage: Sendable, Equatable, Codable {
     /// The sessions that match, in the order of the search: first the
-    /// sessions of the preferred folder, then the others.
+    /// sessions of the preferred folder, then the others. Each group is in
+    /// rank order, the best match first, and the place of a result in its
+    /// group is its rank.
     public var sessions: [SessionSearchResult]
 
     /// The cursor of the next page, or `nil` when ``sessions`` and
@@ -186,8 +193,10 @@ public struct SessionSearchPage: Sendable, Equatable, Codable {
     /// (D207 (b) (7)). Their results show the note "Folder not available".
     public var unavailableFolders: [URL]
 
-    /// The sessions of other agents whose index fields match, the best score
-    /// first (D212, design section 5.2).
+    /// The sessions of other agents whose index fields match (D212, design
+    /// section 5.2): first each session of the preferred folder, over all the
+    /// pages, then the others, the best one of each group first. The place of
+    /// a result in its group is its rank.
     ///
     /// Only ``SessionSearchRequest/includesExternalSessions`` decides if the
     /// page gives them. The page gives at most ``SessionSearchRequest/limit`` of
@@ -272,10 +281,6 @@ public struct ExternalSessionSearchResult: Sendable, Equatable, Codable {
     /// The session, as the index of the host gives it.
     public var session: ExternalSessionSummary
 
-    /// The score in `[0, 1]` of the match in the `MetadataSearcher`, on the
-    /// same scale as ``SessionSearchResult/score``.
-    public var score: Double
-
     /// The index field of the best match: ``titleField``,
     /// ``firstPromptField``, ``lastPromptField``, ``folderField`` or
     /// ``branchField``. `nil` for a match with only the cosine signal.
@@ -285,11 +290,9 @@ public struct ExternalSessionSearchResult: Sendable, Equatable, Codable {
     ///
     /// - Parameters:
     ///   - session: The session, as the index gives it.
-    ///   - score: The score in `[0, 1]` of the match.
     ///   - field: The index field of the best match, or `nil`.
-    public init(session: ExternalSessionSummary, score: Double, field: String?) {
+    public init(session: ExternalSessionSummary, field: String?) {
         self.session = session
-        self.score = score
         self.field = field
     }
 }
@@ -298,11 +301,6 @@ public struct ExternalSessionSearchResult: Sendable, Equatable, Codable {
 public struct SessionSearchResult: Sendable, Equatable, Codable {
     /// The id of the session.
     public var session: ULID
-
-    /// The score in `[0, 1]` of the first match of the session in the
-    /// `MetadataSearcher` (D207 (c) (2)). A client fuses the results of the
-    /// server and of its local index with it (D207 (d)).
-    public var score: Double
 
     /// The number of hits of the session. It can be larger than the number
     /// of ``hits``.
@@ -315,12 +313,10 @@ public struct SessionSearchResult: Sendable, Equatable, Codable {
     ///
     /// - Parameters:
     ///   - session: The id of the session.
-    ///   - score: The score in `[0, 1]` of the first match of the session.
     ///   - hitCount: The number of hits of the session.
     ///   - hits: The hits of the session, the best hit first.
-    public init(session: ULID, score: Double, hitCount: Int, hits: [SessionSearchHit]) {
+    public init(session: ULID, hitCount: Int, hits: [SessionSearchHit]) {
         self.session = session
-        self.score = score
         self.hitCount = hitCount
         self.hits = hits
     }
