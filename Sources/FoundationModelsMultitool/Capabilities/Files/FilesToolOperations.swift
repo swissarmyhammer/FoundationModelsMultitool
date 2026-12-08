@@ -95,7 +95,9 @@ extension SearchFiles {
 
     /// Searches by name with the `glob` verb: the paths of the files whose
     /// names match ``glob``, newest first. With no `glob`, each file under
-    /// ``path``.
+    /// ``path``. The verb cuts the page from its whole sorted list, with
+    /// ``limit`` as its `first` and ``cursor`` as its `after`. A bad page is
+    /// ``FilesPage/refused(_:)``, the form of the text search.
     ///
     /// - Parameter context: The session context of the tool.
     /// - Returns: One page of the paths, or the correction.
@@ -103,16 +105,19 @@ extension SearchFiles {
         guard type == nil, contextLines == nil, outputMode == nil else {
             return .corrected(FilesToolText.textSearchParametersNeedPattern)
         }
-        let result = try await Glob(context: context)
-            .call(
-                arguments: GlobArguments(
-                    pattern: glob, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore))
+        let arguments = GlobArguments(
+            pattern: glob, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore, first: limit,
+            after: cursor)
+        do throws(PageError) {
+            try Glob.checkPage(of: arguments)
+        } catch {
+            return .refused(error)
+        }
+        let result = try await Glob(context: context).call(arguments: arguments)
         if let correction = result.correction {
             return .corrected(correction)
         }
-        return .cut(
-            result.files.map(FileSearchItem.path), id: \.pageID, item: { $0 }, list: pageList, limit: limit,
-            cursor: cursor)
+        return FilesPage(items: result.files.map(FileSearchItem.path), nextCursor: result.nextCursor)
     }
 
     /// The identity of the list of the search: each argument but the page.

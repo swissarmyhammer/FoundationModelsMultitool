@@ -122,7 +122,8 @@ struct GrepEngine: Sendable {
     /// The number of context lines rendered on each side of a match when `contextLines` is absent.
     private static let defaultContextLines = 2
 
-    /// The smallest permitted context-line count: a floor that degrades any requested negative value to match-lines-only.
+    /// The smallest permitted context-line count: a floor that degrades any
+    /// requested negative value to match-lines-only.
     private static let minimumContextLines = 0
 
     /// The number of bytes in one kibibyte (`1024`).
@@ -281,7 +282,8 @@ struct GrepEngine: Sendable {
     ///   - glob: an optional filename filter applied to a directory walk.
     ///   - type: an optional file-type filter naming a known type (for example `swift`).
     ///   - caseSensitive: whether matching is case-sensitive; defaults to `true`.
-    ///     Named and polarized to match ``GlobEngine/run(pattern:path:caseSensitive:respectGitIgnore:in:)``,
+    ///     Named and polarized to match
+    ///     ``GlobEngine/run(pattern:path:caseSensitive:respectGitIgnore:page:in:)``,
     ///     so the two engines spell the same concept the same way. The
     ///     *defaults* still differ on purpose, and identical spellings now hide
     ///     that: `tools.files.grep` defaults to case-**sensitive** (matching

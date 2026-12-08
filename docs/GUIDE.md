@@ -140,6 +140,13 @@ same path guard and the same change journal:
   and the others of this table.
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
   `excludePatterns` of the host, as their verbs do.
+- `tools.files.glob` and `Query.glob` give one page of the matching files,
+  newest first. `first` is the size of the page: the default is 10, and there
+  is no maximum. Send the `nextCursor` of a page as `after` to get the next
+  page. `total` counts each match of the whole search. Each page walks and
+  sorts the whole folder tree again. A bad `first` or `after` gives the shared
+  page codes: the correction of the verb starts with `INVALID_PAGE_SIZE: ` or
+  `INVALID_CURSOR: `, and the endpoint gives the code.
 - An error of the endpoint has one of these codes:
 
   | Code | The cause |
@@ -149,6 +156,8 @@ same path guard and the same change journal:
   | `FILE_READ_ONLY` | A mutation on a read-only session. |
   | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
   | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
+  | `INVALID_PAGE_SIZE` | `first` of `glob` is below 1. The same code as each page of the other nouns. |
+  | `INVALID_CURSOR` | `after` of `glob` is not a cursor of this search. The same code as each page of the other nouns. |
   | `FILE_UNREADABLE` | The file is there, but it cannot be read. |
   | `GIT_FAILED` | The git repository of the session folder cannot be read. |
   | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the files again. |

@@ -323,4 +323,33 @@ struct FilesAliasTests {
 
         #expect(try reply.object(name)["added"] as? [String] == ["b.txt"])
     }
+
+    // MARK: - The pages of glob
+
+    /// The fixed modification date of each file of the page test, thus no
+    /// test reads the clock: 2023-11-14 22:13:20 UTC.
+    private static let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+    /// The files of the page test: more than two pages of two.
+    private static let pagedNames = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]
+
+    @Test("tools.files.glob takes first and after as themselves: after is not the alias of replace")
+    func globDispatchPagesWithFirstAndAfter() async throws {
+        let setup = Setup()
+        for name in Self.pagedNames {
+            try setup.write(name, text: Self.text)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Self.fixedDate], ofItemAtPath: setup.root.appendingPathComponent(name).path)
+        }
+        let code = """
+            const a = await tools.files.glob({ pattern: "*.txt", first: 2 });
+            const b = await tools.files.glob({ pattern: "*.txt", first: 2, after: a.nextCursor });
+            return JSON.stringify({ paths: a.files.concat(b.files).map(String), total: b.total });
+            """
+
+        let output = try await Self.run(code, in: setup)
+        let returned = try JSONDecoder().decode(String.self, from: Data(output.utf8))
+
+        #expect(returned == #"{"paths":["e.txt","d.txt","c.txt","b.txt"],"total":5}"#, "output: \(output)")
+    }
 }

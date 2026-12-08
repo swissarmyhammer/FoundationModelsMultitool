@@ -26,6 +26,9 @@ import Testing
     /// The number of files that is more than one page of the default size.
     private static let overOnePage = ListPaging.defaultSize + 2
 
+    /// The result cap of the Rust `files` tool, in files.
+    private static let rustResultCap = 10_000
+
     /// The tool over one session root, for one case.
     private struct Setup {
         /// The session root.
@@ -490,6 +493,76 @@ import Testing
         let page = try await setup.decoded(NamePage.self, "search files", [("glob", "*.swift"), ("path", ".")])
 
         #expect(page.items == ["a.swift"])
+    }
+
+    @Test("search files gives each file of a tree past the 10,000 of the Rust tool through the pages")
+    func searchByNamePagesPastTheRustCap() async throws {
+        let names = (0...Self.rustResultCap).map { "f\($0).txt" }
+        let setup = try Setup(Dictionary(uniqueKeysWithValues: names.map { ($0, "") }))
+
+        let page = try await setup.decoded(
+            NamePage.self, "search files", [("glob", "*.txt"), ("path", "."), ("limit", Self.rustResultCap + 1)])
+
+        #expect(page.items.count == Self.rustResultCap + 1)
+    }
+
+    @Test("search files by name with a limit below 1 gives the shared code INVALID_PAGE_SIZE")
+    func searchByNameWithALimitBelowOneIsInvalidPageSize() async throws {
+        let setup = try Setup(["a.swift": "x\n"])
+
+        let page = try await setup.decoded(
+            NamePage.self, "search files", [("glob", "*.swift"), ("path", "."), ("limit", 0)])
+
+        #expect(page.correction?.hasPrefix("\(PageError.pageSizeBelowOne.code): ") == true)
+    }
+
+    @Test("search files by name with a cursor that is not a cursor gives the shared code INVALID_CURSOR")
+    func searchByNameWithABadCursorIsInvalidCursor() async throws {
+        let setup = try Setup(["a.swift": "x\n"])
+
+        let page = try await setup.decoded(
+            NamePage.self, "search files", [("glob", "*.swift"), ("path", "."), ("cursor", "not-a-cursor")])
+
+        #expect(page.correction?.hasPrefix("\(PageError.invalidCursor.code): ") == true)
+    }
+
+    /// Calls `search files` by name and by text with one more field, and
+    /// gives the two corrections.
+    ///
+    /// - Parameters:
+    ///   - setup: The setup, with `a.swift` that holds `needle`.
+    ///   - field: The page field and its value.
+    /// - Returns: The correction of the name search and of the text search.
+    private static func searchCorrections(
+        in setup: Setup, with field: (String, any ConvertibleToGeneratedContent)
+    ) async throws -> (byName: String?, byText: String?) {
+        let byName = try await setup.decoded(
+            CorrectionValue.self, "search files", [("glob", "*.swift"), ("path", "."), field])
+        let byText = try await setup.decoded(
+            CorrectionValue.self, "search files", [("pattern", "needle"), ("path", "."), field])
+        return (byName.correction, byText.correction)
+    }
+
+    @Test("search files gives one INVALID_PAGE_SIZE correction for a limit below 1, by name and by text")
+    func searchGivesOnePageSizeCorrection() async throws {
+        let setup = try Setup(["a.swift": "needle\n"])
+
+        let corrections = try await Self.searchCorrections(in: setup, with: ("limit", 0))
+
+        #expect(
+            corrections.byName == corrections.byText
+                && corrections.byName?.hasPrefix("\(PageError.pageSizeBelowOne.code): ") == true)
+    }
+
+    @Test("search files gives one INVALID_CURSOR correction for a text that is not a cursor, by name and by text")
+    func searchGivesOneCursorCorrection() async throws {
+        let setup = try Setup(["a.swift": "needle\n"])
+
+        let corrections = try await Self.searchCorrections(in: setup, with: ("cursor", "not-a-cursor"))
+
+        #expect(
+            corrections.byName == corrections.byText
+                && corrections.byName?.hasPrefix("\(PageError.invalidCursor.code): ") == true)
     }
 
     @Test("search files with a pattern gives the matched line")
