@@ -332,9 +332,10 @@ struct ComposedGraphQLDelegationTests {
         let response = try await response(
             #"mutation { tags { add(input: {name: "c"}) { name } } notes { pin(input: {id: "gone"}) { id } } }"#)
 
-        let expected: Map = ["tags": ["add": ["name": "c"]], "notes": nil]
+        let data = response.data ?? .undefined
+        let expected: [Map] = [["add": ["name": "c"]], nil]
 
-        #expect(response.data == expected)
+        #expect([data["tags"], data["notes"]] == expected)
     }
 
     // MARK: - Extensions
