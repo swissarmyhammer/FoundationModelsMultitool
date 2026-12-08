@@ -162,7 +162,7 @@ struct SessionQueryRequestTests {
     private static func registryPage(
         of request: SessionQueryRequest, among items: [SessionItem], limit: Int = registryLimit,
         cursor: SearchCursor? = nil
-    ) async throws -> SearchPage<SessionItem> {
+    ) async throws -> FoundationModelsMetadataRegistry.SearchPage<SessionItem> {
         let searcher = MetadataSearcher(
             items: items, mode: .retrieval,
             defaultQuery: try SearchQuery(parsing: "not:archived", timeZone: .gmt))

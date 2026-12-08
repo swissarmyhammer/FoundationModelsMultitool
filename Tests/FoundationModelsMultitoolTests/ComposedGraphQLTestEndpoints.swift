@@ -716,6 +716,15 @@ struct RootNamedEndpoint: GraphQLEndpoint {
 /// The fault that a test feed ends with.
 struct CompositionFeedFault: Error, Equatable {}
 
+/// The coded error that a test feed ends with, as a `ChangeLog` ends a feed with `RESYNC_REQUIRED`.
+struct CompositionFeedCodedFault: CodedError {
+    /// The code of the error.
+    let code = "FEED_ENDED"
+
+    /// The message of the error.
+    let message = "The feed ended. Subscribe again."
+}
+
 /// Some texts that a test endpoint records, behind a lock.
 final class RecordedTexts: Sendable {
     /// The texts, in the order of the records.

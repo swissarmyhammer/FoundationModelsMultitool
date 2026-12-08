@@ -482,6 +482,22 @@ struct ComposedGraphQLDelegationTests {
         }
     }
 
+    @Test("a coded error that ends a package feed gives one last response with its code, and the feed ends")
+    func codedErrorInThePackageFeedGivesALastResponse() async throws {
+        var endpoint = RootNamedEndpoint()
+        endpoint.events = {
+            AsyncThrowingStream { continuation in continuation.finish(throwing: CompositionFeedCodedFault()) }
+        }
+        let stream = try await ComposedGraphQLSchema(groups: [endpoint.group]).subscribe(
+            query: "subscription { labelsChanged }", viewer: nil, session: nil)
+        let codes = try await stream.reduce(into: [Map]()) { codes, event in
+            let response = try JSONDecoder().decode(Response.self, from: Data(event.utf8))
+            codes += (response.errors ?? []).map { error in error["extensions", "code"] }
+        }
+
+        #expect(codes == [.string(CompositionFeedCodedFault().code)])
+    }
+
     @Test("an extra feed <group><Feed> delegates to its package feed")
     func extraFeedDelegates() async throws {
         _ = try await firstEvent(of: "subscription { notesPins { id } }")

@@ -18,6 +18,10 @@ extension MCPServersGraph {
         "removeMcpServer": "removeMCPServer",
     ]
 
+    /// The Swift package that gives the group: this package. The wire list of
+    /// the groups of a host and the doctor rows read it.
+    static let groupOwner = "FoundationModelsMultitool"
+
     /// The group of this endpoint, of the form `catalog`.
     ///
     /// The standard fields come from the noun table ``MCPServerNames/server``
@@ -31,6 +35,7 @@ extension MCPServersGraph {
     public var catalogGroup: GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: Self.endpointName,
+            owner: Self.groupOwner,
             noun: MCPServerNames.server,
             scope: scope,
             sdl: Self.sdl,
