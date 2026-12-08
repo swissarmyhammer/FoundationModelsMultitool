@@ -102,11 +102,14 @@ struct GitGraphTests {
     /// change feed yet, thus rule 9 has an exception.
     @Test("the endpoint conforms to the conventions")
     func theEndpointConformsToTheConventions() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
         let probe = GraphQLAliasProbe(query: "{ getCommit(ref: \"HEAD\") { sha } }", from: "getCommit", to: "commit")
 
         let problems = await GraphQLEndpointConformance.problems(
-            of: try Self.makeGraph(), scope: .sessionFolder, probes: [probe], codes: GitGraphError.codes,
+            of: GitGraph(root: repository.workDirectory), scope: .sessionFolder, probes: [probe], codes: GitGraphError.codes,
             exceptions: [GraphQLConventionException(rule: .changes, removedBy: Self.noChangeFeedCard)])
+        // The repository deletes its folder when it goes, thus it stays to the end of the check.
+        withExtendedLifetime(repository) {}
 
         #expect(problems.isEmpty, "problems: \(problems)")
     }
@@ -440,12 +443,12 @@ struct GitGraphTests {
     func aCursorOfOneDiffGivesInvalidCursorInAnotherDiff() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
         let first = try await Self.object(
-            #"{ diff(leftText: "{\"a\": 1, \"b\": 1}", rightText: "{\"a\": 2, \"b\": 2}", language: "json") { changes(first: 1) { nextCursor } } }"#,
+            #"{ diff(leftText: "{\n\"a\": 1,\n\"b\": 1\n}", rightText: "{\n\"a\": 2,\n\"b\": 2\n}", language: "json") { changes(first: 1) { nextCursor } } }"#,
             key: "diff", in: repository)
         let cursor = try #require((first["changes"] as? [String: Any])?["nextCursor"] as? String)
 
         let reply = try await Self.run(
-            #"{ diff(leftText: "{\"a\": 1, \"b\": 1}", rightText: "{\"a\": 3, \"b\": 3}", language: "json") { changes(after: "\#(cursor)") { nextCursor } } }"#,
+            #"{ diff(leftText: "{\n\"a\": 1,\n\"b\": 1\n}", rightText: "{\n\"a\": 3,\n\"b\": 3\n}", language: "json") { changes(after: "\#(cursor)") { nextCursor } } }"#,
             in: repository)
 
         #expect(reply.codes == [PageError.invalidCursor.code])
