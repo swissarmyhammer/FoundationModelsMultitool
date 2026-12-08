@@ -76,7 +76,7 @@ extension ComposedGraphQLSchema {
                 result: GraphQLResult(data: response.data, errors: response.errors(under: [])),
                 rewrites: rewritten.rewrites + response.rewrites,
                 warnings: rewritten.warnings + response.warnings(inGroup: feed.group.name),
-                extensions: PackageResponse.groupsExtension(of: [(feed.group.name, response.extensions)])
+                extensions: PackageResponse.groupsExtension(of: [(feed.responseKey, response.extensions)])
             ).json(formattedWith: formatting)
         }
     }
@@ -105,6 +105,11 @@ extension ComposedGraphQLSchema {
 
         /// The one root field of the operation.
         let field: Field
+
+        /// The response key of the field: its alias, or its name.
+        var responseKey: String {
+            field.alias?.value ?? field.name.value
+        }
 
         /// The group of the feed.
         let group: GraphQLCatalogGroup

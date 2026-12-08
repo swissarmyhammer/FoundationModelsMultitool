@@ -360,6 +360,18 @@ struct ComposedGraphQLDelegationTests {
                 == .string("In the group `notes`: \(CompositionNotesResolver.pinWarning)"))
     }
 
+    @Test("another extensions key of two selections of one group keeps both, under each response key")
+    func otherPackageExtensionIsKeyedByTheResponseKey() async throws {
+        let transactions = try ComposedGraphQLSchema(groups: [CompositionGroups.notes(probe: probe, transaction: "t1")])
+
+        #expect(
+            try await transactions.execute(
+                query: "{ a: notes { cursor } b: notes { cursor } }", viewer: nil, session: nil,
+                formattedWith: .sortedKeys)
+                == #"{"data":{"a":{"cursor":"2"},"b":{"cursor":"2"}},"#
+                + #""extensions":{"groups":{"a":{"txn":"t1"},"b":{"txn":"t1"}}}}"#)
+    }
+
     @Test("another extensions key of a package goes under extensions.groups.<group>")
     func otherPackageExtensionGoesUnderTheGroup() async throws {
         let transactions = try ComposedGraphQLSchema(

@@ -10,8 +10,10 @@
 // - `extensions.warnings` of the package go into the composed response, each
 //   message after "In the group `<group>`: ".
 // - Each other key of the `extensions` of the package goes under
-//   `extensions.groups.<group>.<key>` of the composed response, so that two
-//   groups cannot clash and no key is lost.
+//   `extensions.groups.<response key>.<key>` of the composed response, with
+//   the response key of the group selection or of the feed, so that two
+//   selections cannot clash, also two selections of one group, and no key is
+//   lost.
 
 import Foundation
 import FoundationModelsExtras
@@ -105,13 +107,14 @@ struct PackageResponse: Sendable {
         }
     }
 
-    /// Gives the `extensions` of a composed response for the other keys of some groups:
-    /// `groups.<group>.<key>`. A group that gives a key two times keeps the first value.
+    /// Gives the `extensions` of a composed response for the other keys of some group selections:
+    /// `groups.<response key>.<key>`. A response key that gives a key two times keeps the first value.
     ///
-    /// - Parameter keysOfGroups: The other keys of each group, in the order of the document.
-    /// - Returns: The keys of the composed `extensions`, or none when no group has another key.
-    static func groupsExtension(of keysOfGroups: [(group: String, keys: [String: Map])]) -> [String: Map] {
-        let byGroup = Dictionary(keysOfGroups.map { entry in (entry.group, entry.keys) }) { first, second in
+    /// - Parameter keysOfSelections: The other keys of each group selection or feed, by its response key in the
+    ///   composed document, in the order of the document.
+    /// - Returns: The keys of the composed `extensions`, or none when no selection has another key.
+    static func groupsExtension(of keysOfSelections: [(responseKey: String, keys: [String: Map])]) -> [String: Map] {
+        let byGroup = Dictionary(keysOfSelections.map { entry in (entry.responseKey, entry.keys) }) { first, second in
             first.merging(second) { firstValue, _ in firstValue }
         }.filter { _, keys in !keys.isEmpty }
         guard !byGroup.isEmpty else {

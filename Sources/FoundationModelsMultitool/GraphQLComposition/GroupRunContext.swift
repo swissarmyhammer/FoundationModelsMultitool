@@ -22,8 +22,9 @@ final class GroupRunContext: Sendable {
         /// The warnings, each message after the name of its group.
         var warnings: [ResponseWarning] = []
 
-        /// The other keys of the `extensions` of the packages, for `extensions.groups.<group>.<key>`.
-        var extensions: [(group: String, keys: [String: Map])] = []
+        /// The other keys of the `extensions` of the packages, by the response key of the group selection, for
+        /// `extensions.groups.<response key>.<key>`.
+        var extensions: [(responseKey: String, keys: [String: Map])] = []
     }
 
     /// The client that makes the call, or `nil` for the agent of the session itself.
@@ -64,7 +65,7 @@ final class GroupRunContext: Sendable {
             collected[key, default: Collected()].errors += response.errors(under: [key])
             collected[key, default: Collected()].rewrites += response.rewrites(under: [key])
             collected[key, default: Collected()].warnings += response.warnings(inGroup: group)
-            collected[key, default: Collected()].extensions.append((group, response.extensions))
+            collected[key, default: Collected()].extensions.append((key, response.extensions))
         }
     }
 

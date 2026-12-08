@@ -42,7 +42,7 @@ extension ComposedGraphQLSchema {
     /// first in `extensions.rewrites`, then the rewrites of each package, with the response key of the group at the
     /// start of each path. The warnings of the name rewrite come first in `extensions.warnings`, then the warnings of
     /// each package, each message after "In the group `<group>`: ". Each other `extensions` key of a package is
-    /// under `extensions.groups.<group>.<key>`.
+    /// under `extensions.groups.<response key>.<key>`, with the response key of its group selection.
     ///
     /// - Parameters:
     ///   - query: The document.

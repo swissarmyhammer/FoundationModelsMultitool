@@ -29,6 +29,11 @@ public enum GraphQLCompositionError: Error, Sendable, Equatable, CustomStringCon
     /// group. Equal definitions merge; their descriptions are not compared.
     case typeClash(type: String, groups: [String])
 
+    /// A package type has a name that the composed schema keeps for itself: `Query`, `Mutation` or `Subscription`
+    /// for a type that is not a root type of the package, or the query type or the mutation type of the group of
+    /// the package, for example `NotesQuery` in the group `notes`.
+    case reservedTypeName(type: String, group: String)
+
     /// The composed SDL does not build a schema, for example because the
     /// name of a group is not a GraphQL name. The reason is the text of the
     /// error of the GraphQL engine.
@@ -47,6 +52,9 @@ public enum GraphQLCompositionError: Error, Sendable, Equatable, CustomStringCon
         case .typeClash(let type, let groups):
             "The GraphQL catalog groups \(groups.joined(separator: " and ")) give two different definitions of "
                 + "the type \(type). Give the type one definition, or give each definition its own name."
+        case .reservedTypeName(let type, let group):
+            "The static SDL of the GraphQL catalog group \(group) has a type named \(type), and the composed schema "
+                + "keeps that name for itself. Give the type another name."
         case .invalidComposedSchema(let reason):
             "The composed SDL of the GraphQL catalog groups does not build a schema: \(reason)"
         }
