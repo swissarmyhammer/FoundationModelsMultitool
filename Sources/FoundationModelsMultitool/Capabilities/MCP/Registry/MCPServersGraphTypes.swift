@@ -97,13 +97,32 @@ struct MCPServersGraphServer: Sendable {
     /// The findings of the server.
     let diagnostics: [CatalogDiagnostic]
 
+    /// The trash id of a record of the Trash, or `nil` for a live server.
+    let trashID: ToolkitID?
+
+    /// The time of the trash in ISO 8601 and UTC, or `nil` for a live server.
+    let trashedAt: String?
+
+    /// The live server with the same id that a trash uncovered in a lower
+    /// layer: always `nil`, because the servers of a host are one list with
+    /// no layer.
+    var uncovered: MCPServersGraphServer? {
+        nil
+    }
+
     /// The server of an entry, with its connections and its findings.
     ///
     /// - Parameters:
     ///   - entry: The entry.
     ///   - connections: The live connections of the server.
     ///   - diagnostics: The findings of the server.
-    init(_ entry: MCPServerEntry, connections: [MCPServerConnection] = [], diagnostics: [CatalogDiagnostic] = []) {
+    ///   - trash: The record of the Trash, or `nil` for a live server.
+    init(
+        _ entry: MCPServerEntry, connections: [MCPServerConnection] = [], diagnostics: [CatalogDiagnostic] = [],
+        trash: TrashedItem<MCPServerEntry>? = nil
+    ) {
+        trashID = trash.map { record in ToolkitID(record.trashID) }
+        trashedAt = trash.map { record in record.trashed.formatted(.iso8601) }
         id = ToolkitID(entry.name)
         name = entry.name
         enabled = entry.enabled
@@ -147,6 +166,24 @@ struct MCPServersGraphServer: Sendable {
                     diagnostics: findings.filter { $0.id?.text == entry.name }))
         }
         return servers
+    }
+
+    /// The servers of the items of a list: a live server with its
+    /// connections and its findings, or a record of the Trash with its trash
+    /// id and its time, and no connection and no finding.
+    ///
+    /// - Parameters:
+    ///   - items: The items of the list.
+    ///   - registry: The registry, which gives the connections and the
+    ///     findings.
+    /// - Returns: The servers, in the order of the items.
+    /// - Throws: An error of the storage.
+    static func servers(of items: [MCPServerMetadata], in registry: MCPServerRegistry) async throws -> [Self] {
+        let live = try await servers(of: items.filter { $0.trash == nil }.map(\.entry), in: registry)
+        var next = live.makeIterator()
+        return items.compactMap { item in
+            item.trash.map { record in Self(record.item, trash: record) } ?? next.next()
+        }
     }
 }
 
@@ -377,22 +414,44 @@ struct MCPServersGraphUpdateInput: Codable, Sendable {
     }
 }
 
-/// The `RemoveMCPServerInput` input object.
-struct MCPServersGraphRemoveInput: Codable, Sendable {
+/// The `TrashMCPServerInput` input object.
+struct MCPServersGraphTrashInput: Codable, Sendable {
     /// The id of the server: its name.
-    let id: String
+    let id: ToolkitID
 }
 
-/// The `RemoveMCPServerPayload` of `Mutation.removeMCPServer`: the id, and
-/// the item that applies after the remove (the catalog contract, section "The
-/// item"). A server has one list and no layer, so no item applies after its
-/// remove: `item` is always null.
-struct MCPServersGraphRemovePayload: Sendable {
-    /// The id of the removed server: its name.
-    let id: String
+/// The `RestoreMCPServerInput` input object.
+struct MCPServersGraphRestoreInput: Codable, Sendable {
+    /// The id of the server: its name.
+    let id: ToolkitID
 
-    /// The server that applies after the remove: always `nil`.
-    let item: MCPServersGraphServer? = nil
+    /// The record to put back, or `nil` for the newest record of the id.
+    let trashID: ToolkitID?
+}
+
+/// The `EmptyTrashMCPServersInput` input object.
+struct MCPServersGraphEmptyTrashInput: Codable, Sendable {
+    /// Names and trash ids, or `nil` for each record of the Trash.
+    let ids: [ToolkitID]?
+}
+
+/// The `EmptyTrashPayload` of `Mutation.emptyTrash`: what the call deleted
+/// for good. The name and the fields are the shared ones of each noun with a
+/// Trash, so the types of two groups merge.
+struct MCPServersGraphEmptyTrashPayload: Sendable {
+    /// The number of the deleted records.
+    let count: Int
+
+    /// The trash id of each deleted record.
+    let ids: [ToolkitID]
+
+    /// The payload of the deleted records.
+    ///
+    /// - Parameter records: The deleted records.
+    init(_ records: [TrashedItem<MCPServerEntry>]) {
+        count = records.count
+        ids = records.map { record in ToolkitID(record.trashID) }
+    }
 }
 
 // MARK: - Coded errors
@@ -400,24 +459,38 @@ struct MCPServersGraphRemovePayload: Sendable {
 /// A call that the `mcpServers` endpoint refuses, with the text of the
 /// registry.
 struct MCPServersRefusal: CodedError {
-    /// The code of each refusal.
-    enum Kind: String, CaseIterable, Sendable {
+    /// The kind of each refusal.
+    enum Kind: CaseIterable, Sendable {
         /// A server has the id already.
-        case exists = "MCP_SERVER_EXISTS"
+        case exists
 
         /// The id is not valid or is reserved, or a field of the input breaks
         /// a rule.
-        case invalid = "INVALID_MCP_SERVER"
+        case invalid
 
         /// The user gave no secret.
-        case secretDeclined = "SECRET_DECLINED"
+        case secretDeclined
 
         /// The host cannot store a secret.
-        case noSecretStore = "NO_SECRET_STORE"
+        case noSecretStore
+
+        /// The storage of the host has no Trash.
+        case unavailable
+
+        /// The code of the kind.
+        var code: String {
+            switch self {
+            case .exists: "MCP_SERVER_EXISTS"
+            case .invalid: "INVALID_MCP_SERVER"
+            case .secretDeclined: "SECRET_DECLINED"
+            case .noSecretStore: "NO_SECRET_STORE"
+            case .unavailable: Trash.unavailableCode(nouns: MCPServerNames.server.plural)
+            }
+        }
     }
 
     /// The code of each refusal, for the conformance check.
-    static let codes = Kind.allCases.map(\.rawValue)
+    static let codes = Kind.allCases.map(\.code)
 
     /// The kind.
     let kind: Kind
@@ -427,28 +500,30 @@ struct MCPServersRefusal: CodedError {
 
     /// The code in `extensions.code`.
     var code: String {
-        kind.rawValue
+        kind.code
     }
 
     /// The coded error of a refusal of the registry.
     ///
     /// - Parameter error: The refusal.
-    /// - Returns: The `NOT_FOUND` of the toolkit for an unknown server, or a
-    ///   refusal with the text of the registry.
+    /// - Returns: The `NOT_FOUND` of the toolkit for an unknown server or a
+    ///   name or trash id that is not in the Trash, or a refusal with the text
+    ///   of the registry.
     static func coded(_ error: MCPServerRegistryError) -> any CodedError {
         let kind: Kind
         switch error {
-        case .unknownServer(let name):
+        case .unknownServer(let name), .notInTrash(let name):
             return GraphQLToolkitError.notFound(kind: "mcpServer", id: name)
         case .duplicateName:
             kind = .exists
-        case .invalidName, .reservedName, .relativeCommand, .invalidURL, .literalSecret, .conflictingTransport,
-            .tagsInBothLists:
+        case .invalidName, .reservedName, .relativeCommand, .invalidURL, .literalSecret, .conflictingTransport:
             kind = .invalid
         case .secretDeclined:
             kind = .secretDeclined
         case .noSecretStore:
             kind = .noSecretStore
+        case .noTrash:
+            kind = .unavailable
         }
         return MCPServersRefusal(kind: kind, message: error.description)
     }

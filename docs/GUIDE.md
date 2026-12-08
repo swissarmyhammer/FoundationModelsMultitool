@@ -487,7 +487,9 @@ contract, and the two read one table of names (`MCPServerNames`):
 | `search mcp servers` | `find` | `Query.searchMCPServers` | `searchServers`, `findMcpServers`, `findServers` |
 | `add mcp server` | `create`, `new` | `Mutation.addMCPServer` | `addServer`, `createMcpServer`, `createServer`, `newMcpServer`, `newServer` |
 | `edit mcp server` | `update`, `change` | `Mutation.updateMCPServer` | `editMcpServer`, `editServer`, `updateServer`, `changeMcpServer`, `changeServer` |
-| `remove mcp server` | `delete`, `rm`, `del` | `Mutation.removeMCPServer` | `removeServer`, `deleteMcpServer`, `deleteServer`, `rmMcpServer`, `rmServer`, `delMcpServer`, `delServer` |
+| `trash mcp server` | `remove`, `delete`, `rm`, `del` | `Mutation.trashMCPServer` | `removeMcpServer`, `deleteMcpServer`, `trashServer`, `removeServer`, `deleteServer`, `rmMcpServer`, `rmServer`, `delMcpServer`, `delServer` |
+| `restore mcp server` | `untrash`, `putBack` | `Mutation.restoreMCPServer` | `untrashMcpServer`, `putBackMcpServer`, `restoreServer`, `untrashServer`, `putBackServer` |
+| `empty trash` | none | `Mutation.emptyTrash` | none |
 | `enable mcp server`, `disable mcp server` | none | `Mutation.updateMCPServer` with `enabled` | none |
 | `tag mcp server`, `untag mcp server` | `label`, `unlabel` | none yet | none |
 | `list diagnostics` | `all` | `Query.diagnostics` | `listDiagnostics` |
@@ -527,8 +529,23 @@ contract, and the two read one table of names (`MCPServerNames`):
   and the `reason` of a fault.
 - Each item has `tags`. `tag mcp server` adds tags, and `untag mcp server` removes
   only the tags that it names. `edit mcp server` and `updateMCPServer` take
-  `addTags` and `removeTags`; a tag in the two lists is `INVALID_MCP_SERVER`. The
-  endpoint takes the full list in the add.
+  `addTags` and `removeTags`. Two tags are one tag when their `TagKey` of Extras
+  is the same: the case and the separators do not count. A tag in the two lists,
+  or an empty tag, is `INVALID_TAGS` (`TagEditError` of Extras). The endpoint
+  takes the full list in the add.
+- A server has a Trash, in the settings form of Extras (`TrashStorage`).
+  `trash mcp server` and `trashMCPServer` move a server to the Trash and delete
+  nothing; each trash makes a new record with its own `trashID`, at the time of
+  the `now` clock of the registry. `restore mcp server` and `restoreMCPServer`
+  put the newest record of a name back, or the record of `trashID`, at its old
+  place; a live server with the name gives `MCP_SERVER_EXISTS`. `empty trash`
+  and `emptyTrash(input: EmptyTrashMCPServersInput!)` delete records for good
+  and give `EmptyTrashPayload { count ids }`: a name selects each record of the
+  server, a trash id one record, and no `ids` each record. The list with the
+  filter `is:trashed` shows the Trash, the newest first; each item of the Trash
+  has `trashID` and `trashedAt`. A storage that does not adopt `TrashStorage`
+  has no Trash: a trash and a restore give `MCP_SERVERS_UNAVAILABLE` with the
+  text "This host has no Trash.", and an empty deletes nothing.
 - `diagnostics` gives each rule that a stored server breaks, because a person can
   edit the settings file: `INVALID_NAME`, `RESERVED_NAME`, `RELATIVE_COMMAND`,
   `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).

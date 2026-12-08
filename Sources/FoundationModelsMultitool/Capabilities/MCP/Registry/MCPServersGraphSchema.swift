@@ -60,8 +60,10 @@ struct MCPServersGraphAPI: API {
                 settingInput()
                 addInput()
                 updateInput()
-                removeInput()
-                removePayloadType()
+                trashInput()
+                restoreInput()
+                emptyTrashInput()
+                emptyTrashPayloadType()
             }
             .addQuery {
                 Field(MCPServerList.name, at: MCPServersGraphResolver.mcpServers) {
@@ -103,12 +105,26 @@ struct MCPServersGraphAPI: API {
                 .description(
                     "Changes the given fields of one MCP server in its place: a rename, the command, the url, the "
                         + "switch and the other fields. A field that is not given does not change. Gives the server.")
-                Field("removeMCPServer", at: MCPServersGraphResolver.removeMCPServer) {
-                    Argument("input", at: \.input).description("The server.")
+                Field("trashMCPServer", at: MCPServersGraphResolver.trashMCPServer) {
+                    Argument("input", at: \.input).description("The server to move to the Trash.")
                 }
                 .description(
-                    "Removes one MCP server with all its settings, with no undo. Gives the id, and the item that "
-                        + "applies after the remove: always null, because a server has one list and no layer.")
+                    "Moves one MCP server with all its settings to the Trash. It deletes nothing: restoreMCPServer "
+                        + "puts it back. Gives the server with its trashID, or NOT_FOUND. A host with no Trash gives "
+                        + "\(MCPServersRefusal.Kind.unavailable.code).")
+                Field("restoreMCPServer", at: MCPServersGraphResolver.restoreMCPServer) {
+                    Argument("input", at: \.input).description("The server to put back.")
+                }
+                .description(
+                    "Puts one MCP server back from the Trash, at its old place in the list or at the end of a "
+                        + "shorter list. Gives the server, or NOT_FOUND, MCP_SERVER_EXISTS when a live server has the "
+                        + "id, or \(MCPServersRefusal.Kind.unavailable.code) for a host with no Trash.")
+                Field(GraphQLCatalogGroup.Standard.emptyTrash, at: MCPServersGraphResolver.emptyTrash) {
+                    Argument("input", at: \.input).description("The records to delete.")
+                }
+                .description(
+                    "Deletes for good the MCP servers in the Trash. It is the only call that deletes a server for "
+                        + "good. Gives the count and the trash ids, or NOT_FOUND for an id that is not in the Trash.")
             }
             .addSubscription {
                 SubscriptionField(
@@ -202,8 +218,18 @@ struct MCPServersGraphAPI: API {
             Field("connections", at: \.connections)
                 .description("The live connections of the server, one for each session that has it.")
             Field("diagnostics", at: \.diagnostics).description("Each rule that the stored server breaks.")
+            Field("trashID", at: \.trashID)
+                .description(
+                    "The id of the record in the Trash, or null for a live server. Give it to restoreMCPServer when "
+                        + "the Trash has more than one record of the id.")
+            Field("trashedAt", at: \.trashedAt)
+                .description("The time of the trash in ISO 8601 and UTC, or null for a live server.")
+            Field("uncovered", at: \.uncovered)
+                .description(
+                    "The live server with the same id that shows from a lower layer after a trash. Always null: the "
+                        + "servers of a host are one list with no layer.")
         }
-        .description("One MCP server of this Mac.")
+        .description("One MCP server of this Mac, live or in the Trash.")
     }
 
     /// The `MCPServerPage` type.
@@ -319,31 +345,65 @@ struct MCPServersGraphAPI: API {
                 .description(
                     "True turns the server on, false turns it off, for the sessions that start after the change; a "
                         + "session that runs now keeps its connections.")
-            InputField("addTags", at: \.addTags).description("The tags to add. The other tags stay.")
+            InputField("addTags", at: \.addTags)
+                .description(
+                    "The tags to add. The other tags stay. A tag that the server has, also in another case or with "
+                        + "other separators, does not change.")
             InputField("removeTags", at: \.removeTags)
-                .description("The tags to remove. The other tags stay. A tag in the two lists is INVALID_MCP_SERVER.")
+                .description(
+                    "The tags to remove. The other tags stay. A tag in the two lists, also in another case or with "
+                        + "other separators, is \(CatalogTags.Code.invalidTags).")
         }
         .description("The fields of one MCP server to change. A field that is not given does not change.")
     }
 
-    /// The `RemoveMCPServerPayload` type.
-    ///
-    /// - Returns: The type.
-    private static func removePayloadType() -> SchemaType {
-        Type(MCPServersGraphRemovePayload.self, as: "RemoveMCPServerPayload") {
-            Field("id", at: \.id).description("The id of the removed server: its name.")
-            Field("item", at: \.item).description("The server that applies after the remove: always null.")
-        }
-        .description("The result of removeMCPServer.")
-    }
-
-    /// The `RemoveMCPServerInput` input object.
+    /// The `TrashMCPServerInput` input object.
     ///
     /// - Returns: The input object.
-    private static func removeInput() -> SchemaType {
-        Input(MCPServersGraphRemoveInput.self, as: "RemoveMCPServerInput") {
+    private static func trashInput() -> SchemaType {
+        Input(MCPServersGraphTrashInput.self, as: "TrashMCPServerInput") {
             InputField("id", at: \.id).description(idDescription)
         }
-        .description("The MCP server to remove.")
+        .description("The fields of trashMCPServer.")
+    }
+
+    /// The `RestoreMCPServerInput` input object.
+    ///
+    /// - Returns: The input object.
+    private static func restoreInput() -> SchemaType {
+        Input(MCPServersGraphRestoreInput.self, as: "RestoreMCPServerInput") {
+            InputField("id", at: \.id).description(idDescription)
+            InputField("trashID", at: \.trashID)
+                .description("The record to put back. Omit it for the newest record of the id.")
+        }
+        .description("The fields of restoreMCPServer.")
+    }
+
+    /// The `EmptyTrashMCPServersInput` input object: the name of the shared
+    /// rule (`GraphQLCatalogGroupConformance.emptyTrashInputName(of:)`).
+    ///
+    /// - Returns: The input object.
+    private static func emptyTrashInput() -> SchemaType {
+        Input(
+            MCPServersGraphEmptyTrashInput.self,
+            as: GraphQLCatalogGroupConformance.emptyTrashInputName(of: MCPServerNames.server)
+        ) {
+            InputField("ids", at: \.ids)
+                .description(
+                    "The records to delete: a server id selects each record of that server, and a trash id selects "
+                        + "one record. Omit it for each record.")
+        }
+        .description("The fields of emptyTrash. The input {} deletes each record of the Trash.")
+    }
+
+    /// The `EmptyTrashPayload` type, with the shared name and fields.
+    ///
+    /// - Returns: The type.
+    private static func emptyTrashPayloadType() -> SchemaType {
+        Type(MCPServersGraphEmptyTrashPayload.self, as: "EmptyTrashPayload") {
+            Field("count", at: \.count).description("The number of the records that the call deleted.")
+            Field("ids", at: \.ids).description("The trash id of each record that the call deleted.")
+        }
+        .description("What emptyTrash deleted for good.")
     }
 }

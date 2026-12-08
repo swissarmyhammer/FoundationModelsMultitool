@@ -3,6 +3,7 @@
 // its value.
 
 import Foundation
+import FoundationModelsExtras
 
 /// A change of the MCP servers that the registry refuses.
 public enum MCPServerRegistryError: Error, Equatable, Sendable, CustomStringConvertible, LocalizedError {
@@ -38,9 +39,12 @@ public enum MCPServerRegistryError: Error, Equatable, Sendable, CustomStringConv
     /// other transport than the transport of the server.
     case conflictingTransport(server: String)
 
-    /// The change gives tags to add and to remove, and a tag is in the two
-    /// lists.
-    case tagsInBothLists(server: String, tags: [String])
+    /// The storage of the host has no Trash: it does not adopt
+    /// `TrashStorage`. Nothing changed.
+    case noTrash
+
+    /// No record of the Trash has the name or the trash id.
+    case notInTrash(String)
 
     /// The text of the refusal, with what to do.
     public var description: String {
@@ -71,9 +75,11 @@ public enum MCPServerRegistryError: Error, Equatable, Sendable, CustomStringConv
         case .conflictingTransport(let server):
             "The change of MCP server \"\(server)\" mixes the two transports. Give a command with args and env "
                 + "(stdio), or a url with headers (http)."
-        case .tagsInBothLists(let server, let tags):
-            "The change of MCP server \"\(server)\" gives the tags \(tags.joined(separator: ", ")) in addTags and in "
-                + "removeTags. Give each tag in one list. Nothing changed."
+        case .noTrash:
+            Trash.noTrashMessage
+        case .notInTrash(let id):
+            "No record of the Trash of the MCP servers has the name or the trashID \"\(id)\". Nothing changed. "
+                + "List the MCP servers with the filter is:trashed to get a name and a trashID."
         }
     }
 

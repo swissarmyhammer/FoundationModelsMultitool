@@ -86,9 +86,9 @@ struct MCPServersAliasTests {
             answer: "Changed MCP server", field: "updateMCPServer", documentKind: "mutation",
             arguments: "(input: {name: \"github\", newName: \"gh\"})"),
         OperationCase(
-            verbs: ["remove", "delete", "rm", "del"], fields: ["name": "github"], answer: "Removed MCP server",
-            field: "removeMCPServer", documentKind: "mutation", arguments: "(input: {name: \"github\"})",
-            selection: "id item { name }"),
+            verbs: ["trash", "remove", "delete", "rm", "del"], fields: ["name": "github"],
+            answer: "Moved MCP server github to the Trash", field: "trashMCPServer", documentKind: "mutation",
+            arguments: "(input: {name: \"github\"})", selection: "id trashID"),
     ]
 
     /// Each verb of each operation.
@@ -104,7 +104,8 @@ struct MCPServersAliasTests {
         singular: "mcpServer", plural: "mcpServers",
         verbs: [
             "list": ["all"], "show": ["get"], "add": ["create", "new"], "edit": ["update", "change"],
-            "remove": ["delete", "rm", "del"], "search": ["find"], "tag": ["label"], "untag": ["unlabel"],
+            "trash": ["remove", "delete", "rm", "del"], "restore": ["untrash", "putBack"], "empty": [],
+            "search": ["find"], "tag": ["label"], "untag": ["unlabel"],
         ],
         nouns: ["server"],
         parameters: ["id": ["name", "mcpServerName", "mcpServerId", "mcpServerID", "server"]],
@@ -127,10 +128,14 @@ struct MCPServersAliasTests {
                 "updateMCPServer": [
                     "editMcpServer", "editServer", "updateServer", "changeMcpServer", "changeServer",
                 ],
-                "removeMCPServer": [
-                    "deleteMcpServer", "removeServer", "deleteServer", "rmMcpServer", "rmServer", "delMcpServer",
-                    "delServer",
+                "trashMCPServer": [
+                    "removeMcpServer", "deleteMcpServer", "trashServer", "removeServer", "deleteServer", "rmMcpServer",
+                    "rmServer", "delMcpServer", "delServer",
                 ],
+                "restoreMCPServer": [
+                    "untrashMcpServer", "putBackMcpServer", "restoreServer", "untrashServer", "putBackServer",
+                ],
+                "emptyTrash": [],
             ],
             "Subscription": ["changes": ["mcpServerChanges", "mcpServersChanges"]],
         ],
@@ -138,6 +143,7 @@ struct MCPServersAliasTests {
             "Query.diagnostics": ["first": ["limit"], "after": ["cursor"]],
             "Query.mcpServers": ["first": ["limit"], "after": ["cursor"]],
             "Mutation.addMCPServer": ["command": ["cmd", "script", "commandline"]],
+            "Mutation.emptyTrash": ["ids": ["id"]],
             "Mutation.updateMCPServer": ["command": ["cmd", "script", "commandline"], "newName": ["newId"]],
             "Query.searchMCPServers": ["query": ["text", "q"], "first": ["limit"], "after": ["cursor"]],
             "Subscription.changes": ["after": ["since"]],

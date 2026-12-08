@@ -1,6 +1,6 @@
 // `MCPServersTool` — the `mcpServers` tool: the model lists, shows, adds,
-// edits, removes, and turns on or off one MCP server of the host at a time
-// (D100: the agent can do what the UI can). It is an operation tool over the
+// edits, trashes, restores, and turns on or off one MCP server of the host at
+// a time (D100: the agent can do what the UI can). It is an operation tool over the
 // same `MCPServerRegistry` as the `mcpServers` GraphQL endpoint, and it gives
 // that endpoint in its `graphQLEndpoints` and its group in `graphQLGroups`.
 //
@@ -40,11 +40,11 @@ public struct MCPServersTool: Tool, OperationDescribing {
 
     /// The description that the model reads.
     static let toolDescription = """
-        Manage the MCP servers of this Mac, one at a time: list, show, search, add, edit, remove, enable, disable, \
-        tag and untag, and list diagnostics. The user approves each server that you add, and each new command, \
-        args or url. Never put a secret in a field, and never ask the user to type a secret in this conversation: \
-        name the header or env variable in secretHeaderNames or secretEnvNames. When the host cannot ask for the \
-        value, make the change with no secret, and ask the user to add the secret to the MCP server in the app.
+        Manage the MCP servers of this Mac, one at a time: list, show, search, add, edit, trash, restore, enable, \
+        disable, tag and untag, empty the Trash, and list diagnostics. The user approves each server that you add, \
+        and each new command, args or url. Never put a secret in a field, and never ask the user to type a secret \
+        in this conversation: name the header or env variable in secretHeaderNames or secretEnvNames. When the \
+        host cannot ask for the value, make the change with no secret, and ask the user to add the secret to the MCP server in the app.
         """
 
     /// The approver that asks the user through an elicitation of the
@@ -92,7 +92,9 @@ public struct MCPServersTool: Tool, OperationDescribing {
                 AnyOperation(SearchMCPServers.self),
                 AnyOperation(AddMCPServer.self),
                 AnyOperation(EditMCPServer.self),
-                AnyOperation(RemoveMCPServer.self),
+                AnyOperation(TrashMCPServer.self),
+                AnyOperation(RestoreMCPServer.self),
+                AnyOperation(EmptyMCPServersTrash.self),
                 AnyOperation(EnableMCPServer.self),
                 AnyOperation(DisableMCPServer.self),
                 AnyOperation(TagMCPServer.self),
@@ -193,9 +195,9 @@ struct MCPServersToolContext: Sendable {
             return refusal.description
         } catch let refusal as MCPServersToolRefusal {
             return refusal.text
-        } catch let refusal as SearchQueryError {
-            return "\(refusal.code): \(refusal.message)"
-        } catch let refusal as PageError {
+        } catch let refusal as any CodedError {
+            // A refusal of a query, a page or a tag edit: `INVALID_QUERY`, `INVALID_CURSOR`, `INVALID_PAGE_SIZE`
+            // or `INVALID_TAGS`.
             return "\(refusal.code): \(refusal.message)"
         } catch {
             return "The change of the MCP servers failed: \(error.localizedDescription). Nothing changed."

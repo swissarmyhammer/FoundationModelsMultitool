@@ -72,7 +72,6 @@ struct SharedParameterTextTests {
             "A list keeps each server that matches it, in the stored order; a search ranks by its query, and the "
             + "filter only tests.",
         "mcpServers.env": "An edit removes each variable that the call does not give, also each secret one.",
-        "mcpServers.id": "A show with no id gives the first page of the list; each other operation needs the id.",
         "mcpServers.tags": "An add gives the tags, a tag adds them, and an untag removes only the named ones.",
         "mcpServers.url": "An edit can remove the command, the arguments and the env.",
         "files.content": "A write makes or replaces the file, and an edit replaces only a file that is there.",

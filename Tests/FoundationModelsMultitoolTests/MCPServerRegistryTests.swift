@@ -229,30 +229,33 @@ struct MCPServerRegistryTests {
         #expect(error == .conflictingTransport(server: "github"))
     }
 
-    @Test("update and remove of an unknown server are unknownServer")
+    @Test("update and trash of an unknown server are unknownServer")
     func unknownServer() async throws {
         let (_, registry) = Self.registry(holding: [Self.github])
 
         let update = await Self.registryError {
             _ = try await registry.update(named: "absent", with: MCPServerUpdate(enabled: false))
         }
-        let remove = await Self.registryError { _ = try await registry.remove(named: "absent") }
+        let trash = await Self.registryError { _ = try await registry.trash(named: "absent", at: Self.trashTime) }
         let enable = await Self.registryError { _ = try await registry.setEnabled(true, named: "absent") }
 
         #expect(update == .unknownServer("absent"))
-        #expect(remove == .unknownServer("absent"))
+        #expect(trash == .unknownServer("absent"))
         #expect(enable == .unknownServer("absent"))
     }
 
-    // MARK: - Remove and enable
+    // MARK: - Trash and enable
 
-    @Test("remove takes out one server and gives it")
-    func removeTakesOutOneServer() async throws {
+    /// The time of a trash of a case.
+    private static let trashTime = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test("trash takes out one server and gives its record")
+    func trashTakesOutOneServer() async throws {
         let (storage, registry) = Self.registry(holding: [Self.github, Self.linear])
 
-        let removed = try await registry.remove(named: "github")
+        let record = try await registry.trash(named: "github", at: Self.trashTime)
 
-        #expect(removed == Self.github)
+        #expect(record.item == Self.github)
         #expect(try await storage.loadServers() == [Self.linear])
     }
 
@@ -292,7 +295,7 @@ struct MCPServerRegistryTests {
         _ = try await registry.add(Self.github)
         _ = try await registry.update(named: "github", with: MCPServerUpdate(name: "gh"))
         _ = try await registry.setEnabled(false, named: "gh")
-        _ = try await registry.remove(named: "gh")
+        _ = try await registry.trash(named: "gh", at: Self.trashTime)
 
         var renamed = Self.github
         renamed.name = "gh"
