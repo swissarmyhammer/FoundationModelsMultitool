@@ -185,3 +185,17 @@ shell.commandID
   text:
     read shell: The commandID of the command whose output to read — the identifier run shell answered with.
     search shell: The completion token of one command to search inside. Omit it to search every command of this session.
+
+web.cursor
+  operations: search web, read web
+  reason: A cursor of a read names the url and the format, and a cursor of a search names the search.
+  text:
+    search web: Optional. The nextCursor of the page before. Leave it out for the first page.
+    read web: Optional. The nextCursor of the part before, from a read of the same url and format.
+
+web.limit
+  operations: search web, read web
+  reason: A search counts hits and has the default 10, and a read counts characters and reads the whole page.
+  text:
+    search web: Optional. The most items of the page. The default is 10.
+    read web: Optional. The most characters of the part. Omit it to get the whole page.
