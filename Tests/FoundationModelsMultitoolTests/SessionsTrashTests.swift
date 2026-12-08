@@ -73,8 +73,8 @@ struct SessionsTrashTests {
             on: SessionsGraph.endpoint(of: directory))
     }
 
-    /// The names of `trash session`: the op, its verb aliases with the noun,
-    /// and the bare verbs.
+    /// The names of `trash session`: the op, the verb synonyms of the shared
+    /// Trash table with the noun, and the bare verbs.
     static let trashOps = [
         "trash session", "remove session", "delete session", "rm session", "del session", "trash", "remove",
         "delete", "rm", "del",
@@ -157,7 +157,19 @@ struct SessionsTrashTests {
         #expect(trashed.session.state == .trashed)
     }
 
-    @Test("removeSession, an alias of trashSession, moves the session to the Trash")
+    @Test("a session in the Trash uncovers no other session: uncovered is null")
+    func aTrashedSessionUncoversNothing() async throws {
+        let trashed = try await Self.session(trashed: true) { directory in
+            try await GraphQLReply.run(
+                "{ session(id: \"\(Self.targetID.ulidString)\") { id uncovered { id } } }",
+                on: SessionsGraph.endpoint(of: directory))
+        }
+
+        #expect(trashed.answer.codes.isEmpty, "errors: \(trashed.answer.messages)")
+        #expect(try trashed.answer.object("session")["uncovered"] is NSNull)
+    }
+
+    @Test("removeSession, an alias of trashSession from the shared Trash table, moves the session to the Trash")
     func removeSessionIsAnAliasOfTrashSession() async throws {
         let trashed = try await Self.session { try await Self.mutate("removeSession", Self.targetID, on: $0) }
 

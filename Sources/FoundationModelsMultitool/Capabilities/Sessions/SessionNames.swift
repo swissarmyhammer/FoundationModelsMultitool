@@ -71,10 +71,12 @@ enum SessionNames {
 
     /// The table of the noun `session`.
     ///
-    /// A session has the Trash (Extras SHARED-SURFACES, Form 3): `remove`,
-    /// `delete`, `rm` and `del` are aliases of `trash`, and `untrash` and
-    /// `putBack` are aliases of `restore`. `rename` is an alias of `edit`:
-    /// `rename session` is `edit session` with the same `id` and `title`.
+    /// A session has the Trash (Extras SHARED-SURFACES, Form 3). The names of
+    /// the Trash come from the shared table of Extras (``trashCatalog``):
+    /// `remove`, `delete`, `rm` and `del` are aliases of `trash`, and
+    /// `untrash` and `putBack` are aliases of `restore`. `rename` is an alias
+    /// of `edit`: `rename session` is `edit session` with the same `id` and
+    /// `title`.
     static let session: NounAliasTable = {
         let parameters = sessionKey
             .merging(entryKey, uniquingKeysWith: +)
@@ -107,6 +109,9 @@ enum SessionNames {
                     .merging(["cwd": ["folder"]], uniquingKeysWith: +),
                 "Mutation.\(SessionsGraphMutation.fork.name)": NounAliasTable.argumentAliases(of: ForkSession.self),
             ])
+        // A session keeps its id in the Trash: a restore takes the id, and a
+        // session has no trash id.
+        table.trashIdentity = trashCatalog.trashIdentity
         // The file of an export takes the names of a path of the files, in
         // the tool and in the endpoint (rule 1 of the catalog contract).
         table.operationParameters = [
@@ -132,13 +137,24 @@ enum SessionNames {
     /// alias of `layer`, and `emptyTrash` has no alias.
     static let trash: NounAliasTable = {
         let shared = NounAliasTable.trash
-        let emptyParameters = shared.operationParameters[EmptyTrash.verb] ?? [:]
+        let emptyField = SessionsGraphMutation.emptyTrash.name
         return NounAliasTable(
             singular: shared.singular, plural: shared.plural,
-            operationParameters: [EmptyTrash.verb: emptyParameters],
-            rootFields: ["Mutation": [SessionsGraphMutation.emptyTrash.name: []]],
-            arguments: ["Mutation.\(SessionsGraphMutation.emptyTrash.name)": emptyParameters])
+            operationParameters: [EmptyTrash.verb: shared.operationParameters[EmptyTrash.verb] ?? [:]],
+            rootFields: ["Mutation": [emptyField: trashCatalog.rootFields["Mutation"]?[emptyField] ?? []]],
+            arguments: ["Mutation.\(emptyField)": trashCatalog.arguments["Mutation.\(emptyField)"] ?? [:]])
     }()
+
+    /// The shared table of Extras of a catalog noun `session` with the Trash,
+    /// whose item keeps its id in the Trash. The package reads the names of
+    /// the Trash from it, and writes none of them by hand: the aliases of the
+    /// verbs `trash` and `restore`, the aliases of `trashSession`,
+    /// `restoreSession` and `emptyTrash`, and the Trash identity.
+    private static let trashCatalog = NounAliasTable.makeCatalog(
+        singular: "session", plural: "sessions", trash: true, trashIdentity: .itemID)
+
+    /// The mutations whose aliases with the noun come from ``trashCatalog``.
+    private static let trashMutations = [SessionsGraphMutation.trash.name, SessionsGraphMutation.restore.name]
 
     /// The table of the noun `message`. `id` is the key of a message, so it
     /// is no alias of `inReplyTo`. `sessionId` is the session that got the
@@ -283,8 +299,8 @@ enum SessionNames {
         ListSessions.verb: ["all"], ShowSession.verb: ["get", "check"],
         AddSession.verb: ["create", "new", startVerb], EditSession.verb: ["update", "change", renameVerb],
         ExportSession.verb: ["save"],
-        ForkSession.verb: ["branch"], TrashSession.verb: ["remove", "delete", "rm", "del"],
-        RestoreSession.verb: ["untrash", "putBack"],
+        ForkSession.verb: ["branch"], TrashSession.verb: trashCatalog.verbs[TrashSession.verb] ?? [],
+        RestoreSession.verb: trashCatalog.verbs[RestoreSession.verb] ?? [],
         SearchSessions.verb: ["grep", findVerb], TagSession.verb: ["label"], UntagSession.verb: ["unlabel"],
     ]
 
@@ -349,8 +365,9 @@ enum SessionNames {
     /// `edit` is `updateSession`, not `updateShare`. The name of a
     /// mutation is never the alias of another one.
     ///
-    /// `removeSession` is an alias of `trashSession`, as each alias of the
-    /// verb `trash` with the noun. `renameSession` is an alias of
+    /// The aliases of `trashSession` and `restoreSession` with the noun are
+    /// those of the shared table of Extras (``trashCatalog``), for example
+    /// `removeSession` and `putBackSession`. `renameSession` is an alias of
     /// `updateSession`: its input is a part of the input of `updateSession`,
     /// and the two give the session.
     ///
@@ -366,7 +383,10 @@ enum SessionNames {
                 let oldVerbs = mutations.filter { $0.work == mutation.work }.compactMap(\.oldVerb)
                 let verbs = mutation.oldVerb.map { [$0] }
                     ?? table.verbNames(of: mutation.verb).filter { !oldVerbs.contains($0) }
-                let names = verbs.map { verb in fieldName(verb: verb, noun: mutation.noun) }
+                let names =
+                    trashMutations.contains(mutation.name)
+                    ? trashCatalog.rootFields["Mutation"]?[mutation.name] ?? []
+                    : verbs.map { verb in OperationVerbTool.verbName(for: "\(verb) \(mutation.noun)") }
                 let otherVerbs = SessionsGraphMutation.all.filter { $0.work != mutation.work }
                     .map(\.verb)
                 let earlierNounVerbs = Set(
@@ -378,21 +398,6 @@ enum SessionNames {
                 }
                 return (mutation.name, bareVerbs + names.filter { !mutationNames.contains($0) })
             })
-    }
-}
-
-extension SessionNames {
-    /// The name of a root field of a verb and a noun: the verb as it is
-    /// written, then the noun in camel case. A verb in camel case keeps its
-    /// words, so `putBack` and `session` give `putBackSession`.
-    ///
-    /// - Parameters:
-    ///   - verb: The verb, for example `putBack`.
-    ///   - noun: The noun, for example `session` or `external session`.
-    /// - Returns: The name, for example `putBackSession`.
-    fileprivate static func fieldName(verb: String, noun: String) -> String {
-        let nounName = OperationVerbTool.verbName(for: noun)
-        return verb + nounName.prefix(1).uppercased() + nounName.dropFirst()
     }
 }
 

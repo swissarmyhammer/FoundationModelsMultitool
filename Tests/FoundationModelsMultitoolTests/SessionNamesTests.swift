@@ -72,7 +72,7 @@ struct SessionNamesTests {
                 "tagSession": ["tag", "label", "labelSession"],
                 "untagSession": ["untag", "unlabel", "unlabelSession"],
                 "trashSession": [
-                    "trash", "delete", "rm", "del", "removeSession", "deleteSession", "rmSession", "delSession",
+                    "trash", "delete", "rm", "del", "removeSession", "deleteSession",
                 ],
                 "restoreSession": ["restore", "untrash", "putBack", "untrashSession", "putBackSession"],
                 "forkSession": ["fork", "branch", "branchSession"],
@@ -217,7 +217,7 @@ struct SessionNamesTests {
         "sessions.edit": ["updateSession", "changeSession", "renameSession"],
         "sessions.export": ["saveSession"],
         "sessions.fork": ["branchSession"],
-        "sessions.trash": ["removeSession", "deleteSession", "rmSession", "delSession"],
+        "sessions.trash": ["removeSession", "deleteSession"],
         "sessions.restore": ["untrashSession", "putBackSession"],
         "sessions.search": ["grepSessions", "findSessions"],
         "sessions.tag": ["labelSession"],
@@ -234,6 +234,11 @@ struct SessionNamesTests {
 
         #expect(Dictionary(rows.map { ($0.path, $0.verbs) }, uniquingKeysWith: { $0.union($1) }) == Self.verbSynonyms)
         #expect(rows.filter { !$0.binds }.isEmpty)
+    }
+
+    @Test("a session keeps its id in the Trash: the table has the Trash identity itemID")
+    func aSessionKeepsItsIDInTheTrash() {
+        #expect(SessionNames.session.trashIdentity == .itemID)
     }
 
     @Test("find is the search of the sessions, in the tool and in the endpoint")

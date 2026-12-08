@@ -623,12 +623,12 @@ struct SessionsToolChangeTests {
         /// What `renameSession`, the alias of `edit`, gave.
         let renamed: String
 
-        /// What `removeSession`, the alias of `trash`, gave.
+        /// What `deleteSession`, the alias of `trash`, gave.
         let trashed: String
     }
 
     @Test(
-        "tools.sessions.add, tag, untag and the aliases renameSession and removeSession change the directory in one runCode snippet"
+        "tools.sessions.add, tag, untag and the aliases renameSession and deleteSession change the directory in one runCode snippet"
     )
     func theChangeVerbsWorkInASnippet() async throws {
         let directory = Fixtures.directoryWithLauncher()
@@ -646,7 +646,7 @@ struct SessionsToolChangeTests {
                         const tagged = await tools.sessions.tag({ id: "\(id)", tags: ["\(Self.reviewTag)"] });
                         const untagged = await tools.sessions.untag({ id: "\(id)", tags: ["\(Self.urgentTag)"] });
                         const renamed = await tools.sessions.renameSession({ id: "\(id)", title: "\(Self.title)" });
-                        const trashed = await tools.sessions.removeSession({ id: "\(id)" });
+                        const trashed = await tools.sessions.deleteSession({ id: "\(id)" });
                         return { started, tagged, untagged, renamed, trashed };
                         """))
             return (output, try await Self.sessions(startedBy: callerID, in: directory))

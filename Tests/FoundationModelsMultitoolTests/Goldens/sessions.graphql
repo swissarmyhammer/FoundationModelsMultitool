@@ -242,6 +242,11 @@ type Session {
   trashedAt: DateTime
 
   """
+  The live session with the same id that a trash uncovered in a lower layer: always null, because a session has no layers.
+  """
+  uncovered: Session
+
+  """
   Where the session came from when an import made it, or null when no import made it.
   """
   importedFrom: SessionImportProvenance

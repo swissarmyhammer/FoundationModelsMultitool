@@ -208,6 +208,14 @@ struct SessionsGraphSession: Sendable {
     /// import made it (D209).
     let importedFrom: SessionsGraphImportProvenance?
 
+    /// The live session with the same id that a trash uncovered in a lower
+    /// layer: always `nil`, because a session has no layers and keeps its id
+    /// in the Trash (the `uncovered` field of the Trash of the catalog
+    /// contract).
+    var uncovered: SessionsGraphSession? {
+        nil
+    }
+
     /// The session id, as the directory reads it.
     let sessionID: ULID
 

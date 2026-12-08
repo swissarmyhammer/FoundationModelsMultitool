@@ -248,8 +248,8 @@ struct SessionsToolRestoreTests {
 
     // MARK: - The other names, and the endpoint
 
-    @Test("untrash session and putBack session, the aliases of restore session, restore the session", arguments: [
-        "untrash session", "putBack session",
+    @Test("the aliases of restore from the shared Trash table restore the session", arguments: [
+        "untrash session", "untrash", "putBack session", "putBack",
     ])
     func eachAliasRestoresTheSession(_ op: String) async throws {
         let directory = InMemorySessionDirectory()
@@ -275,8 +275,8 @@ struct SessionsToolRestoreTests {
         #expect(try await Fixtures.summary(of: target.id, in: directory).state == .trashed)
     }
 
-    @Test("restoreSession and its alias putBackSession restore the session and give it", arguments: [
-        "restoreSession", "putBackSession",
+    @Test("restoreSession and its aliases untrashSession and putBackSession restore the session", arguments: [
+        "restoreSession", "untrashSession", "putBackSession",
     ])
     func theMutationRestoresTheSession(_ field: String) async throws {
         let directory = InMemorySessionDirectory()

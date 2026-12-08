@@ -1,7 +1,8 @@
 // The Trash of the `sessions` tool: `trash session`, `restore session` and
 // `empty trash` (Extras SHARED-SURFACES, the Trash, Form 3; D204). The verbs
-// `remove`, `delete`, `rm` and `del` are aliases of `trash`, and `untrash`
-// and `putBack` are aliases of `restore` (``SessionNames``).
+// `remove`, `delete`, `rm` and `del` are aliases of `trash`, and `untrash` and
+// `putBack` are aliases of `restore`, from the shared table of Extras
+// (``SessionNames``).
 //
 // A trash deletes nothing: it stops all the work of the session and hides it
 // from the lists. A restore shows it in the lists again. `empty trash` is the

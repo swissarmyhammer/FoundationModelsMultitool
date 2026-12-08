@@ -563,6 +563,10 @@ struct SessionsGraphAPI: API {
                 .description("The last time that a client opened the session on this server, or null.")
             Field("trashedAt", at: \.trashedAt)
                 .description("The time that the session went to the Trash, or null when it is not in the Trash.")
+            Field("uncovered", at: \.uncovered)
+                .description(
+                    "The live session with the same id that a trash uncovered in a lower layer: always null, because "
+                        + "a session has no layers.")
             Field("importedFrom", at: \.importedFrom)
                 .description("Where the session came from when an import made it, or null when no import made it.")
             Field("export", at: SessionsGraphSession.export) {

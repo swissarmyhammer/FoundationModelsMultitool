@@ -610,7 +610,7 @@ These are the operations that a session has as each catalog noun has them:
 | `show session` | `get`, `check` | `Query.session` | `showSession`, `getSession`, `checkSession` |
 | `add session` | `create`, `new`, `start` | `Mutation.addSession` | `add`, `create`, `new`, `createSession`, `newSession` |
 | `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` | `edit`, `update`, `change`, `rename`, `editSession`, `changeSession`, `renameSession` |
-| `trash session` | `remove`, `delete`, `rm`, `del` | `Mutation.trashSession` | `trash`, `delete`, `rm`, `del`, `removeSession`, `deleteSession`, `rmSession`, `delSession` |
+| `trash session` | `remove`, `delete`, `rm`, `del` | `Mutation.trashSession` | `trash`, `delete`, `rm`, `del`, `removeSession`, `deleteSession` |
 | `restore session` | `untrash`, `putBack` | `Mutation.restoreSession` | `restore`, `untrash`, `putBack`, `untrashSession`, `putBackSession` |
 | `empty trash` | none | `Mutation.emptyTrash` | none |
 | `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions`, `findSessions` |
@@ -637,6 +637,10 @@ These are the operations that a session has as each catalog noun has them:
   sessions` with the state `trashed` and `sessionPage` with the state `TRASHED`
   give the sessions in the Trash. The change feed gives a trash and a restore in
   `changed`, and each session that `emptyTrash` deleted in `removed`.
+- The names of the Trash are those of the shared Trash table of Extras
+  (`NounAliasTable.makeCatalog(..., trash: true, trashIdentity: .itemID)`).
+  `archive session`, `unarchive session` and `archiveSession` get the answer
+  of an unknown name.
 - `edit session` has the work of the old operations `rename session`,
   `pin session` and `unpin session`. `rename` is an alias of `edit`. A call of
   `pin session` or `unpin session` gives a corrective that names

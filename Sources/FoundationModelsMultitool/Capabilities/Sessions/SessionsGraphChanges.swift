@@ -61,7 +61,10 @@ extension SessionDirectoryEvent {
     /// and the target changes again when it takes the message. A trash
     /// (`trashed`) and a restore (`putBack`) each change their session. A
     /// delete (`deleted`, an empty of the Trash) removes the session: it left
-    /// the server, and a read of the session then gives `NOT_FOUND`.
+    /// the server, and a read of the session then gives `NOT_FOUND`. An
+    /// elicitation event (an item of the elicitation list opened, changed its
+    /// state, or closed) changes the session of the item, which the event
+    /// names, so that a client reads the session again.
     var sessionChange: (sessionID: ULID, kind: SessionsGraphChangeEvent.Kind) {
         switch self {
         case .started(let summary, _): (summary.id, .added)
@@ -72,6 +75,9 @@ extension SessionDirectoryEvent {
         case .trashed(let id): (id, .changed)
         case .putBack(let id): (id, .changed)
         case .deleted(let id): (id, .removed)
+        case .elicitationOpened(let item): (item.sessionId, .changed)
+        case .elicitationStateChanged(_, let sessionID, _): (sessionID, .changed)
+        case .elicitationClosed(_, let sessionID, _, _): (sessionID, .changed)
         }
     }
 }

@@ -72,21 +72,6 @@ struct SessionsConformanceTests {
         "The field unknownKeys of SessionPage is not [String!]!.",
     ]
 
-    /// The problems of the Trash column that stay until the coordinator
-    /// decides them. A session has one Trash entry for each id (Extras
-    /// SHARED-SURFACES, Form 3: `SessionSummary.trashedAt`, no trash id, no
-    /// layer), so it has no `trashID` and no `uncovered`. The standard table
-    /// of Extras gives the verb `trash` the alias `trash`, because the session
-    /// table of Extras has `trash` as an alias of `remove`; a table cannot
-    /// name a verb as its own alias. Only these exact texts are known.
-    private static let trashProblems: Set = [
-        "The field Mutation.restoreSession has no input field trashID.",
-        "The item type Session has no field trashID.",
-        "The item type Session has no field uncovered.",
-        "The operation restore session has no parameter trashID.",
-        "The table of the noun session has no alias trash of the verb trash.",
-    ]
-
     @Test("the tool and the endpoint conform to the catalog contract of the noun session")
     func theNounConforms() async throws {
         let directory = SessionsToolFixtures.directoryWithLauncher()
@@ -96,16 +81,13 @@ struct SessionsConformanceTests {
             tool: tool, endpoint: SessionsGraph.endpoint(of: directory), rules: SessionsGraph.rules,
             noun: SessionNames.session, columns: [.trash], oneSided: Self.oneSided, hostMakesKey: true)
 
-        let known = Self.pageProblems.union(Self.filterProblems).union(Self.trashProblems)
+        let known = Self.pageProblems.union(Self.filterProblems)
         #expect(problems.filter { $0 != Self.filterObjectProblem && !known.contains($0) } == [])
         withKnownIssue("Query.sessions gives no page yet: card 01M98A8HVE0Z6WPPV6E1FF5WEC") {
             #expect(problems.filter(Self.pageProblems.contains) == [])
         }
         withKnownIssue("list sessions: no filter yet, card 01M974KAJK61GNCH94T5AQ3YH1") {
             #expect(problems.filter(Self.filterProblems.contains) == [])
-        }
-        withKnownIssue("a session has no trash id and no lower copy: a question to the coordinator") {
-            #expect(problems.filter(Self.trashProblems.contains) == [])
         }
     }
 
