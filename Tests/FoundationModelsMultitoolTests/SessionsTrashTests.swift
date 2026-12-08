@@ -77,7 +77,7 @@ struct SessionsTrashTests {
     /// and the bare verbs.
     static let trashOps = [
         "trash session", "remove session", "delete session", "rm session", "del session", "trash", "remove",
-        "delete",
+        "delete", "rm", "del",
     ]
 
     @Test("trash session and each of its names move the session to the Trash", arguments: trashOps)
@@ -89,7 +89,9 @@ struct SessionsTrashTests {
 
     @Test("archive session is no name of an operation: the session stays out of the Trash")
     func archiveIsNoName() async throws {
-        let archived = try await Self.session { try await Self.call("archive session", Self.targetID.ulidString, on: $0) }
+        let archived = try await Self.session {
+            try await Self.call("archive session", Self.targetID.ulidString, on: $0)
+        }
 
         #expect(archived.session.state == .idle, "answer: \(archived.answer)")
     }
@@ -175,7 +177,9 @@ struct SessionsTrashTests {
         let byTool = try await Self.session(trashed: true) { directory in
             try await Self.call(Self.trashOp, Self.targetID.ulidString, on: directory)
         }
-        let byGraph = try await Self.session(trashed: true) { try await Self.mutate("trashSession", Self.targetID, on: $0) }
+        let byGraph = try await Self.session(trashed: true) {
+            try await Self.mutate("trashSession", Self.targetID, on: $0)
+        }
 
         #expect(byGraph.answer.codes == ["TRASHED_SESSION"])
         #expect(byGraph.answer.messages == [byTool.answer])

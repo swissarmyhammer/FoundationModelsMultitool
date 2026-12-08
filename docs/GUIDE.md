@@ -627,7 +627,8 @@ These are the operations that a session has as each catalog noun has them:
   runs, and hides it from the lists. It deletes nothing. `restore session` puts
   it back in the lists. `empty trash` is the one delete of a session: with
   `ids` it deletes those sessions in the Trash, and with no `ids` each session
-  in the Trash, with their subagent sessions. `Mutation.emptyTrash` gives
+  in the Trash, with their subagent sessions. An empty list of `ids` is
+  `INVALID_SESSION`. `Mutation.emptyTrash` gives
   `EmptyTrashPayload { count, ids }`, and its input field `ids` takes the alias
   `id`. The `id` of a restore and each id of an empty of the Trash look at the
   sessions in the Trash for a short id and a slug.
@@ -718,9 +719,10 @@ reads them from its index:
 | `rebuild external session index` | `Mutation.rebuildExternalSessionIndex` | `rebuild` |
 | none | `Subscription.externalSessionChanges` | none |
 
-The nouns of the tables are `session` (`sessions`), `message` (`messages`),
-`inbox` (`inboxes`), `share` (`shares`), `externalSession`
-(`externalSessions`) and `externalSessionIndex` (`externalSessionIndexes`).
+The nouns of the tables are `session` (`sessions`), `trash` (`trash`),
+`message` (`messages`), `inbox` (`inboxes`), `share` (`shares`),
+`externalSession` (`externalSessions`) and `externalSessionIndex`
+(`externalSessionIndexes`).
 
 The parameters have these aliases, in the tool and in the endpoint:
 
@@ -739,6 +741,7 @@ The parameters have these aliases, in the tool and in the endpoint:
 | `add session` | `message` | `firstMessage`, `prompt`, `text` |
 | `fork session` | `message` | `firstPrompt`, `prompt`, `text` |
 | `search sessions` | `archived` | `includeArchived` |
+| `empty trash` | `ids` | `id` |
 | a message | `to` | `address`, `target`, `recipient` |
 | a message | `message` | `text`, `content`, `body` |
 | a message | `inReplyTo` | `messageId`, `replyTo` |

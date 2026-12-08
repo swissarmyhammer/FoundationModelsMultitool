@@ -245,6 +245,7 @@ struct SessionsToolRestoreTests {
         #expect(output.contains(Self.listSessionsVerb), "output was: \(output)")
         #expect(try await Fixtures.summary(of: trashed.id, in: directory).title == Self.buildTitle)
     }
+
     // MARK: - The other names, and the endpoint
 
     @Test("untrash session and putBack session, the aliases of restore session, restore the session", arguments: [

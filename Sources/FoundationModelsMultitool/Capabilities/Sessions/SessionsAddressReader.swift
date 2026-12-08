@@ -262,6 +262,28 @@ extension SessionsVisibility {
         return try await sessionID(referencedBy: text, lookupFolder: lookupFolder, scope: scope)
     }
 
+    /// The session ids that a list of references names, in order, each read
+    /// as ``sessionID(referencedBy:callerID:scope:)`` reads one, for the
+    /// `ids` of `empty trash` and of `emptyTrash`.
+    ///
+    /// - Parameters:
+    ///   - texts: The references, as written, in order.
+    ///   - callerID: The caller session, or `nil` for a call with no caller
+    ///     session.
+    ///   - scope: The sessions that a short id and a slug look at.
+    /// - Returns: The session ids, in the order of `texts`.
+    /// - Throws: What ``sessionID(referencedBy:callerID:scope:)`` throws for
+    ///   the first reference that it refuses.
+    func sessionIDs(
+        referencedBy texts: [String], callerID: ULID?, scope: SessionsReferenceScope
+    ) async throws -> [ULID] {
+        var ids: [ULID] = []
+        for text in texts {
+            ids.append(try await sessionID(referencedBy: text, callerID: callerID, scope: scope))
+        }
+        return ids
+    }
+
     /// The one session that a reference names, among the sessions that the
     /// viewer can see: a full id, a short id or a slug, with or without `@`.
     ///

@@ -640,7 +640,7 @@ The sessions in the Trash to delete for good. An empty input deletes each one.
 """
 input EmptyTrashInput {
   """
-  The sessions in the Trash to delete. A short id or a slug names only a session in the Trash. Absent or null: each session in the Trash.
+  The sessions in the Trash to delete. A short id or a slug names only a session in the Trash. Absent or null: each session in the Trash. An empty list is INVALID_SESSION.
   """
   ids: [ID!]
 }

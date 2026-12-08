@@ -45,6 +45,14 @@ extension SessionsToolText {
         The call gives no field to change. Give one or more of \(titleParameter), addTags, removeTags and pinned.
         """
 
+    /// The corrective of `empty trash` with an empty list of `ids`: it names
+    /// no session, and only a call with no `ids` deletes each session in the
+    /// Trash.
+    static let noTrashIDs = """
+        The ids list is empty, so it names no session. Give the sessions in the Trash to delete, or give no ids to \
+        delete each session in the Trash. \(notChangedSentence)
+        """
+
     /// The corrective of a call of an operation that is now a field of
     /// `edit session`. The call changes nothing.
     ///

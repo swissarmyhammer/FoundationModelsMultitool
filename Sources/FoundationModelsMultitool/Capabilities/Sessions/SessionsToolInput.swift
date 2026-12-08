@@ -390,29 +390,14 @@ enum SessionsToolInput {
     private static func value<Value: RawRepresentable>(
         of text: String?, among values: [Value], parameter: String
     ) throws(SessionsRefusal) -> Value? where Value.RawValue == String {
-        try value(of: text, among: values, named: \.rawValue, parameter: parameter)
-    }
-
-    /// The case of `values` whose name is `text`, in any letter case.
-    ///
-    /// - Parameters:
-    ///   - text: The text of the argument, or `nil`.
-    ///   - values: Each case of the type.
-    ///   - name: The name of a case in the tool.
-    ///   - parameter: The name of the argument, for the corrective.
-    /// - Returns: The case, or `nil` when `text` is `nil`.
-    /// - Throws: ``SessionsRefusal`` for a text that names no case.
-    private static func value<Value>(
-        of text: String?, among values: [Value], named name: (Value) -> String, parameter: String
-    ) throws(SessionsRefusal) -> Value? {
         guard let text else {
             return nil
         }
         let wanted = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard let match = values.first(where: { name($0).lowercased() == wanted }) else {
+        guard let match = values.first(where: { $0.rawValue.lowercased() == wanted }) else {
             throw SessionsRefusal(
                 .invalidSession,
-                SessionsToolText.unknownValue(text, parameter: parameter, allowed: values.map(name)))
+                SessionsToolText.unknownValue(text, parameter: parameter, allowed: values.map(\.rawValue)))
         }
         return match
     }

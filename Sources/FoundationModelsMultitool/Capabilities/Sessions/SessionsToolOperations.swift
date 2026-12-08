@@ -75,8 +75,8 @@ extension ListSessions {
     /// it.
     ///
     /// A `state` of `trashed` also finds the sessions that are not live,
-    /// because a session in the Trash is never live. A `limit` under 1 is 1. With
-    /// no `limit`, the page has ``SessionsToolInput/defaultPageSize``
+    /// because a session in the Trash is never live. A `limit` under 1 is 1.
+    /// With no `limit`, the page has ``SessionsToolInput/defaultPageSize``
     /// sessions. A page that does not fit in the room of the call gives its
     /// first sessions that fit.
     ///

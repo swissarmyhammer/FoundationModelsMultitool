@@ -107,28 +107,10 @@ extension SessionsGraphResolver {
             let mover = try context.actor(of: .emptyTrash)
             var targets: [ULID]?
             if let ids = arguments.input.ids {
-                targets = try await context.trashedSessions(ids)
+                targets = try await context.referencedSessions(ids, scope: .inTrash)
             }
             return SessionsGraphEmptyTrashPayload(try await context.actions.emptyTrash(targets, by: mover))
         }
-    }
-}
-
-extension SessionsGraphContext {
-    /// The sessions that the `ids` of `emptyTrash` name. A short id and a slug
-    /// look only at the sessions in the Trash; a full id names its session at
-    /// once.
-    ///
-    /// - Parameter ids: The `ids` argument, in order.
-    /// - Returns: The session ids, in the order of `ids`.
-    /// - Throws: ``SessionsRefusal`` for a reference that names no session in
-    ///   the Trash or more than one, and each error of the directory.
-    func trashedSessions(_ ids: [ToolkitID]) async throws -> [ULID] {
-        var sessions: [ULID] = []
-        for id in ids {
-            sessions.append(try await referencedSession(id, scope: .inTrash))
-        }
-        return sessions
     }
 }
 
@@ -170,7 +152,7 @@ extension SessionsGraphAPI {
             InputField("ids", at: \.ids)
                 .description(
                     "The sessions in the Trash to delete. A short id or a slug names only a session in the Trash. "
-                        + "Absent or null: each session in the Trash.")
+                        + "Absent or null: each session in the Trash. An empty list is INVALID_SESSION.")
         }
         .description("The sessions in the Trash to delete for good. An empty input deletes each one.")
     }

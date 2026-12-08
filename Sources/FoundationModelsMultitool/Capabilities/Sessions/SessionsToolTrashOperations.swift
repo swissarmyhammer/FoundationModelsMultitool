@@ -100,7 +100,7 @@ extension EmptyTrash {
         await context.answer(asCallerOf: Self.opString) { callerID in
             var targets: [ULID]?
             if let ids {
-                targets = try await context.trashedSessionIDs(referencedBy: ids, callerID: callerID)
+                targets = try await context.sessions.sessionIDs(referencedBy: ids, callerID: callerID, scope: .inTrash)
             }
             return SessionsToolText.emptied(try await context.emptyTrash(targets, by: .session(callerID)))
         }
@@ -108,25 +108,6 @@ extension EmptyTrash {
 }
 
 extension SessionsToolContext {
-    /// The session ids that the `ids` of `empty trash` name. A short id and a
-    /// slug look only at the sessions in the Trash; a full id names its
-    /// session at once.
-    ///
-    /// - Parameters:
-    ///   - texts: The references, as written, in order.
-    ///   - callerID: The caller session, whose folder a short id and a slug
-    ///     look at first.
-    /// - Returns: The session ids, in the order of `texts`.
-    /// - Throws: ``SessionsRefusal`` for a reference that names no session in
-    ///   the Trash or more than one; each error of the directory.
-    func trashedSessionIDs(referencedBy texts: [String], callerID: ULID) async throws -> [ULID] {
-        var ids: [ULID] = []
-        for text in texts {
-            ids.append(try await sessionID(referencedBy: text, defaultingTo: callerID, scope: .inTrash))
-        }
-        return ids
-    }
-
     /// Deletes the sessions `ids` in the Trash for good, or each session in
     /// the Trash, for `empty trash` and the `emptyTrash` mutation.
     ///
@@ -135,10 +116,15 @@ extension SessionsToolContext {
     ///   - mover: The session or the user that empties the Trash.
     /// - Returns: The ids of the deleted sessions, their subagent sessions
     ///   too, the oldest first.
-    /// - Throws: Each error of `SessionDirectory.emptyTrash(_:by:)`: an
-    ///   unknown id, an id of a session that is not in the Trash, and a tree
-    ///   with a live session. Then no session is deleted.
+    /// - Throws: ``SessionsRefusal`` for an empty list of `ids`, which names
+    ///   no session and is not the absent list of each session; each error of
+    ///   `SessionDirectory.emptyTrash(_:by:)`: an unknown id, an id of a
+    ///   session that is not in the Trash, and a tree with a live session.
+    ///   Then no session is deleted.
     func emptyTrash(_ ids: [ULID]?, by mover: SessionMessageSender) async throws -> [ULID] {
-        try await directory.emptyTrash(ids, by: mover)
+        guard ids?.isEmpty != true else {
+            throw SessionsRefusal(.invalidSession, SessionsToolText.noTrashIDs)
+        }
+        return try await directory.emptyTrash(ids, by: mover)
     }
 }

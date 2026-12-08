@@ -107,7 +107,7 @@ struct SessionsEmptyTrashTests {
 
         let answer = try await setup.call()
 
-        #expect(answer.contains("2"), "answer: \(answer)")
+        #expect(answer.hasPrefix("Deleted 2 sessions for good: "), "answer: \(answer)")
         #expect(answer.contains(setup.first.id.ulidString), "answer: \(answer)")
         #expect(answer.contains(setup.second.id.ulidString), "answer: \(answer)")
     }
@@ -133,6 +133,85 @@ struct SessionsEmptyTrashTests {
         #expect(answer.contains(setup.live.id.ulidString), "answer: \(answer)")
         #expect(try await setup.has(setup.first.id), "answer: \(answer)")
         #expect(try await setup.has(setup.live.id), "answer: \(answer)")
+    }
+
+    @Test("empty trash with a slug names only a session in the Trash")
+    func aSlugNamesOnlyATrashedSession() async throws {
+        let setup = Setup()
+        try await setup.trashTwo()
+
+        let answer = try await setup.call([("ids", ["@build-fix"])])
+
+        #expect(try await !setup.has(setup.first.id), "answer: \(answer)")
+        #expect(try await setup.has(setup.second.id), "answer: \(answer)")
+    }
+
+    @Test("empty trash deletes the subagent sessions of a session in the Trash")
+    func anEmptyTrashDeletesTheSubagents() async throws {
+        let setup = Setup()
+        try await setup.trashTwo()
+        var child = Fixtures.summary(kind: .subagent, parentID: setup.first.id)
+        child.isLive = false
+        setup.directory.register(child)
+
+        let answer = try await setup.call([("ids", [setup.first.id.ulidString])])
+
+        #expect(try await !setup.has(child.id), "answer: \(answer)")
+    }
+
+    @Test("empty trash of a tree with a live subagent gives INVALID_SESSION and deletes nothing")
+    func aTreeWithALiveSessionDeletesNothing() async throws {
+        let setup = Setup()
+        try await setup.trashTwo()
+        setup.directory.register(Fixtures.summary(kind: .subagent, parentID: setup.first.id))
+
+        let answer = try await setup.call([("ids", [setup.first.id.ulidString])])
+        let reply = try await setup.run(
+            "mutation { emptyTrash(input: {ids: [\"\(setup.first.id.ulidString)\"]}) { count } }")
+
+        #expect(reply.codes == ["INVALID_SESSION"])
+        #expect(reply.toolAnswers == [answer])
+        #expect(try await setup.has(setup.first.id), "answer: \(answer)")
+    }
+
+    @Test("empty trash of an empty Trash deletes nothing and says so")
+    func anEmptyTrashOfAnEmptyTrashSaysSo() async throws {
+        let setup = Setup()
+        setup.directory.register(setup.live)
+
+        let answer = try await setup.call()
+
+        #expect(answer == SessionsToolText.emptied([]))
+        #expect(try await setup.has(setup.live.id))
+    }
+
+    @Test("empty trash with an empty list of ids gives INVALID_SESSION and deletes nothing")
+    func anEmptyListOfIDsIsRefused() async throws {
+        let setup = Setup()
+        try await setup.trashTwo()
+
+        let answer = try await setup.call([("ids", [String]())])
+        let reply = try await setup.run("mutation { emptyTrash(input: {ids: []}) { count } }")
+
+        #expect(answer.hasPrefix("INVALID_SESSION: "), "answer: \(answer)")
+        #expect(reply.codes == ["INVALID_SESSION"])
+        #expect(reply.toolAnswers == [answer])
+        #expect(try await setup.has(setup.first.id))
+    }
+
+    @Test("empty trash with no caller session gives MISSING_CALLER, and deletes nothing")
+    func anEmptyTrashWithNoCallerIsRefused() async throws {
+        let setup = Setup()
+        try await setup.trashTwo()
+
+        let answer = try await SessionsTool(directory: setup.directory).call(
+            arguments: Fixtures.payload(SessionsEmptyTrashTests.emptyOp))
+        let reply = try await GraphQLReply.run(
+            "mutation { emptyTrash(input: {}) { count } }", on: SessionsGraph.endpoint(of: setup.directory))
+
+        #expect(reply.codes == ["MISSING_CALLER"])
+        #expect(reply.messages == [answer])
+        #expect(try await setup.has(setup.first.id))
     }
 
     @Test("emptyTrash with an empty input deletes each session in the Trash and gives the count and the ids")

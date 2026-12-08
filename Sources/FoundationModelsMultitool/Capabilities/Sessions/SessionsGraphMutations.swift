@@ -250,8 +250,27 @@ extension SessionsGraphContext {
     /// - Throws: ``SessionsRefusal`` for a reference that names no session
     ///   or more than one session, and each error of the directory.
     func referencedSession(_ id: ToolkitID, scope: SessionsReferenceScope = .outsideTrash) async throws -> ULID {
-        let callerID = sessions.viewer == nil ? actions.callerID : nil
-        return try await sessions.sessionID(referencedBy: id.text, callerID: callerID, scope: scope)
+        try await sessions.sessionID(referencedBy: id.text, callerID: lookupCallerID, scope: scope)
+    }
+
+    /// The sessions that the `ids` of a mutation name, in order, each read as
+    /// ``referencedSession(_:scope:)`` reads one.
+    ///
+    /// - Parameters:
+    ///   - ids: The `ids` argument, in order.
+    ///   - scope: The sessions that a short id and a slug look at.
+    /// - Returns: The session ids, in the order of `ids`.
+    /// - Throws: ``SessionsRefusal`` for a reference that names no session
+    ///   or more than one session, and each error of the directory.
+    func referencedSessions(_ ids: [ToolkitID], scope: SessionsReferenceScope) async throws -> [ULID] {
+        try await sessions.sessionIDs(referencedBy: ids.map(\.text), callerID: lookupCallerID, scope: scope)
+    }
+
+    /// The caller session whose folder a short id and a slug look at first:
+    /// the caller session of a call of the agent, and `nil` for a client,
+    /// which looks in all the sessions at once.
+    private var lookupCallerID: ULID? {
+        sessions.viewer == nil ? actions.callerID : nil
     }
 
     /// The summary of a session that the directory must hold.
