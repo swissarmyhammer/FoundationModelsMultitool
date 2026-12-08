@@ -164,7 +164,8 @@ struct SessionsAliasTests {
             "cursor": ["after"],
         ],
         "export session": [
-            "id": ["sessionId", "sessionID", "session"], "thoughts": ["includeThoughts"], "path": ["file", "fileName"],
+            "id": ["sessionId", "sessionID", "session"], "thoughts": ["includeThoughts"],
+            "path": ["file", "fileName", "filePath", "pathname"],
             "replace": ["overwrite"],
         ],
         "add session": [

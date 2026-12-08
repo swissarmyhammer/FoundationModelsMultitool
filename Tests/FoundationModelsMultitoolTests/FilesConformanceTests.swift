@@ -9,6 +9,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 import GraphQL
+import Operations
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -63,9 +64,15 @@ private struct FileVerbsTool: OperationDescribing {
     /// - Throws: What the encoder and the decoder of a schema throw.
     static func parameters(of verb: any Tool) throws -> [OperationParameterDescriptor] {
         let schema = try JSONDecoder().decode(Schema.self, from: JSONEncoder().encode(verb.parameters))
-        let ownAliases = (verb as? any ArgumentAliasing)?.argumentAliases ?? [:]
-        return schema.properties.keys.sorted().map { name in
-            let aliases = (ToolInvoker.argumentSynonyms[name] ?? []).union(ownAliases[name] ?? [])
+        let names = schema.properties.keys.sorted()
+        let renames = (verb as? any NounAliasedTool).map { aliased in
+            OperationResolver().argumentRenames(
+                verb: aliased.aliasVerb, parameters: names, declaredAliases: aliased.declaredArgumentAliases,
+                in: aliased.aliasTable
+            ).renames
+        }
+        return names.map { name in
+            let aliases = Set((renames ?? [:]).filter { $0.value == name }.keys)
             return OperationParameterDescriptor(
                 name: name, type: .string, required: schema.required?.contains(name) ?? false, description: "",
                 aliases: aliases.sorted(), allowedValues: nil)

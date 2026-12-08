@@ -3,7 +3,7 @@
 //
 // It reads the payload one time, and gives one field for each parameter of the
 // operation, under the name of the parameter. Each operation reads only this
-// result. It has three rules:
+// result. It has six rules:
 //
 // - A key with no value never hides a key with a value. The resolver takes the
 //   name of a parameter before its aliases, also when the name has no value.
@@ -27,9 +27,15 @@
 //   `show session` for it. Thus the step changes the op. Then the filters of
 //   the call reach `list sessions`.
 //
-// A field has no value when it is null, or a text with only space. This is the
-// same for each parameter and for the op: an op with no value is no op. An empty list is a value: `tags: []` of
-// `edit session` removes each tag.
+// A field has no value when it is null, or a text with only space. An empty
+// list is a value: `tags: []` of `edit session` removes each tag.
+//
+// `ParameterReader.payload(of:)` of Extras reads the payload first: it reads a
+// JSON text as its object, removes a blank op and the nulls next to the
+// `arguments` wrapper, takes the payload out of the wrapper, and removes each
+// blank op in each spelling of `op`. The resolver of Extras infers the
+// operation of a call with no op past a key with no value. This step does not
+// do these again.
 
 import Foundation
 import FoundationModels
@@ -55,8 +61,8 @@ struct SessionsPayloadReader: Sendable {
         /// - Returns: The keys.
         func keys(in fields: [String: GeneratedContent]) -> [String] {
             let exact = names.filter { fields[$0] != nil }
-            let respelled = names.map(VerbSynonyms.normalized).flatMap { name in
-                fields.keys.filter { VerbSynonyms.normalized($0) == name }.sorted()
+            let respelled = names.map(OperationKeys.normalized).flatMap { name in
+                fields.keys.filter { OperationKeys.normalized($0) == name }.sorted()
             }
             return (exact + respelled).reduce(into: []) { keys, key in
                 if !keys.contains(key) {
@@ -84,19 +90,16 @@ struct SessionsPayloadReader: Sendable {
     /// The payload that the resolver reads.
     ///
     /// - Parameter arguments: The payload of the model, or that payload in one
-    ///   `arguments` key.
+    ///   `arguments` key or in a JSON text.
     /// - Returns: The payload with the rules of this file in one `arguments`
     ///   key, or `arguments` with no change when it names no operation.
     func payload(of arguments: GeneratedContent) -> GeneratedContent {
-        let content = OperationResolver.unwrappingArguments(arguments)
-        guard case .structure(let given, _) = content.kind else {
+        guard case .structure(let given, _) = ParameterReader.payload(of: arguments).kind,
+            var opString = opString(of: given)
+        else {
             return arguments
         }
-        var fields = given.filter { key, value in !(Self.isOpKey(key) && Self.isBlank(value)) }
-        guard var opString = opString(of: fields) else {
-            return fields.count == given.count ? arguments : Self.payload(of: fields)
-        }
-        fields = fields.filter { key, _ in !Self.isOpKey(key) }
+        let fields = given.filter { key, _ in !Self.isOpKey(key) }
         var read = read(fields, of: opString)
         if opString == ShowSession.opString, read[SessionNames.sessionKeyName].map(Self.isBlank) ?? true {
             opString = ListSessions.opString
@@ -115,8 +118,7 @@ struct SessionsPayloadReader: Sendable {
     /// - Parameter arguments: The payload of the model.
     /// - Returns: The corrective, or `nil`.
     func retiredOpCorrective(of arguments: GeneratedContent) -> String? {
-        let content = OperationResolver.unwrappingArguments(arguments)
-        guard let op = OperationResolver.explicitOpString(of: content) else {
+        guard let op = OperationResolver.explicitOpString(of: ParameterReader.payload(of: arguments)) else {
             return nil
         }
         let words = Self.words(of: op)
@@ -141,7 +143,7 @@ struct SessionsPayloadReader: Sendable {
     /// - Parameter op: The op.
     /// - Returns: The words.
     private static func words(of op: String) -> String {
-        VerbSynonyms.normalized(op.filter { !$0.isWhitespace })
+        OperationKeys.normalized(op.filter { !$0.isWhitespace })
     }
 
     // MARK: - The parameters
@@ -199,29 +201,22 @@ struct SessionsPayloadReader: Sendable {
     /// - Parameter key: A key of the payload.
     /// - Returns: `true` for the op key.
     private static func isOpKey(_ key: String) -> Bool {
-        VerbSynonyms.normalized(key) == OperationKeys.opFieldName
+        OperationKeys.normalized(key) == OperationKeys.opFieldName
     }
 
     /// The op string of the operation that a call runs.
     ///
-    /// A call with no op runs the operation that reads each of its keys. Two
-    /// names of one parameter fit no operation. So a key with no value goes out
-    /// before the match when another key of a parameter has the value.
+    /// A call with no op runs the operation that the resolver of Extras
+    /// infers from its keys.
     ///
-    /// - Parameter fields: The fields of the payload, with no blank op.
+    /// - Parameter fields: The fields of the payload, out of its wrapper and
+    ///   with no blank op.
     /// - Returns: The op string, or `nil` when the call names no operation.
     private func opString(of fields: [String: GeneratedContent]) -> String? {
-        let content = OperationResolver.unwrappingArguments(Self.payload(of: fields))
-        if let op = OperationResolver.explicitOpString(of: content) {
+        if let op = OperationResolver.explicitOpString(of: Self.object(of: fields)) {
             return opString(named: op)
         }
-        let hiddenBlanks = parameters.values.joined().flatMap { parameter in
-            let keys = parameter.keys(in: fields)
-            let blanks = keys.filter { fields[$0].map(Self.isBlank) ?? false }
-            return blanks.count < keys.count ? blanks : []
-        }
-        let given = fields.filter { key, _ in !hiddenBlanks.contains(key) }
-        return (try? tool.operation(for: Self.payload(of: given)))?.opString
+        return (try? tool.operation(for: Self.payload(of: fields)))?.opString
     }
 
     /// The op string of the operation that an op names.
@@ -261,8 +256,15 @@ struct SessionsPayloadReader: Sendable {
     /// - Parameter fields: The fields.
     /// - Returns: The payload.
     private static func payload(of fields: [String: GeneratedContent]) -> GeneratedContent {
-        let payload = GeneratedContent(kind: .structure(properties: fields, orderedKeys: fields.keys.sorted()))
-        return GeneratedContent(kind: .structure(properties: [wrapperKey: payload], orderedKeys: [wrapperKey]))
+        GeneratedContent(kind: .structure(properties: [wrapperKey: object(of: fields)], orderedKeys: [wrapperKey]))
+    }
+
+    /// The object of some fields, with the keys in sorted order.
+    ///
+    /// - Parameter fields: The fields.
+    /// - Returns: The object.
+    private static func object(of fields: [String: GeneratedContent]) -> GeneratedContent {
+        GeneratedContent(kind: .structure(properties: fields, orderedKeys: fields.keys.sorted()))
     }
 
     /// The key that a payload can be in.

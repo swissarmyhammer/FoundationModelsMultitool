@@ -24,10 +24,6 @@ struct SessionSearchMatch: Sendable {
     /// The result of the searcher.
     let result: SessionQueryResult
 
-    /// The score of ``SessionTranscriptSearcher``, or `nil` from a
-    /// ``SessionQuerySearcher``, which gives only an order.
-    let score: Double?
-
     /// The facts of the session, as the directory gives them now.
     let summary: SessionSummary
 }
@@ -37,10 +33,6 @@ struct SessionSearchMatch: Sendable {
 struct ExternalSessionSearchMatch: Sendable {
     /// The result of the searcher.
     let result: ExternalSessionQueryResult
-
-    /// The score of ``SessionTranscriptSearcher``, or `nil` from a
-    /// ``SessionQuerySearcher``, which gives only an order.
-    let score: Double?
 
     /// The session of ``result``.
     let session: SessionsVisibleExternalSession
@@ -61,31 +53,15 @@ struct SessionSearchOutcome: Sendable {
     let externalMatches: [ExternalSessionSearchMatch]
 }
 
-/// The page of one of the two ports of a searcher.
-private struct SessionSearcherPage: Sendable {
-    /// The page, in the form of a ``SessionQuerySearcher``.
-    let page: SessionQueryPage
-
-    /// The score of each session of ``page``, or `nil` for a page with no
-    /// scores.
-    var scores: [ULID: Double]?
-
-    /// The score of each external session of ``page``, in its order, or `nil`
-    /// for a page with no scores.
-    var externalScores: [Double]?
-
-    /// Makes the page of a ``SessionQuerySearcher``.
+/// Helpers of the search operation: the conversion of a first-port page, and
+/// the empty page.
+extension SessionQueryPage {
+    /// Makes the page of a searcher with only the first port. The order of
+    /// each list stays the same: the order is the rank.
     ///
     /// - Parameter page: The page.
-    init(_ page: SessionQueryPage) {
-        self.page = page
-    }
-
-    /// Makes the page of a searcher with only the first port.
-    ///
-    /// - Parameter page: The page.
-    init(_ page: SessionSearchPage) {
-        self.page = SessionQueryPage(
+    fileprivate init(_ page: SessionSearchPage) {
+        self.init(
             sessions: page.sessions.map {
                 SessionQueryResult(session: $0.session, hitCount: $0.hitCount, hits: $0.hits)
             },
@@ -93,14 +69,11 @@ private struct SessionSearcherPage: Sendable {
                 ExternalSessionQueryResult(session: $0.session, field: $0.field)
             },
             nextCursor: page.nextCursor, unavailableFolders: page.unavailableFolders, unknownKeys: [])
-        scores = Dictionary(page.sessions.map { ($0.session, $0.score) }) { first, _ in first }
-        externalScores = page.externalSessions.map(\.score)
     }
 
     /// The page of a search that finds nothing.
-    static let empty = Self(
-        SessionQueryPage(
-            sessions: [], externalSessions: [], nextCursor: nil, unavailableFolders: [], unknownKeys: []))
+    fileprivate static let empty = Self(
+        sessions: [], externalSessions: [], nextCursor: nil, unavailableFolders: [], unknownKeys: [])
 }
 
 /// Searches the transcripts of the sessions of this server
@@ -292,12 +265,11 @@ extension SessionsVisibility {
     ) async throws -> SessionSearchOutcome {
         let searcher = try SessionsToolContext.requiredSearcher(searcher)
         let found = try await page(for: arguments, from: searcher)
-        let externalSessions = try await hidingContinuations(of: found.page.externalSessions.map(\.session))
+        let externalSessions = try await hidingContinuations(of: found.externalSessions.map(\.session))
         return SessionSearchOutcome(
-            page: found.page, matches: try await matches(in: found),
-            externalMatches: zip(found.page.externalSessions, externalSessions).enumerated().map { index, pair in
-                ExternalSessionSearchMatch(
-                    result: pair.0, score: found.externalScores?[index], session: pair.1)
+            page: found, matches: try await matches(in: found),
+            externalMatches: zip(found.externalSessions, externalSessions).map { result, session in
+                ExternalSessionSearchMatch(result: result, session: session)
             })
     }
 
@@ -313,7 +285,7 @@ extension SessionsVisibility {
     ///   with no searcher.
     private func page(
         for arguments: SessionSearchArguments, from searcher: any SessionTranscriptSearcher
-    ) async throws -> SessionSearcherPage {
+    ) async throws -> SessionQueryPage {
         if let querySearcher = searcher as? any SessionQuerySearcher {
             let query = try await query(
                 of: arguments.text, callerFolder: arguments.callerFolder, timeZone: arguments.timeZone)
@@ -327,13 +299,13 @@ extension SessionsVisibility {
             // The request also has the keys of the folder and the archived
             // arguments, which the caller did not write in the query.
             page.unknownKeys.removeAll { !query.names(key: $0) }
-            return SessionSearcherPage(page)
+            return page
         }
         let request = try await searchRequest(for: arguments)
         guard try await canSearch(request.session) else {
             return .empty
         }
-        return SessionSearcherPage(try await visiblePage(of: request, from: searcher))
+        return SessionQueryPage(try await visiblePage(of: request, from: searcher))
     }
 
     /// Whether the viewer can search the hits of a session.
@@ -389,15 +361,13 @@ extension SessionsVisibility {
     /// - Parameter found: The page of the searcher.
     /// - Returns: The matches, in the order of the page.
     /// - Throws: Each error of the directory.
-    private func matches(in found: SessionSearcherPage) async throws -> [SessionSearchMatch] {
-        guard !found.page.sessions.isEmpty else {
+    private func matches(in found: SessionQueryPage) async throws -> [SessionSearchMatch] {
+        guard !found.sessions.isEmpty else {
             return []
         }
         let summaries = Dictionary(try await eachSession().map { ($0.id, $0) }) { first, _ in first }
-        return found.page.sessions.compactMap { result in
-            summaries[result.session].map {
-                SessionSearchMatch(result: result, score: found.scores?[result.session], summary: $0)
-            }
+        return found.sessions.compactMap { result in
+            summaries[result.session].map { SessionSearchMatch(result: result, summary: $0) }
         }
     }
 }

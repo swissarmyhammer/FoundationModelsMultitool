@@ -152,6 +152,25 @@ enum SessionsToolFixtures {
         try await directory.inbox(of: id, markRead: false).map(\.id)
     }
 
+    /// The answer of an operation that ignored one key: the text of the
+    /// operation, then the note of the operation tool of Extras on a new line.
+    ///
+    /// - Parameters:
+    ///   - text: The text of the operation.
+    ///   - key: The key that the operation ignored.
+    ///   - opString: The op string of the operation.
+    /// - Returns: The answer.
+    /// - Throws: When the tool does not make, or when it has no operation
+    ///   `opString`.
+    static func answer(_ text: String, ignoring key: String, of opString: String) throws -> String {
+        let operation = try #require(
+            try SessionsTool(directory: InMemorySessionDirectory()).operationDescriptors.first {
+                $0.opString == opString
+            })
+        let parameters = operation.parameters.map(\.name).joined(separator: ", ")
+        return "\(text)\nignored: \(key) (this operation has no such parameter; it has: \(parameters))"
+    }
+
     /// Runs `body` with the context of a stub run bound, after it registers a
     /// session with the id of that run in `directory`.
     ///

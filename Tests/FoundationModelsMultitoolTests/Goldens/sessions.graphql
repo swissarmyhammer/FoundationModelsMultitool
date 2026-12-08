@@ -467,11 +467,6 @@ type SessionSearchResult {
   """
   session: Session!
 
-  """
-  The score from 0 to 1 of the first match of the session, or null when the search of this server gives only an order. The results are always in their order.
-  """
-  score: Float
-
   """The number of hits. It can be more than the hits given."""
   hitCount: Int!
 
@@ -485,11 +480,6 @@ One session of another agent, such as Claude Code or Codex, whose index fields m
 type ExternalSessionSearchResult {
   """The session of the other agent, as the index gives it."""
   session: ExternalSession!
-
-  """
-  The score from 0 to 1 of the match, on the scale of the score of SessionSearchResult, or null when the search of this server gives only an order.
-  """
-  score: Float
 
   """
   The index field of the best match: title, firstPrompt, lastPrompt, cwd or gitBranch. Null for a match by meaning only.

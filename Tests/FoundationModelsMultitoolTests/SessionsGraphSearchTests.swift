@@ -32,9 +32,6 @@ struct SessionsGraphSearchTests {
     /// The title of the found session after a rename.
     private static let renamedTitle = "Retry budget, second pass"
 
-    /// The score of the found session.
-    private static let score = 0.75
-
     /// The number of hits of the found session.
     private static let hitCount = 7
 
@@ -75,8 +72,9 @@ struct SessionsGraphSearchTests {
     /// The limit of a call that names `first`.
     private static let firstLimit = 5
 
-    /// The score of the external session of the page.
-    private static let externalScore = 0.5
+    /// The document that asks for a score of each result, a field that the
+    /// schema does not have: the place of a result is its rank.
+    private static let scoreQuery = "query($query: String!) { searchSessions(query: $query) { results { score } } }"
 
     /// The external session of the page of the fake searcher.
     private static let externalSession = ExternalSessionSummary(
@@ -88,7 +86,7 @@ struct SessionsGraphSearchTests {
     private static let externalQuery = """
         query($query: String!) {
           searchSessions(query: $query) {
-            externalSessions { score field session { source sourceId title cwd gitBranch } }
+            externalSessions { field session { source sourceId title cwd gitBranch } }
           }
         }
         """
@@ -101,7 +99,6 @@ struct SessionsGraphSearchTests {
             unavailableFolders
             results {
               session { id title }
-              score
               hitCount
               hits { entryId kind author at snippet ranges { start end } terms }
             }
@@ -182,7 +179,7 @@ struct SessionsGraphSearchTests {
                 externalSessions: [
                     ExternalSessionSearchResult(
                         session: SessionsGraphSearchTests.externalSession,
-                        score: SessionsGraphSearchTests.externalScore, field: ExternalSessionSearchResult.titleField)
+                        field: ExternalSessionSearchResult.titleField)
                 ])
             searcher = hasSearcher ? RecordingTranscriptSearcher(page: page) : nil
             graph = SessionsGraph.endpoint(of: directory, searcher: searcher)
@@ -223,7 +220,7 @@ struct SessionsGraphSearchTests {
     /// - Returns: The result.
     private static func result(of id: ULID) -> SessionSearchResult {
         SessionSearchResult(
-            session: id, score: score, hitCount: hitCount,
+            session: id, hitCount: hitCount,
             hits: [
                 SessionSearchHit(
                     entryID: entryID, kind: .agent, author: author, date: Fixtures.fixedDate, snippet: snippet,
@@ -265,13 +262,13 @@ struct SessionsGraphSearchTests {
 
     // MARK: - The results
 
-    @Test("searchSessions gives the score of each result")
-    func searchSessionsGivesTheScore() async throws {
+    @Test("a result of searchSessions has no score field")
+    func aResultHasNoScore() async throws {
         let setup = Setup()
 
-        let reply = try await setup.run(Self.fullQuery)
+        let reply = try await setup.run(Self.scoreQuery)
 
-        #expect(try Self.firstResult(of: reply)["score"] as? Double == Self.score)
+        #expect(reply.codes == ["GRAPHQL_VALIDATION_FAILED"], "errors: \(reply.messages)")
     }
 
     @Test("searchSessions gives the hit count of each result")
@@ -372,7 +369,7 @@ struct SessionsGraphSearchTests {
 
     // MARK: - The external sessions
 
-    @Test("searchSessions gives the score, the field and the session of each external result")
+    @Test("searchSessions gives the field and the session of each external result")
     func searchSessionsGivesTheExternalResults() async throws {
         let setup = Setup()
 
@@ -383,7 +380,6 @@ struct SessionsGraphSearchTests {
         let result = try #require(results.first)
         let session = try #require(result["session"] as? [String: Any])
         #expect(results.count == 1)
-        #expect(result["score"] as? Double == Self.externalScore)
         #expect(result["field"] as? String == "title")
         #expect(
             [session["source"], session["sourceId"], session["title"], session["cwd"], session["gitBranch"]]

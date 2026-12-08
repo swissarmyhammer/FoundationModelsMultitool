@@ -20,6 +20,9 @@ enum MCPServerNames {
     /// The key of an item of the catalog contract.
     private static let idParameter = "id"
 
+    /// The parameter of the command that starts a server.
+    private static let commandParameter = "command"
+
     /// The table of the noun `mcpServer`.
     ///
     /// - The verbs, the key and the search are those of the catalog contract
@@ -62,6 +65,16 @@ enum MCPServerNames {
         }
         // The aliases that only one operation takes, for example `newId` of `newName`, are aliases of the input
         // fields of its mutation too (rule 1 of the catalog contract).
+        // The command of a server takes the names of a command of the shell
+        // (``ShellNames/commandAliases``), in the add and the edit of the tool
+        // and in their mutations (rule 1 of the catalog contract).
+        let commandOperations = [
+            (AddMCPServer.verb, "Mutation.addMCPServer"), (EditMCPServer.verb, "Mutation.updateMCPServer"),
+        ]
+        for (verb, coordinate) in commandOperations {
+            table.operationParameters[verb, default: [:]][commandParameter] = ShellNames.commandAliases
+            table.arguments[coordinate, default: [:]][commandParameter, default: []] += ShellNames.commandAliases
+        }
         table.arguments["Mutation.updateMCPServer", default: [:]].merge(
             NounAliasTable.argumentAliases(of: EditMCPServer.self)) { existing, added in existing + added }
         return table
@@ -91,5 +104,12 @@ enum MCPServerNames {
         let all = fromContract + bare + table.fieldAliases(of: name, for: operation, otherNouns: [noun])
         var seen: Set<String> = []
         return all.filter { alias in !NameMatcher.hasSameWords(alias, as: name) && seen.insert(alias).inserted }
+    }
+}
+
+extension MCPServersTool: AliasTableOwning {
+    /// The tables of the nouns of the tool: ``MCPServerNames/tables``.
+    var aliasTables: [NounAliasTable] {
+        MCPServerNames.tables
     }
 }

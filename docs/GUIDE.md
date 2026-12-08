@@ -100,12 +100,12 @@ same path guard and the same change journal:
 | Field | The verb that does the work | Aliases |
 |---|---|---|
 | `Query.files` | none: the file tree, whole or below the folder `path` | `listFiles`, `allFiles`, `tree`, `fileTree` |
-| `Query.file` | `read` | `getFile`, `showFile` |
+| `Query.file` | `read` | `showFile`, `getFile`, `readFile`, `catFile`, `viewFile`, `openFile`, `readTextFile` |
 | `Query.diffs` | none | `changedFiles` |
 | `Query.diff` | none | none |
-| `Mutation.addFile` | `write` | `createFile`, `writeFile`, `write` |
-| `Mutation.updateFile` | `edit` | `editFile`, `edit` |
-| `Mutation.removeFile` | `delete` | `deleteFile`, `delete` |
+| `Mutation.addFile` | `write` | `createFile`, `newFile`, `writeFile`, `saveFile`, `write` |
+| `Mutation.updateFile` | `edit` | `editFile`, `changeFile`, `edit` |
+| `Mutation.removeFile` | `delete` | `deleteFile`, `rmFile`, `delFile`, `unlinkFile`, `eraseFile`, `delete` |
 | `Mutation.patchFiles` | `patch` | `patch` |
 | `Mutation.addFolder` | `makeDirectory` | `makeDirectory` |
 | `Mutation.removeFolder` | `removeDirectory` | `removeDirectory` |
@@ -124,17 +124,20 @@ same path guard and the same change journal:
 
   | Parameter | Aliases |
   |---|---|
-  | `path` | `id`, `fileId`, `fileID`, `filePath`, `file`, `filename`, `pathname`, `dir`, `directory`, `dirpath`, `folder` |
+  | `path` | `file`, `filePath`, `filename`, `pathname`, `dir`, `directory`, `folder`, `dirpath`, `id`, `fileId`, `fileID` |
   | `content` | `text` |
   | `pattern` | `query`, `regex`, `regexp`, `search`, `expression` |
   | `find` | `oldText`, `oldString`, `old`, `search`, `from`, `before`, `original` |
   | `replace` | `newText`, `newString`, `new`, `to`, `after`, `replacement` |
   | `limit` | `first`, for a page of a list or a search (the standard name of the catalog) |
 
-  `name` is not an alias of `path`. In `tools.files`, `id` and `fileId` are the
-  path only when the call gives no other name for it: `{ file: "a.txt", id: "7" }`
-  is the file `a.txt`. In `edit`, `text` is the content only when the call has no
-  `find`.
+  `name` is not an alias of `path`. A call that gives two names of one
+  parameter uses the first one in the order of this table, so in `tools.files`
+  `{ file: "a.txt", id: "7" }` is the file `a.txt`, and `{ file, filePath }` uses
+  `file`. The git verbs and the export of a session take the same names of a
+  path, in the same order. In `edit`, `text` is the content only when the call
+  gives no `find` by any of its names: `Find`, `oldText`, `oldString`, `search`
+  and the others of this table.
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
   `excludePatterns` of the host, as their verbs do.
 - An error of the endpoint has one of these codes:
@@ -198,7 +201,14 @@ same path guard and the same change journal:
   `excludePatterns` of the host are relative to the session folder for each
   `path`, and they exclude no item outside it. A
   folder that the whole tree does not show, for example a hidden folder or a
-  package, gives no item. The field refuses the same paths as the verb `list`: a
+  package, gives no item. There is one exception: the nearest repository that
+  contains the folder of the call gives the files and the ignore rules, the same
+  as for `glob` and `grep`. Thus a call for the folder of another repository, or
+  for a folder in it, gives the files of that repository, also when the
+  repository of the session ignores it. The `changes` subscription tells only
+  about the tree that `Query.files` with no `path` gives. Thus, when the session
+  folder is in a repository, it does not tell about a file of an inner
+  repository. The field refuses the same paths as the verb `list`: a
   path outside the session gives `PATH_REFUSED`, and a path with no folder, or with
   a file, gives `INVALID_FILE`. `Query.glob` gives the same codes.
 - `Query.file` takes `offset` and `limit`, with the rules and the ranges of the
@@ -212,7 +222,18 @@ same path guard and the same change journal:
   list has a file in the folder, and else the name from the disk. Thus, when git
   has `docs/a.txt` and the disk has `Docs`, the remove of the last listed file
   in the folder changes the id of the folder from `docs` to `Docs`. Two
-  different folders on a volume with case-sensitive names both stay.
+  different folders on a volume with case-sensitive names both stay. In the
+  session folder, `glob` and `grep` give a listed file the same path as the
+  tree, also when the `path` of the call is `Docs`: `docs/a.txt`. The host
+  `excludePatterns` see that path. In another root, `glob`, `grep` and
+  `Query.files` with a `path` give a file the same absolute path. The git index
+  must name the session folder, and each folder that holds it, as the disk
+  names it. When the index has another spelling there, `glob`, `grep`, the
+  `changes` subscription and `Query.files` of the session folder show no file
+  of that spelling, the same as before the other roots. `Query.files` of
+  another root that holds the session folder joins a spelling that differs only
+  in the letter case, as before. It shows no file of another spelling of the
+  session folder.
 - A folder goes out of `Query.files` only when it goes away or when a rule
   excludes it. A write of an ignored file into a folder changes no folder there.
 - A write to a path that `Query.files` gives is one change in the `changes`
@@ -226,10 +247,10 @@ same path guard and the same change journal:
 
   | Verb | The other names |
   |---|---|
-  | `read` | `show`, `get`, `getFile`, `showFile`, `readFile`, `readText`, `cat`, `view`, `open` |
-  | `write` | `add`, `create`, `new`, `addFile`, `createFile`, `writeFile`, `save`, `saveFile` |
-  | `edit` | `update`, `change`, `updateFile`, `editFile` |
-  | `delete` | `remove`, `rm`, `del`, `removeFile`, `deleteFile`, `unlink`, `erase`, `trash` |
+  | `read` | `show`, `get`, `getFile`, `showFile`, `readFile`, `readText`, `cat`, `view`, `open`, `catFile`, `viewFile`, `openFile`, `readTextFile` |
+  | `write` | `add`, `create`, `new`, `addFile`, `createFile`, `newFile`, `writeFile`, `save`, `saveFile` |
+  | `edit` | `update`, `change`, `updateFile`, `editFile`, `changeFile` |
+  | `delete` | `remove`, `rm`, `del`, `removeFile`, `deleteFile`, `rmFile`, `delFile`, `unlink`, `unlinkFile`, `erase`, `eraseFile` |
   | `list` | `all`, `allFiles`, `ls`, `dir`, `listDir`, `listDirectory`, `readDir`, `lsDir`, `listFolder` |
   | `patch` | `patchFiles` |
   | `makeDirectory` | `addFolder`, `mkdir`, `makeDir`, `createDirectory`, `createDir`, `newDirectory` |
@@ -239,6 +260,10 @@ same path guard and the same change journal:
 
   `add`, `create`, `new`, `update`, `change`, `all` and `allFiles` work only as
   `tools.files.<name>`.
+- The table of the noun `file` has the names of the tags of the catalog
+  contract: the verbs `tag` (alias `label`) and `untag` (alias `unlabel`), and
+  the parameter `tags` (alias `tag`). A file has no tags yet, so no verb of
+  `tools.files` takes them.
 - `allFiles` and `listFiles` have two meanings. In the endpoint they are
   `Query.files`. In `tools.files`, `allFiles` is `list`, and `listFiles` and
   `findFiles` are `glob`. In the endpoint, `find` names a search and never a
@@ -306,6 +331,12 @@ mount it. The capability adds eight verbs under `tools.git`:
 | `tools.git.commit` | `ref?`, `limit?`, `cursor?` | one commit (HEAD when you omit `ref`): `sha`, `shortSha`, `author`, `date`, the full `message`, the `parents`, and one page of the changed `files`, each with `status`, `additions`, and `deletions`; `isCapped` and `nextCursor` when more files follow |
 | `tools.git.blame` | `path`, `startLine?`, `endLine?`, `limit?`, `rev?` | one row for each line: `line`, `text`, `state`, and the `sha`, `author`, and `date` of the commit (the work folder when you omit `rev`); `isCapped` and `nextStartLine` when more rows follow |
 | `tools.git.diff` | `left?`, `right?`, `leftText?`, `rightText?`, `language?` | a semantic diff: a `summary` of the counts and the `changes`, one for each entity and one for each changed run of lines that no entity holds |
+
+The verbs take other names of their arguments, from one table (`GitNames`):
+`path` takes the names of a path of the files (`file`, `filePath`, `dir`, and
+the others), `ref` takes `sha`, `commit`, `rev` and `revision`, and `rev` takes
+`sha`, `commit`, `ref` and `revision`. Thus `tools.git.show({ sha })` is
+`tools.git.show({ ref })`.
 
 A snippet reads the changed files, and then diffs each file against HEAD, in
 parallel:
@@ -428,7 +459,7 @@ contract, and the two read one table of names (`MCPServerNames`):
 | `edit mcp server` | `update`, `change` | `Mutation.updateMCPServer` | `editMcpServer`, `editServer`, `updateServer`, `changeMcpServer`, `changeServer` |
 | `remove mcp server` | `delete`, `rm`, `del` | `Mutation.removeMCPServer` | `removeServer`, `deleteMcpServer`, `deleteServer`, `rmMcpServer`, `rmServer`, `delMcpServer`, `delServer` |
 | `enable mcp server`, `disable mcp server` | none | `Mutation.updateMCPServer` with `enabled` | none |
-| `tag mcp server`, `untag mcp server` | none | none yet | none |
+| `tag mcp server`, `untag mcp server` | `label`, `unlabel` | none yet | none |
 | `list diagnostics` | `all` | `Query.diagnostics` | `listDiagnostics` |
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `mcpServerChanges`, `mcpServersChanges` |
@@ -439,6 +470,8 @@ contract, and the two read one table of names (`MCPServerNames`):
   `add server` is `add mcp server`.
 - A rename is `edit mcp server` or `updateMCPServer` with `newName`, which has the
   alias `newId` on the two sides.
+- The `command` of `add mcp server` and `edit mcp server` takes the names of a
+  command of the shell, `cmd`, `script` and `commandline`, on the two sides.
 - A list and a search give pages of 10. The tool takes `limit` and `cursor`, and
   the endpoint takes `first` and `after`. `mcpServers` gives an `MCPServerPage`
   with `items` and `nextCursor`, and `searchMCPServers` gives an
@@ -446,6 +479,13 @@ contract, and the two read one table of names (`MCPServerNames`):
   takes `query`, with the aliases `text` and `q`; `limit` and `first`, and
   `cursor` and `after`, are aliases of each other. `changes(after:)` takes `since`
   for `after`.
+- `list mcp servers` and `mcpServers` take `filter`: a query in the one query
+  syntax of the registry. The list gives each server that matches the filter, in
+  the stored order. The filter does not rank; only the search ranks. A filter
+  that does not parse is `INVALID_QUERY`. The filter is a part of the identity of
+  the list, so a cursor of one filter is `INVALID_CURSOR` in a list with another
+  filter. `list mcp servers` with no server that matches says so, and its line
+  for the next page names the filter with the cursor.
 - `enabled` applies to the sessions that start after the change: a session that
   runs now keeps its connections. `enable mcp server` and `disable mcp server` are
   this edit. A host that gives the live connections through the
@@ -485,9 +525,10 @@ codes:
 |---|---|
 | `NOT_FOUND` | No server has the id. |
 | `MCP_SERVER_EXISTS` | A server has the id already. |
-| `INVALID_MCP_SERVER` | The id is not valid or reserved, a field of the input breaks a rule, or a page has a limit below 1. |
-| `INVALID_QUERY` | The query of a search does not parse. |
-| `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query. |
+| `INVALID_MCP_SERVER` | The id is not valid or reserved, or a field of the input breaks a rule. |
+| `INVALID_PAGE_SIZE` | A page has a limit below 1. |
+| `INVALID_QUERY` | The query of a search or the filter of a list does not parse. |
+| `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
 | `SECRET_DECLINED` | The user gave no secret. |
 | `NO_SECRET_STORE` | The host cannot store a secret. |
 | `UNTRUSTED_CLIENT` | An external client reads the servers. |
@@ -571,13 +612,19 @@ These are the operations that a session has as each catalog noun has them:
 - `Mutation.startSession`, with the alias `start`, is the old form of
   `addSession`. Its input has `agentId` and `cwd`.
 
+The `path` of `export session` and of `Session.export` takes the names of a
+file of the files that it has not already: `filePath` and `pathname`, after
+`file` and `fileName`. A folder (`dir`, `directory`, `folder`, `dirpath`) is not
+the file of an export. A call must name `export session` in `op`: the tool does
+not infer a write from the keys of a call.
+
 These are the operations that only a session has:
 
 | Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
 |---|---|---|---|
 | `read session` | none | `Session.messages` | `readSession`, `transcript`, `read` |
-| `tag session` | none | `Mutation.tagSession` | `tag` |
-| `untag session` | none | `Mutation.untagSession` | `untag` |
+| `tag session` | `label` | `Mutation.tagSession` | `tag`, `label`, `labelSession` |
+| `untag session` | `unlabel` | `Mutation.untagSession` | `untag`, `unlabel`, `unlabelSession` |
 | `fork session` | `branch` | `Mutation.forkSession` | `fork`, `branch`, `branchSession` |
 | `export session` | `save` | `Session.export` | `exportSession`, `saveSession` |
 | `show share` | `get` | `Query.share` | `showShare`, `getShare` |
@@ -1031,6 +1078,17 @@ declare function tagNote(args: { id: string; tag: string; priority?: "low" | "me
 
 These are the rules of the surface:
 
+- A verb takes the other names of its arguments from the alias table of the
+  noun of its operation, as the operation tool does: for example
+  `tools.sessions.exportSession({ filepath: "notes/x.md" })` writes
+  `notes/x.md`, and `tools.mcpServers.addMcpServer({ cmd })` gives the
+  `command`. The verbs of the package read their tables too: `tools.shell.execute`
+  takes `cwd`, `dir`, `directory`, `workdir`, `workingdir` and `cd` for
+  `workingDirectory`, and `cmd`, `script` and `commandline` for `command`.
+- A name that is an alias of two parameters that the call does not give
+  stops the call before the tool runs, with a corrective that names them:
+  "dir can mean path or workingDirectory; give one of them." When the call
+  gives one of the two, the name is the other one.
 - Each verb shows only its own fields, and each required mark is true for that
   operation. The `op` field does not appear. The fused form `tools.notes({op})`
   is not mounted, and a call on it is a `TypeError` in the snippet.

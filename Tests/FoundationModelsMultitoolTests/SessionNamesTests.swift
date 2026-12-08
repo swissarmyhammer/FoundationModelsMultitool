@@ -41,15 +41,23 @@ struct SessionNamesTests {
         "cursor": ["after"],
     ]
 
+    /// The names of a file that the file of an export takes and that its
+    /// `path` does not have already. A folder is not the file of an export.
+    private static let exportPathAliases = ["filePath", "pathname"]
+
     /// The table of the noun `session`.
     private static let session = NounAliasTable(
         singular: "session", plural: "sessions",
         verbs: [
             "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
             "edit": ["update", "change", "rename"], "export": ["save"], "fork": ["branch"],
-            "remove": ["delete", "rm", "del", "archive"], "search": ["grep", "find"],
+            "remove": ["delete", "rm", "del", "archive"], "search": ["grep", "find"], "tag": ["label"],
+            "untag": ["unlabel"],
         ],
         parameters: sessionParameters,
+        operationParameters: [
+            "export": ["path": exportPathAliases]
+        ],
         rootFields: [
             "Query": [
                 "sessions": ["listSessions", "allSessions"],
@@ -61,8 +69,8 @@ struct SessionNamesTests {
                 "addSession": ["add", "create", "new", "createSession", "newSession"],
                 "startSession": ["start"],
                 "updateSession": ["edit", "update", "change", "rename", "editSession", "changeSession", "renameSession"],
-                "tagSession": ["tag"],
-                "untagSession": ["untag"],
+                "tagSession": ["tag", "label", "labelSession"],
+                "untagSession": ["untag", "unlabel", "unlabelSession"],
                 "removeSession": [
                     "remove", "delete", "rm", "del", "archive", "deleteSession", "rmSession", "delSession",
                     "archiveSession",
@@ -78,7 +86,7 @@ struct SessionNamesTests {
                 "first": ["limit"],
             ],
             "Subscription.changes": ["after": ["since"]],
-            "Session.export": sessionParameters,
+            "Session.export": sessionParameters.merging(["path": exportPathAliases], uniquingKeysWith: +),
             "Session.messages": sessionParameters,
             "Mutation.addSession": ["message": ["firstMessage", "prompt", "text"]],
             "Mutation.startSession": ["cwd": ["folder"], "message": ["firstMessage", "prompt", "text"]],
@@ -172,6 +180,7 @@ struct SessionNamesTests {
         #expect(table.verbs == expected.verbs)
         #expect(table.nouns == expected.nouns)
         #expect(table.parameters == expected.parameters)
+        #expect(table.operationParameters == expected.operationParameters)
         #expect(table.rootFields == expected.rootFields)
         #expect(table.arguments == expected.arguments)
     }
@@ -190,18 +199,20 @@ struct SessionNamesTests {
     /// The verbs of code mode that a verb alias gives, by the path of the verb
     /// that they call.
     private static let verbSynonyms: [String: Set<String>] = [
-        "sessions.listSessions": ["allsessions"],
-        "sessions.showSession": ["getsession", "checksession"],
-        "sessions.addSession": ["createsession", "newsession", "startsession"],
-        "sessions.editSession": ["updatesession", "changesession", "renamesession"],
-        "sessions.exportSession": ["savesession"],
-        "sessions.forkSession": ["branchsession"],
-        "sessions.removeSession": ["deletesession", "rmsession", "delsession", "archivesession"],
-        "sessions.searchSessions": ["grepsessions", "findsessions"],
-        "sessions.showShare": ["getshare"],
-        "sessions.addShare": ["createshare", "newshare"],
-        "sessions.editShare": ["updateshare", "changeshare", "refreshshare"],
-        "sessions.removeShare": ["deleteshare", "rmshare", "delshare"],
+        "sessions.listSessions": ["allSessions"],
+        "sessions.showSession": ["getSession", "checkSession"],
+        "sessions.addSession": ["createSession", "newSession", "startSession"],
+        "sessions.editSession": ["updateSession", "changeSession", "renameSession"],
+        "sessions.exportSession": ["saveSession"],
+        "sessions.forkSession": ["branchSession"],
+        "sessions.removeSession": ["deleteSession", "rmSession", "delSession", "archiveSession"],
+        "sessions.searchSessions": ["grepSessions", "findSessions"],
+        "sessions.tagSession": ["labelSession"],
+        "sessions.untagSession": ["unlabelSession"],
+        "sessions.showShare": ["getShare"],
+        "sessions.addShare": ["createShare", "newShare"],
+        "sessions.editShare": ["updateShare", "changeShare", "refreshShare"],
+        "sessions.removeShare": ["deleteShare", "rmShare", "delShare"],
     ]
 
     @Test("code mode takes each verb alias with the noun")
@@ -225,7 +236,9 @@ struct SessionNamesTests {
 
         #expect(!operations.contains("archivesession") && !mutations.contains("archiveSession"))
         #expect(!operations.contains("renamesession") && !mutations.contains("renameSession"))
-        #expect(SessionNames.verbSynonyms.filter { !$0.verbs.isDisjoint(with: operations) }.map(\.path) == [])
+        #expect(
+            SessionNames.verbSynonyms.filter { !Set($0.verbs.map { $0.lowercased() }).isDisjoint(with: operations) }
+                .map(\.path) == [])
         #expect(mutations.intersection(mutationAliases) == [])
     }
 }

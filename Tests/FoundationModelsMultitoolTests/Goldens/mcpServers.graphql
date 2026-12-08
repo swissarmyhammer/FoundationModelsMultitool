@@ -316,13 +316,20 @@ type Query {
     after: String
   ): DiagnosticPage!
 
-  """One page of the MCP servers of this Mac, in their stored order."""
+  """
+  One page of the MCP servers of this Mac that match the filter, in their stored order. INVALID_CURSOR for a cursor of another filter.
+  """
   mcpServers(
     """The most servers of the page. The default is 10."""
     first: Int = 10
 
     """The nextCursor of the page before. None: the first page."""
     after: String
+
+    """
+    Optional. Only the MCP servers that match this query; none gives each server. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
+    """
+    filter: String
   ): MCPServerPage!
 
   """One MCP server, or null when no server has the id."""
@@ -336,7 +343,7 @@ type Query {
   """
   searchMCPServers(
     """
-    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD.
+    The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
     """
     query: String!
 

@@ -24,18 +24,21 @@ struct FileNamesTests {
             "show": ["get", "read", "cat", "view", "open", "readFile", "readText", "getFile"],
             "add": ["create", "new", "write", "save", "saveFile"],
             "edit": ["update", "change"],
-            "remove": ["delete", "rm", "del", "unlink", "erase", "trash"],
+            "remove": ["delete", "rm", "del", "unlink", "erase"],
             "glob": ["find", "findFiles", "listFiles"],
             "grep": ["search", "rg", "findText", "searchText", "searchFiles"],
             "makeDirectory": ["mkdir", "makeDir", "createDirectory", "createDir", "newDirectory"],
             "removeDirectory": ["rmdir", "removeDir", "deleteDirectory", "deleteDir"],
+            "tag": ["label"],
+            "untag": ["unlabel"],
         ],
         parameters: [
             "path": [
-                "id", "fileId", "fileID", "filePath", "file", "filename", "dir", "directory", "dirpath", "folder",
-                "pathname",
+                "file", "filePath", "filename", "pathname", "dir", "directory", "folder", "dirpath", "id", "fileId",
+                "fileID",
             ],
             "content": ["text"],
+            "tags": ["tag"],
             "pattern": ["expression", "query", "regex", "regexp", "search"],
             "find": ["oldText", "oldString", "old", "search", "from", "before", "original"],
             "replace": ["newText", "newString", "new", "to", "after", "replacement"],
@@ -44,7 +47,7 @@ struct FileNamesTests {
         rootFields: [
             "Query": [
                 "files": ["listFiles", "allFiles", "tree", "fileTree"],
-                "file": ["getFile", "showFile"],
+                "file": ["showFile", "getFile", "readFile", "catFile", "viewFile", "openFile", "readTextFile"],
                 "diffs": ["changedFiles"],
                 "diff": [],
                 "glob": ["globFiles", "matchFiles"],
@@ -52,9 +55,9 @@ struct FileNamesTests {
                 "cursor": [],
             ],
             "Mutation": [
-                "addFile": ["createFile", "writeFile", "write"],
-                "updateFile": ["editFile", "edit"],
-                "removeFile": ["deleteFile", "delete"],
+                "addFile": ["createFile", "newFile", "writeFile", "saveFile", "write"],
+                "updateFile": ["editFile", "changeFile", "edit"],
+                "removeFile": ["deleteFile", "rmFile", "delFile", "unlinkFile", "eraseFile", "delete"],
                 "patchFiles": ["patch"],
                 "addFolder": ["makeDirectory"],
                 "removeFolder": ["removeDirectory"],
@@ -82,21 +85,27 @@ struct FileNamesTests {
     /// The names that call each verb with and with no group, as the preamble
     /// of `tools` reads them.
     private static let expectedVerbs: [String: Set<String>] = [
-        "files.read": ["show", "get", "cat", "view", "open", "readfile", "readtext", "getfile", "showfile"],
-        "files.write": ["save", "savefile", "addfile", "createfile", "writefile"],
-        "files.edit": ["updatefile", "editfile"],
-        "files.list": ["ls", "dir", "listdir", "listdirectory", "readdir", "lsdir", "listfolder"],
-        "files.glob": ["find", "findfiles", "listfiles", "globfiles", "matchfiles"],
-        "files.grep": ["search", "rg", "findtext", "searchtext", "grepfiles", "searchfiles"],
-        "files.patch": ["patchfiles"],
-        "files.makeDirectory": ["mkdir", "makedir", "createdirectory", "createdir", "newdirectory", "addfolder"],
-        "files.delete": ["remove", "rm", "del", "unlink", "erase", "trash", "removefile", "deletefile"],
-        "files.removeDirectory": ["rmdir", "removedir", "deletedirectory", "deletedir", "removefolder"],
+        "files.read": [
+            "show", "get", "cat", "view", "open", "readFile", "readText", "getFile", "showFile", "catFile", "viewFile",
+            "openFile", "readTextFile",
+        ],
+        "files.write": ["save", "saveFile", "addFile", "createFile", "newFile", "writeFile"],
+        "files.edit": ["updateFile", "editFile", "changeFile"],
+        "files.list": ["ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder"],
+        "files.glob": ["find", "findFiles", "listFiles", "globFiles", "matchFiles"],
+        "files.grep": ["search", "rg", "findText", "searchText", "grepFiles", "searchFiles"],
+        "files.patch": ["patchFiles"],
+        "files.makeDirectory": ["mkdir", "makeDir", "createDirectory", "createDir", "newDirectory", "addFolder"],
+        "files.delete": [
+            "remove", "rm", "del", "unlink", "erase", "removeFile", "deleteFile", "rmFile", "delFile", "unlinkFile",
+            "eraseFile",
+        ],
+        "files.removeDirectory": ["rmdir", "removeDir", "deleteDirectory", "deleteDir", "removeFolder"],
     ]
 
     /// The names that call a verb only in the group `files`.
     private static let expectedGroupVerbs: [String: Set<String>] = [
-        "files.write": ["add", "create", "new"], "files.edit": ["update", "change"], "files.list": ["all", "allfiles"],
+        "files.write": ["add", "create", "new"], "files.edit": ["update", "change"], "files.list": ["all", "allFiles"],
     ]
 
     @Test("each verb of the files has its other names, and no more")

@@ -295,7 +295,8 @@ struct FilesGraphMutationTests {
     }
 
     @Test(
-        "removeFile takes the names of the delete verb and the catalog as aliases", arguments: ["deleteFile", "delete"])
+        "removeFile takes the names of the delete verb and the catalog as aliases",
+        arguments: ["deleteFile", "delete", "unlinkFile", "eraseFile"])
     func removeFileTakesItsAliases(alias: String) async throws {
         let setup = Setup()
         try setup.write("a.txt", text: Self.text)

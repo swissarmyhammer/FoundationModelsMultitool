@@ -42,7 +42,9 @@ import Synchronization
 ///   with no message source it gives `MISSING_MESSAGE_SOURCE`.
 /// - `Query.searchSessions(query:folder:session:archived:first:after:)` gives
 ///   the sessions whose transcripts match a query, each with its `Session`
-///   from the directory, its score and its hits (D207 (h)). The `folder` is
+///   from the directory and its hits (D207 (h)). A result has no score: the
+///   place of a result in its group (the preferred folder, then the others)
+///   is its rank. The `folder` is
 ///   the folder of the tab of the client: its sessions come first, and the
 ///   `folder:.` token names it. With `session`, it gives each hit of that
 ///   session, up to `first`. With no searcher it gives `MISSING_SEARCHER`.

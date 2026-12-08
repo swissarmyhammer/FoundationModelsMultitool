@@ -321,7 +321,7 @@ struct SessionSearchQueryTests {
             entryID: "tool-1", kind: .tool, author: "claude", date: try Self.midnight(2026, 11, 19),
             snippet: "the retry budget", ranges: [4..<9], terms: ["retry"])
         let page = SessionSearchPage(
-            sessions: [SessionSearchResult(session: ULID(), score: 0.5, hitCount: 3, hits: [hit])],
+            sessions: [SessionSearchResult(session: ULID(), hitCount: 3, hits: [hit])],
             nextCursor: "next", unavailableFolders: [URL(filePath: "/Users/me/app")])
 
         let decoded = try JSONDecoder().decode(SessionSearchPage.self, from: JSONEncoder().encode(page))

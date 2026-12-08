@@ -100,6 +100,7 @@
 // of the snippet that the model reads (see `makePreamble`).
 
 import Foundation
+import Operations
 
 extension MultiTool {
 
@@ -164,7 +165,9 @@ extension MultiTool {
     private static func synonymTableSource(of names: KeyPath<VerbSynonym, Set<String>>) -> String {
         var table: [String: [String]] = [:]
         for row in VerbSynonyms.rows where row.binds {
-            for verb in row[keyPath: names] { table[verb, default: []].append(row.path) }
+            for verb in row[keyPath: names] {
+                table[OperationKeys.normalized(verb), default: []].append(row.path)
+            }
         }
         return jsonSource(of: table, fallback: "{}")
     }
@@ -176,20 +179,16 @@ extension MultiTool {
     /// - Returns: The source.
     private static func fileParameterSource(of parameter: String) -> String {
         let names = [parameter] + (FileNames.file.parameters[parameter] ?? [])
-        return jsonSource(of: names.map(VerbSynonyms.normalized), fallback: "[]")
+        return jsonSource(of: names.map(OperationKeys.normalized), fallback: "[]")
     }
 
-    /// The names of a path that `files.exists`, `files.isFile`,
-    /// `files.isDirectory` and `files.stat` took before the table of the noun
-    /// `file`, in their order. These verbs take the first name that the call
-    /// gives, thus another name of the table comes after them (D86).
-    private static let firstPathKeys = ["path", "file", "filePath", "filename", "dir", "directory", "folder"]
-
-    /// The JS array, as source, of the names of a path: ``firstPathKeys``, then
-    /// the other names of the table.
+    /// The JS array, as source, of the names of a path that `files.exists`,
+    /// `files.isFile`, `files.isDirectory` and `files.stat` take: `path`, then
+    /// the names of the table of the noun `file` in its order
+    /// (``FileNames/pathAliases`` first). These verbs take the first name that
+    /// the call gives, as ``ToolInvoker`` does (D86).
     private static var pathKeySource: String {
-        let others = (FileNames.file.parameters[FileNames.key] ?? []).filter { !firstPathKeys.contains($0) }
-        return jsonSource(of: firstPathKeys + others, fallback: "[]")
+        jsonSource(of: [FileNames.key] + (FileNames.file.parameters[FileNames.key] ?? []), fallback: "[]")
     }
 
     /// The verbs a made-up name that holds their name, or a synonym of it,
@@ -208,15 +207,19 @@ extension MultiTool {
         "code_context.getBlastradius",
     ]
 
-    /// The JS object, as source, that maps each name of 4 or more letters of a
+    /// The JS object, as source, that maps each name of
+    /// ``VerbSynonyms/containedVerbMinimumLength`` or more letters of a
     /// ``containedVerbPaths`` verb (the verb and its synonyms) to its paths.
     private static var containedTableSource: String {
         var table: [String: [String]] = [:]
         for path in containedVerbPaths {
             let verb = String(path.split(separator: ".").last ?? "")
             let row = VerbSynonyms.rows.first { $0.path == path }
-            let names = [VerbSynonyms.normalized(verb)] + (row.map { $0.verbs.subtracting($0.wholeVerbs).sorted() } ?? [])
-            for name in names where name.count >= 4 { table[name, default: []].append(path) }
+            let names = [verb] + (row.map { $0.verbs.subtracting($0.wholeVerbs).sorted() } ?? [])
+            let keys = Set(names.map(OperationKeys.normalized))
+            for name in keys.sorted() where name.count >= VerbSynonyms.containedVerbMinimumLength {
+                table[name, default: []].append(path)
+            }
         }
         return jsonSource(of: table, fallback: "{}")
     }

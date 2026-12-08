@@ -123,6 +123,53 @@ struct SessionsToolExportTests {
         #expect(Self.text(of: Self.callerFileName, in: folder) == Self.markdown)
     }
 
+    @Test(
+        "a call with no op and the name of a folder runs no export, and writes no file",
+        arguments: [#"{"dir": "notes"}"#, #"{"directory": "x"}"#])
+    func aCallWithNoOpExportsNothing(_ json: String) async throws {
+        let directory = InMemorySessionDirectory()
+        let folder = Self.makeFolder()
+        let exporter = RecordingTranscriptExporter(text: Self.markdown)
+        let tool = try SessionsTool(directory: directory, exporter: exporter)
+
+        let answer = try await Fixtures.asCaller(in: directory, title: Self.callerTitle, folder: folder) { _ in
+            try await tool.call(arguments: GeneratedContent(json: json))
+        }
+
+        #expect(await exporter.requests.isEmpty, "answer: \(answer)")
+        #expect(Self.names(in: folder) == [], "answer: \(answer)")
+    }
+
+    /// The calls with no op whose keys fit only `export session`: the
+    /// export is not inferable, so none of them runs it. `CALLER` stands for
+    /// the id of the caller session.
+    static let exportOnlyCalls = [
+        #"{"path": "x.md"}"#, #"{"file": "x.md"}"#, #"{"replace": true}"#,
+        #"{"id": "CALLER", "format": "markdown"}"#,
+    ]
+
+    /// The words of the corrective of a call that names no operation.
+    private static let unnamedOperationWords = "Name the operation in `op`"
+
+    @Test(
+        "a call with no op whose keys fit only export session runs no export, and writes no file",
+        arguments: exportOnlyCalls)
+    func aCallWithNoOpThatFitsTheExportExportsNothing(_ template: String) async throws {
+        let directory = InMemorySessionDirectory()
+        let folder = Self.makeFolder()
+        let exporter = RecordingTranscriptExporter(text: Self.markdown)
+        let tool = try SessionsTool(directory: directory, exporter: exporter)
+
+        let answer = try await Fixtures.asCaller(in: directory, title: Self.callerTitle, folder: folder) { callerID in
+            let json = template.replacingOccurrences(of: "CALLER", with: callerID.ulidString)
+            return try await tool.call(arguments: GeneratedContent(json: json))
+        }
+
+        #expect(await exporter.requests.isEmpty, "answer: \(answer)")
+        #expect(Self.names(in: folder) == [], "answer: \(answer)")
+        #expect(answer.contains(Self.unnamedOperationWords), "answer: \(answer)")
+    }
+
     @Test("export session with no id exports the caller session")
     func exportWithNoIDExportsTheCaller() async throws {
         let directory = InMemorySessionDirectory()
