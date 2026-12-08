@@ -1,0 +1,313 @@
+import Foundation
+import FoundationModelsExtras
+import GraphQL
+import Synchronization
+import Testing
+
+@testable import FoundationModelsMultitool
+
+/// Coverage for the gate pre-pass of a run on the composed schema (M3b of the
+/// unified namespace): the scope of each group, the gate of each package
+/// document, and the folder hook of the host all run before any group runs.
+/// When one of them denies, no group runs.
+@Suite("ComposedGraphQLPrePassTests")
+struct ComposedGraphQLPrePassTests {
+    /// The decoded response of a run.
+    struct Response: Decodable {
+        /// The `data` of the response.
+        let data: Map?
+
+        /// The `errors` of the response, each as a map.
+        let errors: [Map]?
+
+        /// The `extensions.code` of the first error, or `nil` when the response has no error.
+        var firstCode: String? {
+            errors?.first?.dictionary?["extensions"]?.dictionary?["code"]?.string
+        }
+
+        /// The `message` of the first error, or `nil` when the response has no error.
+        var firstMessage: String? {
+            errors?.first?.dictionary?["message"]?.string
+        }
+    }
+
+    /// A check of the gate that records the work of each field, and denies each field when it has a denial.
+    final class RecordingCheck: GraphQLFieldCheck {
+        /// The denial of each field, or `nil` to let each field run.
+        let denial: GraphQLFieldDenial?
+
+        /// The work of each field that the check saw, in the order of the checks.
+        private let seen = Mutex<[GraphQLFieldWork]>([])
+
+        /// Makes a check.
+        ///
+        /// - Parameter denial: The denial of each field, or `nil` to let each field run.
+        init(denial: GraphQLFieldDenial? = nil) {
+            self.denial = denial
+        }
+
+        /// The work of each field that the check saw.
+        var works: [GraphQLFieldWork] {
+            seen.withLock { seen in seen }
+        }
+
+        /// Records the work, and gives the denial.
+        func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
+            seen.withLock { seen in seen.append(work) }
+            return denial
+        }
+    }
+
+    /// A folder hook of a host that records each call, and denies each call when it has a denial.
+    final class RecordingFolderCheck: GroupFolderCheck {
+        /// One call of the hook.
+        struct Call: Equatable, Sendable {
+            /// The name of the group.
+            let group: String
+
+            /// The session of the call.
+            let session: String
+        }
+
+        /// The denial of each call, or `nil` to let each call run.
+        let denial: GraphQLFieldDenial?
+
+        /// The calls of the hook, in their order.
+        private let seen = Mutex<[Call]>([])
+
+        /// Makes a hook.
+        ///
+        /// - Parameter denial: The denial of each call, or `nil` to let each call run.
+        init(denial: GraphQLFieldDenial? = nil) {
+            self.denial = denial
+        }
+
+        /// The calls of the hook.
+        var calls: [Call] {
+            seen.withLock { seen in seen }
+        }
+
+        /// Records the call, and gives the denial.
+        func checkFolder(group: String, session: String, viewer _: GraphQLViewer?) async -> GraphQLFieldDenial? {
+            seen.withLock { seen in seen.append(Call(group: group, session: session)) }
+            return denial
+        }
+    }
+
+    /// The code of the denial of the deny check of these cases.
+    static let ruleDeniedCode = "RULE_DENIED"
+
+    /// The denial of the deny check and of the deny hook of these cases.
+    static let denial = GraphQLFieldDenial(code: ruleDeniedCode, message: "A rule denies the call.")
+
+    /// The session of the calls that have one.
+    static let session = "s1"
+
+    /// A device of the user: a viewer that is a person.
+    static let person = GraphQLViewer(clientId: "device", trust: .userDevice)
+
+    /// The operation of `Mutation.trashNote`, so that the checks of the gate run on it.
+    static let trashOperation = GraphQLFieldOperation(
+        tool: "notes",
+        descriptor: OperationDescriptor(
+            verb: "trash", noun: "note", opString: "trash note", description: "Trash a note.", parameters: []))
+
+    /// The marks of the `notes` package: `trashNote` runs an operation, `pinNote` only a person can select, and
+    /// `addNote` a child run cannot select.
+    static let marks = GraphQLFieldMarks([
+        "Mutation.trashNote": GraphQLFieldMark(operation: trashOperation),
+        "Mutation.pinNote": GraphQLFieldMark(parentOnly: false, personOnly: true),
+        "Mutation.addNote": GraphQLFieldMark(parentOnly: true),
+    ])
+
+    /// The probe of the case.
+    let probe = CompositionProbe()
+
+    // MARK: - Helpers
+
+    /// Composes the `notes` and `tags` groups over ``probe``, with the marks of these cases on `notes`.
+    ///
+    /// - Parameter notesScope: The scope of the `notes` group.
+    /// - Returns: The composed schema.
+    /// - Throws: When a package schema or the composition fails.
+    private func composed(notesScope: GraphQLEndpointScope = .server) throws -> ComposedGraphQLSchema {
+        var notes = try CompositionGroups.notes(probe: probe, fieldMarks: Self.marks)
+        notes.scope = notesScope
+        return try ComposedGraphQLSchema(groups: [notes, CompositionGroups.tags(probe: probe)])
+    }
+
+    /// Runs a document on the composed schema, and gives the decoded response.
+    ///
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - viewer: The viewer of the call. The default is a person.
+    ///   - session: The session of the call.
+    ///   - gate: The gate of the call.
+    ///   - notesScope: The scope of the `notes` group.
+    /// - Returns: The response.
+    /// - Throws: A fault of the run, or a response that does not decode.
+    private func run(
+        _ query: String, viewer: GraphQLViewer? = person, session: String? = nil,
+        gate: ComposedGraphQLGate = ComposedGraphQLGate(), notesScope: GraphQLEndpointScope = .server
+    ) async throws -> Response {
+        let json = try await composed(notesScope: notesScope).execute(
+            query: query, viewer: viewer, session: session, gate: gate, formattedWith: .sortedKeys)
+        return try JSONDecoder().decode(Response.self, from: Data(json.utf8))
+    }
+
+    /// The mutation that adds a tag, then trashes a note: two groups, the second with a field that runs an
+    /// operation.
+    private static let tagThenTrash =
+        #"mutation { tags { add(input: {name: "x"}) { name } } notes { trash(input: {id: "n1"}) { id } } }"#
+
+    // MARK: - All or nothing
+
+    @Test("a denial in the second group means the first group did not run")
+    func denialInTheSecondGroupRunsNoGroup() async throws {
+        _ = try await run(Self.tagThenTrash, gate: ComposedGraphQLGate(checks: [RecordingCheck(denial: Self.denial)]))
+
+        #expect(probe.current.runs.isEmpty)
+    }
+
+    @Test("a denial of the gate is the response, with its code")
+    func denialIsTheResponse() async throws {
+        let response = try await run(
+            Self.tagThenTrash, gate: ComposedGraphQLGate(checks: [RecordingCheck(denial: Self.denial)]))
+
+        #expect(response.firstCode == Self.ruleDeniedCode)
+    }
+
+    @Test("a call that no step denies runs each group")
+    func callWithNoDenialRunsEachGroup() async throws {
+        _ = try await run(Self.tagThenTrash, gate: ComposedGraphQLGate(checks: [RecordingCheck()]))
+
+        #expect(probe.current.runs.map(\.package) == ["tags", "notes"])
+    }
+
+    // MARK: - The work of a field
+
+    @Test("the work of a field carries its group path")
+    func workCarriesTheGroupPath() async throws {
+        let check = RecordingCheck()
+        _ = try await run(
+            #"mutation { notes { trash(input: {id: "n1"}) { id } } }"#, gate: ComposedGraphQLGate(checks: [check]))
+
+        #expect(check.works.map(\.groupPath) == ["mutation.notes.trash"])
+    }
+
+    @Test("the group path of a field names the group field, not its alias")
+    func groupPathNamesTheFieldNotItsAlias() async throws {
+        let check = RecordingCheck()
+        _ = try await run(
+            #"mutation { mine: notes { gone: trash(input: {id: "n1"}) { id } } }"#,
+            gate: ComposedGraphQLGate(checks: [check]))
+
+        #expect(check.works.map(\.groupPath) == ["mutation.notes.trash"])
+    }
+
+    // MARK: - The rules of the marks
+
+    @Test("a call of a model to a field that only a person can select gives PERSON_ONLY")
+    func modelCallToAPersonOnlyFieldGivesPersonOnly() async throws {
+        let response = try await run(#"mutation { notes { pin(input: {id: "n1"}) { id } } }"#, viewer: nil)
+
+        #expect(response.firstCode == GraphQLFieldDenial.personOnlyCode)
+    }
+
+    @Test("a call of a model to a field that only a person can select runs no group")
+    func modelCallToAPersonOnlyFieldRunsNoGroup() async throws {
+        _ = try await run(
+            #"mutation { tags { add(input: {name: "x"}) { name } } notes { pin(input: {id: "n1"}) { id } } }"#,
+            viewer: nil)
+
+        #expect(probe.current.runs.isEmpty)
+    }
+
+    @Test("a field that a child run cannot select gives CHILD_RUN in a child run")
+    func parentOnlyFieldInAChildRunGivesChildRun() async throws {
+        let response = try await run(
+            #"mutation { notes { add(input: {title: "a"}) { id } } }"#, gate: ComposedGraphQLGate(isChildRun: true))
+
+        #expect(response.firstCode == GraphQLFieldDenial.childRunCode)
+    }
+
+    // MARK: - The scope of each group
+
+    @Test("a group that the session does not have gives UNKNOWN_GROUP")
+    func groupThatTheSessionDoesNotHaveGivesUnknownGroup() async throws {
+        let response = try await run(
+            "{ notes { cursor } }", session: Self.session, gate: ComposedGraphQLGate(sessionGroups: ["tags"]))
+
+        #expect(response.firstCode == ComposedGraphQLRefusal.unknownGroupCode)
+    }
+
+    @Test("UNKNOWN_GROUP names the group and the groups of the session")
+    func unknownGroupNamesTheGroupAndTheSessionGroups() async throws {
+        let response = try await run(
+            "{ notes { cursor } }", session: Self.session, gate: ComposedGraphQLGate(sessionGroups: ["tags"]))
+
+        #expect(
+            response.firstMessage
+                == ComposedGraphQLRefusal.unknownGroup(group: "notes", sessionGroups: ["tags"]).message)
+    }
+
+    @Test("a group that the session does not have runs no group of the document")
+    func unknownGroupRunsNoGroup() async throws {
+        _ = try await run(
+            "{ tags { list { name } } notes { cursor } }", session: Self.session,
+            gate: ComposedGraphQLGate(sessionGroups: ["tags"]))
+
+        #expect(probe.current.runs.isEmpty)
+    }
+
+    @Test("a session folder group with no session gives SESSION_REQUIRED")
+    func sessionFolderGroupWithNoSessionGivesSessionRequired() async throws {
+        let response = try await run("{ notes { cursor } }", notesScope: .sessionFolder)
+
+        #expect(response.firstCode == ComposedGraphQLRefusal.sessionRequiredCode)
+    }
+
+    @Test("SESSION_REQUIRED names the group path")
+    func sessionRequiredNamesTheGroupPath() async throws {
+        let response = try await run("{ notes { cursor } }", notesScope: .sessionFolder)
+
+        #expect(response.firstMessage == ComposedGraphQLRefusal.sessionRequired(groupPath: "query.notes").message)
+    }
+
+    @Test("a server group with no session runs")
+    func serverGroupWithNoSessionRuns() async throws {
+        let response = try await run("{ notes { cursor } }")
+
+        #expect(response.data == ["notes": ["cursor": "2"]])
+    }
+
+    // MARK: - The folder hook
+
+    @Test("the folder hook runs for a session folder group, with its group and its session")
+    func folderHookRunsForASessionFolderGroup() async throws {
+        let hook = RecordingFolderCheck()
+        _ = try await run(
+            "{ notes { cursor } }", session: Self.session, gate: ComposedGraphQLGate(folderCheck: hook),
+            notesScope: .sessionFolder)
+
+        #expect(hook.calls == [RecordingFolderCheck.Call(group: "notes", session: Self.session)])
+    }
+
+    @Test("the folder hook does not run for a server group")
+    func folderHookDoesNotRunForAServerGroup() async throws {
+        let hook = RecordingFolderCheck()
+        _ = try await run("{ notes { cursor } }", session: Self.session, gate: ComposedGraphQLGate(folderCheck: hook))
+
+        #expect(hook.calls.isEmpty)
+    }
+
+    @Test("a denial of the folder hook runs no group")
+    func folderHookDenialRunsNoGroup() async throws {
+        _ = try await run(
+            "{ tags { list { name } } notes { cursor } }", session: Self.session,
+            gate: ComposedGraphQLGate(folderCheck: RecordingFolderCheck(denial: Self.denial)),
+            notesScope: .sessionFolder)
+
+        #expect(probe.current.runs.isEmpty)
+    }
+}

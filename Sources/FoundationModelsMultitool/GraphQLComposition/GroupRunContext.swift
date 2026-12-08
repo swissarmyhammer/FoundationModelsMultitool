@@ -1,6 +1,11 @@
 // The context of one run of a document on the composed schema (M3 of the
 // unified namespace): the viewer and the session of the call, and what the
 // package documents of the run gave back besides their data.
+//
+// A call runs the document two times (M3b). The planning run writes the
+// package document of each group selection and runs no package. The gate
+// pre-pass checks those documents. Only then does the delegating run send the
+// checked documents to their packages.
 
 import FoundationModelsExtras
 import GraphQL
@@ -8,9 +13,21 @@ import Synchronization
 
 /// The context of one run of a document on the composed schema.
 ///
-/// Make a new context for each call, so that the errors and the extensions of
+/// Make a new context for each run, so that the errors and the extensions of
 /// one call do not go into the response of a different call.
 final class GroupRunContext: Sendable {
+    /// What the resolver of the root field of a group does in a run.
+    enum Phase: Sendable {
+        /// The resolver writes the package document of its group selection, keeps it as a plan, and runs no
+        /// package.
+        case planning
+
+        /// The resolver sends the checked package document of its group selection, by the response key of the
+        /// group.
+        case delegating([String: GroupDelegation])
+    }
+
+
     /// What the package documents of one group selection gave back besides their data.
     struct Collected: Sendable {
         /// The errors, with their paths in the composed response.
@@ -37,6 +54,12 @@ final class GroupRunContext: Sendable {
     /// type: a name that no response key of the composed document has.
     let typenameAlias: String
 
+    /// What the resolver of the root field of a group does in this run.
+    let phase: Phase
+
+    /// The plan of each group selection of a planning run, by the response key of the group.
+    private let plans = Mutex<[String: GroupSelectionPlan]>([:])
+
     /// What each group selection gave back, by the response key of the group. The root query fields run at the same
     /// time, so a lock guards the table.
     private let collected = Mutex<[String: Collected]>([:])
@@ -47,10 +70,28 @@ final class GroupRunContext: Sendable {
     ///   - viewer: The client that makes the call, or `nil`.
     ///   - session: The session of the call, or `nil`.
     ///   - typenameAlias: The alias of the `__typename` that the package documents ask.
-    init(viewer: GraphQLViewer?, session: String?, typenameAlias: String) {
+    ///   - phase: What the resolver of the root field of a group does in this run.
+    init(viewer: GraphQLViewer?, session: String?, typenameAlias: String, phase: Phase) {
         self.viewer = viewer
         self.session = session
         self.typenameAlias = typenameAlias
+        self.phase = phase
+    }
+
+    /// Keeps the plan of one group selection of a planning run.
+    ///
+    /// - Parameter plan: The plan.
+    func keep(_ plan: GroupSelectionPlan) {
+        plans.withLock { plans in plans[plan.responseKey] = plan }
+    }
+
+    /// Gives the plan of each group selection of a planning run, in the order of the response keys of the groups.
+    ///
+    /// - Parameter keys: The response keys of the composed data, in the order of the document.
+    /// - Returns: The plans, in that order.
+    func plans(inOrderOf keys: [String]) -> [GroupSelectionPlan] {
+        let table = plans.withLock { plans in plans }
+        return keys.compactMap { key in table[key] }
     }
 
     /// Keeps the errors, the rewrites, the warnings and the other `extensions` keys of one package response, under
@@ -82,4 +123,34 @@ final class GroupRunContext: Sendable {
             errors: groups.flatMap(\.errors), rewrites: groups.flatMap(\.rewrites),
             warnings: groups.flatMap(\.warnings), extensions: groups.flatMap(\.extensions))
     }
+}
+
+/// The plan of one group selection: its group, and the package document that the planning run wrote for it.
+struct GroupSelectionPlan: Sendable {
+    /// The response key of the group in the composed document, for example `mine`.
+    let responseKey: String
+
+    /// The group.
+    let group: GraphQLCatalogGroup
+
+    /// The operation of the composed document.
+    let operation: OperationType
+
+    /// The package document, or `nil` when the selection asks nothing of the package, for example only
+    /// `__typename`.
+    let document: PackageDocument?
+
+    /// The path of the group selection, for example `mutation.notes`.
+    var groupPath: String {
+        operation.rawValue + "." + group.name
+    }
+}
+
+/// What the delegating run does for one checked group selection.
+enum GroupDelegation: Sendable {
+    /// The selection asks nothing of the package: its data is an empty object.
+    case empty
+
+    /// The selection sends its package document to the endpoint of its package.
+    case package(PackageDocument, any GraphQLEndpoint)
 }

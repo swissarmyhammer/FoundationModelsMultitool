@@ -17,7 +17,7 @@ extension ComposedGraphQLSchema {
     /// Starts one subscription document on the composed schema: one feed of one group.
     ///
     /// The name rewrite runs first, the same as for
-    /// ``execute(query:variables:operationName:viewer:session:formattedWith:)``.
+    /// ``execute(query:variables:operationName:viewer:session:gate:formattedWith:)``.
     /// A document that does not parse or validate, or that is not a subscription, gives a stream of one response
     /// with the errors, and the stream then ends. Each response has the rewrites of the name rewrite, then the
     /// rewrites of the package, in `extensions.rewrites`, and each other `extensions` key of the package under
