@@ -915,9 +915,8 @@ it. The name stays only so that a call to `wait()` fails with a repair text:
 return the completion token, and the result comes back as mail. The repair
 text then gives the same pending text that each pending result gives.
 
-There is no `elicit` global. A model asks the user a question with the `ask`
-tool: a direct tool of the session, and `tools.ask.<verb>` in a snippet. A host
-mounts it only when a person is present: it calls `MultiTool.Builder.withAsk(_:)`
+A model asks the user a question with the `ask` tool, not with a global: a
+direct tool of the session, and `tools.ask.<verb>` in a snippet. A host mounts it only when a person is present: it calls `MultiTool.Builder.withAsk(_:)`
 and gives the same `AskTool` as a direct tool only when the user presence of the
 session is not `.headless`. The tool has six operations. Each one is tool only,
 and the snippet name of each verb is the camelCase of its op string:
@@ -940,9 +939,7 @@ decline with a reason. Arguments that are not a question that the form can hold
 give a corrective text, and no question goes to the user. `form ask` has no
 `url`: a model has no URL flow to complete.
 
-A snippet that calls a removed `elicit` global, for example `elicit.confirm()`,
-fails with a `ReferenceError` and a hint that names the `tools.ask` verb that
-takes its place. A `tools.ask` call in a headless session fails with the hint
+A `tools.ask` call in a headless session fails with the hint
 "tools.ask is not available: no user is present in this session".
 
 This list is not documentation alone. `HardeningTests` parses it out of this

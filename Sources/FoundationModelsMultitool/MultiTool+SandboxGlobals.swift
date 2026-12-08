@@ -16,10 +16,7 @@ import FoundationModelsExtras
 //
 // **No global asks the user a question.** The model asks with the `ask` tool,
 // `tools.ask.<verb>` in a snippet, which a host mounts only when a person is
-// present (see ``AskTool``). The sandbox global `elicit` and its helpers are
-// removed, and a snippet that calls one gets the corrective that names its
-// `tools.ask` verb (see ``AskToolHint``). The four globals are installed in
-// each sandbox.
+// present (see ``AskTool``). The four globals are installed in each sandbox.
 //
 // The one-rule contract (eventplan.md § "Async JavaScript") decides which
 // mechanism each uses: "each call that goes into Swift effects returns a

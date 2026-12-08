@@ -696,7 +696,7 @@ public struct MultiTool: GraphQLEndpointTool {
         let binding = runBinding
         // Read from the binding, thus a nested run gets the user presence of
         // the outer run. It only picks the hint of a failed `tools.ask` call
-        // or `elicit` call (see `AskToolHint`).
+        // (see `AskToolHint`).
         let asksUser = Self.asksUser(binding)
         // A snippet that only stands by while other background work of the
         // session is still going is the model's way of waiting: answer it
@@ -836,12 +836,10 @@ public struct MultiTool: GraphQLEndpointTool {
             // A `tools.ask` call in a run with no user gets the no-user hint
             // first: a search can find no `ask` tool there. The `tools.*` hint
             // comes next. A message that names an unknown path is about that
-            // path, and a message about a removed `elicit` global or a missing
-            // Node.js global (see ``UnavailableGlobalHint``) names no path.
+            // path, and a message about a missing Node.js global (see
+            // ``UnavailableGlobalHint``) names no path.
             let hint = AskToolHint.headless(message: interpreterError.message, asksUser: asksUser)
                 ?? resolution?.text
-                ?? AskToolHint.removedElicit(
-                    message: interpreterError.message, snippet: arguments.code, asksUser: asksUser)
                 ?? UnavailableGlobalHint.hint(message: interpreterError.message)
                 ?? EmptyListHint.hint(message: interpreterError.message, snippet: arguments.code)
             let repair = ResultRenderer.closing(hint: hint, directive: resolution?.directive ?? .repairSnippet)

@@ -12,7 +12,7 @@ import Testing
 /// Coverage for the `ask` tool: the six operations that ask the user a
 /// question, the one answer form `{ action, content, reason }`, the mount
 /// through `MultiTool.Builder.withAsk(_:)`, the search words, the hint of a
-/// headless run, and the corrective of each removed `elicit` global.
+/// headless run, and the absence of the removed `elicit` global.
 ///
 /// Each question goes through the real path: a `runCode` snippet calls
 /// `tools.ask.<verb>`, the verb goes to `ToolContext.elicit` of a stub run,
@@ -252,26 +252,6 @@ struct AskToolTests {
         let output = try await runAskSnippet("return typeof elicit;", under: makeAskContext(userPresence: presence))
 
         #expect(try RunOutput.decoded(String.self, from: output) == "undefined")
-    }
-
-    /// A snippet that calls a removed `elicit` global gets a corrective that
-    /// names the `tools.ask` verb that takes its place.
-    @Test("a call of a removed elicit global gets the corrective that names its tools.ask verb", arguments: removedElicitCalls)
-    func aRemovedElicitCallGetsItsCorrective(removed: RemovedElicitCall) async throws {
-        let output = try await runAskSnippet(
-            "return await \(removed.call);", under: makeAskContext(userPresence: .interactive))
-
-        #expect(output.contains(removed.corrective), "the output was: \(output)")
-    }
-
-    /// In a headless run, the corrective of a removed `elicit` global also
-    /// tells that no user is present.
-    @Test("a headless call of a removed elicit global also gets the no-user hint")
-    func aHeadlessRemovedElicitCallAlsoGetsTheNoUserHint() async throws {
-        let output = try await runAskSnippet(
-            "return await elicit.confirm(\"Proceed?\");", under: makeAskContext(userPresence: .headless))
-
-        #expect(output.contains(askNoUserPresentHintText), "the output was: \(output)")
     }
 
     // MARK: - The scripted elicitation sink
@@ -580,46 +560,6 @@ let askArgumentErrors: [AskArgumentError] = [
     AskArgumentError(
         call: askCall(FormAsk.self, "{ message: \"Pick\", requestedSchema: { type: \"object\", properties: { a: { type: \"object\" } } } }"),
         reasonFragment: "requestedSchema"),
-]
-
-/// One call of a removed `elicit` global, and the corrective that it must
-/// get.
-struct RemovedElicitCall: Sendable, CustomTestStringConvertible {
-    /// The JS expression of the call.
-    let call: String
-
-    /// The corrective that the failure must hold.
-    let corrective: String
-
-    /// The call, as the name of the test case.
-    var testDescription: String { call }
-}
-
-/// A call of each removed `elicit` global. The argument shapes are written
-/// here, and not read from the source, so that the test holds the text that
-/// the owner accepted.
-let removedElicitCalls: [RemovedElicitCall] = [
-    RemovedElicitCall(
-        call: "elicit.confirm(\"Proceed?\")",
-        corrective: "elicit.confirm is now tools.\(askPath(ConfirmAsk.self))({ message })"),
-    RemovedElicitCall(
-        call: "elicit.choose(\"Pick\", [\"us\"])",
-        corrective: "elicit.choose is now tools.\(askPath(ChooseAsk.self))({ message, options })"),
-    RemovedElicitCall(
-        call: "elicit.chooseMany(\"Pick\", [\"us\"])",
-        corrective: "elicit.chooseMany is now tools.\(askPath(ChooseManyAsk.self))({ message, options, min, max })"),
-    RemovedElicitCall(
-        call: "elicit.askText(\"Name?\")",
-        corrective: "elicit.askText is now tools.\(askPath(TextAsk.self))({ message, format, pattern })"),
-    RemovedElicitCall(
-        call: "elicit.askNumber(\"How many?\")",
-        corrective: "elicit.askNumber is now tools.\(askPath(NumberAsk.self))({ message, min, max, integer })"),
-    RemovedElicitCall(
-        call: "elicit(\"Which repository?\")",
-        corrective: "elicit(\"question\") is now tools.\(askPath(TextAsk.self))({ message })"),
-    RemovedElicitCall(
-        call: "elicit({ message: \"Pick\", requestedSchema: {} })",
-        corrective: "elicit({ message, requestedSchema }) is now tools.\(askPath(FormAsk.self))({ message, requestedSchema, sensitive })"),
 ]
 
 /// Makes the registry with the `ask` tool and no other tool.
