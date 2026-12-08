@@ -8,8 +8,10 @@
 // - Introspection runs on the composed schema only.
 // - Each group selection runs as ONE package document. In a mutation, the
 //   root fields of the composed document run in series, and the fields of one
-//   package document run in series too, so the writes run in the order of the
-//   document.
+//   package document run in series too, so the writes of distinct response
+//   keys run in the order of the document. Two selections with ONE response
+//   key merge into one field, as GraphQL merges them, and so into one
+//   package document.
 // - A feed `<group>Changed` or `<group><Feed>` runs as ONE package
 //   subscription, whose one root field has the name of the composed field.
 
