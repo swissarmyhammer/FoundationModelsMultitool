@@ -21,7 +21,8 @@ extension ComposedGraphQLSchema {
     /// A document that does not parse or validate, or that is not a subscription, gives a stream of one response
     /// with the errors, and the stream then ends. Each response has the rewrites of the name rewrite, then the
     /// rewrites of the package, in `extensions.rewrites`, and each other `extensions` key of the package under
-    /// `extensions.groups.<group>.<key>`. A response of a subscription has no `extensions.warnings`.
+    /// `extensions.groups.<response key>.<key>`. Each response has the warnings of the name rewrite, then the
+    /// warnings of the package, each message after "In the group `<group>`: ", in `extensions.warnings`.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -74,6 +75,7 @@ extension ComposedGraphQLSchema {
             return try GraphQLResponse(
                 result: GraphQLResult(data: response.data, errors: response.errors(under: [])),
                 rewrites: rewritten.rewrites + response.rewrites,
+                warnings: rewritten.warnings + response.warnings(inGroup: feed.group.name),
                 extensions: PackageResponse.groupsExtension(of: [(feed.group.name, response.extensions)])
             ).json(formattedWith: formatting)
         }

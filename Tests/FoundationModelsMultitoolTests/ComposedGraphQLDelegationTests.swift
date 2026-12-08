@@ -383,7 +383,18 @@ struct ComposedGraphQLDelegationTests {
 
         #expect(
             try await events.next()
-                == #"{"data":{"labelsChanged":"red"},"extensions":{"groups":{"labels":{"txn":"t1"}}}}"#)
+                == #"{"data":{"labelsChanged":"red"},"extensions":{"groups":{"labelsChanged":{"txn":"t1"}},"#
+                + #""warnings":[{"code":"LATE","message":"In the group `labels`: Late."}]}}"#)
+    }
+
+    @Test("an event of a feed gives the warnings of the name rewrite of the composed document")
+    func feedEventGivesTheRewriteWarnings() async throws {
+        var events = try await ComposedGraphQLSchema(groups: [RootNamedEndpoint().group]).subscribe(
+            query: "subscription ($unread: Int) { labelsChanged }", viewer: nil, session: nil
+        ).makeAsyncIterator()
+        let event = try JSONDecoder().decode(Response.self, from: Data(try #require(try await events.next()).utf8))
+
+        #expect(event.extensions?["warnings", 0, "code"] == .string(DocumentRewriter.unreadVariableWarningCode))
     }
 
     // MARK: - Feeds
