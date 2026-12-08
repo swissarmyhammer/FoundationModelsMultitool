@@ -74,12 +74,20 @@
 // flow never sends `accept` when its completion did not come, and each open
 // question of a context has the entry of its wire id.
 //
-// **The relay of the completion.** The swift-sdk client runs a request
-// handler inline in its message loop, so the loop reads no wire message while
-// the handler is held. Thus the `DropObservingTransport` of the attempt reads
-// each `notifications/elicitation/complete` before the loop does, and awaits
-// `complete(elicitationId:generation:)` before it yields the next frame. That
-// function ends the flow in this order:
+// **A cancel of the handler ends the question.** The swift-sdk client runs
+// each request handler in a task of its own. It cancels that task when the
+// server cancels the question, and when the client closes; the close waits
+// for the end of each handler. Thus the answer ends at once on the cancel,
+// and the question ends where it is held: the run of a bound context gets a
+// cancel with `handlerCancelledReason`, the host's handler gets the cancel of
+// its task, and a held URL flow of the handler ends. swift-sdk sends no
+// response for a cancelled handler.
+//
+// **The relay of the completion.** The `DropObservingTransport` of the
+// attempt reads each `notifications/elicitation/complete` before the message
+// loop of the client does, and awaits `complete(elicitationId:generation:)`
+// before it yields the next frame. Thus the completion is in order with the
+// other frames of the connection. That function ends the flow in this order:
 //
 // 1. A held accept of the handler, keyed by the wire id.
 // 2. An open question of a bound context, keyed by the wire id in
@@ -97,6 +105,7 @@ import Foundation
 import FoundationModelsExtras
 import Logging
 import MCP
+import Synchronization
 import ULID
 
 extension MCPServer {
@@ -161,11 +170,25 @@ extension MCPServer {
     /// A cancel of the calling task ends this function at once, also when the
     /// answerer does not stop on the cancel. The client cancels the task of its
     /// handler when the server cancels the question, and when the client
-    /// closes. The close waits for the end of each handler, so a host that
-    /// holds a question must not hold the close. The answerer gets the cancel
-    /// too, and its later answer has no effect. swift-sdk sends no response
-    /// for a cancelled handler, so the result of a cancel does not go to the
-    /// server.
+    /// closes. The close waits for the end of each handler, so a held question
+    /// must not hold the close. swift-sdk sends no response for a cancelled
+    /// handler, so the result of a cancel does not go to the server. A cancel
+    /// that came before this call starts no answerer. A later cancel reaches
+    /// the answerer, and ends the question there:
+    ///
+    /// - The run of a bound context gets a cancel through
+    ///   `ToolContext.endElicitation(_:with:)`: the sink of the question gets
+    ///   the end, the run resumes, and the lease of its call is work again.
+    ///   A cancel in the short time before the run plane holds the question
+    ///   does not find the question. Then the question stays open until the
+    ///   run ends it.
+    /// - The host's handler gets the cancel of its task. A handler that does
+    ///   not stop on it ends later, and its answer has no effect.
+    /// - A URL flow that this actor holds for the host's handler ends: it
+    ///   leaves ``pendingHostElicitations``, thus a later completion of its
+    ///   wire id is ignored, and a newer flow can use the id.
+    ///
+    /// Each cancel writes a log record.
     ///
     /// - Parameters:
     ///   - parameters: The request as the server sent it — form mode with a
@@ -177,34 +200,35 @@ extension MCPServer {
     func answerElicitation(
         parameters: CreateElicitation.Parameters, generation: Int
     ) async -> CreateElicitation.Result {
-        await Self.endingOnCancel(with: Self.wireResult(of: .cancel(reason: Self.handlerCancelledReason))) {
-            await self.resolveAnswer(parameters: parameters, generation: generation)
-        }
-    }
-
-    /// Gives the result of `work`, or `cancelResult` at once when the calling
-    /// task is cancelled first.
-    ///
-    /// `work` runs in a task of its own, so the caller does not wait for it
-    /// after a cancel. The cancel of the caller also cancels that task. When
-    /// `work` does not stop on the cancel, its task ends later, and its
-    /// result has no effect.
-    ///
-    /// - Parameters:
-    ///   - cancelResult: The result when the cancel comes first.
-    ///   - work: The work whose result the caller waits for.
-    /// - Returns: The result of `work`, or `cancelResult`.
-    static func endingOnCancel<Value: Sendable>(
-        with cancelResult: Value, _ work: @escaping @Sendable () async -> Value
-    ) async -> Value {
-        let first = FirstResult<Value>()
-        let task = Task { first.offer(await work()) }
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { first.wait(with: $0) }
+        let cancelResult = Self.wireResult(of: .cancel(reason: Self.handlerCancelledReason))
+        // The answer of the work, or the cancel: the first one ends the wait.
+        // The work starts in the wait, thus a cancel that came before starts
+        // no work. The two slots go in before the check of the cancel, thus a
+        // later cancel finds them.
+        let slots = Mutex<(first: SingleResume<CreateElicitation.Result, Never>?, work: Task<Void, Never>?)>(
+            (nil, nil))
+        let answer = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<CreateElicitation.Result, Never>) in
+                let first = SingleResume(continuation)
+                slots.withLock { $0.first = first }
+                guard !Task.isCancelled else {
+                    first.resume(with: .success(cancelResult))
+                    return
+                }
+                let work = Task {
+                    first.resume(with: .success(await self.resolveAnswer(parameters: parameters, generation: generation)))
+                }
+                slots.withLock { $0.work = work }
+            }
         } onCancel: {
-            first.offer(cancelResult)
-            task.cancel()
+            let (first, work) = slots.withLock { $0 }
+            first?.resume(with: .success(cancelResult))
+            work?.cancel()
         }
+        if Task.isCancelled {
+            record(.mcpElicitationHandlerCancelled, level: .debug)
+        }
+        return answer
     }
 
     /// Answers one `elicitation/create` as ``answerElicitation(parameters:generation:)``
@@ -281,7 +305,7 @@ extension MCPServer {
             lease?.suspend()
             defer { lease?.resume() }
             guard let urlElicitationId else {
-                return await elicit(request, through: context)
+                return await elicitEndingOnCancel(request, through: context)
             }
             guard
                 await openContextElicitation(
@@ -297,7 +321,7 @@ extension MCPServer {
                     pendingContextElicitations.removeValue(forKey: urlElicitationId)
                 }
             }
-            return await elicit(request, through: context)
+            return await elicitEndingOnCancel(request, through: context)
         }
         guard let elicitationHandler else {
             return cancelWithNoAnswerer()
@@ -306,7 +330,35 @@ extension MCPServer {
         guard let urlElicitationId, response.action == .accept else {
             return response
         }
-        return await awaitHostCompletion(of: urlElicitationId, generation: generation) ?? response
+        return await awaitHostCompletion(of: urlElicitationId, id: request.elicitationId, generation: generation)
+            ?? response
+    }
+
+    /// Suspends the calling run on `request` through `context`, as
+    /// ``elicit(_:through:)`` does, and ends the question of the run with a
+    /// cancel when the calling task is cancelled.
+    ///
+    /// The run plane waits for the answer in a task of its own, which a
+    /// cancel of this task does not end. Thus the cancel ends the question
+    /// through `ToolContext.endElicitation(_:with:)`: the sink of the question
+    /// gets the end, and the run resumes with the cancel. A question that
+    /// already has an answer does not change.
+    ///
+    /// - Parameters:
+    ///   - request: The decoded request.
+    ///   - context: The context of the calling run.
+    /// - Returns: The answer of the user, or the cancel.
+    private func elicitEndingOnCancel(
+        _ request: ElicitationRequest, through context: ToolContext
+    ) async -> ElicitationResponse {
+        await withTaskCancellationHandler {
+            await elicit(request, through: context)
+        } onCancel: {
+            Task {
+                await context.endElicitation(
+                    request.elicitationId, with: .cancel(reason: Self.handlerCancelledReason))
+            }
+        }
     }
 
     /// The context of the call that a server elicitation belongs to, or
@@ -563,10 +615,11 @@ extension MCPServer {
 
     // MARK: - The reasons of the refusals of this actor
 
-    /// The reason of the cancel that ``answerElicitation(parameters:generation:)``
-    /// gives when the client cancelled its handler. swift-sdk sends no
-    /// response for a cancelled handler, so this reason does not go to the
-    /// server.
+    /// The reason of the cancel when the client cancelled the handler of a
+    /// question: the answer of ``answerElicitation(parameters:generation:)``,
+    /// the end of the question of a bound run, and the end of a held URL flow.
+    /// swift-sdk sends no response for a cancelled handler, so this reason
+    /// does not go to the server. The run and the sink of the question get it.
     static let handlerCancelledReason = "the client cancelled the handler of the question"
 
     /// The reason of the cancel of a request that arrives after this actor
@@ -628,21 +681,54 @@ extension MCPServer {
     /// Such a flow gets the cancel with ``connectionEndedReason`` at once,
     /// and this actor does not hold it.
     ///
+    /// A cancel of the calling task ends the hold with a cancel that gives
+    /// ``handlerCancelledReason``, and the flow leaves
+    /// ``pendingHostElicitations``. Thus a later completion of the wire id is
+    /// ignored, and a newer flow can use the id. Only the hold of this flow
+    /// ends: a newer flow under the same wire id has a different `id`. The end
+    /// writes a log record with the wire id.
+    ///
     /// - Parameters:
     ///   - elicitationId: The wire id of the flow.
+    ///   - id: The id of the question of the flow, which tells this hold from
+    ///     a newer hold under the same wire id.
     ///   - generation: The ``connectGeneration`` of the attempt whose client
     ///     got the request.
     /// - Returns: `nil` when the flow completed, thus the accept goes to the
     ///   server. Else the cancel that ended the flow, which goes to the
     ///   server in place of the accept.
-    private func awaitHostCompletion(of elicitationId: String, generation: Int) async -> ElicitationResponse? {
+    private func awaitHostCompletion(of elicitationId: String, id: ULID, generation: Int) async -> ElicitationResponse? {
         guard await replaceEarlierURLFlows(under: elicitationId, generation: generation) else {
             return cancelFlowAfterConnectionEnd(of: elicitationId)
         }
-        return await withCheckedContinuation { continuation in
-            pendingHostElicitations[elicitationId] = continuation
-            hostElicitationHeldWaiters.resume(where: { $0 == elicitationId }, with: true)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else {
+                    continuation.resume(returning: .cancel(reason: Self.handlerCancelledReason))
+                    return
+                }
+                pendingHostElicitations[elicitationId] = (id: id, continuation: continuation)
+                hostElicitationHeldWaiters.resume(where: { $0 == elicitationId }, with: true)
+            }
+        } onCancel: {
+            Task { await self.endCancelledHold(of: elicitationId, id: id) }
         }
+    }
+
+    /// Ends the held URL flow of the wire id `elicitationId` with a cancel
+    /// that gives ``handlerCancelledReason``, when the hold is the hold of the
+    /// question `id`. A no-op when the flow ended before, or when a newer flow
+    /// holds the wire id.
+    ///
+    /// - Parameters:
+    ///   - elicitationId: The wire id of the flow.
+    ///   - id: The id of the question of the flow.
+    private func endCancelledHold(of elicitationId: String, id: ULID) {
+        guard pendingHostElicitations[elicitationId]?.id == id else { return }
+        endHeldHostElicitations(where: { $0 == elicitationId }, reason: Self.handlerCancelledReason)
+        record(
+            .mcpElicitationURLHoldCancelled, level: .debug,
+            metadata: [MultitoolTelemetry.LogMetadataKey.elicitationID.rawValue: "\(elicitationId)"])
     }
 
     /// Waits until this actor holds the URL-mode flow named `elicitationId`
@@ -720,8 +806,8 @@ extension MCPServer {
         let metadata: Logger.Metadata = [
             MultitoolTelemetry.LogMetadataKey.elicitationID.rawValue: "\(elicitationId)"
         ]
-        if let continuation = pendingHostElicitations.removeValue(forKey: elicitationId) {
-            continuation.resume(returning: nil)
+        if let held = pendingHostElicitations.removeValue(forKey: elicitationId) {
+            held.continuation.resume(returning: nil)
             return
         }
         guard let open = pendingContextElicitations[elicitationId], open.generation == generation else {
@@ -766,8 +852,8 @@ extension MCPServer {
         for wireId in ended.keys {
             pendingHostElicitations.removeValue(forKey: wireId)
         }
-        for continuation in ended.values {
-            continuation.resume(returning: .cancel(reason: reason))
+        for held in ended.values {
+            held.continuation.resume(returning: .cancel(reason: reason))
         }
     }
 

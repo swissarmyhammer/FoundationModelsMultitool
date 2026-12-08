@@ -727,7 +727,11 @@ public actor ScriptedServer {
     ///   - name: The tool name.
     ///   - messages: The message of each question.
     ///   - requestedSchema: The schema of the response of each question.
-    ///   - beforeSecond: Awaited before the tool asks the second question.
+    ///   - beforeSecond: Awaited before the tool asks the second question. A
+    ///     throw ends the call with that error, and the tool does not ask the
+    ///     second question. The scope then cancels the first question and
+    ///     waits for its end: swift-sdk sends `notifications/cancelled` for it
+    ///     to the client.
     public func addTwiceElicitingTool(
         named name: String,
         messages: (first: String, second: String),

@@ -37,7 +37,12 @@ import ULID
 /// stream and a process-wide registry entry of `LoopbackHTTPServer` open for
 /// the whole test, and one test at a time keeps each of them owned by exactly
 /// one test.
-@Suite("MCPElicitationTests", .serialized, .ownsTemporaryDirectories)
+///
+/// The suite has a time limit of one minute, the limit of the other suites
+/// that have one. A test whose wait has no other event that ends it fails at
+/// the limit and does not hang: each wait of the tests ends on the cancel of
+/// the limit.
+@Suite("MCPElicitationTests", .serialized, .ownsTemporaryDirectories, .timeLimit(.minutes(1)))
 struct MCPElicitationTests {
 
     // MARK: - Shared test constants
@@ -2100,15 +2105,6 @@ struct MCPElicitationTests {
     /// The number of the questions that ``twoQuestionsReachTheHostAtTheSameTime(kind:)`` holds at the same time.
     private static let heldQuestionCount = 2
 
-    /// The text of the answer field of `result`, the answer that the eliciting tool echoes.
-    ///
-    /// - Parameter result: The result of a call of an eliciting tool.
-    /// - Returns: The answer, or `nil` when the result has no answer field.
-    private static func echoedAnswer(of result: CallTool.Result) -> String? {
-        guard case .object(let fields)? = result.structuredContent else { return nil }
-        return fields[ScriptedServer.elicitEchoAnswerField]?.stringValue
-    }
-
     /// Two calls of one server each ask a question, and the host holds each
     /// question until both arrived. Then the host answers each question with
     /// its own text. Each call must get the answer of its own question.
@@ -2116,11 +2112,11 @@ struct MCPElicitationTests {
     /// swift-sdk 071ef76 runs each request of the server in a task of its own.
     /// Before, the message loop of the client waited for each handler, so the
     /// second question did not arrive while the host held the first one. The
-    /// time limit ends the test in that case: each wait of the test and of
-    /// the handler ends on the cancel.
+    /// time limit of the suite ends the test in that case: each wait of the
+    /// test and of the handler ends on the cancel.
     @Test(
         "two questions of one server reach the host at the same time, and each answer reaches its own call",
-        .timeLimit(.minutes(1)), arguments: transports)
+        arguments: transports)
     func twoQuestionsReachTheHostAtTheSameTime(kind: MCPTransportKind) async throws {
         let tools = (first: "askFirst", second: "askSecond")
         let questions = (first: "the first question", second: "the second question")
@@ -2154,21 +2150,61 @@ struct MCPElicitationTests {
             async let second = server.call(name: tools.second, arguments: [:])
             let results = try await (first: first, second: second)
 
-            #expect(Self.echoedAnswer(of: results.first) == questions.first)
-            #expect(Self.echoedAnswer(of: results.second) == questions.second)
+            #expect(Self.answer(in: results.first) == questions.first)
+            #expect(Self.answer(in: results.second) == questions.second)
         }
         withExtendedLifetime(scripted) {}
+    }
+
+    /// A host handler that holds each question until the test opens
+    /// `release`, and does not stop on a cancel: it waits in a task of its
+    /// own, which the cancel of the handler does not reach. It opens `arrival`
+    /// when a question arrives, and `cancelSeen` when its task is cancelled.
+    ///
+    /// - Parameters:
+    ///   - arrival: The gate that a question opens.
+    ///   - cancelSeen: The gate that the cancel of the handler opens.
+    ///   - release: The gate that ends the hold.
+    ///   - response: The answer after the hold.
+    /// - Returns: The handler.
+    private static func cancelIgnoringHandler(
+        arrival: TestGate, cancelSeen: TestGate, release: TestGate, answering response: ElicitationResponse
+    ) -> MCPServer.ElicitationHandler {
+        { _ in
+            arrival.open()
+            await withTaskCancellationHandler {
+                await Task { try? await release.wait() }.value
+            } onCancel: {
+                cancelSeen.open()
+            }
+            return response
+        }
+    }
+
+    /// A logger that opens `gate` when a record has the message of `event`.
+    ///
+    /// - Parameters:
+    ///   - event: The log message to wait for.
+    ///   - gate: The gate that the record opens.
+    /// - Returns: The logger.
+    private static func logger(opening gate: TestGate, on event: MultitoolTelemetry.LogMessage) -> Logger {
+        RecordHookLogHandler.makeLogger(label: "mcp-elicitation-test.hook") { message in
+            if message == event.rawValue {
+                gate.open()
+            }
+        }
     }
 
     /// The host holds a question and does not stop on a cancel. The
     /// disconnect of the client must end all the same: swift-sdk 071ef76
     /// cancels each handler at the close of the client and waits for its
     /// end, so `answerElicitation` must end on the cancel and not wait for
-    /// the host.
+    /// the host. The host gets the cancel.
     ///
-    /// The time limit ends the test when the disconnect does not end: the wait
-    /// of the test ends on the cancel, and the release of the host follows.
-    @Test("a disconnect of the client ends while the host holds a question", .timeLimit(.minutes(1)))
+    /// The time limit of the suite ends the test when the disconnect does not
+    /// end: the wait of the test ends on the cancel, and the release of the
+    /// host follows.
+    @Test("a disconnect of the client ends while the host holds a question")
     func aDisconnectEndsWhileTheHostHoldsAQuestion() async throws {
         let scripted = ScriptedServer()
         let arrival = TestGate()
@@ -2178,17 +2214,8 @@ struct MCPElicitationTests {
         defer { release.open() }
         let server = MCPTestSupport.makeServer(
             name: Self.serverName,
-            elicitationHandler: { _ in
-                arrival.open()
-                // The host waits in a task of its own, which the cancel of
-                // the handler does not reach: this host does not stop on a cancel.
-                await withTaskCancellationHandler {
-                    await Task { try? await release.wait() }.value
-                } onCancel: {
-                    cancelSeen.open()
-                }
-                return Self.scriptedAccept
-            })
+            elicitationHandler: Self.cancelIgnoringHandler(
+                arrival: arrival, cancelSeen: cancelSeen, release: release, answering: Self.scriptedAccept))
         let client = MCP.Client(
             name: Self.serverName, version: MCPServer.defaultClientVersion,
             capabilities: .init(elicitation: .init()))
@@ -2197,7 +2224,6 @@ struct MCPElicitationTests {
         let asking = Task {
             try await scripted.ask("held", requestedSchema: ScriptedServer.elicitEchoRequestedSchema)
         }
-        defer { asking.cancel() }
         try await arrival.wait()
 
         let disconnecting = Task {
@@ -2208,8 +2234,142 @@ struct MCPElicitationTests {
         try await disconnected.wait()
 
         #expect(cancelSeen.isOpen)
-        #expect(!release.isOpen)
+        asking.cancel()
+        _ = await asking.result
         withExtendedLifetime(scripted) {}
+    }
+
+    /// The server cancels a question that the host holds, and the host does
+    /// not stop on the cancel. The handler of the client must end all the
+    /// same, with its log record, and the host gets the cancel. The tool asks
+    /// its first question, and the step of its second question fails, so the
+    /// tool cancels the first question: swift-sdk sends
+    /// `notifications/cancelled` for it.
+    @Test("a cancel of the server ends the handler of a question that the host holds")
+    func aServerCancelEndsTheHandlerOfAHeldHostQuestion() async throws {
+        let scripted = ScriptedServer()
+        let arrival = TestGate()
+        let cancelSeen = TestGate()
+        let release = TestGate()
+        let handlerCancelled = TestGate()
+        defer { release.open() }
+        await scripted.addTwiceElicitingTool(
+            named: Self.twiceElicitingToolName, messages: (first: "held", second: "never asked"),
+            requestedSchema: ScriptedServer.elicitEchoRequestedSchema,
+            beforeSecond: {
+                try await arrival.wait()
+                throw SecondQuestionFailure()
+            })
+        let server = MCPTestSupport.makeServer(
+            name: Self.serverName,
+            elicitationHandler: Self.cancelIgnoringHandler(
+                arrival: arrival, cancelSeen: cancelSeen, release: release, answering: Self.scriptedAccept),
+            logger: Self.logger(opening: handlerCancelled, on: .mcpElicitationHandlerCancelled))
+        let transport = try await MCPTestSupport.clientTransport(serving: scripted, over: .inMemory)
+        try await server.connect(via: transport)
+        try await MCPTestSupport.withConnection(of: server) {
+            let call = EventRace.watch { try await server.call(name: Self.twiceElicitingToolName, arguments: [:]) }
+            try await handlerCancelled.wait()
+            _ = await call.task.result
+
+            #expect(cancelSeen.isOpen)
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
+    /// The ways in which the client cancels the handler of a question that the
+    /// run of a bound context holds.
+    enum HandlerCancel: CaseIterable, Sendable {
+        /// The server cancels the question: `notifications/cancelled`.
+        case serverCancel
+
+        /// The client closes: the disconnect of the server.
+        case disconnect
+    }
+
+    /// The run of a bound context holds a question, and the client cancels
+    /// the handler of the question. The run plane waits for the answer in a
+    /// task of its own, which the cancel does not end. Thus the question of
+    /// the run must end with a cancel that gives the reason of the cancelled
+    /// handler: the sink of the question gets the end, and the run resumes.
+    @Test("a cancel of the handler ends the question that the run of a bound context holds", arguments: HandlerCancel.allCases)
+    func aCancelOfTheHandlerEndsTheQuestionOfABoundRun(cancel: HandlerCancel) async throws {
+        let scripted = ScriptedServer()
+        let runPlane = RunPlane(userPresence: .interactive)
+        let sink = RecordingEventSink()
+        let context = Self.relayContext(on: runPlane, sink: sink)
+        let isQuestion: @Sendable (OperationEvent) -> Bool = { $0.kind == .elicitation }
+        // The second question stays back until the test ends, thus the run
+        // holds one question only.
+        let secondStep = TestGate()
+        defer { secondStep.open() }
+        await scripted.addTwiceElicitingTool(
+            named: Self.twiceElicitingToolName, messages: (first: "held", second: "never asked"),
+            requestedSchema: ScriptedServer.elicitEchoRequestedSchema,
+            beforeSecond: {
+                await sink.waitUntilEvent(where: isQuestion)
+                if cancel == .serverCancel {
+                    throw SecondQuestionFailure()
+                }
+                try await secondStep.wait()
+            })
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
+        let transport = try await MCPTestSupport.clientTransport(serving: scripted, over: .inMemory)
+        try await server.connect(via: transport)
+        try await MCPTestSupport.withConnection(of: server) {
+            let call = try await EventRace.start(
+                { try await Self.callTool(Self.twiceElicitingToolName, on: server, under: context) },
+                awaiting: { await sink.waitUntilEvent(where: isQuestion) })
+            if cancel == .disconnect {
+                await server.disconnect()
+            }
+            await sink.waitUntilElicitationSettled()
+            let ended = await sink.endedElicitations
+
+            _ = await call.result
+
+            #expect(ended.map(\.response.action) == [.cancel])
+            #expect(ended.first?.response.reason == MCPServer.handlerCancelledReason)
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
+    /// The host's handler accepts a URL-mode question, and the server holds
+    /// the flow. Then the client cancels the handler. The hold must end: the
+    /// flow leaves the held flows, a later completion of its wire id is
+    /// ignored, and a newer flow under the same wire id is held and completes
+    /// with no replacement of an earlier flow.
+    @Test("a cancel of the handler ends a URL flow that the server holds for the host")
+    func aCancelOfTheHandlerEndsAHeldURLFlow() async throws {
+        let holdCancelled = TestGate()
+        let recorded = RecordedLogMessages()
+        let logger = RecordHookLogHandler.makeLogger(label: "mcp-elicitation-test.url-hold") { message in
+            recorded.append(message)
+            if message == MultitoolTelemetry.LogMessage.mcpElicitationURLHoldCancelled.rawValue {
+                holdCancelled.open()
+            }
+        }
+        let wireId = ScriptedServer.elicitURLElicitationId
+        let server = MCPTestSupport.makeServer(
+            name: Self.serverName, elicitationHandler: { _ in Self.urlAccept }, logger: logger)
+        let generation = await server.connectGeneration
+        let first = Task { await server.answerElicitation(parameters: Self.urlElicitation, generation: generation) }
+        await server.waitUntilHostElicitationHeld(elicitationId: wireId)
+
+        first.cancel()
+        let cancelled = await first.value
+        try await holdCancelled.wait()
+        let heldAfterTheCancel = await server.pendingHostElicitationIds
+        await server.complete(elicitationId: wireId)
+        let newer = Task { await server.answerElicitation(parameters: Self.urlElicitation, generation: generation) }
+        await server.waitUntilHostElicitationHeld(elicitationId: wireId)
+        await server.complete(elicitationId: wireId)
+        let newerResult = await newer.value
+
+        #expect(cancelled.action == .cancel)
+        #expect(heldAfterTheCancel.isEmpty)
+        #expect(newerResult.action == .accept)
+        #expect(!recorded.messages.contains(MultitoolTelemetry.LogMessage.mcpElicitationWireIdInUse.rawValue))
     }
 
     // MARK: - decline and cancel

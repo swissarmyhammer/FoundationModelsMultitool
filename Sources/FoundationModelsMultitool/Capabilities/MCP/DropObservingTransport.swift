@@ -46,15 +46,14 @@
 // - Each `receive()` after the end gives a stream that throws the same error
 //   at once. The stream of a wrapper that never connected throws too.
 //
-// **The relay reads one notification before the client.** The message loop of
-// `MCP.Client` calls the handler of a server-to-client request inline. Under a
-// bound `ToolContext`, the `elicitation/create` handler of a URL-mode question
-// holds the loop until the flow completes, thus the loop cannot read the
-// `notifications/elicitation/complete` that completes the flow. This wrapper
-// reads each frame before it yields the frame to the client. For that
-// notification, it awaits ``onElicitationComplete`` first, and it yields the
-// frame after. Thus the frame order stays as the server sent it: a drop after
-// the completion reaches the server only after the completion did.
+// **The relay reads one notification before the client.** This wrapper reads
+// each frame before it yields the frame to the client. For a
+// `notifications/elicitation/complete`, it awaits ``onElicitationComplete``
+// first, and it yields the frame after. Thus the frame order stays as the
+// server sent it: a drop after the completion reaches the server only after
+// the completion did. The swift-sdk client runs each `elicitation/create`
+// handler in a task of its own, thus its loop could read this notification
+// too; the relay keeps the completion in order with the other frames.
 //
 // **This wrapper records the facts of the connect.** The error that the client
 // throws does not tell the cause. The client decodes two JSON-RPC error codes to
@@ -134,13 +133,10 @@ actor DropObservingTransport: Transport {
     /// The relay yields no later frame until this call returns, thus the frame
     /// order stays as the server sent it.
     ///
-    /// The swift-sdk client calls a request handler inline in its message
-    /// loop, thus a held `elicitation/create` handler stops the loop, and the
-    /// client cannot read this notification. This hook reads it before the
-    /// loop. Elicitation-plan task 42 (the swift-sdk handles a
-    /// server-to-client request off the receive loop) can make this hook
-    /// unnecessary later: then a notification handler on the client can read
-    /// the frame while the request handler waits.
+    /// The swift-sdk client runs each request handler in a task of its own,
+    /// thus a held `elicitation/create` handler does not stop its loop. This
+    /// hook still reads the notification before the loop, so that the
+    /// completion is in order with the other frames of the connection.
     private let onElicitationComplete: @Sendable (String) async -> Void
 
     /// The mirror of the wrapped receive stream, built by ``connect()``.

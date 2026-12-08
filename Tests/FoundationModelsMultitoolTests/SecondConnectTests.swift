@@ -21,7 +21,11 @@ import Testing
 @testable import FoundationModelsMultitool
 
 /// The tests of a second connect over one transport instance.
-@Suite("SecondConnectTests")
+///
+/// The suite has a time limit of one minute, the limit of the other suites
+/// that have one: a case whose connect does not end fails at the limit and
+/// does not hang.
+@Suite("SecondConnectTests", .timeLimit(.minutes(1)))
 struct SecondConnectTests {
     /// The name of the server of each case.
     static let serverName = "second-connect"
@@ -44,6 +48,12 @@ struct SecondConnectTests {
     /// The scripted server of a case and the client transport of one kind,
     /// connected to it.
     ///
+    /// The HTTP and the in-memory transport come from
+    /// `MCPTestSupport.clientTransport(serving:over:)`. The `disconnect()` of
+    /// the HTTP transport stops its `LoopbackHTTPServer`, thus the first
+    /// disconnect of each case stops it. `MCPTransportKind` has no stdio
+    /// kind, thus the stdio case makes its own two pipes.
+    ///
     /// - Parameter kind: The kind of the transport.
     /// - Returns: The server, which the caller keeps alive, and the transport.
     /// - Throws: What the start of the server throws.
@@ -51,15 +61,14 @@ struct SecondConnectTests {
         let scripted = ScriptedServer()
         switch kind {
         case .http:
-            let (endpoint, configuration) = try await LoopbackHTTPServer(serving: scripted).start()
-            return (scripted, HTTPClientTransport(endpoint: endpoint, configuration: configuration))
+            return (scripted, try await MCPTestSupport.clientTransport(serving: scripted, over: .http))
         case .stdio:
             let toServer = try FileDescriptor.pipe()
             let toClient = try FileDescriptor.pipe()
             try await scripted.start(transport: StdioTransport(input: toServer.readEnd, output: toClient.writeEnd))
             return (scripted, StdioTransport(input: toClient.readEnd, output: toServer.writeEnd))
         case .inMemory:
-            return (scripted, try await scripted.startOnInMemoryPair())
+            return (scripted, try await MCPTestSupport.clientTransport(serving: scripted, over: .inMemory))
         }
     }
 
