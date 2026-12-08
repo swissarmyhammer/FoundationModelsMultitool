@@ -184,10 +184,10 @@ struct SharedVerbAliasTests {
             selection: #"(id: "a.txt") { path }"#)
         + newNames(
             "mutation", of: "addFile", path: "files.write", ["newFile", "saveFile"],
-            selection: #"(input: { path: "b.txt", content: "x" }) { id }"#)
+            selection: #"(input: { id: "b.txt", content: "x" }) { id }"#)
         + newNames(
             "mutation", of: "updateFile", path: "files.edit", ["changeFile"],
-            selection: #"(input: { path: "a.txt", find: ["hello"], replace: ["bye"] }) { id }"#)
+            selection: #"(input: { id: "a.txt", find: ["hello"], replace: ["bye"] }) { id }"#)
         + newNames(
             "mutation", of: "removeFile", path: "files.delete", ["rmFile", "delFile", "unlinkFile", "eraseFile"],
             selection: #"(input: { path: "a.txt" }) { id }"#)

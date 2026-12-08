@@ -29,7 +29,7 @@ public final class MCPServersGraph: GraphQLEndpoint {
     public let name = endpointName
 
     /// The version of the schema.
-    public let version = "2"
+    public let version = "3"
 
     /// The scope: the host has one list of MCP servers.
     public let scope = GraphQLEndpointScope.server
@@ -222,7 +222,7 @@ struct MCPServersGraphContext: GraphQLRunContext {
 /// The resolvers of the root fields of the `mcpServers` endpoint.
 struct MCPServersGraphResolver: Sendable {
     /// Resolves `Query.mcpServers`: one page of the servers that match the
-    /// filter.
+    /// filter. The filter `is:trashed` gives the records of the Trash.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -235,8 +235,8 @@ struct MCPServersGraphResolver: Sendable {
     ) async throws -> MCPServersGraphPage {
         try await context.coded {
             let page = try MCPServerList.page(
-                of: try await context.registry.list(), filter: arguments.filter, limit: arguments.first,
-                cursor: arguments.after)
+                of: try await context.registry.list(), trashed: try await context.registry.trashed(),
+                filter: arguments.filter, limit: arguments.first, cursor: arguments.after)
             return MCPServersGraphPage(
                 items: try await MCPServersGraphServer.servers(of: page.items, in: context.registry),
                 nextCursor: page.nextCursor, unknownKeys: page.unknownKeys, total: page.total)
@@ -343,18 +343,59 @@ struct MCPServersGraphResolver: Sendable {
         }
     }
 
-    /// Resolves `Mutation.removeMCPServer`.
+    /// Resolves `Mutation.trashMCPServer`, at the time of the clock of the
+    /// registry.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The input.
-    /// - Returns: The id, and no item after the remove.
-    /// - Throws: `NOT_FOUND` for an unknown id, and an error of the storage.
-    func removeMCPServer(
-        context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphRemoveInput>
-    ) async throws -> MCPServersGraphRemovePayload {
+    /// - Returns: The server in the Trash, with its `trashID` and its
+    ///   `trashedAt`.
+    /// - Throws: `NOT_FOUND` for an unknown id, `MCP_SERVERS_UNAVAILABLE` for
+    ///   a host with no Trash, and an error of the storage.
+    func trashMCPServer(
+        context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphTrashInput>
+    ) async throws -> MCPServersGraphServer? {
         try await context.coded {
-            MCPServersGraphRemovePayload(id: try await context.registry.remove(named: arguments.input.id).name)
+            let record = try await context.registry.trash(
+                named: arguments.input.id.text, at: context.registry.now())
+            return MCPServersGraphServer(record.item, trash: record)
+        }
+    }
+
+    /// Resolves `Mutation.restoreMCPServer`.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The input.
+    /// - Returns: The live server.
+    /// - Throws: `NOT_FOUND` when no record fits, `MCP_SERVER_EXISTS` when a
+    ///   live server has the id, `MCP_SERVERS_UNAVAILABLE` for a host with no
+    ///   Trash, and an error of the storage.
+    func restoreMCPServer(
+        context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphRestoreInput>
+    ) async throws -> MCPServersGraphServer? {
+        try await context.coded {
+            let input = arguments.input
+            return try await context.server(
+                try await context.registry.restore(named: input.id.text, trashID: input.trashID?.text))
+        }
+    }
+
+    /// Resolves `Mutation.emptyTrash`.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The input. The input `{}` deletes each record.
+    /// - Returns: The count and the trash ids of the deleted records.
+    /// - Throws: `NOT_FOUND` for an id that selects no record, and an error of
+    ///   the storage.
+    func emptyTrash(
+        context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphEmptyTrashInput>
+    ) async throws -> MCPServersGraphEmptyTrashPayload? {
+        try await context.coded {
+            MCPServersGraphEmptyTrashPayload(
+                try await context.registry.emptyTrash(ids: arguments.input.ids?.map(\.text)))
         }
     }
 

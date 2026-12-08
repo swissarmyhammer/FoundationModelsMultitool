@@ -2,8 +2,12 @@ mcpServers: add mcp server
   Add an MCP server, whose program runs or whose url connects in the sessions, after the user approves it.
 mcpServers: edit mcp server
   Change the given fields of one MCP server, where a given env replaces the whole old env, and a change between command and url removes the old settings, each with its secrets and with no undo.
-mcpServers: remove mcp server
-  Delete one MCP server with all its settings from this Mac, with no undo.
+mcpServers: trash mcp server
+  Move one MCP server with all its settings from this Mac to the Trash.
+mcpServers: restore mcp server
+  Put one MCP server back from the Trash, at its old place in the list.
+mcpServers: empty trash
+  Delete for good the MCP servers in the Trash.
 mcpServers: enable mcp server
   Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval.
 mcpServers: disable mcp server

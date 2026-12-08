@@ -6,6 +6,7 @@
 // own the file of the host.
 
 import Foundation
+import FoundationModelsExtras
 
 /// One MCP server of the host: the name, the transport and the switch.
 ///
@@ -44,7 +45,7 @@ public struct MCPServerEntry: Codable, Equatable, Hashable, Sendable {
     /// True when the host connects the server and mounts its tools.
     public var enabled: Bool
 
-    /// The tags of the server, sorted, each one time.
+    /// The tags of the server, sorted, each one time by its `TagKey`.
     public var tags: [String]
 
     /// Makes a server entry.
@@ -53,8 +54,9 @@ public struct MCPServerEntry: Codable, Equatable, Hashable, Sendable {
     ///   - name: The name.
     ///   - transport: The transport.
     ///   - enabled: True to connect the server. The default is true.
-    ///   - tags: The tags. The entry keeps each tag one time, sorted. The
-    ///     default is none.
+    ///   - tags: The tags. The entry keeps each tag one time by its `TagKey`,
+    ///     with its first spelling, sorted. An empty tag goes. The default is
+    ///     none.
     public init(name: String, transport: Transport, enabled: Bool = true, tags: [String] = []) {
         self.name = name
         self.transport = transport
@@ -80,12 +82,24 @@ public struct MCPServerEntry: Codable, Equatable, Hashable, Sendable {
             tags: try container.decodeIfPresent([String].self, forKey: .tags) ?? [])
     }
 
-    /// Tags with each tag one time, sorted.
+    /// The tags of an add or of a full new list of tags, checked as the edit
+    /// of the tags checks them (`CatalogTags.edit`), each one time by its
+    /// `TagKey`, sorted.
     ///
     /// - Parameter tags: The tags.
-    /// - Returns: The tags, sorted, with no copy.
+    /// - Returns: The tags.
+    /// - Throws: `TagEditError` (`INVALID_TAGS`) for an empty tag.
+    static func checkedTags(_ tags: [String]) throws(TagEditError) -> [String] {
+        normalized(try CatalogTags.edit(add: tags, remove: []).applied(to: []))
+    }
+
+    /// Tags with each tag one time by its `TagKey` (`CatalogTags.unique`),
+    /// sorted.
+    ///
+    /// - Parameter tags: The tags.
+    /// - Returns: The tags, sorted, with no two of one key and no empty tag.
     static func normalized(_ tags: [String]) -> [String] {
-        Array(Set(tags)).sorted()
+        CatalogTags.unique(tags).sorted()
     }
 }
 

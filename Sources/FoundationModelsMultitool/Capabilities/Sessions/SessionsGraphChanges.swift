@@ -35,10 +35,11 @@ struct SessionsGraphChangeEvent: Sendable {
         /// (session.md section 11.5).
         case added
 
-        /// The facts, the work state or the inbox of the session changed, or
-        /// the session went to the Trash or out of it. A session in the Trash
-        /// stays in the directory, so a trash is a change and not a removal,
-        /// and a restore is a change and not an addition.
+        /// The facts, the work state or the inbox of the session changed, the
+        /// session went to the Trash or out of it, or an item of its
+        /// elicitation list opened, changed its state, or closed. A session in
+        /// the Trash stays in the directory, so a trash is a change and not a
+        /// removal, and a restore is a change and not an addition.
         case changed
 
         /// The session left the server: an empty of the Trash deleted it.

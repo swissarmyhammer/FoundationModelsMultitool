@@ -5,7 +5,7 @@
 //
 // The operation does no work of its own. It calls `SnapshotsContext.take`
 // (`TakeSnapshot.swift`), which the `tools.snapshots.take` verb also calls,
-// thus the two surfaces record the same checkpoint and give the same result.
+// thus the two surfaces record the same snapshot and give the same result.
 // A failure stays in band, as the `correction` of the result, and is never
 // thrown.
 
@@ -14,7 +14,7 @@ import FoundationModels
 import FoundationModelsExtras
 import Operations
 
-/// Records the state of the work tree as a new checkpoint (`take snapshot`).
+/// Records the state of the work tree as a new snapshot (`take snapshot`).
 @Generable
 @Operation(
     verb: "take", noun: "snapshot",
@@ -26,7 +26,7 @@ import Operations
         """, facts: [.change])
 struct TakeSnapshotOperation {
 
-    /// The label of the checkpoint, or `nil` for no label.
+    /// The label of the snapshot, or `nil` for no label.
     @Guide(description: TakeSnapshotArguments.labelGuide)
     var label: String?
 }
@@ -36,7 +36,7 @@ extension TakeSnapshotOperation {
     /// Takes the snapshot with the work of the `take` verb over `context`.
     ///
     /// - Parameter context: The context of the snapshots capability.
-    /// - Returns: The new checkpoint, "no change", or the correction.
+    /// - Returns: The new snapshot, "no change", or the correction.
     /// - Throws: `CancellationError` when the call is cancelled.
     func execute(in context: SnapshotsContext) async throws -> TakeSnapshotResult {
         try await context.take(label: label)

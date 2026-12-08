@@ -87,6 +87,12 @@ public struct FilesCapability: Capability {
         [graph]
     }
 
+    /// The GraphQL catalog groups of the capability: the one group `files` of
+    /// its endpoint (``FilesGraph/catalogGroup``).
+    public var graphQLGroups: [GraphQLCatalogGroup] {
+        [graph.catalogGroup]
+    }
+
     /// Makes the files capability over one session context.
     ///
     /// The initializer builds one `FileContext` from its six arguments and

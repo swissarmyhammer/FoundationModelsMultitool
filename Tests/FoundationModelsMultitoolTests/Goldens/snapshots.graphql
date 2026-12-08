@@ -6,12 +6,17 @@ scalar DateTime
 """Any JSON value. The keys of each object are in sorted order."""
 scalar JSON
 
-"""One checkpoint: a recorded change of the work tree of a session."""
-type Checkpoint {
-  """The id of the checkpoint: <sessionId>:<index>."""
+"""One snapshot: a recorded change of the work tree of a session."""
+type Snapshot {
+  """
+  The opaque id of the snapshot, for snapshot(id:) and rollbackSnapshot. Read the session and the index from sessionId and index.
+  """
   id: ID!
 
-  """The position of the checkpoint, from 1 for the oldest checkpoint."""
+  """The session whose timeline holds the snapshot."""
+  sessionId: ID!
+
+  """The position of the snapshot, from 1 for the oldest snapshot."""
   index: Int!
 
   """
@@ -24,25 +29,25 @@ type Checkpoint {
   """
   toolCallId: String
 
-  """The files that the checkpoint changed."""
+  """The files that the snapshot changed."""
   files: [String!]!
 
   """The time of the snapshot."""
   at: DateTime!
 
   """
-  The session that made the checkpoint: this session, or another session of the same working directory, which shares its checkpoints.
+  The session that made the snapshot: this session, or another session of the same working directory, which shares its snapshots.
   """
   owner: ID!
 
   """
-  Each file that the checkpoint changed, with its unified diff. Select it only when you need the diffs: each one is read from disk.
+  Each file that the snapshot changed, with its unified diff. Select it only when you need the diffs: each one is read from disk.
   """
-  changes: [FileChange!]!
+  changes: [SnapshotFileChange!]!
 }
 
-"""One file that a checkpoint changed, with its diff."""
-type FileChange {
+"""One file that a snapshot changed, with its diff."""
+type SnapshotFileChange {
   """The path of the file, relative to the working folder."""
   path: String!
 
@@ -52,17 +57,53 @@ type FileChange {
   diff: String!
 }
 
-"""The checkpoint to roll the work tree of a session back to."""
+"""The snapshot to roll the work tree of a session back to."""
 input RollbackTimelineInput {
   """The id of the session."""
   sessionId: ID!
 
-  """The index of the checkpoint to restore. 0 is the baseline."""
+  """The index of the snapshot to restore. 0 is the baseline."""
   index: Int!
 }
 
+"""One page of the snapshots of a session."""
+type SnapshotPage {
+  """The snapshots of the page, newest first."""
+  items: [Snapshot!]!
+
+  """The cursor of the next page, or null on the last page."""
+  nextCursor: String
+
+  """
+  The keys of the filter that no snapshot has. Show them when the page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The number of the items of the whole list after the filter, not of this page, or null when the list does not count them.
+  """
+  total: Int
+}
+
 """
-One new checkpoint of one session. Sessions of one working directory share their checkpoints, so each of them gets a change for each new checkpoint.
+The session whose work tree to record as a new snapshot, and its label.
+"""
+input TakeSnapshotInput {
+  """The id of the session."""
+  sessionId: ID!
+
+  """The label of the snapshot, or null for none."""
+  label: String
+}
+
+"""The snapshot to roll the work tree of its session back to."""
+input RollbackSnapshotInput {
+  """The id of the snapshot to restore."""
+  id: ID!
+}
+
+"""
+One new snapshot of one session. Sessions of one working directory share their snapshots, so each of them gets a change for each new snapshot.
 """
 type SnapshotChange {
   """The cursor that resumes the subscription after this change."""
@@ -71,47 +112,70 @@ type SnapshotChange {
   """The time of the change."""
   at: DateTime!
 
-  """The session whose checkpoints changed."""
+  """The session whose snapshots changed."""
   sessionId: ID!
 
   """
-  The session that made the checkpoint: sessionId itself, or another session of the same working directory.
+  The session that made the snapshot: sessionId itself, or another session of the same working directory.
   """
   owner: ID!
 
-  """
-  The new checkpoint: query checkpoint(sessionId:index:) for its files and trigger.
-  """
+  """The new snapshot: query snapshot(id:) for its files and trigger."""
   added: [ID!]!
 
-  """The checkpoints that changed: none, a checkpoint never changes."""
+  """The snapshots that changed: none, a snapshot never changes."""
   changed: [ID!]!
 
   """
-  The checkpoints that left the timeline: none, a rollback is a new checkpoint.
+  The snapshots that left the timeline: none, a rollback is a new snapshot.
   """
   removed: [ID!]!
 }
 
 type Query {
   """
-  The checkpoints of a session, oldest first. An unknown session gives none.
+  The snapshots of a session, oldest first. An unknown session gives none.
   """
   checkpoints(
     """The id of the session."""
     sessionId: ID!
-  ): [Checkpoint!]!
+  ): [Snapshot!]!
 
   """
-  One checkpoint of a session, or null when the session has no such checkpoint.
+  One snapshot of a session, or null when the session has no such snapshot.
   """
   checkpoint(
     """The id of the session."""
     sessionId: ID!
 
-    """The index of the checkpoint, from 1."""
+    """The index of the snapshot, from 1."""
     index: Int!
-  ): Checkpoint
+  ): Snapshot
+
+  """
+  One page of the snapshots of a session, newest first. With no sessionId and no session of the call, an empty page. An unknown session gives none.
+  """
+  snapshots(
+    """The id of the session. None: the session of the call."""
+    sessionId: ID
+
+    """The most snapshots of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. None: the first page."""
+    after: String
+
+    """
+    Optional. Only the snapshots that match this query; none gives each snapshot. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
+    """
+    filter: String
+  ): SnapshotPage!
+
+  """One snapshot, or null when no snapshot that you can read has the id."""
+  snapshot(
+    """The id of the snapshot, from a page or a change."""
+    id: ID!
+  ): Snapshot
 
   """
   The cursor of the newest change. To follow the changes: Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor. You can get a change that the state already has: read the changed object again.
@@ -121,17 +185,33 @@ type Query {
 
 type Mutation {
   """
-  Makes the work tree of a session equal to the tree after a checkpoint. The rollback is a new checkpoint at the end of the timeline, which this gives, and the later checkpoints stay. Null when the work tree already equals that checkpoint. An unknown session gives NOT_FOUND.
+  Makes the work tree of a session equal to the tree after a snapshot. The rollback is a new snapshot at the end of the timeline, which this gives, and the later snapshots stay. Null when the work tree already equals that snapshot. An unknown session gives NOT_FOUND.
   """
   rollbackTimeline(
-    """The session and the checkpoint to restore."""
+    """The session and the snapshot to restore."""
     input: RollbackTimelineInput!
-  ): Checkpoint
+  ): Snapshot
+
+  """
+  Records the work tree of a session as a new snapshot at the end of its timeline, which this gives. Null when no file changed after the last snapshot. An unknown session gives NOT_FOUND.
+  """
+  takeSnapshot(
+    """The session and the label."""
+    input: TakeSnapshotInput!
+  ): Snapshot
+
+  """
+  Makes the work tree of the session of a snapshot equal to the tree after it. The rollback is a new snapshot at the end of the timeline, which this gives, and the later snapshots stay. Null when the work tree already equals that snapshot. An unknown id gives NOT_FOUND.
+  """
+  rollbackSnapshot(
+    """The snapshot to restore."""
+    input: RollbackSnapshotInput!
+  ): Snapshot
 }
 
 type Subscription {
   """
-  The new checkpoints of the sessions, after a cursor. You can get a change that your state already has: read the checkpoint of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
+  The new snapshots of the sessions, after a cursor. You can get a change that your state already has: read the snapshot of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
   """
   changes(
     """

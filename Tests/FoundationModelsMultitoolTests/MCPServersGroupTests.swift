@@ -22,7 +22,10 @@ struct MCPServersGroupTests {
             "list": "mcpServers", "show": "mcpServer", "search": "searchMCPServers", "diagnostics": "diagnostics",
             "cursor": "cursor",
         ],
-        mutation: ["add": "addMCPServer", "update": "updateMCPServer", "remove": "removeMCPServer"])
+        mutation: [
+            "add": "addMCPServer", "update": "updateMCPServer", "trash": "trashMCPServer",
+            "restore": "restoreMCPServer", "emptyTrash": "emptyTrash",
+        ])
 
     /// A registry with one stdio server that is on, its tool and its group.
     private struct Setup {

@@ -41,6 +41,10 @@ actor RecordingSessionSharer: SessionSharer {
     /// The share of each session that has one.
     private(set) var shares: [ULID: SessionShare]
 
+    /// True when each share stays private. The sharer of TestudoApp 77e3a438 does this: a share that
+    /// exists keeps its access. Thus a request for access by anyone with the link gives a private share.
+    private let keepsPrivate: Bool
+
     /// Each call that changed a share, the oldest first.
     private(set) var calls: [SessionSharerCall] = []
 
@@ -63,10 +67,12 @@ actor RecordingSessionSharer: SessionSharer {
 
     /// Makes the sharer.
     ///
-    /// - Parameter shares: The shares that exist before the case. The
-    ///   default is no share.
-    init(shares: [ULID: SessionShare] = [:]) {
+    /// - Parameters:
+    ///   - shares: The shares that exist before the case. The default is no share.
+    ///   - keepsPrivate: True when each share stays private. The default is false.
+    init(shares: [ULID: SessionShare] = [:], keepsPrivate: Bool = false) {
         self.shares = shares
+        self.keepsPrivate = keepsPrivate
         (changes, changeContinuation) = AsyncStream.makeStream(of: ULID.self)
         let (end, endContinuation) = AsyncStream.makeStream(of: Void.self)
         changesEnd = end
@@ -100,7 +106,7 @@ actor RecordingSessionSharer: SessionSharer {
     /// - Returns: The new share.
     func share(_ session: ULID, options: SessionShareOptions) async throws -> SessionShare {
         calls.append(.share(session, options))
-        let share = Self.share(of: session, options: options)
+        let share = kept(Self.share(of: session, options: options))
         shares[session] = share
         return share
     }
@@ -117,9 +123,18 @@ actor RecordingSessionSharer: SessionSharer {
         if shares[session] == nil {
             throw SessionSharerFailure(description: "no share of \(session.ulidString)")
         }
-        let share = Self.share(of: session, options: options)
+        let share = kept(Self.share(of: session, options: options))
         shares[session] = share
         return share
+    }
+
+    /// A share as the fake keeps it: private when ``keepsPrivate`` is true.
+    ///
+    /// - Parameter share: The share of the options of the call.
+    /// - Returns: The share.
+    private func kept(_ share: SessionShare) -> SessionShare {
+        guard keepsPrivate else { return share }
+        return SessionShare(url: share.url, anyoneWithLink: false, options: share.options, updatedAt: share.updatedAt)
     }
 
     /// Records the call, and removes the share.

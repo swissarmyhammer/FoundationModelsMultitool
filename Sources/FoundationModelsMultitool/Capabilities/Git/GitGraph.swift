@@ -8,10 +8,10 @@
 // `GitGraphWorkTree.swift`. This file holds the endpoint and its coded
 // errors.
 //
-// The endpoint stands alone. Nothing attaches it yet: the git capability
-// does not give it in `graphQLEndpoints`, because a host would then serve it
-// at once. The `GraphQLCatalogGroup` of the namespace attaches it (step 3).
-// The git verbs of `tools.git` stay as they are.
+// The git capability does not give the endpoint in `graphQLEndpoints`,
+// because a host would then serve it at once. It gives it only as the group
+// `git` of the namespace (``GitGraph/catalogGroup``, step 3). The git verbs of
+// `tools.git` stay as they are.
 
 import Foundation
 import FoundationModelsExtras
@@ -80,6 +80,20 @@ public struct GitGraph: GraphQLEndpoint {
     /// The root resolver over the git context of the session folder.
     private let resolver: GitGraphResolver
 
+    /// The fields of the endpoint that give the content of a file, each as
+    /// `Type.field`: the diffs, the lines of a blame and the content of an
+    /// entity change. Each one runs `read file` of the `files` tool
+    /// (``FileContentMarks``).
+    static let contentFields = [
+        "GitCommit.diff", "GitStatusFile.diff", "GitBlameLine.text", "GitEntityChange.beforeContent",
+        "GitEntityChange.afterContent",
+    ]
+
+    /// The marks of the fields: the mark `read file` of each field of
+    /// ``contentFields``. The group gives the same.
+    public let fieldMarks = GraphQLFieldMarks(
+        FileContentMarks.marks(of: contentFields, tool: FileContentMarks.describingTool()))
+
     /// Makes the endpoint over a session folder.
     ///
     /// The initializer finds the repository that holds the folder one time,
@@ -90,7 +104,25 @@ public struct GitGraph: GraphQLEndpoint {
     ///   the base of a relative path. It can be a subfolder of the
     ///   repository.
     public init(root: URL) {
-        resolver = GitGraphResolver(git: GitContext(root: root))
+        self.init(context: GitContext(root: root))
+    }
+
+    /// Makes the endpoint over the git context of a capability, so that the
+    /// endpoint and the verbs read one repository.
+    ///
+    /// - Parameter context: The git context of the session folder.
+    init(context: GitContext) {
+        resolver = GitGraphResolver(git: context)
+    }
+
+    /// The root query fields of the endpoint. Each one is a field of the group
+    /// `git` with the same name.
+    static let queryFields = ["status", "branches", "branch", "commit", "commits", "changes", "blame", "diff"]
+
+    /// The group `git` of the namespace: a graph with no changes. The endpoint
+    /// has no change feed (card 01M9AX34RMMMEDS0S7HDC0CPE0).
+    public var catalogGroup: GraphQLCatalogGroup {
+        .readOnlyGraph(of: self, queryFields: Self.queryFields)
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

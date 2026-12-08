@@ -217,7 +217,7 @@ struct SessionNamesTests {
         "sessions.edit": ["updateSession", "changeSession", "renameSession"],
         "sessions.export": ["saveSession"],
         "sessions.fork": ["branchSession"],
-        "sessions.trash": ["removeSession", "deleteSession"],
+        "sessions.trash": ["removeSession", "deleteSession", "rmSession", "delSession"],
         "sessions.restore": ["untrashSession", "putBackSession"],
         "sessions.search": ["grepSessions", "findSessions"],
         "sessions.tag": ["labelSession"],

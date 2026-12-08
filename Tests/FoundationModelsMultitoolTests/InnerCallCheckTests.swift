@@ -240,7 +240,7 @@ struct InnerCallCheckTests {
         ("enable mcp server", [.change, .network], EnableMCPServer.facts),
         ("send message", [.send, .delegate], SendMessage.facts),
         ("continue external session", [.change, .delegate], ContinueExternalSession.facts),
-        ("remove mcp server", [.change, .delete], RemoveMCPServer.facts),
+        ("empty trash", [.delete], EmptyMCPServersTrash.facts),
         ("add session", [.change, .delegate], AddSession.facts),
         ("fork session", [.change, .delegate], ForkSession.facts),
         ("reply message", [.send, .delegate], ReplyMessage.facts),
@@ -272,6 +272,56 @@ struct InnerCallCheckTests {
         let missing = registry.tools.filter { _, tool in InnerCallFacts.builtInFacts(of: tool) == nil }.keys.sorted()
 
         #expect(missing == [], "built-in verbs with no facts: \(missing)")
+    }
+
+    @Test(
+        "the check sees the declared operation of a tools.<noun>.<verb> call of a snippet",
+        arguments: NounVerbCallFixtures.calls)
+    func theCheckSeesTheOperationOfAVerbCall(_ call: NounVerbCall) async throws {
+        let recorder = Recorder(denying: nil)
+        let registry = try NounVerbCallFixtures.makeBuilder().withInnerCallCheck(recorder.check).buildRegistry()
+        try #require(registry.tools[call.path] is OperationVerbTool, "paths: \(registry.tools.keys.sorted())")
+
+        _ = try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: call.snippet))
+
+        #expect(recorder.seen.map { $0.operation?.opString } == [call.operation])
+    }
+
+    /// One call of a snippet that runs no operation, with its path.
+    static let callsWithNoOperation: [(call: String, path: String)] = [
+        (#"tools.files.read({ path: "a.txt" })"#, "files.read"),
+        (#"tools.runCode("return 1;")"#, MultiTool.runCodePath),
+    ]
+
+    @Test(
+        "a built-in verb and the nested runCode run no operation, so the check sees none",
+        arguments: callsWithNoOperation)
+    func theCheckSeesNoOperation(call: String, path: String) async throws {
+        let recorder = Recorder(denying: nil)
+        let setup = try await Setup(recorder: recorder)
+
+        _ = try await setup.run("try { await \(call); } catch (error) {} return 1;")
+
+        let seen = try #require(recorder.seen.first { $0.path == path }, "seen: \(recorder.seen.map(\.path))")
+        #expect(seen.operation == nil)
+    }
+
+    @Test("a tool of one operation that a host adds has the facts and the operation of that operation")
+    func aSingleOperationToolOfTheHostHasItsFacts() async throws {
+        let recorder = Recorder(denying: nil)
+        let registry = try MultiTool.Builder(mode: .open)
+            .addGroup(named: ProbeOperationTool.group, [ProbeOperationTool()])
+            .withInnerCallCheck(recorder.check)
+            .buildRegistry()
+
+        _ = try await MultiTool(registry: registry).call(
+            arguments: RunCodeArguments(
+                code: "try { await tools.\(ProbeOperationTool.group).\(ProbeOperationTool.toolName)({}); } "
+                    + "catch (error) {} return 1;"))
+
+        let seen = try #require(recorder.seen.first, "the check saw no call")
+        #expect(seen.operation == ProbeOperationTool.descriptor)
+        #expect(seen.facts == ProbeOperationTool.descriptor.facts)
     }
 
     @Test("a call with no facts is not read-only")
@@ -377,5 +427,42 @@ struct InnerCallCheckTests {
         #expect(kinds.contains { $0 is MCPTool })
         #expect(kinds.contains { $0 is Execute })
         #expect(kinds.contains { $0 is Fetch })
+    }
+}
+
+/// A tool of a host that is one operation, which reads: a `SingleOperationTool`
+/// that is not a verb of this package. Its operation has facts that differ
+/// from the facts of a call whose facts are not known.
+private struct ProbeOperationTool: SingleOperationTool {
+    /// The group that the host adds the tool under.
+    static let group = "probe"
+
+    /// The name of the tool, which is its verb in the group.
+    static let toolName = "look"
+
+    /// The one operation of the tool.
+    static let descriptor = OperationDescriptor(
+        verb: toolName, noun: group, opString: "\(toolName) \(group)", description: "Looks at the probe.",
+        parameters: [], isReadOnly: true, facts: [.read])
+
+    /// The arguments of the tool: none.
+    @Generable
+    struct Arguments {}
+
+    /// The name of the tool: ``toolName``.
+    let name = toolName
+
+    /// The description of the tool: the description of ``descriptor``.
+    let description = descriptor.description
+
+    /// The one operation of the tool.
+    var operation: OperationDescriptor { Self.descriptor }
+
+    /// Gives an empty answer.
+    ///
+    /// - Parameter arguments: No argument.
+    /// - Returns: An empty text.
+    func call(arguments: Arguments) async throws -> String {
+        ""
     }
 }
