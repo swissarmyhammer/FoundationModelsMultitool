@@ -408,8 +408,10 @@ On a detached HEAD (a checkout of one commit), `tools.git.changes` reads
 HEAD itself, with no parent branch, and needs no `branch` argument.
 
 `GitGraph(root:)` is the `git` GraphQL endpoint: the same repository as a
-graph, with the session-folder scope. Nothing attaches it yet: the git
-capability does not give it in `graphQLEndpoints`. The schema is in
+graph, with the session-folder scope. The git capability does not give it in
+`graphQLEndpoints`. It gives it only as the group `git` of the one GraphQL
+namespace (`graphQLGroups`): a group of the form `graph`, with no changes,
+and a field for each root query field. The schema is in
 `Tests/FoundationModelsMultitoolTests/Goldens/git.graphql`.
 
 - `Query.commit(ref:)` gives one `GitCommit`, or null for a ref that names no
@@ -464,6 +466,11 @@ These are the rules of the capability:
   `environment`, and `buildRegistry()` fails.
 
 `EnvironmentCapability()` gives the same capability.
+
+The capability also gives the `environment` GraphQL endpoint (`now`, `os` and
+`variables`) as the group `environment` of the one GraphQL namespace
+(`graphQLGroups`): a group of the form `graph`, with no changes. It gives no
+endpoint in `graphQLEndpoints`, so a host serves no new endpoint.
 
 ### The MCP server registry
 

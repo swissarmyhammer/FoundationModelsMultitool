@@ -21,6 +21,7 @@
 
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
 
 /// The environment capability: one noun, and the read verbs of the process
 /// that runs the session.
@@ -54,6 +55,14 @@ public struct EnvironmentCapability: Capability {
 
     /// The one context of the session: the inputs that each verb reads.
     let context: EnvironmentContext
+
+    /// The GraphQL catalog groups of the capability: the group `environment`
+    /// of the `environment` endpoint over ``context``
+    /// (``EnvironmentGraph/catalogGroup``). The capability gives the endpoint
+    /// as a group only, and its `graphQLEndpoints` stay empty.
+    public var graphQLGroups: [GraphQLCatalogGroup] {
+        [EnvironmentGraph(context: context).catalogGroup]
+    }
 
     /// Makes the environment capability over the real process: its
     /// environment variables, the facts of its host, its clock, and its time

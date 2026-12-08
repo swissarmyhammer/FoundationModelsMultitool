@@ -114,8 +114,8 @@ struct GitGraphTests {
         #expect(problems.isEmpty, "problems: \(problems)")
     }
 
-    /// The git capability does not give the endpoint: nothing attaches it
-    /// until the group of step 3.
+    /// The git capability does not give the endpoint: it gives it only as
+    /// the group `git` (`GraphQLGraphGroupTests`).
     @Test("the git capability gives no GraphQL endpoint")
     func theGitCapabilityGivesNoEndpoint() throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
