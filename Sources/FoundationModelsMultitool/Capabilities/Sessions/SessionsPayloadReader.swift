@@ -110,6 +110,21 @@ struct SessionsPayloadReader: Sendable {
         return Self.payload(of: read)
     }
 
+    /// The op string of the operation that a payload names, before the show
+    /// of a list becomes the list: the op of the payload through the rules of
+    /// this file, or the operation that the keys of a payload with no op
+    /// choose.
+    ///
+    /// - Parameter arguments: The payload of the model, or that payload in one
+    ///   `arguments` key or in a JSON text.
+    /// - Returns: The op string, or `nil` when the payload names no operation.
+    func namedOpString(of arguments: GeneratedContent) -> String? {
+        guard case .structure(let given, _) = ParameterReader.payload(of: arguments).kind else {
+            return nil
+        }
+        return opString(of: given)
+    }
+
     // MARK: - The retired operations
 
     /// The corrective of a call of an operation that is now a field of

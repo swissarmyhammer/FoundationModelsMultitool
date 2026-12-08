@@ -49,9 +49,9 @@ struct SessionsToolReferenceTests {
     /// session.
     private static let travelName = "travel"
 
-    /// The code-mode verb name that the corrective of a reference with no
-    /// match names.
-    private static let listSessionsVerb = "listSessions"
+    /// The call of the code-mode verb `list` that the corrective about a
+    /// session id names. `listSessions` is no name of the verb.
+    private static let listSessionsVerb = "Call list (op `list sessions`)"
 
     /// The words of the corrective of an ambiguous reference.
     private static let ambiguousWords = "names more than one session"

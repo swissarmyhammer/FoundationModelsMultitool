@@ -552,7 +552,7 @@ func streamAnswer(of session: any RoutedSession, prompt: String) async throws ->
             .elicitationRequested, .elicitationCompleted, .elicitationEnded, .runMessage, .runProgress,
             .runSettled, .generationCall, .submissionStarted, .submissionEnded, .answered,
             .answerFailed, .mailDeliveryPaused, .toolDisplay, .mailDelivered, .cancelled, .signalDone, .lost,
-            .workStarted, .workEnded, .ruleDenied:
+            .workStarted, .workEnded, .ruleDenied, .toolsChanged:
             // `.toolStatus` here is the residue of the three status cases
             // handled above. `.toolInvocation` carries the open/close record
             // of each call, and `.entryRecorded` announces a transcript entry;
@@ -587,6 +587,8 @@ func streamAnswer(of session: any RoutedSession, prompt: String) async throws ->
             // runner grades no session state. `.ruleDenied` tells that a rule
             // stopped an action; the tool gives the denial as the result of its
             // call, and `.toolStatus` above already records that result.
+            // `.toolsChanged` tells that the session applied a changed tool
+            // list, and no scenario here changes the tools of its session.
             break
         }
     }

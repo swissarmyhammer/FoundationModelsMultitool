@@ -142,6 +142,13 @@ same path guard and the same change journal:
   and the others of this table.
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
   `excludePatterns` of the host, as their verbs do.
+- `tools.files.glob` and `Query.glob` give one page of the matching files,
+  newest first. `first` is the size of the page: the default is 10, and there
+  is no maximum. Send the `nextCursor` of a page as `after` to get the next
+  page. `total` counts each match of the whole search. Each page walks and
+  sorts the whole folder tree again. A bad `first` or `after` gives the shared
+  page codes: the correction of the verb starts with `INVALID_PAGE_SIZE: ` or
+  `INVALID_CURSOR: `, and the endpoint gives the code.
 - An error of the endpoint has one of these codes:
 
   | Code | The cause |
@@ -151,6 +158,8 @@ same path guard and the same change journal:
   | `FILE_READ_ONLY` | A mutation on a read-only session. |
   | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
   | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
+  | `INVALID_PAGE_SIZE` | `first` of `glob` is below 1. The same code as each page of the other nouns. |
+  | `INVALID_CURSOR` | `after` of `glob` is not a cursor of this search. The same code as each page of the other nouns. |
   | `FILE_UNREADABLE` | The file is there, but it cannot be read. |
   | `GIT_FAILED` | The git repository of the session folder cannot be read. |
   | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the files again. |
@@ -1121,25 +1130,35 @@ with `addTool`, with `addGroup(named:_:)`, or inside a `Capability`. No new
 builder method is necessary.
 
 `MultiTool` expands the tool into one verb for each operation. Each verb renders
-at `tools.<toolName>.<verbNoun>`, and the op string `tag note` becomes the verb
-`tagNote`. The notes fixture in
+at `tools.<toolName>.<verb>`, with the model name of the operation
+(`ModelOperationName` of Extras), the same name as the `op` choice of the tool.
+When the noun of the operation is the noun of the tool, in either number, the
+name is the verb alone: `tag note` in the tool `notes` is `tools.notes.tag`.
+Else the name has the verb and the noun: `read inbox` in the tool `sessions` is
+`tools.sessions.readInbox`. When two operations of one tool get the same name,
+each one keeps the verb and the noun. Another spelling of the name is not an
+alias: `tools.sessions.listSessions` and `tools.sessions.tagSession` get the
+unknown-name answer, which names the search. A verb synonym of the noun table
+stays a name of its verb, with the noun: `tools.sessions.checkSession` is
+`tools.sessions.show`, and `tools.sessions.renameSession` is
+`tools.sessions.edit`. The notes fixture in
 `Tests/FoundationModelsMultitoolTests/Fixtures/OperationToolFixtures.swift` has
 five operations, and they render as these five declarations:
 
 ```ts
-declare function addNote(args: { title: string; body?: string; tags?: string[] }): Promise<object>;
-declare function getNote(args: { id: string }): Promise<object>;
-declare function listNote(args: { tag?: string }): Promise<object>;
-declare function deleteNote(args: { id: string }): Promise<object>;
-declare function tagNote(args: { id: string; tag: string; priority?: "low" | "medium" | "high" }): Promise<object>;
+declare function add(args: { title: string; body?: string; tags?: string[] }): Promise<object>;
+declare function get(args: { id: string }): Promise<object>;
+declare function list(args: { tag?: string }): Promise<object>;
+declare function delete(args: { id: string }): Promise<object>;
+declare function tag(args: { id: string; tag: string; priority?: "low" | "medium" | "high" }): Promise<object>;
 ```
 
 These are the rules of the surface:
 
 - A verb takes the other names of its arguments from the alias table of the
   noun of its operation, as the operation tool does: for example
-  `tools.sessions.exportSession({ filepath: "notes/x.md" })` writes
-  `notes/x.md`, and `tools.mcpServers.addMcpServer({ cmd })` gives the
+  `tools.sessions.export({ filepath: "notes/x.md" })` writes
+  `notes/x.md`, and `tools.mcpServers.add({ cmd })` gives the
   `command`. The verbs of the package read their tables too: `tools.shell.execute`
   takes `cwd`, `dir`, `directory`, `workdir`, `workingdir` and `cd` for
   `workingDirectory`, and `cmd`, `script` and `commandline` for `command`.
@@ -1166,10 +1185,10 @@ run accepts it over the verbs above. A sample snippet from `searchTools` can
 have the same shape:
 
 ```js
-const notes = await tools.notes.listNote({});
+const notes = await tools.notes.list({});
 const hits = notes.filter((note) => note.body.includes("Friday"));
 for (const note of hits) {
-  await tools.notes.tagNote({ id: note.id, tag: "due" });
+  await tools.notes.tag({ id: note.id, tag: "due" });
 }
 return hits.map((note) => note.id);
 ```

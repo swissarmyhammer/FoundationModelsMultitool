@@ -1,5 +1,5 @@
 // The pages of the `git` GraphQL endpoint (task `^21ch58j`): one
-// `<Item>Page { items nextCursor }` type for each list, with the arguments
+// `<Item>Page { items nextCursor total }` type for each list, with the arguments
 // `first` and `after` of the Extras conventions (`GraphQLPage`, `ListPaging`).
 //
 // Two kinds of list give pages:
@@ -11,6 +11,10 @@
 // - A list that the endpoint holds whole: the branches, the changed files and
 //   the entity changes of a diff. `ListPaging.page(of:id:order:request:)`
 //   cuts the page.
+//
+// The page of a list that the endpoint holds whole has `total`. The page of
+// a list that a git verb pages itself has a null `total`: a count is a walk
+// of the whole log.
 
 import Foundation
 import FoundationModelsExtras
@@ -24,9 +28,10 @@ struct GitGraphPage<Item: Sendable>: Sendable {
     /// The cursor of the next page, or `nil` on the last page.
     let nextCursor: String?
 
-    /// The number of the items of the whole list, or `nil` for a list that
-    /// a git verb pages itself and does not count.
-    var total: Int?
+    /// The count of the items that match the request (`Page.total`), or
+    /// `nil` when the list cannot count them with no extra read: a list that
+    /// a git verb pages itself stops its read at the end of the page.
+    let total: Int?
 }
 
 extension GitGraphPage {
@@ -112,7 +117,10 @@ extension GitGraphAPI {
             Field(GraphQLPage.itemsField, at: \.items).description("The items of the page, in the order of the list.")
             Field(GraphQLPage.nextCursorField, at: \.nextCursor)
                 .description("The cursor of the next page, for the argument after. Null on the last page.")
-            Field(GraphQLPage.totalField, at: \.total).description(PageTotal.text)
+            Field(GraphQLPage.totalField, at: \.total)
+                .description(
+                    "The count of the items that match the request, when the list can count them with no extra "
+                        + "read. Null when it cannot.")
         }
         .description(description)
     }

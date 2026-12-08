@@ -191,18 +191,18 @@ struct SessionsRecapTests {
 
     // MARK: - Code mode
 
-    /// What the snippet reports about `listSessions` and `checkSession`.
+    /// What the snippet reports about `list` and `checkSession`.
     private struct SnippetReport: Decodable {
-        /// What `listSessions` gave.
+        /// What `list` gave.
         let listed: String
 
         /// What `checkSession` gave.
         let checked: String
     }
 
-    /// In code mode, `tools.sessions.listSessions` and
+    /// In code mode, `tools.sessions.list` and
     /// `tools.sessions.checkSession` give the recap, as the tool does.
-    @Test("tools.sessions.listSessions and checkSession give the recap in a runCode snippet")
+    @Test("tools.sessions.list and checkSession give the recap in a runCode snippet")
     func theVerbsGiveTheRecapInASnippet() async throws {
         let setup = try Setup(recap: Self.recap)
         let multiTool = MultiTool(
@@ -211,7 +211,7 @@ struct SessionsRecapTests {
         let output = try await multiTool.call(
             arguments: RunCodeArguments(
                 code: """
-                    const listed = await tools.sessions.listSessions({});
+                    const listed = await tools.sessions.list({});
                     const checked = await tools.sessions.checkSession({ id: "\(setup.session.id.ulidString)" });
                     return { listed, checked };
                     """))

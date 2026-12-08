@@ -40,9 +40,7 @@ struct FetchArguments {
     var url: String
 
     /// The format name, or `nil` for `markdown`.
-    @Guide(
-        description:
-            "The format of the content: markdown (the default), text with no markdown marks, or raw with no change.")
+    @Guide(description: FetchArguments.formatGuide)
     var format: String?
 
     /// The character offset of the window, or `nil` for 0.
@@ -82,6 +80,11 @@ extension FetchArguments {
     /// The generation schema and the verb's own bound check read this one
     /// value, thus the two cannot disagree.
     static let minimumMaxCharacters = 1
+
+    /// The guide of `format`. The `read web` operation of ``WebTool`` reads
+    /// the same text.
+    static let formatGuide =
+        "The format of the content: markdown (the default), text with no markdown marks, or raw with no change."
 }
 
 /// The result of `tools.web.fetch`: one window of the page, or the
@@ -173,6 +176,32 @@ extension Fetch {
     ///   argument or a failed fetch. The content fits in the budget of the
     ///   call, when the host gives one.
     func call(arguments: FetchArguments) async throws -> FetchResult {
+        try await window(arguments, paging: Self.offsetPaging)
+    }
+
+    /// The paging of this verb: the mark of a cut names `offset`, and the
+    /// reader of the call gets the JSON text of the result.
+    private static let offsetPaging = FetchPaging(
+        readingOn: { offset in "Call \(verb) with offset \(offset) to read on." },
+        text: { result in result.generatedContent.jsonString })
+
+    /// Checks the arguments, fetches the page, and gives one window of it, or
+    /// the correction that says why there is none. The content of a direct
+    /// call fits in the budget of the call, as `paging` gives the result to
+    /// its reader.
+    ///
+    /// ``call(arguments:)`` gives the paging of this verb. The `read web`
+    /// operation of ``WebTool`` gives its own paging, whose mark names a
+    /// cursor.
+    ///
+    /// - Parameters:
+    ///   - arguments: The URL, the format, and the window.
+    ///   - paging: The sentence of the mark of a cut, and the text that the
+    ///     reader of the call gets.
+    /// - Returns: The window, or the correction. Nothing here throws for a bad
+    ///   argument or a failed fetch.
+    /// - Throws: `CancellationError` when the task of the call is cancelled.
+    func window(_ arguments: FetchArguments, paging: FetchPaging) async throws -> FetchResult {
         let budget = ToolContext.current?.modelTextBudget
         let corrective: (String) -> FetchResult = { message in Self.corrective(message, url: arguments.url) }
         let byteLimit = context.fetcher.policy.maxBytes
@@ -183,7 +212,7 @@ extension Fetch {
             )
             .resolve(corrective: corrective) { window in Self.result(of: window, byteLimit: byteLimit) }
         }
-        return try await Self.fitting(result, from: arguments.offset ?? 0, in: budget)
+        return try await Self.fitting(result, from: arguments.offset ?? 0, in: budget, paging: paging)
     }
 
     /// Makes the content of a window fit in the budget of a direct call.
@@ -196,18 +225,19 @@ extension Fetch {
     ///   - result: The full result.
     ///   - offset: The character offset of the window.
     ///   - budget: The budget of the call, or `nil` for no limit.
+    ///   - paging: The sentence of the mark, and the text that must fit.
     /// - Returns: The result for the reader of the call.
     /// - Throws: `CancellationError` when the task of the call is cancelled.
     private static func fitting(
-        _ result: FetchResult, from offset: Int, in budget: ModelTextBudget?
+        _ result: FetchResult, from offset: Int, in budget: ModelTextBudget?, paging: FetchPaging
     ) async throws -> FetchResult {
         try await ModelTextRoom.fit(result, in: budget) { room in
-            guard try await !room.holds(result.generatedContent.jsonString) else { return result }
+            guard try await !room.holds(paging.text(result)) else { return result }
             let part = ModelTextRoom.Part(text: result.content) {
-                "Call \(verb) with offset \(pageOffset(of: $0, in: result, from: offset)) to read on."
+                paging.readingOn(pageOffset(of: $0, in: result, from: offset))
             }
             let texts = try await room.fitting([part]) {
-                showing($0[0], of: result, from: offset).generatedContent.jsonString
+                paging.text(showing($0[0], of: result, from: offset))
             }
             return showing(texts[0], of: result, from: offset)
         }
@@ -320,6 +350,20 @@ extension Fetch {
             url: url, status: 0, contentType: "", title: nil, content: "", totalCharacters: 0, nextOffset: nil,
             notes: nil, correction: message)
     }
+}
+
+/// How a read of a page tells its reader where the rest of the page starts.
+///
+/// `tools.web.fetch` names the character offset of the rest. The `read web`
+/// operation of ``WebTool`` names a cursor that holds the same offset.
+struct FetchPaging: Sendable {
+    /// The sentence at the end of a cut content, from the character offset
+    /// of the rest of the page.
+    let readingOn: @Sendable (Int) -> String
+
+    /// The text that the reader of the call gets for a result. A cut keeps
+    /// this text in the budget of the call.
+    let text: @Sendable (FetchResult) -> String
 }
 
 /// One checked request of the page reader.

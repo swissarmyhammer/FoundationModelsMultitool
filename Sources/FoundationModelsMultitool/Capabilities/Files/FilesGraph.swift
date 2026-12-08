@@ -95,6 +95,10 @@ public struct FilesGraph: GraphQLEndpoint {
     /// feeds.
     let changes: FilesGraphChangeFeed
 
+    /// The marks of the fields: the marks of the group `files`
+    /// (``marks(of:)``). The gate reads them, and the group gives the same.
+    public private(set) var fieldMarks: GraphQLFieldMarks
+
     /// Makes the endpoint over the file context of a files capability.
     ///
     /// - Parameters:
@@ -104,6 +108,8 @@ public struct FilesGraph: GraphQLEndpoint {
     init(context: FileContext, watch: @escaping FolderTreeWatch.Starter = FolderTreeWatch.fileSystemEvents) {
         resolver = FilesGraphResolver(context: context)
         changes = FilesGraphChangeFeed(context: context, watch: watch, capacity: Self.changeLogCapacity)
+        fieldMarks = .none
+        fieldMarks = Self.marks(of: group(marks: .none))
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

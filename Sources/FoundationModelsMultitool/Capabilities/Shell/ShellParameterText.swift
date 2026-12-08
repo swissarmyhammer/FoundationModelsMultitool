@@ -2,10 +2,12 @@
 // verbs of `tools.shell` and the operations of the `shell` tool share.
 //
 // A verb and an operation that take the same parameter read the same text
-// here, thus the two surfaces tell the model the same rule.
+// here, thus the two surfaces tell the model the same rule. The texts of a
+// line range (`start` and `end`) are in `LineRange`, because `read file`
+// takes them too.
 
 /// The `@Guide` texts of the parameters of the shell verbs (`Execute`,
-/// `GetLines`, `GrepHistory`) and of the operations of ``ShellTool``.
+/// `GrepHistory`) and of the operations of ``ShellTool``.
 enum ShellParameterText {
     /// The command line that goes to `sh -c`.
     static let command = "The shell command to run."
@@ -27,12 +29,6 @@ enum ShellParameterText {
     /// The commandID of `read shell`: the identifier that `run shell` gave.
     static let readCommandID =
         "The commandID of the command whose output to read — the identifier run shell answered with."
-
-    /// The first line number of a read.
-    static let start = "The first line number to read. Omit it to read from the first line."
-
-    /// The last line number of a read.
-    static let end = "The last line number to read. Omit it to read to the last line."
 
     /// The pattern of a search.
     static let pattern =

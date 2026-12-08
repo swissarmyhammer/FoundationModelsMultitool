@@ -14,37 +14,36 @@
 // `FileWalker`, and a corrective result stays in band, never thrown.
 
 import Foundation
+import FoundationModelsExtras
 
-/// The successful matches of one glob: the matching paths, newest first.
+/// One page of the matches of one glob: the matching paths, newest first.
 ///
 /// The ``files`` are paths relative to the session root, or absolute for a
 /// file in another root of the session, sorted by modification time with the
-/// most recently modified first; ``total`` is the
-/// full count of matching files found (before any cap), and ``capped``
-/// reports whether that total exceeded the engine's result cap so ``files``
-/// is a strict prefix of the matches rather than the whole set. When
-/// ``capped`` is `true`, ``files`` carries exactly the cap's worth of the
-/// newest matches.
+/// most recently modified first. They are one page of the whole sorted list
+/// (``ListPaging``); ``total`` counts each match of the whole list, and
+/// ``nextCursor`` gives the next page while more matches follow.
 struct GlobMatches: Encodable, Sendable {
     /// The glob pattern that produced these matches.
     let pattern: String
 
-    /// The matching paths, most recently modified first: relative to the
-    /// session root, and absolute for a file in another root of the session.
+    /// The matching paths of the page, most recently modified first: relative
+    /// to the session root, and absolute for a file in another root of the
+    /// session.
     let files: [String]
 
-    /// The total number of matching files found, before any cap is applied.
+    /// The number of matching files of the whole list, not of this page.
     let total: Int
 
-    /// Whether ``total`` exceeded the result cap, so ``files`` is a truncated prefix.
-    let capped: Bool
+    /// The cursor of the next page, or `nil` on the last page.
+    let nextCursor: String?
 }
 
 /// The outcome of one glob: either the matches or a corrective message.
 ///
 /// The engine follows the upstream *return-don't-throw* convention (the same
-/// convention ``PathViolation`` and ``ParseFailure`` embody): an over-length
-/// pattern, an invalid glob, an unscoped broad pattern, a rejected search
+/// convention ``PathViolation`` and ``ParseFailure`` embody): a page size
+/// below 1 or a cursor of another search, an invalid glob, an unscoped broad pattern, a rejected search
 /// root, or a missing directory is surfaced as a ``corrective(_:)`` message
 /// the model reads and acts on within the same answer. The engine never
 /// throws it. A thrown error ends the answer. Thus every recoverable
@@ -71,53 +70,35 @@ enum GlobOutput: CorrectiveEncodable, Sendable {
 
 /// Finds files whose relative path matches a glob pattern, newest first.
 ///
-/// The engine validates the pattern (length, syntax, and — when the walk is
+/// The engine validates the pattern (syntax, and — when the walk is
 /// unscoped by a `path` — the broad-pattern guard), resolves and bounds the
 /// search root through the context's ``PathGuard`` (refusing the filesystem
 /// root), enumerates candidate files (via the libgit2 listing of the
 /// repository when a repository is present and gitignore is respected, else
 /// a plain `FileManager` walk),
-/// matches each candidate against the pattern, and returns the paths of the
-/// matches (see ``GlobMatches/files``) sorted by modification time with the
-/// newest first.
+/// matches each candidate against the pattern, sorts the matches by
+/// modification time with the newest first, and returns one page of that
+/// whole sorted list (see ``GlobMatches``).
 ///
-/// The result cap is injected through ``init(maxResults:)`` so tests can
-/// drive the capping path with a small value; when the number of matches
-/// exceeds the cap, exactly the cap's worth of the newest matches is
-/// returned and ``GlobMatches/capped`` is set. Every recoverable failure is
-/// returned as ``GlobOutput/corrective(_:)``; nothing here throws.
+/// **The cost of one page.** Each call walks the whole search root and sorts
+/// each match, then cuts one page: the listing holds the path of each
+/// candidate file, and the engine holds one ``Match`` for each matching file
+/// until the call returns. Thus the memory and the time of one page grow
+/// with the size of the tree, not with the size of the page. Every
+/// recoverable failure is returned as ``GlobOutput/corrective(_:)``; nothing
+/// here throws.
 struct GlobEngine: Sendable {
-    // MARK: Configuration
-
-    /// The default maximum number of matching files returned, matching the Rust `files` tool.
-    static let defaultMaximumResults = 10_000
-
-    /// The maximum accepted pattern length in characters, matching the Rust `files` tool.
-    private static let maximumPatternLength = 1000
-
-    /// The maximum number of matching files this engine returns before capping.
-    private let maximumResults: Int
-
-    /// Creates a glob engine with a result cap.
-    ///
-    /// - Parameter maxResults: the maximum number of matching files to return;
-    ///   defaults to the 10,000-file cap of the Rust `files` tool. This is the
-    ///   injectable seam tests use with a small value to exercise capping.
-    init(maxResults: Int = defaultMaximumResults) {
-        self.maximumResults = maxResults
-    }
-
     // MARK: Execution
 
     /// Finds the files matching `pattern` and returns them newest first, or a corrective message.
     ///
-    /// Validates the pattern length, the pattern syntax, and — when `path` is
+    /// Validates the pattern syntax and — when `path` is
     /// `nil` — the broad-pattern guard; resolves and bounds the search root
     /// through `context`'s ``PathGuard`` (refusing the filesystem root and a
     /// nonexistent directory); enumerates candidate files; matches each against
     /// the pattern (filename-only for a pattern with no `/` and no `**`, else the
-    /// relative path); and returns the paths of the matches (see ``GlobMatches/files``)
-    /// sorted by modification time, newest first, capped at ``init(maxResults:)``.
+    /// relative path); sorts the matches by modification time, newest first;
+    /// and returns the page of that whole sorted list that `page` asks for.
     ///
     /// - Parameters:
     ///   - pattern: the glob pattern to match.
@@ -128,18 +109,23 @@ struct GlobEngine: Sendable {
     ///     turn off the host exclude patterns of `context`: the model sets
     ///     this argument, but the host patterns are the rule of the host,
     ///     and the model must not turn them off.
+    ///   - page: the size of the page and the cursor of the page before;
+    ///     the default is the first page of ``ListPaging/defaultSize`` files.
     ///   - context: the shared session context supplying the path guard,
     ///     the root, and the host exclude patterns.
-    /// - Returns: the ``GlobOutput/content(_:)`` matches on success, or a
+    /// - Returns: the ``GlobOutput/content(_:)`` page on success, or a
     ///   ``GlobOutput/corrective(_:)`` message the model can act on.
     func run(
         pattern: String,
         path: String? = nil,
         caseSensitive: Bool = false,
         respectGitIgnore: Bool = true,
+        page: PageArguments = PageArguments(),
         in context: FileContext
     ) async -> GlobOutput {
-        await Self.prepare(pattern: pattern, path: path, in: context)
+        let list = Self.pageList(
+            pattern: pattern, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore)
+        return await Self.prepare(pattern: pattern, path: path, page: page, list: list, in: context)
             .resolveAsync(corrective: GlobOutput.corrective) { prepared in
                 let matches = await Self.collectMatches(
                     compiled: prepared.compiled,
@@ -151,11 +137,82 @@ struct GlobEngine: Sendable {
                     roots: context.pathGuard.allWorkspaceRoots
                 )
 
-                let total = matches.count
-                let capped = total > maximumResults
-                let files = (capped ? Array(matches.prefix(maximumResults)) : matches).map(\.resultPath)
-                return .content(GlobMatches(pattern: pattern, files: files, total: total, capped: capped))
+                return Self.cut(matches, pattern: pattern, request: prepared.request, list: list)
             }
+    }
+
+    // MARK: Pages
+
+    /// The name of the list of a glob, in the identity of its cursors.
+    private static let pageListName = "glob"
+
+    /// The identity of the list of one glob: each argument that changes the
+    /// set or the order of its matches. A cursor of another list gives
+    /// ``PageError/invalidCursor``.
+    ///
+    /// - Parameters:
+    ///   - pattern: the glob pattern.
+    ///   - path: the requested search directory, or `nil` for the session root.
+    ///   - caseSensitive: whether matching is case-sensitive.
+    ///   - respectGitIgnore: whether a present repository's ignore rules are honored.
+    /// - Returns: the identity of the list.
+    static func pageList(
+        pattern: String, path: String?, caseSensitive: Bool, respectGitIgnore: Bool
+    ) -> PageList {
+        PageList(
+            pageListName,
+            parts: [
+                FilesToolAnswer.listPart(pattern), FilesToolAnswer.listPart(path),
+                FilesToolAnswer.listPart(caseSensitive), FilesToolAnswer.listPart(respectGitIgnore),
+            ])
+    }
+
+    /// Checks the page of one glob, before the walk: the size and the cursor.
+    ///
+    /// A caller that gives the shared page codes (an endpoint) calls it before
+    /// the search, thus the error keeps its type; ``run(pattern:path:caseSensitive:respectGitIgnore:page:in:)``
+    /// calls it too and gives the error as a correction.
+    ///
+    /// - Parameters:
+    ///   - page: the size of the page and the cursor of the page before.
+    ///   - list: the identity of the list, which the cursor must name.
+    /// - Returns: the request of the page.
+    /// - Throws: ``PageError/pageSizeBelowOne`` for a size below 1, and
+    ///   ``PageError/invalidCursor`` for a text that is not a cursor or a
+    ///   cursor of another list.
+    static func pageRequest(_ page: PageArguments, in list: PageList) throws(PageError) -> PageRequest {
+        let request = try page.request()
+        _ = try request.after(in: list)
+        return request
+    }
+
+    /// The order of the matches: the newest modification first, and for one
+    /// modification time, the path in descending order.
+    private static let newestFirst = PageOrder<Match>(descending: true) { match in
+        .integer(match.modificationMilliseconds)
+    }
+
+    /// Cuts the page that `request` asks for from the whole sorted list.
+    ///
+    /// - Parameters:
+    ///   - matches: each match, sorted in ``newestFirst``.
+    ///   - pattern: the glob pattern of the search.
+    ///   - request: the size of the page and the cursor of the page before.
+    ///   - list: the identity of the list.
+    /// - Returns: the page, or the correction of a cursor of another list.
+    private static func cut(
+        _ matches: [Match], pattern: String, request: PageRequest, list: PageList
+    ) -> GlobOutput {
+        do throws(PageError) {
+            let page = try ListPaging.page(
+                of: matches, id: \.resultPath, order: newestFirst, request: request, list: list)
+            return .content(
+                GlobMatches(
+                    pattern: pattern, files: page.items.map(\.resultPath), total: matches.count,
+                    nextCursor: page.nextCursor))
+        } catch {
+            return .corrective(pageErrorMessage(error))
+        }
     }
 
     // MARK: Input validation
@@ -165,45 +222,57 @@ struct GlobEngine: Sendable {
     /// Every pre-search check produces the same thing — one corrective string —
     /// so they share one error type, ``CorrectiveRejection``. It conforms to
     /// ``CorrectiveFailure``, which is what lets
-    /// ``run(pattern:path:caseSensitive:respectGitIgnore:in:)`` unwrap them
+    /// ``run(pattern:path:caseSensitive:respectGitIgnore:page:in:)`` unwrap them
     /// through the shared ``Swift/Result/resolveAsync(corrective:then:)`` rather
     /// than its own `switch`. ``PathViolation`` is deliberately not reused:
     /// only one of these rejections is about a path.
     private typealias Rejection = CorrectiveRejection
 
-    /// The validated inputs of one search: the compiled pattern and where to walk.
+    /// The validated inputs of one search: the compiled pattern, where to
+    /// walk, and the page to cut.
     private struct PreparedSearch {
         /// The compiled glob pattern to match candidates against.
         let compiled: GlobPattern
 
         /// The canonical directory the walk starts from.
         let walkRoot: URL
+
+        /// The size of the page and the cursor of the page before.
+        let request: PageRequest
     }
 
     /// Validates and compiles the pattern and resolves the search root, or rejects.
     ///
-    /// Holds *all* of the pre-search branching — the length cap, the
+    /// Holds *all* of the pre-search branching — the page request, the
     /// broad-pattern guard, glob compilation, and search-root resolution — so
     /// the caller is left with a single success/failure fork ahead of the walk
-    /// rather than four checks interleaved with it.
+    /// rather than four checks interleaved with it. A bad page fails here,
+    /// before the walk, thus it costs no walk.
     ///
     /// Checks run in that order and stop at the first failure, because a
-    /// corrective is one message: reporting the length cap *and* a bad search
+    /// corrective is one message: reporting a broad pattern *and* a bad search
     /// root would be one message the model cannot act on cleanly.
     ///
     /// - Parameters:
     ///   - pattern: the raw glob pattern.
     ///   - path: the requested search directory, or `nil` for the session root.
+    ///   - page: the size of the page and the cursor of the page before.
+    ///   - list: the identity of the list, which the cursor must name.
     ///   - context: the shared session context supplying the path guard and root.
     /// - Returns: `.success` with the ``PreparedSearch``, or `.failure` with the
     ///   first ``Rejection``.
     private static func prepare(
         pattern: String,
         path: String?,
+        page: PageArguments,
+        list: PageList,
         in context: FileContext
     ) -> Result<PreparedSearch, Rejection> {
-        guard pattern.count <= maximumPatternLength else {
-            return .failure(Rejection(correctiveMessage: patternTooLongMessage))
+        let request: PageRequest
+        do throws(PageError) {
+            request = try pageRequest(page, in: list)
+        } catch {
+            return .failure(Rejection(correctiveMessage: pageErrorMessage(error)))
         }
         guard path != nil || !isBroad(pattern) else {
             return .failure(Rejection(correctiveMessage: broadPatternMessage(pattern)))
@@ -213,7 +282,7 @@ struct GlobEngine: Sendable {
         }
         return resolveSearchRoot(path: path, in: context)
             .mapError { Rejection(correctiveMessage: $0.correctiveMessage) }
-            .map { PreparedSearch(compiled: compiled, walkRoot: $0) }
+            .map { PreparedSearch(compiled: compiled, walkRoot: $0, request: request) }
     }
 
     // MARK: Search-root resolution
@@ -243,22 +312,27 @@ struct GlobEngine: Sendable {
 
     // MARK: Matching
 
-    /// A matching file: its path in the result and its modification date.
-    private struct Match {
+    /// A matching file: its path in the result and its modification time.
+    private struct Match: Sendable {
         /// The matching file's path in the result, in the form of ``GlobMatches/files``.
         let resultPath: String
 
-        /// The matching file's modification date, used to order results.
-        let modificationDate: Date
+        /// The matching file's modification time in milliseconds since 1970,
+        /// the order value of its page cursor.
+        let modificationMilliseconds: Int64
     }
+
+    /// The number of milliseconds in one second.
+    private static let millisecondsPerSecond = 1000.0
 
     /// Collects and orders the files under `walkRoot` matching the compiled pattern.
     ///
     /// Enumerates candidate files, matches each against the pattern relative to
     /// `walkRoot` (filename-only or full relative path per the pattern's shape),
     /// keeps the paths of the matches in the result paired with their
-    /// modification dates, and sorts them by date descending with a path
-    /// tie-break so the order is deterministic.
+    /// modification times, and sorts them in ``newestFirst``: by time
+    /// descending, with a descending path tie-break, the order that the page
+    /// cursor needs.
     ///
     /// - Parameters:
     ///   - compiled: the compiled glob pattern.
@@ -292,13 +366,14 @@ struct GlobEngine: Sendable {
             },
             build: { absolute, shownPath -> Match? in
                 guard let date = modificationDate(ofAbsolute: absolute) else { return nil }
-                return Match(resultPath: shownPath, modificationDate: date)
+                let milliseconds = (date.timeIntervalSince1970 * millisecondsPerSecond).rounded(.down)
+                return Match(resultPath: shownPath, modificationMilliseconds: Int64(milliseconds))
             }
         )
         matches.sort { lhs, rhs in
-            lhs.modificationDate == rhs.modificationDate
-                ? lhs.resultPath < rhs.resultPath
-                : lhs.modificationDate > rhs.modificationDate
+            lhs.modificationMilliseconds == rhs.modificationMilliseconds
+                ? lhs.resultPath > rhs.resultPath
+                : lhs.modificationMilliseconds > rhs.modificationMilliseconds
         }
         return matches
     }
@@ -386,9 +461,13 @@ struct GlobEngine: Sendable {
 
     // MARK: Corrective messages
 
-    /// The corrective message naming the pattern-length cap.
-    private static var patternTooLongMessage: String {
-        "The `pattern` parameter must be at most \(maximumPatternLength) characters."
+    /// The corrective message of a page that cannot be cut: the shared code
+    /// of the error, then its text, as each page of a tool gives it.
+    ///
+    /// - Parameter error: the page error.
+    /// - Returns: the corrective message.
+    private static func pageErrorMessage(_ error: PageError) -> String {
+        "\(error.code): \(error.message)"
     }
 
     /// A corrective message telling the caller to scope a broad pattern with a `path`.

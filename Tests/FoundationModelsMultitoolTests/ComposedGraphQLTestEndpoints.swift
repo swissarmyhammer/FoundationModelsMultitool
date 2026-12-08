@@ -2,6 +2,7 @@ import FoundationModelsExtras
 import Graphiti
 import GraphQL
 import Synchronization
+import ULID
 
 @testable import FoundationModelsMultitool
 
@@ -14,7 +15,8 @@ import Synchronization
 
 /// What the test packages of one case saw: each document and its variables,
 /// each viewer, each write in its order, each session of an endpoint
-/// resolver, and each completion token of the tool context in a resolver.
+/// resolver, and each completion token and session of the tool context in a
+/// resolver.
 final class CompositionProbe: Sendable {
     /// One document that a package endpoint ran.
     struct Run: Sendable {
@@ -48,6 +50,9 @@ final class CompositionProbe: Sendable {
 
         /// The completion token of `ToolContext.current` in each resolver that reads it.
         var completionTokens: [String?] = []
+
+        /// The session of `ToolContext.current` in each resolver that reads it.
+        var contextSessions: [ULID?] = []
     }
 
     /// The records now.
@@ -228,9 +233,12 @@ struct CompositionNotesResolver: Sendable {
     /// The probe of the case.
     let probe: CompositionProbe
 
-    /// Resolves `Query.notes`: the first notes, and the completion token of the tool context.
+    /// Resolves `Query.notes`: the first notes, and the completion token and the session of the tool context.
     func notes(context _: CompositionContext, arguments: CompositionFirstArguments) -> CompositionNotePage {
-        probe.record { records in records.completionTokens.append(ToolContext.current?.completionToken) }
+        probe.record { records in
+            records.completionTokens.append(ToolContext.current?.completionToken)
+            records.contextSessions.append(ToolContext.current?.sessionID)
+        }
         return CompositionNotePage(items: Array(Self.notes.prefix(arguments.first ?? Self.notes.count)))
     }
 
@@ -540,10 +548,14 @@ enum CompositionGroups {
     ///   - probe: The probe of the case.
     ///   - transaction: The transaction of each call of the package in `extensions.txn`, or `nil` for none.
     ///   - fieldMarks: The marks of the root fields of the package. The default has none.
+    ///   - declaresPin: `true` when the group declares `pin` as an extra field with its verb and its noun
+    ///     (`GraphQLCatalogGroup.ExtraField`), and `false` when the hand map of extra fields holds it. The default is
+    ///     `false`.
     /// - Returns: The group.
     /// - Throws: An error of the schema builder of the package.
     static func notes(
-        probe: CompositionProbe, transaction: String? = nil, fieldMarks: GraphQLFieldMarks = .none
+        probe: CompositionProbe, transaction: String? = nil, fieldMarks: GraphQLFieldMarks = .none,
+        declaresPin: Bool = false
     ) throws -> GraphQLCatalogGroup {
         let endpoint = CompositionEndpoint(
             name: "notes",
@@ -559,12 +571,21 @@ enum CompositionGroups {
                 ],
                 mutation: [GraphQLCatalogGroup.Standard.add: "addNote", GraphQLCatalogGroup.Standard.trash: "trashNote"]
             ),
-            extraFields: GraphQLCatalogGroup.Fields(query: ["node": "node"], mutation: ["pin": "pinNote"]),
+            extraFields: GraphQLCatalogGroup.Fields(
+                query: ["node": "node"], mutation: declaresPin ? [:] : [pinField: pinPackageField]),
+            declaredExtraFields: declaresPin
+                ? [.init(root: .mutation, packageField: pinPackageField, verb: pinField, noun: "note")] : [],
             fieldAliases: [
                 GraphQLCatalogGroup.Standard.trash: ["delete", "discard", "pin"], "pin": ["discard"],
             ],
             feeds: GraphQLCatalogGroup.feeds(ofGroup: "notes", extraFeeds: ["pins"]))
     }
+
+    /// The name of the extra field `pin` of the `notes` group.
+    static let pinField = "pin"
+
+    /// The root field of the package of the extra field `pin` of the `notes` group.
+    static let pinPackageField = "pinNote"
 
     /// The `tags` group: `list` and `add`, and no feed.
     ///
@@ -592,18 +613,20 @@ enum CompositionGroups {
     ///   - endpoint: The endpoint of the package.
     ///   - probe: The probe of the case.
     ///   - fields: The standard fields.
-    ///   - extraFields: The extra fields.
+    ///   - extraFields: The extra fields of the hand map.
+    ///   - declaredExtraFields: The extra fields with their verbs and their nouns. The default has none.
     ///   - fieldAliases: The verb aliases of the fields of the group.
     ///   - feeds: The feeds.
     /// - Returns: The group.
     private static func group(
         _ name: String, over endpoint: any GraphQLEndpoint, probe: CompositionProbe,
         fields: GraphQLCatalogGroup.Fields, extraFields: GraphQLCatalogGroup.Fields = GraphQLCatalogGroup.Fields(),
-        fieldAliases: [String: [String]] = [:], feeds: [String: String]
+        declaredExtraFields: [GraphQLCatalogGroup.ExtraField] = [], fieldAliases: [String: [String]] = [:],
+        feeds: [String: String]
     ) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: name, scope: .server, sdl: endpoint.schema, standardFields: fields, extraFields: extraFields,
-            fieldAliases: fieldAliases, feeds: feeds, fieldMarks: .none,
+            declaredExtraFields: declaredExtraFields, fieldAliases: fieldAliases, feeds: feeds, fieldMarks: .none,
             descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
             endpoint: { session in
                 probe.record { records in records.sessions.append(session) }
@@ -692,6 +715,15 @@ struct RootNamedEndpoint: GraphQLEndpoint {
 
 /// The fault that a test feed ends with.
 struct CompositionFeedFault: Error, Equatable {}
+
+/// The coded error that a test feed ends with, as a `ChangeLog` ends a feed with `RESYNC_REQUIRED`.
+struct CompositionFeedCodedFault: CodedError {
+    /// The code of the error.
+    let code = "FEED_ENDED"
+
+    /// The message of the error.
+    let message = "The feed ended. Subscribe again."
+}
 
 /// Some texts that a test endpoint records, behind a lock.
 final class RecordedTexts: Sendable {

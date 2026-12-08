@@ -24,9 +24,10 @@ import GraphQL
 
 extension ComposedGraphQLSchema {
     /// The rules of the forgiving name rewrite of the composed schema: the general verbs, the names of the groups,
-    /// so that each field of a group gets the position `NamePosition.groupField`, and the aliases of each field of a
-    /// group (`GraphQLCatalogGroup.fieldAliases`) in a selection on its group type, so that `delete` finds `trash`.
-    /// An exact name wins over an alias, and an alias of two fields is a tie.
+    /// so that each field of a group gets the position `NamePosition.groupField`, and the verb aliases of each field
+    /// of a group (``GraphQLCatalogGroup/fieldAliases``) in a selection on its group type, so that `delete` finds
+    /// `trash`. An exact name wins over an alias, and an alias of two fields is a tie. The long form of a field
+    /// (`forkSession` for `fork`) is another spelling of its name and no alias: it gets the unknown-name answer.
     public var nameRules: GraphQLNameRules {
         let groupTypes = groups.flatMap { group in
             [OperationType.query, .mutation].compactMap { operation in

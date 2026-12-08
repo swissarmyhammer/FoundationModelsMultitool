@@ -304,8 +304,8 @@ extension FilesGraphResolver {
         context _: FilesGraphContext, arguments: FilesGraphSearchArguments
     ) async throws -> FilesGraphSearchPage {
         try guardSearchPath(arguments.path)
-        let hits = try await SearchFiles(pattern: arguments.query, glob: arguments.glob, path: arguments.path)
-            .hits(in: context)
+        let hits = try await SearchFiles(glob: arguments.glob, path: arguments.path)
+            .textHits(matching: arguments.query, in: context)
         try Self.require(no: hits.correction)
         let page = try FoundationModelsMetadataRegistry.SearchQuery.listPage(
             of: hits.items.map(FilesGraphSearchHitMetadata.init), filter: arguments.filter, order: nil,
@@ -329,17 +329,11 @@ struct FilesGraphTextArguments: Codable, Sendable {
     /// file.
     let end: Int?
 
-    /// The correction of a range that names no line, or `nil` for a range
-    /// that is correct.
+    /// The repair of a range that reads nothing, by the one rule of a line
+    /// range (``LineRange/repair(start:end:)``), or `nil` for a range that is
+    /// readable.
     var rangeCorrection: String? {
-        if let start, start < 1 {
-            return "start is the 1-based number of the first line, so it is 1 or more. Leave it out for line 1."
-        }
-        if let end, end < max(start ?? 1, 1) {
-            return "end is the 1-based number of the last line, so it is not before start. Leave it out for the "
-                + "last line."
-        }
-        return nil
+        LineRange.repair(start: start ?? LineRange.firstLineNumber, end: end)
     }
 }
 
@@ -372,7 +366,7 @@ extension FilesGraphFile {
         guard arguments.start != nil || arguments.end != nil else {
             return text
         }
-        let start = arguments.start ?? 1
+        let start = arguments.start ?? LineRange.firstLineNumber
         return Read.windowText(of: text, offset: start, limit: arguments.end.map { end in end - start + 1 })
     }
 }

@@ -50,11 +50,11 @@ struct GetLinesArguments {
     var commandID: String
 
     /// The first line number to read, or `nil` for the first stored line.
-    @Guide(description: ShellParameterText.start)
+    @Guide(description: LineRange.startText)
     var start: Int?
 
     /// The last line number to read, or `nil` for the last stored line.
-    @Guide(description: ShellParameterText.end)
+    @Guide(description: LineRange.endText)
     var end: Int?
 }
 
@@ -102,9 +102,6 @@ struct GetLinesResult {
 
 extension GetLines {
 
-    /// The number the store counts the lines of one command from.
-    private static let firstLineNumber = 1
-
     /// The bound each end of an empty range carries, because no line number
     /// stands there.
     private static let emptyRangeBound = 0
@@ -119,8 +116,8 @@ extension GetLines {
     /// - Throws: `ShellStateError` for a range that reads nothing, for a token no
     ///   command ran under, and for an output that does not read.
     func call(arguments: GetLinesArguments) async throws -> GetLinesResult {
-        let start = arguments.start ?? Self.firstLineNumber
-        if let repair = Self.rangeRepair(start: start, end: arguments.end) {
+        let start = arguments.start ?? LineRange.firstLineNumber
+        if let repair = LineRange.repair(start: start, end: arguments.end) {
             throw ShellStateError.invalidRange(repair)
         }
 
@@ -169,26 +166,6 @@ extension GetLines {
         let list = held.map { "\($0.id) (\($0.command))" }.joined(separator: ", ")
         return "\(token) is the token of a runCode snippet that ran \(held.count) commands: \(list). "
             + "These are the lines of the last one, \(last.id); read another by its commandID."
-    }
-
-    /// Why a `start...end` range reads nothing, or `nil` when the range is
-    /// readable.
-    ///
-    /// - Parameters:
-    ///   - start: The first line number the read asks for.
-    ///   - end: The last line number the read asks for, or `nil` for no upper
-    ///     bound.
-    /// - Returns: The repair, or `nil`.
-    private static func rangeRepair(start: Int, end: Int?) -> String? {
-        if start < firstLineNumber {
-            return "The store counts the lines of one command from \(firstLineNumber), thus a "
-                + "start of \(start) reads nothing. Ask for a start of \(firstLineNumber) or more."
-        }
-        if let end, end < start {
-            return "The end \(end) stands before the start \(start), thus the range reads nothing. "
-                + "Ask for an end of \(start) or more."
-        }
-        return nil
     }
 }
 

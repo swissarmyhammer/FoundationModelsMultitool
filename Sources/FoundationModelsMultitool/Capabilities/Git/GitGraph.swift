@@ -80,6 +80,20 @@ public struct GitGraph: GraphQLEndpoint {
     /// The root resolver over the git context of the session folder.
     private let resolver: GitGraphResolver
 
+    /// The fields of the endpoint that give the content of a file, each as
+    /// `Type.field`: the diffs, the lines of a blame and the content of an
+    /// entity change. Each one runs `read file` of the `files` tool
+    /// (``FileContentMarks``).
+    static let contentFields = [
+        "GitCommit.diff", "GitStatusFile.diff", "GitBlameLine.text", "GitEntityChange.beforeContent",
+        "GitEntityChange.afterContent",
+    ]
+
+    /// The marks of the fields: the mark `read file` of each field of
+    /// ``contentFields``. The group gives the same.
+    public let fieldMarks = GraphQLFieldMarks(
+        FileContentMarks.marks(of: contentFields, tool: FileContentMarks.describingTool()))
+
     /// Makes the endpoint over a session folder.
     ///
     /// The initializer finds the repository that holds the folder one time,

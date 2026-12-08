@@ -33,6 +33,10 @@ extension ComposedGraphQLSchema {
     /// `subscription.notesChanged`, and runs the folder hook of the host for a `sessionFolder` group. A denial gives a
     /// stream of one response with the error, and no package feed starts.
     ///
+    /// A `CodedError` that ends the package feed, for example the `RESYNC_REQUIRED` of a `ChangeLog`, gives one last
+    /// response with that error and its code, and the stream then ends with no error. Each other error of the package
+    /// feed ends the stream with that error (`AsyncThrowingStream.encoding(_:with:errorResponse:)` of Extras).
+    ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
@@ -61,12 +65,14 @@ extension ComposedGraphQLSchema {
                 try GraphQLResponse(result: GraphQLResult(errors: [error.codedAsParseFailure()]))
                     .json(formattedWith: formatting))
         }
+        let errorResponse: @Sendable ([GraphQLError]) throws -> String = { errors in
+            try GraphQLResponse(
+                result: rewritten.codedCallerResult(from: GraphQLResult(errors: errors)),
+                rewrites: rewritten.rewrites
+            ).json(formattedWith: formatting)
+        }
         let refusal = { (errors: [GraphQLError]) throws -> AsyncThrowingStream<String, Error> in
-            .single(
-                try GraphQLResponse(
-                    result: rewritten.codedCallerResult(from: GraphQLResult(errors: errors)),
-                    rewrites: rewritten.rewrites
-                ).json(formattedWith: formatting))
+            .single(try errorResponse(errors))
         }
         let errors = rewritten.ties.isEmpty ? validate(schema: schema, ast: document) : rewritten.ties
         guard errors.isEmpty else {
@@ -95,7 +101,7 @@ extension ComposedGraphQLSchema {
         }
         let events = try await endpoint.subscribe(
             query: checkedDocument.text, variables: checkedDocument.variables, operationName: nil, viewer: viewer)
-        return .mapping(events) { json in
+        return .encoding(events) { json in
             let response = try PackageResponse(json: json)
             return try GraphQLResponse(
                 result: GraphQLResult(data: response.data, errors: response.errors(under: [])),
@@ -103,6 +109,8 @@ extension ComposedGraphQLSchema {
                 warnings: rewritten.warnings + response.warnings(inGroup: feed.group.name),
                 extensions: PackageResponse.groupsExtension(of: [(feed.responseKey, response.extensions)])
             ).json(formattedWith: formatting)
+        } errorResponse: { codedError in
+            try errorResponse([GraphQLError(message: codedError.message, originalError: codedError)])
         }
     }
 
@@ -249,37 +257,5 @@ extension Document {
             definitions.compactMap { definition in definition as? FragmentDefinition }
                 .map { fragment in (fragment.name.value, fragment) }
         ) { first, _ in first }
-    }
-}
-
-extension AsyncThrowingStream where Element == String, Failure == Error {
-    /// Gives a stream that changes each response of another stream. It ends when the other stream ends, and it
-    /// stops reading the other stream when the reader of this stream stops.
-    ///
-    /// It repeats `AsyncThrowingStream.encoding(_:with:)` of Extras `GraphQLRun.swift`. That function is public, but
-    /// it reads a stream of `GraphQLResult`, and a package feed gives JSON text with rewrites, warnings and extensions
-    /// that a `GraphQLResult` does not hold. When the Extras card that makes `encoding(_:with:)` generic over the
-    /// element of its source stream is on main, this function goes.
-    ///
-    /// - Parameters:
-    ///   - responses: The other stream.
-    ///   - change: Gives the changed response of one response.
-    /// - Returns: The stream.
-    static func mapping(
-        _ responses: AsyncThrowingStream<String, Error>, with change: @escaping @Sendable (String) throws -> String
-    ) -> Self {
-        AsyncThrowingStream { continuation in
-            let reader = Task {
-                do {
-                    for try await response in responses {
-                        continuation.yield(try change(response))
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in reader.cancel() }
-        }
     }
 }

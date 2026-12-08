@@ -13,9 +13,11 @@ extension GraphQLCatalogGroup {
     /// Makes the group of a read-only endpoint that is a graph or a service
     /// with no changes.
     ///
-    /// The group has the name, the scope and the SDL of the endpoint, the form
-    /// ``GraphQLCatalogGroup/Form/graph``, no changes, no feed, no field mark,
-    /// and the generated descriptions. For each session, it gives the
+    /// The group has the name, the scope, the SDL and the field marks of the
+    /// endpoint, the form ``GraphQLCatalogGroup/Form/graph``, no changes, no
+    /// feed, and the generated descriptions. The group has no tool, so it
+    /// derives no mark: the marks of the endpoint are its marks of the nested
+    /// fields, or none. For each session, it gives the
     /// endpoint itself: a host maps a `sessionFolder` group to the endpoint of
     /// the folder with ``with(endpoint:)``.
     ///
@@ -35,7 +37,7 @@ extension GraphQLCatalogGroup {
             standardFields: Fields(),
             extraFields: Fields(query: Dictionary(uniqueKeysWithValues: queryFields.map { field in (field, field) })),
             feeds: [:],
-            fieldMarks: .none,
+            fieldMarks: endpoint.fieldMarks,
             endpoint: { _ in endpoint })
     }
 }

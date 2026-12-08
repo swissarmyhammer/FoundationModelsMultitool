@@ -413,6 +413,27 @@ extension MultiTool {
             return self
         }
 
+        /// Gives the checks of the host on each root field of a package
+        /// document that the model tool `graphql` runs, for example
+        /// `RuleGateFieldCheck` of FoundationModelsRules with the rule gate of
+        /// the session.
+        ///
+        /// The gate pre-pass of the composed schema runs each check on each
+        /// root field whose mark names an operation, before any group runs. A
+        /// denial is the response, and no group runs. With no check, only the
+        /// rules of the marks apply.
+        ///
+        /// Give the checks before you read ``registrySource``, for the reason
+        /// of ``withInnerCallCheck(_:)``.
+        ///
+        /// - Parameter checks: The checks, in the order they run.
+        /// - Returns: This builder.
+        @discardableResult
+        public func withGraphQLFieldChecks(_ checks: [any GraphQLFieldCheck]) -> Self {
+            source.graphQLFieldChecks = checks
+            return self
+        }
+
         /// Renders every queued tool and assembles the result into a
         /// `MultiTool.Registry`, which pairs the same rendered `APISurface`
         /// `build()` returns with the live `any Tool` instances a `MultiTool`

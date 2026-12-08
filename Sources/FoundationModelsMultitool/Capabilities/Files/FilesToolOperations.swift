@@ -71,27 +71,27 @@ extension SearchFiles {
     /// - Parameter context: The session context of the tool.
     /// - Returns: One page of the paths or the lines, or the correction.
     func execute(in context: FileContext) async throws -> FilesPage<FileSearchItem> {
-        let hits = try await hits(in: context)
+        guard let pattern else {
+            return try await searchByName(in: context)
+        }
+        let hits = try await textHits(matching: pattern, in: context)
         if let correction = hits.correction {
             return .corrected(correction)
         }
         var page = FilesPage.cut(hits.items, id: \.pageID, item: { $0 }, list: pageList, limit: limit, cursor: cursor)
-        if let matches = hits.matchCount, let files = hits.fileCount {
-            page.counts(matches: matches, files: files)
-        }
+        page.counts(matches: hits.matchCount, files: hits.fileCount)
         return page
     }
 
-    /// Searches with no page: by text with the `grep` verb when the call
-    /// gives a pattern, and by name with the `glob` verb when it does not.
-    /// The `files` endpoint cuts its own page of these hits.
+    /// Searches by text with the `grep` verb, with no page. The `files`
+    /// endpoint cuts its own page of these hits.
     ///
-    /// - Parameter context: The session context of the search.
+    /// - Parameters:
+    ///   - pattern: The text or the regular expression that each line must
+    ///     match.
+    ///   - context: The session context of the search.
     /// - Returns: Each hit, in the order of the verb, or the correction.
-    func hits(in context: FileContext) async throws -> FileSearchHits {
-        guard let pattern else {
-            return try await searchByName(in: context)
-        }
+    func textHits(matching pattern: String, in context: FileContext) async throws -> FileSearchHits {
         guard respectGitIgnore != false else {
             return FileSearchHits(correction: FilesToolText.gitIgnoreNeedsNameSearch)
         }
@@ -111,22 +111,29 @@ extension SearchFiles {
 
     /// Searches by name with the `glob` verb: the paths of the files whose
     /// names match ``glob``, newest first. With no `glob`, each file under
-    /// ``path``.
+    /// ``path``. The verb cuts the page from its whole sorted list, with
+    /// ``limit`` as its `first` and ``cursor`` as its `after`. A bad page is
+    /// ``FilesPage/refused(_:)``, the form of the text search.
     ///
-    /// - Parameter context: The session context of the search.
-    /// - Returns: The paths, or the correction.
-    private func searchByName(in context: FileContext) async throws -> FileSearchHits {
+    /// - Parameter context: The session context of the tool.
+    /// - Returns: One page of the paths, or the correction.
+    private func searchByName(in context: FileContext) async throws -> FilesPage<FileSearchItem> {
         guard type == nil, contextLines == nil, outputMode == nil else {
-            return FileSearchHits(correction: FilesToolText.textSearchParametersNeedPattern)
+            return .corrected(FilesToolText.textSearchParametersNeedPattern)
         }
-        let result = try await Glob(context: context)
-            .call(
-                arguments: GlobArguments(
-                    pattern: glob, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore))
+        let arguments = GlobArguments(
+            pattern: glob, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore, first: limit,
+            after: cursor)
+        do throws(PageError) {
+            try Glob.checkPage(of: arguments)
+        } catch {
+            return .refused(error)
+        }
+        let result = try await Glob(context: context).call(arguments: arguments)
         if let correction = result.correction {
-            return FileSearchHits(correction: correction)
+            return .corrected(correction)
         }
-        return FileSearchHits(items: result.files.map(FileSearchItem.path))
+        return FilesPage(items: result.files.map(FileSearchItem.path), nextCursor: result.nextCursor)
     }
 
     /// The identity of the list of the search: each argument but the page.
@@ -142,18 +149,16 @@ extension SearchFiles {
     }
 }
 
-/// The hits of one search of the files, with no page.
+/// The hits of one text search of the files, with no page.
 struct FileSearchHits: Sendable {
     /// The hits, in the order of the verb.
     var items: [FileSearchItem] = []
 
-    /// The number of matched lines of a text search, or `nil` for a name
-    /// search.
-    var matchCount: Int?
+    /// The number of matched lines.
+    var matchCount = 0
 
-    /// The number of files with a matched line of a text search, or `nil` for
-    /// a name search.
-    var fileCount: Int?
+    /// The number of files with a matched line.
+    var fileCount = 0
 
     /// Why the search gave no hit, or `nil` when the hits stand.
     var correction: String?
@@ -201,14 +206,19 @@ enum FileSearchItem: Encodable, Sendable {
 
 // MARK: - Read
 
-/// Reads the lines of one file, a page at a time (`read file`).
+/// Reads the whole text of one file, or the lines from `start` to `end`
+/// (`read file`).
+///
+/// The decision of the user (2026-12-08): a read of a file is not a page. A
+/// read gives the whole file, or the one range of lines that the call names,
+/// as `read shell` does. It has no cursor.
 @Generable
 @Operation(
     verb: "read", noun: "file",
     description: """
-        Read the lines of one file, a page at a time: 10 lines when you give no first. To read more lines in one \
-        call, give first, for example { op: "read file", path: "Sources/App.swift", first: 200 }. To read the \
-        next lines, give after: the nextCursor of the page before.
+        Read the whole text of one file, or the lines from start to end. Give start and end for a range, the \
+        same start and end for one line, or neither for the whole file, for example { op: "read file", path: \
+        "Sources/App.swift", start: 40, end: 80 }.
         """,
     isReadOnly: true)
 struct ReadFile {
@@ -216,15 +226,13 @@ struct ReadFile {
     @Guide(description: FilesToolText.filePath)
     var path: String
 
-    /// The most lines of the page.
-    @Guide(description: FilesToolText.firstLines)
-    @OperationParam(aliases: ["limit"])
-    var first: Int?
+    /// The first line number to read, or `nil` for the first line.
+    @Guide(description: LineRange.startText)
+    var start: Int?
 
-    /// The cursor of the page before: it names the last line of that page.
-    @Guide(description: FilesToolText.afterLine)
-    @OperationParam(aliases: ["cursor"])
-    var after: String?
+    /// The last line number to read, or `nil` for the last line.
+    @Guide(description: LineRange.endText)
+    var end: Int?
 
     /// The format of the lines.
     @Guide(description: FilesToolText.format)
@@ -232,23 +240,22 @@ struct ReadFile {
 }
 
 extension ReadFile {
-    /// Reads the file with the `read` verb, and cuts one page of its lines.
+    /// Reads the lines from ``start`` to ``end`` with the `read` verb.
     ///
-    /// The id of a line in its page is its 1-based line number, so the
-    /// cursor names the last line of the page before.
+    /// A range that reads nothing gives the correction of ``LineRange``. Each
+    /// other refusal is the correction of the verb.
     ///
     /// - Parameter context: The session context of the tool.
-    /// - Returns: One page of the lines, or the correction.
-    func execute(in context: FileContext) async throws -> FilesPage<String> {
-        let result = try await Read(context: context)
-            .call(arguments: ReadArguments(path: path, offset: nil, limit: nil, format: format))
-        if let correction = result.correction {
-            return .corrected(correction)
+    /// - Returns: The result of the `read` verb, or the correction.
+    func execute(in context: FileContext) async throws -> Value {
+        let first = start ?? LineRange.firstLineNumber
+        if let repair = LineRange.repair(start: first, end: end) {
+            return FilesToolAnswer.correction(repair)
         }
-        let numbered = result.lines.enumerated().map { index, line in (number: index + 1, line: line) }
-        let list = PageList(
-            Self.opString, parts: [FilesToolAnswer.listPart(path), FilesToolAnswer.listPart(format)])
-        return .cut(numbered, id: { String($0.number) }, item: { $0.line }, list: list, limit: first, cursor: after)
+        let count = end.map { $0 - first + 1 }
+        let result = try await Read(context: context)
+            .call(arguments: ReadArguments(path: path, offset: start, limit: count, format: format))
+        return FilesToolAnswer.value(of: result)
     }
 }
 

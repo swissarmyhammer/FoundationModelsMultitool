@@ -162,7 +162,8 @@ struct MCPServersGraphPage: Sendable {
     /// filtered first page is empty.
     let unknownKeys: [String]
 
-    /// The number of the servers of the whole list after the filter.
+    /// The count of the servers that match the request (`Page.total`), or
+    /// `nil` when the page cannot count them with no extra read.
     let total: Int?
 }
 
@@ -178,18 +179,22 @@ struct MCPServersGraphSearchItem: Sendable {
 
 /// One page of a search: the answer of `searchMCPServers`.
 struct MCPServersGraphSearchPage: Sendable {
+    /// The row of each server of the page in the unified search, in the order
+    /// of `items`.
+    let rows: [SearchRow]
+
     /// The servers of the page, the best match first.
     let items: [MCPServersGraphSearchItem]
 
     /// The cursor of the next page, or `nil` on the last page.
     let nextCursor: String?
 
-    /// The metadata keys of the query that no server has.
+    /// The metadata keys of the query or of the filter that no server has.
     let unknownKeys: [String]
 
-    /// The number of the servers that match, or `nil`: the search of the
-    /// registry does not count them.
-    var total: Int?
+    /// The count of the servers that match the request (`Page.total`), or
+    /// `nil` when the page cannot count them with no extra read.
+    let total: Int?
 }
 
 // MARK: - Arguments and input objects
@@ -216,6 +221,9 @@ struct MCPServersGraphListArguments: Codable, Sendable {
 struct MCPServersGraphSearchArguments: Codable, Sendable {
     /// The query.
     let query: String
+
+    /// A query that only tests, or `nil` for none.
+    let filter: String?
 
     /// The most servers of the page, or `nil` for 10.
     let first: Int?

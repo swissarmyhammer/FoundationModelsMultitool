@@ -441,8 +441,8 @@ struct UnknownToolHintTests {
         #expect(resolution.imaginedPath == group)
         #expect(resolution.suggestedPaths == verbPaths)
         #expect(verbPaths.allSatisfy { resolution.text.contains("tools.\($0)") }, "text was: \(resolution.text)")
-        #expect(resolution.text.contains("tools.notes.addNote"))
-        #expect(resolution.text.contains("tools.notes.tagNote"))
+        #expect(resolution.text.contains("tools.notes.add"))
+        #expect(resolution.text.contains("tools.notes.tag"))
         // `tools.notes` exists, it is the group, so the hint must not say
         // that it does not.
         #expect(!resolution.text.contains(Self.missingPathPhrase), "text was: \(resolution.text)")

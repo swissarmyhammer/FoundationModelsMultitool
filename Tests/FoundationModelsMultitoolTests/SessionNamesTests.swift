@@ -198,25 +198,26 @@ struct SessionNamesTests {
     }
 
     /// The verbs of code mode that a verb alias gives, by the path of the verb
-    /// that they call.
+    /// that they call. The long form of a verb, for example `listSessions`
+    /// for `list`, is another spelling of its name, and no alias.
     private static let verbSynonyms: [String: Set<String>] = [
-        "sessions.listSessions": ["allSessions"],
-        "sessions.showSession": ["getSession", "checkSession"],
-        "sessions.addSession": ["createSession", "newSession", "startSession"],
-        "sessions.editSession": ["updateSession", "changeSession", "renameSession"],
-        "sessions.exportSession": ["saveSession"],
-        "sessions.forkSession": ["branchSession"],
-        "sessions.removeSession": ["deleteSession", "rmSession", "delSession", "archiveSession", "trashSession"],
-        "sessions.searchSessions": ["grepSessions", "findSessions"],
-        "sessions.tagSession": ["labelSession"],
-        "sessions.untagSession": ["unlabelSession"],
+        "sessions.list": ["allSessions"],
+        "sessions.show": ["getSession", "checkSession"],
+        "sessions.add": ["createSession", "newSession", "startSession"],
+        "sessions.edit": ["updateSession", "changeSession", "renameSession"],
+        "sessions.export": ["saveSession"],
+        "sessions.fork": ["branchSession"],
+        "sessions.remove": ["deleteSession", "rmSession", "delSession", "archiveSession", "trashSession"],
+        "sessions.search": ["grepSessions", "findSessions"],
+        "sessions.tag": ["labelSession"],
+        "sessions.untag": ["unlabelSession"],
         "sessions.showShare": ["getShare"],
         "sessions.addShare": ["createShare", "newShare"],
         "sessions.editShare": ["updateShare", "changeShare", "refreshShare"],
         "sessions.removeShare": ["deleteShare", "rmShare", "delShare"],
     ]
 
-    @Test("code mode takes each verb alias with the noun")
+    @Test("code mode takes each verb alias with the noun, and no long form of a verb")
     func codeModeTakesEachVerbAlias() {
         let rows = VerbSynonyms.rows.filter { $0.path.hasPrefix("sessions.") }
 
@@ -230,8 +231,10 @@ struct SessionNamesTests {
     }
 
     @Test("archive is an alias of remove, rename is an alias of edit, and an operation or a mutation names itself")
-    func noAliasIsTheNameOfAnotherOperation() {
-        let operations = Set(SessionsTool.operations.map { OperationVerbTool.verbName(for: $0.opString).lowercased() })
+    func noAliasIsTheNameOfAnotherOperation() throws {
+        let tool = try SessionsTool(directory: InMemorySessionDirectory())
+        let operations = Set(
+            tool.modelOperationDescriptors.map { OperationVerbTool.modelName(of: $0, in: tool).snippet.lowercased() })
         let mutations = Set(SessionsGraphMutation.all.map(\.name))
         let mutationAliases = SessionNames.tables.flatMap { ($0.rootFields["Mutation"] ?? [:]).values.joined() }
 

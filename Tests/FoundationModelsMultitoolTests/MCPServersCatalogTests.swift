@@ -123,14 +123,25 @@ struct MCPServersCatalogTests {
         }
     }
 
-    /// The problems of the group check that the old check does not give:
-    /// `searchMCPServers` takes no `filter`, and `removeMCPServer` gives a
-    /// payload, and not one server. Each is a change of the endpoint that
-    /// card 01M9B5X1D5DZMNG7END1EZ7EQN names as an open question. Only these
-    /// exact texts are known: each other problem fails the test, and the known
-    /// issue fails when the endpoint changes.
+    @Test("the group states the package that gives it, so the group check gives no owner line")
+    func theGroupStatesItsOwner() throws {
+        let setup = try Setup([Self.server("github")])
+        let group = try #require(setup.tool.graphQLGroups.first)
+
+        let lines = GraphQLCatalogGroupConformance.diagnostics(
+            group: group, tool: setup.tool, noun: MCPServerNames.server)
+
+        #expect(lines.filter { $0.hasPrefix("The group \(group.name) states no owner.") } == [])
+    }
+
+    /// The problem of the group check that the old check does not give:
+    /// `removeMCPServer` gives a payload, and not one server. It is a change of
+    /// the endpoint that card 01M9B5X1D5DZMNG7END1EZ7EQN names as an open
+    /// question. Only this exact text is known: each other problem fails the
+    /// test, and the known issue fails when the endpoint changes.
+    /// (`searchMCPServers` takes the standard `filter` since card
+    /// 01M9BACMYCE8G75SESEADK1N1X.)
     private static let groupCheckProblems: Set = [
-        "The field search of the group mcpServers (Query.searchMCPServers) has no argument filter.",
         "The field remove of the group mcpServers (Mutation.removeMCPServer) does not give one MCPServer.",
     ]
 
@@ -359,6 +370,96 @@ struct MCPServersCatalogTests {
         let items = try reply.object("searchMCPServers")["items"] as? [[String: Any]]
         #expect(items?.compactMap { ($0["item"] as? [String: Any])?["id"] as? String } == ["linear"])
         #expect(tool.hasPrefix("- linear"), "tool: \(tool)")
+    }
+
+    /// A query that each server matches: the word of the command of each test server.
+    private static let everyServerQuery = "bin"
+
+    /// The ids of the items of a page of `searchMCPServers`.
+    ///
+    /// - Parameter reply: The reply.
+    /// - Returns: The ids.
+    /// - Throws: An error when the reply has no `searchMCPServers`.
+    private static func searchIDs(of reply: GraphQLReply) throws -> [String]? {
+        (try reply.object("searchMCPServers")["items"] as? [[String: Any]])?
+            .compactMap { ($0["item"] as? [String: Any])?["id"] as? String }
+    }
+
+    @Test("a search with a filter gives only its servers, with total and rows, in the tool and the endpoint")
+    func aSearchWithAFilter() async throws {
+        let setup = try Setup(Self.taggedServers)
+
+        let reply = try await setup.run(
+            #"{ searchMCPServers(query: "\#(Self.everyServerQuery)", filter: "\#(Self.workFilter)") "#
+                + "{ items { item { id } } total rows { id noun title } } }")
+        let tool = try await setup.call(
+            "search mcp servers", [("query", Self.everyServerQuery), ("filter", Self.workFilter)])
+
+        let ids = try #require(try Self.searchIDs(of: reply))
+        #expect(Set(ids) == ["github", "gitlab"])
+        let page = try reply.object("searchMCPServers")
+        #expect(page["total"] as? Int == 2)
+        let rows = try #require(page["rows"] as? [[String: Any]])
+        #expect(rows.compactMap { $0["id"] as? String } == ids)
+        #expect(rows.allSatisfy { $0["noun"] as? String == MCPServerSearch.nouns })
+        #expect(tool.contains("- github") && tool.contains("- gitlab") && !tool.contains("- linear"), "tool: \(tool)")
+    }
+
+    @Test("a search with a filter that does not parse is INVALID_QUERY, in the tool and in the endpoint")
+    func aSearchFilterThatDoesNotParseIsInvalid() async throws {
+        let setup = try Setup(Self.taggedServers)
+
+        let reply = try await setup.run(
+            #"{ searchMCPServers(query: "\#(Self.everyServerQuery)", filter: "(") { nextCursor } }"#)
+        let tool = try await setup.call(
+            "search mcp servers", [("query", Self.everyServerQuery), ("filter", "(")])
+
+        #expect(reply.codes == [SearchQueryError.code])
+        #expect(tool.hasPrefix("\(SearchQueryError.code): "), "tool: \(tool)")
+    }
+
+    @Test("a cursor of a filtered search opens no search with another filter, and the next page names the filter")
+    func aSearchCursorOfAnotherFilterIsInvalid() async throws {
+        let setup = try Setup(Self.taggedServers)
+        let first = try await setup.run(
+            #"{ searchMCPServers(query: "\#(Self.everyServerQuery)", filter: "\#(Self.workFilter)", "#
+                + #"first: \#(Self.onePage)) { nextCursor } }"#)
+        let cursor = try #require(try first.object("searchMCPServers")["nextCursor"] as? String)
+
+        let other = try await setup.run(
+            #"{ searchMCPServers(query: "\#(Self.everyServerQuery)", after: "\#(cursor)") { nextCursor } }"#)
+        let tool = try await setup.call(
+            "search mcp servers",
+            [("query", Self.everyServerQuery), ("filter", Self.workFilter), ("limit", Self.onePage)])
+
+        #expect(other.codes == [PageError.invalidCursor.code])
+        #expect(tool.contains("filter \"\(Self.workFilter)\" and the cursor "), "tool: \(tool)")
+    }
+
+    @Test("a server added between two pages: a new search finds it, and the next page repeats no server")
+    func aServerAddedBetweenTwoPages() async throws {
+        let setup = try Setup(["s1", "s2", "s3"].map { Self.server($0) })
+        let firstQuery =
+            #"{ searchMCPServers(query: "\#(Self.everyServerQuery)", first: \#(Self.onePage)) "#
+            + "{ items { item { id } } nextCursor } }"
+        let first = try await setup.run(firstQuery)
+        var seen = try #require(try Self.searchIDs(of: first))
+        var cursor = try first.object("searchMCPServers")["nextCursor"] as? String
+
+        _ = try await setup.registry.add(Self.server("s4"))
+        while let after = cursor {
+            let next = try await setup.run(
+                #"{ searchMCPServers(query: "\#(Self.everyServerQuery)", first: \#(Self.onePage), "#
+                    + #"after: "\#(after)") { items { item { id } } nextCursor } }"#)
+            seen += try #require(try Self.searchIDs(of: next))
+            cursor = try next.object("searchMCPServers")["nextCursor"] as? String
+        }
+        let fresh = try await setup.run(
+            #"{ searchMCPServers(query: "\#(Self.everyServerQuery)") { items { item { id } } } }"#)
+
+        #expect(seen.count == Set(seen).count, "a repeat: \(seen)")
+        #expect(Set(["s1", "s2", "s3", "s4"]).isSubset(of: Set(seen)), "the new server is on a later page: \(seen)")
+        #expect(try Self.searchIDs(of: fresh)?.contains("s4") == true)
     }
 
     // MARK: - Tags

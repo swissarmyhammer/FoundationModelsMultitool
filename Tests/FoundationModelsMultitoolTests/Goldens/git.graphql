@@ -126,7 +126,7 @@ type GitCommitPage {
   nextCursor: String
 
   """
-  The number of the items of the whole list after the filter, not of this page, or null when the list does not count them.
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -142,7 +142,7 @@ type GitCommitFilePage {
   nextCursor: String
 
   """
-  The number of the items of the whole list after the filter, not of this page, or null when the list does not count them.
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -189,7 +189,7 @@ type GitBranchPage {
   nextCursor: String
 
   """
-  The number of the items of the whole list after the filter, not of this page, or null when the list does not count them.
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -239,7 +239,7 @@ type GitChangedFilePage {
   nextCursor: String
 
   """
-  The number of the items of the whole list after the filter, not of this page, or null when the list does not count them.
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -309,7 +309,7 @@ type GitStatusFilePage {
   nextCursor: String
 
   """
-  The number of the items of the whole list after the filter, not of this page, or null when the list does not count them.
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }
@@ -442,7 +442,7 @@ type GitEntityChangePage {
   nextCursor: String
 
   """
-  The number of the items of the whole list after the filter, not of this page, or null when the list does not count them.
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
   """
   total: Int
 }

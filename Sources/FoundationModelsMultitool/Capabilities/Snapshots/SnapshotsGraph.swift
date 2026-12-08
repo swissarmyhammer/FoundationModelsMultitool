@@ -98,6 +98,11 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// Reads the diff of one file of one snapshot, for `Snapshot.changes`.
     private let diff: SnapshotsGraphDiffProvider
 
+    /// The marks of the fields: the marks of the group `snapshots`
+    /// (``marks(of:store:)``). The gate reads them, and the group gives the
+    /// same.
+    public private(set) var fieldMarks: GraphQLFieldMarks
+
     /// The session of the call: the session that the group `snapshots` gives
     /// to this endpoint (``serving(session:)``), or `nil` for a call with no
     /// session. `Query.snapshots` with no `sessionId` reads its timeline.
@@ -176,6 +181,8 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         changes = SnapshotsGraphChangeFeed.feed(
             of: store, sessionKey: sessionKey, hostSession: hostSession, capacity: changeLogCapacity)
         self.diff = diff ?? { key, index, path in try await store.diff(sessionKey: key, index: index, path: path) }
+        fieldMarks = .none
+        fieldMarks = Self.marks(of: group(marks: .none), store: store)
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

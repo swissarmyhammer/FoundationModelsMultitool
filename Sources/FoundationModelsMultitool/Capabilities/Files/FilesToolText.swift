@@ -65,15 +65,6 @@ enum FilesToolText {
     /// The `path` guide of an operation on one file.
     static let filePath = "The path of the file, relative to the session folder: the id of the file."
 
-    /// The `first` guide of `read file`.
-    static let firstLines = "Optional. The most lines of the page. The default is \(ListPaging.defaultSize)."
-
-    /// The `after` guide of `read file`.
-    static let afterLine = """
-        Optional. The nextCursor of the page before: it names the last line of that page. Leave it out for the \
-        first page.
-        """
-
     /// The `format` guide of `read file`.
     static let format = """
         Optional. hashline (the default) tags each line as N:HH|text with its line number and hash, for edit file. \
@@ -276,8 +267,18 @@ struct FilesPage<Item: Encodable & Sendable>: Encodable, Sendable {
                 of: sources, id: id, order: nil, request: try PageRequest(size: limit, cursor: cursor), list: list)
             return Self(items: page.items.map(item), nextCursor: page.nextCursor)
         } catch {
-            return corrected("\(error.code): \(error.message)")
+            return refused(error)
         }
+    }
+
+    /// A page with no item and the correction of a bad page: the shared code
+    /// of the error, then its text. Each branch of `search files` gives a bad
+    /// page in this one form.
+    ///
+    /// - Parameter error: The error of the page request.
+    /// - Returns: The page.
+    static func refused(_ error: PageError) -> Self {
+        corrected("\(error.code): \(error.message)")
     }
 
     /// A page with no item and a correction, which names the operations of

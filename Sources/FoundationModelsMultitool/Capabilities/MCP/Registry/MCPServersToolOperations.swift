@@ -139,7 +139,9 @@ extension ListMCPServers {
             // The page arguments are checked first, as the endpoint does: a wrong cursor is wrong also for no server.
             let page = try MCPServerList.page(of: servers, filter: filter, limit: limit, cursor: cursor)
             guard !servers.isEmpty else {
-                return "This Mac has no MCP server. Add one with addMcpServer."
+                let add = ModelOperationName.of(
+                    verb: AddMCPServer.verb, noun: AddMCPServer.noun, toolNoun: MCPServersTool.toolName)
+                return "This Mac has no MCP server. Add one with \(add.snippet) (op `\(add.op)`)."
             }
             let filterText = CatalogListFilter.text(of: filter)
             if page.items.isEmpty, let filterText {
@@ -194,6 +196,10 @@ struct SearchMCPServers {
     @Guide(description: FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
     var query: String
 
+    /// A query that only tests, or `nil` for none.
+    @Guide(description: MCPServerSearch.filterText)
+    var filter: String?
+
     /// The most servers of the page.
     @Guide(description: MCPServersParameterText.limit)
     var limit: Int?
@@ -211,9 +217,10 @@ extension SearchMCPServers {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let page = try await MCPServerSearch.page(
-                of: try await context.registry.list(), query: query, limit: limit, cursor: cursor)
+                in: context.registry, query: query, filter: filter, limit: limit, cursor: cursor)
             let lines = await MCPServersToolText.lines(of: page.items, in: context.registry)
-            return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString)
+            return MCPServersToolText.page(
+                lines, nextCursor: page.nextCursor, op: Self.opString, filter: CatalogListFilter.text(of: filter))
                 + MCPServersToolText.unknownKeys(page.unknownKeys)
         }
     }

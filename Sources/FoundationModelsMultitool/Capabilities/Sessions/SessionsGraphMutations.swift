@@ -9,8 +9,8 @@
 // `rebuildExternalSessionIndex` mutations are in
 // `SessionsGraphExternal.swift`.
 //
-// Each mutation has the name of the code-mode verb of a tool op of the
-// `sessions` tool, or the name of the catalog contract (`updateSession` for
+// Each mutation has the name of a tool op of the `sessions` tool, its verb
+// and its noun in camel case, or the name of the catalog contract (`updateSession` for
 // `editSession`, `updateShare` for `editShare`), and calls the work of that op in
 // ``SessionsToolContext``:
 // the op and the mutation change the directory the same way, and refuse a
@@ -38,8 +38,8 @@ import ULID
 /// tool op whose rules it shares. A mutation whose work no tool op has, as
 /// `updateMessage`, has only the verb and the noun.
 ///
-/// The name of the mutation is the code-mode verb of the op
-/// (`tools.sessions.addSession` and `addSession`), or a name of the form
+/// The name of the mutation is the verb and the noun of the op in camel case
+/// (`addSession`), or a name of the form
 /// `verbNoun` that a mutation gives in its place. ``SessionNames`` has the
 /// aliases of the mutations and of the fields of their input objects.
 struct SessionsGraphMutation: Sendable {
@@ -114,8 +114,8 @@ struct SessionsGraphMutation: Sendable {
     /// for a mutation whose work no tool op has.
     let toolOpString: String?
 
-    /// The name of the mutation: the code-mode verb of the op, or the name
-    /// that the mutation gives in its place.
+    /// The name of the mutation: the verb and the noun of the op in camel
+    /// case, or the name that the mutation gives in its place.
     let name: String
 
     /// The old verb of the op that the mutation keeps in its name, or `nil`
@@ -126,8 +126,8 @@ struct SessionsGraphMutation: Sendable {
     ///
     /// - Parameters:
     ///   - operation: The tool op.
-    ///   - name: The name of the mutation, or `nil` for the code-mode verb of
-    ///     the op.
+    ///   - name: The name of the mutation, or `nil` for the verb and the
+    ///     noun of the op in camel case.
     private init(_ operation: any Operations.OperationDefinition.Type, named name: String? = nil) {
         verb = operation.verb
         noun = operation.noun

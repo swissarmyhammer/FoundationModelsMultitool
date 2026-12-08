@@ -111,12 +111,10 @@ type File {
   The whole text of a file that is UTF-8 text, or the lines from start to end, each with its line end, and an empty text for a range after the last line. Null for a folder, a package and a file that is not UTF-8 text. A start below 1 or an end before start gives INVALID_FILE. Select size first for a large file.
   """
   text(
-    """
-    The 1-based number of the first line. None: the first line of the file.
-    """
+    """The first line number to read. Omit it to read from the first line."""
     start: Int
 
-    """The 1-based number of the last line. None: the last line of the file."""
+    """The last line number to read. Omit it to read to the last line."""
     end: Int
   ): String
 }
@@ -394,7 +392,7 @@ type RemoveFolderPayload {
   filesRemoved: Int!
 }
 
-"""The result of glob: the result of tools.files.glob."""
+"""The result of glob: one page of the result of tools.files.glob."""
 type GlobResult {
   """The glob pattern of the search."""
   pattern: String!
@@ -404,11 +402,13 @@ type GlobResult {
   """
   files: [String!]!
 
-  """The number of matching files, before the cap."""
+  """The number of matching files of the whole search, not of the page."""
   total: Int!
 
-  """Whether total went past the cap, so files is the newest part."""
-  capped: Boolean!
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
 }
 
 """One matched line or context line of grep."""
@@ -523,7 +523,7 @@ type Query {
   ): FileSearchPage!
 
   """
-  Finds files by a glob pattern, as tools.files.glob does. A broad pattern needs a path. A refused call gives INVALID_FILE with the correction of the verb.
+  Finds files by a glob pattern, as tools.files.glob does, one page at a time, newest first. A broad pattern needs a path. A first below 1 gives INVALID_PAGE_SIZE, and an after that is not a cursor of this search gives INVALID_CURSOR. Another refused call gives INVALID_FILE with the correction of the verb.
   """
   glob(
     """
@@ -541,6 +541,12 @@ type Query {
 
     """Whether the ignore rules of git apply. None: they apply."""
     respectGitIgnore: Boolean
+
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
   ): GlobResult!
 
   """

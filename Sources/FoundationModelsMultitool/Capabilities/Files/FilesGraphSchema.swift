@@ -467,10 +467,8 @@ struct FilesGraphAPI: API {
                         + "because a file can be larger than the largest Int; each size up to 2^53 is exact. A file "
                         + "or a package folder that cannot be read gives FILE_UNREADABLE.")
             Field("text", at: FilesGraphFile.text) {
-                Argument("start", at: \.start)
-                    .description("The 1-based number of the first line. None: the first line of the file.")
-                Argument("end", at: \.end)
-                    .description("The 1-based number of the last line. None: the last line of the file.")
+                Argument("start", at: \.start).description(LineRange.startText)
+                Argument("end", at: \.end).description(LineRange.endText)
             }
             .description(
                 "The whole text of a file that is UTF-8 text, or the lines from start to end, each with its line "

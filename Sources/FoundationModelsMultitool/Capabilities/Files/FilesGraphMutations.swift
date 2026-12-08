@@ -2,8 +2,8 @@
 // does the work of a write verb of `tools.files`, over the same
 // `FileContext`.
 //
-// A mutation calls its verb, so the `PathGuard`, the size cap, the refusals
-// and the change journal are the code of the verb. The verb gives a refusal
+// A mutation calls its verb, so the `PathGuard`, the refusals and the
+// change journal are the code of the verb. The verb gives a refusal
 // in band, as a `correction`; the mutation gives it as `INVALID_FILE`. Before
 // the verb runs, the mutation refuses a read-only session (`FILE_READ_ONLY`),
 // and it sends the path through the guard, so a path outside the session

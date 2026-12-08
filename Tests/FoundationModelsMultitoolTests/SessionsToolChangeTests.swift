@@ -58,9 +58,10 @@ struct SessionsToolChangeTests {
     /// which the archive answer names (D204).
     private static let editSessionOp = "edit session"
 
-    /// The code-mode verb name that the corrective of a session that is
-    /// archived already names, with archived false (D204).
-    private static let editSessionVerb = "editSession"
+    /// The call of the code-mode verb `edit` that the corrective of a session
+    /// that is archived already names, with archived false (D204).
+    /// `editSession` is no name of the verb.
+    private static let editSessionVerb = "edit (op `edit session`) with archived false"
 
     /// The words of the archive answer and of the corrective of a session
     /// that is archived already that tell how to unarchive.
@@ -69,8 +70,9 @@ struct SessionsToolChangeTests {
     /// The words of the corrective of a start with no launcher.
     private static let noLauncherWords = "cannot start a session"
 
-    /// The code-mode verb name that each unknown-session corrective names.
-    private static let listSessionsVerb = "listSessions"
+    /// The call of the code-mode verb `list` that the corrective about a
+    /// session id names. `listSessions` is no name of the verb.
+    private static let listSessionsVerb = "Call list (op `list sessions`)"
 
     /// The code-mode verb name that the unknown-agent corrective names.
     private static let findAgentsVerb = "findAgents"
@@ -224,7 +226,7 @@ struct SessionsToolChangeTests {
     }
 
     @Test(
-        "cwd wins against folder in code mode", arguments: ["startSession", "addSession"], otherFolders)
+        "cwd wins against folder in code mode", arguments: ["startSession", "add"], otherFolders)
     func theOldNameOfTheFolderWinsInASnippet(_ verb: String, _ folder: String) async throws {
         let directory = Fixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory)
@@ -616,24 +618,24 @@ struct SessionsToolChangeTests {
 
     /// What the snippet reports about the five verbs.
     private struct SnippetReport: Decodable {
-        /// What `addSession` gave.
+        /// What `add` gave.
         let started: String
 
-        /// What `tagSession` gave.
+        /// What `tag` gave.
         let tagged: String
 
-        /// What `untagSession` gave.
+        /// What `untag` gave.
         let untagged: String
 
-        /// What `renameSession`, the alias of `editSession`, gave.
+        /// What `renameSession`, the alias of `edit`, gave.
         let renamed: String
 
-        /// What `archiveSession`, the alias of `removeSession`, gave.
+        /// What `archiveSession`, the alias of `remove`, gave.
         let archived: String
     }
 
     @Test(
-        "tools.sessions.addSession, tagSession, untagSession and the aliases renameSession and archiveSession change the directory in one runCode snippet"
+        "tools.sessions.add, tag, untag and the aliases renameSession and archiveSession change the directory in one runCode snippet"
     )
     func theChangeVerbsWorkInASnippet() async throws {
         let directory = Fixtures.directoryWithLauncher()
@@ -647,9 +649,9 @@ struct SessionsToolChangeTests {
             let output = try await multiTool.call(
                 arguments: RunCodeArguments(
                     code: """
-                        const started = await tools.sessions.addSession({ agent: "\(Fixtures.agentID)", message: "\(Self.firstMessage)" });
-                        const tagged = await tools.sessions.tagSession({ id: "\(id)", tags: ["\(Self.reviewTag)"] });
-                        const untagged = await tools.sessions.untagSession({ id: "\(id)", tags: ["\(Self.urgentTag)"] });
+                        const started = await tools.sessions.add({ agent: "\(Fixtures.agentID)", message: "\(Self.firstMessage)" });
+                        const tagged = await tools.sessions.tag({ id: "\(id)", tags: ["\(Self.reviewTag)"] });
+                        const untagged = await tools.sessions.untag({ id: "\(id)", tags: ["\(Self.urgentTag)"] });
                         const renamed = await tools.sessions.renameSession({ id: "\(id)", title: "\(Self.title)" });
                         const archived = await tools.sessions.archiveSession({ id: "\(id)" });
                         return { started, tagged, untagged, renamed, archived };
