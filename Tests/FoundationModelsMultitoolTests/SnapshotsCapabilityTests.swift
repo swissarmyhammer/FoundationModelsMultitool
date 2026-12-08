@@ -1057,7 +1057,8 @@ struct SnapshotsCapabilityTests {
                 message: "TypeError: tools.\(guess) is not a function",
                 snippet: "return await tools.\(guess)({ index: 1 });",
                 surface: registry.surface,
-                searcher: bundle.hintSearcher))
+                searcher: bundle.hintSearcher,
+                hasDiscovery: registry.supportsSearchTools))
 
         #expect(resolution.tier == .verbAlias)
         #expect(resolution.suggestedPaths == [Self.rollbackPath])
