@@ -172,6 +172,37 @@ struct SessionsPayloadReaderTests {
         }
     }
 
+    @Test("a blank op next to a wrapper hides no op in the wrapper", arguments: blankOps, opKeys)
+    func aBlankOpNextToAWrapperHidesNoOp(_ blank: String, _ blankKey: String) async throws {
+        let fields = #"{"op": "rename session", "id": "\#(Self.targetID.ulidString)", "title": "\#(Self.newTitle)"}"#
+        let text = String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
+        for wrapped in [fields, text] {
+            let json = #"{"\#(blankKey)": \#(blank), "arguments": \#(wrapped)}"#
+            let changed = try await Self.call(json)
+
+            #expect(changed.title == Self.newTitle, "payload: \(json), answer: \(changed.answer)")
+        }
+    }
+
+    @Test("a blank spelling of a parameter hides no operation that fits a call with no op")
+    func aBlankSpellingHidesNoFittingOperation() async throws {
+        let given = try await Self.call(#"{"id": "x"}"#)
+        let withBlank = try await Self.call(#"{"ID": null, "id": "x"}"#)
+
+        #expect(withBlank.answer == given.answer)
+    }
+
+    @Test("a blank spelling of a parameter keeps the operations that fit in the corrective of a call with no op")
+    func aBlankSpellingKeepsTheFittingOperations() async throws {
+        let withBlank = try await Self.call(#"{"FOLDER": null, "folder": "/b"}"#)
+
+        #expect(withBlank.answer.contains(Self.fittingOperationsLead), "answer: \(withBlank.answer)")
+    }
+
+    /// The start of the sentence of the corrective of Extras that lists the
+    /// operations that fit the keys of a call with no op.
+    private static let fittingOperationsLead = "Operations whose parameters fit the given keys:"
+
     @Test("a list with a null includeRecorded and another spelling of it gives the recorded sessions")
     func aNullHidesNoOtherSpelling() async throws {
         let directory = InMemorySessionDirectory()
