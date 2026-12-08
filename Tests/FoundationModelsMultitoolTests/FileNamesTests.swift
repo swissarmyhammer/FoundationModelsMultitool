@@ -29,6 +29,8 @@ struct FileNamesTests {
             "grep": ["search", "rg", "findText", "searchText", "searchFiles"],
             "makeDirectory": ["mkdir", "makeDir", "createDirectory", "createDir", "newDirectory"],
             "removeDirectory": ["rmdir", "removeDir", "deleteDirectory", "deleteDir"],
+            "tag": ["label"],
+            "untag": ["unlabel"],
         ],
         parameters: [
             "path": [
@@ -36,6 +38,7 @@ struct FileNamesTests {
                 "pathname",
             ],
             "content": ["text"],
+            "tags": ["tag"],
             "pattern": ["expression", "query", "regex", "regexp", "search"],
             "find": ["oldText", "oldString", "old", "search", "from", "before", "original"],
             "replace": ["newText", "newString", "new", "to", "after", "replacement"],

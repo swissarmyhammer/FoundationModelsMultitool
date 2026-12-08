@@ -239,6 +239,10 @@ same path guard and the same change journal:
 
   `add`, `create`, `new`, `update`, `change`, `all` and `allFiles` work only as
   `tools.files.<name>`.
+- The table of the noun `file` has the names of the tags of the catalog
+  contract: the verbs `tag` (alias `label`) and `untag` (alias `unlabel`), and
+  the parameter `tags` (alias `tag`). A file has no tags yet, so no verb of
+  `tools.files` takes them.
 - `allFiles` and `listFiles` have two meanings. In the endpoint they are
   `Query.files`. In `tools.files`, `allFiles` is `list`, and `listFiles` and
   `findFiles` are `glob`. In the endpoint, `find` names a search and never a

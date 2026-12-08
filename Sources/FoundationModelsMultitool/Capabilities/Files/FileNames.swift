@@ -111,18 +111,12 @@ enum FileNames {
     /// The parameter of the text that an edit writes.
     static let replaceParameter = "replace"
 
-    /// The verbs of the tags of a catalog item, which a file does not have.
-    private static let tagVerbs = ["tag", "untag"]
-
-    /// The parameter of the tags of a catalog item, which a file does not
-    /// have.
-    private static let tagsParameter = "tags"
-
     /// The table of the noun `file`: the standard table of a catalog noun
     /// whose key is `path`, and the names that are special to a file.
     ///
-    /// A file has no layer, no diagnostics, no search of the contract and no
-    /// tags, so the table has no name for them.
+    /// A file has no layer, no diagnostics and no search of the contract, so
+    /// the table has no name for them. The table keeps the names of the tags
+    /// of the contract (Extras 4b2f916): the catalog check asks for them.
     static let file: NounAliasTable = {
         var catalog = NounAliasTable.makeCatalog(singular: "file", plural: "files", key: key)
         catalog.parameters["layer"] = nil
@@ -132,12 +126,6 @@ enum FileNames {
         catalog.operationParameters["search"] = nil
         catalog.rootFields["Query"]?["searchFiles"] = nil
         catalog.arguments["Query.searchFiles"] = nil
-        // The standard table has the tags of a catalog item from Extras
-        // 4b2f916. A file has no tags.
-        for verb in tagVerbs {
-            catalog.verbs[verb] = nil
-        }
-        catalog.parameters[tagsParameter] = nil
         let verbs = verbAliases.merging(groupVerbAliases, uniquingKeysWith: +).compactMap { verb, names in
             let aliases = names.filter { !NameMatcher.hasSameWords($0, as: verb) }
             return aliases.isEmpty ? nil : (verb, aliases)
