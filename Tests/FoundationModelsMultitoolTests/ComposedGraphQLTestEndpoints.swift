@@ -2,6 +2,7 @@ import FoundationModelsExtras
 import Graphiti
 import GraphQL
 import Synchronization
+import ULID
 
 @testable import FoundationModelsMultitool
 
@@ -14,7 +15,8 @@ import Synchronization
 
 /// What the test packages of one case saw: each document and its variables,
 /// each viewer, each write in its order, each session of an endpoint
-/// resolver, and each completion token of the tool context in a resolver.
+/// resolver, and each completion token and session of the tool context in a
+/// resolver.
 final class CompositionProbe: Sendable {
     /// One document that a package endpoint ran.
     struct Run: Sendable {
@@ -48,6 +50,9 @@ final class CompositionProbe: Sendable {
 
         /// The completion token of `ToolContext.current` in each resolver that reads it.
         var completionTokens: [String?] = []
+
+        /// The session of `ToolContext.current` in each resolver that reads it.
+        var contextSessions: [ULID?] = []
     }
 
     /// The records now.
@@ -228,9 +233,12 @@ struct CompositionNotesResolver: Sendable {
     /// The probe of the case.
     let probe: CompositionProbe
 
-    /// Resolves `Query.notes`: the first notes, and the completion token of the tool context.
+    /// Resolves `Query.notes`: the first notes, and the completion token and the session of the tool context.
     func notes(context _: CompositionContext, arguments: CompositionFirstArguments) -> CompositionNotePage {
-        probe.record { records in records.completionTokens.append(ToolContext.current?.completionToken) }
+        probe.record { records in
+            records.completionTokens.append(ToolContext.current?.completionToken)
+            records.contextSessions.append(ToolContext.current?.sessionID)
+        }
         return CompositionNotePage(items: Array(Self.notes.prefix(arguments.first ?? Self.notes.count)))
     }
 

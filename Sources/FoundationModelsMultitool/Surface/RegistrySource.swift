@@ -107,6 +107,11 @@ extension MultiTool {
         /// source renders, also after a rebuild, has it.
         var innerCallCheck: InnerCallCheck?
 
+        /// The checks of the host on each root field that the model tool
+        /// `graphql` runs — see `Builder.withGraphQLFieldChecks(_:)`. Each
+        /// registry that this source renders, also after a rebuild, has them.
+        var graphQLFieldChecks: [any GraphQLFieldCheck] = []
+
         /// The tool mode in which this source renders. See
         /// ``validateToolMode()``.
         let mode: ToolMode
@@ -250,6 +255,7 @@ extension MultiTool {
                 tools: toolsByPath,
                 graphQLEndpoints: graphQLEndpoints,
                 graphQLGroups: graphQLGroups,
+                graphQLFieldChecks: graphQLFieldChecks,
                 innerCallCheck: innerCallCheck
             )
         }
@@ -287,6 +293,7 @@ extension MultiTool {
         private func refreshed() async throws -> RegistrySource {
             var refreshed = RegistrySource(mode: mode, sandboxProbe: sandboxProbe)
             refreshed.innerCallCheck = innerCallCheck
+            refreshed.graphQLFieldChecks = graphQLFieldChecks
             for registration in registrations {
                 guard case .capability(let capability) = registration,
                     let mcp = capability as? MCPCapability
