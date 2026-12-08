@@ -36,8 +36,13 @@ enum SessionNames {
     /// verb alias with the noun, for example `tools.sessions.checkSession` for
     /// `tools.sessions.show`. An operation that gets a new name thus keeps its
     /// old name in code mode (D86), for example `tools.sessions.renameSession`
-    /// and `tools.sessions.editSession` for `tools.sessions.edit`. The name of
-    /// an operation is never the alias of another one.
+    /// for `tools.sessions.edit`. The name of an operation is never the alias
+    /// of another one.
+    ///
+    /// The long form of a verb, its verb and its noun, for example
+    /// `tools.sessions.listSessions` for `tools.sessions.list`, is another
+    /// spelling of the name of the verb and no alias (the coordinator,
+    /// 2026-12-08). It gets the ordinary unknown-name answer.
     ///
     /// The name of each verb is its model name in the tool
     /// (`ModelOperationName.of(operations:toolNoun:)` of Extras), over the
@@ -50,8 +55,9 @@ enum SessionNames {
         ).map(\.snippet)
         return zip(operations, operationNames).compactMap { operation, verb -> VerbSynonym? in
             let table = tables.first { NameMatcher.hasSameWordsInEitherNumber($0.singular, as: operation.noun) }
+            let longForm = OperationVerbTool.verbName(for: "\(operation.verb) \(operation.noun)")
             let aliases = (table?.fieldAliases(of: verb, for: operation.definitionType) ?? [])
-                .filter { !operationNames.contains($0) }
+                .filter { !operationNames.contains($0) && !NameMatcher.hasSameWordsInEitherNumber($0, as: longForm) }
             guard !aliases.isEmpty else {
                 return nil
             }

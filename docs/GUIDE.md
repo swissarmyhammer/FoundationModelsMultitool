@@ -1092,7 +1092,12 @@ When the noun of the operation is the noun of the tool, in either number, the
 name is the verb alone: `tag note` in the tool `notes` is `tools.notes.tag`.
 Else the name has the verb and the noun: `read inbox` in the tool `sessions` is
 `tools.sessions.readInbox`. When two operations of one tool get the same name,
-each one keeps the verb and the noun. The notes fixture in
+each one keeps the verb and the noun. Another spelling of the name is not an
+alias: `tools.sessions.listSessions` and `tools.sessions.tagSession` get the
+unknown-name answer, which names the search. A verb synonym of the noun table
+stays a name of its verb, with the noun: `tools.sessions.checkSession` is
+`tools.sessions.show`, and `tools.sessions.renameSession` is
+`tools.sessions.edit`. The notes fixture in
 `Tests/FoundationModelsMultitoolTests/Fixtures/OperationToolFixtures.swift` has
 five operations, and they render as these five declarations:
 

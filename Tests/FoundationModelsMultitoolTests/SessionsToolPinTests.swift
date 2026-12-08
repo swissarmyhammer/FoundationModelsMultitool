@@ -30,8 +30,9 @@ struct SessionsToolPinTests {
     /// The words of the answer of an unpin.
     private static let unpinnedWords = "is not pinned"
 
-    /// The code-mode verb name that the unknown-session corrective names.
-    private static let listSessionsVerb = "listSessions"
+    /// The call of the code-mode verb `list` that the corrective about a
+    /// session id names. `listSessions` is no name of the verb.
+    private static let listSessionsVerb = "Call list (op `list sessions`)"
 
     /// The `pinnedSessions` query of the endpoint.
     private static let pinnedQuery = "{ pinnedSessions { id } }"

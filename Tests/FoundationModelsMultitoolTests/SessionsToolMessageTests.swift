@@ -81,8 +81,9 @@ struct SessionsToolMessageTests {
     /// The sentence of an answer in which no target took the message.
     private static let notSentSentence = "The message was not sent."
 
-    /// The code-mode verb name that each unknown-session corrective names.
-    private static let listSessionsVerb = "listSessions"
+    /// The call of the code-mode verb `list` that the corrective about a
+    /// session id names. `listSessions` is no name of the verb.
+    private static let listSessionsVerb = "Call list (op `list sessions`)"
 
     /// The code-mode verb name that each unknown-message corrective names.
     private static let readInboxVerb = "readInbox"

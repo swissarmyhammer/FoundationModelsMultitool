@@ -59,13 +59,13 @@ extension SessionsToolText {
     /// The code-mode verb of `read inbox`, which each corrective about a
     /// message id names.
     static var readInboxVerb: String {
-        OperationVerbTool.verbName(for: ReadInbox.opString)
+        codeModeVerb(of: ReadInbox.self)
     }
 
     /// The code-mode verb of `send message`, which the corrective of an
     /// unknown message names.
     static var sendMessageVerb: String {
-        OperationVerbTool.verbName(for: SendMessage.opString)
+        codeModeVerb(of: SendMessage.self)
     }
 
     /// The sentence that tells how to find the id of a message.
@@ -120,7 +120,7 @@ extension SessionsToolText {
     /// - Parameters:
     ///   - name: The name after the `@`.
     ///   - nearNames: The agents with a near name.
-    /// - Returns: The corrective, which names `listSessions`.
+    /// - Returns: The corrective, which names `list`.
     static func noSessionOrAgent(_ name: String, nearNames: [String]) -> String {
         let near = nearSentence(nearNames, label: "Agents with a near name")
         return singleLine(

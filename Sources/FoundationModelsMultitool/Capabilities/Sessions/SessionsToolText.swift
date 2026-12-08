@@ -8,6 +8,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import Operations
 import ULID
 
 /// The text of the `sessions` tool.
@@ -102,9 +103,23 @@ enum SessionsToolText {
     private static let noneText: SessionsToolLine = "none"
 
     /// The code-mode verb of `list sessions`, which each corrective about a
-    /// session id names.
+    /// session id names: its model name in the tool, `list`
+    /// (`ModelOperationName` of Extras). The long form `listSessions` is no
+    /// name of the verb.
     static var listSessionsVerb: String {
-        OperationVerbTool.verbName(for: ListSessions.opString)
+        codeModeVerb(of: ListSessions.self)
+    }
+
+    /// The code-mode verb of an operation of the tool: its model name in the
+    /// tool (`ModelOperationName` of Extras), for example `edit` for
+    /// `edit session` and `readInbox` for `read inbox`. A corrective names
+    /// this verb, and never the long form of an operation on the noun of the
+    /// tool, which is no name of the verb.
+    ///
+    /// - Parameter operation: The operation.
+    /// - Returns: The name of the verb in `tools.sessions`.
+    static func codeModeVerb(of operation: any Operations.OperationDefinition.Type) -> String {
+        ModelOperationName.of(verb: operation.verb, noun: operation.noun, toolNoun: SessionsTool.toolName).snippet
     }
 
     /// The sentence that tells how to find a session id.
@@ -424,7 +439,7 @@ enum SessionsToolText {
     ///
     /// - Parameter text: The `id` as written.
     /// - Returns: The corrective, which names each form of a reference and
-    ///   `listSessions`.
+    ///   `list`.
     static func notASessionID(_ text: String) -> String {
         singleLine(
             """
@@ -440,7 +455,7 @@ enum SessionsToolText {
     ///
     /// - Parameter text: The `id` as written.
     /// - Returns: The corrective, which names each form of a reference and
-    ///   `listSessions`.
+    ///   `list`.
     static func notAnArchivedSession(_ text: String) -> String {
         singleLine(
             """
@@ -457,7 +472,7 @@ enum SessionsToolText {
     /// - Parameters:
     ///   - text: The text.
     ///   - parameter: The name of the argument.
-    /// - Returns: The corrective, which names the argument and `listSessions`.
+    /// - Returns: The corrective, which names the argument and `list`.
     static func notAFullSessionID(_ text: String, parameter: String) -> String {
         singleLine(
             """

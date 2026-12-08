@@ -548,10 +548,14 @@ enum CompositionGroups {
     ///   - probe: The probe of the case.
     ///   - transaction: The transaction of each call of the package in `extensions.txn`, or `nil` for none.
     ///   - fieldMarks: The marks of the root fields of the package. The default has none.
+    ///   - declaresPin: `true` when the group declares `pin` as an extra field with its verb and its noun
+    ///     (`GraphQLCatalogGroup.ExtraField`), and `false` when the hand map of extra fields holds it. The default is
+    ///     `false`.
     /// - Returns: The group.
     /// - Throws: An error of the schema builder of the package.
     static func notes(
-        probe: CompositionProbe, transaction: String? = nil, fieldMarks: GraphQLFieldMarks = .none
+        probe: CompositionProbe, transaction: String? = nil, fieldMarks: GraphQLFieldMarks = .none,
+        declaresPin: Bool = false
     ) throws -> GraphQLCatalogGroup {
         let endpoint = CompositionEndpoint(
             name: "notes",
@@ -567,12 +571,21 @@ enum CompositionGroups {
                 ],
                 mutation: [GraphQLCatalogGroup.Standard.add: "addNote", GraphQLCatalogGroup.Standard.trash: "trashNote"]
             ),
-            extraFields: GraphQLCatalogGroup.Fields(query: ["node": "node"], mutation: ["pin": "pinNote"]),
+            extraFields: GraphQLCatalogGroup.Fields(
+                query: ["node": "node"], mutation: declaresPin ? [:] : [pinField: pinPackageField]),
+            declaredExtraFields: declaresPin
+                ? [.init(root: .mutation, packageField: pinPackageField, verb: pinField, noun: "note")] : [],
             fieldAliases: [
                 GraphQLCatalogGroup.Standard.trash: ["delete", "discard", "pin"], "pin": ["discard"],
             ],
             feeds: GraphQLCatalogGroup.feeds(ofGroup: "notes", extraFeeds: ["pins"]))
     }
+
+    /// The name of the extra field `pin` of the `notes` group.
+    static let pinField = "pin"
+
+    /// The root field of the package of the extra field `pin` of the `notes` group.
+    static let pinPackageField = "pinNote"
 
     /// The `tags` group: `list` and `add`, and no feed.
     ///
@@ -600,18 +613,20 @@ enum CompositionGroups {
     ///   - endpoint: The endpoint of the package.
     ///   - probe: The probe of the case.
     ///   - fields: The standard fields.
-    ///   - extraFields: The extra fields.
+    ///   - extraFields: The extra fields of the hand map.
+    ///   - declaredExtraFields: The extra fields with their verbs and their nouns. The default has none.
     ///   - fieldAliases: The verb aliases of the fields of the group.
     ///   - feeds: The feeds.
     /// - Returns: The group.
     private static func group(
         _ name: String, over endpoint: any GraphQLEndpoint, probe: CompositionProbe,
         fields: GraphQLCatalogGroup.Fields, extraFields: GraphQLCatalogGroup.Fields = GraphQLCatalogGroup.Fields(),
-        fieldAliases: [String: [String]] = [:], feeds: [String: String]
+        declaredExtraFields: [GraphQLCatalogGroup.ExtraField] = [], fieldAliases: [String: [String]] = [:],
+        feeds: [String: String]
     ) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: name, scope: .server, sdl: endpoint.schema, standardFields: fields, extraFields: extraFields,
-            fieldAliases: fieldAliases, feeds: feeds, fieldMarks: .none,
+            declaredExtraFields: declaredExtraFields, fieldAliases: fieldAliases, feeds: feeds, fieldMarks: .none,
             descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
             endpoint: { session in
                 probe.record { records in records.sessions.append(session) }

@@ -50,8 +50,9 @@ struct SessionsToolReadTests {
     /// The text that an empty inbox gives.
     private static let emptyInboxText = "No unread messages."
 
-    /// The code-mode verb name that each unknown-session corrective names.
-    private static let listSessionsVerb = "listSessions"
+    /// The call of the code-mode verb `list` that the corrective about a
+    /// session id names. `listSessions` is no name of the verb.
+    private static let listSessionsVerb = "Call list (op `list sessions`)"
 
     /// The mark of the caller session in a listing.
     private static let youMark = "(you)"
@@ -203,7 +204,7 @@ struct SessionsToolReadTests {
         #expect(output.contains(Self.reviewTitle))
     }
 
-    @Test("show session of an unknown id gives a corrective that names listSessions")
+    @Test("show session of an unknown id gives a corrective that names list")
     func showSessionOfAnUnknownIDNamesListSessions() async throws {
         let tool = try SessionsTool(directory: InMemorySessionDirectory())
 
@@ -214,7 +215,7 @@ struct SessionsToolReadTests {
         #expect(output.contains(Self.listSessionsVerb), "output was: \(output)")
     }
 
-    @Test("show session of a text that is not a session id gives a corrective that names listSessions")
+    @Test("show session of a text that is not a session id gives a corrective that names list")
     func showSessionOfAMalformedIDNamesListSessions() async throws {
         let tool = try SessionsTool(directory: InMemorySessionDirectory())
 
@@ -417,7 +418,7 @@ struct SessionsToolReadTests {
 
     /// What the snippet reports about the three verbs.
     private struct SnippetReport: Decodable {
-        /// What `listSessions` gave.
+        /// What `list` gave.
         let listed: String
 
         /// What `checkSession` gave.
@@ -430,7 +431,7 @@ struct SessionsToolReadTests {
         let secondRead: String
     }
 
-    @Test("tools.sessions.listSessions, checkSession and readInbox work in one runCode snippet through withSessions")
+    @Test("tools.sessions.list, checkSession and readInbox work in one runCode snippet through withSessions")
     func theReadVerbsWorkInASnippet() async throws {
         let directory = InMemorySessionDirectory()
         let sender = Fixtures.summary(title: Self.reviewTitle)
@@ -443,7 +444,7 @@ struct SessionsToolReadTests {
             return try await multiTool.call(
                 arguments: RunCodeArguments(
                     code: """
-                        const listed = await tools.sessions.listSessions({});
+                        const listed = await tools.sessions.list({});
                         const checked = await tools.sessions.checkSession({ id: "\(sender.id.ulidString)" });
                         const firstRead = await tools.sessions.readInbox({});
                         const secondRead = await tools.sessions.readInbox({});
@@ -466,7 +467,7 @@ struct SessionsToolReadTests {
         /// What `checkSession` gave for the session.
         let checked: String
 
-        /// What `listSessions` gave.
+        /// What `list` gave.
         let listed: String
 
         /// What `showSession` gave with no id.
@@ -494,7 +495,7 @@ struct SessionsToolReadTests {
                     return {
                       shown: await tools.sessions.show({ id }),
                       checked: await tools.sessions.checkSession({ id }),
-                      listed: await tools.sessions.listSessions({}),
+                      listed: await tools.sessions.list({}),
                       shownList: await tools.sessions.show({}),
                       documentation: docs("sessions.show"),
                       oldDocumentation: docs("tools.sessions.checkSession"),

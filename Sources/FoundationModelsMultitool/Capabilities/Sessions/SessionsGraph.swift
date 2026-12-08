@@ -64,8 +64,8 @@ import Synchronization
 ///   not read, and marks nothing. Its `isRead` is one state for the account
 ///   (``SessionsGraphMessage/isReadOnEachDevice(_:)``).
 ///
-/// Its mutations (EXTRAS-9 rule 7) have the names of the code-mode verbs of
-/// the tool ops, and share their work and their correctives:
+/// Its mutations (EXTRAS-9 rule 7) have the names of the tool ops, the verb
+/// and the noun in camel case, and share their work and their correctives:
 /// `addSession` (and `startSession`, its old name), `updateSession` for the
 /// tool op `edit session`, `tagSession`, `untagSession`, `removeSession`,
 /// `forkSession`, `sendMessage`,

@@ -198,28 +198,26 @@ struct SessionNamesTests {
     }
 
     /// The verbs of code mode that a verb alias gives, by the path of the verb
-    /// that they call.
+    /// that they call. The long form of a verb, for example `listSessions`
+    /// for `list`, is another spelling of its name, and no alias.
     private static let verbSynonyms: [String: Set<String>] = [
-        "sessions.list": ["listSessions", "allSessions"],
-        "sessions.show": ["showSession", "getSession", "checkSession"],
-        "sessions.read": ["readSession"],
-        "sessions.add": ["addSession", "createSession", "newSession", "startSession"],
-        "sessions.edit": ["editSession", "updateSession", "changeSession", "renameSession"],
-        "sessions.export": ["exportSession", "saveSession"],
-        "sessions.fork": ["forkSession", "branchSession"],
-        "sessions.remove": [
-            "removeSession", "deleteSession", "rmSession", "delSession", "archiveSession", "trashSession",
-        ],
-        "sessions.search": ["searchSessions", "grepSessions", "findSessions"],
-        "sessions.tag": ["tagSession", "labelSession"],
-        "sessions.untag": ["untagSession", "unlabelSession"],
+        "sessions.list": ["allSessions"],
+        "sessions.show": ["getSession", "checkSession"],
+        "sessions.add": ["createSession", "newSession", "startSession"],
+        "sessions.edit": ["updateSession", "changeSession", "renameSession"],
+        "sessions.export": ["saveSession"],
+        "sessions.fork": ["branchSession"],
+        "sessions.remove": ["deleteSession", "rmSession", "delSession", "archiveSession", "trashSession"],
+        "sessions.search": ["grepSessions", "findSessions"],
+        "sessions.tag": ["labelSession"],
+        "sessions.untag": ["unlabelSession"],
         "sessions.showShare": ["getShare"],
         "sessions.addShare": ["createShare", "newShare"],
         "sessions.editShare": ["updateShare", "changeShare", "refreshShare"],
         "sessions.removeShare": ["deleteShare", "rmShare", "delShare"],
     ]
 
-    @Test("code mode takes each verb alias with the noun")
+    @Test("code mode takes each verb alias with the noun, and no long form of a verb")
     func codeModeTakesEachVerbAlias() {
         let rows = VerbSynonyms.rows.filter { $0.path.hasPrefix("sessions.") }
 

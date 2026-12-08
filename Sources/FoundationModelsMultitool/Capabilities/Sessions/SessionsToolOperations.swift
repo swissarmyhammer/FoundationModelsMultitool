@@ -148,7 +148,7 @@ extension ShowSession {
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The facts. A corrective that starts with `NOT_FOUND` and
-    ///   names `listSessions` for an id that names no session, the corrective
+    ///   names `list` for an id that names no session, the corrective
     ///   with each match for an id that names more than one session, or a
     ///   corrective for another error of the directory.
     func execute(in context: SessionsToolContext) async throws -> String {

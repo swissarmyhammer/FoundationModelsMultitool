@@ -80,7 +80,7 @@ extension SessionsToolText {
     /// The call that unarchives a session, which the answer of an archive and
     /// the corrective of a session that is archived already name (D204).
     static var unarchiveCall: String {
-        "\(OperationVerbTool.verbName(for: EditSession.opString)) (op `\(EditSession.opString)`) with archived false"
+        "\(codeModeVerb(of: EditSession.self)) (op `\(EditSession.opString)`) with archived false"
     }
 
     /// The answer of `add session`: the new session, its agent and its

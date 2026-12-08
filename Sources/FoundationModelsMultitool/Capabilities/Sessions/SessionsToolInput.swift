@@ -65,7 +65,7 @@ enum SessionsToolInput {
     ///   - parameter: The name of the argument, for the corrective.
     /// - Returns: The id.
     /// - Throws: ``SessionsRefusal`` when `text` is not a ULID. The text
-    ///   names the argument and `listSessions`.
+    ///   names the argument and `list`.
     static func requiredSessionID(_ text: String, parameter: String) throws(SessionsRefusal) -> ULID {
         try requiredULID(text, kind: .invalidSession) { SessionsToolText.notAFullSessionID($0, parameter: parameter) }
     }
