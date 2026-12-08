@@ -12,6 +12,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import Synchronization
 
 /// A change of one field or more of one MCP server. A field that is `nil`
@@ -190,6 +191,11 @@ public actor MCPServerRegistry {
     /// The subscribers of ``changes()``.
     private let subscribers = Mutex<[UUID: AsyncStream<MCPServerChange>.Continuation]>([:])
 
+    /// The one searcher of the servers (`MCPServerSearch`). It is kept, and each search
+    /// (``searchPage(query:filter:first:after:)``) first updates it to the stored servers; an
+    /// update with no changed server does nothing.
+    private let searcher = MetadataSearcher<MCPServerMetadata>(items: [], mode: .retrieval)
+
     /// Makes a registry over the storage of a host.
     ///
     /// - Parameters:
@@ -233,10 +239,51 @@ public actor MCPServerRegistry {
         try await storage.loadServers().first { $0.name == name }
     }
 
+    // MARK: - Search
+
+    /// One page of a search of the stored servers, with the one searcher.
+    ///
+    /// The searches run one at a time: each one reads the list, updates the
+    /// searcher to it and searches, so a search never uses an older list than
+    /// a search before it. A change of the list does not wait for a search.
+    ///
+    /// - Parameters:
+    ///   - query: The query.
+    ///   - filter: A query that only tests, or `nil` for none.
+    ///   - first: The most servers, or `nil` for the size of `ListPaging`.
+    ///   - after: The cursor of the page before, or `nil`.
+    /// - Returns: The page of the registry search.
+    /// - Throws: The errors of `MetadataSearcher.searchPage` (`INVALID_CURSOR`,
+    ///   `INVALID_PAGE_SIZE`) and an error of the storage.
+    func searchPage(
+        query: FoundationModelsMetadataRegistry.SearchQuery, filter: FoundationModelsMetadataRegistry.SearchQuery?,
+        first: Int?, after: String?
+    ) async throws -> Page<SearchHit<MCPServerMetadata>> {
+        try await oneAtATime(in: .search) {
+            let servers = try await self.list()
+            await self.searcher.update(items: servers.map(MCPServerMetadata.init))
+            return try await self.searcher.searchPage(
+                query: query, filter: filter, first: first, after: after, list: PageList(MCPServerSearch.name),
+                snippet: nil)
+        }
+    }
+
     // MARK: - Change
 
     /// The last change of the stored list, which the next change waits for.
     private var lastChange: Task<Void, Never>?
+
+    /// The last search, which the next search waits for.
+    private var lastSearch: Task<Void, Never>?
+
+    /// A chain of work that runs one at a time.
+    private enum Chain {
+        /// The changes of the stored list.
+        case change
+
+        /// The searches: each one reads the list, updates the searcher and searches.
+        case search
+    }
 
     /// Runs one change of the stored list after the change before it ends.
     ///
@@ -245,20 +292,31 @@ public actor MCPServerRegistry {
     /// changes that run at the same time can each save their own copy, and
     /// one change is lost. This function puts the changes in a chain.
     ///
-    /// - Parameter work: The change.
+    /// The searches have a chain of their own for the same reason: a search
+    /// reads the list, updates the one searcher and searches, with an `await`
+    /// at each step, so two searches at the same time could update the
+    /// searcher in the wrong order. A change does not wait for a search.
+    ///
+    /// - Parameters:
+    ///   - chain: The chain of the work. The default is the changes.
+    ///   - work: The work.
     /// - Returns: What `work` gives.
     /// - Throws: What `work` throws. A cancel of the caller cancels its
-    ///   change when the change did not start yet.
+    ///   work when the work did not start yet.
     private func oneAtATime<Value: Sendable>(
-        _ work: @escaping @Sendable () async throws -> Value
+        in chain: Chain = .change, _ work: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
-        let previous = lastChange
+        let previous = chain == .change ? lastChange : lastSearch
         let current = Task {
             await previous?.value
             try Task.checkCancellation()
             return try await work()
         }
-        lastChange = Task { _ = try? await current.value }
+        let tail = Task { _ = try? await current.value }
+        switch chain {
+        case .change: lastChange = tail
+        case .search: lastSearch = tail
+        }
         return try await withTaskCancellationHandler {
             try await current.value
         } onCancel: {

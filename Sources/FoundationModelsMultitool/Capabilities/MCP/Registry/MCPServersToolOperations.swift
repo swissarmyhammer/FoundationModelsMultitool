@@ -196,6 +196,10 @@ struct SearchMCPServers {
     @Guide(description: FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
     var query: String
 
+    /// A query that only tests, or `nil` for none.
+    @Guide(description: MCPServerSearch.filterText)
+    var filter: String?
+
     /// The most servers of the page.
     @Guide(description: MCPServersParameterText.limit)
     var limit: Int?
@@ -213,9 +217,10 @@ extension SearchMCPServers {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let page = try await MCPServerSearch.page(
-                of: try await context.registry.list(), query: query, limit: limit, cursor: cursor)
+                in: context.registry, query: query, filter: filter, limit: limit, cursor: cursor)
             let lines = await MCPServersToolText.lines(of: page.items, in: context.registry)
-            return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString)
+            return MCPServersToolText.page(
+                lines, nextCursor: page.nextCursor, op: Self.opString, filter: CatalogListFilter.text(of: filter))
                 + MCPServersToolText.unknownKeys(page.unknownKeys)
         }
     }

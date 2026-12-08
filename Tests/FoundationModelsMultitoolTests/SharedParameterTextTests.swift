@@ -67,6 +67,9 @@ struct SharedParameterTextTests {
         "mcpServers.args": "An edit replaces the old arguments.",
         "mcpServers.command": "An edit can remove the url and the headers.",
         "mcpServers.enabled": "An edit with true on a server that is on starts a new connect, and writes nothing.",
+        "mcpServers.filter":
+            "A list keeps each server that matches it, in the stored order; a search ranks by its query, and the "
+            + "filter only tests.",
         "mcpServers.env": "An edit removes each variable that the call does not give, also each secret one.",
         "mcpServers.id": "A show with no id gives the first page of the list; each other operation needs the id.",
         "mcpServers.tags": "An add gives the tags, a tag adds them, and an untag removes only the named ones.",

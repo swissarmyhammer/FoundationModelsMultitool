@@ -179,13 +179,17 @@ struct MCPServersGraphSearchItem: Sendable {
 
 /// One page of a search: the answer of `searchMCPServers`.
 struct MCPServersGraphSearchPage: Sendable {
+    /// The row of each server of the page in the unified search, in the order
+    /// of `items`.
+    let rows: [SearchRow]
+
     /// The servers of the page, the best match first.
     let items: [MCPServersGraphSearchItem]
 
     /// The cursor of the next page, or `nil` on the last page.
     let nextCursor: String?
 
-    /// The metadata keys of the query that no server has.
+    /// The metadata keys of the query or of the filter that no server has.
     let unknownKeys: [String]
 
     /// The count of the servers that match the request (`Page.total`), or
@@ -217,6 +221,9 @@ struct MCPServersGraphListArguments: Codable, Sendable {
 struct MCPServersGraphSearchArguments: Codable, Sendable {
     /// The query.
     let query: String
+
+    /// A query that only tests, or `nil` for none.
+    let filter: String?
 
     /// The most servers of the page, or `nil` for 10.
     let first: Int?
