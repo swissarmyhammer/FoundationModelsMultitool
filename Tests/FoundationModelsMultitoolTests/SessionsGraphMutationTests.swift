@@ -117,7 +117,7 @@ struct SessionsGraphMutationTests {
     ) async throws -> Scene {
         directory.register(Fixtures.summary(id: target, tags: [reviewTag, keptTag]))
         directory.register(Fixtures.summary(id: archived))
-        _ = try await directory.archive(archived, by: .user(clientID: deviceClientId))
+        _ = try await directory.trash(archived, by: .user(clientID: deviceClientId))
         try directory.startUserTurn(of: target)
         let original = try await deliver(
             OutgoingSessionMessage(from: .session(target), to: .session(caller), text: messageText), in: directory)
@@ -887,7 +887,7 @@ struct SessionsGraphMutationTests {
             on: SessionsGraph.endpoint(of: directory))
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(try await Fixtures.summary(of: scene.subagent, in: directory).state == .archived)
+        #expect(try await Fixtures.summary(of: scene.subagent, in: directory).state == .trashed)
     }
 
     /// A mutation reads its `id` as its tool op reads it (D200 (e)): a short
@@ -1018,6 +1018,23 @@ struct SessionsGraphMutationTests {
 
         #expect(try reply.list("sendMessage").map { $0["outcome"] as? String } == ["DELIVERED"])
         #expect(inbox.last?.from == .user(clientID: GraphQLViewer.externalClientId))
+    }
+
+    /// A message to an archived session gives the receipt note `archived`
+    /// (D204). The directory gives the note `trashed`, and the endpoint keeps
+    /// the name `archived` until the names of the Trash come.
+    @Test("sendMessage to an archived session gives the reason archived")
+    func aSendToAnArchivedSessionGivesTheReasonArchived() async throws {
+        let directory = InMemorySessionDirectory()
+        let archived = Fixtures.summary()
+        directory.register(archived)
+        _ = try await directory.trash(archived.id, by: .user(clientID: Self.deviceClientId))
+
+        let reply = try await GraphQLReply.run(
+            "mutation { sendMessage(input: {to: \"\(archived.id.ulidString)\", message: \"\(Self.messageText)\"}) "
+                + "{ reason } }", viewer: Self.deviceViewer, on: SessionsGraph.endpoint(of: directory))
+
+        #expect(try reply.list("sendMessage").map { $0["reason"] as? String } == [SessionsToolText.archivedReason])
     }
 
     /// One case for each change of a session that the connection of the

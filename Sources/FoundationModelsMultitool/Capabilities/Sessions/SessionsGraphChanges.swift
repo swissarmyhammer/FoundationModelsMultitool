@@ -63,7 +63,10 @@ extension SessionDirectoryEvent {
     /// A message changes its target: its inbox. A message that waits in the
     /// queue or in the inbox of its target changes the target at the send,
     /// and the target changes again when it takes the message. An archive
-    /// and an unarchive each change their session.
+    /// (`trashed`) and an unarchive (`putBack`) each change their session. A
+    /// delete (`deleted`, Empty Trash of the directory) is a change too: the
+    /// endpoint has no removal, and a read of the session then gives
+    /// `NOT_FOUND`.
     var sessionChange: (sessionID: ULID, kind: SessionsGraphChangeEvent.Kind) {
         switch self {
         case .started(let summary, _): (summary.id, .added)
@@ -71,8 +74,9 @@ extension SessionDirectoryEvent {
         case .stateChanged(let id, _, _): (id, .changed)
         case .messageQueued(let message): (message.to, .changed)
         case .messageDelivered(let message): (message.to, .changed)
-        case .archived(let id): (id, .changed)
-        case .unarchived(let id): (id, .changed)
+        case .trashed(let id): (id, .changed)
+        case .putBack(let id): (id, .changed)
+        case .deleted(let id): (id, .changed)
         }
     }
 }

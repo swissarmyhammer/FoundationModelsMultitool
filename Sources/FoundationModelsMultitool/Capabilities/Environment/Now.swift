@@ -118,11 +118,13 @@ extension Now {
 
     // MARK: Corrective text
 
-    /// The correction for an identifier that names no time zone.
+    /// The correction for an identifier that names no time zone. The
+    /// `environment` GraphQL endpoint gives the same text in its
+    /// `UNKNOWN_TIME_ZONE` error.
     ///
     /// - Parameter identifier: The identifier that the model gave.
     /// - Returns: The correction the model reads.
-    private static func unknownTimeZoneCorrection(for identifier: String) -> String {
+    static func unknownTimeZoneCorrection(for identifier: String) -> String {
         "the time zone \(identifier) is not known; give an IANA time zone identifier, for example "
             + "Europe/Paris, or give no timeZone to use the time zone of the session"
     }

@@ -776,8 +776,8 @@ extension SessionsGraphResolver {
             return GraphQLToolkitError.notFound(kind: sessionKind, id: id.ulidString)
         case .unknownMessage(let id):
             return GraphQLToolkitError.notFound(kind: messageKind, id: id.description)
-        case .unknownAgent, .notADirectory, .invalidTag, .chainTooDeep, .messageTooLong, .noLauncher, .archivedSession,
-            .forkCutOutOfRange, .forkUnsupported, .importUnsupported:
+        case .unknownAgent, .notADirectory, .invalidTag, .chainTooDeep, .messageTooLong, .noLauncher, .trashedSession,
+            .notInTrash, .liveSession, .forkCutOutOfRange, .forkUnsupported, .importUnsupported:
             return SessionsRefusal(refusalKind(of: error) ?? .invalidSession, SessionsToolText.corrective(for: error))
         }
     }
@@ -793,7 +793,7 @@ extension SessionsGraphResolver {
             nil
         case .unknownAgent:
             .unknownAgent
-        case .notADirectory, .invalidTag:
+        case .notADirectory, .invalidTag, .liveSession:
             .invalidSession
         case .chainTooDeep:
             .deepChain
@@ -801,8 +801,10 @@ extension SessionsGraphResolver {
             .longMessage
         case .noLauncher:
             .missingLauncher
-        case .archivedSession:
+        case .trashedSession:
             .archivedSession
+        case .notInTrash:
+            .notArchived
         case .forkCutOutOfRange:
             .forkCutOutOfRange
         case .forkUnsupported:

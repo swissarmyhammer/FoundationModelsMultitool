@@ -61,6 +61,17 @@ public protocol Capability: Sendable {
     /// one `GraphQLEndpointTool` (EXTRAS-7 / D82). The default collects the
     /// endpoints of each tool of ``tools`` that is a `GraphQLEndpointTool`.
     var graphQLEndpoints: [any GraphQLEndpoint] { get }
+
+    /// The GraphQL catalog groups of this capability, in the order of its
+    /// tools.
+    ///
+    /// A group is one field of the root `Query` and of the root `Mutation`
+    /// of the one GraphQL namespace of the host (Extras SHARED-SURFACES,
+    /// "The unified namespace"). As for ``graphQLEndpoints``,
+    /// `buildRegistry()` reads this list before the expansion into verbs.
+    /// The default collects the groups of each tool of ``tools`` that is
+    /// `GraphQLCatalogGroupProviding`.
+    var graphQLGroups: [GraphQLCatalogGroup] { get }
 }
 
 extension Capability {
@@ -68,5 +79,11 @@ extension Capability {
     /// `GraphQLEndpointTool`, in tool order.
     public var graphQLEndpoints: [any GraphQLEndpoint] {
         tools.flatMap { tool in (tool as? any GraphQLEndpointTool)?.graphQLEndpoints ?? [] }
+    }
+
+    /// The groups of each tool of ``tools`` that is
+    /// `GraphQLCatalogGroupProviding`, in tool order.
+    public var graphQLGroups: [GraphQLCatalogGroup] {
+        tools.flatMap { tool in (tool as? any GraphQLCatalogGroupProviding)?.graphQLGroups ?? [] }
     }
 }

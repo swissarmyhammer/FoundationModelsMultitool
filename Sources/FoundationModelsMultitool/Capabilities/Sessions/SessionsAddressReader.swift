@@ -41,13 +41,16 @@ enum SessionsReferenceScope: Sendable {
     case archived
 
     /// The directory query of the candidates of the scope: each session that
-    /// the directory holds, the recorded sessions too.
+    /// the directory holds, the recorded sessions too. An archived session is
+    /// in the Trash of the directory, thus the unarchived scope also reads
+    /// the Trash (`trashed: nil`), as it did before the Trash; the reader
+    /// then resolves among all of them.
     var query: SessionQuery {
         switch self {
         case .unarchived:
-            SessionQuery(includesRecorded: true)
+            SessionQuery(trashed: nil, includesRecorded: true)
         case .archived:
-            SessionQuery(state: .archived, includesRecorded: true)
+            SessionQuery(state: .trashed, trashed: true, includesRecorded: true)
         }
     }
 

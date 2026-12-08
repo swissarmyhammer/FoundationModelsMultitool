@@ -40,6 +40,16 @@ extension MultiTool {
         /// `graphQLEndpoints` (EXTRAS-7 / D82).
         public let graphQLEndpoints: [any GraphQLEndpoint]
 
+        /// The GraphQL catalog groups of the capabilities of this registry,
+        /// in capability order, with one group for each name.
+        ///
+        /// `buildRegistry()` reads them from the capabilities beside
+        /// ``graphQLEndpoints``, before it flattens each capability into verb
+        /// tools. It refuses two groups of one name, except when the two
+        /// give one endpoint instance: those are one group. A host composes
+        /// the one GraphQL namespace from these groups.
+        public let graphQLGroups: [GraphQLCatalogGroup]
+
         /// The check of the host before each call inside a snippet, or `nil`
         /// for no check — see `Builder.withInnerCallCheck(_:)`.
         public let innerCallCheck: InnerCallCheck?
@@ -63,6 +73,8 @@ extension MultiTool {
         ///     (`runCode` only). Defaults to `false`.
         ///   - graphQLEndpoints: the GraphQL endpoints of the capabilities of
         ///     this registry. Defaults to `[]`.
+        ///   - graphQLGroups: the GraphQL catalog groups of the capabilities
+        ///     of this registry. Defaults to `[]`.
         ///   - innerCallCheck: the check of the host before each call inside a
         ///     snippet. Defaults to `nil`: each call runs with no check.
         public init(
@@ -70,12 +82,14 @@ extension MultiTool {
             tools: [String: any Tool],
             isDirectMode: Bool = false,
             graphQLEndpoints: [any GraphQLEndpoint] = [],
+            graphQLGroups: [GraphQLCatalogGroup] = [],
             innerCallCheck: InnerCallCheck? = nil
         ) {
             self.surface = surface
             self.tools = tools
             self.isDirectMode = isDirectMode
             self.graphQLEndpoints = graphQLEndpoints
+            self.graphQLGroups = graphQLGroups
             self.innerCallCheck = innerCallCheck
         }
 
@@ -87,13 +101,13 @@ extension MultiTool {
         /// Direct mode takes discovery away and nothing else. Every mounted
         /// `runCode` call still goes to the background, and a settled run
         /// still comes back to the session as mail. The executable surface
-        /// itself (`surface`/`tools`) and the `graphQLEndpoints` are
-        /// unchanged — only the affordance metadata (`isDirectMode`,
+        /// itself (`surface`/`tools`), the `graphQLEndpoints` and the
+        /// `graphQLGroups` are unchanged — only the affordance metadata (`isDirectMode`,
         /// `affordances`, `supportsSearchTools`) flips.
         public func directMode() -> Registry {
             Registry(
                 surface: surface, tools: tools, isDirectMode: true, graphQLEndpoints: graphQLEndpoints,
-                innerCallCheck: innerCallCheck)
+                graphQLGroups: graphQLGroups, innerCallCheck: innerCallCheck)
         }
 
         /// The session-facing operations this registry surfaces —
