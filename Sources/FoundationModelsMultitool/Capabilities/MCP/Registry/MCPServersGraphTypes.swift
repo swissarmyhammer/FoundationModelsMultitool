@@ -122,7 +122,7 @@ struct MCPServersGraphServer: Sendable {
         trash: TrashedItem<MCPServerEntry>? = nil
     ) {
         trashID = trash.map { record in ToolkitID(record.trashID) }
-        trashedAt = trash.map { record in record.trashed.formatted(.iso8601) }
+        trashedAt = trash?.trashedAt
         id = ToolkitID(entry.name)
         name = entry.name
         enabled = entry.enabled
@@ -349,20 +349,21 @@ struct MCPServersGraphAddInput: Codable, Sendable {
     /// - Returns: The entry.
     /// - Throws: ``MCPServerRegistryError/conflictingTransport(server:)``
     ///   when the input gives both a command and a url, or neither.
-    func entry() throws(MCPServerRegistryError) -> MCPServerEntry {
+    func entry() throws -> MCPServerEntry {
+        let tags = try MCPServerEntry.checkedTags(tags ?? [])
         switch (command, url) {
         case (let command?, nil):
             return MCPServerEntry(
                 name: id,
                 transport: .stdio(
                     command: command, args: args ?? [], env: MCPServersGraphSettingInput.map(env) ?? [:]),
-                enabled: enabled ?? true, tags: tags ?? [])
+                enabled: enabled ?? true, tags: tags)
         case (nil, let url?) where args == nil && env == nil:
             return MCPServerEntry(
                 name: id, transport: .http(url: url, headers: MCPServersGraphSettingInput.map(headers) ?? [:]),
-                enabled: enabled ?? true, tags: tags ?? [])
+                enabled: enabled ?? true, tags: tags)
         default:
-            throw .conflictingTransport(server: id)
+            throw MCPServerRegistryError.conflictingTransport(server: id)
         }
     }
 }
@@ -514,7 +515,7 @@ struct MCPServersRefusal: CodedError {
         switch error {
         case .unknownServer(let name), .notInTrash(let name):
             return GraphQLToolkitError.notFound(kind: "mcpServer", id: name)
-        case .duplicateName:
+        case .duplicateName, .liveNameTaken:
             kind = .exists
         case .invalidName, .reservedName, .relativeCommand, .invalidURL, .literalSecret, .conflictingTransport:
             kind = .invalid

@@ -82,6 +82,17 @@ public struct MCPServerEntry: Codable, Equatable, Hashable, Sendable {
             tags: try container.decodeIfPresent([String].self, forKey: .tags) ?? [])
     }
 
+    /// The tags of an add or of a full new list of tags, checked as the edit
+    /// of the tags checks them (`CatalogTags.edit`), each one time by its
+    /// `TagKey`, sorted.
+    ///
+    /// - Parameter tags: The tags.
+    /// - Returns: The tags.
+    /// - Throws: `TagEditError` (`INVALID_TAGS`) for an empty tag.
+    static func checkedTags(_ tags: [String]) throws(TagEditError) -> [String] {
+        normalized(try CatalogTags.edit(add: tags, remove: []).applied(to: []))
+    }
+
     /// Tags with each tag one time by its `TagKey` (`CatalogTags.unique`),
     /// sorted.
     ///

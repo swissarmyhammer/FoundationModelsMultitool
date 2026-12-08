@@ -512,8 +512,10 @@ contract, and the two read one table of names (`MCPServerNames`):
   `cursor` and `after`, are aliases of each other. `changes(after:)` takes `since`
   for `after`.
 - `list mcp servers` and `mcpServers` take `filter`: a query in the one query
-  syntax of the registry. The list gives each server that matches the filter, in
-  the stored order. The filter does not rank; only the search ranks. A filter
+  syntax of the registry. The list gives each live server that matches the
+  filter, in the stored order, then each record of the Trash that matches it,
+  the newest first; a record of the Trash matches only a filter that names
+  `trashed`. The filter does not rank; only the search ranks. A filter
   that does not parse is `INVALID_QUERY`. The filter is a part of the identity of
   the list, so a cursor of one filter is `INVALID_CURSOR` in a list with another
   filter. `list mcp servers` with no server that matches says so, and its line
@@ -538,15 +540,20 @@ contract, and the two read one table of names (`MCPServerNames`):
   nothing; each trash makes a new record with its own `trashID`, at the time of
   the `now` clock of the registry. `restore mcp server` and `restoreMCPServer`
   put the newest record of a name back, or the record of `trashID`, at its old
-  place; a live server with the name gives `MCP_SERVER_EXISTS`. `empty trash`
+  place. `empty trash`
   and `emptyTrash(input: EmptyTrashMcpServersInput!)` delete records for good
   and give `EmptyTrashPayload { count ids }`: a name selects each record of the
   server, a trash id one record, and no `ids` each record. The list with the
   filter `is:trashed` shows the Trash, the newest first; each item of the Trash
   has `trashID` and `trashedAt`. A storage that does not adopt `TrashStorage`
-  has no Trash: a trash and a restore give `MCP_SERVERS_UNAVAILABLE` with the
-  text "This host has no Trash.", and an empty deletes nothing and gives the
-  count 0, because only a trash refuses in the shared rule.
+  has no Trash: a trash, a restore and an empty give `MCP_SERVERS_UNAVAILABLE`
+  with the text "This host has no Trash.", and nothing changes. A restore checks
+  the rules of the registry again, as an add does, and a live server with the
+  name gives `MCP_SERVER_EXISTS`.
+- The MCP servers of a host are one list that the user can write, so the tags
+  and `enabled` of a server stay in its entry, and the storage has no
+  `isReadOnly` and the registry no facts file (Extras `docs/SHARED-SURFACES.md`,
+  "Tags", rules (s) to (s3)). No host has a read-only list of MCP servers.
 - `diagnostics` gives each rule that a stored server breaks, because a person can
   edit the settings file: `INVALID_NAME`, `RESERVED_NAME`, `RELATIVE_COMMAND`,
   `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).
@@ -573,10 +580,10 @@ these codes:
 | Code | The cause |
 |---|---|
 | `NOT_FOUND` | No server has the id, or no record of the Trash has the name or the `trashID`. |
-| `MCP_SERVER_EXISTS` | A server has the id already. |
+| `MCP_SERVER_EXISTS` | A server has the id already, also for a restore of a record whose name a live server has. |
 | `INVALID_MCP_SERVER` | The id is not valid or reserved, or a field of the input breaks a rule. |
-| `INVALID_TAGS` | A tag is in `addTags` and in `removeTags`, or a tag is empty. |
-| `MCP_SERVERS_UNAVAILABLE` | The storage of the host has no Trash, so a trash or a restore cannot run. |
+| `INVALID_TAGS` | A tag is in `addTags` and in `removeTags`, or a tag of `tags`, `addTags` or `removeTags` is empty. |
+| `MCP_SERVERS_UNAVAILABLE` | The storage of the host has no Trash, so a trash, a restore or an empty cannot run. |
 | `INVALID_PAGE_SIZE` | A page has a limit below 1. |
 | `INVALID_QUERY` | The query of a search or the filter of a list does not parse. |
 | `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |

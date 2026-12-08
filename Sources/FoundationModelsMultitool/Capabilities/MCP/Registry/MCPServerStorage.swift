@@ -111,3 +111,11 @@ public final class InMemoryMCPServerStorage: MCPServerStorage, TrashStorage {
         }
     }
 }
+
+extension TrashedItem where Item == MCPServerEntry {
+    /// The time of the trash in ISO 8601 and UTC, as the item field
+    /// `trashedAt` and the line of the tool give it.
+    var trashedAt: String {
+        trashed.formatted(.iso8601)
+    }
+}

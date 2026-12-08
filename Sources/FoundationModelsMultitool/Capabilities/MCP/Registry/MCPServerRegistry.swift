@@ -102,7 +102,8 @@ public struct MCPServerUpdate: Equatable, Sendable {
     /// - Returns: The server after the change.
     /// - Throws: `TagEditError` (`INVALID_TAGS`) of `CatalogTags.edit` for a
     ///   tag in ``addTags`` and in ``removeTags`` by its `TagKey`, or an empty
-    ///   tag; ``MCPServerRegistryError/conflictingTransport(server:)`` when the
+    ///   tag in ``tags``, ``addTags`` or ``removeTags``;
+    ///   ``MCPServerRegistryError/conflictingTransport(server:)`` when the
     ///   change gives keys of two transports, or keys of the other transport
     ///   with no command or url to change to it.
     func applied(to entry: MCPServerEntry) throws -> MCPServerEntry {
@@ -116,7 +117,8 @@ public struct MCPServerUpdate: Equatable, Sendable {
         changed.name = name ?? entry.name
         changed.enabled = enabled ?? entry.enabled
         // The tags change on the entry that the update loaded, so two callers do not lose a change.
-        changed.tags = MCPServerEntry.normalized(tagEdit.applied(to: tags ?? entry.tags))
+        let fullTags = try tags.map(MCPServerEntry.checkedTags) ?? entry.tags
+        changed.tags = MCPServerEntry.normalized(tagEdit.applied(to: fullTags))
         switch entry.transport {
         case .stdio(let oldCommand, let oldArgs, let oldEnv):
             if httpKeys {
@@ -145,7 +147,7 @@ public struct MCPServerUpdate: Equatable, Sendable {
 /// One change of the MCP servers. Each case carries the server, so a client
 /// updates one row with no new read.
 public enum MCPServerChange: Equatable, Sendable {
-    /// A new server.
+    /// A new server, or a server that a restore put back from the Trash.
     case added(MCPServerEntry)
 
     /// A changed server: its fields after the change, and its name before
@@ -364,8 +366,9 @@ public actor MCPServerRegistry {
     ///   - update: The change.
     /// - Returns: The server after the change.
     /// - Throws: ``MCPServerRegistryError`` for an unknown server, a change
-    ///   that breaks a rule, or a new name that another server has; and each
-    ///   error of the storage.
+    ///   that breaks a rule, or a new name that another server has;
+    ///   `TagEditError` (`INVALID_TAGS`) for a tag change that is not valid;
+    ///   and each error of the storage.
     @discardableResult
     public func update(named name: String, with update: MCPServerUpdate) async throws -> MCPServerEntry {
         try await self.update(named: name, with: update, references: [:])
@@ -384,7 +387,8 @@ public actor MCPServerRegistry {
     ///   - update: The change.
     ///   - references: The reference of each secret key.
     /// - Returns: The server after the change.
-    /// - Throws: ``MCPServerRegistryError`` for a refusal, and each error of
+    /// - Throws: ``MCPServerRegistryError`` for a refusal, `TagEditError`
+    ///   (`INVALID_TAGS`) for a tag change that is not valid, and each error of
     ///   the storage.
     func update(
         named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
@@ -426,8 +430,8 @@ public actor MCPServerRegistry {
     ///   - tags: The tags to add.
     ///   - name: The name of the server.
     /// - Returns: The server after the change.
-    /// - Throws: ``MCPServerRegistryError/unknownServer(_:)``, and each error
-    ///   of the storage.
+    /// - Throws: ``MCPServerRegistryError/unknownServer(_:)``, `TagEditError`
+    ///   (`INVALID_TAGS`) for an empty tag, and each error of the storage.
     @discardableResult
     public func tag(_ tags: [String], named name: String) async throws -> MCPServerEntry {
         try await update(named: name, with: MCPServerUpdate(addTags: tags))
@@ -440,8 +444,8 @@ public actor MCPServerRegistry {
     ///   - tags: The tags to remove.
     ///   - name: The name of the server.
     /// - Returns: The server after the change.
-    /// - Throws: ``MCPServerRegistryError/unknownServer(_:)``, and each error
-    ///   of the storage.
+    /// - Throws: ``MCPServerRegistryError/unknownServer(_:)``, `TagEditError`
+    ///   (`INVALID_TAGS`) for an empty tag, and each error of the storage.
     @discardableResult
     public func untag(_ tags: [String], named name: String) async throws -> MCPServerEntry {
         try await update(named: name, with: MCPServerUpdate(removeTags: tags))
@@ -505,7 +509,8 @@ public actor MCPServerRegistry {
     ///   - name: The name of the server.
     ///   - update: The change.
     /// - Returns: The server after the change.
-    /// - Throws: ``MCPServerRegistryError`` for a refusal, and each error of
+    /// - Throws: ``MCPServerRegistryError`` for a refusal, `TagEditError`
+    ///   (`INVALID_TAGS`) for a tag change that is not valid, and each error of
     ///   the storage.
     func changed(named name: String, with update: MCPServerUpdate) async throws -> MCPServerEntry {
         let servers = try await storage.loadServers()
@@ -589,10 +594,12 @@ public actor MCPServerRegistry {
     ///     the name.
     /// - Returns: The server in the live list.
     /// - Throws: ``MCPServerRegistryError/noTrash`` for a storage with no
-    ///   Trash, ``MCPServerRegistryError/duplicateName(_:)`` when a live
+    ///   Trash, ``MCPServerRegistryError/liveNameTaken(_:)`` when a live
     ///   server has the name, ``MCPServerRegistryError/notInTrash(_:)`` when no
-    ///   record fits, and each error of the storage. Nothing changes when the
-    ///   call throws.
+    ///   record fits, another ``MCPServerRegistryError`` for a server that
+    ///   breaks a rule of the registry now (for example a name that the host
+    ///   keeps), and each error of the storage. Nothing changes when the call
+    ///   throws.
     @discardableResult
     public func restore(named name: String, trashID: String? = nil) async throws -> MCPServerEntry {
         let trashStorage = try requireTrash()
@@ -604,6 +611,8 @@ public actor MCPServerRegistry {
             } catch {
                 throw Self.registryError(of: error, missing: MCPServerRegistryError.notInTrash)
             }
+            // A restore is an add: the rules of the host can have changed since the trash.
+            try await self.check(entry)
             try await trashStorage.save(live: list.live, trash: list.records)
             await self.publish(.added(entry))
             return entry
@@ -617,16 +626,14 @@ public actor MCPServerRegistry {
     /// - Parameter ids: Names and trash ids: a name selects each record of
     ///   that server, and a trash id selects one record. `nil` selects each
     ///   record.
-    /// - Returns: The deleted records, the newest first. A storage with no
-    ///   Trash gives none.
-    /// - Throws: ``MCPServerRegistryError/notInTrash(_:)`` for an id that
+    /// - Returns: The deleted records, the newest first.
+    /// - Throws: ``MCPServerRegistryError/noTrash`` for a storage with no
+    ///   Trash, ``MCPServerRegistryError/notInTrash(_:)`` for an id that
     ///   selects no record, and each error of the storage. Nothing changes
     ///   when the call throws.
     @discardableResult
     public func emptyTrash(ids: [String]? = nil) async throws -> [TrashedItem<MCPServerEntry>] {
-        guard let trashStorage else {
-            return []
-        }
+        let trashStorage = try requireTrash()
         return try await oneAtATime {
             var list = try await self.trashList(in: trashStorage)
             let deleted: [TrashedItem<MCPServerEntry>]
@@ -671,14 +678,14 @@ public actor MCPServerRegistry {
     /// - Parameters:
     ///   - error: The error of `TrashList`.
     ///   - missing: The error for an id that `TrashList` did not find.
-    /// - Returns: ``MCPServerRegistryError/duplicateName(_:)`` for a live
+    /// - Returns: ``MCPServerRegistryError/liveNameTaken(_:)`` for a live
     ///   name, the error of `missing` for an id that is not found, and the
     ///   error itself for each other case.
     private static func registryError(
         of error: TrashError, missing: (String) -> MCPServerRegistryError
     ) -> any Error {
         switch error {
-        case .exists(let name): MCPServerRegistryError.duplicateName(name)
+        case .exists(let name): MCPServerRegistryError.liveNameTaken(name)
         case .notFound(let id): missing(id)
         case .readOnlyLayer, .io: error
         }

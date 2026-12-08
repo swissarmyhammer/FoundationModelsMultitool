@@ -35,7 +35,7 @@ struct MCPServerFinding {
         case .literalSecret: (code, severity) = ("LITERAL_SECRET", .warning)
         // Each case is named, so a new error of the registry is a compile error here: it needs its own code.
         case .duplicateName, .unknownServer, .secretDeclined, .noSecretStore, .conflictingTransport, .noTrash,
-            .notInTrash:
+            .notInTrash, .liveNameTaken:
             (code, severity) = ("INVALID_MCP_SERVER", .error)
         }
     }

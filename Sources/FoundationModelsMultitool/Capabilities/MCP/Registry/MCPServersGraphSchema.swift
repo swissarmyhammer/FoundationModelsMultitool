@@ -73,8 +73,9 @@ struct MCPServersGraphAPI: API {
                     Argument(PageList.filterArgument, at: \.filter).description(MCPServerList.filterText)
                 }
                 .description(
-                    "One page of the MCP servers of this Mac that match the filter, in their stored order. "
-                        + "INVALID_CURSOR for a cursor of another filter.")
+                    "One page of the MCP servers of this Mac that match the filter: the live servers in their "
+                        + "stored order, then the Trash, the newest first, which only a filter that names trashed "
+                        + "shows. INVALID_CURSOR for a cursor of another filter.")
                 Field("mcpServer", at: MCPServersGraphResolver.mcpServer) {
                     Argument("id", at: \.id).description(idDescription)
                 }

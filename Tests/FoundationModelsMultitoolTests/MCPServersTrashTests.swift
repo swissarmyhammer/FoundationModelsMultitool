@@ -26,6 +26,9 @@ struct MCPServersTrashTests {
     /// The time of the second trash of a case: after the first one.
     private static let secondTime = Date(timeIntervalSince1970: 1_800_000_060)
 
+    /// The trash id of a record that a case writes into the storage.
+    private static let trashID = "01KAAAAAAAAAAAAAAAAAAAAAAA"
+
     /// A clock that gives a fixed series of times, one for each call, and the
     /// last time again after the end of the series.
     final class SeriesClock: Sendable {
@@ -185,7 +188,7 @@ struct MCPServersTrashTests {
         _ = try await setup.registry.trash(named: "github", at: Self.firstTime)
         _ = try await setup.registry.add(Self.server("github"))
 
-        await #expect(throws: MCPServerRegistryError.duplicateName("github")) {
+        await #expect(throws: MCPServerRegistryError.liveNameTaken("github")) {
             try await setup.registry.restore(named: "github")
         }
     }
@@ -326,13 +329,83 @@ struct MCPServersTrashTests {
         #expect(answer == "\(Trash.unavailableCode(nouns: MCPServerNames.server.plural)): \(Trash.noTrashMessage)")
     }
 
-    @Test("an empty of the Trash in a host with no Trash deletes nothing and gives no record")
-    func anEmptyWithNoTrashDeletesNothing() async throws {
+    @Test("a storage with no Trash refuses an empty of the Trash with noTrash")
+    func aStorageWithNoTrashRefusesAnEmpty() async throws {
         let registry = MCPServerRegistry(storage: StorageWithNoTrash([Self.server("github")]))
 
-        let deleted = try await registry.emptyTrash()
+        await #expect(throws: MCPServerRegistryError.noTrash) {
+            try await registry.emptyTrash()
+        }
+    }
 
-        #expect(deleted.isEmpty)
+    @Test("a restore checks the rules of the registry, so a name that is now reserved stays in the Trash")
+    func aRestoreChecksTheRules() async throws {
+        let storage = InMemoryMCPServerStorage(
+            [],
+            trash: [TrashedItem(trashID: Self.trashID, item: Self.server("files"), index: 0, trashed: Self.firstTime)])
+        let registry = MCPServerRegistry(storage: storage, reservedNames: ["files"])
+
+        await #expect(throws: MCPServerRegistryError.reservedName("files")) {
+            try await registry.restore(named: "files")
+        }
+    }
+
+    @Test("an empty of the Trash with a trash id deletes only that record")
+    func anEmptyWithATrashIDDeletesOneRecord() async throws {
+        let older = MCPServerEntry(name: "github", transport: .http(url: "https://old.example.com", headers: [:]))
+        let setup = try Setup([older])
+        let first = try await setup.registry.trash(named: "github", at: Self.firstTime)
+        _ = try await setup.registry.add(Self.server("github"))
+        let second = try await setup.registry.trash(named: "github", at: Self.secondTime)
+
+        _ = try await setup.registry.emptyTrash(ids: [first.trashID])
+
+        #expect(try await setup.registry.trashed().map(\.trashID) == [second.trashID])
+    }
+
+    @Test("an empty of the Trash gives no change: the next change is the one after it")
+    func anEmptyGivesNoChange() async throws {
+        let setup = try Setup([Self.server("github"), Self.server("linear")])
+        _ = try await setup.registry.trash(named: "github", at: Self.firstTime)
+        var changes = setup.registry.changes().makeAsyncIterator()
+
+        _ = try await setup.registry.emptyTrash()
+        _ = try await setup.registry.trash(named: "linear", at: Self.secondTime)
+
+        #expect(await changes.next() == .removed(Self.server("linear")))
+    }
+
+    @Test("the list is:trashed pages two records of one name, each by its trash id")
+    func theTrashPagesTwoRecordsOfOneName() async throws {
+        let setup = try Setup([Self.server("github")], times: [Self.firstTime, Self.secondTime])
+        _ = try await setup.call("trash mcp server", [("id", "github")])
+        _ = try await setup.registry.add(Self.server("github"))
+        _ = try await setup.call("trash mcp server", [("id", "github")])
+        let first = try await setup.run(
+            #"{ mcpServers(first: 1, filter: "is:trashed") { items { trashID } nextCursor } }"#)
+        let cursor = try #require(try first.object("mcpServers")["nextCursor"] as? String)
+
+        let second = try await setup.run(
+            #"{ mcpServers(first: 1, after: "\#(cursor)", filter: "is:trashed") { items { trashID } nextCursor } }"#)
+
+        let records = try await setup.registry.trashed().map(\.trashID)
+        let pages = try [first, second].flatMap { reply in
+            (try reply.object("mcpServers")["items"] as? [[String: Any]])?.compactMap { $0["trashID"] as? String } ?? []
+        }
+        #expect(pages == records)
+    }
+
+    @Test("an empty tag in the tags of an add is INVALID_TAGS, in the tool and in the endpoint")
+    func anEmptyTagOfAnAddIsRefused() async throws {
+        let setup = try Setup([])
+
+        let tool = try await setup.call(
+            "add mcp server", [("id", "github"), ("command", "/bin/github"), ("tags", [""])])
+        let reply = try await setup.run(
+            #"mutation { addMCPServer(input: {id: "linear", command: "/bin/linear", tags: [""]}) { id } }"#)
+
+        #expect(tool.hasPrefix("\(CatalogTags.Code.invalidTags): "), "tool: \(tool)")
+        #expect(reply.codes == [CatalogTags.Code.invalidTags])
     }
 
     @Test("a restore in the endpoint gives the change added in the feed")

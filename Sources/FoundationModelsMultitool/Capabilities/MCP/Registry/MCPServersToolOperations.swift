@@ -322,7 +322,7 @@ extension AddMCPServer {
             var entry = try MCPServersToolText.entry(
                 name: id, command: command, args: args, env: env, url: url)
             entry.enabled = enabled ?? true
-            entry.tags = MCPServerEntry.normalized(tags ?? [])
+            entry.tags = try MCPServerEntry.checkedTags(tags ?? [])
             let keys = MCPServersToolText.secretKeys(headers: secretHeaderNames, env: secretEnvNames)
             try await context.registry.validate(try entry.setting(references: entry.schemeReferences(of: keys)))
             try await context.requireApproval(MCPServersToolText.approval(adding: entry))
@@ -658,8 +658,7 @@ enum MCPServersToolText {
                 lines.append(line(item.entry, connections: await registry.connections(of: item.entry.name)))
                 continue
             }
-            let since = trash.trashed.formatted(.iso8601)
-            lines.append(line(item.entry) + "; in the Trash since \(since), trashID \(trash.trashID)")
+            lines.append(line(item.entry) + "; in the Trash since \(trash.trashedAt), trashID \(trash.trashID)")
         }
         return lines
     }
