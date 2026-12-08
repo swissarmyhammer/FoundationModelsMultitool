@@ -20,8 +20,10 @@ struct OperationMountTests {
     /// The golden of the five-verb fixture mounted as a standalone tool.
     private static let operationGoldenName = "OperationSurface.ts.txt"
 
-    /// The verb names of the five operations, in descriptor order.
-    private static let verbNames = ["addNote", "getNote", "listNote", "deleteNote", "tagNote"]
+    /// The verb names of the five operations, in descriptor order: the verb
+    /// alone, because the noun of each operation is the noun of the tool
+    /// `notes`.
+    private static let verbNames = ["add", "get", "list", "delete", "tag"]
 
     /// The name of the fixture tool, which is the group of its verbs when
     /// the tool is standalone.
@@ -42,13 +44,13 @@ struct OperationMountTests {
     private static let illegalToolName = "bad-name"
 
     /// The verb name the duplicate case reports.
-    private static let addNoteVerbName = "addNote"
+    private static let addNoteVerbName = "add"
 
     /// The path of the `add note` verb of a standalone fixture.
     private static let addNotePath = "\(notesGroup).\(addNoteVerbName)"
 
     /// The path of the `list note` verb of a standalone fixture.
-    private static let listNotePath = "\(notesGroup).listNote"
+    private static let listNotePath = "\(notesGroup).list"
 
     /// The title the rebuild case adds.
     private static let noteTitle = "kept across the rebuild"

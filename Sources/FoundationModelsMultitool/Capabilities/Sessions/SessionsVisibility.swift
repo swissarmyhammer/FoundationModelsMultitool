@@ -49,23 +49,27 @@ struct SessionsVisibility: Sendable {
     ///     The default is from the oldest to the newest.
     ///   - accepts: Tells if a summary that matches `query` can be in the
     ///     result.
-    /// - Returns: The summaries, and the cursor of the next page, or `nil` when
-    ///   no summary comes after this page.
+    /// - Returns: The summaries, the cursor of the next page, or `nil` when
+    ///   no summary comes after this page, and the count of each summary that
+    ///   matches `query` and that `accepts` keeps, also before `cursor`
+    ///   (`Page.total`). The directory gives each match, so the count needs
+    ///   no extra read.
     /// - Throws: The error of the directory.
     func page(
         matching query: SessionQuery, after cursor: ULID?, size: Int?, newestFirst: Bool = false,
         where accepts: (SessionSummary) -> Bool
-    ) async throws -> (summaries: [SessionSummary], nextCursor: ULID?) {
+    ) async throws -> (summaries: [SessionSummary], nextCursor: ULID?, total: Int) {
         let comesBefore: (ULID, ULID) -> Bool = newestFirst ? { $0 > $1 } : { $0 < $1 }
-        let candidates = try await directory.sessions(matching: Self.unbounded(query))
-            .filter { summary in accepts(summary) && cursor.map { comesBefore($0, summary.id) } ?? true }
+        let matches = try await directory.sessions(matching: Self.unbounded(query)).filter(accepts)
+        let candidates = matches
+            .filter { summary in cursor.map { comesBefore($0, summary.id) } ?? true }
             .sorted { comesBefore($0.id, $1.id) }
         guard let size, size < Int.max else {
-            return (candidates, nil)
+            return (candidates, nil, matches.count)
         }
         // One session more than the page tells if a next page exists.
         let summaries = Array(candidates.prefix(size))
-        return (summaries, candidates.count > size ? summaries.last?.id : nil)
+        return (summaries, candidates.count > size ? summaries.last?.id : nil, matches.count)
     }
 
     /// The query with no limit, so the directory gives each match: the page

@@ -11,6 +11,7 @@ import FoundationModelsExtras
 import GraphQL
 import Testing
 import ULID
+import ULID
 
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
@@ -430,5 +431,39 @@ struct SessionsGraphPageTests {
             #expect(page.summaries.map(\.id.ulidString) == Array(ids.prefix(sizeCase.count)))
             #expect(page.nextCursor?.ulidString == (sizeCase.count < ids.count ? ids[sizeCase.count - 1] : nil))
         }
+    }
+
+    // MARK: - The total
+
+    @Test("the second page has the count of each session that matches, not of the sessions after the cursor")
+    func theTotalCountsEachMatch() async throws {
+        let directory = InMemorySessionDirectory()
+        let ids = Self.registerSessions(Self.sizeCount, in: directory)
+        let cursor = try #require(ULID(ulidString: ids[Self.smallPageSize - 1]))
+
+        let page = try await SessionsVisibility(directory: directory, viewer: nil)
+            .page(matching: SessionQuery(), after: cursor, size: Self.smallPageSize) { _ in true }
+
+        #expect(page.total == Self.sizeCount)
+    }
+
+    /// The number of the messages of ``FakeTranscriptMessageSource/transcript``
+    /// that a read with no thoughts gives: each message but the one thought.
+    private static let messagesWithNoThought = FakeTranscriptMessageSource.transcript.count - 1
+
+    /// The size of the transcript page of the total case: smaller than the
+    /// read, so the page is not the whole read.
+    private static let transcriptPageSize = 1
+
+    @Test("a transcript page has the count of each message that the read gives, also before its offset")
+    func aTranscriptPageCountsEachMessageOfTheRead() throws {
+        let request = try TranscriptPageRequest(
+            offset: FakeTranscriptMessageSource.firstResponseNumber, entry: nil, limit: Self.transcriptPageSize,
+            thoughts: nil)
+
+        let page = try TranscriptPage(
+            of: FakeTranscriptMessageSource.transcript, for: request, sessionName: SessionsToolText.sessionName(ULID()))
+
+        #expect(page.total == Self.messagesWithNoThought)
     }
 }

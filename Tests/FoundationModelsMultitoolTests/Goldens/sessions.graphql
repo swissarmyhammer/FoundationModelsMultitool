@@ -148,6 +148,11 @@ type TranscriptMessagePage {
   The number of the last message of the transcript, or 0 when it has no message.
   """
   lastNumber: Int!
+
+  """
+  The count of the messages of the transcript that the read gives, also before offset.
+  """
+  total: Int
 }
 
 """One session on this server."""
@@ -392,6 +397,9 @@ type SessionPage {
 
   """The cursor of the next page, or null when this page is the last."""
   nextCursor: String
+
+  """The count of the sessions that match the filter, on each page."""
+  total: Int
 }
 
 """The kind of the matched chunk of a hit."""
@@ -979,6 +987,11 @@ type ExternalSessionPage {
   The source agents whose sessions this server cannot read: the user gave no access to their folder. Only the user can give access, with the command Allow Access.
   """
   unreadableSources: [String!]!
+
+  """
+  The count of the sessions that match the query. Null: the host gives no count.
+  """
+  total: Int
 }
 
 """

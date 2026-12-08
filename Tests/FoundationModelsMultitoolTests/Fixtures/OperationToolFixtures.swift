@@ -406,12 +406,16 @@ struct RenamedNotesOperationTool: OperationDescribing {
     /// The name the registry reads as the group of the verbs.
     let name: String
 
+    /// The descriptors that the tool has after the five notes operations, for
+    /// a test that needs one more operation. The default has none.
+    var addedDescriptors: [OperationDescriptor] = []
+
     /// The tool that holds the operations and the store.
     let notes = NotesOperationTool()
 
     var description: String { notes.description }
 
-    var operationDescriptors: [OperationDescriptor] { notes.operationDescriptors }
+    var operationDescriptors: [OperationDescriptor] { notes.operationDescriptors + addedDescriptors }
 
     func call(arguments: NotesCallArguments) async throws -> String {
         try await notes.call(arguments: arguments)

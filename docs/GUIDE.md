@@ -1086,25 +1086,30 @@ with `addTool`, with `addGroup(named:_:)`, or inside a `Capability`. No new
 builder method is necessary.
 
 `MultiTool` expands the tool into one verb for each operation. Each verb renders
-at `tools.<toolName>.<verbNoun>`, and the op string `tag note` becomes the verb
-`tagNote`. The notes fixture in
+at `tools.<toolName>.<verb>`, with the model name of the operation
+(`ModelOperationName` of Extras), the same name as the `op` choice of the tool.
+When the noun of the operation is the noun of the tool, in either number, the
+name is the verb alone: `tag note` in the tool `notes` is `tools.notes.tag`.
+Else the name has the verb and the noun: `read inbox` in the tool `sessions` is
+`tools.sessions.readInbox`. When two operations of one tool get the same name,
+each one keeps the verb and the noun. The notes fixture in
 `Tests/FoundationModelsMultitoolTests/Fixtures/OperationToolFixtures.swift` has
 five operations, and they render as these five declarations:
 
 ```ts
-declare function addNote(args: { title: string; body?: string; tags?: string[] }): Promise<object>;
-declare function getNote(args: { id: string }): Promise<object>;
-declare function listNote(args: { tag?: string }): Promise<object>;
-declare function deleteNote(args: { id: string }): Promise<object>;
-declare function tagNote(args: { id: string; tag: string; priority?: "low" | "medium" | "high" }): Promise<object>;
+declare function add(args: { title: string; body?: string; tags?: string[] }): Promise<object>;
+declare function get(args: { id: string }): Promise<object>;
+declare function list(args: { tag?: string }): Promise<object>;
+declare function delete(args: { id: string }): Promise<object>;
+declare function tag(args: { id: string; tag: string; priority?: "low" | "medium" | "high" }): Promise<object>;
 ```
 
 These are the rules of the surface:
 
 - A verb takes the other names of its arguments from the alias table of the
   noun of its operation, as the operation tool does: for example
-  `tools.sessions.exportSession({ filepath: "notes/x.md" })` writes
-  `notes/x.md`, and `tools.mcpServers.addMcpServer({ cmd })` gives the
+  `tools.sessions.export({ filepath: "notes/x.md" })` writes
+  `notes/x.md`, and `tools.mcpServers.add({ cmd })` gives the
   `command`. The verbs of the package read their tables too: `tools.shell.execute`
   takes `cwd`, `dir`, `directory`, `workdir`, `workingdir` and `cd` for
   `workingDirectory`, and `cmd`, `script` and `commandline` for `command`.
@@ -1131,10 +1136,10 @@ run accepts it over the verbs above. A sample snippet from `searchTools` can
 have the same shape:
 
 ```js
-const notes = await tools.notes.listNote({});
+const notes = await tools.notes.list({});
 const hits = notes.filter((note) => note.body.includes("Friday"));
 for (const note of hits) {
-  await tools.notes.tagNote({ id: note.id, tag: "due" });
+  await tools.notes.tag({ id: note.id, tag: "due" });
 }
 return hits.map((note) => note.id);
 ```

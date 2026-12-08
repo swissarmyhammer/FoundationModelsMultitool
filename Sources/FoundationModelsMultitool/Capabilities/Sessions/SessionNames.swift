@@ -34,22 +34,32 @@ enum SessionNames {
 
     /// The names that code mode takes for a verb of the `sessions` tool: each
     /// verb alias with the noun, for example `tools.sessions.checkSession` for
-    /// `tools.sessions.showSession`. An operation that gets a new name thus
-    /// keeps its old name in code mode (D86), for example
-    /// `tools.sessions.renameSession` for `tools.sessions.editSession`. The
-    /// name of an operation is never the alias of another one.
-    static let verbSynonyms = SessionsTool.operations.compactMap { operation -> VerbSynonym? in
-        let operationNames = SessionsTool.operations.map { OperationVerbTool.verbName(for: $0.opString) }
-        let verb = OperationVerbTool.verbName(for: operation.opString)
-        let table = tables.first { NameMatcher.hasSameWordsInEitherNumber($0.singular, as: operation.noun) }
-        let aliases = (table?.fieldAliases(of: verb, for: operation.definitionType) ?? [])
-            .filter { !operationNames.contains($0) }
-        guard !aliases.isEmpty else {
-            return nil
+    /// `tools.sessions.show`. An operation that gets a new name thus keeps its
+    /// old name in code mode (D86), for example `tools.sessions.renameSession`
+    /// and `tools.sessions.editSession` for `tools.sessions.edit`. The name of
+    /// an operation is never the alias of another one.
+    ///
+    /// The name of each verb is its model name in the tool
+    /// (`ModelOperationName.of(operations:toolNoun:)` of Extras), over the
+    /// operations that the tool shows to a model, as
+    /// ``OperationVerbTool/modelName(of:in:)`` gives it.
+    static let verbSynonyms: [VerbSynonym] = {
+        let operations = SessionsTool.operations.filter(\.exposure.includesTool)
+        let operationNames = ModelOperationName.of(
+            operations: operations.map { ($0.verb, $0.noun) }, toolNoun: SessionsTool.toolName
+        ).map(\.snippet)
+        return zip(operations, operationNames).compactMap { operation, verb -> VerbSynonym? in
+            let table = tables.first { NameMatcher.hasSameWordsInEitherNumber($0.singular, as: operation.noun) }
+            let aliases = (table?.fieldAliases(of: verb, for: operation.definitionType) ?? [])
+                .filter { !operationNames.contains($0) }
+            guard !aliases.isEmpty else {
+                return nil
+            }
+            return VerbSynonym(
+                path: "\(SessionsTool.toolName).\(verb)", verbs: VerbSynonyms.names(aliases, without: []),
+                binds: true)
         }
-        return VerbSynonym(
-            path: "\(SessionsTool.toolName).\(verb)", verbs: VerbSynonyms.names(aliases, without: []), binds: true)
-    }
+    }()
 
     // MARK: - The tables
 

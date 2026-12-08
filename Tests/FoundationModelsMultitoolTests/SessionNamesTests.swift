@@ -200,16 +200,19 @@ struct SessionNamesTests {
     /// The verbs of code mode that a verb alias gives, by the path of the verb
     /// that they call.
     private static let verbSynonyms: [String: Set<String>] = [
-        "sessions.listSessions": ["allSessions"],
-        "sessions.showSession": ["getSession", "checkSession"],
-        "sessions.addSession": ["createSession", "newSession", "startSession"],
-        "sessions.editSession": ["updateSession", "changeSession", "renameSession"],
-        "sessions.exportSession": ["saveSession"],
-        "sessions.forkSession": ["branchSession"],
-        "sessions.removeSession": ["deleteSession", "rmSession", "delSession", "archiveSession", "trashSession"],
-        "sessions.searchSessions": ["grepSessions", "findSessions"],
-        "sessions.tagSession": ["labelSession"],
-        "sessions.untagSession": ["unlabelSession"],
+        "sessions.list": ["listSessions", "allSessions"],
+        "sessions.show": ["showSession", "getSession", "checkSession"],
+        "sessions.read": ["readSession"],
+        "sessions.add": ["addSession", "createSession", "newSession", "startSession"],
+        "sessions.edit": ["editSession", "updateSession", "changeSession", "renameSession"],
+        "sessions.export": ["exportSession", "saveSession"],
+        "sessions.fork": ["forkSession", "branchSession"],
+        "sessions.remove": [
+            "removeSession", "deleteSession", "rmSession", "delSession", "archiveSession", "trashSession",
+        ],
+        "sessions.search": ["searchSessions", "grepSessions", "findSessions"],
+        "sessions.tag": ["tagSession", "labelSession"],
+        "sessions.untag": ["untagSession", "unlabelSession"],
         "sessions.showShare": ["getShare"],
         "sessions.addShare": ["createShare", "newShare"],
         "sessions.editShare": ["updateShare", "changeShare", "refreshShare"],
@@ -230,8 +233,10 @@ struct SessionNamesTests {
     }
 
     @Test("archive is an alias of remove, rename is an alias of edit, and an operation or a mutation names itself")
-    func noAliasIsTheNameOfAnotherOperation() {
-        let operations = Set(SessionsTool.operations.map { OperationVerbTool.verbName(for: $0.opString).lowercased() })
+    func noAliasIsTheNameOfAnotherOperation() throws {
+        let tool = try SessionsTool(directory: InMemorySessionDirectory())
+        let operations = Set(
+            tool.modelOperationDescriptors.map { OperationVerbTool.modelName(of: $0, in: tool).snippet.lowercased() })
         let mutations = Set(SessionsGraphMutation.all.map(\.name))
         let mutationAliases = SessionNames.tables.flatMap { ($0.rootFields["Mutation"] ?? [:]).values.joined() }
 

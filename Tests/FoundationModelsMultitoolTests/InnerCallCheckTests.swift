@@ -199,7 +199,7 @@ struct InnerCallCheckTests {
             call: #"tools.web.fetch({ url: "https://example.com/" })"#, path: "web.fetch", facts: [.read, .network],
             isReadOnly: true),
         FactCase(
-            call: "tools.sessions.listSessions({})", path: "sessions.listSessions", facts: [.read], isReadOnly: true),
+            call: "tools.sessions.list({})", path: "sessions.list", facts: [.read], isReadOnly: true),
         FactCase(
             call: #"tools.sessions.sendMessage({ to: "@x", message: "hi" })"#, path: "sessions.sendMessage",
             facts: [.send, .delegate], isReadOnly: false),

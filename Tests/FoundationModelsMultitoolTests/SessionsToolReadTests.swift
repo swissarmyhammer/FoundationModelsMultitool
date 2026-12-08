@@ -479,7 +479,7 @@ struct SessionsToolReadTests {
         let oldDocumentation: String
     }
 
-    @Test("in a snippet, checkSession and its documentation are the same as showSession")
+    @Test("in a snippet, checkSession and its documentation are the same as show")
     func theOldVerbNameWorksInASnippet() async throws {
         let directory = InMemorySessionDirectory()
         let session = Fixtures.summary(title: Self.reviewTitle)
@@ -492,11 +492,11 @@ struct SessionsToolReadTests {
                 code: """
                     const id = "\(session.id.ulidString)";
                     return {
-                      shown: await tools.sessions.showSession({ id }),
+                      shown: await tools.sessions.show({ id }),
                       checked: await tools.sessions.checkSession({ id }),
                       listed: await tools.sessions.listSessions({}),
-                      shownList: await tools.sessions.showSession({}),
-                      documentation: docs("sessions.showSession"),
+                      shownList: await tools.sessions.show({}),
+                      documentation: docs("sessions.show"),
                       oldDocumentation: docs("tools.sessions.checkSession"),
                     };
                     """))
@@ -505,7 +505,7 @@ struct SessionsToolReadTests {
         #expect(report.shown.contains(Self.reviewTitle), "shown was: \(report.shown)")
         #expect(report.checked == report.shown)
         #expect(report.shownList == report.listed)
-        #expect(report.documentation.contains("function showSession"), "docs were: \(report.documentation)")
+        #expect(report.documentation.contains("function show("), "docs were: \(report.documentation)")
         #expect(report.oldDocumentation == report.documentation)
     }
 }

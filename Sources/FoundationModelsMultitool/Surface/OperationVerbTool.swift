@@ -54,7 +54,8 @@ struct OperationVerbTool: Tool, Sendable {
     /// The one operation of ``parent`` this verb presents.
     let descriptor: OperationDescriptor
 
-    /// The op string of ``descriptor`` as a camelCase identifier — see ``verbName(for:)``.
+    /// The model name of ``descriptor`` in ``parent``, as a `runCode` snippet
+    /// calls it — see ``modelName(of:in:)``.
     let name: String
 
     /// The schema of the parameters of ``descriptor``, with no `op` property.
@@ -79,11 +80,36 @@ struct OperationVerbTool: Tool, Sendable {
     init(parent: any OperationDescribing, descriptor: OperationDescriptor) throws {
         self.parent = parent
         self.descriptor = descriptor
-        self.name = Self.verbName(for: descriptor.opString)
+        self.name = Self.modelName(of: descriptor, in: parent).snippet
         self.parameters = try Self.schema(for: descriptor, named: name)
     }
 
     // MARK: - The verb name
+
+    /// The model name of one operation in its tool: the `op` choice of the
+    /// tool and the name of the verb in `tools.<noun>`.
+    ///
+    /// The names come from `ModelOperationName.of(descriptors:inTool:)` of
+    /// Extras over the model view of `parent`
+    /// (`modelOperationDescriptors`), the same view that gives the `op`
+    /// choices of the tool. Thus `search sessions` in the tool `sessions` is
+    /// `search`, `read inbox` stays `readInbox`, and two operations with one
+    /// short name each keep the long form. A descriptor that is not in the
+    /// model view gets `OperationDescriptor.modelName(inTool:)`, which checks
+    /// no other operation.
+    ///
+    /// - Parameters:
+    ///   - descriptor: The operation.
+    ///   - parent: The tool of the operation, whose name is the noun of the tool.
+    /// - Returns: The model name, for example `search` and `readInbox`.
+    static func modelName(
+        of descriptor: OperationDescriptor, in parent: any OperationDescribing
+    ) -> ModelOperationName {
+        let view = parent.modelOperationDescriptors
+        let names = ModelOperationName.of(descriptors: view, inTool: parent.name)
+        let match = zip(view, names).first { operation, _ in operation.opString == descriptor.opString }
+        return match?.1 ?? descriptor.modelName(inTool: parent.name)
+    }
 
     /// The camelCase identifier of an op string.
     ///

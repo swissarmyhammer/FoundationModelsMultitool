@@ -346,7 +346,8 @@ import Testing
 
     @Test("each code-mode verb of the skill is a verb of the tool")
     func eachVerbIsAVerbOfTheTool() throws {
-        let verbs = Set(try Self.descriptors().map { OperationVerbTool.verbName(for: $0.opString) })
+        let tool = try SessionsTool(directory: InMemorySessionDirectory())
+        let verbs = Set(tool.modelOperationDescriptors.map { OperationVerbTool.modelName(of: $0, in: tool).snippet })
 
         let unknown = try Self.namedVerbs().filter { !verbs.contains($0) }
 
