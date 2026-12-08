@@ -48,6 +48,18 @@ import Testing
     /// order.
     private static let modificationStride: TimeInterval = 100
 
+    /// The fixed modification date that each dated file starts from, thus no
+    /// test reads the clock: 2023-11-14 22:13:20 UTC.
+    private static let fixedBaseDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+    /// The files of the tie test: more than two pages of ``smallPage``, each
+    /// with the same modification date.
+    private static let tiedNames = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"]
+
+    /// A page size far above each page of the tests: the verb has no largest
+    /// page size.
+    private static let farAbovePage = overOnePage * 100
+
     /// Create a fresh temporary directory for one test.
     ///
     /// - Returns: the URL of a fresh temporary directory this suite owns.
@@ -247,10 +259,10 @@ import Testing
     /// The matches come back sorted by modification time, newest first.
     @Test func resultsAreOrderedByModificationTimeNewestFirst() async throws {
         let root = Self.makeDirectory()
-        let now = Date()
         let names = ["a.txt", "b.txt", "c.txt"]
         for (index, name) in names.enumerated() {
-            try Self.write(name, in: root, modified: now.addingTimeInterval(Double(index) * Self.modificationStride))
+            try Self.write(
+                name, in: root, modified: Self.fixedBaseDate.addingTimeInterval(Double(index) * Self.modificationStride))
         }
 
         let result = try await Self.makeVerb(root: root)
@@ -261,16 +273,54 @@ import Testing
 
     // MARK: Pages
 
-    /// Write the files `f1.txt` to `f5.txt`, each newer than the one before.
+    /// Write the files `f1.txt` to `f5.txt`, each newer than the one before:
+    /// ``fixedBaseDate`` plus `index` times ``modificationStride``.
     ///
     /// - Parameter root: the directory to write them in.
     private static func writeDatedFiles(in root: URL) throws {
-        let now = Date()
         for index in 1...pagedTestFileCount {
             try write(
                 "f\(index).txt", in: root,
-                modified: now.addingTimeInterval(Double(index) * modificationStride))
+                modified: fixedBaseDate.addingTimeInterval(Double(index) * modificationStride))
         }
+    }
+
+    /// Files with one modification date come one page after the other in
+    /// descending path order, with no loss and no repeat, and the count of
+    /// the joined pages is the total.
+    @Test func pagesOfOneModificationDateLoseAndRepeatNoFile() async throws {
+        let root = Self.makeDirectory()
+        for name in Self.tiedNames {
+            try Self.write(name, in: root, modified: Self.fixedBaseDate)
+        }
+        let verb = Self.makeVerb(root: root)
+        var paths: [String] = []
+        var total = 0
+        var cursor: String?
+        for _ in Self.tiedNames {
+            let page = try await verb.call(
+                arguments: GlobArguments(pattern: "*.txt", first: Self.smallPage, after: cursor))
+            paths += page.files
+            total = page.total
+            cursor = page.nextCursor
+            if cursor == nil { break }
+        }
+
+        #expect(cursor == nil && paths == Self.tiedNames.sorted(by: >) && paths.count == total)
+    }
+
+    /// A `first` far above the number of matches gives each match on one
+    /// page: the verb has no largest page size.
+    @Test func firstFarAboveEachPageGivesEachMatch() async throws {
+        let root = Self.makeDirectory()
+        for index in 1...Self.overOnePage {
+            try Self.write("f\(index).txt", in: root, modified: Self.fixedBaseDate)
+        }
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GlobArguments(pattern: "*.txt", first: Self.farAbovePage))
+
+        #expect(result.files.count == Self.overOnePage && result.nextCursor == nil)
     }
 
     /// The first page of `first` files is the newest matches, and the total
@@ -335,19 +385,21 @@ import Testing
         #expect(result.correction?.hasPrefix("\(PageError.pageSizeBelowOne.code): ") == true && result.files.isEmpty)
     }
 
-    /// A direct call of the verb, with no page bound, gives at most one
-    /// page. The verb has no `first`, thus today only the result cap of the
-    /// engine bounds its answer, and with no cap it gives each match.
+    /// A call with no `first` gives the first page of
+    /// ``ListPaging/defaultSize`` files, the total of the whole search, and
+    /// the cursor of the next page.
     @Test func directGlobGivesAtMostOnePage() async throws {
         let root = Self.makeDirectory()
         for index in 1...Self.overOnePage {
-            try Self.write("f\(index).txt", in: root)
+            try Self.write("f\(index).txt", in: root, modified: Self.fixedBaseDate)
         }
 
         let result = try await Self.makeVerb(root: root)
             .call(arguments: GlobArguments(pattern: "*.txt", path: root.path))
 
-        #expect(result.files.count <= ListPaging.defaultSize)
+        #expect(
+            result.correction == nil && result.files.count == ListPaging.defaultSize
+                && result.total == Self.overOnePage && result.nextCursor != nil)
     }
 
     // MARK: Corrective outcomes

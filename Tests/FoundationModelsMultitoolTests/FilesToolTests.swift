@@ -526,6 +526,45 @@ import Testing
         #expect(page.correction?.hasPrefix("\(PageError.invalidCursor.code): ") == true)
     }
 
+    /// Calls `search files` by name and by text with one more field, and
+    /// gives the two corrections.
+    ///
+    /// - Parameters:
+    ///   - setup: The setup, with `a.swift` that holds `needle`.
+    ///   - field: The page field and its value.
+    /// - Returns: The correction of the name search and of the text search.
+    private static func searchCorrections(
+        in setup: Setup, with field: (String, any ConvertibleToGeneratedContent)
+    ) async throws -> (byName: String?, byText: String?) {
+        let byName = try await setup.decoded(
+            CorrectionValue.self, "search files", [("glob", "*.swift"), ("path", "."), field])
+        let byText = try await setup.decoded(
+            CorrectionValue.self, "search files", [("pattern", "needle"), ("path", "."), field])
+        return (byName.correction, byText.correction)
+    }
+
+    @Test("search files gives one INVALID_PAGE_SIZE correction for a limit below 1, by name and by text")
+    func searchGivesOnePageSizeCorrection() async throws {
+        let setup = try Setup(["a.swift": "needle\n"])
+
+        let corrections = try await Self.searchCorrections(in: setup, with: ("limit", 0))
+
+        #expect(
+            corrections.byName == corrections.byText
+                && corrections.byName?.hasPrefix("\(PageError.pageSizeBelowOne.code): ") == true)
+    }
+
+    @Test("search files gives one INVALID_CURSOR correction for a text that is not a cursor, by name and by text")
+    func searchGivesOneCursorCorrection() async throws {
+        let setup = try Setup(["a.swift": "needle\n"])
+
+        let corrections = try await Self.searchCorrections(in: setup, with: ("cursor", "not-a-cursor"))
+
+        #expect(
+            corrections.byName == corrections.byText
+                && corrections.byName?.hasPrefix("\(PageError.invalidCursor.code): ") == true)
+    }
+
     @Test("search files with a pattern gives the matched line")
     func searchByText() async throws {
         let setup = try Setup(["a.txt": "hay\nneedle\n"])

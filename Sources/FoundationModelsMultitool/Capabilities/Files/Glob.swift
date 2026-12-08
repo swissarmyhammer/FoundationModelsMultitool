@@ -157,7 +157,7 @@ extension Glob {
     /// the correction that says why there are none.
     ///
     /// Applies the parameter defaults and delegates to
-    /// ``GlobEngine/run(pattern:path:caseSensitive:respectGitIgnore:in:)``,
+    /// ``GlobEngine/run(pattern:path:caseSensitive:respectGitIgnore:page:in:)``,
     /// which performs the validation, the broad-pattern guard, the
     /// search-root bounding through ``PathGuard``, the walk, the matching,
     /// the newest-first order, and the page. Each recoverable failure comes
@@ -243,8 +243,8 @@ struct Glob: Tool {
         of a page, sent as after, gives the next page. Inside a git repository the ignore \
         rules apply unless respectGitIgnore is false. A broad pattern such as `*` or \
         `**/*.swift` must give a path. A bad pattern, a broad pattern with no path, a bad \
-        path, a missing directory, and a bad page or cursor each come back as a correction rather than as an error — read it, correct the call, \
-        and ask again.
+        path, a missing directory, and a bad page or cursor each come back as a correction \
+        rather than as an error — read it, correct the call, and ask again.
         """
 
     /// The session context this verb searches, which the files capability owns.

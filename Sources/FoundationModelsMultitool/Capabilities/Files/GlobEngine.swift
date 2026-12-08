@@ -222,7 +222,7 @@ struct GlobEngine: Sendable {
     /// Every pre-search check produces the same thing — one corrective string —
     /// so they share one error type, ``CorrectiveRejection``. It conforms to
     /// ``CorrectiveFailure``, which is what lets
-    /// ``run(pattern:path:caseSensitive:respectGitIgnore:in:)`` unwrap them
+    /// ``run(pattern:path:caseSensitive:respectGitIgnore:page:in:)`` unwrap them
     /// through the shared ``Swift/Result/resolveAsync(corrective:then:)`` rather
     /// than its own `switch`. ``PathViolation`` is deliberately not reused:
     /// only one of these rejections is about a path.
@@ -366,9 +366,8 @@ struct GlobEngine: Sendable {
             },
             build: { absolute, shownPath -> Match? in
                 guard let date = modificationDate(ofAbsolute: absolute) else { return nil }
-                return Match(
-                    resultPath: shownPath,
-                    modificationMilliseconds: Int64((date.timeIntervalSince1970 * millisecondsPerSecond).rounded(.down)))
+                let milliseconds = (date.timeIntervalSince1970 * millisecondsPerSecond).rounded(.down)
+                return Match(resultPath: shownPath, modificationMilliseconds: Int64(milliseconds))
             }
         )
         matches.sort { lhs, rhs in

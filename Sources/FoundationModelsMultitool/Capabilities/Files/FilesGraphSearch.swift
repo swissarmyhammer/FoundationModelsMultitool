@@ -142,7 +142,8 @@ extension FilesGraphAPI {
                 .description(
                     "The paths of the matching files, newest first: relative to the session folder, or absolute for a "
                         + "file of another folder of the session.")
-            Field("total", at: \.total).description("The number of matching files of the whole search, not of the page.")
+            Field("total", at: \.total)
+                .description("The number of matching files of the whole search, not of the page.")
             Field(GraphQLPage.nextCursorField, at: \.nextCursor)
                 .description("The cursor of the next page, for the argument after. Null on the last page.")
         }
@@ -202,9 +203,9 @@ extension FilesGraphAPI {
         }
         .description(
             "Finds files by a glob pattern, as tools.files.glob does, one page at a time, newest first. A broad "
-                + "pattern needs a path. A first below 1 gives \(PageError.pageSizeBelowOne.code), and an after that "
-                + "is not a cursor of this search gives \(PageError.invalidCursor.code). Another refused call gives INVALID_FILE with the "
-                + "correction of the verb.")
+                + "pattern needs a path. A first below 1 gives \(PageError.pageSizeBelowOne.code), and an after "
+                + "that is not a cursor of this search gives \(PageError.invalidCursor.code). Another refused call "
+                + "gives INVALID_FILE with the correction of the verb.")
     }
 
     /// The `Query.grep` field.

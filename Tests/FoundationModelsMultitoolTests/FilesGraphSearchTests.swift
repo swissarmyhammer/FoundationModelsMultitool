@@ -45,6 +45,34 @@ struct FilesGraphSearchTests {
         return setup
     }
 
+    /// The fixed modification date of each file of the tie test, thus no
+    /// test reads the clock: 2023-11-14 22:13:20 UTC.
+    private static let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+    /// The files of the tie test: more than two pages of ``smallPage``.
+    private static let tiedNames = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"]
+
+    /// The size of a small page.
+    private static let smallPage = 2
+
+    /// A page size far above each page of the tests: the endpoint has no
+    /// largest page size.
+    private static let farAbovePage = ListPaging.defaultSize * 100
+
+    /// A session folder with the files of ``tiedNames``, each with
+    /// ``fixedDate``.
+    ///
+    /// - Returns: The setup.
+    private static func tiedTree() throws -> Setup {
+        let setup = Setup()
+        for name in tiedNames {
+            try setup.write(name)
+            try FileManager.default.setAttributes(
+                [.modificationDate: fixedDate], ofItemAtPath: setup.root.appendingPathComponent(name).path)
+        }
+        return setup
+    }
+
     /// The names of the arguments of a query of the schema.
     ///
     /// - Parameter query: The name of the query.
@@ -212,6 +240,35 @@ struct FilesGraphSearchTests {
         #expect(
             Set((first["files"] as? [String] ?? []) + (second["files"] as? [String] ?? []))
                 == ["Sources/main.swift", "Sources/util.swift"])
+    }
+
+    @Test("glob pages of files with one modification date lose and repeat no file, in descending path order")
+    func globPagesOfOneDateLoseAndRepeatNoFile() async throws {
+        let setup = try Self.tiedTree()
+        var paths: [String] = []
+        var total = 0
+        var cursor: String?
+        for _ in Self.tiedNames {
+            let after = cursor.map { #", after: "\#($0)""# } ?? ""
+            let page = try await setup.run(
+                #"{ glob(pattern: "*.txt", path: ".", first: \#(Self.smallPage)\#(after)) { files total nextCursor } }"#
+            ).object("glob")
+            paths += page["files"] as? [String] ?? []
+            total = page["total"] as? Int ?? 0
+            cursor = page["nextCursor"] as? String
+            if cursor == nil { break }
+        }
+
+        #expect(cursor == nil && paths == Self.tiedNames.sorted(by: >) && paths.count == total)
+    }
+
+    @Test("glob with a first far above the matches gives each match on one page")
+    func globWithAFirstFarAboveGivesEachMatch() async throws {
+        let result = try await Self.tiedTree().run(
+            #"{ glob(pattern: "*.txt", path: ".", first: \#(Self.farAbovePage)) { files nextCursor } }"#
+        ).object("glob")
+
+        #expect((result["files"] as? [String])?.count == Self.tiedNames.count && result["nextCursor"] is NSNull)
     }
 
     @Test("glob with first below 1 gives the shared code INVALID_PAGE_SIZE")
