@@ -200,7 +200,8 @@ public struct SessionsTool: Tool, OperationDescribing {
         if let corrective = payloadReader.retiredOpCorrective(of: arguments) {
             return corrective
         }
-        return Self.plainText(of: try await operationTool.call(arguments: payloadReader.payload(of: arguments)))
+        return OperationToolAnswer.plainText(
+            of: try await operationTool.call(arguments: payloadReader.payload(of: arguments)))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -215,19 +216,7 @@ public struct SessionsTool: Tool, OperationDescribing {
         if let corrective = payloadReader.retiredOpCorrective(of: arguments) {
             return corrective
         }
-        return Self.plainText(of: try await operationTool.perform(payloadReader.payload(of: arguments)))
-    }
-
-    /// The plain text of an answer of the operation tool.
-    ///
-    /// The operation tool encodes the text of each operation as a JSON
-    /// string. A refusal of its resolver is plain text already, and stays as
-    /// it is.
-    ///
-    /// - Parameter answer: The answer of the operation tool.
-    /// - Returns: The plain text.
-    private static func plainText(of answer: String) -> String {
-        (try? JSONDecoder().decode(String.self, from: Data(answer.utf8))) ?? answer
+        return OperationToolAnswer.plainText(of: try await operationTool.perform(payloadReader.payload(of: arguments)))
     }
 }
 

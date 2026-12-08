@@ -172,13 +172,10 @@ public struct ShellCapability: Capability {
         defaultWorkingDirectory: URL?,
         runWillSpawn: @escaping @Sendable (ShellRunner.Request) -> Void
     ) {
-        // The runner carries the store, the live view and the default
-        // directory to the run plane.
-        var runner = ShellRunner(state: store.state, outputChunkStream: outputChunkStream)
-        runner.defaultWorkingDirectory = defaultWorkingDirectory?.path
-        runner.sessionID = sessionID
-        runner.runWillSpawn = runWillSpawn
-        self.init(runner: runner)
+        self.init(
+            runner: ShellRunner(
+                store: store, sessionID: sessionID, outputChunkStream: outputChunkStream,
+                defaultWorkingDirectory: defaultWorkingDirectory, runWillSpawn: runWillSpawn))
     }
 
     /// Makes the shell capability over one configured runner.
@@ -191,10 +188,6 @@ public struct ShellCapability: Capability {
     /// - Parameter runner: The runner each command of `tools.shell.execute`
     ///   spawns through.
     init(runner: ShellRunner) {
-        self.tools = [
-            Execute(runner: runner),
-            GetLines(state: runner.state),
-            GrepHistory(state: runner.state),
-        ]
+        self.tools = ShellVerbs(runner: runner).tools
     }
 }

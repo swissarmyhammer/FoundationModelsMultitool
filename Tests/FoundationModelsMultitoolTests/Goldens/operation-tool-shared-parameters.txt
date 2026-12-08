@@ -178,3 +178,10 @@ sessions.toolOutput
   text:
     add share: Optional. True to put the output of the tool calls in the share. The default is true.
     edit share: Optional. True to put the output of the tool calls in the share, false to leave it out.
+
+shell.commandID
+  operations: read shell, search shell
+  reason: A read needs the command, and a search with no command searches each command.
+  text:
+    read shell: The commandID of the command whose output to read — the identifier run shell answered with.
+    search shell: The completion token of one command to search inside. Omit it to search every command of this session.

@@ -1,0 +1,104 @@
+// The gate of a call on the composed schema (M3b of the unified namespace;
+// Extras SHARED-SURFACES, "The unified namespace", part 5; the half of
+// Multitool, sections 4 and 5).
+//
+// The composer runs a pre-pass before any group runs, all or nothing:
+// 1. the scope of each group selection: `UNKNOWN_GROUP` for a group that the
+//    session does not have, and `SESSION_REQUIRED` for a `sessionFolder`
+//    group with no session;
+// 2. `GraphQLGate.check` on each package document, with the viewer, the
+//    checks and the child-run flag of the call, and the group path of each
+//    root field of the document;
+// 3. the folder hook of the host for each `sessionFolder` group.
+// Only when no step denies does any group run.
+
+import FoundationModelsExtras
+
+/// What the gate pre-pass of one call on the composed schema reads, besides the viewer and the session of the call.
+///
+/// The default gate has no check, no child run, no limit on the groups, and no folder hook. The pre-pass still runs
+/// the rules of the marks of each package: for example, a call with no viewer (a model) cannot select a field that
+/// only a person can select.
+public struct ComposedGraphQLGate: Sendable {
+    /// The checks of each root field of a package document that runs an operation, for example the deny rules.
+    public var checks: [any GraphQLFieldCheck]
+
+    /// `true` when the call runs in a child agent run: a field that only the parent can select then gives
+    /// `CHILD_RUN`.
+    public var isChildRun: Bool
+
+    /// The groups that the session of the call has, or `nil` when the call can select each group of the schema. A
+    /// group selection of a group that is not in the set gives `UNKNOWN_GROUP`. A host gives the groups of the
+    /// tools that the agent selection of the session keeps, and its own groups.
+    public var sessionGroups: Set<String>?
+
+    /// The hook of the host that checks the folder of each `sessionFolder` group of the call, or `nil` for no hook.
+    public var folderCheck: (any GroupFolderCheck)?
+
+    /// Makes a gate.
+    ///
+    /// - Parameters:
+    ///   - checks: The checks of each root field that runs an operation. The default has none.
+    ///   - isChildRun: `true` when the call runs in a child agent run. The default is `false`.
+    ///   - sessionGroups: The groups that the session of the call has, or `nil` for each group. The default is `nil`.
+    ///   - folderCheck: The folder hook of the host, or `nil` for no hook. The default is `nil`.
+    public init(
+        checks: [any GraphQLFieldCheck] = [], isChildRun: Bool = false, sessionGroups: Set<String>? = nil,
+        folderCheck: (any GroupFolderCheck)? = nil
+    ) {
+        self.checks = checks
+        self.isChildRun = isChildRun
+        self.sessionGroups = sessionGroups
+        self.folderCheck = folderCheck
+    }
+}
+
+/// The hook of a host that checks the folder of a `sessionFolder` group before any group of a call runs, for
+/// example that the viewer can see the folder of the session.
+public protocol GroupFolderCheck: Sendable {
+    /// Checks the folder of one `sessionFolder` group of a call.
+    ///
+    /// - Parameters:
+    ///   - group: The name of the group, for example `files`.
+    ///   - session: The session of the call, whose folder the group reads.
+    ///   - viewer: The viewer of the call, or `nil` for the agent of the session itself.
+    /// - Returns: The denial, or `nil` when the group can run.
+    func checkFolder(group: String, session: String, viewer: GraphQLViewer?) async -> GraphQLFieldDenial?
+}
+
+/// A refusal of the scope of a group by the gate pre-pass of the composed schema. No group of the call runs.
+public enum ComposedGraphQLRefusal: CodedError, Hashable {
+    /// The code of ``unknownGroup(group:sessionGroups:)``.
+    public static let unknownGroupCode = "UNKNOWN_GROUP"
+
+    /// The code of ``sessionRequired(groupPath:)``.
+    public static let sessionRequiredCode = "SESSION_REQUIRED"
+
+    /// The call selects a group that the session does not have. `sessionGroups` are the groups of the session.
+    case unknownGroup(group: String, sessionGroups: Set<String>)
+
+    /// The call selects a `sessionFolder` group and has no session. `groupPath` is the path of the group
+    /// selection, for example `query.files`.
+    case sessionRequired(groupPath: String)
+
+    /// The code of the refusal.
+    public var code: String {
+        switch self {
+        case .unknownGroup: Self.unknownGroupCode
+        case .sessionRequired: Self.sessionRequiredCode
+        }
+    }
+
+    /// What is wrong, and what the caller can do.
+    public var message: String {
+        switch self {
+        case .unknownGroup(let group, let sessionGroups):
+            "The session has no group \(group). "
+                + (sessionGroups.isEmpty
+                    ? "The session has no group."
+                    : "The groups of the session are: " + sessionGroups.sorted().joined(separator: ", ") + ".")
+        case .sessionRequired(let groupPath):
+            "\(groupPath) reads the folder of a session. Send the call with a session."
+        }
+    }
+}
