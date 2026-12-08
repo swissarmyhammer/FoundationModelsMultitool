@@ -74,7 +74,8 @@ struct GroupTypeMerge {
     ) throws(GraphQLCompositionError) {
         let group = package.group.name
         if let owner = reservedNames[name] {
-            throw .typeClash(type: name, groups: [owner, group].sorted())
+            throw owner == group
+                ? .reservedTypeName(type: name, group: group) : .typeClash(type: name, groups: [owner, group].sorted())
         }
         guard let index = indexes[name] else {
             indexes[name] = entries.count
