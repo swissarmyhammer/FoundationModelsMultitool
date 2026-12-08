@@ -104,7 +104,7 @@ struct ComposedGraphQLPrePassTests {
     static let session = "s1"
 
     /// A device of the user: a viewer that is a person.
-    static let person = GraphQLViewer(clientId: "device", trust: .userDevice)
+    static let person = GraphQLViewer(clientId: "device")
 
     /// The operation of `Mutation.trashNote`, so that the checks of the gate run on it.
     static let trashOperation = GraphQLFieldOperation(
