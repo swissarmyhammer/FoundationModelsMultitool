@@ -22,11 +22,18 @@ struct MCPServersAliasTests {
     private static let github = MCPServerEntry(
         name: "github", transport: .stdio(command: "/usr/local/bin/github-mcp", args: [], env: [:]))
 
-    /// A new registry with ``github``.
+    /// The one record of the Trash of each case: the server `linear`, which
+    /// a restore puts back.
+    private static let trashedLinear = TrashedItem(
+        trashID: "01KAAAAAAAAAAAAAAAAAAAAAAA",
+        item: MCPServerEntry(name: "linear", transport: .http(url: "https://example.com/mcp", headers: [:])),
+        index: 1, trashed: Date(timeIntervalSince1970: 1_800_000_000))
+
+    /// A new registry with ``github``, and ``trashedLinear`` in its Trash.
     ///
     /// - Returns: The registry.
     private static func makeRegistry() -> MCPServerRegistry {
-        MCPServerRegistry(storage: InMemoryMCPServerStorage([github]))
+        MCPServerRegistry(storage: InMemoryMCPServerStorage([github], trash: [trashedLinear]))
     }
 
     /// One operation of the tool, with each of its verbs, and the field of
@@ -89,6 +96,10 @@ struct MCPServersAliasTests {
             verbs: ["trash", "remove", "delete", "rm", "del"], fields: ["name": "github"],
             answer: "Moved MCP server github to the Trash", field: "trashMCPServer", documentKind: "mutation",
             arguments: "(input: {name: \"github\"})", selection: "id trashID"),
+        OperationCase(
+            verbs: ["restore", "untrash", "putBack"], fields: ["name": "linear"], answer: "Put back MCP server",
+            field: "restoreMCPServer", documentKind: "mutation", arguments: "(input: {name: \"linear\"})",
+            selection: "id"),
     ]
 
     /// Each verb of each operation.

@@ -44,7 +44,8 @@ public struct MCPServersTool: Tool, OperationDescribing {
         disable, tag and untag, empty the Trash, and list diagnostics. The user approves each server that you add, \
         and each new command, args or url. Never put a secret in a field, and never ask the user to type a secret \
         in this conversation: name the header or env variable in secretHeaderNames or secretEnvNames. When the \
-        host cannot ask for the value, make the change with no secret, and ask the user to add the secret to the MCP server in the app.
+        host cannot ask for the value, make the change with no secret, and ask the user to add the secret to the \
+        MCP server in the app.
         """
 
     /// The approver that asks the user through an elicitation of the
@@ -192,7 +193,8 @@ struct MCPServersToolContext: Sendable {
         do {
             return try await work()
         } catch let refusal as MCPServerRegistryError {
-            return refusal.description
+            // A host with no Trash gives the shared code of the noun, as the endpoint does.
+            return refusal == .noTrash ? "\(MCPServersRefusal.Kind.unavailable.code): \(refusal)" : refusal.description
         } catch let refusal as MCPServersToolRefusal {
             return refusal.text
         } catch let refusal as any CodedError {

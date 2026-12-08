@@ -539,13 +539,14 @@ contract, and the two read one table of names (`MCPServerNames`):
   the `now` clock of the registry. `restore mcp server` and `restoreMCPServer`
   put the newest record of a name back, or the record of `trashID`, at its old
   place; a live server with the name gives `MCP_SERVER_EXISTS`. `empty trash`
-  and `emptyTrash(input: EmptyTrashMCPServersInput!)` delete records for good
+  and `emptyTrash(input: EmptyTrashMcpServersInput!)` delete records for good
   and give `EmptyTrashPayload { count ids }`: a name selects each record of the
   server, a trash id one record, and no `ids` each record. The list with the
   filter `is:trashed` shows the Trash, the newest first; each item of the Trash
   has `trashID` and `trashedAt`. A storage that does not adopt `TrashStorage`
   has no Trash: a trash and a restore give `MCP_SERVERS_UNAVAILABLE` with the
-  text "This host has no Trash.", and an empty deletes nothing.
+  text "This host has no Trash.", and an empty deletes nothing and gives the
+  count 0, because only a trash refuses in the shared rule.
 - `diagnostics` gives each rule that a stored server breaks, because a person can
   edit the settings file: `INVALID_NAME`, `RESERVED_NAME`, `RELATIVE_COMMAND`,
   `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).
@@ -561,7 +562,9 @@ contract, and the two read one table of names (`MCPServerNames`):
   the fields of one query are resolved at the same time. A change means "read the
   server again": `added`, `changed` and `removed` hold ids. A rename gives the old
   id in `removed` and the new id in `changed`. A change of a connection gives the
-  id in `changed`.
+  id in `changed`. A trash gives the id in `removed`, and a restore gives it in
+  `added`; an empty of the Trash changes no live server, so it gives no change
+  (Extras `docs/SHARED-SURFACES.md`, "The Trash", form 2).
 
 There is one kind of connection: a client with a valid token has full access.
 Each client reads and changes the servers. An error of the endpoint has one of
@@ -569,9 +572,11 @@ these codes:
 
 | Code | The cause |
 |---|---|
-| `NOT_FOUND` | No server has the id. |
+| `NOT_FOUND` | No server has the id, or no record of the Trash has the name or the `trashID`. |
 | `MCP_SERVER_EXISTS` | A server has the id already. |
 | `INVALID_MCP_SERVER` | The id is not valid or reserved, or a field of the input breaks a rule. |
+| `INVALID_TAGS` | A tag is in `addTags` and in `removeTags`, or a tag is empty. |
+| `MCP_SERVERS_UNAVAILABLE` | The storage of the host has no Trash, so a trash or a restore cannot run. |
 | `INVALID_PAGE_SIZE` | A page has a limit below 1. |
 | `INVALID_QUERY` | The query of a search or the filter of a list does not parse. |
 | `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |

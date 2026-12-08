@@ -277,7 +277,8 @@ struct MCPServersTrashTests {
         _ = try await setup.registry.trash(named: "github", at: Self.firstTime)
         _ = try await setup.registry.restore(named: "github")
 
-        #expect(await [changes.next(), changes.next()] == [.removed(Self.server("github")), .added(Self.server("github"))])
+        let expected: [MCPServerChange?] = [.removed(Self.server("github")), .added(Self.server("github"))]
+        #expect(await [changes.next(), changes.next()] == expected)
     }
 
     // MARK: - The tool
@@ -314,14 +315,40 @@ struct MCPServersTrashTests {
         #expect(answer.hasPrefix("Deleted 1 record of the Trash for good"), "answer: \(answer)")
     }
 
-    @Test("trash mcp server in a host with no Trash gives the shared corrective")
+    @Test("trash mcp server in a host with no Trash gives the shared code and text")
     func theToolNamesAHostWithNoTrash() async throws {
         let registry = MCPServerRegistry(storage: StorageWithNoTrash([Self.server("github")]))
         let tool = try MCPServersTool(registry: registry) { _ in true }
 
-        let answer = try await tool.call(arguments: SessionsToolFixtures.payload("trash mcp server", [("id", "github")]))
+        let answer = try await tool.call(
+            arguments: SessionsToolFixtures.payload("trash mcp server", [("id", "github")]))
 
-        #expect(answer == Trash.noTrashMessage)
+        #expect(answer == "\(Trash.unavailableCode(nouns: MCPServerNames.server.plural)): \(Trash.noTrashMessage)")
+    }
+
+    @Test("an empty of the Trash in a host with no Trash deletes nothing and gives no record")
+    func anEmptyWithNoTrashDeletesNothing() async throws {
+        let registry = MCPServerRegistry(storage: StorageWithNoTrash([Self.server("github")]))
+
+        let deleted = try await registry.emptyTrash()
+
+        #expect(deleted.isEmpty)
+    }
+
+    @Test("a restore in the endpoint gives the change added in the feed")
+    func aRestoreIsAnAddedChange() async throws {
+        let setup = try Setup([Self.server("github")])
+        _ = try await setup.registry.trash(named: "github", at: Self.firstTime)
+        let cursor = try await GraphQLReply.cursor(of: setup.graph)
+        var responses = try await setup.graph.subscribe(
+            query: "subscription($after: String) { changes(after: $after) { added } }",
+            variables: ["after": .string(cursor)], operationName: nil, viewer: nil
+        ).makeAsyncIterator()
+
+        _ = try await setup.run(#"mutation { restoreMCPServer(input: {id: "github"}) { id } }"#)
+
+        let change = try GraphQLReply(json: try #require(try await responses.next())).object("changes")
+        #expect(change["added"] as? [String] == ["github"])
     }
 
     @Test("list mcp servers with is:trashed gives the Trash, the newest first, and the plain list hides it")

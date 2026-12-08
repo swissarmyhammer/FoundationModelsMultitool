@@ -259,6 +259,16 @@ struct MCPServerRegistryTests {
         #expect(try await storage.loadServers() == [Self.linear])
     }
 
+    @Test("trash writes the record, with the given time, to the Trash of the storage")
+    func trashWritesTheRecord() async throws {
+        let (storage, registry) = Self.registry(holding: [Self.github])
+
+        let record = try await registry.trash(named: "github", at: Self.trashTime)
+
+        #expect(try await storage.loadTrash() == [record])
+        #expect(record.trashed == Self.trashTime)
+    }
+
     @Test("setEnabled turns a server off and on")
     func setEnabledTurnsAServerOffAndOn() async throws {
         let (storage, registry) = Self.registry(holding: [Self.github])
