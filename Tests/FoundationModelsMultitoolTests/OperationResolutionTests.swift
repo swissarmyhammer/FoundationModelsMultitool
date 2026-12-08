@@ -11,6 +11,11 @@
 // `eachToolTypeIsInTheCheck` of that suite fails for a tool type of the module
 // that is not in that list. Thus a new operation tool is in this check with no
 // change here.
+//
+// A snippet calls each operation of such a tool as `tools.<noun>.<verb>`,
+// through one `OperationVerbTool` with no `op`. The check makes the verbs of
+// each tool as the registry makes them, so the verbs of a new operation tool
+// are in it too.
 
 import Foundation
 import FoundationModels
@@ -122,6 +127,18 @@ struct OperationResolutionTests {
         tool.operationDescriptor(for: GeneratedContent(properties: ["op": text]))?.opString
     }
 
+    /// The verb of each operation of the model view of each operation tool, as
+    /// the registry makes it for `tools.<noun>.<verb>`
+    /// (`MultiTool.RegistrySource.verbs(of:)`).
+    ///
+    /// - Returns: The verbs.
+    /// - Throws: What ``operationTools()`` or the registry throws.
+    private static func operationVerbs() throws -> [OperationVerbTool] {
+        try operationTools().flatMap { tool in
+            try MultiTool.RegistrySource.verbs(of: tool).compactMap { $0 as? OperationVerbTool }
+        }
+    }
+
     /// Wraps a tool as an inner `tools.*` call wraps it.
     ///
     /// - Parameter tool: The tool.
@@ -183,6 +200,18 @@ struct OperationResolutionTests {
                 + (Self.resolver(of: tool).map { Self.synonymCases(of: tool, resolver: $0) } ?? [])
                 + [OpCase(tool: tool.name, text: Self.unknownOp, expected: nil)]
             return Self.failures(of: cases) { lookup.operation(tool: $0.tool, op: $0.text).descriptor?.opString }
+        }
+
+        #expect(failures == [])
+    }
+
+    @Test("the lookup of Extras finds the operation of each verb through the wrapper of an inner call, with no op")
+    func theLookupFindsTheOperationOfEachVerb() throws {
+        let failures = try Self.operationVerbs().compactMap { verb -> String? in
+            let lookup = OperationLookup(tools: [Self.innerCallTool(verb)])
+            let answer = lookup.operation(tool: verb.name, arguments: GeneratedContent(properties: [:]))
+            let got = answer.descriptor?.opString
+            return got == verb.descriptor.opString ? nil : "\(verb.descriptor.opString), got \(got ?? "nil")"
         }
 
         #expect(failures == [])

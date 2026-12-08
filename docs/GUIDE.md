@@ -828,11 +828,17 @@ whole snippet. With no check, each call runs as before.
   registry, so a new capability cannot go round it.
 - The check gets an `InnerCall`: the `path` (for example `shell.execute`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
-  Extras) and `isReadOnly`. For a tool, the arguments are the object that the
-  tool runs with: after the merge of positional values, the renames (`cmd` is
-  `command`) and the joins, and after the validation. A call with arguments
-  that are not valid stops before the check and does not run. For the nested
-  `runCode`, the arguments are the code.
+  Extras), `isReadOnly`, and `operation` (`OperationDescriptor` of Extras).
+  `operation` is the operation that the call runs: `edit file` for
+  `tools.files.edit`. A check that classifies a call compares
+  `operation.opString`, not `op`: `op` is the op of the binding,
+  `"<verb> <noun>"` (`edit files`). `operation` is `nil` for the nested
+  `runCode` and for a tool that tells no operation, for example a built-in
+  verb. For a tool, the arguments are the object that the tool runs with:
+  after the merge of positional values, the renames (`cmd` is `command`) and
+  the joins, and after the validation. A call with arguments that are not
+  valid stops before the check and does not run. For the nested `runCode`,
+  the arguments are the code.
 - The facts: a built-in verb has its own (`files.delete` has `delete`,
   `web.fetch` has `network`, and `shell.execute` has each fact); an operation
   verb has the facts of its `@Operation` (`send message` has `send` and

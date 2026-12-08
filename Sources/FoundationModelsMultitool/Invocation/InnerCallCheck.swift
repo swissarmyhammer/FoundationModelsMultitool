@@ -4,7 +4,8 @@
 // A call inside a snippet runs from a callback of the interpreter, outside the
 // task tree of the tool call of the model, so the host sees only the text of
 // the whole snippet. This hook gives the host each call before it runs: its
-// path, its op, its arguments as JSON, and what it does (``OperationFact``).
+// path, its op, its arguments as JSON, what it does (``OperationFact``), and
+// the operation that it runs (``OperationDescriptor``), when the tool tells it.
 // The host gives the check with `MultiTool.Builder.withInnerCallCheck(_:)`.
 // With no check, each call runs as before.
 //
@@ -46,6 +47,18 @@ public struct InnerCall: Sendable, Equatable {
     /// known has `[.change]`, as Extras gives for an operation with no mark.
     public let facts: [OperationFact]
 
+    /// The operation that the call runs, as `OperationLookup` of Extras gives
+    /// it for the tool of the call: the operation of a verb
+    /// (`tools.files.edit` is `edit file`), the operation that an operation
+    /// tool resolves for the arguments, or `nil` when the tool is neither, the
+    /// tool refuses the arguments, or the call is the nested `runCode`.
+    ///
+    /// A check that classifies the call compares the `opString` of this value
+    /// (the declared name), not ``op``: ``op`` is the op of the binding,
+    /// `"<verb> <noun>"` (`edit files`), which is not the declared name of an
+    /// operation.
+    public let operation: OperationDescriptor?
+
     /// Makes a call.
     ///
     /// - Parameters:
@@ -53,11 +66,15 @@ public struct InnerCall: Sendable, Equatable {
     ///   - op: The op of the call.
     ///   - argumentsJSON: The arguments of the call as JSON.
     ///   - facts: What the call does.
-    public init(path: String, op: String, argumentsJSON: String, facts: [OperationFact]) {
+    ///   - operation: The operation that the call runs, or `nil`. The default is `nil`.
+    public init(
+        path: String, op: String, argumentsJSON: String, facts: [OperationFact], operation: OperationDescriptor? = nil
+    ) {
         self.path = path
         self.op = op
         self.argumentsJSON = argumentsJSON
         self.facts = facts
+        self.operation = operation
         isReadOnly = !facts.isEmpty && facts.allSatisfy(InnerCallFacts.readOnlyFacts.contains)
     }
 }
@@ -113,14 +130,18 @@ struct InnerCallGate: Sendable {
     /// allows it and the run is not cancelled.
     ///
     /// - Parameters:
-    ///   - tool: The tool of the call, for its facts, or `nil` for the nested
-    ///     `runCode`.
+    ///   - tool: The tool of the call, for its facts and its operation, or
+    ///     `nil` for the nested `runCode`.
+    ///   - arguments: The arguments of the call, from which an operation tool
+    ///     resolves its operation, or `nil` for the nested `runCode`.
     ///   - argumentsJSON: The arguments of the call as JSON.
     /// - Throws: ``InnerCallDenied`` for a denied call, and `CancellationError`
     ///   when the run was cancelled during the check.
-    func pass(_ tool: (any Tool)?, argumentsJSON: String) async throws {
+    func pass(_ tool: (any Tool)?, arguments: GeneratedContent?, argumentsJSON: String) async throws {
         let facts = tool.map { InnerCallFacts.facts(of: $0, argumentsJSON: argumentsJSON) } ?? InnerCallFacts.unknown
-        let call = InnerCall(path: callName.path, op: callName.op, argumentsJSON: argumentsJSON, facts: facts)
+        let operation = tool.flatMap { OperationLookup.operation(of: $0, arguments: arguments) }
+        let call = InnerCall(
+            path: callName.path, op: callName.op, argumentsJSON: argumentsJSON, facts: facts, operation: operation)
         if case .deny(let code, let message) = await check(call) {
             logger.log(
                 .toolInvocationDenied, level: .notice,
@@ -144,7 +165,7 @@ struct InnerCallGate: Sendable {
             return function
         }
         return AsyncHostFunction(name: function.name) { arguments in
-            try await gate.pass(nil, argumentsJSON: try InnerCallFacts.json(of: arguments))
+            try await gate.pass(nil, arguments: nil, argumentsJSON: try InnerCallFacts.json(of: arguments))
             return try await function.call(arguments)
         }
     }
@@ -170,16 +191,17 @@ enum InnerCallFacts {
     ///   - tool: The tool of the call.
     ///   - argumentsJSON: The arguments of the call as JSON, which a GraphQL
     ///     tool reads for the kind of its document.
-    /// - Returns: The facts: the table of the built-in verbs, the descriptor
-    ///   of an operation, the hints of an MCP tool, the kind of a GraphQL
-    ///   document, else ``unknown``.
+    /// - Returns: The facts: the table of the built-in verbs, the operation of
+    ///   a tool of one operation (a verb of an operation tool, or a
+    ///   `SingleOperationTool` of the host), the hints of an MCP tool, the kind
+    ///   of a GraphQL document, else ``unknown``.
     static func facts(of tool: any Tool, argumentsJSON: String) -> [OperationFact] {
         if let builtIn = builtInFacts(of: tool) {
             return builtIn
         }
         switch tool {
-        case let verb as OperationVerbTool:
-            return verb.descriptor.facts
+        case let single as any SingleOperationTool:
+            return single.operation.facts
         case let mcp as MCPTool:
             return facts(of: mcp.entry.annotations)
         case is GraphQLTool, is UnifiedGraphQLTool:

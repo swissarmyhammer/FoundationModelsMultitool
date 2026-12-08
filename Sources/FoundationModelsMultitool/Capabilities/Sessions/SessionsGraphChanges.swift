@@ -34,8 +34,9 @@ struct SessionsGraphChangeEvent: Sendable {
         /// (session.md section 11.5).
         case added
 
-        /// The facts, the work state or the inbox of the session changed, or
-        /// the session was archived or unarchived. An archived session stays
+        /// The facts, the work state or the inbox of the session changed, the
+        /// session was archived or unarchived, or an item of its elicitation
+        /// list opened, changed its state, or closed. An archived session stays
         /// in the directory, so an archive is a change and not a removal, and
         /// an unarchive is a change and not an addition.
         case changed
@@ -58,7 +59,9 @@ extension SessionDirectoryEvent {
     /// (`trashed`) and an unarchive (`putBack`) each change their session. A
     /// delete (`deleted`, Empty Trash of the directory) is a change too: the
     /// endpoint has no removal, and a read of the session then gives
-    /// `NOT_FOUND`.
+    /// `NOT_FOUND`. An elicitation event (an item of the elicitation list
+    /// opened, changed its state, or closed) changes the session of the item,
+    /// which the event names, so that a client reads the session again.
     var sessionChange: (sessionID: ULID, kind: SessionsGraphChangeEvent.Kind) {
         switch self {
         case .started(let summary, _): (summary.id, .added)
@@ -69,6 +72,9 @@ extension SessionDirectoryEvent {
         case .trashed(let id): (id, .changed)
         case .putBack(let id): (id, .changed)
         case .deleted(let id): (id, .changed)
+        case .elicitationOpened(let item): (item.sessionId, .changed)
+        case .elicitationStateChanged(_, let sessionID, _): (sessionID, .changed)
+        case .elicitationClosed(_, let sessionID, _, _): (sessionID, .changed)
         }
     }
 }

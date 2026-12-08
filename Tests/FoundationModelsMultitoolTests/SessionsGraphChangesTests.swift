@@ -660,4 +660,40 @@ struct SessionsGraphChangesTests {
         #expect(try await GraphQLReply.cursor(of: graph, viewer: .testClient) == change.cursor)
         #expect(before != change.cursor)
     }
+
+    // MARK: - The elicitation events
+
+    /// The session of each elicitation event.
+    private static let elicitationSessionID = ULID()
+
+    /// The id of the item of each elicitation event.
+    private static let elicitationID = ULID()
+
+    /// One event of each elicitation case of the directory, each of the
+    /// session ``elicitationSessionID``. The open time is the reference date:
+    /// no case reads a clock.
+    static let elicitationEvents: [SessionDirectoryEvent] = [
+        .elicitationOpened(
+            PendingElicitation(
+                id: elicitationID,
+                kind: .question(
+                    ElicitationRequest(
+                        message: "Open the page.", elicitationId: elicitationID,
+                        url: URL(filePath: "/elicitation"))),
+                sessionId: elicitationSessionID, agentPath: [], source: .model,
+                openedAt: Date(timeIntervalSinceReferenceDate: 0), sensitive: false, state: .open)),
+        .elicitationStateChanged(id: elicitationID, sessionId: elicitationSessionID, state: .waitsForCompletion),
+        .elicitationClosed(
+            id: elicitationID, sessionId: elicitationSessionID, state: .answered, reason: .answered),
+    ]
+
+    /// An elicitation event changes its session, with no lookup, so that a
+    /// client reads the session again.
+    @Test("an elicitation event gives one change of its session", arguments: elicitationEvents)
+    func anElicitationEventChangesItsSession(_ event: SessionDirectoryEvent) {
+        let change = event.sessionChange
+
+        #expect(change.sessionID == Self.elicitationSessionID)
+        #expect(change.kind == .changed)
+    }
 }
