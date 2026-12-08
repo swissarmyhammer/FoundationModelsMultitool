@@ -178,12 +178,40 @@ struct FilesGraphSearchTests {
     @Test("glob gives the files whose path matches the pattern, as the glob verb does")
     func globGivesTheMatchingFiles() async throws {
         let result = try await Self.sourceTree().run(
-            #"{ glob(pattern: "*.swift", path: "Sources") { pattern files total capped } }"#
+            #"{ glob(pattern: "*.swift", path: "Sources") { pattern files total nextCursor } }"#
         ).object("glob")
 
         #expect(
             Set(result["files"] as? [String] ?? []) == ["Sources/main.swift", "Sources/util.swift"]
-                && result["total"] as? Int == 2 && result["capped"] as? Bool == false)
+                && result["total"] as? Int == 2 && result["nextCursor"] is NSNull)
+    }
+
+    @Test("glob with first gives one page and the cursor of the next page")
+    func globGivesAPage() async throws {
+        let result = try await Self.sourceTree().run(
+            #"{ glob(pattern: "*.swift", path: "Sources", first: 1) { files total nextCursor } }"#
+        ).object("glob")
+
+        #expect(
+            (result["files"] as? [String])?.count == 1 && result["total"] as? Int == 2
+                && result["nextCursor"] is String)
+    }
+
+    @Test("glob with the cursor of a page as after gives the next page")
+    func globAfterGivesTheNextPage() async throws {
+        let setup = try Self.sourceTree()
+        let first = try await setup.run(
+            #"{ glob(pattern: "*.swift", path: "Sources", first: 1) { files nextCursor } }"#
+        ).object("glob")
+        let cursor = try #require(first["nextCursor"] as? String)
+
+        let second = try await setup.run(
+            #"{ glob(pattern: "*.swift", path: "Sources", first: 1, after: "\#(cursor)") { files } }"#
+        ).object("glob")
+
+        #expect(
+            Set((first["files"] as? [String] ?? []) + (second["files"] as? [String] ?? []))
+                == ["Sources/main.swift", "Sources/util.swift"])
     }
 
     @Test("glob with a broad pattern and no path gives INVALID_FILE with the correction of the glob verb")

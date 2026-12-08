@@ -26,6 +26,9 @@ import Testing
     /// The number of files that is more than one page of the default size.
     private static let overOnePage = ListPaging.defaultSize + 2
 
+    /// The result cap of the Rust `files` tool, in files.
+    private static let rustResultCap = 10_000
+
     /// The tool over one session root, for one case.
     private struct Setup {
         /// The session root.
@@ -490,6 +493,17 @@ import Testing
         let page = try await setup.decoded(NamePage.self, "search files", [("glob", "*.swift"), ("path", ".")])
 
         #expect(page.items == ["a.swift"])
+    }
+
+    @Test("search files gives each file of a tree past the 10,000 of the Rust tool through the pages")
+    func searchByNamePagesPastTheRustCap() async throws {
+        let names = (0...Self.rustResultCap).map { "f\($0).txt" }
+        let setup = try Setup(Dictionary(uniqueKeysWithValues: names.map { ($0, "") }))
+
+        let page = try await setup.decoded(
+            NamePage.self, "search files", [("glob", "*.txt"), ("path", "."), ("limit", Self.rustResultCap + 1)])
+
+        #expect(page.items.count == Self.rustResultCap + 1)
     }
 
     @Test("search files with a pattern gives the matched line")

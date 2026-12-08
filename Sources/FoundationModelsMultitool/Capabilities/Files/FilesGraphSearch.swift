@@ -28,6 +28,12 @@ struct FilesGraphGlobArguments: Codable, Sendable {
 
     /// Whether the ignore rules of git apply, or `nil` for yes.
     let respectGitIgnore: Bool?
+
+    /// The most files of the page, or `nil` for ``ListPaging/defaultSize``.
+    let first: Int?
+
+    /// The `nextCursor` of the page before, or `nil` for the first page.
+    let after: String?
 }
 
 /// The arguments of `Query.grep`: the parameters of the `grep` verb.
@@ -73,7 +79,7 @@ extension FilesGraphResolver {
             .call(
                 arguments: GlobArguments(
                     pattern: arguments.pattern, path: arguments.path, caseSensitive: arguments.caseSensitive,
-                    respectGitIgnore: arguments.respectGitIgnore))
+                    respectGitIgnore: arguments.respectGitIgnore, first: arguments.first, after: arguments.after))
         try Self.require(no: result.correction)
         return result
     }
@@ -135,10 +141,11 @@ extension FilesGraphAPI {
                 .description(
                     "The paths of the matching files, newest first: relative to the session folder, or absolute for a "
                         + "file of another folder of the session.")
-            Field("total", at: \.total).description("The number of matching files, before the cap.")
-            Field("capped", at: \.capped).description("Whether total went past the cap, so files is the newest part.")
+            Field("total", at: \.total).description("The number of matching files of the whole search, not of the page.")
+            Field(GraphQLPage.nextCursorField, at: \.nextCursor)
+                .description("The cursor of the next page, for the argument after. Null on the last page.")
         }
-        .description("The result of glob: the result of tools.files.glob.")
+        .description("The result of glob: one page of the result of tools.files.glob.")
     }
 
     /// The `GrepLine` type: one line of the result of the `grep` verb.
@@ -188,10 +195,14 @@ extension FilesGraphAPI {
             Argument("caseSensitive", at: \.caseSensitive).description("Whether the match is sensitive to case.")
             Argument("respectGitIgnore", at: \.respectGitIgnore)
                 .description("Whether the ignore rules of git apply. None: they apply.")
+            Argument(GraphQLPage.firstArgument, at: \.first).defaultValue(ListPaging.defaultSize)
+                .description(ListPaging.firstText)
+            Argument(GraphQLPage.afterArgument, at: \.after).description(ListPaging.afterText)
         }
         .description(
-            "Finds files by a glob pattern, as tools.files.glob does. A broad pattern needs a path. A refused call "
-                + "gives INVALID_FILE with the correction of the verb.")
+            "Finds files by a glob pattern, as tools.files.glob does, one page at a time, newest first. A broad "
+                + "pattern needs a path. A refused call, a bad page size and a cursor of another search give "
+                + "INVALID_FILE with the correction of the verb.")
     }
 
     /// The `Query.grep` field.

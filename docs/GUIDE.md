@@ -140,6 +140,11 @@ same path guard and the same change journal:
   and the others of this table.
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
   `excludePatterns` of the host, as their verbs do.
+- `tools.files.glob` and `Query.glob` give one page of the matching files,
+  newest first. `first` is the size of the page: the default is 10, and there
+  is no maximum. Send the `nextCursor` of a page as `after` to get the next
+  page. `total` counts each match of the whole search. Each page walks and
+  sorts the whole folder tree again.
 - An error of the endpoint has one of these codes:
 
   | Code | The cause |

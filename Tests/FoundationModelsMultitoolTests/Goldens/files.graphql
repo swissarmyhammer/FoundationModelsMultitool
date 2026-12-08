@@ -243,7 +243,7 @@ type RemoveFolderPayload {
   filesRemoved: Int!
 }
 
-"""The result of glob: the result of tools.files.glob."""
+"""The result of glob: one page of the result of tools.files.glob."""
 type GlobResult {
   """The glob pattern of the search."""
   pattern: String!
@@ -253,11 +253,13 @@ type GlobResult {
   """
   files: [String!]!
 
-  """The number of matching files, before the cap."""
+  """The number of matching files of the whole search, not of the page."""
   total: Int!
 
-  """Whether total went past the cap, so files is the newest part."""
-  capped: Boolean!
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
 }
 
 """One matched line or context line of grep."""
@@ -342,7 +344,7 @@ type Query {
   ): FileDiff
 
   """
-  Finds files by a glob pattern, as tools.files.glob does. A broad pattern needs a path. A refused call gives INVALID_FILE with the correction of the verb.
+  Finds files by a glob pattern, as tools.files.glob does, one page at a time, newest first. A broad pattern needs a path. A refused call, a bad page size and a cursor of another search give INVALID_FILE with the correction of the verb.
   """
   glob(
     """
@@ -360,6 +362,12 @@ type Query {
 
     """Whether the ignore rules of git apply. None: they apply."""
     respectGitIgnore: Boolean
+
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
   ): GlobResult!
 
   """

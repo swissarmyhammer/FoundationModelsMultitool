@@ -46,11 +46,15 @@ enum LineDiff {
 
     /// The largest dynamic-programming table the alignment will build, in cells.
     ///
-    /// A cell per differing-line pair, thus the bound is on the *product* of
-    /// the two differing regions. A region pair past this bound is a wholesale
-    /// rewrite whose line-by-line alignment would be unreadable anyway, thus
-    /// it degrades to a whole-region replacement instead of an allocation
-    /// quadratic in the file size.
+    /// The reason is the size of the table of this diff.
+    /// ``longestCommonSubsequenceTable(_:_:)`` makes one `Int` cell for each
+    /// pair of differing lines, thus the table grows with the *product* of
+    /// the two differing regions: quadratic in the file size. One `Int` is
+    /// 8 bytes on a 64-bit Mac, thus this bound keeps one table at about
+    /// 8 MB and its fill at one million compares of two lines. A region pair
+    /// past this bound is a wholesale rewrite whose line-by-line alignment
+    /// would be unreadable anyway, thus it degrades to a whole-region
+    /// replacement instead of that allocation.
     private static let maximumTableCells = 1_000_000
 
     /// Align `old` against `new`, and report each line as unchanged, removed, or added.
