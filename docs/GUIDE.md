@@ -451,7 +451,8 @@ contract, and the two read one table of names (`MCPServerNames`):
   the stored order. The filter does not rank; only the search ranks. A filter
   that does not parse is `INVALID_QUERY`. The filter is a part of the identity of
   the list, so a cursor of one filter is `INVALID_CURSOR` in a list with another
-  filter. `list mcp servers` with no server that matches says so.
+  filter. `list mcp servers` with no server that matches says so, and its line
+  for the next page names the filter with the cursor.
 - `enabled` applies to the sessions that start after the change: a session that
   runs now keeps its connections. `enable mcp server` and `disable mcp server` are
   this edit. A host that gives the live connections through the

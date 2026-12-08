@@ -19,36 +19,18 @@ struct MCPServerPage: Sendable {
     var unknownKeys: [String] = []
 }
 
-/// A refusal of a search: a search cursor that is not valid. A query or a
-/// filter that does not parse is a `SearchQueryError` of the registry, and a
-/// refusal of a page of the list is a `PageError` of Extras.
-struct MCPServersPageError: CodedError, Equatable, CustomStringConvertible {
-    /// The code of a cursor that is not valid (the catalog contract).
-    static let invalidCursorCode = "INVALID_CURSOR"
-
-    /// The code of the refusal.
-    let code: String
-
-    /// The text of the refusal.
-    let message: String
-
-    /// The code and the text, as the tool gives them.
-    var description: String {
-        "\(code): \(message)"
-    }
-
-    /// The refusal of a cursor that is not valid.
-    static let invalidCursor = Self(
-        code: invalidCursorCode,
-        message: "The cursor names no MCP server of this list. Call again with no cursor.")
-}
-
 /// The list of the servers: the pages of `list mcp servers` and of
 /// `Query.mcpServers`. The tool and the endpoint call the same function, so
 /// they give the same items, the same cursors and the same refusals.
 enum MCPServerList {
     /// The name of the list in the identity of its cursors: the root field.
     static let name = "mcpServers"
+
+    /// The one text of the argument `filter`, in the tool and in the endpoint.
+    static let filterText =
+        "Optional. Only the MCP servers that match this query; none gives each server. INVALID_QUERY for a filter "
+        + "that does not parse, INVALID_CURSOR for a cursor of another filter. "
+        + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary
 
     /// One page of the servers that match `filter`, in their stored order,
     /// with `SearchQuery.listPage` of the registry.
@@ -129,9 +111,8 @@ enum MCPServerSearch {
     ///   - limit: The most items, or `nil` for the size of `ListPaging`.
     ///   - cursor: The cursor of the page before, or `nil`.
     /// - Returns: The page.
-    /// - Throws: `SearchQueryError` for a query that does not parse,
-    ///   ``MCPServersPageError`` for a cursor of another query, and `PageError`
-    ///   for a limit below 1.
+    /// - Throws: `SearchQueryError` for a query that does not parse, and
+    ///   `PageError` for a cursor of another query and for a limit below 1.
     static func page(
         of servers: [MCPServerEntry], query: String, limit: Int?, cursor: String?
     ) async throws -> MCPServerPage {
@@ -139,7 +120,7 @@ enum MCPServerSearch {
         let count = try PageRequest(size: limit, cursor: nil).size
         let place = cursor.map(SearchCursor.init)
         if case .some(.none) = place {
-            throw MCPServersPageError.invalidCursor
+            throw PageError.invalidCursor
         }
         let searcher = MetadataSearcher(items: servers.map(MCPServerMetadata.init), mode: .retrieval, embedder: nil)
         do {
@@ -147,7 +128,7 @@ enum MCPServerSearch {
             return MCPServerPage(
                 items: page.hits.map(\.item.entry), nextCursor: page.next?.description, unknownKeys: page.unknownKeys)
         } catch is SearchCursorMismatch {
-            throw MCPServersPageError.invalidCursor
+            throw PageError.invalidCursor
         }
     }
 }

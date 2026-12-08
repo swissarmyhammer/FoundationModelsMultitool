@@ -76,7 +76,7 @@ struct GuideNamesTests {
             .union(MCPServersRefusal.codes)
             .union(Self.toolkitCodes)
             .union([
-                MCPServersPageError.invalidCursorCode, SearchQueryError.code,
+                PageError.invalidCursor.code, SearchQueryError.code,
                 PageError.pageSizeBelowOne.code, "EXTERNAL_CLIENT_READ_ONLY",
             ])
 

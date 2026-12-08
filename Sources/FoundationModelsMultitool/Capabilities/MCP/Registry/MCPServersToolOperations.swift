@@ -99,11 +99,6 @@ private enum MCPServersParameterText {
 
     /// The `cursor` guide of a list and of a search.
     static let cursor = "Optional. The cursor of the next page, from the answer before."
-
-    /// The `filter` guide of the list.
-    static let filter =
-        "Optional. Only the servers that match this query. A cursor of another filter is INVALID_CURSOR. "
-        + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary
 }
 
 // MARK: - Read
@@ -127,7 +122,7 @@ struct ListMCPServers {
     var cursor: String?
 
     /// The query that each server must match.
-    @Guide(description: MCPServersParameterText.filter)
+    @Guide(description: MCPServerList.filterText)
     var filter: String?
 }
 
@@ -146,11 +141,12 @@ extension ListMCPServers {
             guard !servers.isEmpty else {
                 return "This Mac has no MCP server. Add one with addMcpServer."
             }
-            if page.items.isEmpty, let filter = SessionsToolInput.nonBlank(filter) {
-                return MCPServersToolText.noMatch(filter: filter)
+            let filterText = CatalogListFilter.text(of: filter)
+            if page.items.isEmpty, let filterText {
+                return MCPServersToolText.noMatch(filter: filterText)
             }
             let lines = await MCPServersToolText.lines(of: page.items, in: context.registry)
-            return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString)
+            return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString, filter: filterText)
         }
     }
 }
@@ -622,16 +618,34 @@ enum MCPServersToolText {
     }
 
     /// The text of a page: its lines, then the call for the next page when
-    /// more items exist.
+    /// more items exist. The call names the filter of the list, because a
+    /// cursor opens only the list of its own filter.
     ///
     /// - Parameters:
     ///   - lines: The lines of the items of the page.
     ///   - nextCursor: The cursor of the next page, or `nil` on the last page.
     ///   - op: The op string of the operation, for the call of the next page.
+    ///   - filter: The text of the filter of the list, or `nil` for no filter.
+    ///   - items: The word for the items, in the call for the next page.
     /// - Returns: The text.
-    static func page(_ lines: [String], nextCursor: String?, op: String, items: String = "servers") -> String {
-        let more = nextCursor.map { ["More \(items): call \(op) again with the cursor \($0)."] } ?? []
+    static func page(
+        _ lines: [String], nextCursor: String?, op: String, filter: String? = nil, items: String = "servers"
+    ) -> String {
+        let more = nextCursor.map { cursor in [nextPage(op: op, cursor: cursor, filter: filter, items: items)] } ?? []
         return (lines + more).joined(separator: "\n")
+    }
+
+    /// The call for the next page.
+    ///
+    /// - Parameters:
+    ///   - op: The op string of the operation.
+    ///   - cursor: The cursor of the next page.
+    ///   - filter: The text of the filter of the list, or `nil` for no filter.
+    ///   - items: The word for the items.
+    /// - Returns: The sentence.
+    static func nextPage(op: String, cursor: String, filter: String?, items: String = "servers") -> String {
+        let filterPart = filter.map { text in "filter \"\(text)\" and " } ?? ""
+        return "More \(items): call \(op) again with \(filterPart)the cursor \(cursor)."
     }
 
     /// The answer of a list whose filter no server matches.

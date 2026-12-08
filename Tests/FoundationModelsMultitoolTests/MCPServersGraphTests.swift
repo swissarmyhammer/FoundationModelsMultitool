@@ -45,7 +45,7 @@ struct MCPServersGraphTests {
     /// The codes of the endpoint: the refusals, the codes of a search and the codes of a page.
     private static let codes =
         MCPServersRefusal.codes
-        + [MCPServersPageError.invalidCursorCode, SearchQueryError.code, PageError.pageSizeBelowOne.code]
+        + [PageError.invalidCursor.code, SearchQueryError.code, PageError.pageSizeBelowOne.code]
 
     /// The registry, its storage and its endpoint, for one case.
     private struct Setup {

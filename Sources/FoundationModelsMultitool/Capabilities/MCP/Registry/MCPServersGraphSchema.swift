@@ -36,11 +36,6 @@ struct MCPServersGraphAPI: API {
     /// The text of the `after` argument of a page.
     private static let afterDescription = "The nextCursor of the page before. None: the first page."
 
-    /// The text of the `filter` argument of the list.
-    private static let filterDescription =
-        "Only the MCP servers that match this query. None: each server. INVALID_QUERY for a filter that does not "
-        + "parse. " + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary
-
     /// Builds the schema.
     ///
     /// - Returns: The schema.
@@ -71,7 +66,7 @@ struct MCPServersGraphAPI: API {
                     Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                         .description(firstDescription)
                     Argument("after", at: \.after).description(afterDescription)
-                    Argument(CatalogListFilter.filterArgument, at: \.filter).description(filterDescription)
+                    Argument(CatalogListFilter.filterArgument, at: \.filter).description(MCPServerList.filterText)
                 }
                 .description(
                     "One page of the MCP servers of this Mac that match the filter, in their stored order. "
