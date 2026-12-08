@@ -65,15 +65,6 @@ enum FilesToolText {
     /// The `path` guide of an operation on one file.
     static let filePath = "The path of the file, relative to the session folder: the id of the file."
 
-    /// The `first` guide of `read file`.
-    static let firstLines = "Optional. The most lines of the page. The default is \(ListPaging.defaultSize)."
-
-    /// The `after` guide of `read file`.
-    static let afterLine = """
-        Optional. The nextCursor of the page before: it names the last line of that page. Leave it out for the \
-        first page.
-        """
-
     /// The `format` guide of `read file`.
     static let format = """
         Optional. hashline (the default) tags each line as N:HH|text with its line number and hash, for edit file. \
