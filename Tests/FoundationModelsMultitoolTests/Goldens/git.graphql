@@ -1,0 +1,253 @@
+"""
+A point in time: RFC 3339 text in UTC with milliseconds, like 2026-10-06T14:49:10.690Z.
+"""
+scalar DateTime
+
+"""One local branch of the repository of the session folder."""
+type GitBranch {
+  """The id of the branch: its name."""
+  id: ID!
+
+  """The name of the branch, with no refs/heads/."""
+  name: String!
+
+  """True when HEAD names this branch."""
+  isCurrent: Boolean!
+
+  """True for the main branch: main, else master."""
+  isMain: Boolean!
+
+  """The commit at the tip of the branch, or null for a branch with no commit."""
+  commit: GitCommit
+
+  """The branch that this branch merges back to, or null when it has none."""
+  parent: GitBranch
+
+  """The files that changed on the branch, by the rules of Query.changes."""
+  changes(range: String): GitChanges!
+}
+
+"""One page of a list of GitBranch items."""
+type GitBranchPage {
+  items: [GitBranch!]!
+  nextCursor: String
+}
+
+"""One commit: a node of the git graph."""
+type GitCommit {
+  """The id of the commit: its full sha."""
+  id: ID!
+  sha: String!
+  shortSha: String!
+  author: String!
+  date: DateTime!
+
+  """The first line of the message."""
+  subject: String!
+
+  """The whole message."""
+  message: String!
+
+  """The parent commits, the first parent first. None for a root commit."""
+  parents: [GitCommit!]!
+
+  """The files that the commit changed against its first parent, in path order."""
+  files(first: Int = 10, after: String): GitCommitFilePage!
+
+  """The unified diff of the commit against its first parent, for one path or for the session folder."""
+  diff(path: String): String!
+
+  """Each line of one file at this commit, with the commit that last changed it."""
+  blame(path: String!, startLine: Int, endLine: Int, limit: Int): GitBlame!
+}
+
+"""One page of a list of GitCommit items."""
+type GitCommitPage {
+  items: [GitCommit!]!
+  nextCursor: String
+}
+
+"""One file that a commit changed."""
+type GitCommitFile {
+  """The id: <sha>:<path>."""
+  id: ID!
+  path: String!
+  oldPath: String
+  status: GitFileStatus!
+  additions: Int
+  deletions: Int
+}
+
+"""One page of a list of GitCommitFile items."""
+type GitCommitFilePage {
+  items: [GitCommitFile!]!
+  nextCursor: String
+}
+
+"""The status of a file against the side before it."""
+enum GitFileStatus {
+  ADDED
+  MODIFIED
+  DELETED
+  RENAMED
+}
+
+"""The working tree: the uncommitted files below the session folder."""
+type GitStatus {
+  """The branch that HEAD names, or null for a detached HEAD or a repository with no commit."""
+  branch: GitBranch
+
+  """The commit of HEAD, or null for a repository with no commit."""
+  head: GitCommit
+
+  """True when no file below the session folder differs from HEAD."""
+  isClean: Boolean!
+
+  """Each uncommitted file, in path order."""
+  files(first: Int = 10, after: String): GitStatusFilePage!
+}
+
+"""One uncommitted file of the working tree."""
+type GitStatusFile {
+  """The id: the path."""
+  id: ID!
+  path: String!
+  oldPath: String
+  isStaged: Boolean!
+  isUnstaged: Boolean!
+  isUntracked: Boolean!
+  isRenamed: Boolean!
+
+  """The unified diff from HEAD to the working tree, or null when the file does not differ from HEAD."""
+  diff: String
+}
+
+"""One page of a list of GitStatusFile items."""
+type GitStatusFilePage {
+  items: [GitStatusFile!]!
+  nextCursor: String
+}
+
+"""The files that changed on a branch (tools.git.changes)."""
+type GitChanges {
+  """The branch: its name, or HEAD for a detached HEAD."""
+  branch: String!
+
+  """The branch that the branch merges back to, or null."""
+  parent: GitBranch
+
+  """The range of the committed files, or null."""
+  range: String
+
+  """Each changed file, in path order."""
+  files(first: Int = 10, after: String): GitChangedFilePage!
+}
+
+"""One file that changed on a branch."""
+type GitChangedFile {
+  """The id: the path."""
+  id: ID!
+  path: String!
+}
+
+"""One page of a list of GitChangedFile items."""
+type GitChangedFilePage {
+  items: [GitChangedFile!]!
+  nextCursor: String
+}
+
+"""The lines of one file with the commit that last changed each one (tools.git.blame)."""
+type GitBlame {
+  path: String!
+  lines: [GitBlameLine!]!
+
+  """The startLine of the rest of the range, or null at its end."""
+  nextStartLine: Int
+}
+
+"""One line of a blame."""
+type GitBlameLine {
+  line: Int!
+  text: String!
+  state: GitBlameState!
+
+  """The commit that last changed the line, or null when state is not COMMITTED."""
+  commit: GitCommit
+}
+
+"""Where a line of a blame comes from."""
+enum GitBlameState {
+  COMMITTED
+  UNCOMMITTED
+  UNTRACKED
+}
+
+"""A semantic diff (tools.git.diff): the counts and the changes of the entities."""
+type GitDiff {
+  summary: GitDiffSummary!
+  changes(first: Int = 10, after: String): GitEntityChangePage!
+}
+
+"""The counts of a semantic diff."""
+type GitDiffSummary {
+  files: Int!
+  added: Int!
+  modified: Int!
+  deleted: Int!
+  moved: Int!
+  renamed: Int!
+}
+
+"""One changed entity, or one changed run of lines that no entity holds."""
+type GitEntityChange {
+  id: ID!
+  changeType: String!
+  entityType: String!
+  entityName: String!
+  filePath: String!
+  oldFilePath: String
+  isStructuralChange: Boolean
+  beforeContent: String
+  afterContent: String
+}
+
+"""One page of a list of GitEntityChange items."""
+type GitEntityChangePage {
+  items: [GitEntityChange!]!
+  nextCursor: String
+}
+
+type Query {
+  """The working tree of the session folder."""
+  status: GitStatus!
+
+  """The local branches, in name order."""
+  branches(first: Int = 10, after: String): GitBranchPage!
+
+  """One local branch, or null when no local branch has the name."""
+  branch(name: String!): GitBranch
+
+  """One commit, or null when the ref names no commit."""
+  commit(ref: String!): GitCommit
+
+  """The commits that a ref reaches, newest first (tools.git.log)."""
+  commits(ref: String, path: String, first: Int = 10, after: String): GitCommitPage!
+
+  """The files that changed on a branch (tools.git.changes)."""
+  changes(branch: String, range: String): GitChanges!
+
+  """Each line of one file, with the commit that last changed it (tools.git.blame)."""
+  blame(path: String!, ref: String, startLine: Int, endLine: Int, limit: Int): GitBlame!
+
+  """A semantic diff (tools.git.diff)."""
+  diff(left: String, right: String, leftText: String, rightText: String, language: String): GitDiff!
+}
+
+# SKETCH, not yet the printed schema. Open points:
+# - Mutation.commit: the card and the coordinator ask for a commit mutation that writes, with a field mark that an
+#   outside client cannot run. Capabilities/Git has no write engine: Commit.swift READS one commit (tools.git.commit),
+#   and git.md "Decisions" item 2 makes the capability read-only. The input (message, paths, author) and the engine
+#   are not decided. No Mutation type until the coordinator decides.
+# - No Subscription.changes and no Query.cursor: Capabilities/Git has no watch source of the repository.
+# - The type names have the prefix Git, so that they do not clash with File, FileDiff and FileChange of the other
+#   groups in the one composed schema (SHARED-SURFACES "The unified namespace" part 6).
