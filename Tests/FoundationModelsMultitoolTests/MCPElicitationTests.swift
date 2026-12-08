@@ -2097,6 +2097,121 @@ struct MCPElicitationTests {
         withExtendedLifetime(scripted) {}
     }
 
+    /// The number of the questions that ``twoQuestionsReachTheHostAtTheSameTime(kind:)`` holds at the same time.
+    private static let heldQuestionCount = 2
+
+    /// The text of the answer field of `result`, the answer that the eliciting tool echoes.
+    ///
+    /// - Parameter result: The result of a call of an eliciting tool.
+    /// - Returns: The answer, or `nil` when the result has no answer field.
+    private static func echoedAnswer(of result: CallTool.Result) -> String? {
+        guard case .object(let fields)? = result.structuredContent else { return nil }
+        return fields[ScriptedServer.elicitEchoAnswerField]?.stringValue
+    }
+
+    /// Two calls of one server each ask a question, and the host holds each
+    /// question until both arrived. Then the host answers each question with
+    /// its own text. Each call must get the answer of its own question.
+    ///
+    /// swift-sdk 071ef76 runs each request of the server in a task of its own.
+    /// Before, the message loop of the client waited for each handler, so the
+    /// second question did not arrive while the host held the first one. The
+    /// time limit ends the test in that case: each wait of the test and of
+    /// the handler ends on the cancel.
+    @Test(
+        "two questions of one server reach the host at the same time, and each answer reaches its own call",
+        .timeLimit(.minutes(1)), arguments: transports)
+    func twoQuestionsReachTheHostAtTheSameTime(kind: MCPTransportKind) async throws {
+        let tools = (first: "askFirst", second: "askSecond")
+        let questions = (first: "the first question", second: "the second question")
+        let scripted = ScriptedServer()
+        await scripted.addElicitingTool(
+            named: tools.first, message: questions.first, requestedSchema: ScriptedServer.elicitEchoRequestedSchema)
+        await scripted.addElicitingTool(
+            named: tools.second, message: questions.second, requestedSchema: ScriptedServer.elicitEchoRequestedSchema)
+        let probe = HandlerProbe(responding: Self.scriptedAccept)
+        let allArrived = TestGate()
+        let server = MCPTestSupport.makeServer(
+            name: Self.serverName,
+            elicitationHandler: { request in
+                _ = await probe.answer(request)
+                if await probe.requests.count == Self.heldQuestionCount {
+                    allArrived.open()
+                }
+                do {
+                    try await allArrived.wait()
+                } catch {
+                    return .cancel
+                }
+                return .accept(content: [ScriptedServer.elicitEchoAnswerField: .string(request.message)])
+            })
+        let transport = try await MCPTestSupport.clientTransport(serving: scripted, over: kind)
+        try await MCPTestSupport.closingOnFailure(transport) {
+            try await server.connect(via: transport)
+        }
+        try await MCPTestSupport.withConnection(of: server) {
+            async let first = server.call(name: tools.first, arguments: [:])
+            async let second = server.call(name: tools.second, arguments: [:])
+            let results = try await (first: first, second: second)
+
+            #expect(Self.echoedAnswer(of: results.first) == questions.first)
+            #expect(Self.echoedAnswer(of: results.second) == questions.second)
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
+    /// The host holds a question and does not stop on a cancel. The
+    /// disconnect of the client must end all the same: swift-sdk 071ef76
+    /// cancels each handler at the close of the client and waits for its
+    /// end, so `answerElicitation` must end on the cancel and not wait for
+    /// the host.
+    ///
+    /// The time limit ends the test when the disconnect does not end: the wait
+    /// of the test ends on the cancel, and the release of the host follows.
+    @Test("a disconnect of the client ends while the host holds a question", .timeLimit(.minutes(1)))
+    func aDisconnectEndsWhileTheHostHoldsAQuestion() async throws {
+        let scripted = ScriptedServer()
+        let arrival = TestGate()
+        let cancelSeen = TestGate()
+        let release = TestGate()
+        let disconnected = TestGate()
+        defer { release.open() }
+        let server = MCPTestSupport.makeServer(
+            name: Self.serverName,
+            elicitationHandler: { _ in
+                arrival.open()
+                // The host waits in a task of its own, which the cancel of
+                // the handler does not reach: this host does not stop on a cancel.
+                await withTaskCancellationHandler {
+                    await Task { try? await release.wait() }.value
+                } onCancel: {
+                    cancelSeen.open()
+                }
+                return Self.scriptedAccept
+            })
+        let client = MCP.Client(
+            name: Self.serverName, version: MCPServer.defaultClientVersion,
+            capabilities: .init(elicitation: .init()))
+        await server.registerElicitationHandler(on: client, generation: await server.connectGeneration)
+        try await client.connect(transport: try await scripted.startOnInMemoryPair())
+        let asking = Task {
+            try await scripted.ask("held", requestedSchema: ScriptedServer.elicitEchoRequestedSchema)
+        }
+        defer { asking.cancel() }
+        try await arrival.wait()
+
+        let disconnecting = Task {
+            await client.disconnect()
+            disconnected.open()
+        }
+        defer { disconnecting.cancel() }
+        try await disconnected.wait()
+
+        #expect(cancelSeen.isOpen)
+        #expect(!release.isOpen)
+        withExtendedLifetime(scripted) {}
+    }
+
     // MARK: - decline and cancel
 
     @Test("decline and cancel reach the server as those actions, and neither cancels the run", arguments: refusals)

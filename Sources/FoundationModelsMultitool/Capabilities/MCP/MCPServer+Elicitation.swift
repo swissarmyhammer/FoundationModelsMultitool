@@ -158,6 +158,15 @@ extension MCPServer {
     /// as the one that asks, and not the `runCode` tool whose snippet made
     /// the call. A relay keeps a `source` that is set.
     ///
+    /// A cancel of the calling task ends this function at once, also when the
+    /// answerer does not stop on the cancel. The client cancels the task of its
+    /// handler when the server cancels the question, and when the client
+    /// closes. The close waits for the end of each handler, so a host that
+    /// holds a question must not hold the close. The answerer gets the cancel
+    /// too, and its later answer has no effect. swift-sdk sends no response
+    /// for a cancelled handler, so the result of a cancel does not go to the
+    /// server.
+    ///
     /// - Parameters:
     ///   - parameters: The request as the server sent it — form mode with a
     ///     `requestedSchema`, or URL mode with a `url` and an
@@ -166,6 +175,47 @@ extension MCPServer {
     ///     got the request.
     /// - Returns: The result the server reads.
     func answerElicitation(
+        parameters: CreateElicitation.Parameters, generation: Int
+    ) async -> CreateElicitation.Result {
+        await Self.endingOnCancel(with: Self.wireResult(of: .cancel(reason: Self.handlerCancelledReason))) {
+            await self.resolveAnswer(parameters: parameters, generation: generation)
+        }
+    }
+
+    /// Gives the result of `work`, or `cancelResult` at once when the calling
+    /// task is cancelled first.
+    ///
+    /// `work` runs in a task of its own, so the caller does not wait for it
+    /// after a cancel. The cancel of the caller also cancels that task. When
+    /// `work` does not stop on the cancel, its task ends later, and its
+    /// result has no effect.
+    ///
+    /// - Parameters:
+    ///   - cancelResult: The result when the cancel comes first.
+    ///   - work: The work whose result the caller waits for.
+    /// - Returns: The result of `work`, or `cancelResult`.
+    static func endingOnCancel<Value: Sendable>(
+        with cancelResult: Value, _ work: @escaping @Sendable () async -> Value
+    ) async -> Value {
+        let first = FirstResult<Value>()
+        let task = Task { first.offer(await work()) }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { first.wait(with: $0) }
+        } onCancel: {
+            first.offer(cancelResult)
+            task.cancel()
+        }
+    }
+
+    /// Answers one `elicitation/create` as ``answerElicitation(parameters:generation:)``
+    /// states, with no race against a cancel.
+    ///
+    /// - Parameters:
+    ///   - parameters: The request as the server sent it.
+    ///   - generation: The ``connectGeneration`` of the attempt whose client
+    ///     got the request.
+    /// - Returns: The result the server reads.
+    private func resolveAnswer(
         parameters: CreateElicitation.Parameters, generation: Int
     ) async -> CreateElicitation.Result {
         guard userPresence == .interactive else {
@@ -512,6 +562,12 @@ extension MCPServer {
     }
 
     // MARK: - The reasons of the refusals of this actor
+
+    /// The reason of the cancel that ``answerElicitation(parameters:generation:)``
+    /// gives when the client cancelled its handler. swift-sdk sends no
+    /// response for a cancelled handler, so this reason does not go to the
+    /// server.
+    static let handlerCancelledReason = "the client cancelled the handler of the question"
 
     /// The reason of the cancel of a request that arrives after this actor
     /// is gone — see ``registerElicitationHandler(on:generation:)``.
