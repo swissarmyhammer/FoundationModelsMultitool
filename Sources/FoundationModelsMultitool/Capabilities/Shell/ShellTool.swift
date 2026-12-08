@@ -26,11 +26,13 @@ import Operations
 /// The `shell` tool: run a shell command, read its stored output by line
 /// number, and search the stored output of the commands of the session.
 ///
-/// The operations are ``operations``: `run shell` (also `start shell` and
-/// `use shell`), `read shell` and `search shell`. The parameters take the
-/// names of ``ShellNames/shell``, for example `cmd` for `command` and `regex`
-/// for `pattern`. Each answer is the JSON text of the answer of the verb of
-/// `tools.shell` that the operation calls.
+/// The operations are ``operations``: `run shell` (also `start shell`,
+/// `use shell` and `execute command`), `read shell` (also `getLines`) and
+/// `search shell` (also `grepHistory`). The parameters take the names of
+/// ``ShellNames/shell``, for example `cmd` for `command` and `regex` for
+/// `pattern`. Each answer is the JSON text of the answer of the verb of
+/// `tools.shell` that the operation calls. An error that the model can
+/// correct is in band, as a `correction` field.
 ///
 /// **The tool is a value type, and a host copies it.** Each copy shares the
 /// store and the process registry of the runner that it got.
@@ -142,9 +144,7 @@ public struct ShellTool: Tool, OperationDescribing {
     /// - Parameter arguments: The payload of the model.
     /// - Returns: The JSON text of the answer of the operation, or a
     ///   corrective text.
-    /// - Throws: The error of `OperationTool.call(arguments:)`: for
-    ///   `read shell` and `search shell`, the error of the verb, in
-    ///   `OperationError.executionFailed(cause:)`.
+    /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
         OperationToolAnswer.plainText(of: try await operationTool.call(arguments: arguments))
     }
@@ -199,5 +199,31 @@ extension ShellTool: BackgroundTool {
         CallDescription.string(Self.commandParameter, of: arguments).map {
             CallDescription.of(verb: RunShell.opString, text: $0)
         }
+    }
+}
+
+// MARK: - The names and the snippet value
+
+extension ShellTool: AliasTableOwning {
+    /// The table of the noun of the tool: ``ShellNames/shell``. The verb of
+    /// each operation in a snippet takes its parameter aliases.
+    var aliasTables: [NounAliasTable] {
+        [ShellNames.shell]
+    }
+}
+
+extension ShellTool: OperationSnippetShaping {
+    /// The value that a snippet gets for an answer of `run shell`: the value
+    /// that `Execute` gives a snippet, with the whole stored output.
+    ///
+    /// - Parameters:
+    ///   - answer: The text that the operation gave.
+    ///   - opString: The op string of the operation.
+    /// - Returns: The value of `Execute` for `run shell`, else `nil`.
+    func snippetValue(ofAnswer answer: String, forOperation opString: String) async -> InterpreterValue? {
+        guard opString == RunShell.opString else {
+            return nil
+        }
+        return await verbs.execute.snippetValue(ofOutput: answer)
     }
 }

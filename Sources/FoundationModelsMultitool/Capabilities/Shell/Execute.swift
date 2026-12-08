@@ -341,7 +341,7 @@ extension Execute {
         _ arguments: ExecuteArguments, as commandID: String, in context: ToolContext?
     ) async throws -> String {
         if arguments.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return corrected(Self.blankCommandCorrection)
+            return Self.corrected(Self.blankCommandCorrection)
         }
 
         let environment: [String: String]
@@ -349,11 +349,11 @@ extension Execute {
         case .parsed(let parsed):
             environment = parsed
         case .invalid(let message):
-            return corrected(message)
+            return Self.corrected(message)
         }
 
         if let refusal = Self.environmentRefusal(in: environment) {
-            return corrected(refusal)
+            return Self.corrected(refusal)
         }
 
         // noqueue24 django__django-14534: `workingDirectory: "repo"` with the
@@ -440,7 +440,7 @@ extension Execute {
             stream.finish()
             await pump.value
             if ShellRunner.isArgumentListTooLong(error) {
-                return corrected(Self.commandTooLongCorrection(for: request))
+                return Self.corrected(Self.commandTooLongCorrection(for: request))
             }
             throw error
         }
@@ -801,11 +801,13 @@ extension Execute {
             + "commandID to read the rest."
     }
 
-    /// The empty answer one correction stands in place of.
+    /// The empty answer one correction stands in place of. The `read shell`
+    /// and `search shell` operations of ``ShellTool`` answer an error of
+    /// their verb with the same shape.
     ///
     /// - Parameter message: Why nothing ran.
     /// - Returns: The rendered corrective answer.
-    private func corrected(_ message: String) -> String {
+    static func corrected(_ message: String) -> String {
         ResultRenderer.serialize(.object(["correction": .string(message)]))
     }
 

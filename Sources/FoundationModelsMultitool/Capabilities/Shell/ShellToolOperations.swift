@@ -8,7 +8,9 @@
 //
 // Each answer is the JSON text of the answer of the verb. A refusal of
 // `Execute` stays in band as a `correction` field. An error of `GetLines` and
-// of `GrepHistory` is thrown, as the verbs throw it today.
+// of `GrepHistory` stays in band in the same shape: a direct call must not end
+// the turn of the model on an error that the model can correct. The verbs of
+// `tools.shell` still throw it.
 
 import FoundationModels
 import FoundationModelsExtras
@@ -44,14 +46,24 @@ struct ShellVerbs: Sendable {
         [execute, getLines, grepHistory]
     }
 
-    /// The JSON text of the answer of a content-plane verb: the text that a
-    /// snippet reads as the same object.
+    /// The JSON text of the answer of a content-plane verb, or the correction
+    /// of its error.
     ///
-    /// - Parameter answer: The answer of `GetLines` or `GrepHistory`.
-    /// - Returns: The JSON text.
-    /// - Throws: What `ArgumentMarshaler.renderOutput(_:)` throws.
-    static func text(of answer: some PromptRepresentable) throws -> String {
-        ResultRenderer.serialize(try ArgumentMarshaler.renderOutput(answer))
+    /// The text of an answer is the text that a snippet reads as the same
+    /// object. An error of the store (`ShellStateError`) is the `correction`
+    /// of `Execute`, with the text of the error, which tells the repair.
+    ///
+    /// - Parameter call: The call of `GetLines` or `GrepHistory`.
+    /// - Returns: The JSON text of the answer, or of the correction.
+    /// - Throws: Each error of the call that is not a `ShellStateError`, for
+    ///   example `CancellationError`, and what
+    ///   `ArgumentMarshaler.renderOutput(_:)` throws.
+    static func text<Answer: PromptRepresentable>(of call: () async throws -> Answer) async throws -> String {
+        do {
+            return ResultRenderer.serialize(try ArgumentMarshaler.renderOutput(try await call()))
+        } catch let error as ShellStateError {
+            return Execute.corrected(error.description)
+        }
     }
 }
 
@@ -113,7 +125,8 @@ extension RunShell {
         neither for each line. Each line is "N: text". The status tells whether the command still runs: running \
         means more output is still to come. When incompleteOutput is there, a part of the output is missing from \
         the stored lines, and the text tells why. A commandID that no command ran under, a range that reads \
-        nothing, and an output that cannot be read each give an error: read it, correct the call, and ask again.
+        nothing, and an output that cannot be read each come back as a correction: read it, correct the call, and \
+        ask again.
         """,
     isReadOnly: true)
 struct ReadShell {
@@ -134,11 +147,13 @@ extension ReadShell {
     /// Reads the lines through `GetLines`.
     ///
     /// - Parameter verbs: The verbs of the tool.
-    /// - Returns: The JSON text of the lines.
-    /// - Throws: What `GetLines.call(arguments:)` throws.
+    /// - Returns: The JSON text of the lines, or the correction of an error
+    ///   of `GetLines`.
+    /// - Throws: What ``ShellVerbs/text(of:)`` throws.
     func execute(in verbs: ShellVerbs) async throws -> String {
-        try ShellVerbs.text(
-            of: try await verbs.getLines.call(arguments: GetLinesArguments(commandID: commandID, start: start, end: end)))
+        try await ShellVerbs.text {
+            try await verbs.getLines.call(arguments: GetLinesArguments(commandID: commandID, start: start, end: end))
+        }
     }
 }
 
@@ -155,7 +170,7 @@ extension ReadShell {
         incompleteOutput is there, a part of the output of a searched command is not stored as lines, and a match \
         can be in that part. unreadCommands names each command whose output could not be read, with the reason. \
         A pattern that does not compile, a commandID that no command ran under, and a search where no output \
-        could be read each give an error: read it, correct the call, and ask again.
+        could be read each come back as a correction: read it, correct the call, and ask again.
         """,
     isReadOnly: true)
 struct SearchShell {
@@ -182,12 +197,13 @@ extension SearchShell {
     /// Searches the output through `GrepHistory`.
     ///
     /// - Parameter verbs: The verbs of the tool.
-    /// - Returns: The JSON text of the matches.
-    /// - Throws: What `GrepHistory.call(arguments:)` throws.
+    /// - Returns: The JSON text of the matches, or the correction of an error
+    ///   of `GrepHistory`.
+    /// - Throws: What ``ShellVerbs/text(of:)`` throws.
     func execute(in verbs: ShellVerbs) async throws -> String {
-        try ShellVerbs.text(
-            of: try await verbs.grepHistory.call(
+        try await ShellVerbs.text {
+            try await verbs.grepHistory.call(
                 arguments: GrepHistoryArguments(pattern: pattern, literal: literal, commandID: commandID, limit: limit))
-        )
+        }
     }
 }

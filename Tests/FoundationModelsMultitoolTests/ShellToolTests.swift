@@ -11,7 +11,6 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
-import Operations
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -54,16 +53,65 @@ struct ShellToolTests {
     /// A completion token that no command ran under.
     private static let unknownCommandID = "01M00000000000000000000000"
 
-    /// Makes the tool over a store in a temporary directory of this test,
+    /// A line number that no stored line carries, because the store counts
+    /// the lines of one command from 1.
+    private static let unreadableStart = 0
+
+    /// A pattern that does not compile as a regular expression, because its
+    /// character class never closes.
+    private static let uncompilablePattern = "[invalid"
+
+    /// Makes a runner over a store in a temporary directory of this test,
     /// with a process registry of its own.
+    ///
+    /// - Returns: The runner.
+    /// - Throws: When the store does not prepare.
+    private func makeRunner() throws -> ShellRunner {
+        let directory = try scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix)
+        var runner = ShellRunner(state: try ShellState(preferredDirectory: directory))
+        runner.registry = ProcessRegistry()
+        return runner
+    }
+
+    /// Makes the tool over a runner of ``makeRunner()``.
     ///
     /// - Returns: The tool.
     /// - Throws: When the store does not prepare, or the tool does not build.
     private func makeTool() throws -> ShellTool {
-        let directory = try scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix)
-        var runner = ShellRunner(state: try ShellState(preferredDirectory: directory))
-        runner.registry = ProcessRegistry()
-        return try ShellTool(runner: runner)
+        try ShellTool(runner: makeRunner())
+    }
+
+    /// The fields of an object value of a snippet.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: The fields, or `nil` when the value is not an object.
+    private static func fields(of value: InterpreterValue) -> [String: InterpreterValue]? {
+        if case .object(let fields) = value {
+            return fields
+        }
+        return nil
+    }
+
+    /// The snippet values of ``writingCommand`` through `Execute` and through
+    /// the `run shell` verb of a snippet, over one store.
+    ///
+    /// - Returns: The fields of the value of `Execute`, then of `run shell`.
+    /// - Throws: What a call throws, and when a value is not an object.
+    private func snippetValuesOfExecuteAndRunShell() async throws -> (
+        execute: [String: InterpreterValue], runShell: [String: InterpreterValue]
+    ) {
+        let runner = try makeRunner()
+        let execute = Execute(runner: runner)
+        let executeOutput = try await execute.call(arguments: ExecuteArguments(command: Self.writingCommand))
+        let tool = try ShellTool(runner: runner)
+        let descriptor = try #require(tool.operationDescriptors.first { $0.opString == RunShell.opString })
+        let verb = try OperationVerbTool(parent: tool, descriptor: descriptor)
+        let verbOutput = try await verb.call(
+            arguments: GeneratedContent(properties: ["command": Self.writingCommand]))
+        return (
+            try #require(Self.fields(of: try await SnippetOutput.value(of: executeOutput, from: execute))),
+            try #require(Self.fields(of: try await SnippetOutput.value(of: verbOutput, from: verb)))
+        )
     }
 
     /// Calls one operation of `tool`.
@@ -139,6 +187,37 @@ struct ShellToolTests {
         #expect(report["exitCode"] as? Int == Self.successExitCode)
     }
 
+    /// `execute command` is `run shell`: the verb and the noun of
+    /// `tools.shell.execute`.
+    @Test func executeCommandRunsTheCommand() async throws {
+        let report = try await Self.answer(try makeTool(), "execute command", [("command", "true")])
+        #expect(report["exitCode"] as? Int == Self.successExitCode)
+    }
+
+    /// `bash shell` is `run shell`: a name of `execute` in the words of a
+    /// shell.
+    @Test func bashShellRunsTheCommand() async throws {
+        let report = try await Self.answer(try makeTool(), "bash shell", [("command", "true")])
+        #expect(report["exitCode"] as? Int == Self.successExitCode)
+    }
+
+    /// `getLines` is `read shell`: the verb of `tools.shell` that reads.
+    @Test func getLinesReadsTheLines() async throws {
+        let tool = try makeTool()
+        let commandID = try await Self.runWritingCommand(on: tool)
+        let read = try await Self.answer(tool, "getLines", [("commandID", commandID)])
+        #expect(read["lines"] as? [String] == ["1: alpha", "2: beta", "3: gamma"])
+    }
+
+    /// `grepHistory` is `search shell`: the verb of `tools.shell` that
+    /// searches.
+    @Test func grepHistorySearchesTheOutput() async throws {
+        let tool = try makeTool()
+        _ = try await Self.runWritingCommand(on: tool)
+        let found = try await Self.answer(tool, "grepHistory", [("pattern", "^alpha$")])
+        #expect(try Self.matchTexts(of: found) == ["alpha"])
+    }
+
     /// `run shell` takes the lane F name `cmd` for `command`.
     @Test func runShellTakesTheCommandAlias() async throws {
         let report = try await Self.answer(try makeTool(), RunShell.opString, [("cmd", "true")])
@@ -180,12 +259,28 @@ struct ShellToolTests {
     }
 
     /// `read shell` of a token that no command ran under gives the error of
-    /// getLines.
-    @Test func readShellOfAnUnknownCommandThrows() async throws {
+    /// getLines in band, as a correction.
+    @Test func readShellOfAnUnknownCommandGivesACorrection() async throws {
+        let read = try await Self.answer(
+            try makeTool(), ReadShell.opString, [("commandID", Self.unknownCommandID)])
+        #expect(read["correction"] as? String == ShellStateError.unknownCommand(Self.unknownCommandID).description)
+    }
+
+    /// `read shell` of a range that reads nothing gives a correction.
+    @Test func readShellOfAnUnreadableRangeGivesACorrection() async throws {
         let tool = try makeTool()
-        await #expect(throws: OperationError.self) {
-            try await Self.call(tool, ReadShell.opString, [("commandID", Self.unknownCommandID)])
-        }
+        let commandID = try await Self.runWritingCommand(on: tool)
+        let read = try await Self.answer(
+            tool, ReadShell.opString, [("commandID", commandID), ("start", Self.unreadableStart)])
+        #expect(read["correction"] is String)
+    }
+
+    /// `search shell` of a pattern that does not compile gives a correction.
+    @Test func searchShellOfAnUncompilablePatternGivesACorrection() async throws {
+        let tool = try makeTool()
+        _ = try await Self.runWritingCommand(on: tool)
+        let found = try await Self.answer(tool, SearchShell.opString, [("pattern", Self.uncompilablePattern)])
+        #expect(found["correction"] is String)
     }
 
     /// `search shell` finds a line by a regular expression.
@@ -220,6 +315,21 @@ struct ShellToolTests {
         let answer = try await makeTool().perform(
             SessionsToolFixtures.payload(RunShell.opString, [("command", "true")]))
         #expect(try ShellExecuteVerb.report(of: answer)["exitCode"] as? Int == Self.successExitCode)
+    }
+
+    // MARK: - The value of a snippet
+
+    /// `run shell` as a verb of a snippet gives the whole stored output, as
+    /// `Execute` gives it.
+    @Test func runShellGivesASnippetTheWholeOutputOfExecute() async throws {
+        let values = try await snippetValuesOfExecuteAndRunShell()
+        #expect(values.runShell[Execute.wholeOutputField] == values.execute[Execute.wholeOutputField])
+    }
+
+    /// `run shell` as a verb of a snippet gives the same fields as `Execute`.
+    @Test func runShellGivesASnippetTheFieldsOfExecute() async throws {
+        let values = try await snippetValuesOfExecuteAndRunShell()
+        #expect(Set(values.runShell.keys) == Set(values.execute.keys))
     }
 
     // MARK: - The mount and the facts
