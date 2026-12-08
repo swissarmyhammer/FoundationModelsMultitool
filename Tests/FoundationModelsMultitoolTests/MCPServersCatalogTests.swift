@@ -104,10 +104,35 @@ struct MCPServersCatalogTests {
 
         let problems = await GraphQLCatalogConformance.problems(
             tool: setup.tool, endpoint: setup.graph, rules: MCPServersGraph.rules, noun: MCPServerNames.server,
-            columns: [.enabled, .diagnostics, .search], oneSided: MCPServersCatalogTests.oneSided)
+            columns: MCPServersGraph.catalogColumns, oneSided: MCPServersCatalogTests.oneSided)
 
         #expect(problems == [])
     }
+
+    @Test("the group and the tool conform to the group check, beside the old check")
+    func theGroupAndTheToolConform() async throws {
+        let setup = try Setup([Self.server("github")])
+        let group = try #require(setup.tool.graphQLGroups.first)
+
+        let problems = await GraphQLCatalogGroupConformance.problems(
+            group: group, tool: setup.tool, noun: MCPServerNames.server, columns: MCPServersGraph.catalogColumns)
+
+        #expect(problems.filter { !Self.groupCheckProblems.contains($0) } == [])
+        withKnownIssue("mcpServers: the group check asks for more than the old check, card 01M9B5X1D5DZMNG7END1EZ7EQN") {
+            #expect(problems.filter(Self.groupCheckProblems.contains) == [])
+        }
+    }
+
+    /// The problems of the group check that the old check does not give:
+    /// `searchMCPServers` takes no `filter`, and `removeMCPServer` gives a
+    /// payload, and not one server. Each is a change of the endpoint that
+    /// card 01M9B5X1D5DZMNG7END1EZ7EQN names as an open question. Only these
+    /// exact texts are known: each other problem fails the test, and the known
+    /// issue fails when the endpoint changes.
+    private static let groupCheckProblems: Set = [
+        "The field search of the group mcpServers (Query.searchMCPServers) has no argument filter.",
+        "The field remove of the group mcpServers (Mutation.removeMCPServer) does not give one MCPServer.",
+    ]
 
     /// The names that only one side has, each with its reason.
     static let oneSided: Set<GraphQLCatalogOneSidedName> = [
