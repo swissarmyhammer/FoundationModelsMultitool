@@ -700,11 +700,20 @@ struct SessionsToolExternalTests {
     // MARK: - With no host
 
     @Test(
-        "with no host, each external session operation gives the corrective",
-        arguments: [listOp, countOp, readOp, continueOp, rebuildOp])
+        "with no host, each external session operation of one session gives the corrective",
+        arguments: [readOp, continueOp])
     func eachOperationWithNoHostGivesTheCorrective(op: String) async throws {
         let output = try await Self.callAsCaller(op, Self.typedSessionFields, host: nil)
 
         #expect(output == SessionsToolText.noExternalSessionHost)
+    }
+
+    @Test(
+        "with no host, each external session operation with no id gives the corrective and names the ignored id",
+        arguments: [listOp, countOp, rebuildOp])
+    func eachOperationWithNoIDAndNoHostGivesTheCorrective(op: String) async throws {
+        let output = try await Self.callAsCaller(op, Self.typedSessionFields, host: nil)
+
+        #expect(output == (try Fixtures.answer(SessionsToolText.noExternalSessionHost, ignoring: "id", of: op)))
     }
 }
