@@ -46,11 +46,12 @@ import GraphQL
 /// Each list gives pages of the Extras form: `first` and `after`, and a
 /// `<Item>Page` with `items` and `nextCursor`.
 ///
-/// The endpoint only reads. It has no mutation, and so no `commit` mutation:
-/// the git capability is read-only (git.md, "Decisions", item 2), and no
-/// engine of it writes a commit. It has no change feed: the git capability
-/// has no watch source of the repository, thus no `changes` subscription
-/// and no `cursor` query.
+/// The git group is read-only, by the decision that keeps the git
+/// capability read-only (git.md, "Decisions", item 2): it has no mutation,
+/// and no `commit` mutation. `GitCommit` and `Query.commit` read a commit, as
+/// `tools.git.commit` does. The endpoint has no change feed: the git
+/// capability has no watch source of the repository, thus no `changes`
+/// subscription and no `cursor` query.
 ///
 /// Each root field is a query, and no query runs an operation of a tool,
 /// thus the endpoint has no marks.
@@ -161,7 +162,7 @@ public struct GitGraph: GraphQLEndpoint {
 /// `extensions.code`. A bad page gives the `PageError` of Extras.
 enum GitGraphError: CodedError, Equatable {
     /// The code of each case.
-    enum Code: String {
+    enum Code: String, CaseIterable {
         /// The code of ``GitGraphError/pathRefused(reason:)``.
         case pathRefused = "PATH_REFUSED"
 
@@ -171,6 +172,10 @@ enum GitGraphError: CodedError, Equatable {
         /// The code of ``GitGraphError/invalidRequest(correction:)``.
         case invalidRequest = "INVALID_GIT_REQUEST"
     }
+
+    /// Each code of the endpoint itself, for the conformance check. The
+    /// toolkit and the pages of Extras own their own codes.
+    static let codes = Code.allCases.map(\.rawValue)
 
     /// `PATH_REFUSED`: the path guard of the git capability refuses the
     /// path, for example a path outside the session folder.

@@ -110,7 +110,7 @@ struct GitGraphChanges: Sendable {
         try GitGraphPage.cut(
             result.files.map(GitGraphChangedFile.init(path:)), arguments: arguments, id: \.path,
             order: PageOrder { file in .text(file.path) },
-            list: PageList("changes", parts: [result.branch, result.range ?? ""]))
+            list: GitGraphPageList.of("changes", arguments: [result.branch, result.range]))
     }
 }
 

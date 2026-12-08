@@ -44,6 +44,10 @@ struct GitGraphTests {
     /// A branch that a test makes at HEAD, and commits on.
     private static let topicBranch = "topic"
 
+    /// The card that gives the git group a change feed: "The git group has no
+    /// change feed".
+    private static let noChangeFeedCard = "01M9AX34RMMMEDS0S7HDC0CPE0"
+
     /// A ref that names no commit.
     private static let unknownRef = "no-such-ref"
 
@@ -92,6 +96,19 @@ struct GitGraphTests {
         let graph = try Self.makeGraph()
 
         #expect(graph.endpointDescription.name == GitGraph.endpointName && graph.scope == .sessionFolder)
+    }
+
+    /// The endpoint obeys the conventions of the Extras endpoints. It has no
+    /// change feed yet, thus rule 9 has an exception.
+    @Test("the endpoint conforms to the conventions")
+    func theEndpointConformsToTheConventions() async throws {
+        let probe = GraphQLAliasProbe(query: "{ getCommit(ref: \"HEAD\") { sha } }", from: "getCommit", to: "commit")
+
+        let problems = await GraphQLEndpointConformance.problems(
+            of: try Self.makeGraph(), scope: .sessionFolder, probes: [probe], codes: GitGraphError.codes,
+            exceptions: [GraphQLConventionException(rule: .changes, removedBy: Self.noChangeFeedCard)])
+
+        #expect(problems.isEmpty, "problems: \(problems)")
     }
 
     /// The git capability does not give the endpoint: nothing attaches it
@@ -415,6 +432,23 @@ struct GitGraphTests {
             key: "diff", in: repository)
 
         #expect((diff["summary"] as? [String: Any])?["modified"] as? Int == 1)
+    }
+
+    /// A cursor of the changes of one diff is no cursor of a diff with other
+    /// arguments.
+    @Test("a cursor of one diff gives INVALID_CURSOR in another diff")
+    func aCursorOfOneDiffGivesInvalidCursorInAnotherDiff() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        let first = try await Self.object(
+            #"{ diff(leftText: "{\"a\": 1, \"b\": 1}", rightText: "{\"a\": 2, \"b\": 2}", language: "json") { changes(first: 1) { nextCursor } } }"#,
+            key: "diff", in: repository)
+        let cursor = try #require((first["changes"] as? [String: Any])?["nextCursor"] as? String)
+
+        let reply = try await Self.run(
+            #"{ diff(leftText: "{\"a\": 1, \"b\": 1}", rightText: "{\"a\": 3, \"b\": 3}", language: "json") { changes(after: "\#(cursor)") { nextCursor } } }"#,
+            in: repository)
+
+        #expect(reply.codes == [PageError.invalidCursor.code])
     }
 
     /// `diff` with no argument diffs each uncommitted file against HEAD.

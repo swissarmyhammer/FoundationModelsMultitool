@@ -71,6 +71,29 @@ extension GitGraphPage {
     }
 }
 
+/// The identity of a list of the `git` endpoint whose set of items depends on
+/// the arguments of a call, so that a cursor of one call is no cursor of a
+/// call with other arguments.
+enum GitGraphPageList {
+    /// The part of an argument that the call does not give. A given argument
+    /// starts with ``givenMark``, thus no value gives this part.
+    private static let absentPart = "-"
+
+    /// The mark before the value of a given argument.
+    private static let givenMark = "+"
+
+    /// The identity of a list.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the list.
+    ///   - arguments: Each argument that changes the set or the order of the
+    ///     items, or `nil` for an argument that the call does not give.
+    /// - Returns: The identity.
+    static func of(_ name: String, arguments: [String?]) -> PageList {
+        PageList(name, parts: arguments.map { argument in argument.map { givenMark + $0 } ?? absentPart })
+    }
+}
+
 extension GitGraphAPI {
     /// The `<Item>Page` type of one item type.
     ///

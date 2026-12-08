@@ -248,6 +248,10 @@ struct GitGraphDiff: Sendable {
     /// The result of the verb.
     let result: GitDiffResult
 
+    /// The identity of the list of the changes: the arguments of the diff, so
+    /// that a cursor of another diff gives `INVALID_CURSOR`.
+    let list: PageList
+
     /// Resolves `GitDiff.changes`: one page of the changes, in the order of
     /// the verb.
     ///
@@ -262,7 +266,7 @@ struct GitGraphDiff: Sendable {
         }
         return try GitGraphPage.cut(
             changes, arguments: arguments, id: { change in String(change.index) },
-            order: PageOrder { change in .integer(Int64(change.index)) }, list: PageList("diffChanges"))
+            order: PageOrder { change in .integer(Int64(change.index)) }, list: list)
     }
 }
 
@@ -346,7 +350,12 @@ extension GitGraphResolver {
             rightText: arguments.rightText, language: arguments.language)
         let result = try await Self.unbudgeted { try await verb.call(arguments: verbArguments) }
         try Self.require(no: result.correction)
-        return GitGraphDiff(result: result)
+        let list = GitGraphPageList.of(
+            "diffChanges",
+            arguments: [
+                arguments.left, arguments.right, arguments.leftText, arguments.rightText, arguments.language,
+            ])
+        return GitGraphDiff(result: result, list: list)
     }
 
     /// The blame of one file, by `tools.git.blame`.
