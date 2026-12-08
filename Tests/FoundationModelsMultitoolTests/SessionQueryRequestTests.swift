@@ -561,6 +561,20 @@ struct SessionQueryRequestTests {
         #expect(!refusal.extensionFields.isEmpty)
     }
 
+    /// The line rule of the tool (SessionsToolText+Lines.swift): a quoted term of
+    /// a wrong query with a line break gives a one-line answer, because the
+    /// registry gives the part of the query as a JSON string.
+    @Test("a wrong query whose quoted term has a line break gives a one-line answer")
+    func aQuotedLineBreakGivesOneLine() async throws {
+        let tool = try SessionsTool(directory: InMemorySessionDirectory(), searcher: RecordingQuerySearcher())
+
+        let answer = try await tool.call(
+            arguments: Fixtures.payload("search sessions", [("query", "after:\"2026\n-13\"")]))
+
+        #expect(answer.hasPrefix("\(SearchQueryError.code): "), "answer: \(answer)")
+        #expect(!answer.contains("\n"), "answer: \(answer)")
+    }
+
     /// The number of levels of a very deep query: the depth that the registry
     /// tests (48e17f3). A walk with recursion needs more than the stack of a thread
     /// for it.
