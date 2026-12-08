@@ -409,8 +409,11 @@ public actor MCPServer {
     /// resumed with `nil` by `complete(elicitationId:)`, and with a cancel by
     /// `endHeldHostElicitations()` when the connection ends, or by
     /// `replaceEarlierURLFlows(under:generation:)` when a newer URL flow uses
-    /// the same wire id. See `MCPServer+Elicitation.swift`.
-    var pendingHostElicitations: [String: CheckedContinuation<ElicitationResponse?, Never>] = [:]
+    /// the same wire id, or when the client cancels the handler of the flow.
+    /// Each entry holds the id of the question of the flow, which tells it
+    /// from a newer flow under the same wire id. See `MCPServer+Elicitation.swift`.
+    var pendingHostElicitations: [String: (id: ULID, continuation: CheckedContinuation<ElicitationResponse?, Never>)] =
+        [:]
 
     /// Every URL-mode elicitation that a bound `ToolContext` answers and that
     /// is still open, keyed by the wire `elicitationId`. Each entry holds the

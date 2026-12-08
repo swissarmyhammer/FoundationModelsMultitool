@@ -255,21 +255,23 @@ struct MCPServersGraphContext: GraphQLRunContext {
 
 /// The resolvers of the root fields of the `mcpServers` endpoint.
 struct MCPServersGraphResolver: Sendable {
-    /// Resolves `Query.mcpServers`: one page of the servers.
+    /// Resolves `Query.mcpServers`: one page of the servers that match the
+    /// filter.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
-    ///   - arguments: The page.
+    ///   - arguments: The page and the filter.
     /// - Returns: The page.
     /// - Throws: `UNTRUSTED_CLIENT` for an external client, `INVALID_CURSOR`
-    ///   or `INVALID_MCP_SERVER` for a page that is not valid, and an error of
-    ///   the storage.
+    ///   or `INVALID_PAGE_SIZE` for a page that is not valid, `INVALID_QUERY`
+    ///   for a filter that does not parse, and an error of the storage.
     func mcpServers(
         context: MCPServersGraphContext, arguments: MCPServersGraphListArguments
     ) async throws -> MCPServersGraphPage {
         try await context.trusted {
-            let page = try MCPServerPages.page(
-                of: try await context.registry.list(), limit: arguments.first, cursor: arguments.after)
+            let page = try MCPServerList.page(
+                of: try await context.registry.list(), filter: arguments.filter, limit: arguments.first,
+                cursor: arguments.after)
             return MCPServersGraphPage(
                 items: try await MCPServersGraphServer.servers(of: page.items, in: context.registry),
                 nextCursor: page.nextCursor)
@@ -302,7 +304,7 @@ struct MCPServersGraphResolver: Sendable {
     ///   - arguments: The query and the page.
     /// - Returns: The page.
     /// - Throws: `UNTRUSTED_CLIENT` for an external client, `INVALID_QUERY`,
-    ///   `INVALID_CURSOR` or `INVALID_MCP_SERVER` for a search that is not
+    ///   `INVALID_CURSOR` or `INVALID_PAGE_SIZE` for a search that is not
     ///   valid, and an error of the storage.
     func searchMCPServers(
         context: MCPServersGraphContext, arguments: MCPServersGraphSearchArguments

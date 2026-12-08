@@ -75,8 +75,8 @@ struct GlobResult {
     /// The glob pattern this search matched against.
     var pattern: String
 
-    /// The matching paths relative to the session root, most recently
-    /// modified first.
+    /// The matching paths, most recently modified first: relative to the
+    /// session root, and absolute for a file in another root of the session.
     var files: [String]
 
     /// The total number of matching files found, before the cap.
@@ -160,6 +160,7 @@ extension Glob {
 /// ```
 ///
 /// The contract: matches come back as paths relative to the session root,
+/// or as absolute paths for the files in another root of the session,
 /// sorted by modification time with the newest first, and capped at the
 /// engine's 10,000-file default with an honest `capped` flag. The walk is
 /// git-aware — inside a repository the ignore rules hide ignored files
@@ -184,8 +185,9 @@ struct Glob: Tool {
         run git status through tools.shell.execute for that. It finds the files whose relative \
         path matches a glob pattern, newest first. \
         `*`, `?`, `[...]`, and `**` are supported, and matching is case-insensitive unless \
-        caseSensitive is true. Matches are relative to the session root, capped at 10,000 with \
-        an honest capped flag, and inside a git repository the ignore rules apply unless \
+        caseSensitive is true. Matches are relative to the session root, or absolute for \
+        a file in another folder of the session, capped at 10,000 with an honest capped flag, \
+        and inside a git repository the ignore rules apply unless \
         respectGitIgnore is false. A broad pattern such as `*` or `**/*.swift` must give a \
         path. A bad pattern, a broad pattern with no path, a bad path, and a missing directory \
         each come back as a correction rather than as an error — read it, correct the call, \

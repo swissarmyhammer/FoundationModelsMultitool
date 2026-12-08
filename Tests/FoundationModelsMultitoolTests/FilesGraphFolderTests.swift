@@ -272,7 +272,8 @@ struct FilesGraphFolderTests {
             "query($path: String) { \(field)(\(arguments), path: $path) { files } }",
             variables: ["path": .string(outer.path)])
 
-        #expect(try reply.object(field)["files"] as? [String] == ["a.txt"])
+        let files = try #require(try reply.object(field)["files"] as? [String])
+        #expect(files.sorted() == [outer.path + "/key.txt", outer.path + "/private/open.txt", "a.txt"])
     }
 
     @Test("grep of one file in another root gives the path that file(path:) gives")
@@ -329,6 +330,53 @@ struct FilesGraphFolderTests {
 
         #expect(tree == ["build", "build/kept.txt"])
         #expect(paths == ["build/kept.txt"])
+    }
+
+    // MARK: - Another repository in the session folder
+
+    @Test("files of another repository in the session folder uses its ignore rules and the host patterns")
+    func filesOfAnotherRepository() async throws {
+        let setup = Setup(excludePatterns: ["/clone/private/"])
+        try setup.write("a.txt")
+        for path in ["a.txt", "src/b.txt", "build/o.txt", "private/key.txt", ".hidden/c.txt", "Guide.rtfd/TXT.rtf"] {
+            try setup.write("clone/" + path)
+        }
+        try setup.write("clone/.gitignore", text: "build/\n")
+        try GitFixture.initRepository(at: setup.root)
+        try GitFixture.initRepository(at: setup.root.appendingPathComponent("clone", isDirectory: true))
+
+        #expect(try await setup.treePaths() == ["a.txt", "clone"])
+        #expect(
+            try await Self.paths(below: "clone", in: setup)
+                == ["clone/Guide.rtfd", "clone/a.txt", "clone/src", "clone/src/b.txt"])
+        #expect(try await Self.paths(below: "clone/src", in: setup) == ["clone/src/b.txt"])
+        for path in ["clone/build", "clone/private", "clone/.hidden", "clone/Guide.rtfd"] {
+            #expect(try await Self.paths(below: path, in: setup).isEmpty, "path: \(path)")
+        }
+    }
+
+    @Test("files of another repository that the outer repository ignores gives its files")
+    func filesOfAnIgnoredRepository() async throws {
+        let setup = Setup()
+        try setup.write(".gitignore", text: "clone/\n")
+        try setup.write("clone/a.txt")
+        try GitFixture.initRepository(at: setup.root)
+        try GitFixture.initRepository(at: setup.root.appendingPathComponent("clone", isDirectory: true))
+
+        #expect(try await setup.treePaths().isEmpty)
+        #expect(try await Self.paths(below: "clone", in: setup) == ["clone/a.txt"])
+    }
+
+    @Test(
+        "files of another repository in a hidden folder, in a package or in an excluded folder gives no item",
+        arguments: [".hidden", "Guide.rtfd", "excluded"])
+    func filesOfARepositoryInASkippedFolderIsEmpty(_ folder: String) async throws {
+        let setup = Setup(excludePatterns: ["excluded/"])
+        try setup.write(folder + "/clone/src/a.txt")
+        try GitFixture.initRepository(at: setup.root.appendingPathComponent(folder + "/clone", isDirectory: true))
+
+        #expect(try await Self.paths(below: folder + "/clone", in: setup).isEmpty)
+        #expect(try await Self.paths(below: folder + "/clone/src", in: setup).isEmpty)
     }
 
     // MARK: - The refusals

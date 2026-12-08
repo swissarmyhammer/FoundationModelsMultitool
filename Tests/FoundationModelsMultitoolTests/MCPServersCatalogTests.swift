@@ -9,6 +9,7 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import GraphQL
 import Synchronization
 import Testing
@@ -135,7 +136,7 @@ struct MCPServersCatalogTests {
             .object("mcpServers")
         let tool = try await setup.call("list mcp servers", [("cursor", cursor)])
 
-        #expect((first["items"] as? [[String: Any]])?.count == MCPServerPages.defaultLimit)
+        #expect((first["items"] as? [[String: Any]])?.count == ListPaging.defaultSize)
         #expect((second["items"] as? [[String: Any]])?.compactMap { $0["id"] as? String } == ["s11", "s12"])
         #expect(second["nextCursor"] is NSNull)
         #expect(tool.hasPrefix("- s11"), "tool: \(tool)")
@@ -150,6 +151,162 @@ struct MCPServersCatalogTests {
 
         #expect(reply.codes == ["INVALID_CURSOR"])
         #expect(tool.hasPrefix("INVALID_CURSOR: "), "tool: \(tool)")
+    }
+
+    // MARK: - The filter of the list
+
+    /// The servers of a filter case: two with the tag `work`, and one with no tag.
+    private static let taggedServers = [
+        MCPServerEntry(name: "github", transport: .stdio(command: "/bin/github", args: [], env: [:]), tags: ["work"]),
+        Self.server("linear"),
+        MCPServerEntry(name: "gitlab", transport: .stdio(command: "/bin/gitlab", args: [], env: [:]), tags: ["work"]),
+    ]
+
+    /// The filter that the servers with the tag `work` match.
+    private static let workFilter = "#work"
+
+    /// A filter that no server matches.
+    private static let absentFilter = "#absent"
+
+    /// The size of a page that holds one server.
+    private static let onePage = 1
+
+    /// A page size below 1.
+    private static let noPage = 0
+
+    /// The ids of the items of a page of `mcpServers`.
+    ///
+    /// - Parameter reply: The reply.
+    /// - Returns: The ids.
+    /// - Throws: An error when the reply has no `mcpServers`.
+    private static func ids(of reply: GraphQLReply) throws -> [String]? {
+        (try reply.object("mcpServers")["items"] as? [[String: Any]])?.compactMap { $0["id"] as? String }
+    }
+
+    @Test("a filter gives only the servers that match it, the same in the tool and in the endpoint")
+    func aFilterGivesTheMatchingServers() async throws {
+        let setup = try Setup(Self.taggedServers)
+
+        let reply = try await setup.run(#"{ mcpServers(filter: "\#(Self.workFilter)") { items { id } nextCursor } }"#)
+        let tool = try await setup.call("list mcp servers", [("filter", Self.workFilter)])
+
+        let ids = try #require(try Self.ids(of: reply))
+        let toolIDs = tool.split(separator: "\n").compactMap { line in
+            line.split(separator: " ").dropFirst().first.map(String.init)
+        }
+        #expect(ids == ["github", "gitlab"])
+        #expect(toolIDs == ids)
+    }
+
+    @Test("a filter that no server matches gives an empty page, in the tool and in the endpoint")
+    func aFilterThatMatchesNoServerGivesAnEmptyPage() async throws {
+        let setup = try Setup(Self.taggedServers)
+
+        let reply = try await setup.run(
+            #"{ mcpServers(filter: "\#(Self.absentFilter)") { items { id } nextCursor } }"#)
+        let tool = try await setup.call("list mcp servers", [("filter", Self.absentFilter)])
+
+        #expect(try Self.ids(of: reply) == [])
+        #expect(try reply.object("mcpServers")["nextCursor"] is NSNull)
+        #expect(tool == MCPServersToolText.noMatch(filter: Self.absentFilter))
+    }
+
+    @Test("a filter that does not parse is INVALID_QUERY, in the tool and in the endpoint")
+    func aFilterThatDoesNotParseIsInvalidQuery() async throws {
+        let setup = try Setup(Self.taggedServers)
+
+        let reply = try await setup.run(#"{ mcpServers(filter: "(") { nextCursor } }"#)
+        let tool = try await setup.call("list mcp servers", [("filter", "(")])
+
+        #expect(reply.codes == [SearchQueryError.code])
+        #expect(tool.hasPrefix("\(SearchQueryError.code): "), "tool: \(tool)")
+    }
+
+    @Test("a cursor of the list with no filter is INVALID_CURSOR with a filter, in the tool and the endpoint")
+    func aCursorOfAnotherFilterIsInvalid() async throws {
+        let setup = try Setup(Self.taggedServers)
+        let first = try await setup.run("{ mcpServers(first: 1) { nextCursor } }").object("mcpServers")
+        let cursor = try #require(first["nextCursor"] as? String)
+
+        let reply = try await setup.run(
+            #"{ mcpServers(after: "\#(cursor)", filter: "\#(Self.workFilter)") { nextCursor } }"#)
+        let tool = try await setup.call("list mcp servers", [("cursor", cursor), ("filter", Self.workFilter)])
+
+        #expect(reply.codes == [PageError.invalidCursor.code])
+        #expect(tool.hasPrefix("\(PageError.invalidCursor.code): "), "tool: \(tool)")
+    }
+
+    @Test("the next-page line of a filtered list names the filter and the cursor of the endpoint")
+    func theNextPageLineNamesTheFilter() async throws {
+        let setup = try Setup(Self.taggedServers)
+        let first = try await setup.run(
+            #"{ mcpServers(first: \#(Self.onePage), filter: "\#(Self.workFilter)") { nextCursor } }"#)
+        let cursor = try #require(try first.object("mcpServers")["nextCursor"] as? String)
+
+        let tool = try await setup.call("list mcp servers", [("limit", Self.onePage), ("filter", Self.workFilter)])
+
+        let line = MCPServersToolText.nextPage(op: ListMCPServers.opString, cursor: cursor, filter: Self.workFilter)
+        #expect(tool.hasSuffix(line), "tool: \(tool)")
+    }
+
+    @Test("the second page of a filtered list gives the same servers in the tool and in the endpoint")
+    func theSecondPageOfAFilteredList() async throws {
+        let setup = try Setup(Self.taggedServers)
+        let first = try await setup.run(
+            #"{ mcpServers(first: \#(Self.onePage), filter: "\#(Self.workFilter)") { nextCursor } }"#)
+        let cursor = try #require(try first.object("mcpServers")["nextCursor"] as? String)
+
+        let arguments = #"first: \#(Self.onePage), after: "\#(cursor)", filter: "\#(Self.workFilter)""#
+        let reply = try await setup.run("{ mcpServers(\(arguments)) { items { id } nextCursor } }")
+        let tool = try await setup.call(
+            "list mcp servers", [("limit", Self.onePage), ("cursor", cursor), ("filter", Self.workFilter)])
+
+        #expect(try Self.ids(of: reply) == ["gitlab"])
+        #expect(tool.hasPrefix("- gitlab "), "tool: \(tool)")
+    }
+
+    @Test("a list with a limit below 1 is INVALID_PAGE_SIZE in the tool")
+    func aListLimitBelowOneIsInvalid() async throws {
+        let setup = try Setup(Self.taggedServers)
+
+        let tool = try await setup.call("list mcp servers", [("limit", Self.noPage)])
+
+        #expect(tool.hasPrefix("\(PageError.pageSizeBelowOne.code): "), "tool: \(tool)")
+    }
+
+    @Test("a search with a query that does not parse is INVALID_QUERY, in the tool and in the endpoint")
+    func aSearchQueryThatDoesNotParseIsInvalid() async throws {
+        let setup = try Setup(Self.taggedServers)
+
+        let reply = try await setup.run(#"{ searchMCPServers(query: "(") { nextCursor } }"#)
+        let tool = try await setup.call("search mcp servers", [("query", "(")])
+
+        #expect(reply.codes == [SearchQueryError.code])
+        #expect(tool.hasPrefix("\(SearchQueryError.code): "), "tool: \(tool)")
+    }
+
+    @Test("a search with a limit below 1 is INVALID_PAGE_SIZE, in the tool and in the endpoint")
+    func aSearchLimitBelowOneIsInvalid() async throws {
+        let setup = try Setup(Self.taggedServers)
+
+        let reply = try await setup.run(
+            #"{ searchMCPServers(query: "github", first: \#(Self.noPage)) { nextCursor } }"#)
+        let tool = try await setup.call("search mcp servers", [("query", "github"), ("limit", Self.noPage)])
+
+        #expect(reply.codes == [PageError.pageSizeBelowOne.code])
+        #expect(tool.hasPrefix("\(PageError.pageSizeBelowOne.code): "), "tool: \(tool)")
+    }
+
+    @Test("the pages of mcpServers conform, and a cursor of one filter opens no list of another filter")
+    func thePagesConform() async throws {
+        let names = (1...GraphQLPageConformance.itemCount).map { String(format: "s%02d", $0) }
+        let setup = try Setup(names.map { Self.server($0) })
+
+        let problems = await GraphQLPageConformance.problems(
+            ofList: "mcpServers", on: setup.graph, otherValues: ["filter": #""\#(Self.workFilter)""#],
+            otherLists: ["searchMCPServers": #"query: "s01""#])
+
+        #expect(problems == [])
     }
 
     @Test("a search finds a server by its name, with find as the verb too")
@@ -317,8 +474,8 @@ struct MCPServersCatalogTests {
         let tool = try await setup.call("list mcp servers", [("cursor", "gone")])
         let reply = try await setup.run(#"{ mcpServers(after: "gone") { nextCursor } }"#)
 
-        #expect(tool.hasPrefix(MCPServersPageError.invalidCursorCode), "tool: \(tool)")
-        #expect(reply.codes == [MCPServersPageError.invalidCursorCode])
+        #expect(tool.hasPrefix(PageError.invalidCursor.code), "tool: \(tool)")
+        #expect(reply.codes == [PageError.invalidCursor.code])
     }
 
     @Test("the texts of the switch say that a change applies to the sessions that start after it")

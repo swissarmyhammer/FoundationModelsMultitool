@@ -107,7 +107,10 @@ private enum MCPServersParameterText {
 @Generable
 @Operation(
     verb: "list", noun: "mcp servers",
-    description: "List the MCP servers of this Mac, a page at a time, with their switch and their connections.",
+    description: """
+        List the MCP servers of this Mac that match the filter, a page at a time, with their switch and their \
+        connections.
+        """,
     isReadOnly: true)
 struct ListMCPServers {
     /// The most servers of the page.
@@ -117,23 +120,33 @@ struct ListMCPServers {
     /// The cursor of the page.
     @Guide(description: MCPServersParameterText.cursor)
     var cursor: String?
+
+    /// The query that each server must match.
+    @Guide(description: MCPServerList.filterText)
+    var filter: String?
 }
 
 extension ListMCPServers {
-    /// Lists one page of the servers.
+    /// Lists one page of the servers that match the filter, with the function
+    /// of `Query.mcpServers`.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: One line for each server and the cursor of the next page, the text of no server, or a corrective.
+    /// - Returns: One line for each server and the cursor of the next page, the text of no server, the text of no
+    ///   match, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let servers = try await context.registry.list()
             // The page arguments are checked first, as the endpoint does: a wrong cursor is wrong also for no server.
-            let page = try MCPServerPages.page(of: servers, limit: limit, cursor: cursor)
+            let page = try MCPServerList.page(of: servers, filter: filter, limit: limit, cursor: cursor)
             guard !servers.isEmpty else {
                 return "This Mac has no MCP server. Add one with addMcpServer."
             }
+            let filterText = CatalogListFilter.text(of: filter)
+            if page.items.isEmpty, let filterText {
+                return MCPServersToolText.noMatch(filter: filterText)
+            }
             let lines = await MCPServersToolText.lines(of: page.items, in: context.registry)
-            return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString)
+            return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString, filter: filterText)
         }
     }
 }
@@ -157,7 +170,7 @@ extension ShowMCPServer {
     /// - Returns: The server, the first page of the list, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         guard let id else {
-            return try await ListMCPServers(limit: nil, cursor: nil).execute(in: context)
+            return try await ListMCPServers(limit: nil, cursor: nil, filter: nil).execute(in: context)
         }
         return await context.answer {
             guard let server = try await context.registry.server(named: id) else {
@@ -605,16 +618,42 @@ enum MCPServersToolText {
     }
 
     /// The text of a page: its lines, then the call for the next page when
-    /// more items exist.
+    /// more items exist. The call names the filter of the list, because a
+    /// cursor opens only the list of its own filter.
     ///
     /// - Parameters:
     ///   - lines: The lines of the items of the page.
     ///   - nextCursor: The cursor of the next page, or `nil` on the last page.
     ///   - op: The op string of the operation, for the call of the next page.
+    ///   - filter: The text of the filter of the list, or `nil` for no filter.
+    ///   - items: The word for the items, in the call for the next page.
     /// - Returns: The text.
-    static func page(_ lines: [String], nextCursor: String?, op: String, items: String = "servers") -> String {
-        let more = nextCursor.map { ["More \(items): call \(op) again with the cursor \($0)."] } ?? []
+    static func page(
+        _ lines: [String], nextCursor: String?, op: String, filter: String? = nil, items: String = "servers"
+    ) -> String {
+        let more = nextCursor.map { cursor in [nextPage(op: op, cursor: cursor, filter: filter, items: items)] } ?? []
         return (lines + more).joined(separator: "\n")
+    }
+
+    /// The call for the next page.
+    ///
+    /// - Parameters:
+    ///   - op: The op string of the operation.
+    ///   - cursor: The cursor of the next page.
+    ///   - filter: The text of the filter of the list, or `nil` for no filter.
+    ///   - items: The word for the items.
+    /// - Returns: The sentence.
+    static func nextPage(op: String, cursor: String, filter: String?, items: String = "servers") -> String {
+        let filterPart = filter.map { text in "filter \"\(text)\" and " } ?? ""
+        return "More \(items): call \(op) again with \(filterPart)the cursor \(cursor)."
+    }
+
+    /// The answer of a list whose filter no server matches.
+    ///
+    /// - Parameter filter: The filter.
+    /// - Returns: The answer.
+    static func noMatch(filter: String) -> String {
+        "No MCP server matches the filter \(filter)."
     }
 
     /// The line of the metadata keys of a query that no server has, or no

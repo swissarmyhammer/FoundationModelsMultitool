@@ -202,6 +202,7 @@ import Testing
         let walked = await FileWalker.walkAndFilter(
             walkRoot: root,
             sessionRoot: root,
+            roots: [root],
             respectGitIgnore: false,
             excludePatterns: ExcludePatterns(Self.agentFolderPatterns),
             accept: { _, _ in true },
@@ -217,6 +218,7 @@ import Testing
         let walked = await FileWalker.walkAndFilter(
             walkRoot: root.appendingPathComponent(".acp-agent", isDirectory: true),
             sessionRoot: root,
+            roots: [root],
             respectGitIgnore: true,
             excludePatterns: ExcludePatterns(["/.acp-agent/transcripts/"]),
             accept: { _, _ in true },

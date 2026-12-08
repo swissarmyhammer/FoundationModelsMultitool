@@ -62,12 +62,15 @@ struct MCPServersGraphAPI: API {
                 removePayloadType()
             }
             .addQuery {
-                Field("mcpServers", at: MCPServersGraphResolver.mcpServers) {
-                    Argument("first", at: \.first).defaultValue(MCPServerPages.defaultLimit)
+                Field(MCPServerList.name, at: MCPServersGraphResolver.mcpServers) {
+                    Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                         .description(firstDescription)
                     Argument("after", at: \.after).description(afterDescription)
+                    Argument(CatalogListFilter.filterArgument, at: \.filter).description(MCPServerList.filterText)
                 }
-                .description("One page of the MCP servers of this Mac, in their stored order.")
+                .description(
+                    "One page of the MCP servers of this Mac that match the filter, in their stored order. "
+                        + "INVALID_CURSOR for a cursor of another filter.")
                 Field("mcpServer", at: MCPServersGraphResolver.mcpServer) {
                     Argument("id", at: \.id).description(idDescription)
                 }
@@ -75,7 +78,7 @@ struct MCPServersGraphAPI: API {
                 Field("searchMCPServers", at: MCPServersGraphResolver.searchMCPServers) {
                     Argument("query", at: \.query)
                         .description(FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
-                    Argument("first", at: \.first).defaultValue(MCPServerPages.defaultLimit)
+                    Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                         .description(firstDescription)
                     Argument("after", at: \.after).description(afterDescription)
                 }

@@ -118,6 +118,10 @@ public actor ScriptedServer {
     /// in flight waits with ``waitForElicitationResults(count:)``.
     public private(set) var receivedElicitationResults: [CreateElicitation.Result] = []
 
+    /// The number of the questions of ``ask(_:requestedSchema:meta:)`` that
+    /// ended, with an answer or with an error.
+    public private(set) var endedQuestionCount = 0
+
     /// How many stages of the dynamic toolset scenario ran — the index of the
     /// stage `advanceDynamicToolsetScenario()` runs next. It is stored here,
     /// and not in `DynamicToolsetScenario.swift`, because an extension cannot
@@ -704,6 +708,7 @@ public actor ScriptedServer {
     public func ask(
         _ message: String, requestedSchema: Elicitation.RequestSchema, meta: Metadata? = nil
     ) async throws -> CreateElicitation.Result {
+        defer { endedQuestionCount += 1 }
         let result = try await server.requestElicitation(
             message: message, requestedSchema: requestedSchema, _meta: meta)
         recordElicitationResult(result)
@@ -722,12 +727,16 @@ public actor ScriptedServer {
     ///   - name: The tool name.
     ///   - messages: The message of each question.
     ///   - requestedSchema: The schema of the response of each question.
-    ///   - beforeSecond: Awaited before the tool asks the second question.
+    ///   - beforeSecond: Awaited before the tool asks the second question. A
+    ///     throw ends the call with that error, and the tool does not ask the
+    ///     second question. The scope then cancels the first question and
+    ///     waits for its end: swift-sdk sends `notifications/cancelled` for it
+    ///     to the client.
     public func addTwiceElicitingTool(
         named name: String,
         messages: (first: String, second: String),
         requestedSchema: Elicitation.RequestSchema,
-        beforeSecond: @escaping @Sendable () async -> Void
+        beforeSecond: @escaping @Sendable () async throws -> Void
     ) {
         addScriptedTool(
             name: name,
@@ -735,24 +744,13 @@ public actor ScriptedServer {
             inputSchema: JSONSchemaBuilder.emptySchema
         ) { [weak self] _ in
             try await Self.withResolvedSelf(self) { instance in
-                // The first question is in a task of its own, and not in an
-                // `async let`. When the second question throws and the client
-                // did not answer the first one, the call must end: the client
-                // then gets the error of the call, and a test that fails ends.
-                // `MCP.Server.requestElicitation` reads no cancel: it awaits a
-                // task that the SDK makes itself, and only the answer of the
-                // client or `MCP.Server.stop()` ends that wait. Thus an
-                // `async let` makes the failed call wait for the first answer,
-                // which can never come. No form ends both the call and every
-                // task at once: some task must await the SDK, and that task
-                // stays until the SDK ends its wait. This form keeps the call
-                // free, and the cancel below ends the task at once when the SDK
-                // reads a cancel.
-                let first = Task { try await instance.ask(messages.first, requestedSchema: requestedSchema) }
-                defer { first.cancel() }
-                await beforeSecond()
+                // The first question is a child of this call (`async let`). When the second question throws, the
+                // scope cancels the first one and waits for it; swift-sdk a8a0126 ends the wait for an answer of the
+                // client on a cancel, so the call ends and no task stays after it.
+                async let first = instance.ask(messages.first, requestedSchema: requestedSchema)
+                try await beforeSecond()
                 _ = try await instance.ask(messages.second, requestedSchema: requestedSchema)
-                return Self.buildElicitationResult(from: try await first.value)
+                return Self.buildElicitationResult(from: try await first)
             }
         }
     }

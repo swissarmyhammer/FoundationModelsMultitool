@@ -231,9 +231,8 @@ struct FilesGraphResolver: Sendable {
         let treeRoot = FilesGraphTreeRoot(base, sessionFolder: sessionRoot, excluding: context.excludePatterns)
         let files = await FilesGraphTree.items(below: folder, under: treeRoot).map { item in
             let url = treeRoot.url.appendingPathComponent(item.path)
-            let sessionPath = treeRoot.sessionPath(of: item.path)
-            let path = sessionPath.map { $0.isEmpty ? clientPath(of: sessionRoot) : $0 } ?? url.path
-            return FilesGraphFile(path: path, kind: item.kind, url: url)
+            let path = treeRoot.shownPath(of: item.path)
+            return FilesGraphFile(path: path.isEmpty ? clientPath(of: sessionRoot) : path, kind: item.kind, url: url)
         }
         try Task.checkCancellation()
         return files.sorted { $0.path < $1.path }
@@ -477,7 +476,9 @@ struct FilesGraphAPI: API {
                 + "of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files "
                 + "are not in the tree. The exclude patterns are for the session folder only. "
                 + "With a path, it gives the items of the tree below that folder, and none for "
-                + "a folder that the tree does not show. A path that is not a folder gives INVALID_FILE.")
+                + "a folder that the tree does not show. For a folder in another, inner repository, the tree is "
+                + "that of the inner repository. The changes subscription tells only about the tree that a call "
+                + "with no path gives. A path that is not a folder gives INVALID_FILE.")
     }
 
     /// The `Query.file` field.

@@ -86,7 +86,7 @@ struct GrepArguments {
 struct GrepLine {
 
     /// The path of the matching file: relative to the session root, and
-    /// absolute for one explicit file in another root of the session.
+    /// absolute for a file in another root of the session.
     var file: String
 
     /// The 1-based physical line number of this line within its file.
@@ -241,7 +241,9 @@ struct Grep: Tool {
         you have changed: run git status through tools.shell.execute for that. A path that \
         names a \
         file searches that file; a path that names a directory walks it git-aware, thus \
-        gitignored directories are never searched, and binary files are skipped. glob filters \
+        gitignored directories are never searched, and binary files are skipped. The path of a \
+        file is relative to the session root, or absolute for a file in another folder of the \
+        session. glob filters \
         the walked files by name and type filters them by a known file type. Matching is \
         case-sensitive unless caseInsensitive is true. contextLines puts that many lines around \
         each match (default two), and only matched lines count toward matchCount. outputMode \
