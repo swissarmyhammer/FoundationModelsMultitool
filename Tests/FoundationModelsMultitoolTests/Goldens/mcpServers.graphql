@@ -143,6 +143,11 @@ type MCPServerPage {
 
   """The cursor of the next page, or null on the last page."""
   nextCursor: String
+
+  """
+  The keys of the filter that no server has. Show them when the page is empty.
+  """
+  unknownKeys: [String!]!
 }
 
 """One MCP server of a search."""

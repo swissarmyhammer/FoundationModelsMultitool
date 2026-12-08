@@ -398,7 +398,7 @@ struct SessionsPageSizeTests {
         // No session has this id. Its time is half a second before the time of the last session of the first page.
         let unknown = ULID(timestamp: try #require(last.lastUsedAt).addingTimeInterval(-0.5)).ulidString
 
-        _ = try await world.directory.archive(last.id, by: .session(last.id))
+        _ = try await world.directory.trash(last.id, by: .session(last.id))
         let afterArchive = try await Self.call(.sessions, in: world, [cursor])
         let afterUnknown = try await Self.call(.sessions, in: world, [("cursor", unknown.lowercased())])
 

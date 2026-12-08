@@ -75,8 +75,9 @@ extension Variables {
 
     // MARK: Corrective text
 
-    /// The correction for `name` and `prefix` together.
-    private static let nameAndPrefixCorrection =
+    /// The correction for `name` and `prefix` together. The `environment`
+    /// GraphQL endpoint gives the same text in its `NAME_AND_PREFIX` error.
+    static let nameAndPrefixCorrection =
         "give name or prefix, not both: name gives one variable, and prefix gives each variable whose name "
         + "starts with it"
 
@@ -101,7 +102,7 @@ extension Variables {
     /// - Parameter arguments: One exact name, or one prefix, or neither.
     /// - Returns: The variables, or the correction.
     func call(arguments: VariablesArguments) async throws -> VariablesResult {
-        guard arguments.name == nil || arguments.prefix == nil else {
+        guard !Self.asksForNameAndPrefix(arguments) else {
             return Self.corrective(Self.nameAndPrefixCorrection)
         }
         let variables = context.variables()
@@ -112,6 +113,16 @@ extension Variables {
     }
 
     // MARK: Steps
+
+    /// Tells if the arguments give `name` and `prefix` together. The verb
+    /// and the `environment` GraphQL endpoint refuse that call with the one
+    /// rule here.
+    ///
+    /// - Parameter arguments: The arguments of a call.
+    /// - Returns: `true` when the arguments give both `name` and `prefix`.
+    static func asksForNameAndPrefix(_ arguments: VariablesArguments) -> Bool {
+        arguments.name != nil && arguments.prefix != nil
+    }
 
     /// The result for one exact name.
     ///

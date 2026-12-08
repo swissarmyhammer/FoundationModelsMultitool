@@ -211,6 +211,21 @@ struct MCPServersCatalogTests {
         #expect(tool == MCPServersToolText.noMatch(filter: Self.absentFilter))
     }
 
+    /// A filter on a metadata key that no server has.
+    private static let absentKeyFilter = "absentkey:value"
+
+    /// The key of ``absentKeyFilter``.
+    private static let absentKey = "absentkey"
+
+    @Test("a filter on a key that no server has gives the key in unknownKeys of the page")
+    func aFilterOnAnAbsentKeyGivesTheKey() async throws {
+        let setup = try Setup(Self.taggedServers)
+
+        let reply = try await setup.run(#"{ mcpServers(filter: "\#(Self.absentKeyFilter)") { unknownKeys } }"#)
+
+        #expect(try reply.object("mcpServers")["unknownKeys"] as? [String] == [Self.absentKey])
+    }
+
     @Test("a filter that does not parse is INVALID_QUERY, in the tool and in the endpoint")
     func aFilterThatDoesNotParseIsInvalidQuery() async throws {
         let setup = try Setup(Self.taggedServers)

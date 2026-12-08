@@ -255,7 +255,7 @@ struct SessionsGraphPageTests {
         let directory = InMemorySessionDirectory()
         let registered = Self.registerSessions(Self.smallPageSize * 2, in: directory)
         let archived = try #require(registered.first)
-        _ = try await directory.archive(
+        _ = try await directory.trash(
             try #require(ULID(ulidString: archived)), by: .user(clientID: Self.deviceClientId))
 
         let pages = try await Self.pages(
@@ -271,7 +271,7 @@ struct SessionsGraphPageTests {
         let directory = InMemorySessionDirectory()
         let registered = Self.registerSessions(Self.smallPageSize * 2, in: directory)
         let archived = try #require(registered.first)
-        _ = try await directory.archive(
+        _ = try await directory.trash(
             try #require(ULID(ulidString: archived)), by: .user(clientID: Self.deviceClientId))
 
         let pages = try await Self.pages(
@@ -289,7 +289,7 @@ struct SessionsGraphPageTests {
         let directory = InMemorySessionDirectory(now: { archiveDate })
         let session = Self.session(at: 0)
         directory.register(session)
-        _ = try await directory.archive(session.id, by: .user(clientID: Self.deviceClientId))
+        _ = try await directory.trash(session.id, by: .user(clientID: Self.deviceClientId))
 
         let sessions = try await Self.archiveTimes(
             filter: ["state": "ARCHIVED", "includeRecorded": true], on: SessionsGraph.endpoint(of: directory))
@@ -304,8 +304,8 @@ struct SessionsGraphPageTests {
         let directory = InMemorySessionDirectory(now: { Fixtures.fixedDate.addingTimeInterval(Self.archiveOffset) })
         let session = Self.session(at: 0)
         directory.register(session)
-        _ = try await directory.archive(session.id, by: .user(clientID: Self.deviceClientId))
-        _ = try await directory.unarchive(session.id, by: .user(clientID: Self.deviceClientId))
+        _ = try await directory.trash(session.id, by: .user(clientID: Self.deviceClientId))
+        _ = try await directory.putBack(session.id, by: .user(clientID: Self.deviceClientId))
 
         let sessions = try await Self.archiveTimes(
             filter: ["includeRecorded": true], on: SessionsGraph.endpoint(of: directory))
