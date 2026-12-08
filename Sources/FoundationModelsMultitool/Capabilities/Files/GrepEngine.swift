@@ -342,6 +342,7 @@ struct GrepEngine: Sendable {
                 let candidates = await Self.candidateFiles(
                     target: target,
                     sessionRoot: sessionRoot,
+                    roots: context.pathGuard.allWorkspaceRoots,
                     excludePatterns: context.excludePatterns,
                     glob: compiledGlob,
                     typeExtensions: typeExtensions
@@ -606,6 +607,8 @@ struct GrepEngine: Sendable {
     ///   - sessionRoot: the canonical session root. The path of a file in it is
     ///     relative to it, and the path of each other file is absolute (see
     ///     ``GrepMatch/file``).
+    ///   - roots: the roots of the session (see
+    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``).
     ///   - excludePatterns: the host exclude patterns, which apply to a
     ///     directory walk only.
     ///   - glob: the optional compiled filename filter.
@@ -614,6 +617,7 @@ struct GrepEngine: Sendable {
     private static func candidateFiles(
         target: SearchTarget,
         sessionRoot: URL,
+        roots: [URL],
         excludePatterns: ExcludePatterns,
         glob: GlobPattern?,
         typeExtensions: Set<String>?
@@ -625,8 +629,8 @@ struct GrepEngine: Sendable {
             return [Candidate(absolutePath: file.path, resultPath: resultPath)]
         case .directory(let walkRoot):
             return await directoryCandidates(
-                walkRoot: walkRoot, sessionRoot: sessionRoot, excludePatterns: excludePatterns, glob: glob,
-                typeExtensions: typeExtensions)
+                walkRoot: walkRoot, sessionRoot: sessionRoot, roots: roots, excludePatterns: excludePatterns,
+                glob: glob, typeExtensions: typeExtensions)
         }
     }
 
@@ -637,6 +641,8 @@ struct GrepEngine: Sendable {
     ///   - sessionRoot: the canonical session root. The path of a file in it is
     ///     relative to it, and the path of each other file is absolute (see
     ///     ``GrepMatch/file``).
+    ///   - roots: the roots of the session (see
+    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``).
     ///   - excludePatterns: the host exclude patterns; a file they match is
     ///     not a candidate.
     ///   - glob: the optional compiled filename filter, matched against the walk-relative path.
@@ -645,6 +651,7 @@ struct GrepEngine: Sendable {
     private static func directoryCandidates(
         walkRoot: URL,
         sessionRoot: URL,
+        roots: [URL],
         excludePatterns: ExcludePatterns,
         glob: GlobPattern?,
         typeExtensions: Set<String>?
@@ -652,6 +659,7 @@ struct GrepEngine: Sendable {
         let candidates = await FileWalker.walkAndFilter(
             walkRoot: walkRoot,
             sessionRoot: sessionRoot,
+            roots: roots,
             respectGitIgnore: true,
             excludePatterns: excludePatterns,
             accept: { absolute, relativeToWalk in

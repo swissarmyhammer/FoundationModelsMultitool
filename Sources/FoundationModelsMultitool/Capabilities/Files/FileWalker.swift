@@ -36,7 +36,7 @@ import Logging
 ///   crucially, whole ignored directories such as a `build/` tree — are
 ///   never descended into; otherwise a plain `FileManager` walk is used.
 ///   Each enumeration gives only regular files (see ``isRegularFile(_:)``).
-/// - **Collect-filter-assemble** — ``walkAndFilter(walkRoot:sessionRoot:respectGitIgnore:excludePatterns:accept:build:)``
+/// - **Collect-filter-assemble** — ``walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``
 ///   is the single loop that enumerates, computes the shown paths, skips the
 ///   files that the host ``ExcludePatterns`` exclude, applies a
 ///   caller-supplied acceptance predicate, and builds a caller-supplied
@@ -67,13 +67,38 @@ enum FileWalker {
     /// gives no file and no plain walk, and writes no log record: the caller
     /// reads the cancel.
     ///
+    /// The listing gives the folders of `walkRoot` only the names of the
+    /// disk, the same as for a session folder (see
+    /// ``collectFiles(walkRoot:sessionFolder:respectGitIgnore:)``).
+    ///
     /// - Parameters:
     ///   - walkRoot: the canonical search root.
     ///   - respectGitIgnore: whether to prefer the git-aware listing.
     /// - Returns: the absolute paths of the candidate regular files; none
     ///   after a cancel of the git-aware listing.
     static func collectFiles(walkRoot: URL, respectGitIgnore: Bool) async -> [String] {
-        await candidateFiles(walkRoot: walkRoot, respectGitIgnore: respectGitIgnore).map(\.absolutePath)
+        await collectFiles(walkRoot: walkRoot, sessionFolder: walkRoot, respectGitIgnore: respectGitIgnore)
+    }
+
+    /// Enumerates the candidate files under a search root of a session as
+    /// absolute paths.
+    ///
+    /// The rules are those of ``collectFiles(walkRoot:respectGitIgnore:)``.
+    /// The git index can name the folders of `walkRoot` with another spelling
+    /// than the disk. The listing joins such a spelling only for the folders
+    /// below the session folder, and for the folders out of the session folder
+    /// that do not hold it. It never joins a spelling of the session folder or
+    /// of a folder that holds it.
+    ///
+    /// - Parameters:
+    ///   - walkRoot: the canonical search root.
+    ///   - sessionFolder: the canonical session folder.
+    ///   - respectGitIgnore: whether to prefer the git-aware listing.
+    /// - Returns: the absolute paths of the candidate regular files; none
+    ///   after a cancel of the git-aware listing.
+    static func collectFiles(walkRoot: URL, sessionFolder: URL, respectGitIgnore: Bool) async -> [String] {
+        await candidateFiles(walkRoot: walkRoot, sessionFolder: sessionFolder, respectGitIgnore: respectGitIgnore)
+            .map(\.absolutePath)
     }
 
     /// A candidate file of a walk.
@@ -90,15 +115,18 @@ enum FileWalker {
     /// Enumerates the candidate files under a search root, with the spelling
     /// that the git listing gives to the search root.
     ///
-    /// The rules are those of ``collectFiles(walkRoot:respectGitIgnore:)``.
+    /// The rules are those of ``collectFiles(walkRoot:sessionFolder:respectGitIgnore:)``.
     ///
     /// - Parameters:
     ///   - walkRoot: the canonical search root.
+    ///   - sessionFolder: the canonical session folder.
     ///   - respectGitIgnore: whether to prefer the git-aware listing.
     /// - Returns: the candidate regular files; none after a cancel of the
     ///   git-aware listing.
-    private static func candidateFiles(walkRoot: URL, respectGitIgnore: Bool) async -> [CandidateFile] {
-        if respectGitIgnore, let listed = gitListedFiles(in: walkRoot) {
+    private static func candidateFiles(
+        walkRoot: URL, sessionFolder: URL, respectGitIgnore: Bool
+    ) async -> [CandidateFile] {
+        if respectGitIgnore, let listed = gitListedFiles(in: walkRoot, sessionFolder: sessionFolder) {
             return listed.map { item in
                 CandidateFile(absolutePath: walkRoot.path + "/" + item.path, listedWalkRoot: item.folder)
             }
@@ -114,7 +142,7 @@ enum FileWalker {
     /// Walks the files under a root, keeps those the predicate accepts, and builds a result for each.
     ///
     /// Enumerates the candidate files under `walkRoot` via
-    /// ``collectFiles(walkRoot:respectGitIgnore:)``, computes each file's
+    /// ``collectFiles(walkRoot:sessionFolder:respectGitIgnore:)``, computes each file's
     /// path relative to the walk root, offers the walk-relative pair to
     /// `accept`, skips a file that `excludePatterns` excludes, and — for the
     /// files that stay — hands the absolute path and the shown path to
@@ -126,10 +154,10 @@ enum FileWalker {
     /// the session folder. ``FilesGraphTreeRoot`` has the one rule for the
     /// shown path and for the host patterns, which the file tree of the
     /// `files` endpoint also uses. For a file of the git listing, the folders
-    /// of the walk root in the session folder have the spelling of the listing
-    /// (``FilesGraphTreeRoot/named(asListed:)``). Thus a search of a folder
-    /// gives the same path as a search with no path, and the host patterns see
-    /// that path.
+    /// of the walk root below the root of the session that holds it have the
+    /// spelling of the listing (``FilesGraphTreeRoot/named(asListed:)``). Thus
+    /// a search of a folder gives the same path as a search with no path and
+    /// as the tree, and the host patterns see that path.
     ///
     /// This is the single collect-filter-assemble loop both engines share:
     /// the enumeration, the two path computations, and the host exclude
@@ -145,6 +173,8 @@ enum FileWalker {
     ///   - walkRoot: the canonical directory to enumerate.
     ///   - sessionRoot: the canonical session root. The shown path of a file in it
     ///     is relative to it, and the shown path of each other file is absolute.
+    ///   - roots: the roots of the session. The shown path of a file out of
+    ///     the session folder starts with the root that holds `walkRoot`.
     ///   - respectGitIgnore: whether a present repository's ignore rules are
     ///     honored. It does not turn off `excludePatterns`: the model sets
     ///     `respectGitIgnore` in a call, but the host patterns are the rule
@@ -160,14 +190,21 @@ enum FileWalker {
     static func walkAndFilter<Element>(
         walkRoot: URL,
         sessionRoot: URL,
+        roots: [URL],
         respectGitIgnore: Bool,
         excludePatterns: ExcludePatterns,
         accept: (_ absolutePath: String, _ walkRelativePath: String) -> Bool,
         build: (_ absolutePath: String, _ shownPath: String) -> Element?
     ) async -> [Element] {
-        let root = FilesGraphTreeRoot(walkRoot, sessionFolder: sessionRoot, excluding: excludePatterns)
+        let holder = ([sessionRoot] + roots.map(canonicalDirectory)).first { root in
+            relativePath(ofAbsolute: walkRoot.path, under: root.path) != nil
+        }
+        let root = FilesGraphTreeRoot(
+            walkRoot, sessionFolder: sessionRoot, excluding: excludePatterns, heldBy: holder, joinsLetterCase: false)
         var results: [Element] = []
-        for file in await candidateFiles(walkRoot: walkRoot, respectGitIgnore: respectGitIgnore) {
+        let files = await candidateFiles(
+            walkRoot: walkRoot, sessionFolder: sessionRoot, respectGitIgnore: respectGitIgnore)
+        for file in files {
             let absolute = file.absolutePath
             guard let relativeToWalk = relativePath(ofAbsolute: absolute, under: walkRoot.path) else { continue }
             let fileRoot = root.named(asListed: file.listedWalkRoot)
@@ -190,9 +227,13 @@ enum FileWalker {
     /// function keeps the files below the directory, and makes each path
     /// relative to it. The index can have another letter case of the directory
     /// than the disk: ``FilesGraphHeldFolder`` has the rule. Each item keeps
-    /// the spelling that the index gives to the directory. The index can then
-    /// also have one file with two names, and the result has the file one
-    /// time, with the first name.
+    /// the spelling that the index gives to the directory. The listing joins no
+    /// spelling of the session folder or of a folder that holds it: those
+    /// folders need the text of the disk, as on the main branch. When two
+    /// spellings of the directory give one path below it, the result has that
+    /// path one time, with the first spelling. Two index paths that differ
+    /// below the directory stay two items, also when the volume finds them
+    /// equal.
     ///
     /// The function also keeps only the paths that are regular files of the
     /// work folder now (``isRegularFile(_:)``), the same as the plain walk.
@@ -207,11 +248,13 @@ enum FileWalker {
     /// repository data (the `.git` folder), and a listing that libgit2 cannot
     /// read each give `nil`, thus the caller falls back to a plain walk.
     ///
-    /// - Parameter directory: the canonical directory to list.
+    /// - Parameters:
+    ///   - directory: the canonical directory to list.
+    ///   - sessionFolder: the canonical session folder.
     /// - Returns: the items, each with its path relative to `directory` and
     ///   the path of `directory` relative to the work folder as the index
     ///   spells it, or `nil` when the caller must walk the directory.
-    private static func gitListedFiles(in directory: URL) -> [FilesGraphListedItem]? {
+    private static func gitListedFiles(in directory: URL, sessionFolder: URL) -> [FilesGraphListedItem]? {
         guard let repository = openRepository(containing: directory),
             let workDirectory = repository.workDirectory,
             let prefix = workFolderPrefix(of: directory, in: repository),
@@ -219,7 +262,8 @@ enum FileWalker {
         else {
             return nil
         }
-        let folder = FilesGraphHeldFolder(prefix, under: workDirectory)
+        let exactDepth = exactDepth(of: directory, prefix: prefix, sessionFolder: sessionFolder)
+        let folder = FilesGraphHeldFolder(prefix, under: workDirectory, exactDepth: exactDepth)
         var known: Set<String> = []
         let items = listed.compactMap(folder.listedItem(of:)).filter { item in known.insert(item.path).inserted }
         let links = Set(items.flatMap { item in FilesGraphTree.folders(holding: item.path) })
@@ -228,6 +272,30 @@ enum FileWalker {
             !item.path.isEmpty && isRegularFile(directory.appendingPathComponent(item.path))
                 && links.isDisjoint(with: FilesGraphTree.folders(holding: item.path))
         }
+    }
+
+    /// The number of the first folders of a directory, relative to the work
+    /// folder, that the git listing must name with the text of the disk.
+    ///
+    /// These are the session folder and each folder that holds it. A join of
+    /// another spelling of such a folder by the case folding can join a name
+    /// that the volume finds equal and the host patterns do not.
+    ///
+    /// - Parameters:
+    ///   - directory: the canonical directory to list.
+    ///   - prefix: the path of `directory` relative to the work folder.
+    ///   - sessionFolder: the canonical session folder.
+    /// - Returns: the number of the folders, from 0 to the number of the
+    ///   folders of `prefix`.
+    private static func exactDepth(of directory: URL, prefix: String, sessionFolder: URL) -> Int {
+        let depth = pathComponents(prefix).count
+        if relativePath(ofAbsolute: sessionFolder.path, under: directory.path) != nil {
+            return depth
+        }
+        guard let below = relativePath(ofAbsolute: directory.path, under: sessionFolder.path) else {
+            return 0
+        }
+        return max(depth - pathComponents(below).count, 0)
     }
 
     /// Whether a path names a symbolic link now.
@@ -317,14 +385,16 @@ enum FileWalker {
     ///   - folder: the path of the folder, relative to `root`.
     ///   - root: the canonical root.
     /// - Returns: the path of the work folder, relative to `root`. It is empty
-    ///   when the nearest repository contains the root also, and when no
-    ///   repository contains the folder.
-    static func innerRepository(containing folder: String, under root: URL) -> String {
+    ///   when the nearest repository contains the root also. It is `nil` when
+    ///   no work folder of a repository that opens holds the folder: no
+    ///   repository contains the folder, or its `.git` entry gives no
+    ///   repository. The search verbs then use the plain walk of the folder.
+    static func innerRepository(containing folder: String, under root: URL) -> String? {
         let directory = root.appendingPathComponent(folder, isDirectory: true)
         guard let repository = openRepository(containing: directory),
             let prefix = workFolderPrefix(of: directory, in: repository)
         else {
-            return ""
+            return nil
         }
         let components = pathComponents(folder)
         return components.prefix(max(components.count - pathComponents(prefix).count, 0)).joined(separator: "/")

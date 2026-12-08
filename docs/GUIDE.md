@@ -222,7 +222,15 @@ same path guard and the same change journal:
   different folders on a volume with case-sensitive names both stay. In the
   session folder, `glob` and `grep` give a listed file the same path as the
   tree, also when the `path` of the call is `Docs`: `docs/a.txt`. The host
-  `excludePatterns` see that path.
+  `excludePatterns` see that path. In another root, `glob`, `grep` and
+  `Query.files` with a `path` give a file the same absolute path. The git index
+  must name the session folder, and each folder that holds it, as the disk
+  names it. When the index has another spelling there, `glob`, `grep`, the
+  `changes` subscription and `Query.files` of the session folder show no file
+  of that spelling, the same as before the other roots. `Query.files` of
+  another root that holds the session folder joins a spelling that differs only
+  in the letter case, as before. It shows no file of another spelling of the
+  session folder.
 - A folder goes out of `Query.files` only when it goes away or when a rule
   excludes it. A write of an ignored file into a folder changes no folder there.
 - A write to a path that `Query.files` gives is one change in the `changes`

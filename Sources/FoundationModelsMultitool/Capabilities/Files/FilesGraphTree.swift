@@ -74,10 +74,27 @@ struct FilesGraphTreeRoot: Sendable {
     private var pathInSession: String?
 
     /// The canonical session folder.
-    private let session: URL
+    let session: URL
 
-    /// The session folder in the root, or `nil` when the root does not hold it.
-    private let heldSession: FilesGraphHeldFolder?
+    /// The path of the session folder relative to the root, as the disk names
+    /// it, or `nil` when the root does not hold the session folder.
+    private let sessionInRoot: String?
+
+    /// Whether a name of the session folder with another letter case joins
+    /// the session folder (see ``init(_:sessionFolder:excluding:heldBy:joinsLetterCase:)``).
+    private let joinsLetterCase: Bool
+
+    /// The name of the session folder in the root, for a join with another
+    /// letter case of it, or `nil` when the tree joins no other spelling.
+    private let sessionNames: FilesGraphFolderNames?
+
+    /// The number of the folders from the root of the session that holds the
+    /// root to the root. It is 0 when the root is a root of the session.
+    private let depthBelowRoot: Int
+
+    /// The path that the shown path of an item out of the session folder
+    /// starts with.
+    private var shownRootPath: String
 
     /// Makes the root of a tree.
     ///
@@ -85,13 +102,28 @@ struct FilesGraphTreeRoot: Sendable {
     ///   - folder: The root.
     ///   - sessionFolder: The session folder.
     ///   - excludePatterns: The host exclude patterns of the files capability.
-    init(_ folder: URL, sessionFolder: URL, excluding excludePatterns: ExcludePatterns) {
+    ///   - holder: The canonical root of the session that holds `folder`, or
+    ///     `nil` when `folder` is a root of the session.
+    ///   - joinsLetterCase: Whether a path whose first folders are the session
+    ///     folder on the disk, with another letter case, is in the session
+    ///     folder. The tree of the `files` endpoint joins it, as on the main
+    ///     branch. The search verbs do not join it, as on the main branch.
+    init(
+        _ folder: URL, sessionFolder: URL, excluding excludePatterns: ExcludePatterns, heldBy holder: URL? = nil,
+        joinsLetterCase: Bool = true
+    ) {
         url = FileWalker.canonicalDirectory(folder)
         self.excludePatterns = excludePatterns
         session = FileWalker.canonicalDirectory(sessionFolder)
         pathInSession = FileWalker.relativePath(ofAbsolute: url.path, under: session.path)
-        heldSession = FileWalker.relativePath(ofAbsolute: session.path, under: url.path)
-            .map { [url] path in FilesGraphHeldFolder(path, under: url) }
+        sessionInRoot = FileWalker.relativePath(ofAbsolute: session.path, under: url.path)
+        self.joinsLetterCase = joinsLetterCase
+        sessionNames = joinsLetterCase ? sessionInRoot.map { path in FilesGraphFolderNames([path]) } : nil
+        let pathInHolder = holder.flatMap { [url] holder in
+            FileWalker.relativePath(ofAbsolute: url.path, under: holder.path)
+        }
+        depthBelowRoot = pathInHolder.map { path in path.split(separator: "/").count } ?? 0
+        shownRootPath = url.path
     }
 
     /// The root for a folder of this root, with the same session folder and the
@@ -101,35 +133,57 @@ struct FilesGraphTreeRoot: Sendable {
     /// - Returns: The root.
     func root(at path: String) -> FilesGraphTreeRoot {
         FilesGraphTreeRoot(
-            url.appendingPathComponent(path, isDirectory: true), sessionFolder: session, excluding: excludePatterns)
+            url.appendingPathComponent(path, isDirectory: true), sessionFolder: session, excluding: excludePatterns,
+            joinsLetterCase: joinsLetterCase)
     }
 
     /// The same root, with the name that a list of the files gives to the root.
     ///
     /// The list names the root by its path relative to the work folder of the
     /// repository. The git index can give a folder of this path another
-    /// spelling than the disk. This function takes the spelling of the list for
-    /// each folder that is below the work folder and in the session folder.
-    /// Thus the shown path and the host patterns see the spelling of the list,
-    /// the same as for the tree and for a search with no path.
+    /// spelling than the disk. In the session folder, this function takes the
+    /// spelling of the list for each folder that is below the work folder and
+    /// in the session folder. Out of the session folder, it takes the spelling
+    /// of the list for each folder that is below the work folder and below the
+    /// root of the session that holds the root. Thus the shown path and the
+    /// host patterns see the spelling of the list, the same as for the tree and
+    /// for a search with no path.
     ///
     /// - Parameter listedPath: The path of the root relative to the work folder,
     ///   as the list names it, or `nil` when no list names the root.
     /// - Returns: The root.
     func named(asListed listedPath: String?) -> FilesGraphTreeRoot {
-        guard let listedPath, let pathInSession else { return self }
-        let ownFolders = pathInSession.split(separator: "/")
+        guard let listedPath else { return self }
         let listedFolders = listedPath.split(separator: "/")
-        let count = min(ownFolders.count, listedFolders.count)
         var named = self
-        named.pathInSession = (ownFolders.dropLast(count) + listedFolders.suffix(count)).joined(separator: "/")
+        if let pathInSession {
+            named.pathInSession = Self.replacingEnd(of: pathInSession, by: listedFolders, upTo: Int.max)
+        } else {
+            named.shownRootPath = "/" + Self.replacingEnd(of: url.path, by: listedFolders, upTo: depthBelowRoot)
+        }
         return named
+    }
+
+    /// Replaces the last folders of a path by the last folders of another path.
+    ///
+    /// - Parameters:
+    ///   - path: The path.
+    ///   - folders: The folders of the other path.
+    ///   - limit: The largest number of the folders to replace.
+    /// - Returns: The path, with no slash at its start.
+    private static func replacingEnd(of path: String, by folders: [Substring], upTo limit: Int) -> String {
+        let ownFolders = path.split(separator: "/")
+        let count = min(ownFolders.count, folders.count, limit)
+        return (ownFolders.dropLast(count) + folders.suffix(count)).joined(separator: "/")
     }
 
     /// The path of an item relative to the session folder.
     ///
-    /// The tree can give the session folder another letter case than the disk,
-    /// so the function uses the rule of ``FilesGraphHeldFolder``.
+    /// An item of a root that holds the session folder is in the session folder
+    /// when its path starts with the name of the session folder as the disk
+    /// names it. When the root joins the letter case, a name that differs only
+    /// in the letter case and that is the same folder on the disk also starts
+    /// the session folder (the rule of ``FilesGraphFolderNames``).
     ///
     /// - Parameter path: The path of the item, relative to the root.
     /// - Returns: The path, empty for the session folder, or `nil` for an item
@@ -138,7 +192,32 @@ struct FilesGraphTreeRoot: Sendable {
         if let pathInSession {
             return pathInSession.isEmpty ? path : pathInSession + "/" + path
         }
-        return heldSession?.relativePath(of: path)
+        guard let sessionInRoot else { return nil }
+        if let exact = FileWalker.relativePath(ofAbsolute: path, under: sessionInRoot) { return exact }
+        let depth = sessionInRoot.split(separator: "/").count
+        let components = path.split(separator: "/")
+        let start = components.prefix(depth).joined(separator: "/")
+        let name = sessionNames?.name(of: start, expecting: sessionInRoot) { first, second in
+            FilesGraphTree.isSameFolder(first, second, under: url)
+        }
+        return name.map { _ in components.dropFirst(depth).joined(separator: "/") }
+    }
+
+    /// Tells if the path of an item names the session folder with another
+    /// spelling than the disk.
+    ///
+    /// The volume finds the two names equal, but the host patterns do not
+    /// always find them equal. Thus such an item is not shown.
+    ///
+    /// - Parameter path: The path of the item, relative to the root.
+    /// - Returns: `true` when the first folders of the path are the session
+    ///   folder on the disk and their text is not its text.
+    private func namesTheSessionFolderWithAnotherSpelling(_ path: String) -> Bool {
+        guard let sessionInRoot, sessionPath(of: path) == nil else { return false }
+        let depth = sessionInRoot.split(separator: "/").count
+        let components = path.split(separator: "/")
+        guard components.count >= depth else { return false }
+        return FilesGraphTree.isSameFolder(components.prefix(depth).joined(separator: "/"), sessionInRoot, under: url)
     }
 
     /// The path of an item that the caller of a search or of the tree sees.
@@ -148,23 +227,29 @@ struct FilesGraphTreeRoot: Sendable {
     ///   session folder, or the absolute path of an item that is not in the
     ///   session folder.
     func shownPath(of path: String) -> String {
-        sessionPath(of: path) ?? url.path + "/" + path
+        sessionPath(of: path) ?? shownRootPath + "/" + path
     }
 
     /// Tells if the host exclude patterns exclude a file.
     ///
     /// - Parameter path: The path of the file, relative to the root.
-    /// - Returns: `true` for an excluded file of the session folder.
+    /// - Returns: `true` for an excluded file of the session folder, and for a
+    ///   file whose path names the session folder with another spelling than
+    ///   the disk.
     func excludes(file path: String) -> Bool {
-        sessionPath(of: path).map(excludePatterns.excludes(relativePath:)) ?? false
+        namesTheSessionFolderWithAnotherSpelling(path)
+            || (sessionPath(of: path).map(excludePatterns.excludes(relativePath:)) ?? false)
     }
 
     /// Tells if the host exclude patterns exclude a folder.
     ///
     /// - Parameter path: The path of the folder, relative to the root.
-    /// - Returns: `true` for an excluded folder of the session folder.
+    /// - Returns: `true` for an excluded folder of the session folder, and for
+    ///   a folder whose path names the session folder with another spelling
+    ///   than the disk.
     func excludes(folder path: String) -> Bool {
-        sessionPath(of: path).map(excludePatterns.excludes(folderPath:)) ?? false
+        namesTheSessionFolderWithAnotherSpelling(path)
+            || (sessionPath(of: path).map(excludePatterns.excludes(folderPath:)) ?? false)
     }
 }
 
@@ -209,12 +294,19 @@ struct FilesGraphFolderNames: Sendable {
 
 /// A folder below a root, which finds its items in a list of paths also when
 /// the list has another letter case of the folder than the disk.
+///
+/// The first folders of the path can need the text of the disk: the list then
+/// names them with no other spelling.
 struct FilesGraphHeldFolder: Sendable {
     /// The canonical root.
     private let root: URL
 
     /// The number of the folders from the root to the folder.
     private let depth: Int
+
+    /// The first folders of the path, which the list must name with the text
+    /// of the disk.
+    private let exactFolders: [Substring]
 
     /// The name of the folder.
     private let names: FilesGraphFolderNames
@@ -225,19 +317,14 @@ struct FilesGraphHeldFolder: Sendable {
     ///   - path: The path of the folder on the disk, relative to the root. It
     ///     is empty for the root itself.
     ///   - root: The canonical root.
-    init(_ path: String, under root: URL) {
+    ///   - exactDepth: The number of the first folders of `path` that the list
+    ///     must name with the text of the disk.
+    init(_ path: String, under root: URL, exactDepth: Int) {
         self.root = root
-        depth = path.split(separator: "/").count
+        let folders = path.split(separator: "/")
+        depth = folders.count
+        exactFolders = Array(folders.prefix(exactDepth))
         names = FilesGraphFolderNames([path])
-    }
-
-    /// The path of an item relative to the folder.
-    ///
-    /// - Parameter path: The path of the item, relative to the root.
-    /// - Returns: The path, empty for the folder itself, or `nil` for an item
-    ///   that is not in the folder.
-    func relativePath(of path: String) -> String? {
-        listedItem(of: path)?.path
     }
 
     /// An item of the folder, with the name that its path gives to the folder.
@@ -246,6 +333,7 @@ struct FilesGraphHeldFolder: Sendable {
     /// - Returns: The item, or `nil` for an item that is not in the folder.
     func listedItem(of path: String) -> FilesGraphListedItem? {
         let components = path.split(separator: "/")
+        guard Array(components.prefix(exactFolders.count)) == exactFolders else { return nil }
         let start = components.prefix(depth).joined(separator: "/")
         let name = names.name(of: start, expecting: start) { first, second in
             FilesGraphTree.isSameFolder(first, second, under: root)
@@ -276,7 +364,8 @@ enum FilesGraphTree {
     ///   no item.
     static func items(under root: FilesGraphTreeRoot) async -> [FilesGraphItem] {
         let canonicalRoot = root.url
-        let files = await FolderFiles.list(in: canonicalRoot).filter { path in !root.excludes(file: path) }
+        let files = await FolderFiles.list(in: canonicalRoot, sessionFolder: root.session)
+            .filter { path in !root.excludes(file: path) }
         var packages = PackageFinder(root: canonicalRoot)
         let fileLeaves = files.map { path in packages.leaf(of: path) }
         let walkedFolders = FileWalker.folders(under: canonicalRoot, isExcluded: root.excludes(folder:))
@@ -308,6 +397,9 @@ enum FilesGraphTree {
     /// hidden folder, an ignored folder or a package, gives the items that the
     /// tree has below it, and that is no item for most of them. A work folder in
     /// a hidden folder, in a package or in an excluded folder gives no item.
+    /// When the repository of the folder does not open, for example for a
+    /// `.git` file that points to an absent folder, the function reads the
+    /// tree of the folder with the plain walk, the same as the search verbs.
     ///
     /// The tree can give the folder another name than the disk: see
     /// ``namedAsListed(_:files:isSameFolder:)``. The name of the tree stays.
@@ -318,7 +410,9 @@ enum FilesGraphTree {
     ///   - root: The root, with the host exclude patterns.
     /// - Returns: Each item, in path order, with its path relative to the root.
     static func items(below folder: String, under root: FilesGraphTreeRoot) async -> [FilesGraphItem] {
-        let repository = folder.isEmpty ? "" : FileWalker.innerRepository(containing: folder, under: root.url)
+        let found = folder.isEmpty ? "" : FileWalker.innerRepository(containing: folder, under: root.url)
+        // A repository that does not open gives the plain walk of the folder.
+        let repository = found ?? folder
         guard repository.isEmpty else {
             return await items(below: folder, inRepository: repository, under: root)
         }

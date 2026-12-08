@@ -147,7 +147,8 @@ struct GlobEngine: Sendable {
                     respectGitIgnore: respectGitIgnore,
                     excludePatterns: context.excludePatterns,
                     walkRoot: prepared.walkRoot,
-                    sessionRoot: FileWalker.canonicalDirectory(context.root)
+                    sessionRoot: FileWalker.canonicalDirectory(context.root),
+                    roots: context.pathGuard.allWorkspaceRoots
                 )
 
                 let total = matches.count
@@ -268,6 +269,8 @@ struct GlobEngine: Sendable {
     ///   - walkRoot: the canonical search root.
     ///   - sessionRoot: the canonical session root. The path of a file in it is
     ///     relative to it, and the path of each other file is absolute.
+    ///   - roots: the roots of the session (see
+    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``).
     /// - Returns: the matches sorted newest first.
     private static func collectMatches(
         compiled: GlobPattern,
@@ -275,11 +278,13 @@ struct GlobEngine: Sendable {
         respectGitIgnore: Bool,
         excludePatterns: ExcludePatterns,
         walkRoot: URL,
-        sessionRoot: URL
+        sessionRoot: URL,
+        roots: [URL]
     ) async -> [Match] {
         var matches = await FileWalker.walkAndFilter(
             walkRoot: walkRoot,
             sessionRoot: sessionRoot,
+            roots: roots,
             respectGitIgnore: respectGitIgnore,
             excludePatterns: excludePatterns,
             accept: { _, relativeToWalk in
