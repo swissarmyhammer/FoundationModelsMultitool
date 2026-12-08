@@ -2288,10 +2288,10 @@ struct MCPElicitationTests {
     }
 
     /// The run of a bound context holds a question, and the client cancels
-    /// the handler of the question. The run plane waits for the answer in a
-    /// task of its own, which the cancel does not end. Thus the question of
-    /// the run must end with a cancel that gives the reason of the cancelled
-    /// handler: the sink of the question gets the end, and the run resumes.
+    /// the handler of the question. The cancel reaches `ToolContext.elicit(_:)`,
+    /// thus the run plane must end the question of the run with a cancel that
+    /// gives `RunPlane.taskCancelledReason`: the sink of the question gets the
+    /// end, and the run resumes.
     @Test("a cancel of the handler ends the question that the run of a bound context holds", arguments: HandlerCancel.allCases)
     func aCancelOfTheHandlerEndsTheQuestionOfABoundRun(cancel: HandlerCancel) async throws {
         let scripted = ScriptedServer()
@@ -2329,9 +2329,57 @@ struct MCPElicitationTests {
             _ = await call.result
 
             #expect(ended.map(\.response.action) == [.cancel])
-            #expect(ended.first?.response.reason == MCPServer.handlerCancelledReason)
+            #expect(ended.first?.response.reason == RunPlane.taskCancelledReason)
         }
         withExtendedLifetime(scripted) {}
+    }
+
+    /// What a question of a bound run left behind when its task was cancelled
+    /// just before the question went to the run.
+    private struct CancelledBoundAsk {
+        /// The answer of the question.
+        let answer: ElicitationResponse
+
+        /// The sink of the run.
+        let sink: RecordingEventSink
+    }
+
+    /// Asks a question of a bound run from a task that is cancelled just
+    /// before the question goes to the run, through the seam of
+    /// `elicit(_:through:)`. The task waits on a gate that the test never
+    /// opens, thus only the cancel ends that wait, and the question starts in
+    /// a cancelled task. The run plane checks the cancel in the same step that
+    /// adds the question, thus no cancel lands between the check and the add.
+    ///
+    /// - Returns: What the question left behind.
+    private static func askBoundRunFromACancelledTask() async -> CancelledBoundAsk {
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
+        let sink = RecordingEventSink()
+        let context = Self.relayContext(on: RunPlane(userPresence: .interactive), sink: sink)
+        let request = ElicitationRequest(
+            message: "never asked", elicitationId: ULID(), requestedSchema: ElicitationRequestedSchema(properties: [:]))
+        let neverOpened = TestGate()
+        let asking = Task {
+            try? await neverOpened.wait()
+            return await server.answerThroughRun { try await context.elicit(request) }
+        }
+
+        asking.cancel()
+        return CancelledBoundAsk(answer: await asking.value, sink: sink)
+    }
+
+    @Test("a cancel just before the question of a bound run gives the cancel of the handler")
+    func aCancelJustBeforeTheQuestionGivesTheCancelOfTheHandler() async {
+        let ask = await Self.askBoundRunFromACancelledTask()
+
+        #expect(ask.answer == .cancel(reason: MCPServer.handlerCancelledReason))
+    }
+
+    @Test("a cancel just before the question of a bound run sends no event to the run")
+    func aCancelJustBeforeTheQuestionSendsNoEvent() async {
+        let ask = await Self.askBoundRunFromACancelledTask()
+
+        #expect(await ask.sink.events.isEmpty)
     }
 
     /// The host's handler accepts a URL-mode question, and the server holds
@@ -2771,10 +2819,10 @@ struct MCPElicitationTests {
     }
 
     /// A throw of the calling run answers a cancel that tells the server
-    /// why. `ToolContext.elicit(_:)` has no path that throws, thus the test
-    /// gives a throwing question to the seam of that call, and reads the
-    /// wire result that the handler returns to the server. Before the fix,
-    /// the cancel had no `_meta`.
+    /// why. `ToolContext.elicit(_:)` throws only `CancellationError`, thus the
+    /// test gives a question that throws another error to the seam of that
+    /// call, and reads the wire result that the handler returns to the
+    /// server. Before the fix, the cancel had no `_meta`.
     @Test("a throw of the calling run gives the server a cancel with the reason")
     func aThrowOfTheRunCancelsWithTheReason() async {
         let server = MCPTestSupport.makeServer(name: Self.serverName)
