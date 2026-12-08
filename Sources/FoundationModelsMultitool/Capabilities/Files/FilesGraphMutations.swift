@@ -39,20 +39,22 @@ struct FilesGraphMutationArguments<Input: Codable & Sendable>: Codable, Sendable
     let input: Input
 }
 
-/// The `AddFileInput` input object: the parameters of the `write` verb.
+/// The `AddFileInput` input object: the parameters of the `write` verb, with
+/// the path of the file as its id.
 struct FilesGraphAddFileInput: Codable, Sendable {
-    /// The path of the file to make.
-    let path: String
+    /// The id of the file to make: its path.
+    let id: ToolkitID
 
     /// The full content of the new file.
     let content: String
 }
 
-/// The `UpdateFileInput` input object: the parameters of the `edit` verb. A call
-/// gives the content or the edits, and not the two.
+/// The `UpdateFileInput` input object: the parameters of the `edit` verb, with
+/// the path of the file as its id. A call gives the content or the edits, and
+/// not the two.
 struct FilesGraphUpdateFileInput: Codable, Sendable {
-    /// The path of the file to change.
-    let path: String
+    /// The id of the file to change: its path.
+    let id: ToolkitID
 
     /// The full content that replaces the whole file, or `nil` for an edit.
     let content: String?
@@ -75,6 +77,17 @@ struct FilesGraphUpdateFileInput: Codable, Sendable {
 struct FilesGraphRemoveFileInput: Codable, Sendable {
     /// The path of the file to delete.
     let path: String
+}
+
+/// The `TrashFileInput` input object: the parameters of the `trash file`
+/// operation of the `files` tool, with the path of the item as its id.
+struct FilesGraphTrashFileInput: Codable, Sendable {
+    /// The id of the file or the folder to move to the Trash: its path.
+    let id: ToolkitID
+
+    /// Whether a folder that is not empty goes, with each file and folder in
+    /// it, or `nil` for an empty folder only.
+    let recursive: Bool?
 }
 
 /// The `PatchFilesInput` input object: the parameter of the `patch` verb.
@@ -174,13 +187,14 @@ extension FilesGraphResolver {
         context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphAddFileInput>
     ) async throws -> FilesGraphFile {
         let input = arguments.input
+        let path = input.id.text
         return try await write(in: context) {
-            let url = try guardedURL(of: input.path)
+            let url = try guardedURL(of: path)
             if let existing = try item(at: url) {
                 throw FilesGraphError.fileExists(reason: FilesGraphError.fileExistsReason(path: existing.path))
             }
-            try await writeContent(input.content, to: input.path, at: url)
-            return try writtenItem(at: url, path: input.path)
+            try await writeContent(input.content, to: path, at: url)
+            return try writtenItem(at: url, path: path)
         }
     }
 
@@ -201,16 +215,17 @@ extension FilesGraphResolver {
         context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphUpdateFileInput>
     ) async throws -> FilesGraphFile {
         let input = arguments.input
+        let path = input.id.text
         return try await write(in: context) {
-            let url = try existingURL(of: input.path)
+            let url = try existingURL(of: path)
             let result = try await Edit(context: self.context)
                 .call(
                     arguments: EditArguments(
-                        path: input.path, find: input.find, replace: input.replace, replacesAll: input.replacesAll,
+                        path: path, find: input.find, replace: input.replace, replacesAll: input.replacesAll,
                         occurrence: input.occurrence, content: input.content))
             try Self.require(no: result.correction)
             try Self.requireApplied(status: result.status, outcomes: result.outcomes)
-            return try writtenItem(at: url, path: input.path)
+            return try writtenItem(at: url, path: path)
         }
     }
 
@@ -257,6 +272,35 @@ extension FilesGraphResolver {
                 .call(arguments: DeleteArguments(path: input.path))
         }
         return FilesGraphRemoveFilePayload(id: ToolkitID(path), path: path, file: nil)
+    }
+
+    /// Resolves `Mutation.trashFile`: the work of the `trash file` operation
+    /// of the `files` tool, which moves a file or a folder to the macOS Trash
+    /// (the decision of the user, 2026-12-08). Finder puts it back.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The input.
+    /// - Returns: The item as it was before the move: its id, its path, its
+    ///   name and its kind. Its size and its text are those of the item in the
+    ///   Trash, when the system gives its place there.
+    /// - Throws: The refusals of ``write(in:_:)``, the `NOT_FOUND` of the
+    ///   toolkit for a path where there is nothing, and
+    ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
+    ///   operation.
+    func trashFile(
+        context: FilesGraphContext, arguments: FilesGraphMutationArguments<FilesGraphTrashFileInput>
+    ) async throws -> FilesGraphFile {
+        let input = arguments.input
+        let path = input.id.text
+        return try await write(in: context) {
+            let url = try removableURL(of: path)
+            let before = try writtenItem(at: url, path: path)
+            let result = try await TrashFile(path: path, recursive: input.recursive).execute(in: self.context)
+            try Self.require(no: result.correction)
+            let place = result.trashPath.map { URL(fileURLWithPath: $0) } ?? before.url
+            return FilesGraphFile(path: before.path, kind: before.kind, url: place)
+        }
     }
 
     /// Resolves `Mutation.patchFiles`: the work of the `patch` verb.
@@ -496,10 +540,27 @@ extension FilesGraphAPI {
     /// - Returns: The input object.
     static func addFileInput() -> SchemaType {
         Input(FilesGraphAddFileInput.self, as: "AddFileInput") {
-            InputField("path", at: \.path).description(pathDescription)
+            InputField("id", at: \.id).description(idDescription)
             InputField("content", at: \.content).description("The full content of the new file.")
         }
         .description("The file to make, and its content: the parameters of tools.files.write.")
+    }
+
+    /// The text of the description of the `id` of a file in an input.
+    static let idDescription =
+        "The id of the file: its path, relative to the session folder. A path outside the folders of the session "
+        + "gives PATH_REFUSED."
+
+    /// The `TrashFileInput` input object.
+    ///
+    /// - Returns: The input object.
+    static func trashFileInput() -> SchemaType {
+        Input(FilesGraphTrashFileInput.self, as: "TrashFileInput") {
+            InputField("id", at: \.id).description(idDescription)
+            InputField("recursive", at: \.recursive)
+                .description("Whether a folder that is not empty goes, with all it holds. None: empty only.")
+        }
+        .description("The file or the folder to move to the Trash: the parameters of trash file of tools.files.")
     }
 
     /// The `UpdateFileInput` input object.
@@ -507,7 +568,7 @@ extension FilesGraphAPI {
     /// - Returns: The input object.
     static func updateFileInput() -> SchemaType {
         Input(FilesGraphUpdateFileInput.self, as: "UpdateFileInput") {
-            InputField("path", at: \.path).description(pathDescription)
+            InputField("id", at: \.id).description(idDescription)
             InputField("content", at: \.content)
                 .description(
                     "The full content to write. The write replaces the whole file. Give the content or the edits, "
@@ -679,6 +740,13 @@ extension FilesGraphAPI {
             .description(
                 "Removes a folder, as tools.files.removeDirectory does. Gives its id and its path, or NOT_FOUND when "
                     + "nothing is at the path." + refusals),
+            Field("trashFile", at: FilesGraphResolver.trashFile) {
+                Argument("input", at: \.input).description("The file or the folder.")
+            }
+            .description(
+                "Moves a file or a folder to the macOS Trash, as trash file of tools.files does; Finder puts it back. "
+                    + "Gives the item as it was before the move, or NOT_FOUND when nothing is at the path."
+                    + refusals),
         ]
     }
 }

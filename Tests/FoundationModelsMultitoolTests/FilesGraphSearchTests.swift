@@ -65,7 +65,7 @@ struct FilesGraphSearchTests {
 
     /// Each alias of `glob` and `grep`, with its query.
     private static let aliases = [
-        ("globFiles", "glob"), ("matchFiles", "glob"), ("grepFiles", "grep"), ("searchFiles", "grep"),
+        ("globFiles", "glob"), ("matchFiles", "glob"), ("grepFiles", "grep"),
     ]
 
     /// The query that the name rewrite gives for a name.
@@ -109,8 +109,8 @@ struct FilesGraphSearchTests {
     }
 
     /// `find` names a search, never a list (catalog contract, the user
-    /// 2026-12-07). The files endpoint has no search field yet, so a `find`
-    /// name names no list (card 01M98A8VK8FJCHQJPRNJDXGEKT).
+    /// 2026-12-07): a `find` name names no list. The search of the files is
+    /// `searchFiles`, a field of its own, and not an alias of `grep`.
     @Test(
         "a name with the verb find names no list",
         arguments: [
@@ -128,7 +128,7 @@ struct FilesGraphSearchTests {
         #expect(try reply.object(alias)["files"] as? [String] == ["Sources/main.swift"])
     }
 
-    @Test("grep answers a call by each of its aliases", arguments: ["grepFiles", "searchFiles"])
+    @Test("grep answers a call by each of its aliases", arguments: ["grepFiles"])
     func grepAnswersItsAliases(alias: String) async throws {
         let reply = try await Self.sourceTree().run(#"{ \#(alias)(pattern: "help") { fileCount } }"#)
 

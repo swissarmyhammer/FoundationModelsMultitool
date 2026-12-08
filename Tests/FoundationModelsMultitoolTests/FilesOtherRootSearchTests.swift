@@ -119,10 +119,7 @@ struct FilesOtherRootSearchTests {
     ///   - setup: The session.
     /// - Returns: The paths, in text order.
     private static func treeFiles(below folder: URL, in setup: Setup) async throws -> [String] {
-        let reply = try await setup.run(
-            "query($path: String) { files(path: $path) { path kind } }", variables: ["path": .string(folder.path)])
-        try #require(reply.codes.isEmpty, "errors: \(reply.messages)")
-        return try reply.list("files").filter { $0["kind"] as? String == "FILE" }
+        try await setup.tree("{ path kind }", under: folder.path).filter { $0["kind"] as? String == "FILE" }
             .compactMap { $0["path"] as? String }.sorted()
     }
 

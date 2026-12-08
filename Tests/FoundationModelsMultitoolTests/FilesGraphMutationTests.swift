@@ -28,7 +28,8 @@ struct FilesGraphMutationTests {
     private static let concurrentWriteCount = 16
 
     /// The document that writes `a.md` with `addFile`.
-    private static let addFile = ##"mutation { addFile(input: { path: "a.md", content: "# A\n" }) { id kind text } }"##
+    private static let addFile =
+        ##"mutation { addFile(input: { path: "a.md", content: "# A\n" }) { id kind text } }"##
 
     // MARK: - addFile
 
@@ -45,7 +46,7 @@ struct FilesGraphMutationTests {
     func addFileGivesTheFile() async throws {
         let file = try await Setup().run(Self.addFile).object("addFile")
 
-        #expect([file["id"], file["kind"], file["text"]] as? [String] == ["a.md", "FILE", "# A\n"])
+        #expect([file["id"], file["kind"], file["text"] as? String] as? [String] == ["a.md", "FILE", "# A\n"])
     }
 
     @Test("addFile of a path that has a file gives FILE_EXISTS and does not replace the file")
@@ -164,7 +165,8 @@ struct FilesGraphMutationTests {
         let anchor = try #require(Hashline.taggedLines(of: Self.text).first)
 
         let file = try await setup.run(
-            #"mutation($a: [String!]) { updateFile(input: { path: "a.txt", find: $a, replace: ["bye"] }) { text } }"#,
+            #"mutation($a: [String!]) { updateFile(input: { path: "a.txt", find: $a, replace: ["bye"] }) "#
+                + "{ text } }",
             variables: ["a": .array([.string(anchor)])]
         ).object("updateFile")
 
@@ -192,7 +194,7 @@ struct FilesGraphMutationTests {
 
         let file = try await setup.run(Self.updateContent).object("updateFile")
 
-        #expect([file["id"], file["kind"], file["text"]] as? [String] == ["a.txt", "FILE", "new\n"])
+        #expect([file["id"], file["kind"], file["text"] as? String] as? [String] == ["a.txt", "FILE", "new\n"])
     }
 
     @Test("updateFile with content of a path where there is no file gives NOT_FOUND and makes no file")
@@ -696,10 +698,10 @@ struct FilesGraphMutationTests {
                 #"mutation { updateFile(input: { path: "\#(folder)/No.txt", content: "x" }) { id } }"#
             case .removeOfAnAbsentFile: #"mutation { removeFile(input: { path: "\#(folder)/No.txt" }) { id } }"#
             case .removeOfAnAbsentFolder: #"mutation { removeFolder(input: { path: "\#(folder)/No" }) { id } }"#
-            case .files: #"{ files(path: "\#(folder)/No") { id } }"#
-            case .filesInAnAbsentFolder: #"{ files(path: "\#(folder)/No/Inner") { id } }"#
-            case .filesOfAFile: #"{ files(path: "\#(folder)/a.txt") { id } }"#
-            case .filesThroughTheParent: #"{ files(path: "\#(folder)/../Locked") { id } }"#
+            case .files: #"{ files(path: "\#(folder)/No") { items { id } } }"#
+            case .filesInAnAbsentFolder: #"{ files(path: "\#(folder)/No/Inner") { items { id } } }"#
+            case .filesOfAFile: #"{ files(path: "\#(folder)/a.txt") { items { id } } }"#
+            case .filesThroughTheParent: #"{ files(path: "\#(folder)/../Locked") { items { id } } }"#
             }
         }
 
@@ -865,11 +867,18 @@ struct FilesGraphMutationTests {
         }
     }
 
-    @Test("the calls of the guard tests are all the mutations of the schema")
+    /// The mutations that the guard tests do not call: `trashFile` moves an
+    /// item to the Trash of the user, so `FilesGraphGroupTests` tests it, and
+    /// deletes the item from the Trash after each case.
+    private static let callsOutsideTheGuardTests: Set = ["trashFile"]
+
+    @Test("the calls of the guard tests and trashFile are all the mutations of the schema")
     func theCallsAreAllTheMutations() throws {
         let mutation = try #require(try buildSchema(source: Setup().graph.schema).mutationType)
 
-        #expect(try Set(mutation.fields().keys) == Set(MutationCall.allCases.map(\.rawValue)))
+        #expect(
+            try Set(mutation.fields().keys)
+                == Set(MutationCall.allCases.map(\.rawValue)).union(Self.callsOutsideTheGuardTests))
     }
 
     @Test("each mutation on a read-only session gives FILE_READ_ONLY", arguments: MutationCall.allCases)

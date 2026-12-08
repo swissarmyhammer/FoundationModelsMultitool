@@ -26,19 +26,24 @@ import GraphQL
 /// capability, so a path outside the root set of the session gives
 /// `PATH_REFUSED`.
 ///
-/// - `Query.files` gives the file tree of the session folder, in path order:
-///   each file and each folder that the ignore rules of git and the host
-///   exclude patterns do not exclude. A package is one leaf. With a `path`, it
-///   gives the items of the tree below that folder, and it refuses the paths
-///   that the `list` verb refuses.
-/// - `Query.file(path:)` gives one file, folder or package, with its size and
-///   its text, or `null` when nothing is at the path. `offset` and `limit`
-///   select the lines of the text, by the rules of the `read` verb.
+/// - `Query.files(path:filter:first:after:)` gives one page of one level of
+///   the file tree, in path order: each file and each folder that the ignore
+///   rules of git and the host exclude patterns do not exclude. A package is
+///   one leaf. With a `path`, the level is that folder, and it refuses the
+///   paths that the `list` verb refuses. The filter term `under:<folder>`
+///   gives each level below that folder.
+/// - `Query.file(id:)` gives one file, folder or package by its id, its path,
+///   or `null` when nothing is at the path. `File.text(start:end:)` gives its
+///   whole text, or the lines from `start` to `end`, by the window of the
+///   `read` verb.
+/// - `Query.searchFiles` gives a page of the hits of the search of the
+///   `files` tool.
 /// - `Query.diffs` gives each file of the work tree that differs from HEAD,
 ///   with its unified diff, and `Query.diff(path:)` gives one of them.
 /// - `Query.glob` and `Query.grep` do the work of the `glob` and `grep` verbs.
-/// - `Mutation.addFile`, `updateFile` and `removeFile` are the catalog
-///   operations of the `file` noun. `addFile` does the work of the `write` verb
+/// - `Mutation.addFile`, `updateFile`, `trashFile` and `removeFile` are the
+///   catalog operations of the `file` noun. `trashFile` moves an item to the
+///   macOS Trash with the `trash file` engine of the `files` tool. `addFile` does the work of the `write` verb
 ///   for a new file, and gives `FILE_EXISTS` for a path that has a file.
 ///   `updateFile` does the work of the `write` or the `edit` verb for a file
 ///   that is there, and `removeFile` does the work of the `delete` verb.

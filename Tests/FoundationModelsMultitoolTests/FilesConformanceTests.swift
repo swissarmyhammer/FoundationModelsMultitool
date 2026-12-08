@@ -112,7 +112,11 @@ struct FilesConformanceTests {
             tool: tool, endpoint: setup.graph, rules: FilesGraph.rules, noun: FileNames.file, columns: [.content],
             oneSided: Self.readFormat)
 
-        #expect(problems.filter { !Self.pageProblems.contains($0) && !Self.filterProblems.contains($0) } == [])
+        let known = Self.pageProblems.union(Self.filterProblems).union(Self.verbProblems)
+        #expect(problems.filter { !known.contains($0) } == [])
+        withKnownIssue("The old verbs read, write and edit take path: card 01M9B5X64DK068DCEC7DGYHW6Q") {
+            #expect(problems.filter(Self.verbProblems.contains) == [])
+        }
         withKnownIssue("Query.files and list files give no page yet: card 01M98QZ8DYPXPNPG8R693TYABS") {
             #expect(problems.filter(Self.pageProblems.contains) == [])
         }
@@ -120,6 +124,23 @@ struct FilesConformanceTests {
             #expect(problems.filter(Self.filterProblems.contains) == [])
         }
     }
+
+    /// The problems of the old check that the files break of step 3 (card
+    /// 01M9B5X64DK068DCEC7DGYHW6Q) makes: `Query.file`, `addFile` and
+    /// `updateFile` take the `id` of the group form, and the old verbs `read`,
+    /// `write` and `edit` keep `path`, `offset` and `limit` until they go at
+    /// step 5. Only these exact texts are known: each other problem fails the
+    /// test, and the known issue fails when the verbs go.
+    private static let verbProblems: Set = [
+        "The parameter limit of show file has no argument of the same name in Query.file.",
+        "The parameter offset of show file has no argument of the same name in Query.file.",
+        "The parameter path of show file has no argument of the same name in Query.file.",
+        "The argument id of Query.file has no parameter of the same name in show file.",
+        "The parameter path of add file has no input field of the same name in Mutation.addFile.",
+        "The input field id of Mutation.addFile has no parameter of the same name in add file.",
+        "The parameter path of edit file has no input field of the same name in Mutation.updateFile.",
+        "The input field id of Mutation.updateFile has no parameter of the same name in edit file.",
+    ]
 
     /// The problems of the filter check of Extras 67aeb60 (K2) that stay
     /// until the list of files takes the query text `filter` (card
@@ -156,7 +177,11 @@ struct FilesConformanceTests {
         let input = try #require(mutations[field.name]?.args["input"])
         let inputType = try #require(getNamedType(type: input.type) as? GraphQLInputObjectType)
 
-        #expect(try Set(inputType.fields().keys) == Set(FileVerbsTool.parameters(of: verb).map(\.name)))
+        // The input names the path of the file `id`, the key of the group form.
+        let fields = try inputType.fields().keys.map { name in
+            name == NounAliasTable.idParameter ? FileNames.key : name
+        }
+        #expect(try Set(fields) == Set(FileVerbsTool.parameters(of: verb).map(\.name)))
     }
 
     // MARK: - The same result on the disk

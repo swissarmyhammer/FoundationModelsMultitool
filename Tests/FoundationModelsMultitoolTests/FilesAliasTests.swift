@@ -287,10 +287,10 @@ struct FilesAliasTests {
 
     /// Each other name of a query, with its document.
     static let queryNames = [
-        ("listFiles", "files", "{ listFiles { path } }"),
-        ("allFiles", "files", "{ allFiles { path } }"),
-        ("tree", "files", "{ tree { path } }"),
-        ("fileTree", "files", "{ fileTree { path } }"),
+        ("listFiles", "files", "{ listFiles { items { path } } }"),
+        ("allFiles", "files", "{ allFiles { items { path } } }"),
+        ("tree", "files", "{ tree { items { path } } }"),
+        ("fileTree", "files", "{ fileTree { items { path } } }"),
         ("getFile", "file", #"{ getFile(id: "a.txt") { path } }"#),
         ("showFile", "file", #"{ showFile(id: "a.txt") { path } }"#),
         ("readFile", "file", #"{ readFile(id: "a.txt") { path } }"#),
