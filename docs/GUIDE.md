@@ -407,6 +407,28 @@ change too, with the `entityType` `lines` and a name such as `lines 12-14`.
 On a detached HEAD (a checkout of one commit), `tools.git.changes` reads
 HEAD itself, with no parent branch, and needs no `branch` argument.
 
+`GitGraph(root:)` is the `git` GraphQL endpoint: the same repository as a
+graph, with the session-folder scope. Nothing attaches it yet: the git
+capability does not give it in `graphQLEndpoints`. The schema is in
+`Tests/FoundationModelsMultitoolTests/Goldens/git.graphql`.
+
+- `Query.commit(ref:)` gives one `GitCommit`, or null for a ref that names no
+  commit. A commit is a node: its `parents`, its changed `files`, its `diff`
+  and the `blame` of a file at the commit are fields of it.
+- `Query.commits` gives the pages of `tools.git.log`, `Query.branches` and
+  `Query.branch(name:)` give the local branches, and `Query.changes`,
+  `Query.blame` and `Query.diff` do the work of the verbs of the same names.
+  A branch points to its `commit` and its `parent` branch. Each blame line
+  points to its `commit`.
+- `Query.status` is the working tree: its `branch`, its `head` commit, and
+  its changed `files`, each with the diff that the `files` endpoint gives.
+- Each list gives pages with `first` and `after`. The endpoint only reads: it
+  has no mutation. It has no `changes` subscription, because the git
+  capability has no watch source of the repository.
+- A path outside the session folder gives `PATH_REFUSED`, a folder in no
+  repository gives `GIT_FAILED`, and a correction of a verb gives
+  `INVALID_GIT_REQUEST`.
+
 ### Environment
 
 The environment capability is off by default. Call `withEnvironment()` on the
@@ -583,7 +605,7 @@ These are the operations that a session has as each catalog noun has them:
 | `show session` | `get`, `check` | `Query.session` | `showSession`, `getSession`, `checkSession` |
 | `add session` | `create`, `new`, `start` | `Mutation.addSession` | `add`, `create`, `new`, `createSession`, `newSession` |
 | `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` | `edit`, `update`, `change`, `rename`, `editSession`, `changeSession`, `renameSession` |
-| `remove session` | `delete`, `rm`, `del`, `archive` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `archive`, `deleteSession`, `rmSession`, `delSession`, `archiveSession` |
+| `remove session` | `delete`, `rm`, `del`, `archive`, `trash` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `archive`, `trash`, `deleteSession`, `rmSession`, `delSession`, `archiveSession`, `trashSession` |
 | `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions`, `findSessions` |
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `sessionChanges`, `sessionsChanges` |
@@ -599,7 +621,8 @@ These are the operations that a session has as each catalog noun has them:
   operation deletes a session.
 - `edit session` has the work of the old operations `rename session`,
   `pin session`, `unpin session`, `archive session` and `unarchive session`.
-  `rename` is an alias of `edit`, and `archive` is an alias of `remove`. A call
+  `rename` is an alias of `edit`, and `archive` and `trash` are aliases of
+  `remove`. A call
   of `pin session`, `unpin session` or `unarchive session` gives a corrective
   that names `edit session` with `pinned` or `archived`.
 - `show session` with no `id` gives the list. `Query.session` needs the `id`.
@@ -634,6 +657,8 @@ These are the operations that only a session has:
 | `send message` | none | `Mutation.sendMessage` | `send` |
 | `reply message` | none | `Mutation.replyMessage` | `reply` |
 | `read inbox` | none | `Query.inbox` | none |
+| none | none | `Mutation.updateMessage` | `editMessage` |
+| none | none | `Query.message` | none |
 | none | none | `Query.sessionPage` | `sessionsPage`, `pagedSessions` |
 | none | none | `Query.pinnedSessions` | none |
 | none | none | `Query.recentSessions` | none |
@@ -651,6 +676,21 @@ These are the operations that only a session has:
   the entry of a search hit.
 - `read inbox` reads the messages to the caller and marks them read. `Query.inbox`
   marks nothing.
+- `updateMessage` with `read: true` marks one message to a session read, and with
+  `upTo: true` also each unread message that came before it. A message that came
+  after it stays unread. A marked message never starts a turn. `read: false` is
+  refused, because a read message cannot become unread. A mark as read is only in
+  the endpoint: the tool has no operation for it (the user, 2026-12-08). In a call
+  of the agent, `sessionId` can name only the caller session. A device of the user
+  marks the messages of each session that it can see, and an external client
+  cannot mark a message. `updateMessage` gives the messages that the call marked
+  read; a message that was read already is not in the list.
+- `Query.message(id:sessionId:)` gives one message to a session, read or not
+  read, and marks nothing. It is null when no message to that session has the id,
+  or when you cannot see the session.
+- A read mark is one state for the account (the user, 2026-12-08). A message that
+  one device or the session marked read is read on each device: `isRead` is true
+  for each viewer, and `Query.inbox` of each device omits the message.
 
 An external session is a session of another agent, for example of Codex. The host
 reads them from its index:
@@ -687,7 +727,8 @@ The parameters have these aliases, in the tool and in the endpoint:
 | `search sessions` | `archived` | `includeArchived` |
 | a message | `to` | `address`, `target`, `recipient` |
 | a message | `message` | `text`, `content`, `body` |
-| a message | `inReplyTo` | `messageId`, `replyTo`, `id` |
+| a message | `inReplyTo` | `messageId`, `replyTo` |
+| a message | `sessionId` | `sessionID`, `session` |
 | a message | `fromSession` (only the endpoint) | `fromSessionId`, `from_session` |
 | the inbox | `sessionId` (only the endpoint) | `id`, `session` |
 | an external session | `source` | `agent`, `from` |

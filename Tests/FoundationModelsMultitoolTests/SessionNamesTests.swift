@@ -51,7 +51,7 @@ struct SessionNamesTests {
         verbs: [
             "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
             "edit": ["update", "change", "rename"], "export": ["save"], "fork": ["branch"],
-            "remove": ["delete", "rm", "del", "archive"], "search": ["grep", "find"], "tag": ["label"],
+            "remove": ["delete", "rm", "del", "archive", "trash"], "search": ["grep", "find"], "tag": ["label"],
             "untag": ["unlabel"],
         ],
         parameters: sessionParameters,
@@ -72,8 +72,8 @@ struct SessionNamesTests {
                 "tagSession": ["tag", "label", "labelSession"],
                 "untagSession": ["untag", "unlabel", "unlabelSession"],
                 "removeSession": [
-                    "remove", "delete", "rm", "del", "archive", "deleteSession", "rmSession", "delSession",
-                    "archiveSession",
+                    "remove", "delete", "rm", "del", "archive", "trash", "deleteSession", "rmSession",
+                    "delSession", "archiveSession", "trashSession",
                 ],
                 "forkSession": ["fork", "branch", "branchSession"],
             ],
@@ -99,10 +99,14 @@ struct SessionNamesTests {
         parameters: [
             "to": ["address", "target", "recipient"],
             "message": ["text", "content", "body"],
-            "inReplyTo": ["messageId", "replyTo", "id"],
+            "inReplyTo": ["messageId", "replyTo"],
             "fromSession": ["fromSessionId", "from_session"],
+            "sessionId": ["sessionID", "session"],
         ],
-        rootFields: ["Mutation": ["sendMessage": ["send"], "replyMessage": ["reply"]]])
+        rootFields: [
+            "Query": ["message": []],
+            "Mutation": ["sendMessage": ["send"], "replyMessage": ["reply"], "updateMessage": ["editMessage"]],
+        ])
 
     /// The table of the noun `externalSession`.
     private static let externalSession = NounAliasTable(
@@ -202,7 +206,7 @@ struct SessionNamesTests {
         "sessions.editSession": ["updateSession", "changeSession", "renameSession"],
         "sessions.exportSession": ["saveSession"],
         "sessions.forkSession": ["branchSession"],
-        "sessions.removeSession": ["deleteSession", "rmSession", "delSession", "archiveSession"],
+        "sessions.removeSession": ["deleteSession", "rmSession", "delSession", "archiveSession", "trashSession"],
         "sessions.searchSessions": ["grepSessions", "findSessions"],
         "sessions.tagSession": ["labelSession"],
         "sessions.untagSession": ["unlabelSession"],

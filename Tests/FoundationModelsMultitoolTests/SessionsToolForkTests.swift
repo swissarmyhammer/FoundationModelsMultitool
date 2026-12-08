@@ -185,7 +185,7 @@ struct SessionsToolForkTests {
         let directory = Fixtures.directoryWithLauncher()
         let archived = Fixtures.summary()
         directory.register(archived)
-        _ = try await directory.archive(archived.id, by: .user(clientID: Self.deviceViewer.clientId))
+        _ = try await directory.trash(archived.id, by: .user(clientID: Self.deviceViewer.clientId))
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
             try await SessionsTool(directory: directory).call(

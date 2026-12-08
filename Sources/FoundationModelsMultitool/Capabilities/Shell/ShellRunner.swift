@@ -924,3 +924,37 @@ struct ShellRunner {
         }
     }
 }
+
+// MARK: - The runner of a capability or of a tool
+
+extension ShellRunner {
+
+    /// Makes the runner of one session over a store: the runner that
+    /// `ShellCapability` and ``ShellTool`` give their verbs.
+    ///
+    /// The runner carries the store, the live view and the default directory
+    /// to the run plane.
+    ///
+    /// - Parameters:
+    ///   - store: The history and output store the runner records into.
+    ///   - sessionID: The session the runner runs commands for — see
+    ///     ``sessionID``.
+    ///   - outputChunkStream: The live view of the output a subscribed host
+    ///     reads, or `nil` to tee nothing.
+    ///   - defaultWorkingDirectory: The directory a command runs in when the
+    ///     call gives none, or `nil` for the current directory of this process.
+    ///   - runWillSpawn: The closure that each run calls before it spawns its
+    ///     child — see ``runWillSpawn``.
+    init(
+        store: ShellStore,
+        sessionID: @escaping @Sendable () -> String?,
+        outputChunkStream: ShellOutputChunkStream?,
+        defaultWorkingDirectory: URL?,
+        runWillSpawn: @escaping @Sendable (Request) -> Void
+    ) {
+        self.init(state: store.state, outputChunkStream: outputChunkStream)
+        self.defaultWorkingDirectory = defaultWorkingDirectory?.path
+        self.sessionID = sessionID
+        self.runWillSpawn = runWillSpawn
+    }
+}

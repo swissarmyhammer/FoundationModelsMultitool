@@ -112,8 +112,14 @@ public final class MCPServersGraph: GraphQLEndpoint {
         }
     }
 
-    /// The SDL of the schema.
+    /// The SDL of the schema: ``sdl``.
     public var schema: String {
+        Self.sdl
+    }
+
+    /// The static SDL of the schema. It needs no registry, thus a host reads
+    /// it with no store (the group ``catalogGroup``).
+    public static var sdl: String {
         switch MCPServersGraphAPI.builtSchema {
         case .success(let built): printSchema(schema: built.schema)
         case .failure: ""
@@ -274,7 +280,7 @@ struct MCPServersGraphResolver: Sendable {
                 cursor: arguments.after)
             return MCPServersGraphPage(
                 items: try await MCPServersGraphServer.servers(of: page.items, in: context.registry),
-                nextCursor: page.nextCursor)
+                nextCursor: page.nextCursor, unknownKeys: page.unknownKeys)
         }
     }
 

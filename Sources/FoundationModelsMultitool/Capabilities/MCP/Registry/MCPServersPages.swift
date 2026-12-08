@@ -15,7 +15,8 @@ struct MCPServerPage: Sendable {
     /// The cursor of the next page, or `nil` on the last page.
     let nextCursor: String?
 
-    /// The metadata keys of the query that no server has. A list has none.
+    /// The metadata keys of the query or of the filter that no server has.
+    /// A page that is not empty has none.
     var unknownKeys: [String] = []
 }
 
@@ -56,7 +57,8 @@ enum MCPServerList {
         let page = try FoundationModelsMetadataRegistry.SearchQuery.listPage(
             of: servers.map(MCPServerMetadata.init), filter: filter, order: nil,
             request: try PageRequest(size: limit, cursor: cursor), list: name)
-        return MCPServerPage(items: page.items.map(\.entry), nextCursor: page.nextCursor)
+        return MCPServerPage(
+            items: page.items.map(\.entry), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys)
     }
 }
 

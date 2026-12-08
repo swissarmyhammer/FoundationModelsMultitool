@@ -55,7 +55,8 @@ enum SessionsGraphState: String, Codable, CaseIterable, Sendable {
     /// The session runs no turn.
     case idle = "IDLE"
 
-    /// The session ended.
+    /// The session is archived: in the Trash of the directory
+    /// (`SessionState.trashed`). The endpoint keeps the name `ARCHIVED`.
     case archived = "ARCHIVED"
 
     /// Makes the enum value of a state of the directory.
@@ -66,7 +67,7 @@ enum SessionsGraphState: String, Codable, CaseIterable, Sendable {
         case .working: self = .working
         case .needsInput: self = .needsInput
         case .idle: self = .idle
-        case .archived: self = .archived
+        case .trashed: self = .archived
         }
     }
 
@@ -76,7 +77,7 @@ enum SessionsGraphState: String, Codable, CaseIterable, Sendable {
         case .working: .working
         case .needsInput: .needsInput
         case .idle: .idle
-        case .archived: .archived
+        case .archived: .trashed
         }
     }
 }
@@ -243,7 +244,7 @@ struct SessionsGraphSession: Sendable {
         pinned = summary.isPinned
         pinnedAt = summary.pinnedAt.map(DateTime.init)
         lastUsedAt = summary.lastUsedAt.map(DateTime.init)
-        archivedAt = summary.archivedAt.map(DateTime.init)
+        archivedAt = summary.trashedAt.map(DateTime.init)
         importedFrom = summary.importedFrom.map(SessionsGraphImportProvenance.init)
     }
 }
@@ -296,7 +297,8 @@ struct SessionsGraphMessage: Sendable {
     /// The depth of the message in its chain.
     let chainDepth: Int
 
-    /// True when the target read the message.
+    /// True when the message is read, for each viewer
+    /// (``isReadOnEachDevice(_:)``).
     let isRead: Bool
 
     /// Makes the object of a message of the directory.
@@ -312,7 +314,23 @@ struct SessionsGraphMessage: Sendable {
         inReplyTo = message.inReplyTo.map { ToolkitID($0.description) }
         sentAt = DateTime(message.sentAt)
         chainDepth = message.chainDepth
-        isRead = message.isRead
+        isRead = Self.isReadOnEachDevice(message)
+    }
+
+    /// Whether a message is read, for each device of the user and for the
+    /// session.
+    ///
+    /// The rule (the user, 2026-12-08: "Yes, one state for the account"): a
+    /// read mark is one state for the account. A message that one device or
+    /// the session marked read is read on each device. Thus the value is the
+    /// read flag of the directory, which the account has one time. This
+    /// function is the one place of the rule: each read state that the
+    /// endpoint gives comes from it.
+    ///
+    /// - Parameter message: The message of the directory.
+    /// - Returns: The read flag of the account.
+    static func isReadOnEachDevice(_ message: SessionMessage) -> Bool {
+        message.isRead
     }
 }
 
@@ -380,6 +398,15 @@ struct SessionsGraphInboxArguments: Codable, Sendable {
     let limit: Int?
 }
 
+/// The arguments of `Query.message`.
+struct SessionsGraphMessageArguments: Codable, Sendable {
+    /// The id of the message.
+    let id: ToolkitID
+
+    /// The session that got the message, in any letter case.
+    let sessionId: ToolkitID
+}
+
 // MARK: - Mutations
 
 /// The `SendOutcome` enum: what happened to a message at one target.
@@ -436,7 +463,7 @@ struct SessionsGraphReceipt: Sendable {
     init(_ receipt: SessionSendReceipt) {
         messageId = receipt.messageID.map { ToolkitID($0.description) }
         outcome = SessionsGraphOutcome(receipt.outcome)
-        reason = receipt.reason
+        reason = SessionsToolText.reason(of: receipt)
         targetID = receipt.target
     }
 }
@@ -548,6 +575,22 @@ struct SessionsGraphSendInput: Codable, Sendable {
     /// The session in which the user wrote the message, in any letter case,
     /// or `nil` when the user wrote it in no session (D199 (f)).
     let fromSession: ToolkitID?
+}
+
+/// The `UpdateMessageInput` input object of `Mutation.updateMessage`.
+struct SessionsGraphEditMessageInput: Codable, Sendable {
+    /// The id of the message to mark.
+    let id: ToolkitID
+
+    /// The session that got the message, in any letter case.
+    let sessionId: ToolkitID
+
+    /// True to mark the message read. False is refused.
+    let read: Bool
+
+    /// True to mark each unread message before the message too, or `nil`
+    /// for false.
+    let upTo: Bool?
 }
 
 /// The `ReplyMessageInput` input object of `Mutation.replyMessage`.

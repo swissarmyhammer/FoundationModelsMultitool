@@ -29,9 +29,11 @@ struct SessionsEditMergeTests {
     /// one-field operations, with `show share` as the fourth share operation.
     private static let operationCount = 23
 
-    /// The op strings that the tool does not have now.
+    /// The op strings that the tool does not have now. `edit message` is not
+    /// an operation of the tool: a mark as read is only the `updateMessage`
+    /// mutation of the endpoint (the user, 2026-12-08).
     private static let removedOps = [
-        "rename session", "pin session", "unpin session", "archive session", "unarchive session",
+        "rename session", "pin session", "unpin session", "archive session", "unarchive session", "edit message",
     ]
 
     /// The mutations that the endpoint does not have now.
@@ -58,14 +60,14 @@ struct SessionsEditMergeTests {
         let session = session ?? Fixtures.summary(title: "build fix")
         directory.register(session)
         if archived {
-            _ = try await directory.archive(session.id, by: .user(clientID: "test"))
+            _ = try await directory.trash(session.id, by: .user(clientID: "test"))
         }
         return (directory, session)
     }
 
     // MARK: - The operations
 
-    @Test("the tool has 23 operations, and none of the five one-field operations")
+    @Test("the tool has 23 operations, none of the five one-field operations, and no edit message")
     func theToolHasNoOneFieldOperation() throws {
         let opStrings = SessionsTool.operations.map(\.opString)
 
@@ -98,15 +100,19 @@ struct SessionsEditMergeTests {
         #expect(try await Fixtures.summary(of: session.id, in: renamedDirectory).title == Self.newTitle)
     }
 
-    @Test("archive session gives the answer of remove session")
-    func archiveIsAnAliasOfRemove() async throws {
+    /// The ops of the aliases of `remove session`: the old verb `archive`,
+    /// and `trash`, the verb of the shared session table of Extras.
+    static let removeAliases = ["archive session", "trash session"]
+
+    @Test("archive session and trash session give the answer of remove session", arguments: removeAliases)
+    func eachRemoveAliasIsRemove(_ aliasOp: String) async throws {
         let (archivedDirectory, session) = try await Self.directory()
         let (removedDirectory, _) = try await Self.directory(with: session)
         let fields: [(String, any ConvertibleToGeneratedContent)] = [("id", session.id.ulidString)]
 
         let archived = try await Fixtures.asCaller(in: archivedDirectory) { _ in
             try await SessionsTool(directory: archivedDirectory).call(
-                arguments: Fixtures.payload("archive session", fields))
+                arguments: Fixtures.payload(aliasOp, fields))
         }
         let removed = try await Fixtures.asCaller(in: removedDirectory) { _ in
             try await SessionsTool(directory: removedDirectory).call(
@@ -114,7 +120,7 @@ struct SessionsEditMergeTests {
         }
 
         #expect(archived == removed)
-        #expect(try await Fixtures.summary(of: session.id, in: archivedDirectory).state == .archived)
+        #expect(try await Fixtures.summary(of: session.id, in: archivedDirectory).state == .trashed)
     }
 
     // MARK: - The correctives of the old operations

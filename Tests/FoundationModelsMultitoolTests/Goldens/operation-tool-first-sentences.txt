@@ -42,3 +42,7 @@ sessions: continue external session
   Make a new session of this server from a copy of a session of another agent, which does not change.
 sessions: rebuild external session index
   Delete the index of the sessions of one other agent and build it again, so that lists and searches miss sessions until it is complete.
+shell: run shell
+  Run one shell command with /bin/sh -c: the test suite, one failing test, the build, a script, git status, git diff, or any other program.
+snapshots: take snapshot
+  Record the state of the work tree as a new checkpoint, with an optional label.

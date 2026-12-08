@@ -6,14 +6,12 @@ import FoundationModelsExtras
 import Operations
 
 extension NounAliasTable {
-    /// The verb of an operation and each alias of that verb, in the order
-    /// of the table.
+    /// A verb and each alias of that verb, in the order of the table.
     ///
-    /// - Parameter operation: An operation of the tool. The module name tells
-    ///   the type from the `OperationDefinition` of GraphQL.
+    /// - Parameter verb: The verb of an operation or of a mutation.
     /// - Returns: The verb, then its aliases.
-    func verbNames(of operation: any Operations.OperationDefinition.Type) -> [String] {
-        [operation.verb] + (verbs[operation.verb] ?? [])
+    func verbNames(of verb: String) -> [String] {
+        [verb] + (verbs[verb] ?? [])
     }
 
     /// The aliases of the endpoint field that does the work of an operation:

@@ -10,9 +10,10 @@
 // ``SessionsToolContext/answer(asCallerOf:_:)`` catches each error and gives
 // ``SessionsToolText/corrective(for:)``.
 //
-// The work of each send is in the extension of ``SessionsToolContext`` at the
-// end of this file, which the `sendMessage` and `replyMessage` mutations of
-// the `sessions` endpoint call too (MT-10).
+// The work of each send and of each mark is in the extension of
+// ``SessionsToolContext`` at the end of this file, which the `sendMessage`,
+// `replyMessage` and `updateMessage` mutations of the `sessions` endpoint call
+// too (MT-10).
 //
 // TODO(MT-7): declare the risk facts of session.md section 8.3 on each
 // operation (`send message` and `reply message` each send to another agent),
@@ -105,6 +106,56 @@ extension ReplyMessage {
 }
 
 extension SessionsToolContext {
+    /// The mark of the `updateMessage` mutation.
+    ///
+    /// - Parameters:
+    ///   - text: The text of the id of the message.
+    ///   - read: The `read` of the call. Only `true` makes a mark.
+    ///   - upTo: True to mark each unread message before the message too, or
+    ///     `nil` for false.
+    /// - Returns: The mark.
+    /// - Throws: ``SessionsRefusal`` for `read` false and for a text that is
+    ///   not a message id.
+    static func readMark(of text: String, read: Bool, upTo: Bool?) throws(SessionsRefusal) -> SessionMessageMark {
+        guard read else {
+            throw SessionsRefusal(.invalidSession, SessionsToolText.unreadMark)
+        }
+        let id = try SessionsToolInput.messageID(text)
+        return upTo == true ? .throughMessage(id) : .message(id)
+    }
+
+    /// Checks that the agent marks only the messages to its own session.
+    ///
+    /// - Parameters:
+    ///   - recipient: The session that got the messages to mark.
+    ///   - callerID: The caller session.
+    /// - Throws: ``SessionsRefusal`` when `recipient` is not the caller
+    ///   session.
+    static func requireCaller(_ recipient: ULID, callerID: ULID) throws(SessionsRefusal) {
+        guard recipient == callerID else {
+            throw SessionsRefusal(.invalidSession, SessionsToolText.notCallerMessages(recipient, callerID: callerID))
+        }
+    }
+
+    /// Marks the messages of `mark` to `recipient` read, for the
+    /// `updateMessage` mutation. A marked message never starts a turn.
+    ///
+    /// - Parameters:
+    ///   - mark: The messages to mark.
+    ///   - recipient: The session that got the messages.
+    /// - Returns: The messages that the call made read, the oldest first,
+    ///   each with its read flag set.
+    /// - Throws: `SessionDirectoryError.unknownMessage` when no message to
+    ///   `recipient` has the id of the mark, and each other error of
+    ///   `SessionDirectory.markRead(_:of:)`.
+    func markRead(_ mark: SessionMessageMark, of recipient: ULID) async throws -> [SessionMessage] {
+        try await directory.markRead(mark, of: recipient).map { message in
+            var marked = message
+            marked.isRead = true
+            return marked
+        }
+    }
+
     /// Sends `text` from `sender` to `address`, for `send message`,
     /// `reply message` and the `sendMessage` and `replyMessage` mutations.
     ///

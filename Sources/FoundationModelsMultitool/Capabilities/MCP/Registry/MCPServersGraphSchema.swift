@@ -66,7 +66,7 @@ struct MCPServersGraphAPI: API {
                     Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                         .description(firstDescription)
                     Argument("after", at: \.after).description(afterDescription)
-                    Argument(CatalogListFilter.filterArgument, at: \.filter).description(MCPServerList.filterText)
+                    Argument(PageList.filterArgument, at: \.filter).description(MCPServerList.filterText)
                 }
                 .description(
                     "One page of the MCP servers of this Mac that match the filter, in their stored order. "
@@ -209,6 +209,8 @@ struct MCPServersGraphAPI: API {
         Type(MCPServersGraphPage.self, as: "MCPServerPage") {
             Field("items", at: \.items).description("The servers of the page.")
             Field("nextCursor", at: \.nextCursor).description("The cursor of the next page, or null on the last page.")
+            Field(GraphQLPage.unknownKeysField, at: \.unknownKeys)
+                .description("The keys of the filter that no server has. Show them when the page is empty.")
         }
         .description("One page of the MCP servers.")
     }

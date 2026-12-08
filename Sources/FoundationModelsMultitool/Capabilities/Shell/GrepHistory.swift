@@ -36,31 +36,22 @@ import FoundationModels
 struct GrepHistoryArguments {
 
     /// The regular expression, or the exact text when `literal` is `true`.
-    @Guide(
-        description:
-            "The regular expression to match against the captured output. With literal true it is "
-            + "matched as exact text instead, thus no escaping is needed.")
+    @Guide(description: ShellParameterText.pattern)
     var pattern: String
 
     /// `true` to match `pattern` as exact text, or `nil` for a regular
     /// expression.
-    @Guide(
-        description:
-            "Match the pattern as exact text instead of as a regular expression. Omit it for a "
-            + "regular expression.")
+    @Guide(description: ShellParameterText.literal)
     var literal: Bool?
 
     /// The completion token to search inside, or `nil` for each command of
     /// this session.
-    @Guide(
-        description:
-            "The completion token of one command to search inside. Omit it to search every "
-            + "command of this session.")
+    @Guide(description: ShellParameterText.searchCommandID)
     var commandID: String?
 
     /// The cap on the matches that come back, or `nil` for the cap of the
     /// store.
-    @Guide(description: "The most matches to answer with. Omit it for the default cap.")
+    @Guide(description: ShellParameterText.limit)
     var limit: Int?
 }
 

@@ -155,7 +155,8 @@ enum SessionsToolText {
     /// - Returns: The line.
     private static func line(for summary: SessionSummary, callerID: ULID?) -> String {
         let facts: [SessionsToolLine?] = [
-            "\(word: summary.kind.rawValue)", "\(word: summary.state.rawValue)", "short id \(word: summary.shortID)",
+            "\(word: summary.kind.rawValue)", "\(word: SessionsToolInput.stateName(of: summary.state))",
+            "short id \(word: summary.shortID)",
             "slug \(word: summary.slug)",
             summary.isPinned ? "pinned" : nil,
             summary.parentID.map { "parent \($0)" },
@@ -186,7 +187,7 @@ enum SessionsToolText {
             singleLine(
                 """
                 Session \(heading(of: summary, callerID: callerID)): \(word: summary.kind.rawValue), \
-                \(word: summary.state.rawValue)
+                \(word: SessionsToolInput.stateName(of: summary.state))
                 """),
             singleLine("Agent: \(agent(of: summary))"),
             singleLine("Folder: \(word: summary.workingDirectory.path)"),
@@ -368,8 +369,12 @@ enum SessionsToolText {
                 This server cannot start a session: it has no launcher. Give the work to a live session instead. \
                 \(findSessionSentence)
                 """
-        case .archivedSession(let id):
+        case .trashedSession(let id):
             return "The session \(id.ulidString) is archived, so this call cannot use it. Unarchive it first."
+        case .notInTrash(let id):
+            return "The session \(id.ulidString) is not archived, so this call cannot delete it. Nothing changed."
+        case .liveSession(let id):
+            return "The session \(id.ulidString) is live, so this call cannot delete it. Nothing changed."
         case .forkCutOutOfRange:
             return "The cut of the fork is not in the history of the session. Fork at the last completed turn instead."
         case .forkUnsupported:

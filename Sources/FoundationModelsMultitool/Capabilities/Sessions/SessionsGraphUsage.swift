@@ -35,7 +35,7 @@ extension SessionsGraphResolver {
     func pinnedSessions(
         context: SessionsGraphContext, arguments _: NoArguments
     ) async throws -> [SessionsGraphSession] {
-        let query = SessionQuery(pinned: true, includesRecorded: true, order: .pinOrder)
+        let query = SessionQuery(pinned: true, trashed: nil, includesRecorded: true, order: .pinOrder)
         return try await context.sessions.sessions(matching: query).map(SessionsGraphSession.init)
     }
 
@@ -75,7 +75,7 @@ extension SessionsGraphResolver {
         context: SessionsGraphContext, arguments: SessionsGraphRecentArguments
     ) async throws -> [SessionsGraphSession] {
         let query = SessionQuery(
-            pinned: false, includesRecorded: true, order: .lastUsedFirst,
+            pinned: false, trashed: nil, includesRecorded: true, order: .lastUsedFirst,
             limit: SessionsToolInput.listLimit(arguments.limit))
         return try await context.sessions.sessions(matching: query)
             .filter { $0.lastUsedAt != nil }

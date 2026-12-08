@@ -78,9 +78,10 @@
 // each request handler in a task of its own. It cancels that task when the
 // server cancels the question, and when the client closes; the close waits
 // for the end of each handler. Thus the answer ends at once on the cancel,
-// and the question ends where it is held: the run of a bound context gets a
-// cancel with `handlerCancelledReason`, the host's handler gets the cancel of
-// its task, and a held URL flow of the handler ends. swift-sdk sends no
+// and the question ends where it is held: the run plane of a bound context
+// ends the question of the run with a cancel that gives
+// `RunPlane.taskCancelledReason`, the host's handler gets the cancel of its
+// task, and a held URL flow of the handler ends. swift-sdk sends no
 // response for a cancelled handler.
 //
 // **The relay of the completion.** The `DropObservingTransport` of the
@@ -176,15 +177,14 @@ extension MCPServer {
     /// that came before this call starts no answerer. A later cancel reaches
     /// the answerer, and ends the question there:
     ///
-    /// - The run of a bound context gets a cancel through
-    ///   `ToolContext.endElicitation(_:with:)`: the sink of the question gets
-    ///   the end, the run resumes, and the lease of its call is work again.
-    ///   A cancel that came before the question goes to the run opens no
-    ///   question. One gap stays: a cancel between that check and the add of
-    ///   the question in the run plane does not find the question, and then
-    ///   the question stays open until the run ends it. Only
-    ///   `RunPlane.awaitAnswer` of FoundationModelsExtras can close this gap,
-    ///   with a check of the cancel when it adds the question.
+    /// - The run of a bound context gets a cancel from its run plane:
+    ///   `ToolContext.elicit(_:)` ends the question with a cancel that gives
+    ///   `RunPlane.taskCancelledReason`, the sink of the question gets the
+    ///   end, the run resumes, and the lease of its call is work again. A
+    ///   cancel that came before the question goes to the run opens no
+    ///   question and sends no event: the run plane checks the cancel in the
+    ///   same step that adds the question, thus no cancel lands between the
+    ///   check and the add.
     /// - The host's handler gets the cancel of its task. A handler that does
     ///   not stop on it ends later, and its answer has no effect.
     /// - A URL flow that this actor holds for the host's handler ends: it
@@ -314,7 +314,7 @@ extension MCPServer {
             lease?.suspend()
             defer { lease?.resume() }
             guard let urlElicitationId else {
-                return await elicitEndingOnCancel(request, through: context)
+                return await elicit(request, through: context)
             }
             guard
                 await openContextElicitation(
@@ -330,7 +330,7 @@ extension MCPServer {
                     pendingContextElicitations.removeValue(forKey: urlElicitationId)
                 }
             }
-            return await elicitEndingOnCancel(request, through: context)
+            return await elicit(request, through: context)
         }
         guard let elicitationHandler else {
             return cancelWithNoAnswerer()
@@ -341,42 +341,6 @@ extension MCPServer {
         }
         return await awaitHostCompletion(of: urlElicitationId, id: request.elicitationId, generation: generation)
             ?? response
-    }
-
-    /// Suspends the calling run on `request` through `context`, as
-    /// ``elicit(_:through:)`` does, and ends the question of the run with a
-    /// cancel when the calling task is cancelled.
-    ///
-    /// A task that is cancelled already gets the cancel at once, and the
-    /// question does not go to the run: the end of a question that the run
-    /// plane does not hold yet finds nothing. A cancel after this check and
-    /// before the run plane adds the question does not find it either; see
-    /// ``answerElicitation(parameters:generation:)``.
-    ///
-    /// The run plane waits for the answer in a task of its own, which a
-    /// cancel of this task does not end. Thus the cancel ends the question
-    /// through `ToolContext.endElicitation(_:with:)`: the sink of the question
-    /// gets the end, and the run resumes with the cancel. A question that
-    /// already has an answer does not change.
-    ///
-    /// - Parameters:
-    ///   - request: The decoded request.
-    ///   - context: The context of the calling run.
-    /// - Returns: The answer of the user, or the cancel.
-    private func elicitEndingOnCancel(
-        _ request: ElicitationRequest, through context: ToolContext
-    ) async -> ElicitationResponse {
-        guard !Task.isCancelled else {
-            return .cancel(reason: Self.handlerCancelledReason)
-        }
-        return await withTaskCancellationHandler {
-            await elicit(request, through: context)
-        } onCancel: {
-            Task {
-                await context.endElicitation(
-                    request.elicitationId, with: .cancel(reason: Self.handlerCancelledReason))
-            }
-        }
     }
 
     /// The context of the call that a server elicitation belongs to, or
@@ -599,6 +563,9 @@ extension MCPServer {
 
     /// Suspends the calling run on `request` through `context` — case 1.
     ///
+    /// A cancel of the calling task ends the question in the run plane, and
+    /// the answer is the cancel of ``answerThroughRun(_:)``.
+    ///
     /// - Parameters:
     ///   - request: The decoded request.
     ///   - context: The context of the calling run.
@@ -608,13 +575,17 @@ extension MCPServer {
     }
 
     /// The answer that `ask` gives, or a cancel when `ask` throws.
-    /// `ToolContext.elicit(_:)` never throws today; a throw, should one ever
-    /// come, answers `cancel` with ``runFailedReason`` rather than an error
+    ///
+    /// `ToolContext.elicit(_:)` throws `CancellationError` when the calling
+    /// task is cancelled: the client cancelled the handler of the question.
+    /// That throw answers `cancel` with ``handlerCancelledReason``, the
+    /// reason of the cancel of ``answerElicitation(parameters:generation:)``.
+    /// It is not a failure, thus it writes no log record here. Each other
+    /// throw answers `cancel` with ``runFailedReason`` rather than an error
     /// into the transport.
     ///
-    /// Internal, for `@testable import`: `ToolContext` is a struct whose
-    /// `elicit(_:)` has no path that throws, thus a test reaches the
-    /// cancel of a throw only through this function.
+    /// Internal, for `@testable import`: a test gives a question that throws
+    /// to this function, and a task that is cancelled before it asks.
     ///
     /// - Parameter ask: The question to the calling run.
     /// - Returns: The answer of `ask`, or the cancel of its throw.
@@ -623,6 +594,8 @@ extension MCPServer {
     ) async -> ElicitationResponse {
         do {
             return try await ask()
+        } catch is CancellationError {
+            return .cancel(reason: Self.handlerCancelledReason)
         } catch {
             record(
                 .mcpElicitationThroughRunFailed, level: .warning,
@@ -635,9 +608,12 @@ extension MCPServer {
 
     /// The reason of the cancel when the client cancelled the handler of a
     /// question: the answer of ``answerElicitation(parameters:generation:)``,
-    /// the end of the question of a bound run, and the end of a held URL flow.
+    /// the answer of ``answerThroughRun(_:)`` when the question of a bound
+    /// run throws `CancellationError`, and the end of a held URL flow.
     /// swift-sdk sends no response for a cancelled handler, so this reason
-    /// does not go to the server. The run and the sink of the question get it.
+    /// does not go to the server. The question of a bound run ends in its run
+    /// plane with `RunPlane.taskCancelledReason`, thus its run and its sink
+    /// get that reason, not this one.
     static let handlerCancelledReason = "the client cancelled the handler of the question"
 
     /// The reason of the cancel of a request that arrives after this actor

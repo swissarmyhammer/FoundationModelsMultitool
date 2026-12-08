@@ -11,8 +11,10 @@ import FoundationModels
 import FoundationModelsHooks
 
 /// One checkpoint: a recorded change of the work tree.
+///
+/// The value is `Encodable`, thus a result that holds it can be JSON text.
 @Generable(description: "one checkpoint: a recorded change of the work tree.")
-struct SnapshotCheckpoint: Equatable {
+struct SnapshotCheckpoint: Equatable, Encodable {
 
     /// The position of the checkpoint, from 1 for the oldest checkpoint.
     @Guide(description: "The position of the checkpoint, from 1 for the oldest checkpoint.")

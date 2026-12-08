@@ -77,6 +77,17 @@ struct SessionsConformanceTests {
         "The argument first of Query.sessions has no alias limit.",
     ]
 
+    /// The problems of the filter check of Extras 67aeb60 (K2) that stay
+    /// until `list sessions` takes the query text `filter` (card
+    /// 01M974KAJK61GNCH94T5AQ3YH1). Only these exact texts are known: each
+    /// other problem fails the test, and the known issue fails when the
+    /// filter comes.
+    private static let filterProblems: Set = [
+        "The operation list sessions has no parameter filter.",
+        "The field Query.sessions has no argument filter.",
+        "The field unknownKeys of SessionPage is not [String!]!.",
+    ]
+
     @Test("the tool and the endpoint conform to the catalog contract of the noun session")
     func theNounConforms() async throws {
         // The check sends each mutation of `ownAccess`, so this directory is
@@ -89,18 +100,22 @@ struct SessionsConformanceTests {
             noun: SessionNames.session, columns: [], oneSided: Self.oneSided, hostMakesKey: true,
             ownAccess: Self.ownAccess)
 
-        #expect(problems.filter { $0 != Self.filterObjectProblem && !Self.pageProblems.contains($0) } == [])
+        let known = Self.pageProblems.union(Self.filterProblems)
+        #expect(problems.filter { $0 != Self.filterObjectProblem && !known.contains($0) } == [])
         withKnownIssue("Query.sessions gives no page yet: card 01M98A8HVE0Z6WPPV6E1FF5WEC") {
             #expect(problems.filter(Self.pageProblems.contains) == [])
+        }
+        withKnownIssue("list sessions: no filter yet, card 01M974KAJK61GNCH94T5AQ3YH1") {
+            #expect(problems.filter(Self.filterProblems.contains) == [])
         }
     }
 
     /// `read inbox` is a name that the catalog contract does not have (rule
-    /// 5: a message is a noun, and there is no `read inbox`). It stays until
-    /// `edit message` can mark some messages read: card
-    /// 01M98NHYXFFSG17Z78911DP6EW, which waits for the `markRead(_:of:)` of the
-    /// Router and Extras (decision of the coordinator, 2026-12-07, option A).
-    @Test("read inbox is a stated name outside the contract, until edit message comes")
+    /// 5: a message is a noun, and there is no `read inbox`). It stays: it is
+    /// the one way of the tool to read and mark its inbox, because a mark of
+    /// some messages is only the `updateMessage` mutation of the endpoint (the
+    /// user, 2026-12-08). Card 01M98NHYXFFSG17Z78911DP6EW.
+    @Test("read inbox is a stated name outside the contract")
     func readInboxIsAStatedName() throws {
         let opStrings = try SessionsTool(directory: InMemorySessionDirectory()).operationDescriptors.map(\.opString)
 

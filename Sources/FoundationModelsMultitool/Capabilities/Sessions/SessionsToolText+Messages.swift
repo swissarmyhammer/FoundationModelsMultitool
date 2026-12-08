@@ -1,6 +1,7 @@
 // The text of the message operations of the `sessions` tool: the answers of
 // `send message` and `reply message`, and their correctives (session.md
-// sections 8.2, 9 and 10).
+// sections 8.2, 9 and 10), and the correctives of the `updateMessage`
+// mutation of the endpoint.
 //
 // The answer gives one line for each receipt of the directory. When no target
 // took the message, the answer is a corrective: it says so first, and each
@@ -11,10 +12,25 @@ import FoundationModelsExtras
 import ULID
 
 extension SessionsToolText {
-    /// The note of a `sent` receipt to an archived target (D204). The
-    /// directory does not refuse an archived target: the message waits in its
-    /// inbox.
+    /// The note of a `sent` receipt to an archived target (D204), as the
+    /// tool and the endpoint give it. The directory does not refuse an
+    /// archived target: the message waits in its inbox.
     static let archivedReason = "archived"
+
+    /// The note that the directory gives to a `sent` receipt to a target in
+    /// its Trash. The tool and the endpoint give ``archivedReason`` in its
+    /// place.
+    static let trashedReason = "trashed"
+
+    /// The reason or the note of `receipt`, as the tool and the endpoint give
+    /// it: ``archivedReason`` for the note ``trashedReason`` of the
+    /// directory, and each other reason as the directory gives it.
+    ///
+    /// - Parameter receipt: The receipt of the directory.
+    /// - Returns: The reason, or `nil` when the receipt has no reason.
+    static func reason(of receipt: SessionSendReceipt) -> String? {
+        receipt.reason == trashedReason ? archivedReason : receipt.reason
+    }
 
     /// The sentence of a `sent` receipt with the note ``archivedReason``: the
     /// message waits in the inbox of the archived session (D204).
@@ -155,6 +171,26 @@ extension SessionsToolText {
         """
     }
 
+    /// The corrective of a mark with `read` false: no call makes a message
+    /// unread.
+    static let unreadMark = """
+        read false is not permitted: a read message cannot become unread. Give read true to mark a message read.
+        """
+
+    /// The corrective of a mark by the agent of the messages to a session
+    /// that is not its caller session.
+    ///
+    /// - Parameters:
+    ///   - recipient: The session that `sessionId` names.
+    ///   - callerID: The caller session.
+    /// - Returns: The corrective, which names the caller session.
+    static func notCallerMessages(_ recipient: ULID, callerID: ULID) -> String {
+        """
+        sessionId is \(recipient.ulidString), but you can mark only the messages to your own session \
+        \(callerID.ulidString). Remove sessionId, or give the id of your own session.
+        """
+    }
+
     /// The corrective of a reply to a message from the user.
     ///
     /// - Parameter id: The id of the message.
@@ -184,7 +220,7 @@ extension SessionsToolText {
             return "- Started \(session) with the message as its first message. \(startSentence)\(messageID)"
         case .refused:
             let refuser: SessionsToolLine = receipt.target.map { " by session \($0)" } ?? ""
-            let reason: SessionsToolLine = receipt.reason.map { "\($0)" } ?? "\(own: noReason)"
+            let reason: SessionsToolLine = Self.reason(of: receipt).map { "\($0)" } ?? "\(own: noReason)"
             return singleLine("- Refused\(refuser): \(reason)")
         case .sent:
             let written =
@@ -199,6 +235,6 @@ extension SessionsToolText {
     /// - Parameter receipt: The `sent` receipt.
     /// - Returns: The note with a space before it, or an empty text.
     private static func note(of receipt: SessionSendReceipt) -> String {
-        receipt.reason == archivedReason ? " \(archivedNoteSentence)" : ""
+        reason(of: receipt) == archivedReason ? " \(archivedNoteSentence)" : ""
     }
 }

@@ -313,9 +313,9 @@ struct SessionsErrorCodeTests {
         full.register(owned)
         full.register(hidden)
         if call.contains(Self.unarchiveField) {
-            _ = try await empty.archive(owned.id, by: .user(clientID: "test"))
-            _ = try await full.archive(owned.id, by: .user(clientID: "test"))
-            _ = try await full.archive(hidden.id, by: .user(clientID: "test"))
+            _ = try await empty.trash(owned.id, by: .user(clientID: "test"))
+            _ = try await full.trash(owned.id, by: .user(clientID: "test"))
+            _ = try await full.trash(hidden.id, by: .user(clientID: "test"))
         }
 
         let missingReply = try await GraphQLReply.run(
