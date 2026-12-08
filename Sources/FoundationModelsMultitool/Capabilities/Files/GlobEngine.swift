@@ -43,8 +43,8 @@ struct GlobMatches: Encodable, Sendable {
 /// The outcome of one glob: either the matches or a corrective message.
 ///
 /// The engine follows the upstream *return-don't-throw* convention (the same
-/// convention ``PathViolation`` and ``ParseFailure`` embody): an over-length
-/// pattern, an invalid glob, an unscoped broad pattern, a rejected search
+/// convention ``PathViolation`` and ``ParseFailure`` embody): an invalid
+/// glob, an unscoped broad pattern, a rejected search
 /// root, or a missing directory is surfaced as a ``corrective(_:)`` message
 /// the model reads and acts on within the same answer. The engine never
 /// throws it. A thrown error ends the answer. Thus every recoverable
@@ -71,7 +71,7 @@ enum GlobOutput: CorrectiveEncodable, Sendable {
 
 /// Finds files whose relative path matches a glob pattern, newest first.
 ///
-/// The engine validates the pattern (length, syntax, and — when the walk is
+/// The engine validates the pattern (syntax, and — when the walk is
 /// unscoped by a `path` — the broad-pattern guard), resolves and bounds the
 /// search root through the context's ``PathGuard`` (refusing the filesystem
 /// root), enumerates candidate files (via the libgit2 listing of the
@@ -92,9 +92,6 @@ struct GlobEngine: Sendable {
     /// The default maximum number of matching files returned, matching the Rust `files` tool.
     static let defaultMaximumResults = 10_000
 
-    /// The maximum accepted pattern length in characters, matching the Rust `files` tool.
-    private static let maximumPatternLength = 1000
-
     /// The maximum number of matching files this engine returns before capping.
     private let maximumResults: Int
 
@@ -111,7 +108,7 @@ struct GlobEngine: Sendable {
 
     /// Finds the files matching `pattern` and returns them newest first, or a corrective message.
     ///
-    /// Validates the pattern length, the pattern syntax, and — when `path` is
+    /// Validates the pattern syntax and — when `path` is
     /// `nil` — the broad-pattern guard; resolves and bounds the search root
     /// through `context`'s ``PathGuard`` (refusing the filesystem root and a
     /// nonexistent directory); enumerates candidate files; matches each against
@@ -182,13 +179,13 @@ struct GlobEngine: Sendable {
 
     /// Validates and compiles the pattern and resolves the search root, or rejects.
     ///
-    /// Holds *all* of the pre-search branching — the length cap, the
-    /// broad-pattern guard, glob compilation, and search-root resolution — so
-    /// the caller is left with a single success/failure fork ahead of the walk
-    /// rather than four checks interleaved with it.
+    /// Holds *all* of the pre-search branching — the broad-pattern guard,
+    /// glob compilation, and search-root resolution — so the caller is left
+    /// with a single success/failure fork ahead of the walk rather than three
+    /// checks interleaved with it.
     ///
     /// Checks run in that order and stop at the first failure, because a
-    /// corrective is one message: reporting the length cap *and* a bad search
+    /// corrective is one message: reporting a broad pattern *and* a bad search
     /// root would be one message the model cannot act on cleanly.
     ///
     /// - Parameters:
@@ -202,9 +199,6 @@ struct GlobEngine: Sendable {
         path: String?,
         in context: FileContext
     ) -> Result<PreparedSearch, Rejection> {
-        guard pattern.count <= maximumPatternLength else {
-            return .failure(Rejection(correctiveMessage: patternTooLongMessage))
-        }
         guard path != nil || !isBroad(pattern) else {
             return .failure(Rejection(correctiveMessage: broadPatternMessage(pattern)))
         }
@@ -385,11 +379,6 @@ struct GlobEngine: Sendable {
     }
 
     // MARK: Corrective messages
-
-    /// The corrective message naming the pattern-length cap.
-    private static var patternTooLongMessage: String {
-        "The `pattern` parameter must be at most \(maximumPatternLength) characters."
-    }
 
     /// A corrective message telling the caller to scope a broad pattern with a `path`.
     ///

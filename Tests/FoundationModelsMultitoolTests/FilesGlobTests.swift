@@ -24,14 +24,14 @@ import Testing
 /// in both directions, strict mtime-descending order with explicitly set
 /// file dates, the honest `capped` flag through an injected small
 /// `maxResults`, the nonexistent-directory correction, the
-/// outside-the-root path correction, the pattern-too-long correction, and
-/// the invalid-glob-syntax correction.
+/// outside-the-root path correction, a long pattern that parses and finds
+/// its file, and the invalid-glob-syntax correction.
 @Suite(.ownsTemporaryDirectories) struct FilesGlobTests {
     // MARK: Test scaffolding
 
-    /// The pattern-length cap the engine enforces, as the corrective message
-    /// names it.
-    private static let patternLengthCap = 1000
+    /// The pattern length of the Rust `files` tool, in characters. The verb
+    /// has no length rule, thus a longer pattern that parses is a search.
+    private static let rustPatternLength = 1000
 
     /// The small result cap that makes five files overflow the cap.
     private static let smallResultCap = 2
@@ -325,17 +325,17 @@ import Testing
         #expect(!correction.isEmpty)
     }
 
-    /// A pattern past the length cap comes back as a correction that names
-    /// the cap.
-    @Test func patternTooLongIsCorrective() async throws {
+    /// A pattern longer than the pattern length of the Rust tool that parses
+    /// is a search: the run of `*` before `.txt` finds the file.
+    @Test func longPatternThatParsesFindsTheFile() async throws {
         let root = Self.makeDirectory()
-        let pattern = String(repeating: "a", count: Self.patternLengthCap + 1)
+        try Self.write("long.txt", in: root)
+        let pattern = String(repeating: "*", count: Self.rustPatternLength) + ".txt"
 
         let result = try await Self.makeVerb(root: root)
             .call(arguments: GlobArguments(pattern: pattern, path: root.path))
-        let correction = try #require(result.correction)
 
-        #expect(correction.contains("\(Self.patternLengthCap)"))
+        #expect(result.files == ["long.txt"])
     }
 
     /// A pattern that is not valid glob syntax comes back as a correction.

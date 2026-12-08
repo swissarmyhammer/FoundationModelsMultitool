@@ -24,8 +24,8 @@ import Testing
 /// Behavioral tests for the `tools.files.write` verb.
 ///
 /// Every case of the sibling `write file` suite is here: writing a new file
-/// and overwriting an existing one; the blank-path correction; the
-/// content-size cap (rejected one byte over, accepted exactly at the cap);
+/// and overwriting an existing one; the blank-path correction; content
+/// past the 10 MiB of the Rust tool, written whole;
 /// the read-only-target correction; temp-file cleanup on both a write
 /// failure and a rename failure, with a directory scan proving no `.tmp.*`
 /// files remain; unicode and empty content; permission preservation on
@@ -37,8 +37,9 @@ import Testing
 @Suite(.ownsTemporaryDirectories) struct FilesWriteTests {
     // MARK: Test scaffolding
 
-    /// The content-size cap in bytes, matching the verb's cap (10 MiB).
-    private static let contentByteCap = 10 * 1024 * 1024
+    /// The content size cap of the Rust `files` tool, in bytes (10 MiB). The
+    /// verb has no size rule, thus content past it is written.
+    private static let rustContentByteCount = 10 * 1024 * 1024
 
     /// The permissions of a file the owner cannot write.
     private static let readOnlyFileMode = 0o444
@@ -120,34 +121,19 @@ import Testing
         #expect(!message.isEmpty)
     }
 
-    // MARK: Content-size cap
+    // MARK: Large content
 
-    /// Content one byte over the cap comes back as a correction and creates
-    /// no file.
-    @Test func contentOneByteOverCapIsCorrective() async throws {
+    /// Content one byte past the content size of the Rust tool, in a file
+    /// inside the session folder, is written whole.
+    @Test func contentPastTheRustSizeIsWrittenWhole() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
-        let path = root.appendingPathComponent("big.txt", isDirectory: false).path
+        let path = root.appendingPathComponent("large.txt", isDirectory: false).path
         let context = FileContext(root: root)
-        let oversized = String(repeating: "a", count: Self.contentByteCap + 1)
+        let large = String(repeating: "a", count: Self.rustContentByteCount + 1)
 
-        let result = try await Self.write(path: path, content: oversized, in: context)
-        let message = try #require(result.correction)
+        let result = try await Self.write(path: path, content: large, in: context)
 
-        #expect(message.contains("content"))
-        #expect(!FileManager.default.fileExists(atPath: path), "an over-cap write must not create the file")
-    }
-
-    /// Content exactly at the cap is accepted and written whole.
-    @Test func contentExactlyAtCapIsAccepted() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
-        let path = root.appendingPathComponent("atcap.txt", isDirectory: false).path
-        let context = FileContext(root: root)
-        let atCap = String(repeating: "a", count: Self.contentByteCap)
-
-        let result = try await Self.write(path: path, content: atCap, in: context)
-
-        #expect(result.correction == nil)
-        #expect(result.bytesWritten == Self.contentByteCap)
+        #expect(result.bytesWritten == Self.rustContentByteCount + 1)
     }
 
     // MARK: Read-only target

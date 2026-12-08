@@ -290,7 +290,7 @@ extension Edit {
     }
 
     /// Replaces the whole file with the work of the `write` verb: the same
-    /// size cap, the same atomic write, and the same change record.
+    /// atomic write and the same change record.
     ///
     /// - Parameters:
     ///   - content: the full content.

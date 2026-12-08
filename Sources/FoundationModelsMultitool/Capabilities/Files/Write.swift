@@ -18,7 +18,7 @@
 // surface path renders as `tools.files.write`.
 //
 // A write the verb cannot make stays IN BAND, as a `correction` beside
-// empty envelope fields. It is never thrown: an over-cap content, a path
+// empty envelope fields. It is never thrown: a path
 // outside the root, a read-only target, a read-only session, and a failed
 // write are each a mistake the model corrects inside the same answer. A
 // thrown error would end the answer instead.
@@ -72,42 +72,6 @@ struct WriteResult {
 
 extension Write {
 
-    // MARK: Content-size cap
-
-    /// The number of bytes in one kibibyte (`1024`).
-    private static let bytesPerKibibyte = 1024
-
-    /// The number of kibibytes in one mebibyte (`1024`).
-    private static let kibibytesPerMebibyte = 1024
-
-    /// The number of bytes in one mebibyte, as the product of the two
-    /// named binary factors.
-    private static let bytesPerMebibyte = bytesPerKibibyte * kibibytesPerMebibyte
-
-    /// The maximum accepted content size in mebibytes, matching the Rust `files` tool.
-    private static let maximumContentMebibytes = 10
-
-    /// The maximum accepted content size in UTF-8 bytes (the 10 MiB write cap).
-    private static let maximumContentByteCount = maximumContentMebibytes * bytesPerMebibyte
-
-    /// A corrective message when `content` exceeds the size cap, or `nil` when acceptable.
-    ///
-    /// The size is measured in UTF-8 bytes — the bytes actually written —
-    /// thus a multi-byte scalar counts as its encoded length. Content
-    /// exactly at the cap is accepted; only content strictly larger is
-    /// rejected.
-    ///
-    /// - Parameter content: the content to check.
-    /// - Returns: the ``overSizeMessage`` when `content` is over the cap, else `nil`.
-    private static func contentSizeViolation(content: String) -> String? {
-        content.utf8.count > maximumContentByteCount ? overSizeMessage : nil
-    }
-
-    /// The corrective message naming the content-size cap.
-    private static var overSizeMessage: String {
-        "The `content` parameter must be at most \(maximumContentMebibytes) MiB (\(maximumContentByteCount) bytes)."
-    }
-
     // MARK: Corrective messages
 
     /// The corrective message for a write on a read-only session.
@@ -158,8 +122,8 @@ extension Write {
     /// Writes the content and answers the envelope, or the correction that
     /// says why nothing was written.
     ///
-    /// Rejects a read-only session, then over-cap content, then validates
-    /// the path via the context's ``PathGuard`` for a write, then writes
+    /// Rejects a read-only session, then validates the path via the
+    /// context's ``PathGuard`` for a write, then writes
     /// the UTF-8 content through ``AtomicWriter``. When the session's
     /// ``FileChangeJournal`` records, or the call has an ambient context, the
     /// change is captured before the write (the overwritten text is gone
@@ -168,7 +132,7 @@ extension Write {
     /// records, it also delivers the change to the session as one `.progress`
     /// event, or keeps it for a drain on a bare session. Each recoverable failure comes
     /// back as the `correction` field of the result; nothing here throws for
-    /// an over-cap content, a bad path, or a failed write.
+    /// a bad path or a failed write.
     ///
     /// **The ambient context is read one time, at the start.** eventplan.md
     /// § "The ambient context" makes that rule mandatory: work that inherits
@@ -201,9 +165,6 @@ extension Write {
     ) async throws -> WriteResult {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
-        if let message = Self.contentSizeViolation(content: arguments.content) {
-            return Self.corrective(message)
-        }
 
         let outcome: Result<WriteResult, AtomicWriter.DestinationExistsError> = await context.pathGuard
             .validate(arguments.path, for: .write)
@@ -260,7 +221,7 @@ extension Write {
 /// intervening read. The path is bounded through the session's
 /// ``PathGuard``, and the session's ``FileChangeJournal`` delivers the
 /// change to the session when it is recording. Under an ambient context, the
-/// journal also posts the display diff of the change to the client. Content over the 10 MiB cap, a path
+/// journal also posts the display diff of the change to the client. A path
 /// outside the root, a read-only target, a read-only session, and a
 /// failed write each come back as a `correction` rather than as an error.
 ///
@@ -283,7 +244,7 @@ struct Write: Tool {
         freshness hash over the written bytes, and taggedContent — the written lines tagged as \
         N:HH|text, identical to what a subsequent read returns, thus a chained edit resolves \
         anchors without an intervening \
-        read. Content over 10 MiB, a path outside the session root, a read-only target, a \
+        read. A path outside the session root, a read-only target, a \
         read-only session, and a failed write each come back as a correction rather than as \
         an error — read it, correct the call, and ask again.
         """
