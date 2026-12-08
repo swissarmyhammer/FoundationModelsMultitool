@@ -583,7 +583,7 @@ These are the operations that a session has as each catalog noun has them:
 | `show session` | `get`, `check` | `Query.session` | `showSession`, `getSession`, `checkSession` |
 | `add session` | `create`, `new`, `start` | `Mutation.addSession` | `add`, `create`, `new`, `createSession`, `newSession` |
 | `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` | `edit`, `update`, `change`, `rename`, `editSession`, `changeSession`, `renameSession` |
-| `remove session` | `delete`, `rm`, `del`, `archive` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `archive`, `deleteSession`, `rmSession`, `delSession`, `archiveSession` |
+| `remove session` | `delete`, `rm`, `del`, `archive`, `trash` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `archive`, `trash`, `deleteSession`, `rmSession`, `delSession`, `archiveSession`, `trashSession` |
 | `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions`, `findSessions` |
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `sessionChanges`, `sessionsChanges` |
@@ -599,7 +599,8 @@ These are the operations that a session has as each catalog noun has them:
   operation deletes a session.
 - `edit session` has the work of the old operations `rename session`,
   `pin session`, `unpin session`, `archive session` and `unarchive session`.
-  `rename` is an alias of `edit`, and `archive` is an alias of `remove`. A call
+  `rename` is an alias of `edit`, and `archive` and `trash` are aliases of
+  `remove`. A call
   of `pin session`, `unpin session` or `unarchive session` gives a corrective
   that names `edit session` with `pinned` or `archived`.
 - `show session` with no `id` gives the list. `Query.session` needs the `id`.
