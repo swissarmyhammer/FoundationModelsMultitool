@@ -30,7 +30,9 @@ public struct MultiToolBuilderError: Error, Sendable, Equatable, CustomStringCon
 
         /// A group name passed to `addGroup(named:_:)` — or a noun passed
         /// to `register(noun:tool:)`, which is the same segment under the
-        /// other name — isn't a legal TypeScript identifier.
+        /// other name — isn't a legal TypeScript identifier. The name of a
+        /// GraphQL catalog group (`Capability.graphQLGroups`) is also a
+        /// `tools.<noun>` name, so it passes the same check.
         /// Schema/user-derived text is never
         /// spliced into a generated `tools.<group>.<name>` namespace
         /// without this check — the same posture `ToolAPIRenderer` takes
@@ -70,6 +72,25 @@ public struct MultiToolBuilderError: Error, Sendable, Equatable, CustomStringCon
         /// - Parameter mode: the tool mode in which the capability is not
         ///   available.
         case notAvailable(mode: ToolMode)
+
+        /// Two GraphQL catalog groups of the capabilities
+        /// (`Capability.graphQLGroups`) have one name. The error names the
+        /// group, and its message names the two owners.
+        ///
+        /// A group is one field of the root `Query` and of the root
+        /// `Mutation` of the one GraphQL namespace of the host, so its name
+        /// must be unique. One package instance can give the same group two
+        /// times, for example a sessions tool that is top level and also in
+        /// the registry. When the two groups give the same endpoint
+        /// instance, they are one group, and this error is not raised.
+        case duplicateGroup
+
+        /// The version of a GraphQL catalog group holds a text that
+        /// `GraphQLCatalogGroup.isValidVersionPart(_:)` refuses: a `:` or a
+        /// `,`. The version of the one endpoint joins the groups as
+        /// `<name>:<version>` with commas, so such a version reads in two
+        /// ways. The error names the group.
+        case illegalGroupVersion
     }
 
     /// What kind of failure this was.

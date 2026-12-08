@@ -1,6 +1,7 @@
 // The text of the message operations of the `sessions` tool: the answers of
 // `send message` and `reply message`, and their correctives (session.md
-// sections 8.2, 9 and 10).
+// sections 8.2, 9 and 10), and the correctives of the `updateMessage`
+// mutation of the endpoint.
 //
 // The answer gives one line for each receipt of the directory. When no target
 // took the message, the answer is a corrective: it says so first, and each
@@ -167,6 +168,26 @@ extension SessionsToolText {
         """
         You got no message with the id \(id). \(findMessageSentence) \
         To write to a session with no message to answer, call \(sendMessageVerb).
+        """
+    }
+
+    /// The corrective of a mark with `read` false: no call makes a message
+    /// unread.
+    static let unreadMark = """
+        read false is not permitted: a read message cannot become unread. Give read true to mark a message read.
+        """
+
+    /// The corrective of a mark by the agent of the messages to a session
+    /// that is not its caller session.
+    ///
+    /// - Parameters:
+    ///   - recipient: The session that `sessionId` names.
+    ///   - callerID: The caller session.
+    /// - Returns: The corrective, which names the caller session.
+    static func notCallerMessages(_ recipient: ULID, callerID: ULID) -> String {
+        """
+        sessionId is \(recipient.ulidString), but you can mark only the messages to your own session \
+        \(callerID.ulidString). Remove sessionId, or give the id of your own session.
         """
     }
 
