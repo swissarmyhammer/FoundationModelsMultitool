@@ -159,7 +159,7 @@ struct SessionsToolSearchTests {
     /// - Returns: The page.
     private static func page(of session: ULID, hits: [SessionSearchHit]) -> SessionSearchPage {
         SessionSearchPage(
-            sessions: [SessionSearchResult(session: session, score: 1, hitCount: hitCount, hits: hits)],
+            sessions: [SessionSearchResult(session: session, hitCount: hitCount, hits: hits)],
             nextCursor: nil, unavailableFolders: [])
     }
 
@@ -202,7 +202,7 @@ struct SessionsToolSearchTests {
         var page = Self.page(of: found.id, hits: [])
         page.externalSessions = [
             ExternalSessionSearchResult(
-                session: Self.externalSession, score: 0.5, field: ExternalSessionSearchResult.titleField)
+                session: Self.externalSession, field: ExternalSessionSearchResult.titleField)
         ]
         let searcher = RecordingTranscriptSearcher(page: page)
 
@@ -223,7 +223,7 @@ struct SessionsToolSearchTests {
     func onlyExternalSessionsAreNotNoMatch() async throws {
         let page = SessionSearchPage(
             sessions: [], nextCursor: nil, unavailableFolders: [],
-            externalSessions: [ExternalSessionSearchResult(session: Self.externalSession, score: 0.5, field: nil)])
+            externalSessions: [ExternalSessionSearchResult(session: Self.externalSession, field: nil)])
 
         let output = try await Self.callAsCaller(
             [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page))
@@ -247,7 +247,7 @@ struct SessionsToolSearchTests {
             sessions: [], nextCursor: nil, unavailableFolders: [],
             externalSessions: [
                 ExternalSessionSearchResult(
-                    session: Self.externalSession, score: 0.5, field: ExternalSessionSearchResult.titleField)
+                    session: Self.externalSession, field: ExternalSessionSearchResult.titleField)
             ])
 
         let decoded = try JSONDecoder().decode(SessionSearchPage.self, from: try JSONEncoder().encode(page))
@@ -386,10 +386,10 @@ struct SessionsToolSearchTests {
         let externals = (1...Self.manyExternalSessions).map { number in
             var session = Self.externalSession
             session.sourceID = "external-\(number)"
-            return ExternalSessionSearchResult(session: session, score: 0.5, field: nil)
+            return ExternalSessionSearchResult(session: session, field: nil)
         }
         let searcher = PagingTranscriptSearcher(
-            sessions: [SessionSearchResult(session: found.id, score: 1, hitCount: 1, hits: [])],
+            sessions: [SessionSearchResult(session: found.id, hitCount: 1, hits: [])],
             externalSessions: externals)
         let tool = try SessionsTool(directory: directory, searcher: searcher)
         let call = Fixtures.payload(Self.searchOp, [("query", Self.queryText)])
