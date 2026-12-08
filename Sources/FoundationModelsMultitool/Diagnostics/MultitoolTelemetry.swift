@@ -567,10 +567,10 @@ enum MultitoolTelemetry {
         /// handler is a cancel, and swift-sdk sends no response. Level: `debug`.
         case mcpElicitationHandlerCancelled = "mcp elicitation cancelled: the client cancelled its handler"
 
-        /// The client cancelled the handler of a URL-mode elicitation whose
-        /// accept of the host's handler the server held. The hold ended, and
-        /// a later completion of the wire id is ignored. The record holds the
-        /// wire id. Level: `debug`.
+        /// The client cancelled the handler of a URL-mode elicitation that the
+        /// host's handler accepted. The server ended its hold of the flow, or
+        /// did not start it, and a later completion of the wire id is ignored.
+        /// The record holds the wire id. Level: `debug`.
         case mcpElicitationURLHoldCancelled = "mcp url elicitation hold ended: the client cancelled its handler"
 
         /// A URL-mode elicitation came on a connection that was current, but

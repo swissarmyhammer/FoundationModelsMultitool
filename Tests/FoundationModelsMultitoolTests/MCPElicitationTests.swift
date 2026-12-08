@@ -2372,6 +2372,82 @@ struct MCPElicitationTests {
         #expect(!recorded.messages.contains(MultitoolTelemetry.LogMessage.mcpElicitationWireIdInUse.rawValue))
     }
 
+    /// The handler of the client is cancelled before its answer starts. No
+    /// answerer is asked, the answer is a cancel, and the log record of the
+    /// cancelled handler is written. The task waits on a gate that the test
+    /// never opens, thus only the cancel ends that wait, and the answer starts
+    /// in a cancelled task.
+    @Test("a handler that is cancelled before its answer starts asks no answerer, and writes its log record")
+    func aCancelledHandlerAsksNoAnswerer() async {
+        let recorded = RecordedLogMessages()
+        let probe = HandlerProbe(responding: Self.urlAccept)
+        let server = MCPTestSupport.makeServer(
+            name: Self.serverName, elicitationHandler: probe.handler, logger: recorded.logger)
+        let generation = await server.connectGeneration
+        let neverOpened = TestGate()
+        let answer = Task {
+            try? await neverOpened.wait()
+            return await server.answerElicitation(parameters: Self.urlElicitation, generation: generation)
+        }
+
+        answer.cancel()
+        let result = await answer.value
+
+        #expect(result.action == .cancel)
+        #expect(await probe.requests.isEmpty)
+        #expect(recorded.messages.contains(MultitoolTelemetry.LogMessage.mcpElicitationHandlerCancelled.rawValue))
+    }
+
+    /// The server holds a URL flow of the host's handler. A second flow under
+    /// the same wire id gets the accept of the handler after the client
+    /// cancelled its handler. The second flow must not end the first one: it
+    /// is not held, it writes the log record of a cancelled hold, and it
+    /// writes no record of a wire id in use. The first flow then completes.
+    @Test("a URL flow whose handler is cancelled before its hold does not end an earlier flow with the same wire id")
+    func aCancelledURLFlowKeepsAnEarlierFlow() async throws {
+        let wireId = ScriptedServer.elicitURLElicitationId
+        let recorded = RecordedLogMessages()
+        let holdCancelled = TestGate()
+        let logger = RecordHookLogHandler.makeLogger(label: "mcp-elicitation-test.url-flows") { message in
+            recorded.append(message)
+            if message == MultitoolTelemetry.LogMessage.mcpElicitationURLHoldCancelled.rawValue {
+                holdCancelled.open()
+            }
+        }
+        let probe = HandlerProbe(responding: Self.urlAccept)
+        let secondArrival = TestGate()
+        let neverOpened = TestGate()
+        let server = MCPTestSupport.makeServer(
+            name: Self.serverName,
+            elicitationHandler: { request in
+                let response = await probe.answer(request)
+                if await probe.requests.count > 1 {
+                    // Only the cancel of the handler ends this wait.
+                    secondArrival.open()
+                    try? await neverOpened.wait()
+                }
+                return response
+            },
+            logger: logger)
+        let generation = await server.connectGeneration
+        let first = Task { await server.answerElicitation(parameters: Self.urlElicitation, generation: generation) }
+        await server.waitUntilHostElicitationHeld(elicitationId: wireId)
+        let second = Task { await server.answerElicitation(parameters: Self.urlElicitation, generation: generation) }
+        try await secondArrival.wait()
+
+        second.cancel()
+        let secondResult = await second.value
+        try await holdCancelled.wait()
+        let heldAfterTheCancel = await server.pendingHostElicitationIds
+        await server.complete(elicitationId: wireId)
+        let firstResult = await first.value
+
+        #expect(secondResult.action == .cancel)
+        #expect(heldAfterTheCancel == [wireId])
+        #expect(!recorded.messages.contains(MultitoolTelemetry.LogMessage.mcpElicitationWireIdInUse.rawValue))
+        #expect(firstResult.action == .accept)
+    }
+
     // MARK: - decline and cancel
 
     @Test("decline and cancel reach the server as those actions, and neither cancels the run", arguments: refusals)

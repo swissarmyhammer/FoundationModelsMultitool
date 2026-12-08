@@ -179,9 +179,12 @@ extension MCPServer {
     /// - The run of a bound context gets a cancel through
     ///   `ToolContext.endElicitation(_:with:)`: the sink of the question gets
     ///   the end, the run resumes, and the lease of its call is work again.
-    ///   A cancel in the short time before the run plane holds the question
-    ///   does not find the question. Then the question stays open until the
-    ///   run ends it.
+    ///   A cancel that came before the question goes to the run opens no
+    ///   question. One gap stays: a cancel between that check and the add of
+    ///   the question in the run plane does not find the question, and then
+    ///   the question stays open until the run ends it. Only
+    ///   `RunPlane.awaitAnswer` of FoundationModelsExtras can close this gap,
+    ///   with a check of the cancel when it adds the question.
     /// - The host's handler gets the cancel of its task. A handler that does
     ///   not stop on it ends later, and its answer has no effect.
     /// - A URL flow that this actor holds for the host's handler ends: it
@@ -203,8 +206,9 @@ extension MCPServer {
         let cancelResult = Self.wireResult(of: .cancel(reason: Self.handlerCancelledReason))
         // The answer of the work, or the cancel: the first one ends the wait.
         // The work starts in the wait, thus a cancel that came before starts
-        // no work. The two slots go in before the check of the cancel, thus a
-        // later cancel finds them.
+        // no work. The wait goes in its slot before the check of the cancel,
+        // thus a later cancel finds it. A cancel before the store of the work
+        // finds no work, thus the check after the store cancels the work.
         let slots = Mutex<(first: SingleResume<CreateElicitation.Result, Never>?, work: Task<Void, Never>?)>(
             (nil, nil))
         let answer = await withTaskCancellationHandler {
@@ -219,6 +223,11 @@ extension MCPServer {
                     first.resume(with: .success(await self.resolveAnswer(parameters: parameters, generation: generation)))
                 }
                 slots.withLock { $0.work = work }
+                // A cancel between the check above and the store read no
+                // work to cancel, thus this cancels the work itself.
+                if Task.isCancelled {
+                    work.cancel()
+                }
             }
         } onCancel: {
             let (first, work) = slots.withLock { $0 }
@@ -338,6 +347,12 @@ extension MCPServer {
     /// ``elicit(_:through:)`` does, and ends the question of the run with a
     /// cancel when the calling task is cancelled.
     ///
+    /// A task that is cancelled already gets the cancel at once, and the
+    /// question does not go to the run: the end of a question that the run
+    /// plane does not hold yet finds nothing. A cancel after this check and
+    /// before the run plane adds the question does not find it either; see
+    /// ``answerElicitation(parameters:generation:)``.
+    ///
     /// The run plane waits for the answer in a task of its own, which a
     /// cancel of this task does not end. Thus the cancel ends the question
     /// through `ToolContext.endElicitation(_:with:)`: the sink of the question
@@ -351,7 +366,10 @@ extension MCPServer {
     private func elicitEndingOnCancel(
         _ request: ElicitationRequest, through context: ToolContext
     ) async -> ElicitationResponse {
-        await withTaskCancellationHandler {
+        guard !Task.isCancelled else {
+            return .cancel(reason: Self.handlerCancelledReason)
+        }
+        return await withTaskCancellationHandler {
             await elicit(request, through: context)
         } onCancel: {
             Task {
@@ -681,8 +699,10 @@ extension MCPServer {
     /// Such a flow gets the cancel with ``connectionEndedReason`` at once,
     /// and this actor does not hold it.
     ///
-    /// A cancel of the calling task ends the hold with a cancel that gives
-    /// ``handlerCancelledReason``, and the flow leaves
+    /// A task that is cancelled already gets that cancel at once: the flow is
+    /// not held, and it does not end an earlier flow under the same wire id.
+    /// A later cancel of the calling task ends the hold with a cancel that
+    /// gives ``handlerCancelledReason``, and the flow leaves
     /// ``pendingHostElicitations``. Thus a later completion of the wire id is
     /// ignored, and a newer flow can use the id. Only the hold of this flow
     /// ends: a newer flow under the same wire id has a different `id`. The end
@@ -698,6 +718,12 @@ extension MCPServer {
     ///   server. Else the cancel that ended the flow, which goes to the
     ///   server in place of the accept.
     private func awaitHostCompletion(of elicitationId: String, id: ULID, generation: Int) async -> ElicitationResponse? {
+        // A cancelled flow must not end a live earlier flow under the same
+        // wire id, thus the check comes before the replacement.
+        guard !Task.isCancelled else {
+            recordCancelledHold(of: elicitationId)
+            return .cancel(reason: Self.handlerCancelledReason)
+        }
         guard await replaceEarlierURLFlows(under: elicitationId, generation: generation) else {
             return cancelFlowAfterConnectionEnd(of: elicitationId)
         }
@@ -726,6 +752,14 @@ extension MCPServer {
     private func endCancelledHold(of elicitationId: String, id: ULID) {
         guard pendingHostElicitations[elicitationId]?.id == id else { return }
         endHeldHostElicitations(where: { $0 == elicitationId }, reason: Self.handlerCancelledReason)
+        recordCancelledHold(of: elicitationId)
+    }
+
+    /// Writes the log record of a URL flow of the host's handler that a cancel
+    /// of the handler ended, before its hold or during it.
+    ///
+    /// - Parameter elicitationId: The wire id of the flow.
+    private func recordCancelledHold(of elicitationId: String) {
         record(
             .mcpElicitationURLHoldCancelled, level: .debug,
             metadata: [MultitoolTelemetry.LogMetadataKey.elicitationID.rawValue: "\(elicitationId)"])
