@@ -104,7 +104,7 @@ struct MCPServersAliasTests {
         singular: "mcpServer", plural: "mcpServers",
         verbs: [
             "list": ["all"], "show": ["get"], "add": ["create", "new"], "edit": ["update", "change"],
-            "remove": ["delete", "rm", "del"], "search": ["find"],
+            "remove": ["delete", "rm", "del"], "search": ["find"], "tag": ["label"], "untag": ["unlabel"],
         ],
         nouns: ["server"],
         parameters: ["id": ["name", "mcpServerName", "mcpServerId", "mcpServerID", "server"]],

@@ -428,7 +428,7 @@ contract, and the two read one table of names (`MCPServerNames`):
 | `edit mcp server` | `update`, `change` | `Mutation.updateMCPServer` | `editMcpServer`, `editServer`, `updateServer`, `changeMcpServer`, `changeServer` |
 | `remove mcp server` | `delete`, `rm`, `del` | `Mutation.removeMCPServer` | `removeServer`, `deleteMcpServer`, `deleteServer`, `rmMcpServer`, `rmServer`, `delMcpServer`, `delServer` |
 | `enable mcp server`, `disable mcp server` | none | `Mutation.updateMCPServer` with `enabled` | none |
-| `tag mcp server`, `untag mcp server` | none | none yet | none |
+| `tag mcp server`, `untag mcp server` | `label`, `unlabel` | none yet | none |
 | `list diagnostics` | `all` | `Query.diagnostics` | `listDiagnostics` |
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `mcpServerChanges`, `mcpServersChanges` |
@@ -576,8 +576,8 @@ These are the operations that only a session has:
 | Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
 |---|---|---|---|
 | `read session` | none | `Session.messages` | `readSession`, `transcript`, `read` |
-| `tag session` | none | `Mutation.tagSession` | `tag` |
-| `untag session` | none | `Mutation.untagSession` | `untag` |
+| `tag session` | `label` | `Mutation.tagSession` | `tag`, `label`, `labelSession` |
+| `untag session` | `unlabel` | `Mutation.untagSession` | `untag`, `unlabel`, `unlabelSession` |
 | `fork session` | `branch` | `Mutation.forkSession` | `fork`, `branch`, `branchSession` |
 | `export session` | `save` | `Session.export` | `exportSession`, `saveSession` |
 | `show share` | `get` | `Query.share` | `showShare`, `getShare` |

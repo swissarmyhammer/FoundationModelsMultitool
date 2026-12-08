@@ -209,7 +209,7 @@ enum SessionNames {
         AddSession.verb: ["create", "new", startVerb], EditSession.verb: ["update", "change", renameVerb],
         ExportSession.verb: ["save"],
         ForkSession.verb: ["branch"], RemoveSession.verb: ["delete", "rm", "del", archiveVerb],
-        SearchSessions.verb: ["grep", findVerb],
+        SearchSessions.verb: ["grep", findVerb], TagSession.verb: ["label"], UntagSession.verb: ["unlabel"],
     ]
 
     /// The verb aliases of the noun `share`.
