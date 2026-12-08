@@ -10,7 +10,9 @@ struct GroupPackageSchema {
     /// The group.
     let group: GraphQLCatalogGroup
 
-    /// The parsed SDL of the group.
+    /// The SDL of the built schema of the group, parsed: each type extension of the SDL of the group (`extend type
+    /// X`) is in the definition of its type, so the merge and the look-up of the root fields read the types as the
+    /// package builds them.
     let document: Document
 
     /// The schema that the SDL builds.
@@ -24,8 +26,8 @@ struct GroupPackageSchema {
     init(group: GraphQLCatalogGroup) throws(GraphQLCompositionError) {
         self.group = group
         do {
-            document = try parse(source: group.sdl)
-            schema = try buildASTSchema(documentAST: document)
+            schema = try buildASTSchema(documentAST: try parse(source: group.sdl))
+            document = try parse(source: printSchema(schema: schema))
         } catch {
             throw .invalidGroupSchema(group: group.name, reason: GraphQLCompositionError.reason(of: error))
         }
