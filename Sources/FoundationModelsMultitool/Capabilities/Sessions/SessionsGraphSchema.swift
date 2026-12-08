@@ -168,7 +168,7 @@ extension SessionsGraphSession {
     /// - Returns: The subagents that the viewer can see.
     /// - Throws: An error of the directory.
     func children(context: SessionsGraphContext, arguments _: NoArguments) async throws -> [SessionsGraphSession] {
-        let query = SessionQuery(kind: .subagent, parentID: sessionID, includesRecorded: true)
+        let query = SessionQuery(kind: .subagent, parentID: sessionID, trashed: nil, includesRecorded: true)
         return try await context.sessions.sessions(matching: query).map(SessionsGraphSession.init)
     }
 

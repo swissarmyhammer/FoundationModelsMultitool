@@ -73,7 +73,7 @@ struct SessionsSearchVisibilityTests {
         let recorded = recordedSession(startedBy: owned.id)
         var archived = Fixtures.summary(title: "archived", startedBy: owned.id)
         archived.isLive = false
-        archived.state = .archived
+        archived.state = .trashed
         let child = Fixtures.summary(title: "child", kind: .subagent, parentID: recorded.id)
         return [recorded, archived, child]
     }()

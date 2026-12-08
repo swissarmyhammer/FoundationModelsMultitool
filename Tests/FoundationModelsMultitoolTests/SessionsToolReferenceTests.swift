@@ -114,7 +114,7 @@ struct SessionsToolReferenceTests {
         _ = try await Self.callAsCaller(
             "edit session", [("id", "@\(target.shortID)"), ("archived", true)], in: directory)
 
-        #expect(try await SessionsToolFixtures.summary(of: target.id, in: directory).state == .archived)
+        #expect(try await SessionsToolFixtures.summary(of: target.id, in: directory).state == .trashed)
     }
 
     /// The form of a full session id, written from the id.

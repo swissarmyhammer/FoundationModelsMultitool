@@ -206,8 +206,8 @@ extension SessionsToolContext {
         if let archive = changes.archive {
             summary =
                 archive.archived
-                ? try await directory.archive(target, by: archive.actor)
-                : try await directory.unarchive(target, by: archive.actor)
+                ? try await directory.trash(target, by: archive.actor)
+                : try await directory.putBack(target, by: archive.actor)
         }
         return summary
     }
@@ -222,7 +222,7 @@ extension SessionsToolContext {
     private static func requireChange(
         of summary: SessionSummary, by archive: SessionChanges.Archive
     ) throws(SessionsRefusal) {
-        guard (summary.state == .archived) == archive.archived else {
+        guard (summary.state == .trashed) == archive.archived else {
             return
         }
         throw archive.archived

@@ -179,8 +179,9 @@ struct SessionsVisibility: Sendable, GraphQLViewerScoping {
         externalViewer == nil ? nil : Set(try await eachSession().map(\.id))
     }
 
-    /// The query that gives each session of the directory.
-    private static let eachSessionQuery = SessionQuery(includesRecorded: true)
+    /// The query that gives each session of the directory: live, recorded
+    /// and in the Trash.
+    private static let eachSessionQuery = SessionQuery(trashed: nil, includesRecorded: true)
 
     /// The first `limit` summaries of `candidates` that the viewer can see,
     /// in the order of `candidates`.
