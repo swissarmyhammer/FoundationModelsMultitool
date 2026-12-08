@@ -307,6 +307,11 @@ extension MultiTool.Builder {
     /// op string: the op `get setting` under the noun `settings` is
     /// `tools.settings.getSetting`.
     ///
+    /// Only the model view of `tool` (`modelOperationDescriptors`) becomes
+    /// verbs. An operation that states `.graphQL` is in the GraphQL group of
+    /// the noun only, so it is not a verb and not in the searchTools index. An
+    /// operation that states no exposure is `.both`, so it is a verb.
+    ///
     /// Multitool does not know the type of `tool`. The host keeps its own
     /// type; for example ACPAgent gives its `settings` tool under the noun
     /// `settings`. A call of a verb goes through the same registry and the
