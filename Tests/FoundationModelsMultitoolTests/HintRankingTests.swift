@@ -73,7 +73,6 @@ struct HintRankingTests {
             let resolution = try #require(
                 await UnknownToolHint.hint(
                     message: "TypeError: tools.\(guess) is not a function",
-                    snippet: "const answer = await tools.\(guess)();",
                     surface: registry.surface,
                     searcher: bundle.hintSearcher,
                     hasDiscovery: registry.supportsSearchTools
@@ -113,7 +112,6 @@ struct HintRankingTests {
         for (guess, expected) in Self.nearPaths {
             let resolution = await UnknownToolHint.hint(
                 message: "TypeError: tools.\(guess) is not a function",
-                snippet: "const answer = await tools.\(guess)();",
                 surface: registry.surface,
                 searcher: bundle.hintSearcher,
                 hasDiscovery: registry.supportsSearchTools
@@ -134,7 +132,6 @@ struct HintRankingTests {
         let resolution = try #require(
             await UnknownToolHint.hint(
                 message: "TypeError: tools.shell.raed is not a function",
-                snippet: "const answer = await tools.shell.raed();",
                 surface: registry.surface,
                 searcher: bundle.hintSearcher,
                 hasDiscovery: registry.supportsSearchTools

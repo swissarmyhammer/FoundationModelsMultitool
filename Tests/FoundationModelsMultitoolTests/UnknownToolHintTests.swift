@@ -26,13 +26,12 @@ struct UnknownToolHintTests {
     /// them for the wrong reason.
     private static let repairClosing = RepairDirective.repairSnippet.closingLine
 
-    /// The closing line a repairable error carries instead when the snippet
-    /// named nothing the catalog defines.
+    /// The closing line that sends a model to `searchTools`. No hint carries it
+    /// now: the general answer names `searchTools`, so the closing line only
+    /// says to repair the snippet, and a model reads `searchTools` one time
+    /// (Multitool, snazafa). The tests check that it is absent.
     ///
-    /// Read off `RepairDirective` for the same reason as `repairClosing`, and
-    /// for one more: the tests below grade the two lines against each other,
-    /// which holds only while both come from the enum that chooses between
-    /// them.
+    /// Read off `RepairDirective` for the same reason as `repairClosing`.
     private static let discoveryClosing = RepairDirective.discoverFunctions.closingLine
 
     /// How a hint says a `tools.*` path is not in the catalog.
@@ -165,12 +164,10 @@ struct UnknownToolHintTests {
 
     // MARK: - A snippet that named nothing real is steered to discovery
 
-    /// Replaces `unknownNameWithNoCloseMatchSteersToSearchTools`, which drove
-    /// this exact call against this exact catalog and asserted only that the
-    /// word `searchTools` appeared somewhere. Its two expectations are both kept
-    /// below — `discoveryClosing` opens with `Call searchTools`, so it subsumes
-    /// the loose one — and the third is new.
-    @Test("a snippet whose every tools.* path is unknown is steered to searchTools, not back to runCode")
+    /// The general answer names `searchTools`, and the closing line only says
+    /// to repair the snippet, so the error names `searchTools` exactly one time
+    /// (Multitool, snazafa).
+    @Test("a snippet whose every tools.* path is unknown is sent to searchTools one time")
     func snippetNamingNothingRealIsSteeredToDiscovery() async throws {
         let registry = try MultiTool.Builder(mode: .open)
             .addTool(CitiesTool())
@@ -182,8 +179,10 @@ struct UnknownToolHintTests {
         )
 
         #expect(output.contains("tools.sendEmail \(Self.missingPathPhrase)"))
-        #expect(output.contains(Self.discoveryClosing))
-        #expect(!output.contains(Self.repairClosing))
+        #expect(output.contains(UnknownToolHint.generalAnswer(hasDiscovery: true)))
+        #expect(output.components(separatedBy: "searchTools").count - 1 == 1, "\(output)")
+        #expect(output.contains(Self.repairClosing))
+        #expect(!output.contains(Self.discoveryClosing))
     }
 
     @Test("a snippet that already reached a real tool keeps the repair-and-retry closing")
@@ -245,7 +244,7 @@ struct UnknownToolHintTests {
     /// Resolves `message` against `registry` the way `MultiTool` does, with
     /// no `runCode` round trip.
     ///
-    /// `hint(message:snippet:surface:searcher:hasDiscovery:)` documents that its searcher
+    /// `hint(message:surface:searcher:hasDiscovery:)` documents that its searcher
     /// must be indexing exactly `surface.entries`, which is the pairing
     /// `MultiTool.init` builds. Every direct call in this file comes through
     /// here, thus the pairing is spelled one time, and a test can name a tier
@@ -253,16 +252,14 @@ struct UnknownToolHintTests {
     ///
     /// - Parameters:
     ///   - message: the thrown JS exception's message text.
-    ///   - snippet: the snippet the message came from.
     ///   - registry: the catalog to rank against.
     /// - Returns: the resolution, or nil when the message names no unknown
     ///   path.
     private static func hint(
-        message: String, snippet: String, over registry: MultiTool.Registry
+        message: String, over registry: MultiTool.Registry
     ) async -> UnknownToolHint.Resolution? {
         await UnknownToolHint.hint(
             message: message,
-            snippet: snippet,
             surface: registry.surface,
             searcher: MetadataSearcher(items: registry.surface.entries, mode: .retrieval),
             hasDiscovery: registry.supportsSearchTools
@@ -279,7 +276,6 @@ struct UnknownToolHintTests {
         let registry = try MultiTool.Builder(mode: .open).addTools(travelCatalog()).buildRegistry()
         return await hint(
             message: "tools.\(failedPath) is not a function",
-            snippet: "return tools.\(failedPath)();",
             over: registry
         )
     }
@@ -321,7 +317,6 @@ struct UnknownToolHintTests {
         let resolution = try #require(
             await Self.hint(
                 message: "tools.sendEmail is not a function",
-                snippet: "return tools.sendEmail({ to: 'a@b.c' });",
                 over: registry
             )
         )
@@ -523,7 +518,6 @@ struct UnknownToolHintTests {
         let resolution = try #require(
             await Self.hint(
                 message: NotesOperationTool.namespaceCallTypeErrorMessage,
-                snippet: Self.uncaughtNamespaceCall,
                 over: registry
             )
         )
@@ -563,7 +557,6 @@ struct UnknownToolHintTests {
         let resolution = try #require(
             await Self.hint(
                 message: "tools.\(Self.noGroupPath) is not a function. (In 'tools.\(Self.noGroupPath)({})', 'tools.\(Self.noGroupPath)' is undefined)",
-                snippet: "return await tools.\(Self.noGroupPath)({});",
                 over: registry
             )
         )
@@ -586,7 +579,6 @@ struct UnknownToolHintTests {
         let resolution = try #require(
             await Self.hint(
                 message: "tools.\(Self.wideGroup) is not a function",
-                snippet: "return tools.\(Self.wideGroup)();",
                 over: registry
             )
         )
@@ -599,7 +591,6 @@ struct UnknownToolHintTests {
         let direct = try #require(
             await Self.hint(
                 message: "tools.\(Self.wideGroup) is not a function",
-                snippet: "return tools.\(Self.wideGroup)();",
                 over: registry.directMode()
             )
         )

@@ -102,7 +102,6 @@ struct VerbAliasHintTests {
         return try #require(
             await UnknownToolHint.hint(
                 message: "TypeError: tools.\(guess) is not a function",
-                snippet: "return await tools.\(guess)();",
                 surface: registry.surface,
                 searcher: bundle.hintSearcher,
                 hasDiscovery: registry.supportsSearchTools

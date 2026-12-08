@@ -840,11 +840,6 @@ public struct MultiTool: GraphQLEndpointTool {
             }
             let resolution = await UnknownToolHint.hint(
                 message: interpreterError.message,
-                // `arguments.code`, never `code`: the preamble prepended above
-                // spells out every real `tools.*` path, so handing the glue to
-                // a rule that asks what the *model* reached for would find a
-                // real path every time.
-                snippet: arguments.code,
                 surface: bundle.registry.surface,
                 searcher: bundle.hintSearcher,
                 hasDiscovery: bundle.registry.supportsSearchTools
