@@ -17,6 +17,11 @@ enum ShellNames {
     /// The verb that runs a command.
     static let executeVerb = "execute"
 
+    /// The names of a command to run that each tool took before the alias
+    /// tables. No run names these. `tools.shell.execute` and the `command` of
+    /// an MCP server read this list.
+    static let commandAliases = ["cmd", "script", "commandline"]
+
     /// The table of the noun `command`.
     ///
     /// The evidence of the verbs: the SWE-bench run of 2026-10-05 called
@@ -33,9 +38,7 @@ enum ShellNames {
         singular: "command", plural: "commands",
         verbs: [executeVerb: ["run", "exec", "runCommand", "command", "sh", "bash"]],
         parameters: [
-            // No run names these: they were in the list of names that each
-            // tool took before the alias tables.
-            "command": ["cmd", "script", "commandline"],
+            "command": commandAliases,
             // django__django-14534: `shell.execute({ command, cwd: "." })`.
             "workingDirectory": ["cwd", "dir", "directory", "workdir", "workingdir", "cd"],
             // `shell.grepHistory` takes the names of the pattern of

@@ -41,6 +41,12 @@ struct SessionNamesTests {
         "cursor": ["after"],
     ]
 
+    /// The names of a path of the files that the file of an export takes:
+    /// each one but `folder`, which is the folder of a session.
+    private static let exportPathAliases = [
+        "file", "filePath", "filename", "dir", "directory", "dirpath", "pathname",
+    ]
+
     /// The table of the noun `session`.
     private static let session = NounAliasTable(
         singular: "session", plural: "sessions",
@@ -51,6 +57,9 @@ struct SessionNamesTests {
             "untag": ["unlabel"],
         ],
         parameters: sessionParameters,
+        operationParameters: [
+            "export": ["path": exportPathAliases]
+        ],
         rootFields: [
             "Query": [
                 "sessions": ["listSessions", "allSessions"],
@@ -79,7 +88,7 @@ struct SessionNamesTests {
                 "first": ["limit"],
             ],
             "Subscription.changes": ["after": ["since"]],
-            "Session.export": sessionParameters,
+            "Session.export": sessionParameters.merging(["path": exportPathAliases], uniquingKeysWith: +),
             "Session.messages": sessionParameters,
             "Mutation.addSession": ["message": ["firstMessage", "prompt", "text"]],
             "Mutation.startSession": ["cwd": ["folder"], "message": ["firstMessage", "prompt", "text"]],
@@ -170,6 +179,7 @@ struct SessionNamesTests {
         #expect(table.verbs == expected.verbs)
         #expect(table.nouns == expected.nouns)
         #expect(table.parameters == expected.parameters)
+        #expect(table.operationParameters == expected.operationParameters)
         #expect(table.rootFields == expected.rootFields)
         #expect(table.arguments == expected.arguments)
     }

@@ -82,13 +82,19 @@ enum SessionNames {
                         NounAliasTable.argumentAliases(of: SearchSessions.self, renaming: ["limit": "first"]),
                         uniquingKeysWith: +),
                 "Subscription.changes": ["after": ["since"]],
-                "Session.export": parameters,
+                "Session.export": parameters.merging(
+                    [exportPathParameter: exportPathAliases(besides: parameters)], uniquingKeysWith: +),
                 "Session.messages": parameters,
                 "Mutation.\(SessionsGraphMutation.add.name)": NounAliasTable.argumentAliases(of: AddSession.self),
                 "Mutation.\(SessionsGraphMutation.start.name)": NounAliasTable.argumentAliases(of: AddSession.self)
                     .merging(["cwd": ["folder"]], uniquingKeysWith: +),
                 "Mutation.\(SessionsGraphMutation.fork.name)": NounAliasTable.argumentAliases(of: ForkSession.self),
             ])
+        // The file of an export takes the names of a path of the files, in
+        // the tool and in the endpoint (rule 1 of the catalog contract).
+        table.operationParameters = [
+            ExportSession.verb: [exportPathParameter: exportPathAliases(besides: parameters)]
+        ]
         table.rootFields = [
             "Query": [
                 "sessions": table.fieldAliases(of: "sessions", for: ListSessions.self),
@@ -189,6 +195,24 @@ enum SessionNames {
     /// 2026-12-07: "find needs to be a universal alias for search"): `find
     /// sessions` and `findSessions` are the search, on the two sides.
     static let findVerb = "find"
+
+    /// The parameter of the file that an export writes.
+    private static let exportPathParameter = "path"
+
+    /// The names of a path of the files (``FileNames/pathAliases``) that the
+    /// file of an export takes: each one that is no parameter of the noun.
+    /// `folder` is the folder of a session, so it is not the file of an
+    /// export, and a call with no op and a `folder` does not fit `export
+    /// session`.
+    ///
+    /// - Parameter parameters: The parameters of the noun `session`, with
+    ///   their aliases.
+    /// - Returns: The names, in the order of the list.
+    private static func exportPathAliases(besides parameters: [String: [String]]) -> [String] {
+        FileNames.pathAliases.filter { alias in
+            !parameters.keys.contains { NameMatcher.hasSameWords($0, as: alias) }
+        }
+    }
 
     /// The old verb of an archive: an alias of ``RemoveSession``.
     static let archiveVerb = "archive"
@@ -303,5 +327,12 @@ enum SessionNames {
                 }
                 return (mutation.name, bareVerbs + names.filter { !mutationNames.contains($0) })
             })
+    }
+}
+
+extension SessionsTool: AliasTableOwning {
+    /// The tables of the nouns of the tool: ``SessionNames/tables``.
+    var aliasTables: [NounAliasTable] {
+        SessionNames.tables
     }
 }

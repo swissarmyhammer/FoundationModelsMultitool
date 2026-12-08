@@ -1,5 +1,6 @@
 import Foundation
 import FoundationModels
+import Operations
 
 /// A pre-call validation failure raised by `ToolInvoker.invoke` before
 /// `tool.call(arguments:)` ever runs.
@@ -218,8 +219,8 @@ public enum ToolInvoker {
         journalOp: String? = nil,
         beforeCall: (@Sendable (GeneratedContent) async throws -> Void)? = nil
     ) async throws -> (output: T.Output, notes: [String]) {
-        let renamed = try renamingArguments(content, for: tool)
         let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
+        let renamed = try renamingArguments(content, against: schema, for: tool)
         let (normalized, notes) = mappingEnumValueSynonyms(
             encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
             against: schema)
@@ -522,19 +523,50 @@ public enum ToolInvoker {
     ///   parameters that the call does not give: the error names each of
     ///   them, so that the caller gives one.
     static func renamingArguments(_ content: GeneratedContent, for tool: any Tool) throws -> GeneratedContent {
-        let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
+        try renamingArguments(
+            content, against: decodeArgumentsSchema(tool.parameters, toolName: tool.name), for: tool)
+    }
+
+    /// ``renamingArguments(_:for:)`` with the schema of the tool decoded
+    /// already, so that a call decodes it one time.
+    ///
+    /// The names of the call that stand for one parameter each claim it
+    /// first: the same name in another case or separator, and an alias of
+    /// one parameter. A name that is an alias of two or more parameters then
+    /// stands for the one of them that no name of the call claims; with two
+    /// or more such parameters, the call stops with the corrective.
+    ///
+    /// - Parameters:
+    ///   - content: The marshaled call arguments.
+    ///   - schema: The decoded schema of `tool`.
+    ///   - tool: The tool that the call goes to.
+    /// - Returns: The arguments with the names of the schema.
+    /// - Throws: `ToolInvokerError` for a name that is an alias of two or
+    ///   more parameters that no name of the call claims.
+    private static func renamingArguments(
+        _ content: GeneratedContent, against schema: ArgumentsSchema, for tool: any Tool
+    ) throws -> GeneratedContent {
         guard let properties = schema.properties,
             case .structure(var contentProperties, let orderedKeys) = content.kind
         else { return content }
-        let given = Set(contentProperties.keys)
-        let unknown = given.subtracting(properties.keys)
+        let unknown = Set(contentProperties.keys).subtracting(properties.keys)
         guard !unknown.isEmpty else { return content }
-        let absent = Set(properties.keys).subtracting(given)
-        let aliases = ArgumentAliases(
-            tool: tool, parameters: properties.keys.sorted(), given: given.intersection(properties.keys))
+        let callForms = Set(contentProperties.keys.map(OperationKeys.normalized))
+        let named = Set(properties.keys.filter { callForms.contains(OperationKeys.normalized($0)) })
+        let aliases = ArgumentAliases(tool: tool, parameters: properties.keys.sorted(), given: named)
+        var absent = Set(properties.keys).subtracting(contentProperties.keys)
         var claims: [String: [ArgumentAliases.Claim]] = [:]
+        var ambiguous: [String] = []
         for key in unknown.sorted() {
-            guard let claim = try aliases.claim(of: key, among: absent) else { continue }
+            guard let claim = aliases.claim(of: key, among: absent) else {
+                ambiguous.append(key)
+                continue
+            }
+            claims[claim.parameter, default: []].append(claim)
+        }
+        absent.subtract(claims.keys)
+        for key in ambiguous {
+            guard let claim = try aliases.ambiguousClaim(of: key, among: absent) else { continue }
             claims[claim.parameter, default: []].append(claim)
         }
         var keys = orderedKeys

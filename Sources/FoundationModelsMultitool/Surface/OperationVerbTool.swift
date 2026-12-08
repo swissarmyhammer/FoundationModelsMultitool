@@ -286,3 +286,30 @@ struct OperationVerbTool: Tool, Sendable {
         (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil
     }
 }
+
+// MARK: - The aliases of the arguments
+
+extension OperationVerbTool: NounAliasedTool {
+    /// The alias table of the noun of the operation, from the parent
+    /// (``AliasTableOwning``), or a table with no alias when the parent gives
+    /// none: the table of the one noun whose names have the words of the noun
+    /// of the operation, in either number.
+    var aliasTable: NounAliasTable {
+        let tables = (parent as? any AliasTableOwning)?.aliasTables ?? []
+        let table = tables.first { table in
+            table.allNouns.contains { NameMatcher.hasSameWordsInEitherNumber($0, as: descriptor.noun) }
+        }
+        return table ?? NounAliasTable(singular: descriptor.noun, plural: descriptor.noun)
+    }
+
+    /// The canonical verb of the operation.
+    var aliasVerb: String {
+        descriptor.verb
+    }
+
+    /// The aliases that the operation declares on its parameters
+    /// (`@OperationParam(aliases:)`).
+    var declaredArgumentAliases: [String: [String]] {
+        Dictionary(descriptor.parameters.map { ($0.name, $0.aliases) }) { first, _ in first }
+    }
+}

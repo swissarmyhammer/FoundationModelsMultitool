@@ -17,10 +17,9 @@ enum GitNames {
     static let commit = NounAliasTable(
         singular: "commit", plural: "commits",
         parameters: [
-            // SWE-bench run bench24-1023: the model called
-            // `tools.files.read({ file: "…" })` and got "missing its required
-            // argument \"path\"". The git verbs take the same names of a path.
-            "path": ["file", "filepath", "filename", "dir", "directory", "folder", "dirpath", "pathname"],
+            // The git verbs take the names of a path of the files, in the
+            // same order (the evidence is at ``FileNames/pathAliases``).
+            "path": FileNames.pathAliases,
             // django__django-14999: `git.show({ sha })`.
             "ref": ["sha", "commit", "rev", "revision"],
             "rev": ["sha", "commit", "ref", "revision"],

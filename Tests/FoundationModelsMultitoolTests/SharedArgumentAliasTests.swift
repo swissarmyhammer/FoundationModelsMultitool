@@ -5,12 +5,16 @@
 // The old lists were `ToolInvoker.argumentSynonyms` (each tool took them),
 // the aliases of the noun `file` (`FileNames.argumentAliases`) and the
 // aliases of `git.blame`. They are text here, as they were in those lists.
-// The verbs are the verbs of `tools.files`, `tools.shell` and `tools.git`.
+// The verbs are the verbs of `tools.files`, `tools.shell` and `tools.git`,
+// and the verbs of code mode of `tools.sessions` and `tools.mcpServers` (one
+// `OperationVerbTool` for each operation), which took the general names.
 //
-// Two changes are intended. A tool with no alias table, for example a tool
+// Three changes are intended. A tool with no alias table, for example a tool
 // of the host, takes no alias now: only its own names in another case or
-// separator. And a name that is an alias of two parameters that a call does
-// not give stops the call with a corrective that names the two parameters.
+// separator. A name that is an alias of two parameters that a call does not
+// give stops the call with a corrective that names the two parameters. And
+// `folder` is no longer the `path` of `sessions.exportSession`: it is the
+// folder of a session (``changedPairs``).
 
 import Foundation
 import FoundationModels
@@ -138,6 +142,8 @@ struct SharedArgumentAliasTests {
             ("files", FilesCapability(root: root).tools),
             ("shell", try ShellCapability(storeDirectory: root.appendingPathComponent(".shell")).tools),
             ("git", GitCapability(root: root).tools),
+            (SessionsTool.toolName, try codeModeVerbs(of: SessionsTool(directory: InMemorySessionDirectory()))),
+            (MCPServersTool.toolName, try codeModeVerbs(of: try serversTool())),
         ]
         var verbs: [String: any Tool] = [:]
         for (group, tools) in groups {
@@ -146,6 +152,24 @@ struct SharedArgumentAliasTests {
             }
         }
         return verbs
+    }
+
+    /// The MCP servers tool over an empty registry.
+    ///
+    /// - Returns: The tool.
+    /// - Throws: What the tool throws when it makes its operations.
+    private static func serversTool() throws -> MCPServersTool {
+        try MCPServersTool(registry: MCPServerRegistry(storage: InMemoryMCPServerStorage([]))) { _ in true }
+    }
+
+    /// The verbs of code mode of a tool with operations: one verb for each
+    /// operation, as the registry mounts them.
+    ///
+    /// - Parameter tool: The tool.
+    /// - Returns: The verbs.
+    /// - Throws: What a verb throws for its schema.
+    private static func codeModeVerbs(of tool: any OperationDescribing) throws -> [any Tool] {
+        try tool.operationDescriptors.map { try OperationVerbTool(parent: tool, descriptor: $0) }
     }
 
     /// The old aliases of one verb, by the parameter.
@@ -173,6 +197,23 @@ struct SharedArgumentAliasTests {
         return Set(schema?.properties.map { Array($0.keys) } ?? [])
     }
 
+    /// The old pairs that change on purpose: `folder` is a parameter of the
+    /// noun `session`, so it is not the file of an export.
+    static let changedPairs = [OldArgumentAlias(verb: "sessions.exportSession", alias: "folder", parameter: "path")]
+
+    @Test("folder is not the path of the export of a session", arguments: changedPairs)
+    func eachChangedPairDoesNotRename(_ pair: OldArgumentAlias) throws {
+        let tool = try #require(try Self.verbs()[pair.verb])
+
+        let renamed = try ToolInvoker.renamingArguments(Self.arguments([pair.alias: "x"]), for: tool)
+
+        guard case .structure(let properties, _) = renamed.kind else {
+            Issue.record("the arguments are no structure")
+            return
+        }
+        #expect(Set(properties.keys) == [pair.alias])
+    }
+
     /// Each old alias of each verb that renamed to one parameter: an alias
     /// of exactly one parameter of the verb, that is no parameter of the
     /// verb.
@@ -187,7 +228,9 @@ struct SharedArgumentAliasTests {
             return names.sorted().compactMap { alias -> OldArgumentAlias? in
                 let lowered = Set(parameters.map { $0.lowercased() })
                 let targets = parameters.filter { aliases[$0]?.contains(alias) == true }
-                guard !lowered.contains(alias), targets.count == 1, let target = targets.first else {
+                guard !lowered.contains(alias), targets.count == 1, let target = targets.first,
+                    !changedPairs.contains(where: { $0.verb == path && $0.alias == alias })
+                else {
                     return nil
                 }
                 return OldArgumentAlias(verb: path, alias: alias, parameter: target)
@@ -271,5 +314,60 @@ struct SharedArgumentAliasTests {
             return
         }
         #expect(Set(properties.keys) == ["path"])
+    }
+
+    @Test("a name that is an alias of two parameters is the one that no other name of the call claims")
+    func anAmbiguousAliasWaitsForTheOtherNames() async throws {
+        let output = try await ToolInvoker.invoke(
+            TwoFolderTool(), content: Self.arguments(["file": "a.txt", "dir": "src"]), binding: nil)
+
+        #expect(output == "a.txt src")
+    }
+
+    @Test("a call that gives find in another case keeps text out of the content of an edit")
+    func findInAnotherCaseKeepsTextOutOfTheContent() throws {
+        let edit = try #require(try Self.verbs()["files.edit"])
+        let call = Self.arguments(["path": "a.txt", "Find": "a", "replace": "b", "text": "c"])
+
+        let renamed = try ToolInvoker.renamingArguments(call, for: edit)
+
+        guard case .structure(let properties, _) = renamed.kind else {
+            Issue.record("the arguments are no structure")
+            return
+        }
+        #expect(Set(properties.keys) == ["path", "find", "replace", "text"])
+    }
+
+    @Test(
+        "a call with file and filePath uses file in each verb with a path",
+        arguments: ["files.read", "git.show", "sessions.exportSession"])
+    func fileComesBeforeFilePath(_ path: String) throws {
+        let verb = try #require(try Self.verbs()[path])
+        let call = Self.arguments(["file": "first.txt", "filePath": "second.txt"])
+
+        let renamed = try ToolInvoker.renamingArguments(call, for: verb)
+
+        guard case .structure(let properties, _) = renamed.kind else {
+            Issue.record("the arguments are no structure")
+            return
+        }
+        guard case .string(let value)? = properties["path"]?.kind else {
+            Issue.record("the call has no text path: \(properties)")
+            return
+        }
+        #expect(value == "first.txt")
+    }
+
+    @Test("files.exists takes file before filePath too")
+    func existsTakesFileBeforeFilePath() async throws {
+        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "shared-path-order"))
+        try Data("x".utf8).write(to: root.appendingPathComponent("first.txt"))
+        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root).buildRegistry()
+
+        let output = try await MultiTool(registry: registry).call(
+            arguments: RunCodeArguments(
+                code: #"return String(await tools.files.exists({ file: "first.txt", filePath: "absent.txt" }));"#))
+
+        #expect(output.contains("true"), "output: \(output)")
     }
 }

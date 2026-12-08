@@ -47,3 +47,11 @@ extension NounAliasedTool {
     /// - Returns: No parameter.
     func parametersWithNoAlias(besides names: Set<String>) -> Set<String> { [] }
 }
+
+/// A tool with operations that gives the alias table of each of its nouns,
+/// so that each verb of code mode (``OperationVerbTool``) renames its
+/// arguments with the table of the noun of its operation.
+protocol AliasTableOwning {
+    /// The alias table of each noun of the tool.
+    var aliasTables: [NounAliasTable] { get }
+}

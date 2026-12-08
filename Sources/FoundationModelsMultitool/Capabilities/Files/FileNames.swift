@@ -108,14 +108,17 @@ enum FileNames {
     static let replaceParameter = "replace"
 
     /// The names of a path that each tool took before the alias tables, in
-    /// the order that a reader tries them: a call that gives two names of a
-    /// path uses the first one of the table. These come before the names of
-    /// the catalog contract (`id`, `fileId`, `fileID`), so `{ file: "a.txt",
-    /// id: "7" }` is the file `a.txt` (D86). The evidence: SWE-bench run
-    /// bench24-1023, where the model called `tools.files.read({ file: "…" })`
-    /// and got "missing its required argument \"path\"".
-    private static let pathAliases = [
-        "filePath", "file", "filename", "dir", "directory", "dirpath", "folder", "pathname",
+    /// the one order that each reader tries them: a call that gives two names
+    /// of a path uses the first one. The file table, the git table, the
+    /// export of a session and the questions about a path of the preamble
+    /// (`files.exists` and the others) read this list. These names come before
+    /// the names of the catalog contract (`id`, `fileId`, `fileID`), so
+    /// `{ file: "a.txt", id: "7" }` is the file `a.txt` (D86). The evidence:
+    /// SWE-bench run bench24-1023, where the model called
+    /// `tools.files.read({ file: "…" })` and got "missing its required
+    /// argument \"path\"".
+    static let pathAliases = [
+        "file", "filePath", "filename", "dir", "directory", "folder", "dirpath", "pathname",
     ]
 
     /// The names of the pattern of a search that each tool took before the

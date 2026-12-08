@@ -124,17 +124,19 @@ same path guard and the same change journal:
 
   | Parameter | Aliases |
   |---|---|
-  | `path` | `id`, `fileId`, `fileID`, `filePath`, `file`, `filename`, `pathname`, `dir`, `directory`, `dirpath`, `folder` |
+  | `path` | `file`, `filePath`, `filename`, `dir`, `directory`, `folder`, `dirpath`, `pathname`, `id`, `fileId`, `fileID` |
   | `content` | `text` |
   | `pattern` | `query`, `regex`, `regexp`, `search`, `expression` |
   | `find` | `oldText`, `oldString`, `old`, `search`, `from`, `before`, `original` |
   | `replace` | `newText`, `newString`, `new`, `to`, `after`, `replacement` |
   | `limit` | `first`, for a page of a list or a search (the standard name of the catalog) |
 
-  `name` is not an alias of `path`. In `tools.files`, `id` and `fileId` are the
-  path only when the call gives no other name for it: `{ file: "a.txt", id: "7" }`
-  is the file `a.txt`. In `edit`, `text` is the content only when the call has no
-  `find`.
+  `name` is not an alias of `path`. A call that gives two names of one
+  parameter uses the first one in the order of this table, so in `tools.files`
+  `{ file: "a.txt", id: "7" }` is the file `a.txt`, and `{ file, filePath }` uses
+  `file`. The git verbs and the export of a session take the same names of a
+  path, in the same order. In `edit`, `text` is the content only when the call
+  has no `find`, in any case (`Find` is `find`).
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
   `excludePatterns` of the host, as their verbs do.
 - An error of the endpoint has one of these codes:
@@ -311,6 +313,12 @@ mount it. The capability adds eight verbs under `tools.git`:
 | `tools.git.blame` | `path`, `startLine?`, `endLine?`, `limit?`, `rev?` | one row for each line: `line`, `text`, `state`, and the `sha`, `author`, and `date` of the commit (the work folder when you omit `rev`); `isCapped` and `nextStartLine` when more rows follow |
 | `tools.git.diff` | `left?`, `right?`, `leftText?`, `rightText?`, `language?` | a semantic diff: a `summary` of the counts and the `changes`, one for each entity and one for each changed run of lines that no entity holds |
 
+The verbs take other names of their arguments, from one table (`GitNames`):
+`path` takes the names of a path of the files (`file`, `filePath`, `dir`, and
+the others), `ref` takes `sha`, `commit`, `rev` and `revision`, and `rev` takes
+`sha`, `commit`, `ref` and `revision`. Thus `tools.git.show({ sha })` is
+`tools.git.show({ ref })`.
+
 A snippet reads the changed files, and then diffs each file against HEAD, in
 parallel:
 
@@ -443,6 +451,8 @@ contract, and the two read one table of names (`MCPServerNames`):
   `add server` is `add mcp server`.
 - A rename is `edit mcp server` or `updateMCPServer` with `newName`, which has the
   alias `newId` on the two sides.
+- The `command` of `add mcp server` and `edit mcp server` takes the names of a
+  command of the shell, `cmd`, `script` and `commandline`, on the two sides.
 - A list and a search give pages of 10. The tool takes `limit` and `cursor`, and
   the endpoint takes `first` and `after`. `mcpServers` gives an `MCPServerPage`
   with `items` and `nextCursor`, and `searchMCPServers` gives an
@@ -574,6 +584,11 @@ These are the operations that a session has as each catalog noun has them:
   search the transcripts, as `search sessions` and `searchSessions` do.
 - `Mutation.startSession`, with the alias `start`, is the old form of
   `addSession`. Its input has `agentId` and `cwd`.
+
+The `path` of `export session` and of `Session.export` takes the names of a
+path of the files, in their order: `file`, `filePath`, `filename`, `dir`,
+`directory`, `dirpath` and `pathname`. `folder` is not one of them: it is the
+folder of a session.
 
 These are the operations that only a session has:
 
@@ -1025,6 +1040,17 @@ declare function tagNote(args: { id: string; tag: string; priority?: "low" | "me
 
 These are the rules of the surface:
 
+- A verb takes the other names of its arguments from the alias table of the
+  noun of its operation, as the operation tool does: for example
+  `tools.sessions.exportSession({ filepath: "notes/x.md" })` writes
+  `notes/x.md`, and `tools.mcpServers.addMcpServer({ cmd })` gives the
+  `command`. The verbs of the package read their tables too: `tools.shell.execute`
+  takes `cwd`, `dir`, `directory`, `workdir`, `workingdir` and `cd` for
+  `workingDirectory`, and `cmd`, `script` and `commandline` for `command`.
+- A name that is an alias of two parameters that the call does not give
+  stops the call before the tool runs, with a corrective that names them:
+  "dir can mean path or workingDirectory; give one of them." When the call
+  gives one of the two, the name is the other one.
 - Each verb shows only its own fields, and each required mark is true for that
   operation. The `op` field does not appear. The fused form `tools.notes({op})`
   is not mounted, and a call on it is a `TypeError` in the snippet.

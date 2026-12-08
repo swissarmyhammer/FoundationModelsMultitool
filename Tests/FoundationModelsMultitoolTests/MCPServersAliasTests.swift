@@ -111,6 +111,8 @@ struct MCPServersAliasTests {
         operationParameters: [
             "search": ["query": ["text", "q"], "limit": ["first"], "cursor": ["after"]],
             "list": ["limit": ["first"], "cursor": ["after"]],
+            "add": ["command": ["cmd", "script", "commandline"]],
+            "edit": ["command": ["cmd", "script", "commandline"]],
         ],
         rootFields: [
             "Query": [
@@ -135,7 +137,8 @@ struct MCPServersAliasTests {
         arguments: [
             "Query.diagnostics": ["first": ["limit"], "after": ["cursor"]],
             "Query.mcpServers": ["first": ["limit"], "after": ["cursor"]],
-            "Mutation.updateMCPServer": ["newName": ["newId"]],
+            "Mutation.addMCPServer": ["command": ["cmd", "script", "commandline"]],
+            "Mutation.updateMCPServer": ["command": ["cmd", "script", "commandline"], "newName": ["newId"]],
             "Query.searchMCPServers": ["query": ["text", "q"], "first": ["limit"], "after": ["cursor"]],
             "Subscription.changes": ["after": ["since"]],
         ])

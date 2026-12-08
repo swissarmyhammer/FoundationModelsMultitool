@@ -182,17 +182,13 @@ extension MultiTool {
         return jsonSource(of: names.map(OperationKeys.normalized), fallback: "[]")
     }
 
-    /// The names of a path that `files.exists`, `files.isFile`,
-    /// `files.isDirectory` and `files.stat` took before the table of the noun
-    /// `file`, in their order. These verbs take the first name that the call
-    /// gives, thus another name of the table comes after them (D86).
-    private static let firstPathKeys = ["path", "file", "filePath", "filename", "dir", "directory", "folder"]
-
-    /// The JS array, as source, of the names of a path: ``firstPathKeys``, then
-    /// the other names of the table.
+    /// The JS array, as source, of the names of a path that `files.exists`,
+    /// `files.isFile`, `files.isDirectory` and `files.stat` take: `path`, then
+    /// the names of the table of the noun `file` in its order
+    /// (``FileNames/pathAliases`` first). These verbs take the first name that
+    /// the call gives, as ``ToolInvoker`` does (D86).
     private static var pathKeySource: String {
-        let others = (FileNames.file.parameters[FileNames.key] ?? []).filter { !firstPathKeys.contains($0) }
-        return jsonSource(of: firstPathKeys + others, fallback: "[]")
+        jsonSource(of: [FileNames.key] + (FileNames.file.parameters[FileNames.key] ?? []), fallback: "[]")
     }
 
     /// The verbs a made-up name that holds their name, or a synonym of it,

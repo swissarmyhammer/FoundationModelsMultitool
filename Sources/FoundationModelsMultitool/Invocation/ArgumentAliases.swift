@@ -28,6 +28,10 @@ struct ArgumentAliases {
     /// it comes before each alias.
     private static let sameNameRank = 0
 
+    /// The rank of the first alias of a parameter: the place after
+    /// ``sameNameRank``.
+    private static let firstAliasRank = sameNameRank + 1
+
     /// The parameter of each alias that names one parameter, by the form of
     /// `OperationKeys.normalized`.
     private let parameterOfAlias: [String: String]
@@ -51,7 +55,8 @@ struct ArgumentAliases {
     ///   - tool: The tool that the call goes to.
     ///   - parameters: The names of the parameters, from the schema of the
     ///     tool.
-    ///   - given: The parameters that the call gives by their name.
+    ///   - given: The parameters that the call gives by their name, in any
+    ///     case or separator.
     init(tool: any Tool, parameters: [String], given: Set<String>) {
         parameterOfName = Dictionary(parameters.map { (OperationKeys.normalized($0), $0) }) { first, _ in first }
         guard let aliased = tool as? any NounAliasedTool else {
@@ -90,29 +95,44 @@ struct ArgumentAliases {
             (tool.declaredArgumentAliases[parameter] ?? []) + (table.parameters[parameter] ?? [])
             + (table.operationParameters[tool.aliasVerb]?[parameter] ?? [])
         let forms = aliases.enumerated().map { index, alias in
-            (OperationKeys.normalized(alias), sameNameRank + 1 + index)
+            (OperationKeys.normalized(alias), firstAliasRank + index)
         }
         return Dictionary(forms) { first, _ in first }
     }
 
-    /// The parameter that a name of the call stands for, among the
-    /// parameters that the call does not give.
+    /// The parameter that a name of the call stands for alone, among the
+    /// parameters that the call does not give: the same name in another case
+    /// or separator, or an alias of one parameter.
     ///
     /// - Parameters:
     ///   - key: The name, which the schema does not have.
     ///   - absent: The parameters that the call does not give.
     /// - Returns: The claim, or `nil` when the name stands for no absent
-    ///   parameter.
-    /// - Throws: `ToolInvokerError` when the name is an alias of two or more
-    ///   absent parameters.
-    func claim(of key: String, among absent: Set<String>) throws -> Claim? {
+    ///   parameter alone.
+    func claim(of key: String, among absent: Set<String>) -> Claim? {
         let form = OperationKeys.normalized(key)
         if let parameter = parameterOfName[form] {
             return absent.contains(parameter) ? Claim(key: key, parameter: parameter, rank: Self.sameNameRank) : nil
         }
-        if let parameter = parameterOfAlias[form] {
-            return absent.contains(parameter) ? claim(of: key, as: parameter, form: form) : nil
+        guard let parameter = parameterOfAlias[form], absent.contains(parameter) else {
+            return nil
         }
+        return claim(of: key, as: parameter, form: form)
+    }
+
+    /// The parameter that a name of the call stands for when the name is an
+    /// alias of two or more parameters: the one of them that the call does
+    /// not give and that no other name of the call claims.
+    ///
+    /// - Parameters:
+    ///   - key: The name, which the schema does not have.
+    ///   - absent: The parameters that no name of the call gives or claims.
+    /// - Returns: The claim, or `nil` when the name is no such alias, or none
+    ///   of its parameters is absent.
+    /// - Throws: `ToolInvokerError` when two or more of its parameters are
+    ///   absent.
+    func ambiguousClaim(of key: String, among absent: Set<String>) throws -> Claim? {
+        let form = OperationKeys.normalized(key)
         let candidates = (parametersOfConflict[form] ?? []).filter(absent.contains)
         guard candidates.count > 1 else {
             return candidates.first.map { claim(of: key, as: $0, form: form) }
