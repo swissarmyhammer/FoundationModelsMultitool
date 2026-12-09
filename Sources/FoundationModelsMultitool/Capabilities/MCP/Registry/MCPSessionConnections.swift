@@ -153,24 +153,35 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// Starts and keeps the task of a new connect of one server. The task
     /// does nothing when it is cancelled before it starts.
     ///
+    /// The new task replaces the task of an earlier enable. It cancels that
+    /// task and waits for its end first, so the one kept task stands for
+    /// each connect of the server: a disable or a detach that ends it ends
+    /// each of them.
+    ///
     /// - Parameters:
     ///   - connected: The server.
     ///   - name: The name of the server, for ``changes()`` and the log.
     private func startReconnect(of connected: MCPServer, named name: String) {
         let logger = logger
-        let task = Task {
-            guard !Task.isCancelled else { return }
-            do {
-                try await connected.reconnect()
-            } catch {
-                logger.log(
-                    .mcpReconnectAfterEnableFailed, level: .warning,
-                    metadata: MultitoolTelemetry.serverNameMetadata(name)
-                        .merging(MultitoolTelemetry.errorMetadata(of: error)) { $1 })
+        reconnects.withLock { tasks in
+            let earlier = tasks[ObjectIdentifier(connected)]
+            earlier?.cancel()
+            tasks[ObjectIdentifier(connected)] = Task {
+                await earlier?.value
+                guard !Task.isCancelled else { return }
+                do {
+                    try await connected.reconnect()
+                } catch where Task.isCancelled {
+                    // A disable or a detach ended the connect: no failure to report.
+                } catch {
+                    logger.log(
+                        .mcpReconnectAfterEnableFailed, level: .warning,
+                        metadata: MultitoolTelemetry.serverNameMetadata(name)
+                            .merging(MultitoolTelemetry.errorMetadata(of: error)) { $1 })
+                }
+                self.publish(names: [name])
             }
-            self.publish(names: [name])
         }
-        reconnects.withLock { $0[ObjectIdentifier(connected)] = task }
         publish(names: [name])
     }
 

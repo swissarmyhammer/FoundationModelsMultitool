@@ -178,6 +178,76 @@ struct MCPServerDisableTests {
         }
     }
 
+    /// A transport factory whose first call connects at once, and whose each
+    /// later call (a new connect of an enable) waits on a gate until the case
+    /// releases it or cancels it. Each call builds a new scripted server with
+    /// the echo tool.
+    private final class GatedReconnectFactory: Sendable {
+        /// The count of calls of one connect and one new connect.
+        static let connectAndOneReconnect = 2
+
+        /// The gate of each later call.
+        private let gate = ReleaseGate()
+
+        /// The gate that the first later call opens when it arrives.
+        private let arrival = TestGate()
+
+        /// The count of the calls so far.
+        private let count = Mutex(0)
+
+        /// Keeps each scripted server alive.
+        private let holder = ScriptedServerHolder()
+
+        /// The count of the calls so far.
+        var calls: Int {
+            count.withLock { $0 }
+        }
+
+        /// Makes one transport: at once for the first call, and after the
+        /// gate for each later call.
+        ///
+        /// - Returns: The transport.
+        /// - Throws: What the start of the scripted server throws.
+        func make() async throws -> any Transport {
+            let isFirst = count.withLock { calls -> Bool in
+                calls += 1
+                return calls == 1
+            }
+            if !isFirst {
+                arrival.open()
+                await gate.wait()
+            }
+            let scripted = ScriptedServer()
+            await scripted.addTool(ScriptedServer.echoTool())
+            await holder.retain(scripted)
+            return try await scripted.startOnInMemoryPair()
+        }
+
+        /// A server named ``MCPServerDisableTests/serverName`` that connects
+        /// through this factory.
+        ///
+        /// - Returns: The connected server.
+        /// - Throws: What the connect throws.
+        func connectedServer() async throws -> MCPServer {
+            let server = MCPTestSupport.makeServer(name: MCPServerDisableTests.serverName)
+            try await server.connect(via: { try await self.make() }, backoffPolicy: .default)
+            return server
+        }
+
+        /// Waits until a later call arrived and is held. A cancel of the case
+        /// ends the wait.
+        ///
+        /// - Throws: `CancellationError` on a cancel.
+        func waitForHeldConnect() async throws {
+            try await arrival.wait()
+        }
+
+        /// Opens the gate for each held and each later call.
+        func release() async {
+            await gate.release()
+        }
+    }
+
     /// Whether the message loop of `scripted` ended: its transport closed.
     /// The wait ends on a cancel of the case too: the cancel drops the
     /// transport, and the answer is then false, so the check of the case
@@ -264,34 +334,63 @@ struct MCPServerDisableTests {
         }
     }
 
-    @Test("a detach ends a new connect that an enable started, so the shutdown of the host is final")
+    @Test("a detach ends a new connect that an enable started, and no connect comes after it")
     func aDetachEndsAPendingReconnect() async throws {
-        let holder = ScriptedServerHolder()
-        let server = try await Self.connectedServer(serving: [ScriptedServer.echoTool()], holder: holder)
+        let factory = GatedReconnectFactory()
+        let server = try await factory.connectedServer()
         let ground = Ground(attaching: server)
         try await MCPTestSupport.withConnection(of: server) {
-            try await ground.turnOff()
-            try await ground.turnOn()
+            try await ensuring({ await factory.release() }) {
+                try await ground.turnOff()
+                try await ground.turnOn()
+                try await factory.waitForHeldConnect()
 
-            await ground.sessions.detach(session: ground.session)
-            await server.disconnect()
+                await ground.sessions.detach(session: ground.session)
+                await factory.release()
 
-            #expect(await server.state == .disconnected)
+                #expect(factory.calls == GatedReconnectFactory.connectAndOneReconnect)
+                #expect(await server.state != .ready)
+            }
         }
     }
 
-    @Test("a disable right after an enable leaves the server off")
+    @Test("a disable while a new connect of an enable is held leaves the server off, and no connect comes after it")
     func aDisableAfterAnEnableLeavesItOff() async throws {
-        let holder = ScriptedServerHolder()
-        let server = try await Self.connectedServer(serving: [ScriptedServer.echoTool()], holder: holder)
+        let factory = GatedReconnectFactory()
+        let server = try await factory.connectedServer()
         let ground = Ground(attaching: server)
         try await MCPTestSupport.withConnection(of: server) {
-            try await ground.turnOff()
-            try await ground.turnOn()
+            try await ensuring({ await factory.release() }) {
+                try await ground.turnOff()
+                try await ground.turnOn()
+                try await factory.waitForHeldConnect()
 
-            try await ground.turnOff()
+                try await ground.turnOff()
+                await factory.release()
 
-            #expect(await ground.states == [.disconnected])
+                #expect(factory.calls == GatedReconnectFactory.connectAndOneReconnect)
+                #expect(await server.isTurnedOff)
+            }
+        }
+    }
+
+    @Test("a disable after two enables leaves the server off: it ends the connect of each enable")
+    func aDisableAfterTwoEnablesLeavesItOff() async throws {
+        let factory = GatedReconnectFactory()
+        let server = try await factory.connectedServer()
+        let ground = Ground(attaching: server)
+        try await MCPTestSupport.withConnection(of: server) {
+            try await ensuring({ await factory.release() }) {
+                try await ground.turnOff()
+                try await ground.turnOn()
+                try await ground.turnOn()
+
+                try await ground.turnOff()
+                await factory.release()
+
+                #expect(factory.calls <= GatedReconnectFactory.connectAndOneReconnect)
+                #expect(await server.isTurnedOff)
+            }
         }
     }
 

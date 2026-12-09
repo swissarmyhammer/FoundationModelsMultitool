@@ -514,7 +514,7 @@ extension EmptyMCPServersTrash {
     verb: "enable", noun: "mcp server",
     description: """
         Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval. \
-        A session that runs now and had the server makes a new connect.
+        When the host gives its running sessions, a session that runs now and had the server makes a new connect.
         """, facts: [.change, .network], exposure: .both)
 struct EnableMCPServer {
     /// The name of the server.
