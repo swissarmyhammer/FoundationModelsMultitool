@@ -107,9 +107,9 @@ struct WebRedirectGuardTests {
         #expect(stub.requestedURLs == [Self.hopURL(0), Self.hopURL(1)])
     }
 
-    /// The measurement of the redirect limit of `URLSession` itself, which
-    /// Apple does not document: a host limit above the Fetch standard, and a
-    /// chain that is longer than both.
+    /// The measurement of the redirect limit of `URLSession` itself. Apple
+    /// does not document it. The host limit is above the Fetch standard, and
+    /// the chain is longer than both.
     @Test("with a host limit above 20, the session itself stops the chain after 20 redirects, and says 20")
     func sessionLimitIsMeasured() async throws {
         let hostLimit = Self.hostLimitAboveTheStandard

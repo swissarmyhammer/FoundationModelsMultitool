@@ -150,7 +150,7 @@ public struct WebFetchPolicy: Sendable, Equatable {
     /// notes that the page is not complete.
     ///
     /// No standard and no service gives the size of a page. The decision of
-    /// the user (2026-12-07) is "No limit, to a file": the body goes to a file
+    /// the user (2026-12-07) is "No limit, to a file". The body goes to a file
     /// in ``pageDirectory``, and a cancel ends the download. A body with no
     /// end fills the disk until the run is cancelled. A body that ends is also
     /// read into memory whole: for the decode and the conversion, and again
@@ -172,8 +172,8 @@ public struct WebFetchPolicy: Sendable, Equatable {
     /// converted text of each page that `tools.web.fetch` reads. Each fetcher
     /// writes in its own folder in it, with a new UUID as its name.
     ///
-    /// The files follow "Keep everything", as the output of the shell does
-    /// (the decision of the user, 2026-12-07): nothing of this package
+    /// The files follow "Keep everything", as the output of the shell does.
+    /// This is the decision of the user (2026-12-07). Nothing of this package
     /// removes a file of this folder. A host can count the size of the
     /// folder, and a person removes the files.
     public var pageDirectory: URL

@@ -2,9 +2,10 @@ import Foundation
 @testable import FoundationModelsMultitool
 import Testing
 
-/// Tests for the cooldown of a provider after HTTP 429 or 503: the time of the
-/// cooldown from the `Retry-After` header (RFC 9110, section 10.2.3), the skip
-/// of a provider in its cooldown, and the end of the cooldown.
+/// Tests for the cooldown of a provider after HTTP 429 or 503. They test the
+/// time of the cooldown from the `Retry-After` header (RFC 9110, section
+/// 10.2.3), the skip of a provider in its cooldown, and the end of the
+/// cooldown.
 ///
 /// Each chain gets a ``ManualClock``. Its time moves only when the test calls
 /// `sleep`, and that call does not wait in real time. A `WebStub` answers each
@@ -66,6 +67,10 @@ struct ProviderCooldownTests {
     /// 2076-01-01 00:00:00 UTC, exactly 50 years after 2026-01-01, as seconds
     /// after 1970-01-01 00:00:00 UTC.
     private static let year2076EpochSeconds: TimeInterval = 3_345_062_400
+
+    /// 1976-01-01 00:00:01 UTC, the year one second more than 50 years after
+    /// 2026-01-01, as seconds after 1970-01-01 00:00:00 UTC.
+    private static let firstSecondOf1976EpochSeconds: TimeInterval = 189_302_401
 
     /// 1976-01-02 00:00:00 UTC as seconds after 1970-01-01 00:00:00 UTC.
     private static let secondDayOf1976EpochSeconds: TimeInterval = 189_388_800
@@ -171,7 +176,9 @@ struct ProviderCooldownTests {
     /// - Returns: The chain.
     /// - Throws: When an endpoint is not a URL.
     private static func chain(_ stub: WebStub, clock: ManualClock) throws -> WebSearchChain {
-        try WebSearchChain(providers: providers(), fetcher: stub.makeFetcher(), environment: [:], clock: clock)
+        try WebSearchChain(
+            providers: providers(), fetcher: stub.makeFetcher(), environment: [:], clock: clock,
+            date: { fixedNow })
     }
 
     // MARK: - The skip
@@ -205,9 +212,9 @@ struct ProviderCooldownTests {
         #expect(cooldown == ProviderCooldowns.longestCooldown)
     }
 
-    /// The clock of the store is past zero, thus the end of the cooldown is
-    /// the time of the store plus a time that is larger than each `Int64`
-    /// number of seconds: the end stops at ``ProviderCooldowns/longestCooldown``.
+    /// The clock of the store is past zero. The end of the cooldown is the
+    /// time of the store plus a time that is larger than each `Int64` number
+    /// of seconds. Thus the end stops at ``ProviderCooldowns/longestCooldown``.
     @Test("a Retry-After larger than each Int64 number, after the store started, gives a skip and no trap")
     func hugeRetryAfterSaturatesTheEnd() async throws {
         let stub = WebStub(routes: [
@@ -223,6 +230,27 @@ struct ProviderCooldownTests {
 
         let (seconds, _) = (ProviderCooldowns.longestCooldown - Self.pastShortEnd).components
         #expect(outcome.hitNotes == ["braveHTML: skipped, the service asked for a wait of \(seconds) more seconds."])
+    }
+
+    /// The chain compares the date to its injected date, not to the clock of
+    /// the system.
+    @Test("HTTP 429 with Retry-After as an HTTP date starts a cooldown to that date")
+    func httpDateRetryAfterStartsCooldownToTheDate() async throws {
+        let date = Date(timeIntervalSince1970: Self.httpDateEpochSeconds)
+        let stub = WebStub(routes: [
+            Self.endpoint("braveHTML"): Self.rateLimitReply(retryAfter: Self.httpDate),
+            Self.endpoint("duckDuckGoHTML"): Self.hitsReply
+        ])
+        let chain = try WebSearchChain(
+            providers: Self.providers(), fetcher: stub.makeFetcher(), environment: [:], clock: ManualClock(),
+            date: { date.addingTimeInterval(-TimeInterval(Self.secondsBeforeHTTPDate)) })
+        _ = await chain.search(WebSearchQuery(text: "swift"))
+
+        let outcome = await chain.search(WebSearchQuery(text: "swift"))
+
+        #expect(
+            outcome.hitNotes
+                == ["braveHTML: skipped, the service asked for a wait of \(Self.secondsBeforeHTTPDate) more seconds."])
     }
 
     @Test("HTTP 429 with Retry-After: 5 starts a 5 second cooldown, and the provider gets a request after it")
@@ -314,10 +342,10 @@ struct ProviderCooldownTests {
 
     /// RFC 9110, section 5.6.7: a two-digit year that appears to be more than
     /// 50 years in the future is the most recent year in the past with the
-    /// same last two digits. The time now is 2026-01-01 00:00:00: `60` is 34
-    /// years ahead and stays in this century, `80` is 54 years ahead and goes
-    /// to the past century, 01-Jan-76 is exactly 50 years ahead and stays, and
-    /// 02-Jan-76 is more than 50 years ahead and goes to the past century.
+    /// same last two digits. The time now is 2026-01-01 00:00:00. `60` is 34
+    /// years ahead, thus it stays in this century. `80` is 54 years ahead,
+    /// thus it goes to the past century. 01-Jan-76 00:00:00 is exactly 50
+    /// years ahead, thus it stays. One second later goes to the past century.
     @Test(
         "an RFC 850 date reads its two-digit year by the 50-year rule",
         arguments: [
@@ -325,6 +353,7 @@ struct ProviderCooldownTests {
             ("Tuesday, 01-Jan-80 00:00:00 GMT", year1980EpochSeconds),
             ("Wednesday, 01-Jan-76 00:00:00 GMT", year2076EpochSeconds),
             ("Friday, 02-Jan-76 00:00:00 GMT", secondDayOf1976EpochSeconds),
+            ("Thursday, 01-Jan-76 00:00:01 GMT", firstSecondOf1976EpochSeconds),
         ])
     func twoDigitYearFollowsTheFiftyYearRule(text: String, epochSeconds: TimeInterval) {
         let now = Date(timeIntervalSince1970: Self.year2026EpochSeconds)

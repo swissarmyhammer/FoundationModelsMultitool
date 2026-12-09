@@ -204,9 +204,9 @@ final class RedirectCheck: NSObject, URLSessionTaskDelegate, Sendable {
         state.withLock { $0.failure }
     }
 
-    /// Counts the hop, refuses a hop back to a URL of the chain (RFC 9110,
-    /// section 15.4: a client SHOULD detect cyclical redirections), and checks
-    /// its URL with the guard.
+    /// Counts the hop, and checks its URL with the guard. A hop back to a URL
+    /// of the chain is refused first. RFC 9110, section 15.4: a client SHOULD
+    /// detect cyclical redirections.
     ///
     /// - Parameters:
     ///   - session: The session of the request.

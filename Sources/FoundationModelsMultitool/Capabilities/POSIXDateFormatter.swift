@@ -1,10 +1,10 @@
 // `DateFormatter.makePOSIX(pattern:zone:)` — the one formatter of a fixed
 // date pattern.
 //
-// A fixed pattern, for example the text of `tools.environment.now` or an HTTP
-// date of a `Retry-After` header, must not change with the language or the
-// calendar of the user. Thus each such formatter has the Gregorian calendar
-// and the `en_US_POSIX` locale.
+// Some texts have a fixed pattern, for example the text of
+// `tools.environment.now` and an HTTP date of a `Retry-After` header. Such a
+// text must not change with the language or the calendar of the user. Thus
+// each such formatter has the Gregorian calendar and the `en_US_POSIX` locale.
 
 import Foundation
 

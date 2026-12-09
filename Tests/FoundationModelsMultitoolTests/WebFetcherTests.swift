@@ -45,6 +45,17 @@ struct WebFetcherTests {
     /// A body size that is larger than ``smallLimit``.
     private static let oversizeCount = 64
 
+    /// A media type that the session gives to the fetcher at once.
+    private static let jsonType = "application/json"
+
+    /// A reply whose body never ends.
+    ///
+    /// The type is ``jsonType``. The session keeps the first bytes of a
+    /// `text/plain` body, and of a body with no type. It uses them to find
+    /// the type. A body that never ends then never gets to the fetcher.
+    private static let endlessReply = WebStubReply.endless(
+        status: WebStub.okStatus, headers: [contentType: jsonType])
+
     /// The time limit of a session timer that never fires.
     private static let noTimer = TimeInterval.infinity
 
@@ -127,21 +138,21 @@ struct WebFetcherTests {
         #expect(failure.correctiveMessage.hasPrefix("The page at \(Self.pageURL) could not be stored in a file: "))
     }
 
-    /// The body never ends, thus only a cancel of the data task stops the
-    /// load at the stub. The response is `application/json`, thus the
-    /// session does not hold the bytes to sniff the type. No other event exists: the load already returned,
-    /// and an endless route never completes.
+    /// The body never ends. Thus only a cancel of the data task stops it.
+    /// The check of the task state comes before each wait. A lost cancel
+    /// thus fails the test at once and does not hang it.
     @Test("a page folder that cannot be made stops the download of the body")
     func unwritablePageFolderStopsTheDownload() async throws {
-        let stub = WebStub(routes: [
-            Self.pageURL: .endless(status: WebStub.okStatus, headers: [Self.contentType: "application/json"])
-        ])
+        let stub = WebStub(routes: [Self.pageURL: Self.endlessReply])
         try Data().write(to: stub.pageDirectory)
+        let fetcher = stub.makeFetcher()
 
-        let result = try await stub.makeFetcher().load(WebStub.request(to: Self.pageURL))
+        let result = try await fetcher.load(WebStub.request(to: Self.pageURL))
+
+        try #require(await fetcher.session.allTasks.allSatisfy { $0.state != .running })
+        let failure = try #require(throws: WebFetchFailure.self) { try result.get() }
+        #expect(failure.correctiveMessage.hasPrefix("The page at \(Self.pageURL) could not be stored in a file: "))
         try await stub.waitForStop()
-
-        #expect(throws: WebFetchFailure.self) { try result.get() }
         #expect(stub.stoppedURLs == [Self.pageURL])
     }
 
@@ -160,15 +171,10 @@ struct WebFetcherTests {
     ///
     /// The wait for the first part also ends when the load ended, and the
     /// test then fails at once — see
-    /// ``EventRace/watch(_:untilOpen:orFail:sourceLocation:)``. The response
-    /// is `application/json`: the session holds the first bytes of a
-    /// `text/plain` body, or of a body with no type, to sniff its type, and a
-    /// body that never ends then never reaches the fetcher.
+    /// ``EventRace/watch(_:untilOpen:orFail:sourceLocation:)``.
     @Test("a cancel ends the download of a body that never ends")
     func aCancelEndsTheDownload() async throws {
-        let stub = WebStub(routes: [
-            Self.pageURL: .endless(status: WebStub.okStatus, headers: [Self.contentType: "application/json"])
-        ])
+        let stub = WebStub(routes: [Self.pageURL: Self.endlessReply])
         let fetcher = stub.makeFetcher()
         let request = try WebStub.request(to: Self.pageURL)
         let loading = try await EventRace.watch(
@@ -176,7 +182,7 @@ struct WebFetcherTests {
             orFail: "the load ended before the body started")
         loading.task.cancel()
         // The event of the stub: the session stopped the load. The cancel of
-        // the task of the load stops the session task, thus this event comes
+        // the task of the load stops the session task. Thus this event comes
         // also when the loop of the fetcher does not read the cancel.
         try await stub.waitForStop()
         let result = try await loading.task.value
@@ -275,7 +281,7 @@ struct WebFetcherTests {
     @Test("a JSON body decodes as text")
     func jsonDecodes() async throws {
         let json = #"{"name": "café"}"#
-        let decoded = try await Self.decodedPage(Data(json.utf8), type: "application/json")
+        let decoded = try await Self.decodedPage(Data(json.utf8), type: Self.jsonType)
         #expect(try decoded.get() == json)
     }
 

@@ -3,14 +3,14 @@
 //
 // The reader loads a page with `WebFetcher`, decodes the body, and converts an
 // HTML page with `HTMLMarkdown`. It writes the converted text to a file in the
-// page folder of the fetcher, beside the file of the body, and gives one
+// page folder of the fetcher, beside the file of the body. Then it gives one
 // window of that file.
 //
 // **No cache.** Each read by URL loads the page again. The page file of a
 // read has a handle, as the output of a shell command has its `commandID`.
 // The caller gives the handle back with the next offset, and the reader then
 // reads the next window from that file with no request. This is a stored
-// result that the caller names: no read by URL finds it, and nothing is used
+// result that the caller names. No read by URL finds it. Nothing is used
 // again unless the caller asks for it. The handles live as long as the
 // reader, thus as long as the session. The files stay after it ("Keep
 // everything", as the output of the shell): nothing of this package removes
@@ -151,11 +151,10 @@ actor WebPageReader {
     ///     negative.
     ///   - maxCharacters: The maximum number of characters in the window, or
     ///     `nil` to read to the end of the page. It must be more than zero.
-    /// - Returns: The window, or ``WebFetchFailure/unknownPage(page:)`` for a
-    ///   handle that no read gave, ``WebFetchFailure/otherPage(page:url:format:)``
-    ///   for a handle of another URL or format, and
-    ///   ``WebFetchFailure/unreadablePage(page:reason:)`` when the file does
-    ///   not read.
+    /// - Returns: The window, or a failure. A handle that no read gave gives
+    ///   ``WebFetchFailure/unknownPage(page:)``. A handle of another URL or
+    ///   format gives ``WebFetchFailure/otherPage(page:url:format:)``. A file
+    ///   that does not read gives ``WebFetchFailure/unreadablePage(page:reason:)``.
     func read(
         page handle: WebPageHandle, url: URL, format: WebPageFormat, offset: Int, maxCharacters: Int?
     ) -> Result<PageWindow, WebFetchFailure> {

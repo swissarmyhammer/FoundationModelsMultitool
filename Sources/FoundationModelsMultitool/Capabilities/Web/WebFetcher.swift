@@ -9,12 +9,12 @@
 // `WebFetchPolicy.pageDirectory`. `decodeText(_:)` then decodes a text body
 // with its charset.
 //
-// **The body goes to a file, with no size limit** — the decision of the user
-// (2026-12-07): "No limit, to a file". The download loop reads the cancel of
-// its task at each byte, thus a stop of the run ends a body that never ends.
-// The file stays ("Keep everything", as the output of the shell): nothing of
-// this package removes it. A host can set `WebFetchPolicy.maxBytes`, and the
-// fetch then stops there.
+// **The body goes to a file, with no size limit.** This is the decision of
+// the user (2026-12-07): "No limit, to a file". The download loop reads the
+// cancel of its task at each byte. Thus a stop of the run ends a body that
+// never ends. The file stays ("Keep everything", as the output of the shell).
+// Nothing of this package removes it. A host can set
+// `WebFetchPolicy.maxBytes`, and the fetch then stops there.
 //
 // The fetcher has no clock. The one time limit of a request is the tool-level
 // timeout of the `runCode` call (`MultiTool.timeout(from:)`): when it fires,
@@ -191,9 +191,9 @@ final class WebFetcher: Sendable {
     /// ``UserFolder/privateMode``.
     let pageFolder: URL
 
-    /// The redirect limit of `URLSession` itself: it stops a chain after the
-    /// 20 hops of the Fetch standard, before it asks the redirect check about
-    /// hop 21. Apple does not document it; the test
+    /// The redirect limit of `URLSession` itself. It stops a chain after the
+    /// 20 hops of the Fetch standard. It does not ask the redirect check
+    /// about hop 21. Apple does not document it. The test
     /// `WebRedirectGuardTests.sessionLimitIsMeasured` measures it.
     static let sessionRedirectLimit = WebFetchPolicy.fetchStandardRedirectLimit
 
@@ -355,9 +355,9 @@ final class WebFetcher: Sendable {
     ///   - bytes: The body stream of the response.
     ///   - response: The final response.
     /// - Returns: The body.
-    /// - Throws: The error of the body stream, `CancellationError`,
-    ///   ``PageFileFailure`` for a file that does not write or read, or
-    ///   `URLError(.badServerResponse)` when the response is not an HTTP
+    /// - Throws: The error of the body stream, or `CancellationError`. Also
+    ///   ``PageFileFailure`` for a file that does not write or read. Also
+    ///   `URLError(.badServerResponse)` for a response that is not an HTTP
     ///   response with a URL.
     private func read(_ bytes: URLSession.AsyncBytes, response: URLResponse) async throws -> FetchedBody {
         guard let http = response as? HTTPURLResponse, let url = http.url else {
@@ -421,7 +421,7 @@ final class WebFetcher: Sendable {
     }
 
     /// The count of bytes that the download loop writes to a file at one
-    /// time: the preferred I/O block size of that file, as the file system
+    /// time. It is the preferred I/O block size of that file. The file system
     /// gives it (`st_blksize` of `fstat`).
     ///
     /// - Parameter handle: The handle of the open file.

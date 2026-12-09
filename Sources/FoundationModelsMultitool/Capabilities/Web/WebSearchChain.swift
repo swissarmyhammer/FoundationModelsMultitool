@@ -115,16 +115,19 @@ struct WebSearchChain: Sendable {
     ///   - clock: The clock of the cooldowns. The default is
     ///     `ContinuousClock`. A test gives a clock that it moves itself, thus
     ///     it does not wait in real time.
+    ///   - date: The date now, which a `Retry-After` HTTP date is compared
+    ///     to. The default is the system date. A test gives a fixed date.
     init(
         providers: [(WebSearchProvider, any SearchProviderAdapter)],
         fetcher: WebFetcher,
         environment: [String: String],
-        clock: any Clock<Duration> = ContinuousClock()
+        clock: any Clock<Duration> = ContinuousClock(),
+        date: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.providers = providers
         self.fetcher = fetcher
         self.environment = environment
-        cooldowns = ProviderCooldowns(clock: clock)
+        cooldowns = ProviderCooldowns(clock: clock, date: date)
     }
 
     /// Searches with each provider in order, until one gives hits.
@@ -222,8 +225,8 @@ struct WebSearchChain: Sendable {
         let relaxed = Self.relaxedText(of: query.text)
         guard !relaxed.isEmpty, relaxed != query.text else { return nil }
         // A provider that asked for a wait in the exact run gets no request in
-        // this run of the same search: the one search of the rule "no time,
-        // no cooldown" in `ProviderCooldowns.swift`.
+        // this run of the same search. This is the "one search" of the rule
+        // "no time, no cooldown" in `ProviderCooldowns.swift`.
         let waiting = skipped.filter(\.askedForAWait)
         guard
             case .hits(let provider, let hits, let notes) = await run(
@@ -312,10 +315,6 @@ struct WebSearchChain: Sendable {
             return hits.mapError(ProviderSkip.provider)
         }
     }
-
-    /// The status of a service that is not available now (RFC 9110, section
-    /// 15.6.4).
-    static let unavailableStatus = 503
 
     /// Makes the request of one provider, with the key value that the
     /// environment holds now.
@@ -593,18 +592,5 @@ private extension String {
     /// correction of the fetcher inside a note.
     var startingLowercase: String {
         prefix(1).lowercased() + dropFirst()
-    }
-}
-
-extension ProviderFailure {
-    /// `true` when the failure can carry the time of a wait: HTTP 429 (RFC
-    /// 6585, section 4) and HTTP 503 (RFC 9110, section 10.2.3) name
-    /// `Retry-After`.
-    fileprivate var asksForAWait: Bool {
-        switch self {
-        case .rateLimited: true
-        case .serverError(let status): status == WebSearchChain.unavailableStatus
-        case .badKey, .queryTooLong, .challenge, .noResults, .parse: false
-        }
     }
 }

@@ -196,8 +196,8 @@ extension Fetch {
         try await window(arguments, paging: Self.offsetPaging)
     }
 
-    /// The paging of this verb: the mark of a cut names `offset` and `page`,
-    /// and the reader of the call gets the JSON text of the result.
+    /// The paging of this verb. The mark of a cut names `offset` and `page`.
+    /// The reader of the call gets the JSON text of the result.
     private static let offsetPaging = FetchPaging(
         readingOn: { page, offset in "Call \(verb) with offset \(offset) and page \(page.text) to read on." },
         text: { result in result.generatedContent.jsonString })

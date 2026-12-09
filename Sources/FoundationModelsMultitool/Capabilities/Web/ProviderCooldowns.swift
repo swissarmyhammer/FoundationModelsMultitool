@@ -5,8 +5,8 @@
 // section 15.6.4) with a `Retry-After` header gets a cooldown. During the
 // cooldown, the chain sends no request to that provider, thus the chain does
 // not make the block of the provider longer. The time of the cooldown is the
-// time of the header, as the service gives it (RFC 9110, section 10.2.3), with
-// no maximum: the service knows when it accepts a request again.
+// time of the header, as the service gives it (RFC 9110, section 10.2.3).
+// There is no maximum: the service knows when it accepts a request again.
 //
 // **No time, no cooldown.** A response with no `Retry-After`, or with a value
 // that is not a number and not an HTTP date, gives no time. Then the provider
@@ -16,7 +16,9 @@
 //
 // The store lives as long as its `WebSearchChain`, thus as long as the
 // `WebContext` that holds the chain. The store reads the time from an
-// injected clock, thus a test moves the time with no real wait.
+// injected clock, thus a test moves the time with no real wait. It reads the
+// date now from an injected source too. It compares an HTTP date of a
+// `Retry-After` field to that date.
 
 import Foundation
 import Synchronization
@@ -29,13 +31,15 @@ import Synchronization
 final class ProviderCooldowns: Sendable {
     /// The largest `Duration.seconds(Int64)`: the cooldown of a `Retry-After`
     /// time that is longer. The provider then waits for the life of the
-    /// store. The end of a cooldown also stops here, thus the seconds of the
-    /// time that is left always fit in an `Int64` when the skip note shows
-    /// them.
+    /// store. The end of a cooldown also stops here. Thus the skip note can
+    /// always show the seconds that are left as an `Int64`.
     static let longestCooldown = Duration.seconds(Int64.max)
 
     /// The time since the store was made, read from the clock of the store.
     private let elapsed: @Sendable () -> Duration
+
+    /// The date now, which a `Retry-After` HTTP date is compared to.
+    private let date: @Sendable () -> Date
 
     /// The end of each cooldown, as the time since the store was made, by
     /// the name of the provider.
@@ -43,10 +47,14 @@ final class ProviderCooldowns: Sendable {
 
     /// Makes a store with no cooldown.
     ///
-    /// - Parameter clock: The clock that gives the time of each cooldown.
-    init(clock: some Clock<Duration>) {
+    /// - Parameters:
+    ///   - clock: The clock that gives the time of each cooldown.
+    ///   - date: The date now, which a `Retry-After` HTTP date is compared
+    ///     to.
+    init(clock: some Clock<Duration>, date: @escaping @Sendable () -> Date) {
         let start = clock.now
         elapsed = { start.duration(to: clock.now) }
+        self.date = date
     }
 
     /// The time that is left in the cooldown of a provider.
@@ -76,7 +84,7 @@ final class ProviderCooldowns: Sendable {
     ///   - retryAfter: The `Retry-After` header of the response, or `nil`
     ///     when the response has none.
     func startCooldown(of name: String, retryAfter: String?) {
-        guard let delay = Self.cooldown(forRetryAfter: retryAfter, at: .now) else { return }
+        guard let delay = Self.cooldown(forRetryAfter: retryAfter, at: date()) else { return }
         let now = elapsed()
         let end = delay > Self.longestCooldown - now ? Self.longestCooldown : now + delay
         ends.withLock { $0[name] = end }
@@ -96,9 +104,9 @@ final class ProviderCooldowns: Sendable {
     ///   - now: The time of the response, which an HTTP date is compared to.
     /// - Returns: The time of the header, with no maximum. A date in the past
     ///   gives zero. A number that is larger than each `Int64` gives
-    ///   ``longestCooldown``. No header, and a header that is not a number and
-    ///   not an HTTP date, give `nil`: the one place of the rule "no time, no
-    ///   cooldown" — see the header of this file.
+    ///   ``longestCooldown``. No header gives `nil`. A header that is not a
+    ///   number and not an HTTP date also gives `nil`. This is the one place
+    ///   of the rule "no time, no cooldown" (see the header of this file).
     static func cooldown(forRetryAfter retryAfter: String?, at now: Date) -> Duration? {
         guard let text = retryAfter?.trimmingCharacters(in: .whitespaces) else { return nil }
         return seconds(in: text)
@@ -155,9 +163,9 @@ enum HTTPDate {
         return nil
     }
 
-    /// Makes a strict formatter of one pattern in GMT, the zone of each HTTP
-    /// date (RFC 9110, section 5.6.7), with the English names of the days and
-    /// the months.
+    /// Makes a strict formatter of one pattern in GMT. GMT is the zone of each
+    /// HTTP date (RFC 9110, section 5.6.7). The formatter reads the English
+    /// names of the days and the months.
     ///
     /// - Parameters:
     ///   - pattern: The pattern.
@@ -166,10 +174,10 @@ enum HTTPDate {
     private static func makeFormatter(_ pattern: String, now: Date) -> DateFormatter {
         let formatter = DateFormatter.makePOSIX(pattern: pattern, zone: .gmt)
         formatter.isLenient = false
-        // The formatter reads a two-digit year into the 100 years from this
-        // start. The rule moves only a date MORE than 50 years ahead to the
-        // past, thus the start is one second after the time 50 years ago: a
-        // date exactly 50 years ahead stays in the future.
+        // The formatter puts a two-digit year in the 100 years after this
+        // start. The rule moves only a date that is MORE than 50 years ahead.
+        // Thus the start is one second after the time 50 years ago. A date
+        // that is exactly 50 years ahead stays in the future.
         let fiftyYearsAgo = formatter.calendar.date(
             byAdding: .year, value: twoDigitYearFutureLimit - yearsInACentury, to: now)
         formatter.twoDigitStartDate = fiftyYearsAgo.flatMap {

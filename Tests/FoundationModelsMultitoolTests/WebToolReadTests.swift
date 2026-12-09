@@ -1,7 +1,7 @@
 // `WebToolReadTests` — the `read web` operation of the `web` operation tool:
-// the verb aliases `fetch` and `open`, the `limit` in characters, the opaque
-// cursor that names the page file and the next part of it, and the cut of a
-// page that does not fit the budget of the host.
+// the verb aliases `fetch` and `open`, the `limit` in characters, and the
+// opaque cursor that names the page file and the next part of it. Also the cut
+// of a page that does not fit the budget of the host.
 //
 // A `WebStub` answers each request, thus no test uses the network.
 

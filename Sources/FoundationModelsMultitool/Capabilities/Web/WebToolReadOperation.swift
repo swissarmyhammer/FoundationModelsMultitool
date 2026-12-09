@@ -2,10 +2,10 @@
 // capability, with the standard `limit` and `cursor` in place of
 // `maxCharacters` and `offset`.
 //
-// The cursor is opaque. It is an Extras `PageCursor` whose list is the URL and
-// the format of the call, whose id is the handle of the page file of the read,
-// and whose place is the character offset of the next part of the page. Thus a
-// cursor names the page file and the next part of it, and the next part comes
+// The cursor is opaque. It is an Extras `PageCursor`. Its list is the URL and
+// the format of the call. Its id is the handle of the page file of the read.
+// Its place is the character offset of the next part of the page. Thus a
+// cursor names the page file and the next part of it. The next part comes
 // from that file with no new download. A cursor of another page or of another
 // format is refused with `INVALID_CURSOR`. A cursor whose page file this
 // session does not hold gives the correction of an unknown page.
