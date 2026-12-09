@@ -56,6 +56,9 @@ struct WebFetcherTests {
     private static let endlessReply = WebStubReply.endless(
         status: WebStub.okStatus, headers: [contentType: jsonType])
 
+    /// The end of the name of the body file of a fetch.
+    private static let bodyFileSuffix = ".body"
+
     /// The time limit of a session timer that never fires.
     private static let noTimer = TimeInterval.infinity
 
@@ -169,17 +172,29 @@ struct WebFetcherTests {
     /// ends. A load that does not end on the cancel waits for the next byte
     /// with no end.
     ///
-    /// The wait for the first part also ends when the load ended, and the
-    /// test then fails at once — see
-    /// ``EventRace/watch(_:untilOpen:orFail:sourceLocation:)``.
+    /// The cancel comes after the event of the fetcher: it made the body
+    /// file. The stub can send its first part before the session gave the
+    /// response to the fetcher. A cancel at that event of the stub then stops
+    /// the request before the fetcher made the file.
+    ///
+    /// The wait for the file also ends when the load ended, and the test then
+    /// fails at once — see
+    /// ``EventRace/watch(_:untilOpen:orFail:sourceLocation:)``. It also ends
+    /// when the folder does not read, and the count of the body files then
+    /// fails.
     @Test("a cancel ends the download of a body that never ends")
     func aCancelEndsTheDownload() async throws {
         let stub = WebStub(routes: [Self.pageURL: Self.endlessReply])
         let fetcher = stub.makeFetcher()
+        // The watch needs the folder. The fetcher makes its folder with the
+        // same call, and that call accepts a folder that exists.
+        try UserFolder.makePrivate(fetcher.pageFolder)
+        let bodyFileWatch = try FolderEntryWatch(folder: fetcher.pageFolder, suffix: Self.bodyFileSuffix)
+        defer { bodyFileWatch.stop() }
         let request = try WebStub.request(to: Self.pageURL)
         let loading = try await EventRace.watch(
-            { await fetcher.load(request) }, untilOpen: stub.bodyStarted,
-            orFail: "the load ended before the body started")
+            { await fetcher.load(request) }, untilOpen: bodyFileWatch.ended,
+            orFail: "the load ended before the fetcher made the body file")
         loading.task.cancel()
         // The event of the stub: the session stopped the load. The cancel of
         // the task of the load stops the session task. Thus this event comes
@@ -192,7 +207,7 @@ struct WebFetcherTests {
         #expect(stub.stoppedURLs == [Self.pageURL])
         // "Keep everything": the body file of the cancelled fetch stays.
         let files = FileManager.default.subpaths(atPath: fetcher.pageFolder.path) ?? []
-        #expect(files.filter { $0.hasSuffix(".body") }.count == 1)
+        #expect(files.filter { $0.hasSuffix(Self.bodyFileSuffix) }.count == 1)
     }
 
     @Test("a body larger than maxBytes stops at the limit and names the limit")
