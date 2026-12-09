@@ -223,16 +223,16 @@ struct SessionsPayloadReaderTests {
     @Test("a list with a null includeRecorded and another spelling of it gives the recorded sessions")
     func aNullHidesNoOtherSpelling() async throws {
         let directory = InMemorySessionDirectory()
-        let archived = Fixtures.summary()
-        directory.register(archived)
-        _ = try await directory.trash(archived.id, by: .user(clientID: "test"))
+        let trashed = Fixtures.summary()
+        directory.register(trashed)
+        _ = try await directory.trash(trashed.id, by: .user(clientID: "test"))
         let tool = try SessionsTool(directory: directory)
 
         let answer = try await tool.call(
             arguments: GeneratedContent(
                 json: #"{"op": "list sessions", "includeRecorded": null, "include_recorded": true}"#))
 
-        #expect(answer.contains(archived.id.ulidString), "answer: \(answer)")
+        #expect(answer.contains(trashed.id.ulidString), "answer: \(answer)")
     }
 
     @Test("an empty list is a value: it hides another spelling of the tags")

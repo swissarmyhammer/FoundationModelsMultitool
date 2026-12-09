@@ -51,8 +51,8 @@ struct SessionNamesTests {
         verbs: [
             "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
             "edit": ["update", "change", "rename"], "export": ["save"], "fork": ["branch"],
-            "remove": ["delete", "rm", "del", "archive", "trash"], "search": ["grep", "find"], "tag": ["label"],
-            "untag": ["unlabel"],
+            "trash": ["remove", "delete", "rm", "del"], "restore": ["untrash", "putBack"],
+            "search": ["grep", "find"], "tag": ["label"], "untag": ["unlabel"],
         ],
         parameters: sessionParameters,
         operationParameters: [
@@ -71,10 +71,10 @@ struct SessionNamesTests {
                 "updateSession": ["edit", "update", "change", "rename", "editSession", "changeSession", "renameSession"],
                 "tagSession": ["tag", "label", "labelSession"],
                 "untagSession": ["untag", "unlabel", "unlabelSession"],
-                "removeSession": [
-                    "remove", "delete", "rm", "del", "archive", "trash", "deleteSession", "rmSession",
-                    "delSession", "archiveSession", "trashSession",
+                "trashSession": [
+                    "trash", "delete", "rm", "del", "removeSession", "deleteSession",
                 ],
+                "restoreSession": ["restore", "untrash", "putBack", "untrashSession", "putBackSession"],
                 "forkSession": ["fork", "branch", "branchSession"],
             ],
             "Subscription": ["changes": ["sessionChanges", "sessionsChanges"]],
@@ -134,9 +134,19 @@ struct SessionNamesTests {
         ],
         arguments: ["Query.externalSessions": ["after": ["cursor"]]])
 
+    /// The table of the noun `trash`: the operation `empty trash` and the
+    /// mutation `emptyTrash`, whose `ids` takes the alias `id` of the shared
+    /// table of Extras. `emptyTrash` has no alias.
+    private static let trash = NounAliasTable(
+        singular: "trash", plural: "trash",
+        operationParameters: ["empty": ["ids": ["id"]]],
+        rootFields: ["Mutation": ["emptyTrash": []]],
+        arguments: ["Mutation.emptyTrash": ["ids": ["id"]]])
+
     /// Each table.
     static let expectedTables = [
         session,
+        trash,
         message,
         NounAliasTable(
             singular: "inbox", plural: "inboxes", parameters: ["sessionId": ["id", "session"]],
@@ -207,7 +217,8 @@ struct SessionNamesTests {
         "sessions.edit": ["updateSession", "changeSession", "renameSession"],
         "sessions.export": ["saveSession"],
         "sessions.fork": ["branchSession"],
-        "sessions.remove": ["deleteSession", "rmSession", "delSession", "archiveSession", "trashSession"],
+        "sessions.trash": ["removeSession", "deleteSession", "rmSession", "delSession"],
+        "sessions.restore": ["untrashSession", "putBackSession"],
         "sessions.search": ["grepSessions", "findSessions"],
         "sessions.tag": ["labelSession"],
         "sessions.untag": ["unlabelSession"],
@@ -225,12 +236,17 @@ struct SessionNamesTests {
         #expect(rows.filter { !$0.binds }.isEmpty)
     }
 
+    @Test("a session keeps its id in the Trash: the table has the Trash identity itemID")
+    func aSessionKeepsItsIDInTheTrash() {
+        #expect(SessionNames.session.trashIdentity == .itemID)
+    }
+
     @Test("find is the search of the sessions, in the tool and in the endpoint")
     func findIsTheSearch() {
         #expect(SessionNames.session.verbs["search"] == ["grep", "find"])
     }
 
-    @Test("archive is an alias of remove, rename is an alias of edit, and an operation or a mutation names itself")
+    @Test("archive names nothing, rename is an alias of edit, and an operation or a mutation names itself")
     func noAliasIsTheNameOfAnotherOperation() throws {
         let tool = try SessionsTool(directory: InMemorySessionDirectory())
         let operations = Set(
@@ -239,6 +255,7 @@ struct SessionNamesTests {
         let mutationAliases = SessionNames.tables.flatMap { ($0.rootFields["Mutation"] ?? [:]).values.joined() }
 
         #expect(!operations.contains("archivesession") && !mutations.contains("archiveSession"))
+        #expect(!mutationAliases.contains("archiveSession") && !mutationAliases.contains("archive"))
         #expect(!operations.contains("renamesession") && !mutations.contains("renameSession"))
         #expect(
             SessionNames.verbSynonyms.filter { !Set($0.verbs.map { $0.lowercased() }).isDisjoint(with: operations) }

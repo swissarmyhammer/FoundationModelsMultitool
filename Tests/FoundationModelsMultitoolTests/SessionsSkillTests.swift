@@ -13,7 +13,7 @@
 // (D209 (l)), each code-mode verb of the skill is a verb of the tool,
 // and the skill names each
 // form of a session reference, each receipt word of the tool and the note
-// `archived` of a `sent` receipt (D204), and the recap of a session with its
+// `trashed` of a `sent` receipt (D204), and the recap of a session with its
 // line forms in `show session` and `list sessions` (D206 (h)).
 //
 // The suite reads the skill through `BuiltinSkills.directory`, as ACPAgent
@@ -73,13 +73,13 @@ import Testing
     /// `Sources/FoundationModelsRouter/Session/AgentMessageHeader.swift`.
     private static let inReplyToLabel = "`in reply to: <id>`"
 
-    /// The note of a `sent` receipt to an archived session, as the skill must
-    /// name it (D204): the receipt word `sent` and the note of the tool.
-    private static let archivedNote = "receipt `sent`, note `\(SessionsToolText.archivedReason)`"
+    /// The note of a `sent` receipt to a session in the Trash, as the skill
+    /// must name it (D204): the receipt word `sent` and the note of the tool.
+    private static let trashedNote = "receipt `sent`, note `\(SessionsToolText.trashedReason)`"
 
-    /// The text that the skill showed before D204. An archived session now
+    /// The text that the skill showed before D204. A session in the Trash
     /// takes a message into its inbox, so the skill must not say this.
-    private static let oldArchivedRefusal = "takes no messages"
+    private static let oldTrashedRefusal = "takes no messages"
 
     /// The text of the skill.
     ///
@@ -384,14 +384,25 @@ import Testing
         #expect(try Self.skillText().contains(Self.inReplyToLabel))
     }
 
-    @Test("the skill names the archived note of a sent receipt")
-    func theSkillNamesTheArchivedNote() throws {
-        #expect(try Self.skillText().contains(Self.archivedNote))
+    @Test("the skill names the trashed note of a sent receipt")
+    func theSkillNamesTheTrashedNote() throws {
+        #expect(try Self.skillText().contains(Self.trashedNote))
     }
 
-    @Test("the skill does not say that an archived session takes no messages")
-    func theSkillDoesNotRefuseMessagesToAnArchivedSession() throws {
-        #expect(try !Self.skillText().contains(Self.oldArchivedRefusal))
+    @Test("the skill does not say that a session in the Trash takes no messages")
+    func theSkillDoesNotRefuseMessagesToATrashedSession() throws {
+        #expect(try !Self.skillText().contains(Self.oldTrashedRefusal))
+    }
+
+    /// The `archived` parameter and the `is:archived` token of `search
+    /// sessions` stay: the search has its own names.
+    @Test("the skill names no old operation of the archive")
+    func theSkillNamesNoArchive() throws {
+        let text = try Self.skillText()
+
+        for old in ["archive session", "unarchive", "remove session", "\"archived\": true"] {
+            #expect(!text.contains(old), "the skill names \(old)")
+        }
     }
 
     /// The terms of the recap of a session that the skill must name (D206

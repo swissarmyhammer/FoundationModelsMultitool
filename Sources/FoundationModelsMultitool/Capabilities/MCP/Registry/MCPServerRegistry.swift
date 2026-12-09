@@ -1,5 +1,5 @@
 // `MCPServerRegistry` — the item API over the MCP servers of the host: list,
-// get, add, update, remove and switch one server at a time, with no rewrite
+// get, add, update, trash, restore and switch one server at a time, with no rewrite
 // of the whole list by a client (the user: "C R U D each ... MCP server, not
 // rewrite a whole list").
 //
@@ -9,6 +9,11 @@
 // one `MCPServerChange` to each subscriber of `changes()`, with the server
 // after the change, so a client can update one row. A refused change saves
 // nothing and gives no change.
+//
+// The Trash is the settings form of Extras (`docs/SHARED-SURFACES.md`, "The
+// Trash", form 2): `TrashList` has the rules, and a storage that adopts
+// `TrashStorage` keeps the records. A trash gives the change `removed`, a
+// restore gives `added`, and an empty of the Trash gives no change.
 
 import Foundation
 import FoundationModelsExtras
@@ -52,7 +57,7 @@ public struct MCPServerUpdate: Equatable, Sendable {
     public var addTags: [String]?
 
     /// The tags to remove, after ``tags``, or `nil`. A tag in ``addTags`` and
-    /// in this list is refused.
+    /// in this list, by its `TagKey`, is refused.
     public var removeTags: [String]?
 
     /// Makes a change.
@@ -95,33 +100,30 @@ public struct MCPServerUpdate: Equatable, Sendable {
     ///
     /// - Parameter entry: The server before the change.
     /// - Returns: The server after the change.
-    /// - Throws: ``MCPServerRegistryError/conflictingTransport(server:)``
-    ///   when the change gives keys of two transports, or keys of the other
-    ///   transport with no command or url to change to it;
-    ///   ``MCPServerRegistryError/tagsInBothLists(server:tags:)`` for a tag
-    ///   in ``addTags`` and in ``removeTags``.
-    func applied(to entry: MCPServerEntry) throws(MCPServerRegistryError) -> MCPServerEntry {
-        let both = Set(addTags ?? []).intersection(removeTags ?? [])
-        guard both.isEmpty else {
-            throw .tagsInBothLists(server: entry.name, tags: both.sorted())
-        }
+    /// - Throws: `TagEditError` (`INVALID_TAGS`) of `CatalogTags.edit` for a
+    ///   tag in ``addTags`` and in ``removeTags`` by its `TagKey`, or an empty
+    ///   tag in ``tags``, ``addTags`` or ``removeTags``;
+    ///   ``MCPServerRegistryError/conflictingTransport(server:)`` when the
+    ///   change gives keys of two transports, or keys of the other transport
+    ///   with no command or url to change to it.
+    func applied(to entry: MCPServerEntry) throws -> MCPServerEntry {
+        let tagEdit = try CatalogTags.edit(add: addTags ?? [], remove: removeTags ?? [])
         let stdioKeys = command != nil || args != nil || env != nil
         let httpKeys = url != nil || headers != nil
         guard !(stdioKeys && httpKeys) else {
-            throw .conflictingTransport(server: entry.name)
+            throw MCPServerRegistryError.conflictingTransport(server: entry.name)
         }
         var changed = entry
         changed.name = name ?? entry.name
         changed.enabled = enabled ?? entry.enabled
         // The tags change on the entry that the update loaded, so two callers do not lose a change.
-        let removed = Set(removeTags ?? [])
-        changed.tags = MCPServerEntry.normalized(
-            ((tags ?? entry.tags) + (addTags ?? [])).filter { !removed.contains($0) })
+        let fullTags = try tags.map(MCPServerEntry.checkedTags) ?? entry.tags
+        changed.tags = MCPServerEntry.normalized(tagEdit.applied(to: fullTags))
         switch entry.transport {
         case .stdio(let oldCommand, let oldArgs, let oldEnv):
             if httpKeys {
                 guard let url else {
-                    throw .conflictingTransport(server: entry.name)
+                    throw MCPServerRegistryError.conflictingTransport(server: entry.name)
                 }
                 changed.transport = .http(url: url, headers: headers ?? [:])
             } else {
@@ -131,7 +133,7 @@ public struct MCPServerUpdate: Equatable, Sendable {
         case .http(let oldURL, let oldHeaders):
             if stdioKeys {
                 guard let command else {
-                    throw .conflictingTransport(server: entry.name)
+                    throw MCPServerRegistryError.conflictingTransport(server: entry.name)
                 }
                 changed.transport = .stdio(command: command, args: args ?? [], env: env ?? [:])
             } else {
@@ -145,14 +147,14 @@ public struct MCPServerUpdate: Equatable, Sendable {
 /// One change of the MCP servers. Each case carries the server, so a client
 /// updates one row with no new read.
 public enum MCPServerChange: Equatable, Sendable {
-    /// A new server.
+    /// A new server, or a server that a restore put back from the Trash.
     case added(MCPServerEntry)
 
     /// A changed server: its fields after the change, and its name before
     /// the change, which differs after a rename.
     case updated(MCPServerEntry, previousName: String)
 
-    /// A removed server, as it was before the remove.
+    /// A server that went to the Trash, as it was before the trash.
     case removed(MCPServerEntry)
 
     /// The server of the change.
@@ -188,6 +190,10 @@ public actor MCPServerRegistry {
     /// the `sandboxed` mode of the tools, where no program starts.
     private let canRunPrograms: Bool
 
+    /// Gives the time of a trash. The host reads its clock here, and a test
+    /// gives a fixed time.
+    nonisolated let now: @Sendable () -> Date
+
     /// The subscribers of ``changes()``.
     private let subscribers = Mutex<[UUID: AsyncStream<MCPServerChange>.Continuation]>([:])
 
@@ -209,10 +215,14 @@ public actor MCPServerRegistry {
     ///   - canRunPrograms: True when the host can start the program of a
     ///     stdio server. Give false in the `sandboxed` mode: each stdio server
     ///     then has the diagnostic `STDIO_UNAVAILABLE`. The default is true.
+    ///   - now: Gives the time of a trash of the tool and of the endpoint.
+    ///     The default reads the clock of the system.
     public init(
         storage: any MCPServerStorage, reservedNames: Set<String> = [], secrets: (any MCPServerSecrets)? = nil,
-        connections: any MCPServerConnections = NoMCPServerConnections(), canRunPrograms: Bool = true
+        connections: any MCPServerConnections = NoMCPServerConnections(), canRunPrograms: Bool = true,
+        now: @escaping @Sendable () -> Date = Date.init
     ) {
+        self.now = now
         self.canRunPrograms = canRunPrograms
         self.storage = storage
         self.reservedNames = reservedNames
@@ -356,8 +366,9 @@ public actor MCPServerRegistry {
     ///   - update: The change.
     /// - Returns: The server after the change.
     /// - Throws: ``MCPServerRegistryError`` for an unknown server, a change
-    ///   that breaks a rule, or a new name that another server has; and each
-    ///   error of the storage.
+    ///   that breaks a rule, or a new name that another server has;
+    ///   `TagEditError` (`INVALID_TAGS`) for a tag change that is not valid;
+    ///   and each error of the storage.
     @discardableResult
     public func update(named name: String, with update: MCPServerUpdate) async throws -> MCPServerEntry {
         try await self.update(named: name, with: update, references: [:])
@@ -376,7 +387,8 @@ public actor MCPServerRegistry {
     ///   - update: The change.
     ///   - references: The reference of each secret key.
     /// - Returns: The server after the change.
-    /// - Throws: ``MCPServerRegistryError`` for a refusal, and each error of
+    /// - Throws: ``MCPServerRegistryError`` for a refusal, `TagEditError`
+    ///   (`INVALID_TAGS`) for a tag change that is not valid, and each error of
     ///   the storage.
     func update(
         named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
@@ -418,8 +430,8 @@ public actor MCPServerRegistry {
     ///   - tags: The tags to add.
     ///   - name: The name of the server.
     /// - Returns: The server after the change.
-    /// - Throws: ``MCPServerRegistryError/unknownServer(_:)``, and each error
-    ///   of the storage.
+    /// - Throws: ``MCPServerRegistryError/unknownServer(_:)``, `TagEditError`
+    ///   (`INVALID_TAGS`) for an empty tag, and each error of the storage.
     @discardableResult
     public func tag(_ tags: [String], named name: String) async throws -> MCPServerEntry {
         try await update(named: name, with: MCPServerUpdate(addTags: tags))
@@ -432,8 +444,8 @@ public actor MCPServerRegistry {
     ///   - tags: The tags to remove.
     ///   - name: The name of the server.
     /// - Returns: The server after the change.
-    /// - Throws: ``MCPServerRegistryError/unknownServer(_:)``, and each error
-    ///   of the storage.
+    /// - Throws: ``MCPServerRegistryError/unknownServer(_:)``, `TagEditError`
+    ///   (`INVALID_TAGS`) for an empty tag, and each error of the storage.
     @discardableResult
     public func untag(_ tags: [String], named name: String) async throws -> MCPServerEntry {
         try await update(named: name, with: MCPServerUpdate(removeTags: tags))
@@ -497,7 +509,8 @@ public actor MCPServerRegistry {
     ///   - name: The name of the server.
     ///   - update: The change.
     /// - Returns: The server after the change.
-    /// - Throws: ``MCPServerRegistryError`` for a refusal, and each error of
+    /// - Throws: ``MCPServerRegistryError`` for a refusal, `TagEditError`
+    ///   (`INVALID_TAGS`) for a tag change that is not valid, and each error of
     ///   the storage.
     func changed(named name: String, with update: MCPServerUpdate) async throws -> MCPServerEntry {
         let servers = try await storage.loadServers()
@@ -523,28 +536,159 @@ public actor MCPServerRegistry {
         return servers
     }
 
-    /// Removes one server.
-    ///
-    /// - Parameter name: The name of the server.
-    /// - Returns: The removed server.
-    /// - Throws: ``MCPServerRegistryError/unknownServer(_:)``, and each error
-    ///   of the storage.
-    @discardableResult
-    public func remove(named name: String) async throws -> MCPServerEntry {
-        try await oneAtATime { try await self.removeNow(named: name) }
+    // MARK: - The Trash
+
+    /// The storage as a Trash, or `nil` when the storage of the host does not
+    /// adopt `TrashStorage`.
+    private var trashStorage: (any TrashStorage<MCPServerEntry>)? {
+        storage as? any TrashStorage<MCPServerEntry>
     }
 
-    /// The work of ``remove(named:)``, which ``oneAtATime(_:)`` runs.
+    /// The records of the Trash, the newest first (`Trash.isNewer(_:than:)`).
     ///
-    /// - Parameter name: The name of the server.
-    /// - Returns: The removed server.
-    /// - Throws: What ``remove(named:)`` throws.
-    private func removeNow(named name: String) async throws -> MCPServerEntry {
-        var servers = try await storage.loadServers()
-        let removed = servers.remove(at: try Self.index(of: name, in: servers))
-        try await storage.saveServers(servers)
-        publish(.removed(removed))
-        return removed
+    /// - Returns: The records. A storage with no Trash gives none.
+    /// - Throws: An error of the storage.
+    public func trashed() async throws -> [TrashedItem<MCPServerEntry>] {
+        guard let trashStorage else {
+            return []
+        }
+        return try await trashStorage.loadTrash().sorted { Trash.isNewer($0.trashID, than: $1.trashID) }
+    }
+
+    /// Moves one live server to the Trash. Nothing is deleted: each trash
+    /// makes a new record with its own trash id, also for a name that is in
+    /// the Trash already. The live list and the Trash change in one write.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the server.
+    ///   - date: The time of the trash. The host gives it, so a test needs no
+    ///     clock.
+    /// - Returns: The new record.
+    /// - Throws: ``MCPServerRegistryError/noTrash`` for a storage with no
+    ///   Trash, ``MCPServerRegistryError/unknownServer(_:)`` when no live
+    ///   server has the name, and each error of the storage. Nothing changes
+    ///   when the call throws.
+    @discardableResult
+    public func trash(named name: String, at date: Date) async throws -> TrashedItem<MCPServerEntry> {
+        let trashStorage = try requireTrash()
+        return try await oneAtATime {
+            var list = try await self.trashList(in: trashStorage)
+            let record: TrashedItem<MCPServerEntry>
+            do throws(TrashError) {
+                record = try list.trash(id: name, at: date)
+            } catch {
+                throw Self.registryError(of: error, missing: MCPServerRegistryError.unknownServer)
+            }
+            try await trashStorage.save(live: list.live, trash: list.records)
+            await self.publish(.removed(record.item))
+            return record
+        }
+    }
+
+    /// Puts one server back from the Trash, at its old index, clamped to the
+    /// end of the live list.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the server.
+    ///   - trashID: The record to put back, or `nil` for the newest record of
+    ///     the name.
+    /// - Returns: The server in the live list.
+    /// - Throws: ``MCPServerRegistryError/noTrash`` for a storage with no
+    ///   Trash, ``MCPServerRegistryError/liveNameTaken(_:)`` when a live
+    ///   server has the name, ``MCPServerRegistryError/notInTrash(_:)`` when no
+    ///   record fits, another ``MCPServerRegistryError`` for a server that
+    ///   breaks a rule of the registry now (for example a name that the host
+    ///   keeps), and each error of the storage. Nothing changes when the call
+    ///   throws.
+    @discardableResult
+    public func restore(named name: String, trashID: String? = nil) async throws -> MCPServerEntry {
+        let trashStorage = try requireTrash()
+        return try await oneAtATime {
+            var list = try await self.trashList(in: trashStorage)
+            let entry: MCPServerEntry
+            do throws(TrashError) {
+                entry = try list.restore(id: name, trashID: trashID)
+            } catch {
+                throw Self.registryError(of: error, missing: MCPServerRegistryError.notInTrash)
+            }
+            // A restore is an add: the rules of the host can have changed since the trash.
+            try await self.check(entry)
+            try await trashStorage.save(live: list.live, trash: list.records)
+            await self.publish(.added(entry))
+            return entry
+        }
+    }
+
+    /// Deletes records of the Trash for good. It is the only call that
+    /// deletes a server for good. The live list does not change, so the
+    /// subscribers get no change.
+    ///
+    /// - Parameter ids: Names and trash ids: a name selects each record of
+    ///   that server, and a trash id selects one record. `nil` selects each
+    ///   record.
+    /// - Returns: The deleted records, the newest first.
+    /// - Throws: ``MCPServerRegistryError/noTrash`` for a storage with no
+    ///   Trash, ``MCPServerRegistryError/notInTrash(_:)`` for an id that
+    ///   selects no record, and each error of the storage. Nothing changes
+    ///   when the call throws.
+    @discardableResult
+    public func emptyTrash(ids: [String]? = nil) async throws -> [TrashedItem<MCPServerEntry>] {
+        let trashStorage = try requireTrash()
+        return try await oneAtATime {
+            var list = try await self.trashList(in: trashStorage)
+            let deleted: [TrashedItem<MCPServerEntry>]
+            do throws(TrashError) {
+                deleted = try list.empty(ids: ids)
+            } catch {
+                throw Self.registryError(of: error, missing: MCPServerRegistryError.notInTrash)
+            }
+            if !deleted.isEmpty {
+                try await trashStorage.save(live: nil, trash: list.records)
+            }
+            return deleted.sorted { Trash.isNewer($0.trashID, than: $1.trashID) }
+        }
+    }
+
+    /// The storage as a Trash.
+    ///
+    /// - Returns: The storage.
+    /// - Throws: ``MCPServerRegistryError/noTrash`` for a storage with no
+    ///   Trash.
+    private func requireTrash() throws(MCPServerRegistryError) -> any TrashStorage<MCPServerEntry> {
+        guard let trashStorage else {
+            throw .noTrash
+        }
+        return trashStorage
+    }
+
+    /// The live list and the Trash of the storage, with the rules of
+    /// `TrashList`.
+    ///
+    /// - Parameter trashStorage: The storage, as a Trash.
+    /// - Returns: The lists.
+    /// - Throws: An error of the storage.
+    private func trashList(
+        in trashStorage: any TrashStorage<MCPServerEntry>
+    ) async throws -> TrashList<MCPServerEntry> {
+        TrashList(live: try await storage.loadServers(), records: try await trashStorage.loadTrash(), id: { $0.name })
+    }
+
+    /// The error of the registry for an error of `TrashList`.
+    ///
+    /// - Parameters:
+    ///   - error: The error of `TrashList`.
+    ///   - missing: The error for an id that `TrashList` did not find.
+    /// - Returns: ``MCPServerRegistryError/liveNameTaken(_:)`` for a live
+    ///   name, the error of `missing` for an id that is not found, and the
+    ///   error itself for each other case.
+    private static func registryError(
+        of error: TrashError, missing: (String) -> MCPServerRegistryError
+    ) -> any Error {
+        switch error {
+        case .exists(let name): MCPServerRegistryError.liveNameTaken(name)
+        case .notFound(let id): missing(id)
+        case .readOnlyLayer, .io: error
+        }
     }
 
     /// Turns one server on or off.

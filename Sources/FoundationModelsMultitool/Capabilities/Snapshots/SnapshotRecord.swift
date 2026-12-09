@@ -1,4 +1,4 @@
-// `SnapshotCheckpoint` — one checkpoint of the store, as each verb of the
+// `SnapshotRecord` — one snapshot of the store, as each verb of the
 // snapshots capability writes it.
 //
 // A `Checkpoint` of FoundationModelsHooks carries two tree IDs that the model
@@ -10,13 +10,13 @@ import Foundation
 import FoundationModels
 import FoundationModelsHooks
 
-/// One checkpoint: a recorded change of the work tree.
+/// One snapshot: a recorded change of the work tree.
 ///
 /// The value is `Encodable`, thus a result that holds it can be JSON text.
 @Generable(description: "one checkpoint: a recorded change of the work tree.")
-struct SnapshotCheckpoint: Equatable, Encodable {
+struct SnapshotRecord: Equatable, Encodable {
 
-    /// The position of the checkpoint, from 1 for the oldest checkpoint.
+    /// The position of the snapshot, from 1 for the oldest snapshot.
     @Guide(description: "The position of the checkpoint, from 1 for the oldest checkpoint.")
     var index: Int
 
@@ -29,7 +29,7 @@ struct SnapshotCheckpoint: Equatable, Encodable {
             + "while the app was not running.")
     var trigger: String
 
-    /// The files that the checkpoint changed.
+    /// The files that the snapshot changed.
     @Guide(description: "The files that the checkpoint changed, relative to the work tree.")
     var files: [String]
 
@@ -37,7 +37,7 @@ struct SnapshotCheckpoint: Equatable, Encodable {
     @Guide(description: "The time of the snapshot, ISO 8601 in UTC.")
     var date: String
 
-    /// The session that made the checkpoint.
+    /// The session that made the snapshot.
     @Guide(
         description:
             "The session that made the checkpoint: this session, or another session in the same working "
@@ -45,15 +45,15 @@ struct SnapshotCheckpoint: Equatable, Encodable {
     var owner: String
 }
 
-extension SnapshotCheckpoint {
+extension SnapshotRecord {
 
     /// The form of each date that a result writes: ISO 8601 in UTC.
     private static let dateStyle = Date.ISO8601FormatStyle(timeZone: .gmt)
 
-    /// Makes the value that the model reads from a checkpoint of the store.
+    /// Makes the value that the model reads from a snapshot of the store.
     ///
     /// - Parameters:
-    ///   - checkpoint: The checkpoint of the store.
+    ///   - checkpoint: The snapshot of the store.
     ///   - owner: The session the model reads as the maker: the host session
     ///     of the owner of the store — see `SnapshotsContext.hostSession`.
     init(_ checkpoint: Checkpoint, owner: String) {

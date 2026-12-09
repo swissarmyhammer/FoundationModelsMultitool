@@ -70,12 +70,12 @@ struct MCPServersGraphTests {
 
     // MARK: - The endpoint contract
 
-    @Test("the endpoint is mcpServers, version 2, with the server scope, one endpoint for each registry")
+    @Test("the endpoint is mcpServers, version 3, with the server scope, one endpoint for each registry")
     func theEndpointFacts() {
         let setup = Setup()
 
         #expect(setup.graph.name == "mcpServers")
-        #expect(setup.graph.version == "2")
+        #expect(setup.graph.version == "3")
         #expect(setup.graph.scope == .server)
         #expect(MCPServersGraph.endpoint(of: setup.registry) === setup.graph)
     }
@@ -161,7 +161,7 @@ struct MCPServersGraphTests {
         #expect(!stored.contains(Self.token))
     }
 
-    @Test("updateMCPServer renames, changes the args in place and turns one on; removeMCPServer removes one")
+    @Test("updateMCPServer renames, changes the args in place and turns one on; trashMCPServer trashes one")
     func updateEnableAndRemove() async throws {
         let setup = Setup()
 
@@ -170,13 +170,13 @@ struct MCPServersGraphTests {
                 + "{ name args } }", on: setup.graph)
         let enable = try await GraphQLReply.run(
             "mutation { updateMCPServer(input: {id: \"linear\", enabled: true}) { enabled } }", on: setup.graph)
-        let remove = try await GraphQLReply.run(
-            "mutation { removeMCPServer(input: {name: \"gh\"}) { id item { name } } }", on: setup.graph)
+        let trash = try await GraphQLReply.run(
+            "mutation { trashMCPServer(input: {name: \"gh\"}) { id trashID } }", on: setup.graph)
 
         #expect(try update.object("updateMCPServer")["args"] as? [String] == ["--verbose"])
         #expect(try enable.object("updateMCPServer")["enabled"] as? Bool == true)
-        #expect(try remove.object("removeMCPServer")["id"] as? String == "gh")
-        #expect(try remove.object("removeMCPServer")["item"] is NSNull)
+        #expect(try trash.object("trashMCPServer")["id"] as? String == "gh")
+        #expect(try trash.object("trashMCPServer")["trashID"] is String)
         #expect(try await setup.storage.loadServers().map(\.name) == ["linear"])
     }
 
@@ -218,7 +218,7 @@ struct MCPServersGraphTests {
             code: "INVALID_MCP_SERVER"),
         RefusalCase(
             testDescription: "an unknown server",
-            document: "mutation { removeMCPServer(input: {name: \"absent\"}) { id } }",
+            document: "mutation { trashMCPServer(input: {name: \"absent\"}) { id } }",
             code: "NOT_FOUND"),
     ]
 
@@ -248,7 +248,7 @@ struct MCPServersGraphTests {
         _ = try await GraphQLReply.run(
             "mutation { updateMCPServer(input: {id: \"gh\", enabled: false}) { id } }", on: setup.graph)
         _ = try await GraphQLReply.run(
-            "mutation { removeMCPServer(input: {id: \"linear\"}) { id } }", on: setup.graph)
+            "mutation { trashMCPServer(input: {id: \"linear\"}) { id } }", on: setup.graph)
         var changes: [[String: Any]] = []
         for _ in 0..<3 {
             changes.append(try GraphQLReply(json: try #require(try await responses.next())).object("changes"))

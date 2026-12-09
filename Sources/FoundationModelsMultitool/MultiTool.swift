@@ -1837,7 +1837,9 @@ public struct MultiTool: GraphQLEndpointTool {
                     with: "`tools.\(path ?? tool.name)({ \(mainField ?? "…"): … })`"))
         }
         let beforeCall = gate.map { gate in
-            { @Sendable (content: GeneratedContent) in try await gate.pass(tool, argumentsJSON: content.jsonString) }
+            { @Sendable (content: GeneratedContent) in
+                try await gate.pass(tool, arguments: content, argumentsJSON: content.jsonString)
+            }
         }
         let (output, notes) = try await ToolInvoker.invokeNoting(
             tool, content: content, binding: binding, journalOp: journalOp, beforeCall: beforeCall)

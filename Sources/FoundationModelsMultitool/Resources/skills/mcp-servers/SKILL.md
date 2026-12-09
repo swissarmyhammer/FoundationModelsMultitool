@@ -1,6 +1,6 @@
 ---
 name: mcp-servers
-description: Manage the MCP servers of this Mac with the `mcpServers` tool. Use when the user asks to list, find, add, change, remove, turn on, turn off, reconnect or tag an MCP server, when a server needs a secret such as a token, or when the tools of a server are missing or fail to connect.
+description: Manage the MCP servers of this Mac with the `mcpServers` tool. Use when the user asks to list, find, add, change, trash, restore, turn on, turn off, reconnect or tag an MCP server, when a server needs a secret such as a token, or when the tools of a server are missing or fail to connect.
 license: MIT OR Apache-2.0
 compatibility: Requires the `mcpServers` tool of FoundationModelsMultitool (a top-level tool, and `tools.mcpServers` in `runCode`).
 metadata:
@@ -27,13 +27,16 @@ An MCP server gives a session more tools. A server is a program on this Mac (a `
 | Connect a faulted server again | `{"op": "enable mcp server", "id": "github"}` |
 | Tag a server | `{"op": "tag mcp server", "id": "github", "tags": ["work"]}` |
 | Remove a tag | `{"op": "untag mcp server", "id": "github", "tags": ["work"]}` |
-| Delete a server | `{"op": "remove mcp server", "id": "github"}` |
+| Move a server to the Trash | `{"op": "trash mcp server", "id": "github"}` |
+| See the Trash | `{"op": "list mcp servers", "filter": "is:trashed"}` |
+| Put a server back | `{"op": "restore mcp server", "id": "github"}` |
+| Delete the Trash for good | `{"op": "empty trash"}`, or `{"op": "empty trash", "ids": ["github"]}` |
 | Find a broken setting | `{"op": "list diagnostics"}` |
 
 - The key is `id`: the name of the server. `name` is an alias of `id`.
-- `server` is another name of the noun: `add server` is `add mcp server`. `find` is an alias of `search`.
+- `server` is another name of the noun: `add server` is `add mcp server`. `find` is an alias of `search`, and `remove`, `delete`, `rm` and `del` are aliases of `trash`.
 - A list and a search give pages of 10. When more servers exist, the last line gives a `cursor`: call again with it.
-- `filter` keeps only the servers that match a query, in the syntax of `search mcp servers`: `#work`, `transport:http`, `is:enabled`, `not:enabled`. The list keeps the stored order. Give the same `filter` with each `cursor`: a cursor of another filter is `INVALID_CURSOR`.
+- `filter` keeps only the servers that match a query, in the syntax of `search mcp servers`: `#work`, `transport:http`, `is:enabled`, `not:enabled`. The list keeps the stored order of the live servers; `is:trashed` gives the Trash, the newest first. Give the same `filter` with each `cursor`: a cursor of another filter is `INVALID_CURSOR`.
 
 ## The rules
 
@@ -41,7 +44,8 @@ An MCP server gives a session more tools. A server is a program on this Mac (a `
 - Never put a secret in a field, and never ask the user to type a secret in this conversation. Name each header or env variable that needs a secret in `secretHeaderNames` or `secretEnvNames`. The host asks the user for each value outside the conversation, and the server keeps only a `keychain:` reference.
 - `env` holds only values that are not secret, each as `NAME=value`. A given `env` replaces the whole old env, also each secret variable: name a secret variable again in `secretEnvNames` to keep it.
 - A change between `command` and `url` removes the old settings with their secrets, with no undo.
-- `remove mcp server` deletes the server and its settings, with no undo. To keep the settings, use `disable mcp server`.
+- `trash mcp server` moves the server and its settings to the Trash, and deletes nothing. `restore mcp server` puts it back at its old place; give `trashID` when the Trash has more than one record of the name. A restore of a name that a live server has is refused. To keep a server in the list, use `disable mcp server`.
+- `empty trash` deletes the records of the Trash for good, with no undo: a name selects each record of that server, and a trash id selects one record. Do it only when the user asks.
 
 ## The connections
 

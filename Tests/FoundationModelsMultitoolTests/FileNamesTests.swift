@@ -51,7 +51,7 @@ struct FileNamesTests {
                 "diffs": ["changedFiles"],
                 "diff": [],
                 "glob": ["globFiles", "matchFiles"],
-                "grep": ["grepFiles", "searchFiles"],
+                "grep": ["grepFiles"],
                 "cursor": [],
             ],
             "Mutation": [

@@ -1,10 +1,10 @@
 // `edit session` of the `sessions` tool, and the one code path of each change
 // of the facts of a session (TestudoApp D250).
 //
-// `edit session` changes the title, the tags, the pin and the archive state.
-// `tag session`, `untag session` and `remove session` each do a part of its
-// work. Each one, and the mutation of each one, makes a ``SessionChanges`` and
-// gives it to ``SessionsToolContext/change(session:with:)``. Thus each one
+// `edit session` changes the title, the tags and the pin. `tag session` and
+// `untag session` each do a part of its work. Each one, `trash session`,
+// `restore session`, and the mutation of each one, makes a ``SessionChanges``
+// and gives it to ``SessionsToolContext/change(session:with:)``. Thus each one
 // gives the same result as the equal `edit session` call, and refuses a call
 // with the same corrective.
 
@@ -14,20 +14,18 @@ import FoundationModelsExtras
 import Operations
 import ULID
 
-/// Changes the title, the tags, the pin and the archive state of a session
-/// (`edit session`). The verbs `rename`, `update` and `change` are its
-/// aliases.
+/// Changes the title, the tags and the pin of a session (`edit session`).
+/// The verbs `rename`, `update` and `change` are its aliases.
 @Generable
 @Operation(
     verb: "edit", noun: "session",
     description: """
-        Change the given fields of a session; the other fields stay. archived true stops all its work, also its \
-        background runs, hides it from the lists and deletes nothing. archived false shows it in the lists again: \
-        the work that the archive stopped does not start again, and the messages that wait can start a turn.
+        Change the given fields of a session; the other fields stay. To move a session to the Trash, use \
+        `trash session`.
         """)
 struct EditSession {
     /// The session to change: its id, its short id or its slug.
-    @Guide(description: SessionsToolText.editedSessionReference)
+    @Guide(description: SessionsToolText.optionalSessionReference)
     var id: String?
 
     /// The new title.
@@ -48,10 +46,6 @@ struct EditSession {
     /// Whether the session is in the Pinned list.
     @Guide(description: "Optional. True to pin the session, false to unpin it.")
     var pinned: Bool?
-
-    /// Whether the session is archived.
-    @Guide(description: SessionsToolText.archivedField)
-    var archived: Bool?
 }
 
 extension EditSession {
@@ -61,10 +55,8 @@ extension EditSession {
     /// - Returns: One text for each change, as the operation of only that
     ///   change gives it, or a corrective.
     func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerChange(of: id, opString: Self.opString) { caller in
-            SessionChanges(
-                title: title, tags: SessionChanges.Tags(add: addTags, remove: removeTags), pinned: pinned,
-                archive: archived.map { SessionChanges.Archive(archived: $0, actor: caller) })
+        await context.answerChange(of: id, opString: Self.opString) { _ in
+            SessionChanges(title: title, tags: SessionChanges.Tags(add: addTags, remove: removeTags), pinned: pinned)
         }
     }
 }
@@ -121,10 +113,10 @@ struct SessionChanges: Sendable {
         }
     }
 
-    /// A change of the archive state of a session.
-    struct Archive: Sendable {
-        /// True to archive the session, false to unarchive it.
-        let archived: Bool
+    /// A move of a session to the Trash, or out of it.
+    struct Trash: Sendable {
+        /// True to move the session to the Trash, false to restore it.
+        let trashed: Bool
 
         /// The session or the user that makes the change.
         let actor: SessionMessageSender
@@ -139,14 +131,14 @@ struct SessionChanges: Sendable {
     /// True to pin the session, false to unpin it.
     var pinned: Bool?
 
-    /// The change of the archive state.
-    var archive: Archive?
+    /// The move to the Trash or out of it.
+    var trash: Trash?
 
-    /// The sessions that a short id and a slug look at: the archived sessions
-    /// for an unarchive (D204 (c)), and the other sessions for each other
+    /// The sessions that a short id and a slug look at: the sessions in the
+    /// Trash for a restore (D204 (c)), and the other sessions for each other
     /// change.
     var scope: SessionsReferenceScope {
-        archive?.archived == false ? .archived : .unarchived
+        trash?.trashed == false ? .inTrash : .outsideTrash
     }
 }
 
@@ -157,16 +149,16 @@ extension SessionsToolContext {
     /// It reads each value before the first write. The add of the tags is the
     /// first write, and the directory refuses a tag outside the tag rule there.
     /// The removal of a tag has no rule. Thus a value that is not valid changes
-    /// nothing. The archive state is the last change, because an archive stops
-    /// the turn of the session.
+    /// nothing. The move to the Trash or out of it is the last change, because
+    /// a trash stops the turn of the session.
     ///
     /// - Parameters:
     ///   - target: The session.
     ///   - changes: The changes.
     /// - Returns: The session after the call.
     /// - Throws: ``SessionsRefusal`` for a call with no change, a blank title,
-    ///   a tag change with no tag, the archive of an archived session and the
-    ///   unarchive of a session that is not archived;
+    ///   a tag change with no tag, the trash of a session in the Trash and the
+    ///   restore of a session that is not in the Trash;
     ///   `SessionDirectoryError.unknownSession` when no session has the id;
     ///   and each other error of the directory.
     func change(session target: ULID, with changes: SessionChanges) async throws -> SessionSummary {
@@ -175,10 +167,10 @@ extension SessionsToolContext {
             try SessionsToolInput.requiredText(text, parameter: SessionsToolText.titleParameter)
         }
         let tags = try changes.tags?.difference(from: summary.tags)
-        if let archive = changes.archive {
-            try Self.requireChange(of: summary, by: archive)
+        if let trash = changes.trash {
+            try Self.requireChange(of: summary, by: trash)
         }
-        guard title != nil || tags != nil || changes.pinned != nil || changes.archive != nil else {
+        guard title != nil || tags != nil || changes.pinned != nil || changes.trash != nil else {
             throw SessionsRefusal(.invalidSession, SessionsToolText.nothingToChange)
         }
 
@@ -196,39 +188,39 @@ extension SessionsToolContext {
         if let pinned = changes.pinned {
             summary = try await directory.setPinned(pinned, of: target)
         }
-        if let archive = changes.archive {
+        if let trash = changes.trash {
             summary =
-                archive.archived
-                ? try await directory.trash(target, by: archive.actor)
-                : try await directory.putBack(target, by: archive.actor)
+                trash.trashed
+                ? try await directory.trash(target, by: trash.actor)
+                : try await directory.putBack(target, by: trash.actor)
         }
         return summary
     }
 
-    /// Checks that a change of the archive state changes the session.
+    /// Checks that a move to the Trash or out of it changes the session.
     ///
     /// - Parameters:
     ///   - summary: The session before the change.
-    ///   - archive: The change.
-    /// - Throws: ``SessionsRefusal`` for the archive of an archived session
-    ///   and for the unarchive of a session that is not archived (D204 (c)).
+    ///   - trash: The change.
+    /// - Throws: ``SessionsRefusal`` for the trash of a session in the Trash
+    ///   and for the restore of a session that is not in the Trash
+    ///   (D204 (c)).
     private static func requireChange(
-        of summary: SessionSummary, by archive: SessionChanges.Archive
+        of summary: SessionSummary, by trash: SessionChanges.Trash
     ) throws(SessionsRefusal) {
-        guard (summary.state == .trashed) == archive.archived else {
+        guard (summary.state == .trashed) == trash.trashed else {
             return
         }
-        throw archive.archived
-            ? SessionsRefusal(.archivedSession, SessionsToolText.archivedAlready(summary.id))
-            : SessionsRefusal(.notArchived, SessionsToolText.notArchived(summary.id))
+        throw trash.trashed
+            ? SessionsRefusal(.trashedSession, SessionsToolText.trashedAlready(summary.id))
+            : SessionsRefusal(.notInTrash, SessionsToolText.notInTrash(summary.id))
     }
 
     /// Changes the session `id`, or the caller session, for the caller session,
     /// and answers the text of each change.
     ///
     /// - Parameters:
-    ///   - id: The session reference, or `nil` for the caller session. A change
-    ///     of the archive state needs a reference.
+    ///   - id: The session reference, or `nil` for the caller session.
     ///   - opString: The op string of the operation.
     ///   - changes: The changes, given the caller as the sender.
     /// - Returns: The text of each change. A corrective for a call with no
@@ -240,9 +232,6 @@ extension SessionsToolContext {
     ) async -> String {
         await answer(asCallerOf: opString) { callerID in
             let changes = changes(.session(callerID))
-            guard id != nil || changes.archive == nil else {
-                throw SessionsRefusal(.invalidSession, SessionsToolText.noArchiveTarget)
-            }
             let target = try await sessionID(referencedBy: id, defaultingTo: callerID, scope: changes.scope)
             return SessionsToolText.changed(try await change(session: target, with: changes), by: changes)
         }

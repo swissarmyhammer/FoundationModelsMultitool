@@ -9,20 +9,21 @@ import ULID
 
 @testable import FoundationModelsMultitool
 
-/// The corrective and the code of the archived-session, fork and import errors
-/// of the session directory.
+/// The corrective and the code of the Trash, fork and import errors of the
+/// session directory.
 @Suite("SessionDirectoryErrorCorrectiveTests")
 struct SessionDirectoryErrorCorrectiveTests {
 
     /// A fixed session id.
     private static let sessionID = ULID()
 
-    /// An archived session names the session and says that it is archived.
-    @Test func anArchivedSessionNamesTheSession() {
+    /// A session in the Trash names the session and says that it is in the
+    /// Trash.
+    @Test func aTrashedSessionNamesTheSession() {
         let text = SessionsToolText.corrective(for: .trashedSession(Self.sessionID))
 
         #expect(text.contains(Self.sessionID.ulidString), "text was: \(text)")
-        #expect(text.contains("archived"), "text was: \(text)")
+        #expect(text.contains("in the Trash"), "text was: \(text)")
     }
 
     /// A cut out of range says that the cut is not in the history.
@@ -51,9 +52,14 @@ struct SessionDirectoryErrorCorrectiveTests {
         #expect(SessionsGraphResolver.refusalKind(of: .importUnsupported)?.rawValue == "IMPORT_UNSUPPORTED")
     }
 
+    /// Each error of the Trash has the code of its refusal.
+    @Test func eachTrashErrorHasItsCode() {
+        #expect(SessionsGraphResolver.refusalKind(of: .trashedSession(Self.sessionID))?.rawValue == "TRASHED_SESSION")
+        #expect(SessionsGraphResolver.refusalKind(of: .notInTrash(Self.sessionID))?.rawValue == "NOT_IN_TRASH")
+    }
+
     /// Each new error has the code of its refusal.
     @Test func eachForkErrorHasItsCode() {
-        #expect(SessionsGraphResolver.refusalKind(of: .trashedSession(Self.sessionID))?.rawValue == "ARCHIVED_SESSION")
         #expect(
             SessionsGraphResolver.refusalKind(of: .forkCutOutOfRange(.lastCompletedTurn))?.rawValue
                 == "FORK_CUT_OUT_OF_RANGE")
