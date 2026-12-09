@@ -14,9 +14,13 @@
 // the last use, the newest first, and then the session id, the newest first.
 // The cursor is a keyset on that order: it holds the last-use time and the id
 // of the last session of its page. A session that a client uses between two
-// pages moves to the front, before the cursor. Thus the next pages give each
-// session that did not move one time, and do not give the used session again.
-// A new read, from the first page, gives the used session first.
+// pages moves to the front, before the cursor, and no other session moves:
+// - A session of an earlier page, or the session of the cursor, does not come
+//   again on the next pages.
+// - A session of a later page does not come on the next pages of this read,
+//   because it is now before the cursor. A new read, from the first page,
+//   gives it first.
+// The next pages give each session that did not move one time.
 
 import Foundation
 import FoundationModelsExtras
@@ -85,6 +89,13 @@ extension SessionsGraphResolver {
     /// client opened on this server, with no pinned session, in the recent
     /// order (``lastUsedFirst``).
     ///
+    /// A session that a client uses between two pages moves to the front,
+    /// before the cursor, and no other session moves. A session of an
+    /// earlier page, or the session of the cursor, does not come again on the
+    /// next pages. A session of a later page does not come on the next pages
+    /// of this read; a new read gives it first. The next pages give each
+    /// session that did not move one time.
+    ///
     /// The resolver reads each session of the list, because the page gives
     /// the `total` of the list. It removes each session with no last-use time,
     /// and sorts the rest by the last use and then the id, the largest first,
@@ -149,6 +160,8 @@ extension SessionsGraphAPI {
         .description(
             "One page of the Recent list of this server: the sessions that a client opened, the last use first. "
                 + "A pinned session is not in it. A session that a client opens during the read moves to the "
-                + "front, before the cursor: the next pages do not give it again, and a new read gives it first.")
+                + "front, before the cursor, and no other session moves. If it was on a page that you read, the "
+                + "next pages do not give it again. If it was on a later page, the next pages of this read do not "
+                + "give it: read again from the first page to see it first.")
     }
 }

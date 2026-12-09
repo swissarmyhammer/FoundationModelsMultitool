@@ -1206,7 +1206,7 @@ type Query {
   pinnedSessions: [Session!]!
 
   """
-  One page of the Recent list of this server: the sessions that a client opened, the last use first. A pinned session is not in it. A session that a client opens during the read moves to the front, before the cursor: the next pages do not give it again, and a new read gives it first.
+  One page of the Recent list of this server: the sessions that a client opened, the last use first. A pinned session is not in it. A session that a client opens during the read moves to the front, before the cursor, and no other session moves. If it was on a page that you read, the next pages do not give it again. If it was on a later page, the next pages of this read do not give it: read again from the first page to see it first.
   """
   recentSessions(
     """The most items of the page. The default is 10."""

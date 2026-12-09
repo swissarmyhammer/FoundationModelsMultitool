@@ -32,9 +32,18 @@ struct SessionsGraphRecentPageTests {
     /// The page size of the cases.
     private static let smallPageSize = 2
 
-    /// The number of used sessions of a case: two full pages and a part of a
-    /// third page.
-    private static let usedCount = smallPageSize * 2 + 1
+    /// The second of the id of each used session, in the order of their
+    /// uses, the first use first. Neither the ascending nor the descending
+    /// id order is the use order, thus an order by id does not give the
+    /// recent order. The count is two full pages and a part of a third page.
+    private static let idSeconds: [TimeInterval] = [3, 0, 4, 1, 2]
+
+    /// The number of used sessions of a case.
+    private static let usedCount = idSeconds.count
+
+    /// The number of sessions of the tie case, which have one last use: more
+    /// than one page, so a page ends inside the tie.
+    private static let tieCount = smallPageSize + 1
 
     /// The seconds from the fixed time of the fixtures to the clock of the
     /// directory: after each registered use.
@@ -74,10 +83,8 @@ struct SessionsGraphRecentPageTests {
     }
 
     /// The sessions of one case: ``usedCount`` sessions that a client used,
-    /// one use each second, a pinned session that a client used last of all,
-    /// and a session that no client opened. The id order of the used sessions
-    /// is the reverse of their use order, thus an order by id does not give
-    /// the recent order.
+    /// one use each second, with the ids of ``idSeconds``, a pinned session
+    /// that a client used last of all, and a session that no client opened.
     private struct Recent {
         /// The directory, with a clock after each registered use.
         let directory = InMemorySessionDirectory(now: { SessionsGraphRecentPageTests.time(clockOffset) })
@@ -92,10 +99,10 @@ struct SessionsGraphRecentPageTests {
         /// Registers each session.
         init() {
             let count = SessionsGraphRecentPageTests.usedCount
-            let summaries = (1...count).map { second in
+            let summaries = SessionsGraphRecentPageTests.idSeconds.enumerated().map { use, idSecond in
                 Fixtures.summary(
-                    id: ULID(timestamp: SessionsGraphRecentPageTests.time(TimeInterval(count - second))),
-                    lastUsedAt: SessionsGraphRecentPageTests.time(TimeInterval(second)))
+                    id: ULID(timestamp: SessionsGraphRecentPageTests.time(idSecond)),
+                    lastUsedAt: SessionsGraphRecentPageTests.time(TimeInterval(use + 1)))
             }
             for summary in summaries {
                 directory.register(summary)
@@ -200,7 +207,23 @@ struct SessionsGraphRecentPageTests {
 
         let second = try await Self.page(after: first.nextCursor, on: recent.graph)
 
-        #expect(second.total == Self.usedCount)
+        #expect(first.total == Self.usedCount && second.total == Self.usedCount)
+    }
+
+    /// Sessions with one last use come in the descending order of their ids,
+    /// and the keyset of the cursor holds that order: a page that ends inside
+    /// the tie loses no session and gives no session two times.
+    @Test("sessions with one last use come in the descending id order, also across a page")
+    func sessionsWithOneLastUseComeInTheDescendingIDOrder() async throws {
+        let directory = InMemorySessionDirectory(now: { Self.time(Self.clockOffset) })
+        let tied = (0..<Self.tieCount).map { _ in Fixtures.summary(lastUsedAt: Self.time(1)) }
+        for summary in tied {
+            directory.register(summary)
+        }
+
+        let ids = try await Self.ids(on: SessionsGraph.endpoint(of: directory))
+
+        #expect(ids == tied.map(\.id.ulidString).sorted(by: >))
     }
 
     // MARK: - A use between two pages
