@@ -452,8 +452,9 @@ extension TrashMCPServer {
     verb: "restore", noun: "mcp server",
     description: """
         Put one MCP server back from the Trash, at its old place in the list. Give trashID when the Trash has more \
-        than one record of the name. When the host gives its running sessions and the server is on, a session that \
-        runs now and had the server makes a new connect; a server that is off stays disconnected.
+        than one record of the name. When the host gives its running sessions, each server that the trash of this \
+        record disconnected in a session that runs now makes a new connect when the server is on, and stays \
+        disconnected when it is off.
         """, facts: [.change, .network], exposure: .both)
 struct RestoreMCPServer {
     /// The name of the server.
@@ -474,7 +475,7 @@ extension RestoreMCPServer {
         await context.answer {
             let server = try await context.registry.restore(named: id, trashID: trashID)
             return "Put back MCP server \(MCPServersToolText.line(server))\n"
-                + MCPServersToolText.applies(enabled: server.enabled, in: context.registry)
+                + MCPServersToolText.restoreApplies(enabled: server.enabled, in: context.registry)
         }
     }
 }
@@ -669,6 +670,37 @@ enum MCPServersToolText {
             return nextSession
         }
         return enabled ? connectsAgain : disconnectsNow
+    }
+
+    /// What a restore of a server that is on does now: each server that the
+    /// trash of the record disconnected in a running session connects again.
+    static let restoreConnectsAgain = """
+        Each session that starts after the change has the server. Each server that the trash of this record \
+        disconnected in a session that runs now makes a new connect; when the connect succeeds, its tools come back at \
+        the next message. A server that another trash disconnected does not change.
+        """
+
+    /// What a restore of a server that is off does now: each server that the
+    /// trash of the record disconnected stays disconnected.
+    static let restoreStaysOff = """
+        The server is off. Each server that the trash of this record disconnected in a session that runs now stays \
+        disconnected, and a call of one of its tools is refused with \(MCPServerDisabledRefusal.disabledCode).
+        """
+
+    /// The text of what a restore applies to, after the switch of the
+    /// server and the port of the registry.
+    ///
+    /// - Parameters:
+    ///   - enabled: The switch of the restored server.
+    ///   - registry: The registry, whose port tells if a restore changes the
+    ///     sessions that run now.
+    /// - Returns: ``restoreConnectsAgain`` or ``restoreStaysOff`` with a port
+    ///   of live sessions, and ``nextSession`` else.
+    static func restoreApplies(enabled: Bool, in registry: MCPServerRegistry) -> String {
+        guard registry.hasLiveSessions else {
+            return nextSession
+        }
+        return enabled ? restoreConnectsAgain : restoreStaysOff
     }
 
     /// The text of what a trash applies to, after the port of the registry.

@@ -715,8 +715,10 @@ endpoint takes the name of each field alone:
   and a call of one of its tools gets `MCP_SERVER_DISABLED`. The port keeps
   the servers that each trash disconnected, by the `trashID` of its record,
   and no new connect connects them again: a new server with the name, its
-  enable, and a restore of another record of the name change no server that a
-  trash disconnected. Only a restore of the same record puts its servers back.
+  enable or its disable, and a restore of another record of the name change no
+  server that the trash of a record disconnected, and that server keeps the
+  refusal of its trash. Only a restore of the same record puts its servers
+  back, and its answer says so.
   A detach of a session, or an attach that replaces its servers, drops the
   servers that leave it. An empty of the Trash changes no running session.
 - The MCP servers of a host are one list that the user can write, so the tags

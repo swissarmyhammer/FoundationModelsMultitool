@@ -458,6 +458,24 @@ struct MCPServerTrashDisconnectTests {
         }
     }
 
+    @Test("a disable of a new server with the name keeps the refusal of the trash on the trashed server")
+    func aDisableOfANewServerKeepsTheTrashRefusal() async throws {
+        let holder = ScriptedServerHolder()
+        let server = try await MCPServerDisableTests.connectedServer(
+            serving: [ScriptedServer.echoTool()], holder: holder)
+        let ground = MCPServerDisableTests.Ground(attaching: server)
+        let verb = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: server)
+        try await MCPTestSupport.withConnection(of: server) {
+            try await ground.trash()
+            try await ground.registry.add(Self.newServer)
+
+            try await ground.turnOff()
+            let answer = try await verb.call(arguments: MCPServerDisableTests.echoArguments)
+
+            #expect(answer.contains(#""code":"\#(Self.trashedCode)""#), "answer: \(answer)")
+        }
+    }
+
     @Test("a detach takes the marks of the trash off the servers of the session")
     func aDetachTakesTheMarksOff() async throws {
         let held = MCPServerDisableTests.HeldReconnects()
@@ -500,6 +518,18 @@ struct MCPServerTrashDisconnectTests {
     }
 
     // MARK: - The answer
+
+    @Test("the answer of restore mcp server names the servers that the trash of the record disconnected")
+    func theAnswerOfARestoreNamesItsRecord() async throws {
+        let (registry, _) = Self.recordingRegistry(enabled: true)
+        let tool = try MCPServersTool(registry: registry) { _ in true }
+        _ = try await registry.trash(named: Self.serverName, at: Self.trashTime)
+
+        let answer = try await tool.call(
+            arguments: SessionsToolFixtures.payload("restore mcp server", [("id", Self.serverName)]))
+
+        #expect(answer.contains("that the trash of this record disconnected"), "answer: \(answer)")
+    }
 
     @Test("the answer of trash mcp server says that each running session disconnects the server now")
     func theAnswerOfATrashSaysDisconnectedNow() async throws {

@@ -120,8 +120,9 @@ struct MCPServersGraphAPI: API {
                 }
                 .description(
                     "Puts one MCP server back from the Trash, at its old place in the list or at the end of a "
-                        + "shorter list. A server that is on makes a new connect in each session that runs now and had "
-                        + "it; a server that is off stays disconnected. Gives the server, or NOT_FOUND, "
+                        + "shorter list. When the host gives its running sessions, each server that the trash of this "
+                        + "record disconnected in a session that runs now makes a new connect when the server is on, "
+                        + "and stays disconnected when it is off. Gives the server, or NOT_FOUND, "
                         + "MCP_SERVER_EXISTS when a live server has the "
                         + "id, or \(MCPServersRefusal.Kind.unavailable.code) for a host with no Trash.")
                 Field(GraphQLCatalogGroup.Standard.emptyTrash, at: MCPServersGraphResolver.emptyTrash) {

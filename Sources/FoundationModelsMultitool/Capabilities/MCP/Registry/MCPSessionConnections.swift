@@ -193,38 +193,55 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// turned it off, and returns when each connection is closed (see
     /// `MCPServer.disconnect(refusing:)`). A new connect of the server that
     /// an enable started ends first, so it cannot connect the server again
-    /// after this call.
+    /// after this call. A server that a trash marked does not change: it
+    /// keeps the refusal of its trash.
     ///
     /// - Parameters:
     ///   - server: The name of the server in the sessions.
     ///   - refusal: The refusal of a later call of a tool of the server.
     public func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async {
-        for connected in attached(named: server).flatMap(\.servers) {
-            await endReconnect(of: connected)
-            await connected.disconnect(refusing: refusal)
-        }
+        let marked = reconnects.withLock { _ in trashMarks.withLock { Self.marked(in: $0) } }
+        let servers = attached(named: server).flatMap(\.servers).filter { !marked.contains(ObjectIdentifier($0)) }
+        await disconnect(servers, refusing: refusal)
         publish(names: [server])
     }
 
+    /// Disconnects each server: first ends its new connect, then closes its
+    /// connection with `refusal`.
+    ///
+    /// - Parameters:
+    ///   - servers: The servers.
+    ///   - refusal: The refusal of a later call of a tool of the servers.
+    private func disconnect(_ servers: [MCPServer], refusing refusal: MCPServerDisabledRefusal) async {
+        for connected in servers {
+            await endReconnect(of: connected)
+            await connected.disconnect(refusing: refusal)
+        }
+    }
+
     /// Disconnects one server in each session that has it, because the user
-    /// moved it to the Trash, as ``disconnect(_:refusing:)`` does, and first
-    /// marks each server that no earlier trash marked with the trash id of
-    /// the record. No new connect connects a marked server, until a restore
-    /// of the same record.
+    /// moved it to the Trash, as ``disconnect(_:refusing:)`` does: it marks
+    /// each server of the name that no earlier trash marked with the trash
+    /// id of the record, and disconnects the servers that it marked. A
+    /// server that an earlier trash marked keeps the refusal of that trash.
+    /// No new connect connects a marked server, until a restore of the same
+    /// record.
     ///
     /// - Parameters:
     ///   - server: The name of the server in the sessions.
     ///   - trashID: The trash id of the record of the trash.
     ///   - refusal: The refusal of a later call of a tool of the server.
     public func trash(_ server: String, trashID: String, refusing refusal: MCPServerDisabledRefusal) async {
-        let ids = attached(named: server).flatMap(\.servers).map(ObjectIdentifier.init)
-        reconnects.withLock { _ in
-            trashMarks.withLock { marks in
-                let marked = marks.values.reduce(into: Set<ObjectIdentifier>()) { $0.formUnion($1) }
-                marks[trashID, default: []].formUnion(ids.filter { !marked.contains($0) })
+        let servers = attached(named: server).flatMap(\.servers)
+        let newlyMarked = reconnects.withLock { _ in
+            trashMarks.withLock { marks -> Set<ObjectIdentifier> in
+                let ids = Set(servers.map(ObjectIdentifier.init)).subtracting(Self.marked(in: marks))
+                marks[trashID, default: []].formUnion(ids)
+                return ids
             }
         }
-        await disconnect(server, refusing: refusal)
+        await disconnect(servers.filter { newlyMarked.contains(ObjectIdentifier($0)) }, refusing: refusal)
+        publish(names: [server])
     }
 
     /// Puts back the servers that the trash of one record disconnected, after
@@ -248,6 +265,14 @@ public final class MCPSessionConnections: MCPServerConnections {
         for connected in servers {
             await connected.replaceOffRefusal(with: MCPServerDisabledRefusal(server: server))
         }
+    }
+
+    /// The servers that a trash marked, of each record.
+    ///
+    /// - Parameter marks: The marks of each record.
+    /// - Returns: The identities of the servers.
+    private static func marked(in marks: [String: Set<ObjectIdentifier>]) -> Set<ObjectIdentifier> {
+        marks.values.reduce(into: Set()) { $0.formUnion($1) }
     }
 
     /// Takes the marks of each trash off some servers, and drops a record
@@ -286,9 +311,7 @@ public final class MCPSessionConnections: MCPServerConnections {
         let started = reconnects.withLock { tasks -> Bool in
             // Under the lock of the tasks: a trash marks the server before it
             // ends the task, or after this task is kept and the trash ends it.
-            let isMarked = trashMarks.withLock { marks in
-                marks.values.contains { $0.contains(ObjectIdentifier(connected)) }
-            }
+            let isMarked = trashMarks.withLock { Self.marked(in: $0).contains(ObjectIdentifier(connected)) }
             guard !isMarked else { return false }
             let earlier = tasks[ObjectIdentifier(connected)]
             earlier?.cancel()
