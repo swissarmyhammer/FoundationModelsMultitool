@@ -104,21 +104,34 @@ struct SecondConnectTests {
     /// Connects a server over one instance, and then connects it again with a
     /// retry over that instance.
     ///
-    /// - Parameter kind: The kind of the transport.
-    /// - Returns: The error of the second connect, or `nil` when it succeeded.
-    /// - Throws: What the first connect throws.
-    static func retryOverOneInstance(of kind: Kind) async throws -> (any Error)? {
+    /// - Parameters:
+    ///   - kind: The kind of the transport.
+    ///   - overload: The overload of `connect` that the retry calls.
+    /// - Returns: The scripted server, which the caller keeps alive, and what
+    ///   the second connect did.
+    /// - Throws: What the start of the scripted server or the first connect
+    ///   throws.
+    static func retryOnSameServer(of kind: Kind, through overload: Overload) async throws
+        -> (ScriptedServer, RetryOutcome)
+    {
         let (scripted, transport) = try await transport(of: kind)
-        let server = MCPTestSupport.makeServer(name: serverName)
+        let clock = ManualClock()
+        let server = MCPTestSupport.makeServer(name: serverName, clock: clock)
         try await server.connect(via: transport)
         await server.disconnect()
-        defer { withExtendedLifetime(scripted) {} }
-        do {
-            try await server.connect(via: transport, backoffPolicy: twoAttempts)
-            return nil
-        } catch {
-            return error
-        }
+        return (scripted, await retry(over: transport, on: server, clock: clock, through: overload))
+    }
+
+    /// Connects a server over one instance, and then connects it again with a
+    /// retry over that instance.
+    ///
+    /// - Parameter kind: The kind of the transport.
+    /// - Returns: The error of the second connect, or `nil` when it succeeded.
+    /// - Throws: What ``retryOnSameServer(of:through:)`` throws.
+    static func retryOverOneInstance(of kind: Kind) async throws -> (any Error)? {
+        let (scripted, outcome) = try await retryOnSameServer(of: kind, through: .instance)
+        withExtendedLifetime(scripted) {}
+        return outcome.error
     }
 
     /// Connects a server over one instance, and then calls `reconnect()`.
@@ -162,41 +175,67 @@ struct SecondConnectTests {
         return (scripted, transport)
     }
 
+    /// The overload of `MCPServer.connect(via:backoffPolicy:)` that a retry
+    /// calls.
+    enum Overload {
+        /// The overload that takes one transport instance. It calls no
+        /// factory, thus the retry counts no attempt.
+        case instance
+
+        /// The overload that takes a factory. The factory gives the same
+        /// instance on each attempt, and the retry counts each call.
+        case countingFactory
+    }
+
     /// What a connect with a retry did.
     struct RetryOutcome {
         /// The error of the connect, or `nil` when it succeeded.
         let error: (any Error)?
 
-        /// The number of times that the connect called its factory.
-        let attempts: Int
+        /// The number of times that the connect called its factory, or `nil`
+        /// for the ``Overload/instance`` overload, which calls no factory.
+        let attempts: Int?
 
         /// Each delay that the connect waited for between two attempts.
         let sleeps: [Swift.Duration]
     }
 
-    /// Connects `server` with a retry over `transport`, through a factory that
-    /// counts each attempt.
+    /// Connects `server` with a retry over `transport`, through `overload`.
     ///
     /// - Parameters:
-    ///   - transport: The instance that the factory gives on each attempt.
+    ///   - transport: The instance that each attempt connects.
     ///   - server: The server that connects. Its clock is `clock`.
     ///   - clock: The clock of `server`, which records each delay.
+    ///   - backoffPolicy: The policy of the connect. The default is
+    ///     ``twoAttempts``.
+    ///   - overload: The overload of `connect` that the retry calls.
     /// - Returns: The error, the attempts and the delays of the connect.
-    static func retry(over transport: any Transport, on server: MCPServer, clock: ManualClock) async
-        -> RetryOutcome
-    {
+    static func retry(
+        over transport: any Transport, on server: MCPServer, clock: ManualClock,
+        backoffPolicy: BackoffPolicy = twoAttempts, through overload: Overload
+    ) async -> RetryOutcome {
         let attempts = CallCounter()
         var failure: (any Error)?
         do {
-            try await server.connect(
-                via: {
-                    attempts.increment()
-                    return transport
-                }, backoffPolicy: twoAttempts)
+            switch overload {
+            case .instance:
+                try await server.connect(via: transport, backoffPolicy: backoffPolicy)
+            case .countingFactory:
+                try await server.connect(
+                    via: {
+                        attempts.increment()
+                        return transport
+                    }, backoffPolicy: backoffPolicy)
+            }
         } catch {
             failure = error
         }
-        return RetryOutcome(error: failure, attempts: attempts.count, sleeps: clock.recordedSleeps)
+        let counted: Int? =
+            switch overload {
+            case .instance: nil
+            case .countingFactory: attempts.count
+            }
+        return RetryOutcome(error: failure, attempts: counted, sleeps: clock.recordedSleeps)
     }
 
     /// Connects a second server with a retry over an instance that the first
@@ -209,7 +248,7 @@ struct SecondConnectTests {
         let (scripted, transport) = try await instanceClosedByAnotherServer()
         let clock = ManualClock()
         let other = MCPTestSupport.makeServer(name: otherServerName, clock: clock)
-        return (scripted, await retry(over: transport, on: other, clock: clock))
+        return (scripted, await retry(over: transport, on: other, clock: clock, through: .countingFactory))
     }
 
     /// An sdk `Server` that refuses `initialize` with an error answer, and
@@ -278,37 +317,20 @@ struct SecondConnectTests {
 
     @Test("a retry over one closed in-memory instance makes no second attempt")
     func aRetryOverOneClosedInstanceMakesNoSecondAttempt() async throws {
-        let (scripted, transport) = try await SecondConnectTests.transport(of: .inMemory)
-        let server = MCPTestSupport.makeServer(name: SecondConnectTests.serverName)
-        try await server.connect(via: transport)
-        await server.disconnect()
-        let attempts = CallCounter()
+        let (scripted, outcome) = try await SecondConnectTests.retryOnSameServer(
+            of: .inMemory, through: .countingFactory)
 
-        await #expect(throws: SecondConnectTests.transportClosed) {
-            try await server.connect(
-                via: {
-                    attempts.increment()
-                    return transport
-                }, backoffPolicy: SecondConnectTests.twoAttempts)
-        }
-
-        #expect(attempts.count == 1)
+        #expect(SecondConnectTests.isTransportClosed(outcome.error), "error: \(String(describing: outcome.error))")
+        #expect(outcome.attempts == 1)
         withExtendedLifetime(scripted) {}
     }
 
     @Test("a retry over one closed in-memory instance waits for no delay")
     func aRetryOverOneClosedInstanceWaitsForNoDelay() async throws {
-        let (scripted, transport) = try await SecondConnectTests.transport(of: .inMemory)
-        let clock = ManualClock()
-        let server = MCPTestSupport.makeServer(name: SecondConnectTests.serverName, clock: clock)
-        try await server.connect(via: transport)
-        await server.disconnect()
+        let (scripted, outcome) = try await SecondConnectTests.retryOnSameServer(of: .inMemory, through: .instance)
 
-        await #expect(throws: SecondConnectTests.transportClosed) {
-            try await server.connect(via: transport, backoffPolicy: SecondConnectTests.twoAttempts)
-        }
-
-        #expect(clock.recordedSleeps.isEmpty)
+        #expect(SecondConnectTests.isTransportClosed(outcome.error), "error: \(String(describing: outcome.error))")
+        #expect(outcome.sleeps.isEmpty)
         withExtendedLifetime(scripted) {}
     }
 
@@ -373,11 +395,12 @@ struct SecondConnectTests {
         let clock = ManualClock()
         let server = MCPTestSupport.makeServer(name: SecondConnectTests.serverName, clock: clock)
 
-        await #expect(throws: SecondConnectTests.transportClosed) {
-            try await server.connect(via: transport, backoffPolicy: SecondConnectTests.threeAttempts)
-        }
+        let outcome = await SecondConnectTests.retry(
+            over: transport, on: server, clock: clock, backoffPolicy: SecondConnectTests.threeAttempts,
+            through: .instance)
 
-        #expect(clock.recordedSleeps.count == 1)
+        #expect(SecondConnectTests.isTransportClosed(outcome.error), "error: \(String(describing: outcome.error))")
+        #expect(outcome.sleeps.count == 1)
         #expect(await server.state == .faulted(ClosedTransportRefusal().description))
         withExtendedLifetime(refusing) {}
     }
