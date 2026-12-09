@@ -73,12 +73,12 @@ struct VerbsOfBuildCountTests {
 
     @Test("verbs(of:) gives two operations with one op string the name of the first")
     func verbsOfGivesADuplicateOpTheFirstName() throws {
-        let toolName = NotesOperationTool().name
-        let tool = RenamedNotesOperationTool(name: toolName, addedDescriptors: [Self.duplicateAddNote])
+        let tool = RenamedNotesOperationTool(
+            name: NotesOperationTool().name, addedDescriptors: [Self.duplicateAddNote])
         let view = tool.modelOperationDescriptors
         let firstIndex = try #require(view.firstIndex { $0.opString == NotesOperationTool.addNoteOp })
         let duplicateIndex = try #require(view.lastIndex { $0.opString == NotesOperationTool.addNoteOp })
         let names = try Self.verbNames(of: tool)
-        #expect(names[duplicateIndex] == view[firstIndex].modelName(inTool: toolName).snippet)
+        #expect(names[duplicateIndex] == Self.expectedNames(of: tool)[firstIndex])
     }
 }

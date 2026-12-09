@@ -131,9 +131,9 @@ struct OperationVerbTool: Tool, Sendable {
     /// This function reads the model view of `parent` and builds its
     /// short-name table for each call. `MultiTool.RegistrySource.verbs(of:)`
     /// builds the table one time for each tool with ``modelNames(of:in:)``,
-    /// and gives each name to ``init(parent:descriptor:name:)``. Only
-    /// ``init(parent:descriptor:)`` and the tests call this function, to get
-    /// the name of one operation; periphery sees no caller in the sources.
+    /// and gives each name to ``init(parent:descriptor:name:)``. The only
+    /// caller in the sources is ``init(parent:descriptor:)``, and only the
+    /// tests call that init; periphery sees no caller that the sources use.
     ///
     /// - Parameters:
     ///   - descriptor: The operation.
