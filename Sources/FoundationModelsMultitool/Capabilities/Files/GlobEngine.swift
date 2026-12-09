@@ -22,7 +22,9 @@ import FoundationModelsExtras
 /// file in another root of the session, sorted by modification time with the
 /// most recently modified first. They are one page of the whole sorted list
 /// (``ListPaging``); ``total`` counts each match of the whole list, and
-/// ``nextCursor`` gives the next page while more matches follow.
+/// ``nextCursor`` gives the next page while more matches follow. The walk
+/// keeps only the matches of the page (``GlobPageHeap``), and the page is the
+/// same as a cut of the whole sorted list.
 struct GlobMatches: Encodable, Sendable {
     /// The glob pattern that produced these matches.
     let pattern: String
@@ -76,17 +78,18 @@ enum GlobOutput: CorrectiveEncodable, Sendable {
 /// root), enumerates candidate files (via the libgit2 listing of the
 /// repository when a repository is present and gitignore is respected, else
 /// a plain `FileManager` walk),
-/// matches each candidate against the pattern, sorts the matches by
-/// modification time with the newest first, and returns one page of that
-/// whole sorted list (see ``GlobMatches``).
+/// matches each candidate against the pattern, and returns one page of the
+/// whole list of the matches, sorted by modification time with the newest
+/// first (see ``GlobMatches``).
 ///
-/// **The cost of one page.** Each call walks the whole search root and sorts
-/// each match, then cuts one page: the listing holds the path of each
-/// candidate file, and the engine holds one ``Match`` for each matching file
-/// until the call returns. Thus the memory and the time of one page grow
-/// with the size of the tree, not with the size of the page. Every
-/// recoverable failure is returned as ``GlobOutput/corrective(_:)``; nothing
-/// here throws.
+/// **The cost of one page.** Each call walks the whole search root, but it
+/// keeps only the best `first` + 1 matches past the cursor of the page, in a
+/// ``GlobPageHeap``, and it counts each other match for the total. Thus the
+/// matches that one page holds grow with the size of the page, not with the
+/// size of the tree, and the engine sorts only the matches of the page. The
+/// listing of the walk still holds the path of each candidate file (see
+/// ``FileWalker``). Every recoverable failure is returned as
+/// ``GlobOutput/corrective(_:)``; nothing here throws.
 struct GlobEngine: Sendable {
     // MARK: Execution
 
@@ -97,8 +100,9 @@ struct GlobEngine: Sendable {
     /// through `context`'s ``PathGuard`` (refusing the filesystem root and a
     /// nonexistent directory); enumerates candidate files; matches each against
     /// the pattern (filename-only for a pattern with no `/` and no `**`, else the
-    /// relative path); sorts the matches by modification time, newest first;
-    /// and returns the page of that whole sorted list that `page` asks for.
+    /// relative path); keeps the best matches past the cursor of `page`; and
+    /// returns the page of the whole list, sorted by modification time with
+    /// the newest first, that `page` asks for.
     ///
     /// - Parameters:
     ///   - pattern: the glob pattern to match.
@@ -127,7 +131,9 @@ struct GlobEngine: Sendable {
             pattern: pattern, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore)
         return await Self.prepare(pattern: pattern, path: path, page: page, list: list, in: context)
             .resolveAsync(corrective: GlobOutput.corrective) { prepared in
-                let matches = await Self.collectMatches(
+                var heap = GlobPageHeap(request: prepared.request)
+                await Self.collectMatches(
+                    into: &heap,
                     compiled: prepared.compiled,
                     caseSensitive: caseSensitive,
                     respectGitIgnore: respectGitIgnore,
@@ -137,7 +143,7 @@ struct GlobEngine: Sendable {
                     roots: context.pathGuard.allWorkspaceRoots
                 )
 
-                return Self.cut(matches, pattern: pattern, request: prepared.request, list: list)
+                return Self.cut(heap, pattern: pattern, list: list)
             }
     }
 
@@ -188,28 +194,20 @@ struct GlobEngine: Sendable {
 
     /// The order of the matches: the newest modification first, and for one
     /// modification time, the path in descending order.
-    private static let newestFirst = PageOrder<Match>(descending: true) { match in
+    static let newestFirst = PageOrder<Match>(descending: true) { match in
         .integer(match.modificationMilliseconds)
     }
 
-    /// Cuts the page that `request` asks for from the whole sorted list.
+    /// Cuts the page from the matches that the walk kept.
     ///
     /// - Parameters:
-    ///   - matches: each match, sorted in ``newestFirst``.
+    ///   - heap: the best matches past the cursor, and the count of each match.
     ///   - pattern: the glob pattern of the search.
-    ///   - request: the size of the page and the cursor of the page before.
     ///   - list: the identity of the list.
-    /// - Returns: the page, or the correction of a cursor of another list.
-    private static func cut(
-        _ matches: [Match], pattern: String, request: PageRequest, list: PageList
-    ) -> GlobOutput {
+    /// - Returns: the page, or the correction of a cursor that does not fit the list.
+    private static func cut(_ heap: GlobPageHeap, pattern: String, list: PageList) -> GlobOutput {
         do throws(PageError) {
-            let page = try ListPaging.page(
-                of: matches, id: \.resultPath, order: newestFirst, request: request, list: list)
-            return .content(
-                GlobMatches(
-                    pattern: pattern, files: page.items.map(\.resultPath), total: matches.count,
-                    nextCursor: page.nextCursor))
+            return .content(try heap.matches(pattern: pattern, list: list))
         } catch {
             return .corrective(pageErrorMessage(error))
         }
@@ -313,28 +311,36 @@ struct GlobEngine: Sendable {
     // MARK: Matching
 
     /// A matching file: its path in the result and its modification time.
-    private struct Match: Sendable {
+    struct Match: Sendable {
         /// The matching file's path in the result, in the form of ``GlobMatches/files``.
         let resultPath: String
 
         /// The matching file's modification time in milliseconds since 1970,
         /// the order value of its page cursor.
         let modificationMilliseconds: Int64
+
+        /// The place of the match in the order of the page: a match of a
+        /// greater rank comes first (``newestFirst``).
+        var rank: (Int64, String) {
+            (modificationMilliseconds, resultPath)
+        }
     }
 
     /// The number of milliseconds in one second.
     private static let millisecondsPerSecond = 1000.0
 
-    /// Collects and orders the files under `walkRoot` matching the compiled pattern.
+    /// Offers each file under `walkRoot` matching the compiled pattern to the
+    /// page.
     ///
     /// Enumerates candidate files, matches each against the pattern relative to
     /// `walkRoot` (filename-only or full relative path per the pattern's shape),
-    /// keeps the paths of the matches in the result paired with their
-    /// modification times, and sorts them in ``newestFirst``: by time
-    /// descending, with a descending path tie-break, the order that the page
-    /// cursor needs.
+    /// and offers the path of each match in the result, paired with its
+    /// modification time, to `heap`. The heap counts each match and keeps
+    /// only the best matches past the cursor of the page, thus the walk holds
+    /// no list of the matches.
     ///
     /// - Parameters:
+    ///   - heap: the page that counts each match and keeps the best ones.
     ///   - compiled: the compiled glob pattern.
     ///   - caseSensitive: whether matching is case-sensitive.
     ///   - respectGitIgnore: whether a present repository's ignore rules are honored.
@@ -344,9 +350,9 @@ struct GlobEngine: Sendable {
     ///   - sessionRoot: the canonical session root. The path of a file in it is
     ///     relative to it, and the path of each other file is absolute.
     ///   - roots: the roots of the session (see
-    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``).
-    /// - Returns: the matches sorted newest first.
+    ///     ``FileWalker/walkAndVisit(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:visit:)``).
     private static func collectMatches(
+        into heap: inout GlobPageHeap,
         compiled: GlobPattern,
         caseSensitive: Bool,
         respectGitIgnore: Bool,
@@ -354,8 +360,8 @@ struct GlobEngine: Sendable {
         walkRoot: URL,
         sessionRoot: URL,
         roots: [URL]
-    ) async -> [Match] {
-        var matches = await FileWalker.walkAndFilter(
+    ) async {
+        await FileWalker.walkAndVisit(
             walkRoot: walkRoot,
             sessionRoot: sessionRoot,
             roots: roots,
@@ -364,18 +370,12 @@ struct GlobEngine: Sendable {
             accept: { _, relativeToWalk in
                 compiled.matches(relativePath: relativeToWalk, caseSensitive: caseSensitive)
             },
-            build: { absolute, shownPath -> Match? in
-                guard let date = modificationDate(ofAbsolute: absolute) else { return nil }
+            visit: { absolute, shownPath in
+                guard let date = modificationDate(ofAbsolute: absolute) else { return }
                 let milliseconds = (date.timeIntervalSince1970 * millisecondsPerSecond).rounded(.down)
-                return Match(resultPath: shownPath, modificationMilliseconds: Int64(milliseconds))
+                heap.offer(Match(resultPath: shownPath, modificationMilliseconds: Int64(milliseconds)))
             }
         )
-        matches.sort { lhs, rhs in
-            lhs.modificationMilliseconds == rhs.modificationMilliseconds
-                ? lhs.resultPath > rhs.resultPath
-                : lhs.modificationMilliseconds > rhs.modificationMilliseconds
-        }
-        return matches
     }
 
     // MARK: Filesystem probes

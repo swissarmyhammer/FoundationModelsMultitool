@@ -275,6 +275,26 @@ import Testing
         #expect(dropped == [nestedFile])
     }
 
+    /// The visiting walk applies the acceptance predicate against the
+    /// walk-relative path and gives each kept file to the visitor, with its
+    /// session-relative path, and keeps no list of its own.
+    @Test func walkAndVisitGivesEachAcceptedFileToTheVisitor() async throws {
+        let (root, _, nestedFile) = try Self.makeTree()
+        var visited: [String] = []
+
+        await FileWalker.walkAndVisit(
+            walkRoot: root,
+            sessionRoot: root,
+            roots: [root],
+            respectGitIgnore: false,
+            excludePatterns: ExcludePatterns([]),
+            accept: { _, walkRelativePath in walkRelativePath == nestedFile },
+            visit: { _, sessionRelativePath in visited.append(sessionRelativePath) }
+        )
+
+        #expect(visited == [nestedFile])
+    }
+
     // MARK: Search-root resolution
 
     /// An absent requested path resolves to the session root without
