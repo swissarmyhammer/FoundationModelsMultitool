@@ -387,4 +387,23 @@ struct PackageDoorGateTests {
 
         #expect(runs == 1)
     }
+
+    @Test(
+        "gatedFeed runs the engine one time for a document that the gate lets run, and gives its stream",
+        arguments: Endpoint.allCases)
+    func gatedFeedRunsTheEngineOfAnAllowedDocument(_ kind: Endpoint) async throws {
+        let endpoint = try await kind.make()
+        let engineResponse = "engine"
+        var runs = 0
+
+        let stream = try await endpoint.gatedFeed(
+            query: Self.allowedQuery.query, variables: [:], operationName: nil, viewer: .testClient, nameHints: [:]
+        ) {
+            runs += 1
+            return .single(engineResponse)
+        }
+        let responses = try await stream.reduce(into: [String]()) { responses, response in responses.append(response) }
+
+        #expect(runs == 1 && responses == [engineResponse])
+    }
 }
