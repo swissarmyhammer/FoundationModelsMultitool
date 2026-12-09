@@ -30,6 +30,9 @@ extension MultiTool: SubmissionBoundaryTool {
     /// call — and `help()`, `docs()` and the `searchTools` mounted beside it —
     /// read the new surface.
     ///
+    /// See ``description`` for when a changed description reaches the model.
+    /// This function adds, removes and reorders no mounted tool.
+    ///
     /// The host session calls this hook before each submission. A
     /// continuation of the same answer is a submission too, so a registry
     /// staged while an answer runs is applied before the next submission of

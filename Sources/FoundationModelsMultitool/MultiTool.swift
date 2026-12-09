@@ -246,8 +246,11 @@ extension MultiTool {
         /// `RegistryHolder`. A registry staged on the returned `staging` is
         /// applied when the session calls `runCode`'s `submissionWillBegin()`,
         /// and from that tick each tool reads the new surface: `tools.*`,
-        /// `help()`, `docs()`, discovery, and the groups and the map of
-        /// `graphql` swap together.
+        /// `help()`, `docs()`, discovery, the description of `runCode`, and
+        /// the groups and the map of `graphql` swap together.
+        ///
+        /// See ``MultiTool/description`` for when a changed description
+        /// reaches the model, and for what a swap does not change.
         ///
         /// A method of its own name, and not an overload: two overloads that
         /// differ in the return type alone make

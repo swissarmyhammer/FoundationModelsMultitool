@@ -1184,6 +1184,32 @@ beside the signatures. When the librarian and the calling session use the
 same model, the `searchTools` call fails with the refusal of the generation
 queue. Use a different flash model.
 
+### A new registry in a live session
+
+`registry.makeSessionToolsAndStaging(selection:embedder:sampleModel:)` gives
+the tools and a `RegistryStaging`. A refresher, for example the
+`SurfaceRefresher` of the MCP servers, stages a rebuilt registry on it. The
+session applies the staged registry before its next submission
+(`submissionWillBegin()`). From that submission, `tools.*`, `help()`,
+`docs()`, the search index and the descriptions of `runCode` and `graphql`
+use the new registry.
+
+- A changed description reaches the model at the next request. The SDK makes
+  the tool definitions of each request from the live tools, so the host does
+  no step for it. The recording of the session keeps the old description
+  until a `replaceTools(_:)` call records a new tool block.
+- Each changed description costs one full prefill of the history, because the
+  tool definitions are at the start of the prompt. Thus the package makes the
+  descriptions one time at each swap, and never at each turn.
+- A swap keeps the list of the mounted tools: the same names in the same
+  order. Stage a registry in the mode of the first registry. A swap does not
+  add or remove `searchTools`, so a change between direct mode and discovery
+  mode needs new tools from `makeSessionToolsAndStaging` and a
+  `replaceTools(_:)` call.
+- To add, remove or reorder the tools of a live session, the host calls
+  `replaceTools(_:)` of the Router's `RoutedSession`. This package does not
+  call it.
+
 ## Operation tools
 
 An `OperationTool` from the Extras `Operations` module holds many operations
