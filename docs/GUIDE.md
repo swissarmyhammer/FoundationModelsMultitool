@@ -802,14 +802,18 @@ These are the operations that only a session has:
 - `Query.message(id:sessionId:)` gives one message to a session, read or not
   read, and marks nothing. It is null when no message to that session has the id,
   or when you cannot see the session.
-- `Query.messages(sessionId:filter:first:after:)` gives the unread messages to a
-  session in pages, in the order of their delivery numbers, and marks none read.
-  The page is `MessagePage`, with `first` (the default is 10, with no maximum) and
-  `after`. The cursor holds the delivery number of the last message of the page,
-  so a read mark or a new message between two pages does not break it: the next
-  page starts after that number. Two messages of one millisecond keep the order of
-  their delivery. The keys of `filter` are the names of the fields of `Message`;
-  `from` has the client of a user, or a sending session that you can see. The
+- `Query.messages(sessionId:filter:first:after:)` gives the read and unread
+  messages to a session in pages, in the order of their delivery numbers, and
+  marks none read. Each message has its `isRead`. The page is `MessagePage`, with
+  `first` (the default is 10, with no maximum) and `after`. Its `total` is null,
+  because the directory gives no count. The cursor holds the delivery number of
+  the last message of the page, so a read mark or a new message between two pages
+  does not break it: the next page starts after that number. Two messages of one
+  millisecond keep the order of their delivery. The keys of `filter` are the names
+  of the fields of `Message`, and `read`: `is:read` gives the read messages, and
+  `not:read` the unread messages. `from` has the client of a user, or a sending
+  session that you can see. A filter that matches few messages can read many
+  messages of the directory for one page. The
   field runs `read session`, with its `sessionId` as the `id`, because it gives
   the text of the messages. `session` is an alias of `sessionId`, and `cursor`
   is an alias of `after`. A session that you cannot see gives an empty page.

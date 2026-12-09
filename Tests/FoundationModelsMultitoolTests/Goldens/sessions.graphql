@@ -346,7 +346,7 @@ type Message {
   isRead: Boolean!
 }
 
-"""One page of the unread messages to a session."""
+"""One page of the read and unread messages to a session."""
 type MessagePage {
   """The items of the page, in the order of the list."""
   items: [Message!]!
@@ -1208,7 +1208,7 @@ type Query {
   ): Message
 
   """
-  One page of the unread messages to a session, in the order of their delivery. The query does not mark them read. A read mark or a new message between two pages does not break the cursor. A session that you cannot see gives an empty page.
+  One page of the read and unread messages to a session, in the order of their delivery, each with isRead. The query does not mark them read. total is null. A read mark or a new message between two pages does not break the cursor. A session that you cannot see gives an empty page.
   """
   messages(
     """The session whose messages to read, in any letter case."""
@@ -1221,7 +1221,7 @@ type Query {
     after: String
 
     """
-    Optional. Only the messages that match this query; none gives each unread message. The keys are the fields of Message. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter or session. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
+    Optional. Only the messages that match this query; none gives each message. The keys are the fields of Message, and read (is:read, not:read). A filter that matches few messages can read many messages for one page. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter or session. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
     """
     filter: String
   ): MessagePage!

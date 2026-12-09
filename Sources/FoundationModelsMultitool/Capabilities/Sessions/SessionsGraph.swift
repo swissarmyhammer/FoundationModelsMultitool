@@ -62,11 +62,12 @@ import Synchronization
 /// - `Query.inbox(sessionId:limit:)` gives the unread messages to a session,
 ///   the oldest first. It marks none read (D72): only the `read inbox` op of
 ///   the tool and the `updateMessage` mutation do.
-/// - `Query.messages(sessionId:filter:first:after:)` gives the unread
-///   messages to a session in pages, in the order of their delivery numbers,
-///   and marks none read. Its cursor is a keyset on the delivery number, so a
-///   read mark or a new message between two pages does not break it. The keys
-///   of its filter are the names of the fields of `Message`.
+/// - `Query.messages(sessionId:filter:first:after:)` gives the read and
+///   unread messages to a session in pages, in the order of their delivery
+///   numbers, and marks none read. Its `total` is null. Its cursor is a
+///   keyset on the delivery number, so a read mark or a new message between
+///   two pages does not break it. The keys of its filter are the names of the
+///   fields of `Message`, and `read` (`is:read`, `not:read`).
 /// - `Query.message(id:sessionId:)` gives one message to a session, read or
 ///   not read, and marks nothing. Its `isRead` is one state for the account
 ///   (``SessionsGraphMessage/isReadOnEachDevice(_:)``).

@@ -1,7 +1,8 @@
 // `SessionsGraphMessagePageTests` — the behavioral suite of the `messages`
-// query of the `sessions` GraphQL endpoint (card ^aqf5fh4): the unread
-// messages to a session in pages, in the order of their delivery numbers,
-// with a cursor that a read mark and a new message do not break.
+// query of the `sessions` GraphQL endpoint (cards ^aqf5fh4 and ^1jx1xzr): the
+// read and unread messages to a session in pages, in the order of their
+// delivery numbers, with a cursor that a read mark and a new message do not
+// break.
 //
 // Each case uses its own directory, with the fixed clock of the fixtures. A
 // case that needs messages that the in-memory directory cannot make (two
@@ -11,6 +12,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import GraphQL
 import Testing
 import ULID
@@ -37,6 +39,29 @@ struct SessionsGraphMessagePageTests {
     /// The size of each page of a case.
     private static let pageSize = 2
 
+    /// The count of the first messages that a case of the read flags marks
+    /// read. The other messages stay unread.
+    private static let readCount = 2
+
+    /// The count of the messages of the case of a filter that matches few
+    /// messages: more than two pages of the directory, which reads
+    /// ``pageSize`` + 1 messages for each page.
+    private static let spreadCount = 8
+
+    /// The places in the delivery order of the read messages of the case of
+    /// a filter that matches few messages. The first two matches are on two
+    /// pages of the directory, and the third match is on a third page.
+    private static let spreadReadPlaces = [1, 5, 7]
+
+    /// A filter whose key no message has.
+    private static let unknownKeyFilter = "nokey:x"
+
+    /// The key of ``unknownKeyFilter``.
+    private static let unknownKey = "nokey"
+
+    /// A filter that does not parse: a group with no end.
+    private static let brokenFilter = "is:read ("
+
     /// The ids of the fixed messages, each with the same time part, so the
     /// three ids are of one millisecond. The id order is the opposite of the
     /// delivery order: the first id is of the newest delivery.
@@ -61,14 +86,23 @@ struct SessionsGraphMessagePageTests {
         /// The message ids of the page, in order.
         let ids: [String]
 
+        /// The `isRead` flag of each message of the page, in order.
+        let readFlags: [Bool]
+
         /// The cursor of the next page, or `nil` on the last page.
         let nextCursor: String?
 
         /// The count of the messages of the whole list.
         let total: Int?
 
+        /// The filter keys that no message of the list has.
+        let unknownKeys: [String]
+
         /// The code of each error.
         let codes: [String]
+
+        /// The count of the errors, with a code or not.
+        let errorCount: Int
     }
 
     /// Reads one page of the messages to a session.
@@ -92,13 +126,15 @@ struct SessionsGraphMessagePageTests {
         let reply = try await GraphQLReply.run(
             "query($sessionId: ID!, $first: Int, $after: String, $filter: String) { "
                 + "\(field)(sessionId: $sessionId, first: $first, after: $after, filter: $filter) "
-                + "{ items { id } nextCursor total } }",
+                + "{ items { id isRead } nextCursor total unknownKeys } }",
             variables: variables, viewer: GraphQLViewer(clientId: Fixtures.userClientID), on: endpoint)
         let object = reply.data?[field] as? [String: Any]
         let items = object?["items"] as? [[String: Any]] ?? []
         return Page(
-            ids: items.compactMap { $0["id"] as? String }, nextCursor: object?["nextCursor"] as? String,
-            total: object?["total"] as? Int, codes: reply.codes)
+            ids: items.compactMap { $0["id"] as? String }, readFlags: items.compactMap { $0["isRead"] as? Bool },
+            nextCursor: object?["nextCursor"] as? String, total: object?["total"] as? Int,
+            unknownKeys: object?["unknownKeys"] as? [String] ?? [], codes: reply.codes,
+            errorCount: reply.messages.count)
     }
 
     /// A directory with the fixed clock of the fixtures.
@@ -120,6 +156,37 @@ struct SessionsGraphMessagePageTests {
     ) async throws -> (session: ULID, sent: [String]) {
         let (session, sent) = try await Fixtures.sessionWithUserMessages(sentCount, in: directory)
         return (session, sent.map(\.description))
+    }
+
+    /// Marks read the message at `index` of `sent` and each message before it.
+    ///
+    /// - Parameters:
+    ///   - index: The place of the last message to mark, in `sent`.
+    ///   - sent: The ids of the messages, in the order of delivery.
+    ///   - session: The session that got them.
+    ///   - directory: The directory.
+    /// - Throws: What the directory throws, or an error when the id is not a
+    ///   ULID.
+    private static func markRead(
+        through index: Int, of sent: [String], to session: ULID, in directory: InMemorySessionDirectory
+    ) async throws {
+        let id = try #require(ULID(ulidString: sent[index]))
+        _ = try await directory.markRead(.throughMessage(MailID(id)), of: session)
+    }
+
+    /// A directory whose first ``readCount`` messages of ``sentCount`` are
+    /// read.
+    ///
+    /// - Returns: The directory, the session, and the ids of the messages in
+    ///   the order of delivery.
+    /// - Throws: What the directory throws.
+    private static func partlyReadSession() async throws -> (
+        directory: InMemorySessionDirectory, session: ULID, sent: [String]
+    ) {
+        let directory = fixedClockDirectory()
+        let (session, sent) = try await sessionWithMessages(in: directory)
+        try await markRead(through: readCount - 1, of: sent, to: session, in: directory)
+        return (directory, session, sent)
     }
 
     /// A forwarding directory over a directory with the fixed clock, with one
@@ -173,10 +240,11 @@ struct SessionsGraphMessagePageTests {
         try oneMillisecondIDs.map { MailID(try #require(ULID(ulidString: $0))) }
     }
 
-    /// A directory whose inbox gives three fixed messages of one millisecond
-    /// to a registered session, in the order of their ids. The id order is the
-    /// opposite of the delivery order, so neither the time nor the id gives
-    /// the delivery order. The first id is from ``phoneClient``, and each
+    /// A directory that gives three fixed messages of one millisecond to a
+    /// registered session, in the order of their delivery numbers. The id
+    /// order is the opposite of the delivery order, so an endpoint that sorts
+    /// by the time or by the id changes the order of the directory. The first
+    /// id, which is of the newest delivery, is from ``phoneClient``, and each
     /// other one from ``laptopClient``.
     ///
     /// - Returns: The directory, the session, and the message ids in the order
@@ -187,7 +255,7 @@ struct SessionsGraphMessagePageTests {
     ) {
         let ids = try oneMillisecondMailIDs()
         let (directory, session) = inbox { target in
-            ids.enumerated().map { index, id in
+            ids.enumerated().reversed().map { index, id in
                 message(
                     id: id, from: .user(clientID: index == 0 ? phoneClient : laptopClient), to: target,
                     deliveryNumber: UInt64(ids.count - index))
@@ -211,6 +279,22 @@ struct SessionsGraphMessagePageTests {
         let secondPage = try await Self.page(of: session, first: Self.pageSize, after: cursor, on: endpoint)
 
         #expect(secondPage.ids == Array(sent.dropFirst(Self.pageSize)), "codes: \(secondPage.codes)")
+    }
+
+    @Test("a read mark of a message of the next page keeps that message on the next page, with isRead true")
+    func aReadMarkKeepsTheNextPage() async throws {
+        let directory = Self.fixedClockDirectory()
+        let (session, sent) = try await Self.sessionWithMessages(in: directory)
+        let endpoint = SessionsGraph.endpoint(of: directory)
+        let firstPage = try await Self.page(of: session, first: Self.pageSize, on: endpoint)
+        let cursor = try #require(firstPage.nextCursor, "codes: \(firstPage.codes)")
+        try await Self.markRead(through: Self.pageSize, of: sent, to: session, in: directory)
+
+        let secondPage = try await Self.page(of: session, first: Self.pageSize, after: cursor, on: endpoint)
+
+        #expect(
+            secondPage.ids == Array(sent.dropFirst(Self.pageSize)) && secondPage.readFlags == [true, false],
+            "codes: \(secondPage.codes)")
     }
 
     @Test("a new message between two pages comes after the messages that the first page did not show")
@@ -241,8 +325,8 @@ struct SessionsGraphMessagePageTests {
 
     // MARK: - The order
 
-    @Test("messages of one millisecond keep the order of their delivery numbers, not of their ids")
-    func oneMillisecondKeepsTheDeliveryOrder() async throws {
+    @Test("the endpoint keeps the order of the directory for messages of one millisecond, and does not sort by id")
+    func oneMillisecondKeepsTheDirectoryOrder() async throws {
         let (directory, session, deliveryOrder) = try Self.oneMillisecondInbox()
 
         let page = try await Self.page(of: session, on: SessionsGraph.endpoint(of: directory))
@@ -250,26 +334,32 @@ struct SessionsGraphMessagePageTests {
         #expect(page.ids == deliveryOrder, "codes: \(page.codes)")
     }
 
-    @Test("delivery numbers above the largest Int64 keep their order, not the order of their ids")
-    func aLargeDeliveryNumberKeepsItsOrder() async throws {
+    @Test("the endpoint keeps the order of the directory for delivery numbers above the largest Int64, over a cursor")
+    func aLargeDeliveryNumberKeepsTheDirectoryOrder() async throws {
         let ids = try Self.oneMillisecondMailIDs()
         let (directory, session) = Self.inbox { target in
             [
-                Self.message(id: ids[0], from: .user(clientID: Self.phoneClient), to: target, deliveryNumber: .max),
                 Self.message(
                     id: ids[1], from: .user(clientID: Self.phoneClient), to: target, deliveryNumber: .max - 1),
+                Self.message(id: ids[0], from: .user(clientID: Self.phoneClient), to: target, deliveryNumber: .max),
             ]
         }
 
-        let page = try await Self.page(of: session, on: SessionsGraph.endpoint(of: directory))
+        let endpoint = SessionsGraph.endpoint(of: directory)
+        let firstPage = try await Self.page(of: session, first: 1, on: endpoint)
+        let cursor = try #require(firstPage.nextCursor, "codes: \(firstPage.codes)")
 
-        #expect(page.ids == [ids[1].description, ids[0].description], "codes: \(page.codes)")
+        let lastPage = try await Self.page(of: session, first: 1, after: cursor, on: endpoint)
+
+        #expect(
+            firstPage.ids + lastPage.ids == [ids[1].description, ids[0].description] && lastPage.nextCursor == nil,
+            "codes: \(lastPage.codes)")
     }
 
     // MARK: - The page
 
-    @Test("total counts each unread message to the session, on each page")
-    func totalCountsEachMessage() async throws {
+    @Test("total is null on each page, because the page of the directory gives no count")
+    func totalIsNull() async throws {
         let directory = Self.fixedClockDirectory()
         let (session, _) = try await Self.sessionWithMessages(in: directory)
         let endpoint = SessionsGraph.endpoint(of: directory)
@@ -278,7 +368,23 @@ struct SessionsGraphMessagePageTests {
 
         let secondPage = try await Self.page(of: session, first: Self.pageSize, after: cursor, on: endpoint)
 
-        #expect([firstPage.total, secondPage.total] == [Self.sentCount, Self.sentCount])
+        #expect([firstPage.total, secondPage.total] == [nil, nil], "codes: \(secondPage.codes)")
+    }
+
+    @Test("the last page, of read messages, has no nextCursor")
+    func theLastPageHasNoCursor() async throws {
+        let directory = Self.fixedClockDirectory()
+        let (session, sent) = try await Self.sessionWithMessages(in: directory)
+        try await Self.markRead(through: Self.sentCount - 1, of: sent, to: session, in: directory)
+        let endpoint = SessionsGraph.endpoint(of: directory)
+        let firstPage = try await Self.page(of: session, first: Self.pageSize, on: endpoint)
+        let cursor = try #require(firstPage.nextCursor, "codes: \(firstPage.codes)")
+
+        let lastPage = try await Self.page(of: session, first: Self.pageSize, after: cursor, on: endpoint)
+
+        #expect(
+            lastPage.ids == Array(sent.dropFirst(Self.pageSize)) && lastPage.nextCursor == nil,
+            "codes: \(lastPage.codes)")
     }
 
     @Test("the pages of messages conform, and a cursor of one session or filter opens no other list")
@@ -313,7 +419,7 @@ struct SessionsGraphMessagePageTests {
 
         let page = try await Self.page(of: ULID(), on: SessionsGraph.endpoint(of: directory))
 
-        #expect(page.ids.isEmpty && page.total == 0 && page.codes.isEmpty, "codes: \(page.codes)")
+        #expect(page.ids.isEmpty && page.total == nil && page.codes.isEmpty, "codes: \(page.codes)")
     }
 
     @Test("a session that goes away between the check of the session and the read of its inbox gives an empty page")
@@ -323,7 +429,178 @@ struct SessionsGraphMessagePageTests {
 
         let page = try await Self.page(of: session, on: SessionsGraph.endpoint(of: directory))
 
-        #expect(page.ids.isEmpty && page.total == 0 && page.codes.isEmpty, "codes: \(page.codes)")
+        #expect(page.ids.isEmpty && page.total == nil && page.codes.isEmpty, "codes: \(page.codes)")
+    }
+
+    // MARK: - The read flags
+
+    @Test("a page gives the read and the unread messages, each with its isRead flag")
+    func aPageGivesReadAndUnreadMessages() async throws {
+        let (directory, session, sent) = try await Self.partlyReadSession()
+
+        let page = try await Self.page(of: session, on: SessionsGraph.endpoint(of: directory))
+
+        #expect(
+            page.ids == sent && page.readFlags == sent.indices.map { $0 < Self.readCount }, "codes: \(page.codes)")
+    }
+
+    @Test("the filter is:read gives only the read messages")
+    func isReadGivesTheReadMessages() async throws {
+        let (directory, session, sent) = try await Self.partlyReadSession()
+
+        let page = try await Self.page(of: session, filter: "is:read", on: SessionsGraph.endpoint(of: directory))
+
+        #expect(page.ids == Array(sent.prefix(Self.readCount)), "codes: \(page.codes)")
+    }
+
+    @Test("a filter that matches few messages over more pages of the directory gives a full page, then the rest")
+    func aSparseFilterGivesAFullPage() async throws {
+        let directory = Self.fixedClockDirectory()
+        let (session, mailIDs) = try await Fixtures.sessionWithUserMessages(Self.spreadCount, in: directory)
+        for place in Self.spreadReadPlaces {
+            _ = try await directory.markRead(.message(mailIDs[place]), of: session)
+        }
+        let read = Self.spreadReadPlaces.map { mailIDs[$0].description }
+        let endpoint = SessionsGraph.endpoint(of: directory)
+        let firstPage = try await Self.page(of: session, first: Self.pageSize, filter: "is:read", on: endpoint)
+        let cursor = try #require(firstPage.nextCursor, "codes: \(firstPage.codes)")
+
+        let nextPage = try await Self.page(
+            of: session, first: Self.pageSize, after: cursor, filter: "is:read", on: endpoint)
+
+        #expect(
+            firstPage.ids + nextPage.ids == read && firstPage.ids.count == Self.pageSize
+                && nextPage.nextCursor == nil, "codes: \(nextPage.codes)")
+    }
+
+    @Test("the filter not:read gives only the unread messages")
+    func notReadGivesTheUnreadMessages() async throws {
+        let (directory, session, sent) = try await Self.partlyReadSession()
+
+        let page = try await Self.page(of: session, filter: "not:read", on: SessionsGraph.endpoint(of: directory))
+
+        #expect(page.ids == Array(sent.dropFirst(Self.readCount)), "codes: \(page.codes)")
+    }
+
+    @Test("the filter isRead:true gives the same messages as is:read")
+    func theFieldKeyStaysBesideTheReadKey() async throws {
+        let (directory, session, _) = try await Self.partlyReadSession()
+        let endpoint = SessionsGraph.endpoint(of: directory)
+        let byReadKey = try await Self.page(of: session, filter: "is:read", on: endpoint)
+
+        let byFieldKey = try await Self.page(of: session, filter: "isRead:true", on: endpoint)
+
+        #expect(!byReadKey.ids.isEmpty && byFieldKey.ids == byReadKey.ids, "codes: \(byFieldKey.codes)")
+    }
+
+    @Test("a filter that matches exactly first messages, with no match after them, gives no nextCursor")
+    func exactlyFirstMatchesGiveNoCursor() async throws {
+        let (directory, session, sent) = try await Self.partlyReadSession()
+
+        let page = try await Self.page(
+            of: session, first: Self.readCount, filter: "is:read", on: SessionsGraph.endpoint(of: directory))
+
+        #expect(page.ids == Array(sent.prefix(Self.readCount)) && page.nextCursor == nil, "codes: \(page.codes)")
+    }
+
+    @Test("the scan asks the directory for pages of first + 1, each after the last message of the page before")
+    func theScanReadsPagesOfFirstPlusOne() async throws {
+        let backing = Self.fixedClockDirectory()
+        let (session, mailIDs) = try await Fixtures.sessionWithUserMessages(Self.spreadCount, in: backing)
+        for place in Self.spreadReadPlaces {
+            _ = try await backing.markRead(.message(mailIDs[place]), of: session)
+        }
+        let recorder = SessionDirectoryPageRequests()
+        let endpoint = SessionsGraph.endpoint(
+            of: ForwardingSessionDirectory(backing: backing, pageRequests: recorder))
+        let scanSize = Self.pageSize + 1
+
+        _ = try await Self.page(of: session, first: Self.pageSize, filter: "is:read", on: endpoint)
+
+        // The in-memory directory gives the delivery numbers 1, 2, 3, … in
+        // the order of the sends, so each page of the directory ends at a
+        // multiple of `scanSize`.
+        let expected = [nil, UInt64(scanSize), UInt64(2 * scanSize)].map { after in
+            SessionDirectoryPageRequests.Request(after: after, first: scanSize)
+        }
+        #expect(recorder.requests == expected)
+    }
+
+    // MARK: - The filter
+
+    @Test("a key that no message has, over more than one page of the directory, is an unknown key of the page")
+    func anUnknownKeyOverManyPagesIsReported() async throws {
+        let directory = Self.fixedClockDirectory()
+        let (session, _) = try await Self.sessionWithMessages(in: directory)
+
+        let page = try await Self.page(
+            of: session, first: 1, filter: Self.unknownKeyFilter, on: SessionsGraph.endpoint(of: directory))
+
+        #expect(page.ids.isEmpty && page.unknownKeys == [Self.unknownKey], "codes: \(page.codes)")
+    }
+
+    @Test("is:read on a session with no read message gives an empty page, and read is not an unknown key")
+    func theReadKeyIsKnownWithNoReadMessage() async throws {
+        let directory = Self.fixedClockDirectory()
+        let (session, _) = try await Self.sessionWithMessages(in: directory)
+
+        let page = try await Self.page(of: session, filter: "is:read", on: SessionsGraph.endpoint(of: directory))
+
+        #expect(page.ids.isEmpty && page.unknownKeys.isEmpty && page.codes.isEmpty, "codes: \(page.codes)")
+    }
+
+    @Test("a filter on a session with no message gives its key as an unknown key")
+    func aFilterOnAnEmptySessionGivesItsKey() async throws {
+        let (directory, session) = Self.forwardingDirectory()
+
+        let page = try await Self.page(
+            of: session, filter: Self.unknownKeyFilter, on: SessionsGraph.endpoint(of: directory))
+
+        #expect(page.ids.isEmpty && page.unknownKeys == [Self.unknownKey], "codes: \(page.codes)")
+    }
+
+    @Test("a filter that does not parse gives INVALID_QUERY on a session with no message")
+    func aBrokenFilterIsRefusedOnAnEmptySession() async throws {
+        let (directory, session) = Self.forwardingDirectory()
+
+        let page = try await Self.page(
+            of: session, filter: Self.brokenFilter, on: SessionsGraph.endpoint(of: directory))
+
+        #expect(page.codes == [SearchQueryError.code])
+    }
+
+    @Test("a filter that does not parse gives INVALID_QUERY on a session that the viewer cannot see")
+    func aBrokenFilterIsRefusedOnAnUnknownSession() async throws {
+        let directory = Self.fixedClockDirectory()
+
+        let page = try await Self.page(
+            of: ULID(), filter: Self.brokenFilter, on: SessionsGraph.endpoint(of: directory))
+
+        #expect(page.codes == [SearchQueryError.code])
+    }
+
+    @Test("a filter that does not parse, with a cursor of the list with no filter, gives INVALID_QUERY")
+    func aBrokenFilterIsRefusedBeforeTheCursor() async throws {
+        let directory = Self.fixedClockDirectory()
+        let (session, _) = try await Self.sessionWithMessages(in: directory)
+        let endpoint = SessionsGraph.endpoint(of: directory)
+        let cursor = try #require(try await Self.page(of: session, first: Self.pageSize, on: endpoint).nextCursor)
+
+        let page = try await Self.page(of: session, after: cursor, filter: Self.brokenFilter, on: endpoint)
+
+        #expect(page.codes == [SearchQueryError.code])
+    }
+
+    // MARK: - The errors of the directory
+
+    @Test("an unknownSession error of another session is an error of the query, not an empty page")
+    func anErrorOfAnotherSessionIsAnError() async throws {
+        var (directory, session) = Self.forwardingDirectory()
+        directory.inboxError = .unknownSession(ULID())
+
+        let page = try await Self.page(of: session, on: SessionsGraph.endpoint(of: directory))
+
+        #expect(page.ids.isEmpty && page.errorCount == 1, "codes: \(page.codes)")
     }
 
     // MARK: - The names

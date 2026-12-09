@@ -34,6 +34,32 @@ final class SessionDirectoryTargets: Sendable {
     }
 }
 
+/// Records the page requests that a caller sent to a session directory.
+final class SessionDirectoryPageRequests: Sendable {
+    /// One request of a page of messages.
+    struct Request: Equatable, Sendable {
+        /// The delivery number after which the page starts, or `nil` for the
+        /// first page.
+        let after: UInt64?
+
+        /// The most messages of the page.
+        let first: Int
+    }
+
+    /// The requests.
+    private let storedRequests = Mutex<[Request]>([])
+
+    /// Each request of `messages(of:after:first:)`, the oldest first.
+    var requests: [Request] { storedRequests.withLock { $0 } }
+
+    /// Records one request.
+    ///
+    /// - Parameter request: The request.
+    func add(_ request: Request) {
+        storedRequests.withLock { $0.append(request) }
+    }
+}
+
 /// A session directory that is a value type: each call goes to a backing
 /// `InMemorySessionDirectory`. A test of the one endpoint of each directory
 /// uses it as a directory with no identity, and a test of a server that
@@ -61,17 +87,23 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// The roots that ``unreadableRecordingRoots()`` gives.
     var unreadableRoots: [URL] = []
 
-    /// The messages that ``inbox(of:markRead:)`` gives in their order, in
-    /// place of the inbox of the backing directory, or `nil` for the inbox of
-    /// the backing directory. A test sets them for messages that the backing
+    /// The messages that ``inbox(of:markRead:)`` and
+    /// ``messages(of:after:first:)`` give in their order, in place of the
+    /// messages of the backing directory, or `nil` for the messages of the
+    /// backing directory. A test sets them for messages that the backing
     /// directory cannot make: for example two messages in one millisecond
     /// whose ids sort against their delivery numbers.
     var inboxMessages: [SessionMessage]? = nil
 
-    /// The error that ``inbox(of:markRead:)`` throws, or `nil` for a read
-    /// that works. A test sets it for a session that goes away between two
-    /// reads of one call.
+    /// The error that ``inbox(of:markRead:)`` and
+    /// ``messages(of:after:first:)`` throw, or `nil` for a read that works. A
+    /// test sets it for a session that goes away between two reads of one
+    /// call.
     var inboxError: SessionDirectoryError? = nil
+
+    /// The recorder of the requests of ``messages(of:after:first:)``, or
+    /// `nil`.
+    var pageRequests: SessionDirectoryPageRequests? = nil
 
     /// The roots that the directory cannot list: ``unreadableRoots``.
     ///
@@ -211,6 +243,30 @@ struct ForwardingSessionDirectory: SessionDirectory {
             return inboxMessages
         }
         return try await backing.inbox(of: id, markRead: markRead)
+    }
+
+    /// One page of the messages of the backing directory to `id`, or of
+    /// ``inboxMessages`` in their order when a test set them. It records the
+    /// request in ``pageRequests``.
+    ///
+    /// - Parameters:
+    ///   - id: The session id.
+    ///   - after: The delivery number of the last message of the page before,
+    ///     or `nil` for the first page.
+    ///   - first: The most messages of the page.
+    /// - Returns: The page.
+    /// - Throws: ``inboxError`` when a test set it, else the error of the
+    ///   backing directory.
+    func messages(of id: ULID, after: UInt64?, first: Int) async throws -> SessionMessagePage {
+        pageRequests?.add(SessionDirectoryPageRequests.Request(after: after, first: first))
+        if let inboxError {
+            throw inboxError
+        }
+        guard let inboxMessages else {
+            return try await backing.messages(of: id, after: after, first: first)
+        }
+        let rest = inboxMessages.filter { message in after.map { message.deliveryNumber > $0 } ?? true }
+        return SessionMessagePage(messages: Array(rest.prefix(first)), hasMoreMessages: rest.count > first)
     }
 
     /// Marks messages of the backing directory read.

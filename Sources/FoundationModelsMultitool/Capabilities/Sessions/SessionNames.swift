@@ -181,10 +181,10 @@ enum SessionNames {
     /// field into a group of the catalog changes only this name.
     static let messageField = "message"
 
-    /// The name of the root field that gives the unread messages to a session
-    /// in pages. The schema, the resolver and the identity of the cursors read
-    /// the name here, so a move of the field into a group of the catalog
-    /// changes only this name.
+    /// The name of the root field that gives the read and unread messages to
+    /// a session in pages. The schema, the resolver and the identity of the
+    /// cursors read the name here, so a move of the field into a group of the
+    /// catalog changes only this name.
     static let messagesField = "messages"
 
     /// The table of the noun `inbox`. Only the endpoint has the parameter
