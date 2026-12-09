@@ -140,7 +140,7 @@ struct SessionStartArguments: Codable, Sendable {
     description: """
         Add tags to a session, so that a message to one of these tags can reach it. Gives the tags that the \
         session has after the call.
-        """, exposure: .both)
+        """, facts: [.change], exposure: .both)
 struct TagSession {
     /// The session to tag: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -168,7 +168,7 @@ extension TagSession {
     description: """
         Remove tags from a session, so that a message to one of these tags does not reach it. Gives the tags that \
         the session has after the call.
-        """, exposure: .both)
+        """, facts: [.change], exposure: .both)
 struct UntagSession {
     /// The session to untag: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
