@@ -164,7 +164,14 @@ public struct ToolInvokerError: Error, Sendable, Equatable, CustomStringConverti
 /// plane to correlate against, and the tool is called natively, unchanged.
 public enum ToolInvoker {
     /// Validates `content` against `tool`'s declared argument schema, then
-    /// invokes `tool` natively via existential opening.
+    /// invokes `tool` natively via existential opening: the code door.
+    ///
+    /// This door is for CODE. A validation failure is a throw: the code that
+    /// called the door catches it, and so knows that the call did not run.
+    /// The call path of a MODEL must not
+    /// use this door: it must use ``answer(_:content:)``, because a thrown
+    /// error does not go back to the model, and the turn then stops with no
+    /// answer.
     ///
     /// - Parameters:
     ///   - tool: the wrapped tool to invoke. May be passed as a concrete
@@ -189,7 +196,8 @@ public enum ToolInvoker {
     /// invokes `tool` natively, for a direct call that a MODEL made: the
     /// model door.
     ///
-    /// A validation failure is the answer of the tool here, never a throw. A
+    /// This door is for the call of a MODEL. It never throws a validation
+    /// failure: a validation failure is the answer of the tool here. A
     /// thrown tool error does not go back to the model, and the turn then
     /// stops with no answer. The answer is the two-part refusal
     /// (``ToolInvokerRefusal``) in the shared form `CodedError.toolAnswer`:
