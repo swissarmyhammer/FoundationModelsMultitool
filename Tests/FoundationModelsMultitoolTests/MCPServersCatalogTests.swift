@@ -98,18 +98,7 @@ struct MCPServersCatalogTests {
 
     // MARK: - The contract
 
-    @Test("the tool and the endpoint conform to the catalog contract")
-    func theToolAndTheEndpointConform() async throws {
-        let setup = try Setup([Self.server("github")])
-
-        let problems = await GraphQLCatalogConformance.problems(
-            tool: setup.tool, endpoint: setup.graph, rules: MCPServersGraph.rules, noun: MCPServerNames.server,
-            columns: MCPServersGraph.catalogColumns, oneSided: MCPServersCatalogTests.oneSided)
-
-        #expect(problems == [])
-    }
-
-    @Test("the group and the tool conform to the group check, beside the old check")
+    @Test("the group and the tool conform to the group check")
     func theGroupAndTheToolConform() async throws {
         let setup = try Setup([Self.server("github")])
         let group = try #require(setup.tool.graphQLGroups.first)
@@ -130,20 +119,6 @@ struct MCPServersCatalogTests {
 
         #expect(lines.filter { $0.hasPrefix("The group \(group.name) states no owner.") } == [])
     }
-
-    /// The names that only one side has, each with its reason.
-    static let oneSided: Set<GraphQLCatalogOneSidedName> = [
-        GraphQLCatalogOneSidedName(
-            "secretHeaderNames", onlyIn: .tool, reason: "a model names a header, and the user gives its value"),
-        GraphQLCatalogOneSidedName(
-            "secretEnvNames", onlyIn: .tool, reason: "a model names an env variable, and the user gives its value"),
-        GraphQLCatalogOneSidedName(
-            "headerSecrets", onlyIn: .endpoint, reason: "the user gives the value of a header through a client"),
-        GraphQLCatalogOneSidedName(
-            "envSecrets", onlyIn: .endpoint, reason: "the user gives the value of an env variable through a client"),
-        GraphQLCatalogOneSidedName(
-            "headers", onlyIn: .endpoint, reason: "each header value is a keychain reference that a device keeps"),
-    ]
 
     // MARK: - Pages
 

@@ -47,7 +47,7 @@ enum SessionShareChange: Sendable, Equatable {
     description: """
         Show the share of a session: its link and its state, not the content. A session with no share gives \
         NOT_SHARED.
-        """, isReadOnly: true)
+        """, isReadOnly: true, exposure: .both)
 struct ShowShare {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -82,7 +82,7 @@ extension ShowShare {
         leave them out. Gives the link and the state of the share, not the content. A session that has a share \
         already gives SHARE_EXISTS and its link, with no change. A private share is usable only after the owner \
         invites people with the command Share Session… of the Session menu, because this tool cannot invite a person.
-        """, facts: [.change, .send])
+        """, facts: [.change, .send], exposure: .both)
 struct AddShare {
     /// The session to share: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -135,7 +135,7 @@ extension AddShare {
         Replace the content of the share of a session with the session now, with the options that you give; the \
         other options stay. An edit with no option only takes a new snapshot. The link does not change. Gives the \
         link and the state of the share, not the content.
-        """, facts: [.change, .send])
+        """, facts: [.change, .send], exposure: .both)
 struct EditShare {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -189,7 +189,7 @@ extension EditShare {
     description: """
         Stop the share of a session with no undo: its link opens nothing, and a new share has a new link. Copies that \
         people saved stay.
-        """, facts: [.change, .delete])
+        """, facts: [.change, .delete], exposure: .both)
 struct RemoveShare {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
