@@ -7,12 +7,12 @@
 // engine: the response is the response of the gate, not an error of the
 // engine, and a denied mutation applies nothing.
 //
-// What a case can count: only `UNKNOWN_CALLER` denies a document that the
-// engine would run, so only its case shows a resolver that does not run (the
-// store does not change). The engine also refuses a document that does not
-// parse, does not validate or cannot run, with no resolver; for these codes the
-// door gate is a second defense, and a case shows that the door gives the
-// response of the gate. `PERSON_ONLY`, `CHILD_RUN` and `UNMARKED_MUTATION`
+// The count: each door runs the engine only in the `run` closure of
+// `gatedRun` or `gatedFeed`, so a case counts the calls of that closure. A
+// denied document gives a count of 0 and the response of the gate, for each
+// code at each door; a document that the gate lets run gives a count of 1.
+// The cases of `execute` and `subscribe` show that each door goes through
+// these functions. `PERSON_ONLY`, `CHILD_RUN` and `UNMARKED_MUTATION`
 // cannot occur at these doors: no mark sets `personOnly` or `parentOnly`, the
 // door states no child run, and `GraphQLFieldMarksCoverageTests` shows that
 // each mutation has a mark.
@@ -282,7 +282,14 @@ struct PackageDoorGateTests {
         DoorDocument(name: "a subscription that does not parse", query: "subscription { changes", operationName: nil),
         DoorDocument(
             name: "a subscription that does not validate", query: "subscription { zzzNoFeed }", operationName: nil),
+        DoorDocument(
+            name: "a document that cannot run", query: "query Read { __typename }",
+            operationName: Denial.missingOperation),
     ]
+
+    /// A query that the gate lets run at each endpoint: it reads the name of the root type only.
+    static let allowedQuery = DoorDocument(
+        name: "a query that the gate lets run", query: "{ __typename }", operationName: nil)
 
     /// Gives the response of the gate for a document at an endpoint, for a person.
     ///
@@ -323,5 +330,61 @@ struct PackageDoorGateTests {
         let responses = try await stream.reduce(into: [String]()) { responses, response in responses.append(response) }
 
         #expect(responses == [gate])
+    }
+
+    // MARK: - The count of the runs of the engine
+
+    @Test(
+        "gatedRun runs no engine for a denied document, and gives the response of the gate",
+        arguments: Endpoint.allCases, queryDocuments + subscriptionDocuments)
+    func gatedRunRunsNoEngine(_ kind: Endpoint, _ document: DoorDocument) async throws {
+        let endpoint = try await kind.make()
+        let gate = try #require(try await Self.gateResponse(of: document, at: endpoint))
+        var runs = 0
+
+        let json = try await endpoint.gatedRun(
+            query: document.query, variables: [:], operationName: document.operationName, viewer: .testClient,
+            nameHints: [:]
+        ) {
+            runs += 1
+            return ""
+        }
+
+        #expect(runs == 0 && json == gate)
+    }
+
+    @Test(
+        "gatedFeed runs no engine for a denied document, and gives the one response of the gate",
+        arguments: Endpoint.allCases, queryDocuments + subscriptionDocuments)
+    func gatedFeedRunsNoEngine(_ kind: Endpoint, _ document: DoorDocument) async throws {
+        let endpoint = try await kind.make()
+        let gate = try #require(try await Self.gateResponse(of: document, at: endpoint))
+        var runs = 0
+
+        let stream = try await endpoint.gatedFeed(
+            query: document.query, variables: [:], operationName: document.operationName, viewer: .testClient,
+            nameHints: [:]
+        ) {
+            runs += 1
+            return .single("")
+        }
+        let responses = try await stream.reduce(into: [String]()) { responses, response in responses.append(response) }
+
+        #expect(runs == 0 && responses == [gate])
+    }
+
+    @Test("gatedRun runs the engine one time for a document that the gate lets run", arguments: Endpoint.allCases)
+    func gatedRunRunsTheEngineOfAnAllowedDocument(_ kind: Endpoint) async throws {
+        let endpoint = try await kind.make()
+        var runs = 0
+
+        _ = try await endpoint.gatedRun(
+            query: Self.allowedQuery.query, variables: [:], operationName: nil, viewer: .testClient, nameHints: [:]
+        ) {
+            runs += 1
+            return ""
+        }
+
+        #expect(runs == 1)
     }
 }

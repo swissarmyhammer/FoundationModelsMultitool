@@ -59,12 +59,9 @@ extension GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?,
         nameHints: [String: String], run: () async throws -> String
     ) async throws -> String {
-        if let refusal = try await gateRefusal(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: nameHints)
-        {
-            return refusal
-        }
-        return try await run()
+        try await gated(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: nameHints,
+            refused: { refusal in refusal }, run: run)
     }
 
     /// Starts a subscription through the gate at the door, then through the engine when the gate lets it run
@@ -84,10 +81,31 @@ extension GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?,
         nameHints: [String: String], run: () async throws -> AsyncThrowingStream<String, Error>
     ) async throws -> AsyncThrowingStream<String, Error> {
+        try await gated(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: nameHints,
+            refused: { refusal in .single(refusal) }, run: run)
+    }
+
+    /// Runs the gate at the door, and then `run` only when the gate lets the document run.
+    ///
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    ///   - viewer: The client of the call, or `nil`.
+    ///   - nameHints: The name hints of the endpoint.
+    ///   - refused: Gives the result of the door from the response of the gate.
+    ///   - run: Runs the document on the engine of the endpoint.
+    /// - Returns: The result of `refused` for a denied document, else the result of `run`.
+    /// - Throws: An error of the JSON encoder, or the error of `run`.
+    private func gated<Result>(
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?,
+        nameHints: [String: String], refused: (String) -> Result, run: () async throws -> Result
+    ) async throws -> Result {
         if let refusal = try await gateRefusal(
             query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: nameHints)
         {
-            return .single(refusal)
+            return refused(refusal)
         }
         return try await run()
     }
