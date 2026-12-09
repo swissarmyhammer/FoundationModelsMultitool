@@ -17,7 +17,7 @@ import Testing
 
 @testable import FoundationModelsMultitool
 
-@Suite("SessionsGroupCompositionTests")
+@Suite("SessionsGroupCompositionTests", .ownsTemporaryDirectories)
 struct SessionsGroupCompositionTests {
     /// The decoded response of a call.
     typealias Response = ComposedGraphQLPrePassTests.Response
