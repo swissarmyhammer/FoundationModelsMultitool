@@ -223,8 +223,8 @@ struct GraphQLFieldMarksCoverageTests {
                 ["edit mcp server", "enable mcp server", "disable mcp server", "tag mcp server", "untag mcp server"],
                 [.change, .delete, .network]
             ),
-            "Mutation.trashMCPServer": (["trash mcp server"], [.change]),
-            "Mutation.restoreMCPServer": (["restore mcp server"], [.change]),
+            "Mutation.trashMCPServer": (["trash mcp server"], [.change, .network]),
+            "Mutation.restoreMCPServer": (["restore mcp server"], [.change, .network]),
             "Mutation.emptyTrash": (["empty trash"], [.delete]),
             "Subscription.changes": noOperation,
         ])
