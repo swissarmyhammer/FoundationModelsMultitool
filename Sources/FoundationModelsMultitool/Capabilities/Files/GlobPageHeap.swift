@@ -3,9 +3,11 @@
 // A glob page once kept each match of the walk, sorted each match, and cut
 // one page. The heap keeps only the best matches past the cursor of the
 // page, thus the matches that one page holds grow with the page and not
-// with the tree. The page is the same as the page of `ListPaging.page` over
-// the whole sorted list: the same paths, order, `nextCursor` and `total`,
-// and the same page errors.
+// with the tree. The page is a cut of the whole list in a total order: the
+// same paths, order, `nextCursor` and `total` as a sort of the whole list,
+// and the page errors of `ListPaging.page`. A match that has the time and
+// the path of a match before it is a copy with its own place in the order,
+// thus a page boundary between two copies skips and repeats no match.
 
 import FoundationModelsExtras
 
@@ -15,10 +17,19 @@ import FoundationModelsExtras
 /// The walk offers each match (``offer(_:)``). The heap counts each match for
 /// ``total``, drops a match that comes before the cursor of the page or at
 /// it, and keeps the best ``capacity`` matches after the cursor in the order
-/// of the page: the newest modification first, and for one modification
-/// time, the path in descending order (the order of
-/// ``GlobEngine/newestFirst`` and of the page cursor). The capacity is the
-/// page size plus one: the extra match tells that a next page follows.
+/// of the page: the newest modification first; for one modification time,
+/// the path in descending order; and for one time and one path, the copy
+/// number in ascending order. The capacity is the page size plus one: the
+/// extra match tells that a next page follows.
+///
+/// **The copies of one match.** Two matches with the same time and the same
+/// path are copies: the page shows the same text for each. The first copy
+/// has the copy number 0, and each next copy has the next number. The id of
+/// the page cursor is the path for copy 0, and the path, a NUL character and
+/// the copy number for each other copy (``pageID(path:copy:)``). Thus the
+/// cursor tells the copies apart, and a page boundary between two copies
+/// skips and repeats no match. The copies are the same on the page, thus
+/// the heap gives each copy its number in the order of the walk.
 ///
 /// The matches are a min-heap on the order of the page: the root is the kept
 /// match that comes last in the page, thus a better match replaces it in
@@ -38,6 +49,14 @@ struct GlobPageHeap {
     /// The kept matches, as a min-heap on ``GlobEngine/Match/rank``.
     private var kept: [GlobEngine.Match] = []
 
+    /// The place of the cursor of the page before, or `nil` with no cursor
+    /// and with a cursor that is not a cursor of a glob page.
+    private let cursorPlace: CursorPlace?
+
+    /// The number of the matches of the walk until now that have the time and
+    /// the path of the cursor.
+    private var copiesAtCursor = 0
+
     /// Makes an empty heap for one page.
     ///
     /// - Parameter request: the size of the page and the cursor of the page
@@ -46,6 +65,7 @@ struct GlobPageHeap {
         self.request = request
         let (sum, overflow) = request.size.addingReportingOverflow(1)
         capacity = overflow ? Int.max : sum
+        cursorPlace = request.after.flatMap(CursorPlace.init(cursor:))
     }
 
     /// The number of matches that the heap holds now.
@@ -75,6 +95,8 @@ struct GlobPageHeap {
     /// The cursor checks are those of `ListPaging.page`: a cursor of another
     /// list, a cursor with no order value, and a cursor whose order value is
     /// not an integer while the list has a match each give
+    /// ``PageError/invalidCursor``. A cursor whose id has a NUL character and
+    /// no copy number of 1 or more after it also gives
     /// ``PageError/invalidCursor``.
     ///
     /// - Parameters:
@@ -85,28 +107,133 @@ struct GlobPageHeap {
     ///   the list.
     func matches(pattern: String, list: PageList) throws(PageError) -> GlobMatches {
         if let cursor = try request.after(in: list) {
-            guard let value = cursor.orderValue, total == 0 || value.isInteger else { throw .invalidCursor }
+            guard let value = cursor.orderValue, cursorPlace != nil, total == 0 || value.isInteger else {
+                throw .invalidCursor
+            }
         }
-        let sorted = kept.sorted { lhs, rhs in lhs.rank > rhs.rank }
-        let page = try ListPaging.page(
-            of: sorted, id: \.resultPath, order: GlobEngine.newestFirst,
-            request: PageRequest(size: request.size, cursor: nil), list: list)
+        let page = kept.sorted { lhs, rhs in lhs.rank > rhs.rank }.prefix(request.size)
+        guard kept.count > request.size, let last = page.last else {
+            return GlobMatches(pattern: pattern, files: page.map(\.resultPath), total: total, nextCursor: nil)
+        }
+        let cursor = PageCursor(
+            id: Self.pageID(path: last.resultPath, copy: copy(ofLast: last, in: page)),
+            orderValue: .integer(last.modificationMilliseconds), list: list.key)
         return GlobMatches(
-            pattern: pattern, files: page.items.map(\.resultPath), total: total, nextCursor: page.nextCursor)
+            pattern: pattern, files: page.map(\.resultPath), total: total, nextCursor: cursor.text)
+    }
+
+    /// The copy number of the last match of a page.
+    ///
+    /// The copies of one match in the page come after the copies on the
+    /// pages before. Those are the copies up to the copy of the cursor when
+    /// the cursor has the time and the path of the match, and none in each
+    /// other case.
+    ///
+    /// - Parameters:
+    ///   - last: the last match of `page`.
+    ///   - page: the matches of the page, in the order of the page.
+    /// - Returns: the copy number of `last`.
+    private func copy(ofLast last: GlobEngine.Match, in page: ArraySlice<GlobEngine.Match>) -> Int {
+        let copiesInPage = page.reversed().prefix { match in match.rank == last.rank }.count
+        let copiesBefore = cursorPlace.map { place in place.holds(last) ? place.copy + 1 : 0 } ?? 0
+        return copiesBefore + copiesInPage - 1
+    }
+
+    // MARK: Page ids
+
+    /// The character between the path and the copy number in the id of a
+    /// copy. A path cannot hold it: POSIX.1-2017, Base Definitions, 3.170
+    /// "Filename", does not let a file name hold the null byte.
+    private static let copySeparator: Character = "\u{0}"
+
+    /// The id of a match in a page cursor.
+    ///
+    /// - Parameters:
+    ///   - path: the path of the match.
+    ///   - copy: the copy number of the match.
+    /// - Returns: the path for copy 0, else the path, ``copySeparator`` and
+    ///   the copy number.
+    static func pageID(path: String, copy: Int) -> String {
+        copy == 0 ? path : path + String(copySeparator) + String(copy)
+    }
+
+    /// The place of a page cursor in the order of the page: the time, the
+    /// path and the copy number of the last match of the page before.
+    private struct CursorPlace {
+        /// The order value of the cursor.
+        let value: PageOrderValue
+
+        /// The path of the cursor.
+        let path: String
+
+        /// The copy number of the cursor.
+        let copy: Int
+
+        /// Reads the place of a cursor, or gives `nil` for a cursor that is
+        /// not a cursor of a glob page: a cursor with no order value, or an
+        /// id with a NUL character and no copy number of 1 or more after it.
+        ///
+        /// - Parameter cursor: the cursor of the page before.
+        init?(cursor: PageCursor) {
+            guard let value = cursor.orderValue else { return nil }
+            let parts = cursor.id.split(
+                separator: GlobPageHeap.copySeparator, maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count > 1 else {
+                self.init(value: value, path: cursor.id, copy: 0)
+                return
+            }
+            guard let copy = Int(parts[1]), copy > 0 else { return nil }
+            self.init(value: value, path: String(parts[0]), copy: copy)
+        }
+
+        /// Makes a place.
+        ///
+        /// - Parameters:
+        ///   - value: the order value of the cursor.
+        ///   - path: the path of the cursor.
+        ///   - copy: the copy number of the cursor.
+        private init(value: PageOrderValue, path: String, copy: Int) {
+            self.value = value
+            self.path = path
+            self.copy = copy
+        }
+
+        /// Whether a match has the time and the path of the cursor.
+        ///
+        /// - Parameter match: a match of the walk.
+        /// - Returns: `true` for a copy of the match of the cursor.
+        func holds(_ match: GlobEngine.Match) -> Bool {
+            value == .integer(match.modificationMilliseconds) && path == match.resultPath
+        }
+
+        /// Whether a match comes before the cursor in the order of the page:
+        /// a newer time, or for one time, a greater path.
+        ///
+        /// - Parameter match: a match of the walk.
+        /// - Returns: `true` when the match is on a page before the cursor.
+        func follows(_ match: GlobEngine.Match) -> Bool {
+            (value, path) < (PageOrderValue.integer(match.modificationMilliseconds), match.resultPath)
+        }
     }
 
     // MARK: Order
 
     /// Whether a match comes after the cursor of the page, or `true` with no
-    /// cursor. A cursor with no order value keeps no match: its page is an
-    /// error.
+    /// cursor. A cursor that is not a cursor of a glob page keeps no match:
+    /// its page is an error.
+    ///
+    /// A copy of the match of the cursor gets the next copy number of that
+    /// match. It comes after the cursor when its number is greater than the
+    /// copy number of the cursor.
     ///
     /// - Parameter match: a match of the walk.
     /// - Returns: whether the page can hold the match.
-    private func isPastCursor(_ match: GlobEngine.Match) -> Bool {
-        guard let cursor = request.after else { return true }
-        guard let value = cursor.orderValue else { return false }
-        return (PageOrderValue.integer(match.modificationMilliseconds), match.resultPath) < (value, cursor.id)
+    private mutating func isPastCursor(_ match: GlobEngine.Match) -> Bool {
+        guard request.after != nil else { return true }
+        guard let place = cursorPlace else { return false }
+        guard place.holds(match) else { return !place.follows(match) }
+        copiesAtCursor += 1
+        return copiesAtCursor - 1 > place.copy
     }
 
     // MARK: Heap
