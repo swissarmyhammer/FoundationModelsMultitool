@@ -35,9 +35,10 @@ struct GroupPrePass {
     func delegations(of plans: [GroupSelectionPlan]) async throws -> [String: GroupDelegation] {
         try plans.forEach(checkScope(of:))
         let delegations = plans.map { plan in (plan, delegation(of: plan)) }
+        let nameHints = GraphQLCatalogGroup.composedNameHints(of: plans.map(\.group))
         for (plan, delegation) in delegations {
             if case .package(let document, let endpoint) = delegation,
-                let denial = await gateDenial(of: document, on: endpoint, in: plan)
+                let denial = await gateDenial(of: document, on: endpoint, in: plan, nameHints: nameHints)
             {
                 throw denial
             }
@@ -92,19 +93,24 @@ struct GroupPrePass {
     /// The gate reads the marks of the endpoint (``GraphQLEndpoint/fieldMarks``), not the `fieldMarks` of the group.
     /// A group must give the same marks as the endpoint of its package.
     ///
+    /// The gate fails closed for what it cannot examine: a package document that does not validate gets a denial,
+    /// with the name hints of the groups of the call in the correction of a wrong name.
+    ///
     /// - Parameters:
     ///   - document: The package document.
     ///   - endpoint: The endpoint of the package, whose marks the gate reads.
     ///   - plan: The plan of the group selection.
+    ///   - nameHints: The name hints of the groups of the call (`GraphQLCatalogGroup.composedNameHints(of:)`).
     /// - Returns: The denial, or `nil` when the document can run.
     private func gateDenial(
-        of document: PackageDocument, on endpoint: any GraphQLEndpoint, in plan: GroupSelectionPlan
+        of document: PackageDocument, on endpoint: any GraphQLEndpoint, in plan: GroupSelectionPlan,
+        nameHints: [String: String]
     ) async -> GraphQLFieldDenial? {
         await GraphQLGate.check(
             query: document.text, variables: document.variables, operationName: nil, endpoint: endpoint,
             viewer: viewer, checks: gate.checks,
             groupPaths: plan.fieldPaths,
-            isChildRun: gate.isChildRun, refusesUnknownCaller: true)
+            isChildRun: gate.isChildRun, refusesUnknownCaller: true, nameHints: nameHints)
     }
 
     /// Runs the folder hook of the host one time for each `sessionFolder` group of the call, in the order of the

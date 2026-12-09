@@ -24,16 +24,19 @@ extension GraphQLEndpoint {
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - viewer: The client of the call, or `nil`.
+    ///   - nameHints: The name hints of the endpoint (``GroupNameHints/package``), for the correction of a wrong
+    ///     name. The refusal gives only `UNKNOWN_CALLER`, so the correction is the correction of the run.
     /// - Returns: The JSON response of the denial, or `nil`.
     /// - Throws: An error of the JSON encoder.
     func unknownCallerRefusal(
-        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?,
+        nameHints: [String: String]
     ) async throws -> String? {
         // A known origin has nothing to refuse here: the gate then needs no build of the schema.
         guard viewer == nil, ToolContext.current == nil,
             let denial = await GraphQLGate.check(
                 query: query, variables: variables, operationName: operationName, endpoint: self, viewer: nil,
-                checks: [], refusesUnknownCaller: true),
+                checks: [], refusesUnknownCaller: true, nameHints: nameHints),
             denial.code == GraphQLFieldDenial.unknownCallerCode
         else {
             return nil

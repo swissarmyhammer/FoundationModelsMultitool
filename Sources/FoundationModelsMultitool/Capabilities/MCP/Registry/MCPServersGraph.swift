@@ -128,8 +128,11 @@ public final class MCPServersGraph: GraphQLEndpoint {
 
     /// Runs a query or a mutation.
     ///
+    /// A wrong name fails, and its correction gives the real name of a
+    /// name hint of the endpoint (``nameHints``).
+    ///
     /// A mutation of a call with no viewer and no `ToolContext` has no known
-    /// origin, and gives `UNKNOWN_CALLER` (``unknownCallerRefusal(query:variables:operationName:viewer:)``).
+    /// origin, and gives `UNKNOWN_CALLER` (``unknownCallerRefusal(query:variables:operationName:viewer:nameHints:)``).
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -142,13 +145,14 @@ public final class MCPServersGraph: GraphQLEndpoint {
     public func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
+        let hints = nameHints.package
         if let refusal = try await unknownCallerRefusal(
-            query: query, variables: variables, operationName: operationName, viewer: viewer)
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints)
         {
             return refusal
         }
         return try await api().respond(
-            to: query, variables: variables, operationName: operationName,
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
             formattedWith: .sortedKeys, context: context)
     }
 
@@ -166,7 +170,7 @@ public final class MCPServersGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
-            to: query, variables: variables, operationName: operationName,
+            to: query, variables: variables, operationName: operationName, nameHints: nameHints.package,
             formattedWith: .sortedKeys, context: context)
     }
 

@@ -357,7 +357,7 @@ struct GraphQLFieldMarksCoverageTests {
 
         let denial = await GraphQLGate.check(
             query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil, checks: [],
-            refusesUnknownCaller: false)
+            refusesUnknownCaller: false, nameHints: [:])
 
         #expect(denial == nil, "denial: \(String(describing: denial))")
     }
@@ -388,7 +388,7 @@ struct GraphQLFieldMarksCoverageTests {
     private static func work(of document: String, in group: Group) async -> GraphQLFieldDenial? {
         await GraphQLGate.check(
             query: document, variables: [:], operationName: nil, endpoint: endpoint(group).endpoint, viewer: nil,
-            checks: [EchoingCheck()], refusesUnknownCaller: false)
+            checks: [EchoingCheck()], refusesUnknownCaller: false, nameHints: [:])
     }
 
     @Test(

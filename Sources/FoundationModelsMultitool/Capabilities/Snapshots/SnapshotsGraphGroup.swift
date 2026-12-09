@@ -86,9 +86,15 @@ extension SnapshotsGraph {
     }
 
     /// The group of this endpoint, with the marks of the endpoint
-    /// (``fieldMarks``).
+    /// (``fieldMarks``) and the name hints of ``nameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
-        group(marks: fieldMarks)
+        nameHints.hintedGroup
+    }
+
+    /// The name hints of the group and of this endpoint alone, from the
+    /// noun tables of the group (``GroupNameHints``).
+    var nameHints: GroupNameHints {
+        GroupNameHints(of: group(marks: fieldMarks))
     }
 
     /// The group of this endpoint, with some marks.

@@ -24,7 +24,7 @@ enum GateFieldWork {
         let check = ComposedGraphQLPrePassTests.RecordingCheck()
         let denial = await GraphQLGate.check(
             query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil, checks: [check],
-            refusesUnknownCaller: false)
+            refusesUnknownCaller: false, nameHints: [:])
         try #require(denial == nil)
         return try #require(check.works.first).operations
     }

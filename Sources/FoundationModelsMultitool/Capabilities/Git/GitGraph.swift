@@ -122,7 +122,13 @@ public struct GitGraph: GraphQLEndpoint {
     /// The group `git` of the namespace: a graph with no changes. The endpoint
     /// has no change feed (card 01M9AX34RMMMEDS0S7HDC0CPE0).
     public var catalogGroup: GraphQLCatalogGroup {
-        .readOnlyGraph(of: self, queryFields: Self.queryFields)
+        nameHints.hintedGroup
+    }
+
+    /// The name hints of the group and of this endpoint alone: the long
+    /// names of the read of each field (``GroupNameHints``).
+    var nameHints: GroupNameHints {
+        GroupNameHints(of: .readOnlyGraph(of: self, queryFields: Self.queryFields))
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -139,6 +145,9 @@ public struct GitGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
+    /// A wrong name fails, and its correction gives the real name of a
+    /// name hint of the endpoint (``nameHints``).
+    ///
     /// - Parameters:
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
@@ -151,7 +160,7 @@ public struct GitGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> String {
         try await api().respond(
-            to: query, variables: variables, operationName: operationName,
+            to: query, variables: variables, operationName: operationName, nameHints: nameHints.package,
             formattedWith: .sortedKeys, context: GitGraphContext())
     }
 
@@ -170,7 +179,7 @@ public struct GitGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
-            to: query, variables: variables, operationName: operationName,
+            to: query, variables: variables, operationName: operationName, nameHints: nameHints.package,
             formattedWith: .sortedKeys, context: GitGraphContext())
     }
 
