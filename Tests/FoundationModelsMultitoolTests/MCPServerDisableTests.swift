@@ -11,8 +11,11 @@
 // the server at the next submission boundary. An enable connects it again.
 //
 // No case reads a clock or waits for a time. A case waits for an event: the
-// reap of a pid, the arrival of a call at the held tool, a change of the
-// port, or a staged registry.
+// reap of a pid, the end of the message loop of the scripted server, the
+// arrival of a call at the held tool, a change of the port, or a staged
+// registry. Each wait ends on a cancel of the case, so a missing event fails
+// the case by its name. Each switch requires its saved result before a case
+// waits for its event.
 
 import Foundation
 import FoundationModels
@@ -20,6 +23,7 @@ import FoundationModelsExtras
 import MCP
 import MCPTestServer
 import Synchronization
+import TelemetryTestSupport
 import Testing
 import ULID
 
@@ -40,21 +44,12 @@ struct MCPServerDisableTests {
     /// The text each case sends to the echo tool.
     private static let echoText = "hi"
 
+    /// The count of names that one new connect gives on the changes of the
+    /// port: its start and its end.
+    private static let startAndEnd = 2
+
     /// The path of the echo verb of the server on the surface.
     private static let echoPath = "\(serverName).\(ScriptedServer.echoToolName)"
-
-    /// Keeps each scripted server of a factory alive for the whole case.
-    private actor ScriptedServerHolder {
-        /// The servers retained so far.
-        private var servers: [ScriptedServer] = []
-
-        /// Retains `server`.
-        ///
-        /// - Parameter server: The server to keep alive.
-        func retain(_ server: ScriptedServer) {
-            servers.append(server)
-        }
-    }
 
     /// A staging that gives each staged registry, as its paths, in stage
     /// order, on one stream.
@@ -90,15 +85,20 @@ struct MCPServerDisableTests {
         /// The registry over ``sessions``.
         let registry: MCPServerRegistry
 
-        /// Attaches `server` to one session of a new port, and makes a
+        /// The session that has the server.
+        let session = ULID()
+
+        /// Attaches `server` to one session of `sessions`, and makes a
         /// registry over the port that stores one stdio server of the name of
         /// `server`.
         ///
-        /// - Parameter server: The connected server.
-        init(attaching server: MCPServer) {
+        /// - Parameters:
+        ///   - server: The connected server.
+        ///   - sessions: The port. The default is a new port.
+        init(attaching server: MCPServer, to sessions: MCPSessionConnections = MCPSessionConnections()) {
             self.server = server
-            sessions = MCPSessionConnections()
-            sessions.attach([server], to: ULID())
+            self.sessions = sessions
+            sessions.attach([server], to: session)
             registry = MCPServerRegistry(
                 storage: InMemoryMCPServerStorage([
                     MCPServerEntry(
@@ -178,20 +178,39 @@ struct MCPServerDisableTests {
         }
     }
 
-    /// The arguments of one call of the echo tool.
-    private static var echoArguments: [String: Value] {
-        [ScriptedServer.echoTextArgument: .string(echoText)]
+    /// Whether the message loop of `scripted` ended: its transport closed.
+    /// The wait ends on a cancel of the case too: the cancel drops the
+    /// transport, and the answer is then false, so the check of the case
+    /// fails by its name.
+    ///
+    /// - Parameter scripted: The scripted server.
+    /// - Returns: True when the loop ended with no cancel.
+    private static func loopEnded(of scripted: ScriptedServer) async -> Bool {
+        await withTaskCancellationHandler {
+            await scripted.waitUntilCompleted()
+            return !Task.isCancelled
+        } onCancel: {
+            Task { await scripted.dropTransport() }
+        }
     }
 
-    /// The text of the first content block of `result`.
+    /// The arguments of one call of the echo verb.
+    private static var echoArguments: GeneratedContent {
+        GeneratedContent(properties: [ScriptedServer.echoTextArgument: echoText])
+    }
+
+    /// Waits until `changes` gave `count` names, or ended on a cancel.
     ///
-    /// - Parameter result: The result of a call.
-    /// - Returns: The text, or an empty text when the first block is no text.
-    private static func text(of result: CallTool.Result) -> String {
-        guard case .text(let text, _, _) = result.content.first else {
-            return ""
+    /// - Parameters:
+    ///   - changes: The changes of the port.
+    ///   - count: The count of names to wait for.
+    private static func waitFor(_ count: Int, of changes: AsyncStream<String>) async {
+        var iterator = changes.makeAsyncIterator()
+        for _ in 0..<count {
+            if await iterator.next() == nil {
+                return
+            }
         }
-        return text
     }
 
     // MARK: - The disconnect
@@ -204,9 +223,11 @@ struct MCPServerDisableTests {
         let server = try await Self.connectedServer(serving: [ScriptedServer.echoTool()], over: kind, holder: holder)
         let ground = Ground(attaching: server)
         try await MCPTestSupport.withConnection(of: server) {
+            let scripted = try #require(await holder.retained.first)
+
             try await ground.turnOff()
 
-            #expect(await ground.states == [.disconnected])
+            #expect(await Self.loopEnded(of: scripted))
         }
     }
 
@@ -235,13 +256,42 @@ struct MCPServerDisableTests {
     func aDetachedSessionHasNoConnection() async throws {
         let holder = ScriptedServerHolder()
         let server = try await Self.connectedServer(serving: [ScriptedServer.echoTool()], holder: holder)
-        let sessions = MCPSessionConnections()
-        let session = ULID()
-        sessions.attach([server], to: session)
+        let ground = Ground(attaching: server)
         try await MCPTestSupport.withConnection(of: server) {
-            sessions.detach(session: session)
+            await ground.sessions.detach(session: ground.session)
 
-            #expect(await sessions.connections(of: Self.serverName).isEmpty)
+            #expect(await ground.states.isEmpty)
+        }
+    }
+
+    @Test("a detach ends a new connect that an enable started, so the shutdown of the host is final")
+    func aDetachEndsAPendingReconnect() async throws {
+        let holder = ScriptedServerHolder()
+        let server = try await Self.connectedServer(serving: [ScriptedServer.echoTool()], holder: holder)
+        let ground = Ground(attaching: server)
+        try await MCPTestSupport.withConnection(of: server) {
+            try await ground.turnOff()
+            try await ground.turnOn()
+
+            await ground.sessions.detach(session: ground.session)
+            await server.disconnect()
+
+            #expect(await server.state == .disconnected)
+        }
+    }
+
+    @Test("a disable right after an enable leaves the server off")
+    func aDisableAfterAnEnableLeavesItOff() async throws {
+        let holder = ScriptedServerHolder()
+        let server = try await Self.connectedServer(serving: [ScriptedServer.echoTool()], holder: holder)
+        let ground = Ground(attaching: server)
+        try await MCPTestSupport.withConnection(of: server) {
+            try await ground.turnOff()
+            try await ground.turnOn()
+
+            try await ground.turnOff()
+
+            #expect(await ground.states == [.disconnected])
         }
     }
 
@@ -252,12 +302,14 @@ struct MCPServerDisableTests {
         let holder = ScriptedServerHolder()
         let server = try await Self.connectedServer(serving: [ScriptedServer.echoTool()], holder: holder)
         let ground = Ground(attaching: server)
+        let verb = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: server)
         try await MCPTestSupport.withConnection(of: server) {
             try await ground.turnOff()
 
-            let result = try await server.call(name: ScriptedServer.echoToolName, arguments: Self.echoArguments)
+            let answer = try await verb.call(arguments: Self.echoArguments)
 
-            #expect(Self.text(of: result) == MCPServerDisabledRefusal(server: Self.serverName).toolAnswer)
+            #expect(
+                answer.hasPrefix("Error:") && answer.contains(#""code":"MCP_SERVER_DISABLED""#), "answer: \(answer)")
         }
     }
 
@@ -301,6 +353,55 @@ struct MCPServerDisableTests {
             while await ground.states != [.ready], await changes.next() != nil {}
 
             #expect(await ground.states == [.ready])
+        }
+    }
+
+    @Test("a new connect after an enable that fails is reported to the logger")
+    func aFailedReconnectIsLogged() async throws {
+        let records = try await TelemetryCapture.run(forbidding: []) { context in
+            let (scripted, server) = try await MCPTestSupport.connectedMCPServer(serving: [], name: Self.serverName)
+            let ground = Ground(attaching: server, to: MCPSessionConnections(logger: context.logger))
+            return try await MCPTestSupport.withConnection(of: server) {
+                try await ground.turnOff()
+                let changes = ground.sessions.changes()
+
+                try await ground.turnOn()
+                // The start and the end of the new connect each give one name.
+                await Self.waitFor(Self.startAndEnd, of: changes)
+                withExtendedLifetime(scripted) {}
+                return context.logRecords
+            }
+        }
+
+        let failed = try #require(LogReadback.records(.mcpReconnectAfterEnableFailed, in: records).first)
+        #expect(failed.level == .warning)
+    }
+
+    // MARK: - The rebuild
+
+    @Test("a rebuild leaves out a server that the user turned off")
+    func aRebuildLeavesOutATurnedOffServer() async throws {
+        let holder = ScriptedServerHolder()
+        let server = try await Self.connectedServer(serving: [ScriptedServer.echoTool()], holder: holder)
+        let builder = try await MultiTool.Builder(mode: .open).withMCP(servers: [server])
+        try await MCPTestSupport.withConnection(of: server) {
+            await server.disconnect(refusing: MCPServerDisabledRefusal(server: Self.serverName))
+
+            let rebuilt = try await builder.registrySource.rebuildRegistry()
+
+            #expect(!rebuilt.surface.entries.map(\.path).contains(Self.echoPath))
+        }
+    }
+
+    @Test("a rebuild with a server that the host disconnected for another reason still throws notReady")
+    func aRebuildWithADisconnectedServerThrows() async throws {
+        let holder = ScriptedServerHolder()
+        let server = try await Self.connectedServer(serving: [ScriptedServer.echoTool()], holder: holder)
+        let builder = try await MultiTool.Builder(mode: .open).withMCP(servers: [server])
+        await server.disconnect()
+
+        await #expect(throws: MCPServerError.notReady(.disconnected)) {
+            try await builder.registrySource.rebuildRegistry()
         }
     }
 

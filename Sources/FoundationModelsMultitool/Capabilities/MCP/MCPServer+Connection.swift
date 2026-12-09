@@ -387,23 +387,36 @@ extension MCPServer {
     /// - The server emits one ``catalogUpdates`` snapshot with the state
     ///   `.disconnected`, after the teardown. Thus a `SurfaceRefresher`
     ///   stages a registry with no verb of this server, and the session swaps
-    ///   it in at its next submission boundary.
+    ///   it in at its next submission boundary. When a connect started
+    ///   during the teardown, that connect owns the state, the server is no
+    ///   longer off, and no snapshot comes from this call.
     ///
-    /// A ``reconnect()`` connects the server again. Its snapshot of `.ready`
-    /// puts the verbs back on the surface.
+    /// A ``reconnect()`` connects the server again, and its new generation
+    /// ends the off state. Its snapshot of `.ready` puts the verbs back on
+    /// the surface.
     ///
     /// - Parameter refusal: The refusal that each later call gets, for
     ///   example ``MCPServerDisabledRefusal``.
     public func disconnect(refusing refusal: any CodedError) async {
-        await disconnect(withRefusal: refusal)
+        let teardownGeneration = await disconnect(withRefusal: refusal)
+        guard connectGeneration == teardownGeneration, isTurnedOff else { return }
         emitCatalogSnapshot()
+    }
+
+    /// Whether the user turned this server off: it is `.disconnected` by a
+    /// ``disconnect(refusing:)``, and no connect started after it.
+    var isTurnedOff: Bool {
+        state == .disconnected && offRefusal != nil
     }
 
     /// The work of ``disconnect()`` and ``disconnect(refusing:)``.
     ///
     /// - Parameter refusal: The refusal of each later call, or `nil` for the
     ///   in-band answer of a server that is not ready.
-    private func disconnect(withRefusal refusal: (any CodedError)?) async {
+    /// - Returns: The generation of the teardown. A connect that started
+    ///   during the teardown has a later one.
+    @discardableResult
+    private func disconnect(withRefusal refusal: (any CodedError)?) async -> Int {
         offRefusal = refusal
         await cancellationNotices.drain()
         _ = takeOwnership()
@@ -414,6 +427,7 @@ extension MCPServer {
         endConnectionHookWaits()
         await releaseConnection(underlying: refusal?.message ?? Self.hostDisconnectedDescription)
         await endAttempts(before: teardownGeneration)
+        return teardownGeneration
     }
 
     // MARK: - The retry loop
@@ -584,6 +598,8 @@ extension MCPServer {
     /// - Returns: The ``connectGeneration`` of the new attempt.
     private func beginGeneration() -> Int {
         recordConnectStart()
+        // A new connect ends the off state of `disconnect(refusing:)`.
+        offRefusal = nil
         moveGeneration(to: .connecting)
         return connectGeneration
     }

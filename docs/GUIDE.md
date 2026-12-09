@@ -663,8 +663,9 @@ endpoint takes the name of each field alone:
   the list, so a cursor of one filter is `INVALID_CURSOR` in a list with another
   filter. `list mcp servers` with no server that matches says so, and its line
   for the next page names the filter with the cursor.
-- `enabled` true applies to the sessions that start after the change, and
-  `enabled` false disconnects the server now. `enable mcp server` and
+- With a port of live sessions, `enabled` true connects the server in the
+  sessions that start after the change and again in each running session that
+  had it, and `enabled` false disconnects the server now. `enable mcp server` and
   `disable mcp server` are this edit. A host gives the live connections through
   the `MCPServerConnections` port of the registry: `MCPSessionConnections` is
   the port of this package, to which the host attaches the connected servers of
@@ -676,7 +677,9 @@ endpoint takes the name of each field alone:
   call of one of its tools before that boundary gets `MCP_SERVER_DISABLED`
   (`MCPServerDisabledRefusal`), and a call in flight at the disconnect ends as
   `MCPServerError.lost` with the reason of the disable. With no port, a server
-  has no connection here, and a running session keeps its connections.
+  has no connection here, a running session keeps its connections, and the
+  answer of a switch says that the change applies to the sessions that start
+  after it.
 - Each item has `connections`: one row for each live session that has the server,
   with `sessionId`, `state` (`CONNECTING`, `READY`, `DISCONNECTED` or `FAULTED`)
   and the `reason` of a fault.

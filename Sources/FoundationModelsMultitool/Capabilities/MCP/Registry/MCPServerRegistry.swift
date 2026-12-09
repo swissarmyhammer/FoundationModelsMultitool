@@ -187,6 +187,13 @@ public actor MCPServerRegistry {
     /// The live connections of the servers in the sessions of the host.
     nonisolated let connections: any MCPServerConnections
 
+    /// True when the host gave a port of live sessions, so that a switch
+    /// changes the sessions that run now; false for
+    /// ``NoMCPServerConnections``.
+    nonisolated var hasLiveSessions: Bool {
+        !(connections is NoMCPServerConnections)
+    }
+
     /// True when the host can start the program of a stdio server: false in
     /// the `sandboxed` mode of the tools, where no program starts.
     private let canRunPrograms: Bool
@@ -436,7 +443,7 @@ public actor MCPServerRegistry {
         case true?:
             await connections.reconnect(name)
         case false?:
-            await connections.disconnect(name)
+            await connections.disconnect(name, refusing: MCPServerDisabledRefusal(server: changed.name))
         case nil:
             break
         }

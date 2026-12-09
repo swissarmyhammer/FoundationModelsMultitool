@@ -277,19 +277,4 @@ struct TransportFactoryTests {
             Issue.record("expected MCPServerError.neverConnected, got \(error)")
         }
     }
-
-    /// Keeps every `ScriptedServer` a factory built alive for the life of a
-    /// test — the method handlers of a scripted server capture `self`
-    /// weakly, so a server released after connect answers nothing.
-    private actor ScriptedServerHolder {
-        /// The servers retained so far.
-        private var servers: [ScriptedServer] = []
-
-        /// Retains `server`.
-        ///
-        /// - Parameter server: The server to keep alive.
-        func retain(_ server: ScriptedServer) {
-            servers.append(server)
-        }
-    }
 }

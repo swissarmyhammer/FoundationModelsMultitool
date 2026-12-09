@@ -321,9 +321,9 @@ public final class SurfaceRefresher: Sendable, Stoppable {
         /// rebuild succeeded, so a failure leaves the next snapshot measured
         /// against the same catalog and the rebuild is tried again. A snapshot
         /// of a server that the user turned off (`MCPServer.disconnect(refusing:)`)
-        /// clears the last built catalog of the server instead: the rebuild
-        /// left its verbs out, so the snapshot of its next connect rebuilds
-        /// with them.
+        /// never becomes the last built catalog: ``sourceIfMoved(by:)`` clears
+        /// it, so the snapshot of the next connect rebuilds with the verbs of
+        /// the server.
         ///
         /// - Parameter snapshot: The snapshot the server emitted.
         private func apply(_ snapshot: MCPToolCatalog) async {
@@ -354,7 +354,14 @@ public final class SurfaceRefresher: Sendable, Stoppable {
         /// - Returns: The registrations to render, or `nil` to do nothing.
         private func sourceIfMoved(by snapshot: MCPToolCatalog) -> MultiTool.RegistrySource? {
             state.withLock { state in
-                guard snapshot.state != .disconnected, let previous = state.lastCatalogs[snapshot.identity] else {
+                // The snapshot of a server that the user turned off clears its
+                // last built catalog before the rebuild. A rebuild that fails, or
+                // a later rebuild for another server, leaves its verbs out, so
+                // its next connect must always rebuild.
+                if snapshot.state == .disconnected {
+                    state.lastCatalogs[snapshot.identity] = nil
+                }
+                guard let previous = state.lastCatalogs[snapshot.identity] else {
                     return state.source
                 }
                 return snapshot.diff(from: previous).isEmpty ? nil : state.source

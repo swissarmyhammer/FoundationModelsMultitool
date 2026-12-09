@@ -30,8 +30,8 @@ struct MCPServersCatalogTests {
         /// The servers of each new connect, in order.
         private let reconnects = Mutex<[String]>([])
 
-        /// The servers of each disconnect, in order.
-        private let disconnects = Mutex<[String]>([])
+        /// The server and the refusal of each disconnect, in order.
+        private let disconnects = Mutex<[(server: String, refusal: MCPServerDisabledRefusal)]>([])
 
         /// Makes the port.
         ///
@@ -59,11 +59,21 @@ struct MCPServersCatalogTests {
 
         /// The servers of each disconnect.
         var disconnected: [String] {
-            disconnects.withLock { $0 }
+            disconnects.withLock { $0.map(\.server) }
         }
 
-        func disconnect(_ server: String) async {
-            disconnects.withLock { $0.append(server) }
+        /// The server that the refusal of each disconnect names.
+        var refusedServers: [String] {
+            disconnects.withLock { $0.map(\.refusal.server) }
+        }
+
+        /// Records the disconnect.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server in the sessions.
+        ///   - refusal: The refusal of a later call.
+        func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async {
+            disconnects.withLock { $0.append((server, refusal)) }
         }
     }
 
@@ -522,6 +532,15 @@ struct MCPServersCatalogTests {
         #expect(setup.connections.disconnected == ["github", "github", "github"])
     }
 
+    @Test("a rename that turns a server off disconnects the old name, and the refusal names the new one")
+    func aRenameThatTurnsOffNamesBoth() async throws {
+        let setup = try Setup([Self.server("github")])
+
+        _ = try await setup.call("edit mcp server", [("id", "github"), ("newName", "gh"), ("enabled", false)])
+
+        #expect([setup.connections.disconnected, setup.connections.refusedServers] == [["github"], ["gh"]])
+    }
+
     @Test("enabled true on a server that is off starts a new connect")
     func enabledTrueOnAServerThatIsOffReconnects() async throws {
         let setup = try Setup([Self.server("github", enabled: false)])
@@ -651,7 +670,7 @@ struct MCPServersCatalogTests {
     }
 
     @Test("the texts of the switch say that an enable applies to later sessions, and a disable disconnects now")
-    func theTextsOfTheSwitchSayLaterSessions() throws {
+    func theTextsOfTheSwitchSayWhatTheyApplyTo() throws {
         let setup = try Setup([])
         let ops: Set = ["add mcp server", "edit mcp server", "enable mcp server", "disable mcp server"]
         let operations = setup.tool.operationDescriptors.filter { ops.contains($0.opString) }

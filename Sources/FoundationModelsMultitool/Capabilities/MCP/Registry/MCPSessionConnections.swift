@@ -17,9 +17,12 @@
 //   server is faulted or disconnected, and the refresher puts the verbs back.
 //
 // The port holds the servers and no copy of their state: each read asks the
-// server.
+// server. It keeps the task of each new connect, so that a disable and the
+// detach of a session first end that connect: a connect that an enable
+// started never runs after a later disable, or after the end of its session.
 
 import Foundation
+import Logging
 import Synchronization
 import ULID
 
@@ -29,11 +32,30 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// The connected servers of each session.
     private let sessions = Mutex<[ULID: [MCPServer]]>([:])
 
+    /// The task of the last new connect of each server that an enable
+    /// started, by the identity of the server.
+    private let reconnects = Mutex<[ObjectIdentifier: Task<Void, Never>]>([:])
+
     /// The subscribers of ``changes()``.
     private let subscribers = Mutex<[UUID: AsyncStream<String>.Continuation]>([:])
 
+    /// Where a failed new connect is reported.
+    private let logger: Logger
+
+    /// The logger ``init(logger:)`` takes when the host supplies none: a new
+    /// swift-log logger with the label of the library, read each time, as
+    /// `SurfaceRefresher.defaultLogger` is.
+    public static var defaultLogger: Logger {
+        MultitoolTelemetry.logger
+    }
+
     /// Makes a port with no session.
-    public init() {}
+    ///
+    /// - Parameter logger: Where a failed new connect after an enable is
+    ///   reported. Defaults to ``defaultLogger``.
+    public init(logger: Logger = MCPSessionConnections.defaultLogger) {
+        self.logger = logger
+    }
 
     /// Attaches the connected servers of one session. The servers replace
     /// the servers that the session had before.
@@ -46,13 +68,17 @@ public final class MCPSessionConnections: MCPServerConnections {
         publish(namesOf: old + servers)
     }
 
-    /// Detaches each server of one session, at the end of the session. The
-    /// call does not disconnect the servers: the host closes them, for
+    /// Detaches each server of one session, at the end of the session, and
+    /// first ends each new connect of those servers that an enable started.
+    /// The call does not disconnect the servers: the host closes them, for
     /// example with `MCPServerPool.shutdownAll()`.
     ///
     /// - Parameter session: The session.
-    public func detach(session: ULID) {
+    public func detach(session: ULID) async {
         let old = sessions.withLock { sessions in sessions.removeValue(forKey: session) ?? [] }
+        for server in old {
+            await endReconnect(of: server)
+        }
         publish(namesOf: old)
     }
 
@@ -62,19 +88,19 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// - Parameter server: The name of the server.
     /// - Returns: The connections.
     public func connections(of server: String) async -> [MCPServerConnection] {
-        var connections: [MCPServerConnection] = []
-        for (session, servers) in attached(named: server) {
-            for connected in servers {
-                connections.append(MCPServerConnection(sessionID: session, state: await connected.state))
+        let attached = attached(named: server).flatMap { session, servers in servers.map { (session, $0) } }
+        return await withTaskGroup(of: (Int, MCPServerConnection).self) { group in
+            for (index, (session, connected)) in attached.enumerated() {
+                group.addTask { (index, MCPServerConnection(sessionID: session, state: await connected.state)) }
             }
+            return await group.reduce(into: []) { $0.append($1) }.sorted { $0.0 < $1.0 }.map(\.1)
         }
-        return connections
     }
 
-    /// The names of the servers whose connections this port changed: an
-    /// attach, a detach, the end of a disconnect, and the end of a new
-    /// connect. A change of state that a server makes alone, for example a
-    /// fault after its transport dropped, gives no name.
+    /// The names of the servers whose connections this port changed or saw
+    /// change: an attach, a detach, the start and the end of a new connect,
+    /// and the end of a disconnect. A change of state that a server makes
+    /// alone, for example a fault after its transport dropped, gives no name.
     ///
     /// - Returns: A stream of server names. It ends when the subscriber
     ///   stops it.
@@ -90,19 +116,17 @@ public final class MCPSessionConnections: MCPServerConnections {
 
     /// Starts a new connect of one server in each session where it is
     /// faulted or disconnected. The call does not wait for the connect. The
-    /// end of each connect gives the name of the server on ``changes()``.
+    /// start and the end of each connect give the name of the server on
+    /// ``changes()``. A connect that fails is reported to the logger, and
+    /// the server keeps the state of the failure, which
+    /// ``connections(of:)`` gives.
     ///
     /// - Parameter server: The name of the server.
     public func reconnect(_ server: String) async {
         for connected in attached(named: server).flatMap(\.servers) {
             switch await connected.state {
             case .faulted, .disconnected:
-                Task {
-                    // A connect that fails leaves the server faulted, with
-                    // the reason in its state, which `connections(of:)` gives.
-                    try? await connected.reconnect()
-                    self.publish(names: [server])
-                }
+                startReconnect(of: connected, named: server)
             case .connecting, .ready:
                 continue
             }
@@ -111,14 +135,55 @@ public final class MCPSessionConnections: MCPServerConnections {
 
     /// Disconnects one server in each session that has it, because the user
     /// turned it off, and returns when each connection is closed (see
-    /// `MCPServer.disconnect(refusing:)`).
+    /// `MCPServer.disconnect(refusing:)`). A new connect of the server that
+    /// an enable started ends first, so it cannot connect the server again
+    /// after this call.
     ///
-    /// - Parameter server: The name of the server.
-    public func disconnect(_ server: String) async {
+    /// - Parameters:
+    ///   - server: The name of the server in the sessions.
+    ///   - refusal: The refusal of a later call of a tool of the server.
+    public func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async {
         for connected in attached(named: server).flatMap(\.servers) {
-            await connected.disconnect(refusing: MCPServerDisabledRefusal(server: server))
+            await endReconnect(of: connected)
+            await connected.disconnect(refusing: refusal)
         }
         publish(names: [server])
+    }
+
+    /// Starts and keeps the task of a new connect of one server. The task
+    /// does nothing when it is cancelled before it starts.
+    ///
+    /// - Parameters:
+    ///   - connected: The server.
+    ///   - name: The name of the server, for ``changes()`` and the log.
+    private func startReconnect(of connected: MCPServer, named name: String) {
+        let logger = logger
+        let task = Task {
+            guard !Task.isCancelled else { return }
+            do {
+                try await connected.reconnect()
+            } catch {
+                logger.log(
+                    .mcpReconnectAfterEnableFailed, level: .warning,
+                    metadata: MultitoolTelemetry.serverNameMetadata(name)
+                        .merging(MultitoolTelemetry.errorMetadata(of: error)) { $1 })
+            }
+            self.publish(names: [name])
+        }
+        reconnects.withLock { $0[ObjectIdentifier(connected)] = task }
+        publish(names: [name])
+    }
+
+    /// Cancels the new connect of one server that an enable started, and
+    /// waits until it ended.
+    ///
+    /// - Parameter connected: The server.
+    private func endReconnect(of connected: MCPServer) async {
+        guard let task = reconnects.withLock({ $0.removeValue(forKey: ObjectIdentifier(connected)) }) else {
+            return
+        }
+        task.cancel()
+        await task.value
     }
 
     /// The servers with a name in each session, in the order of the session

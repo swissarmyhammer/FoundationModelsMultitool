@@ -1,8 +1,11 @@
 // `MCPServerConnections` — the port through which the `mcpServers` tool and
 // endpoint read the live connections of a server in the sessions of the host,
-// and start a new connect. The host supplies it: each session of ACPAgent
-// connects its own servers. `NoMCPServerConnections` is the port of a host
-// with no live session, for example a test or a host that gives no port.
+// start a new connect, and disconnect a server that the user turned off. The
+// host supplies it: each session of ACPAgent connects its own servers.
+// `MCPSessionConnections` is the live port of this package, to which a host
+// attaches the servers of each session. `NoMCPServerConnections` is the port
+// of a host with no live session, for example a test or a host that gives no
+// port.
 
 import Foundation
 import ULID
@@ -34,8 +37,9 @@ public protocol MCPServerConnections: Sendable {
     /// - Returns: The connections.
     func connections(of server: String) async -> [MCPServerConnection]
 
-    /// The names of the servers whose connections change: a new state, a new
-    /// session that connects the server, or a session that ends.
+    /// The names of the servers whose connections change: a new state that
+    /// the port sees, a new session that connects the server, or a session
+    /// that ends.
     ///
     /// - Returns: A stream of server names.
     func changes() -> AsyncStream<String>
@@ -52,12 +56,16 @@ public protocol MCPServerConnections: Sendable {
     ///
     /// The call returns when each connection is closed: the program of a
     /// stdio server ended, and the connection of an http server is closed.
-    /// A call of a tool of the server is then refused with
-    /// ``MCPServerDisabledRefusal``, and each session loses the tools of the
-    /// server at its next submission boundary.
+    /// A call of a tool of the server is then refused with `refusal`, and
+    /// each session loses the tools of the server at its next submission
+    /// boundary.
     ///
-    /// - Parameter server: The name of the server.
-    func disconnect(_ server: String) async
+    /// - Parameters:
+    ///   - server: The name of the server in the live sessions: its name
+    ///     before the change.
+    ///   - refusal: The refusal of a later call, which names the server by
+    ///     its name after the change.
+    func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async
 }
 
 /// The port of a host with no live session: no connection, no change.
@@ -87,6 +95,8 @@ public struct NoMCPServerConnections: MCPServerConnections {
 
     /// Does nothing: no session has a connection.
     ///
-    /// - Parameter server: The name of the server.
-    public func disconnect(_ server: String) async {}
+    /// - Parameters:
+    ///   - server: The name of the server.
+    ///   - refusal: The refusal of a later call.
+    public func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async {}
 }

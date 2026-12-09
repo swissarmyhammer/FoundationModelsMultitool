@@ -409,7 +409,7 @@ extension EditMCPServer {
             }
             let references = try await context.registry.requestSecrets(keys, server: changed.name)
             let saved = try await context.registry.update(named: id, with: update, references: references)
-            return "Changed MCP server \(MCPServersToolText.line(saved))\n\(MCPServersToolText.applies(enabled: enabled))"
+            return "Changed MCP server \(MCPServersToolText.line(saved))\n\(MCPServersToolText.applies(enabled: enabled, in: context.registry))"
         }
     }
 }
@@ -513,7 +513,8 @@ extension EmptyMCPServersTrash {
 @Operation(
     verb: "enable", noun: "mcp server",
     description: """
-        Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval.
+        Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval. \
+        A session that runs now and had the server makes a new connect.
         """, facts: [.change, .network], exposure: .both)
 struct EnableMCPServer {
     /// The name of the server.
@@ -529,7 +530,8 @@ extension EnableMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: true))
-            return "Turned on MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.connectsAgain)"
+            return "Turned on MCP server \(MCPServersToolText.line(server))\n"
+                + MCPServersToolText.applies(enabled: true, in: context.registry)
         }
     }
 }
@@ -557,7 +559,8 @@ extension DisableMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: false))
-            return "Turned off MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.disconnectsNow)"
+            return "Turned off MCP server \(MCPServersToolText.line(server))\n"
+                + MCPServersToolText.applies(enabled: false, in: context.registry)
         }
     }
 }
@@ -638,16 +641,24 @@ enum MCPServersToolText {
     /// session that had it connects it again.
     static let connectsAgain = """
         Each session that starts after the change has the server. A session that runs now and had the server makes \
-        a new connect, and its tools come back at the next message.
+        a new connect; when the connect succeeds, its tools come back at the next message.
         """
 
-    /// The text of what a change applies to, after the switch of the change.
+    /// The text of what a change applies to, after the switch of the change
+    /// and the port of the registry.
     ///
-    /// - Parameter enabled: The new switch, or `nil` when the change does not
-    ///   give one.
-    /// - Returns: ``disconnectsNow`` for false, and ``nextSession`` else.
-    static func applies(enabled: Bool?) -> String {
-        enabled == false ? disconnectsNow : nextSession
+    /// - Parameters:
+    ///   - enabled: The new switch, or `nil` when the change does not give
+    ///     one.
+    ///   - registry: The registry, whose port tells if a switch changes the
+    ///     sessions that run now.
+    /// - Returns: ``disconnectsNow`` for false and ``connectsAgain`` for true
+    ///   with a port of live sessions, and ``nextSession`` else.
+    static func applies(enabled: Bool?, in registry: MCPServerRegistry) -> String {
+        guard registry.hasLiveSessions, let enabled else {
+            return nextSession
+        }
+        return enabled ? connectsAgain : disconnectsNow
     }
 
     /// One line for a server: its name, transport, switch, what runs, its

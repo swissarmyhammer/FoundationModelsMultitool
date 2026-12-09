@@ -70,13 +70,15 @@ struct MCPServersToolTests {
         ///   - userApproves: The answer of the approver.
         ///   - hostAsksForSecrets: True when the Keychain port asks the user
         ///     and gets each secret; false when it gives none.
+        ///   - connections: The port of the live sessions. The default has
+        ///     none.
         init(
             _ entries: [MCPServerEntry] = [MCPServersToolTests.github], userApproves: Bool = true,
-            hostAsksForSecrets: Bool = true
+            hostAsksForSecrets: Bool = true, connections: any MCPServerConnections = NoMCPServerConnections()
         ) throws {
             secrets = MCPServerSecretsTests.RecordingSecrets(userGives: hostAsksForSecrets)
             storage = InMemoryMCPServerStorage(entries)
-            registry = MCPServerRegistry(storage: storage, secrets: secrets)
+            registry = MCPServerRegistry(storage: storage, secrets: secrets, connections: connections)
             let questions = questions
             tool = try MCPServersTool(registry: registry) { message in
                 questions.record(message)
@@ -226,20 +228,45 @@ struct MCPServersToolTests {
         #expect(off.contains("(stdio, off)"), "output was: \(off)")
         #expect(on.contains("(stdio, on)"), "output was: \(on)")
         #expect(removed.hasPrefix("Moved MCP server github to the Trash"), "output was: \(removed)")
-        #expect(off.hasSuffix(MCPServersToolText.disconnectsNow), "output was: \(off)")
-        #expect(on.hasSuffix(MCPServersToolText.connectsAgain), "output was: \(on)")
-        #expect(removed.hasSuffix(MCPServersToolText.nextSession), "output was: \(removed)")
+        #expect([off, on, removed].allSatisfy { $0.hasSuffix(MCPServersToolText.nextSession) })
         #expect(try await setup.stored.isEmpty)
         #expect(setup.questions.all.isEmpty)
     }
 
-    @Test("an edit that turns a server off says that each running session disconnects it")
+    @Test("with a port of live sessions, a disable says that each running session disconnects the server")
+    func aDisableWithAPortSaysDisconnect() async throws {
+        let setup = try Setup(connections: MCPSessionConnections())
+
+        let off = try await setup.call("disable mcp server", [("name", "github")])
+
+        #expect(off.hasSuffix(MCPServersToolText.disconnectsNow), "output was: \(off)")
+    }
+
+    @Test("with a port of live sessions, an enable says that a running session connects the server again")
+    func anEnableWithAPortSaysConnectAgain() async throws {
+        let setup = try Setup(connections: MCPSessionConnections())
+
+        let on = try await setup.call("enable mcp server", [("name", "github")])
+
+        #expect(on.hasSuffix(MCPServersToolText.connectsAgain), "output was: \(on)")
+    }
+
+    @Test("with a port of live sessions, an edit that turns a server off says that each running session disconnects it")
     func anEditThatTurnsOffSaysDisconnect() async throws {
-        let setup = try Setup()
+        let setup = try Setup(connections: MCPSessionConnections())
 
         let off = try await setup.call("edit mcp server", [("name", "github"), ("enabled", false)])
 
         #expect(off.hasSuffix(MCPServersToolText.disconnectsNow), "output was: \(off)")
+    }
+
+    @Test("with a port of live sessions, an edit that turns a server on says that a running session connects it again")
+    func anEditThatTurnsOnSaysConnectAgain() async throws {
+        let setup = try Setup(connections: MCPSessionConnections())
+
+        let on = try await setup.call("edit mcp server", [("name", "github"), ("enabled", true)])
+
+        #expect(on.hasSuffix(MCPServersToolText.connectsAgain), "output was: \(on)")
     }
 
     @Test("delete and get are aliases of trash and show")

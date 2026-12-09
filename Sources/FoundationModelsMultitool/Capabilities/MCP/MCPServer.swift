@@ -383,9 +383,9 @@ public actor MCPServer {
 
     /// The refusal of each call while the server is `.disconnected` because
     /// the user turned it off — set by `disconnect(refusing:)`, and cleared by
-    /// `disconnect()`. `nil` gives the in-band answer of a server that is not
-    /// ready. A connect does not read it: a call reads it only while the
-    /// state is `.disconnected`.
+    /// `disconnect()` and by the start of each connect. `nil` gives the
+    /// in-band answer of a server that is not ready. A call reads it only
+    /// while the state is `.disconnected`.
     var offRefusal: (any CodedError)?
 
     /// Every `tools/call` in flight, keyed by its request id — see
