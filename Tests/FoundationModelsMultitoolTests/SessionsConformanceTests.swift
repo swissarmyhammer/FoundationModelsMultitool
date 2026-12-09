@@ -1,6 +1,6 @@
-// `SessionsConformanceTests` — the `sessions` tool and the `sessions` GraphQL
-// endpoint conform to the catalog contract of the noun `session` (TestudoApp
-// D250).
+// `SessionsConformanceTests` — the group `sessions` and the `sessions` tool
+// conform to the group check of the noun `session` (TestudoApp D250), and
+// `read inbox` is a stated name outside the contract.
 
 import Foundation
 import FoundationModelsExtras
@@ -11,66 +11,7 @@ import Testing
 /// The conformance test of the noun `session`.
 @Suite("SessionsConformanceTests")
 struct SessionsConformanceTests {
-    /// The names that only the tool or only the endpoint has.
-    ///
-    /// They are the flat filters of `list sessions` and the `filter` of
-    /// `Query.sessions`. The contract wants the one query text in each, and
-    /// ^5aq3yh1 removes the flat filters from the tool.
-    private static let oneSided = Set(
-        SessionsToolFixtures.listFlatFilters.filter { $0 != "agent" }.map { name in
-            GraphQLCatalogOneSidedName(name, onlyIn: .tool, reason: "list sessions has it until ^5aq3yh1")
-        } + [
-            GraphQLCatalogOneSidedName("filter", onlyIn: .endpoint, reason: "list sessions takes it with ^5aq3yh1")
-        ])
-
-    /// The one problem that stays until the tool takes the query text
-    /// (^5aq3yh1).
-    ///
-    /// The contract says that no noun has a filter of its own: the `filter` of a
-    /// list is the one query text. `list sessions` still has flat filters. A
-    /// one-sided name is for each operation of the noun, and `addSession` has
-    /// `agent` too, so `agent` is here and not in ``oneSided``.
-    private static let filterObjectProblem =
-        "The parameter agent of list sessions has no argument of the same name in Query.sessions."
-
-    /// The problem of the filter check of Extras 67aeb60 (K2) that stays
-    /// until `list sessions` takes the query text `filter` (card
-    /// 01M974KAJK61GNCH94T5AQ3YH1). Only this exact text is known: each
-    /// other problem fails the test, and the known issue fails when the
-    /// filter comes.
-    private static let filterProblems: Set = [
-        "The operation list sessions has no parameter filter."
-    ]
-
-    /// The problem of the page check that stays on the tool side: `limit` of
-    /// `list sessions` takes no alias `first`, because a call with no `op` and
-    /// only `first` runs `list external sessions` (the inference cases of
-    /// `SessionsAliasTests`). The tool page card 01M988B2M8R3ZCWRV2Z9W21DQJ
-    /// decides it. Only this exact text is known.
-    private static let toolPageProblems: Set = [
-        "The parameter limit of list sessions has no alias first."
-    ]
-
-    @Test("the tool and the endpoint conform to the catalog contract of the noun session")
-    func theNounConforms() async throws {
-        let directory = SessionsToolFixtures.directoryWithLauncher()
-        let tool = try SessionsTool(directory: directory)
-
-        let problems = await GraphQLCatalogConformance.problems(
-            tool: tool, endpoint: SessionsGraph.endpoint(of: directory), rules: SessionsGraph.rules,
-            noun: SessionNames.session, columns: [.trash], oneSided: Self.oneSided, hostMakesKey: true)
-
-        let known = Self.filterProblems.union(Self.toolPageProblems)
-        #expect(problems.filter { $0 != Self.filterObjectProblem && !known.contains($0) } == [])
-        withKnownIssue("list sessions: no filter yet, card 01M974KAJK61GNCH94T5AQ3YH1") {
-            #expect(problems.filter(Self.filterProblems.contains) == [])
-        }
-        withKnownIssue("list sessions: limit takes no first, card 01M988B2M8R3ZCWRV2Z9W21DQJ") {
-            #expect(problems.filter(Self.toolPageProblems.contains) == [])
-        }
-    }
-
-    @Test("the group sessions and the tool conform to the group check, beside the old check")
+    @Test("the group sessions and the tool conform to the group check")
     func theGroupConforms() async throws {
         let tool = try SessionsTool(directory: SessionsToolFixtures.directoryWithLauncher())
         let group = try #require(tool.graphQLGroups.first)
