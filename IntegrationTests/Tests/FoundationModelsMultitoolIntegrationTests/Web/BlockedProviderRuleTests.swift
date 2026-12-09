@@ -42,16 +42,16 @@ struct BlockedProviderRuleTests {
     private static let braveNoResults = "braveHTML: no results."
 
     /// The part of the correction for a skip of `braveHTML` in its cooldown
-    /// after HTTP 429.
-    private static let braveCooldown = "braveHTML: rate limited for 42 more seconds."
+    /// after HTTP 429 or 503.
+    private static let braveCooldown = "braveHTML: the service asked for a wait of 42 more seconds."
 
     /// The part of the correction for a skip of `braveHTML` in the last
     /// second of its cooldown.
-    private static let braveLastSecondCooldown = "braveHTML: rate limited for 1 more second."
+    private static let braveLastSecondCooldown = "braveHTML: the service asked for a wait of 1 more second."
 
     /// The reason of a cooldown skip with no number of seconds. The chain
     /// never writes it.
-    private static let cooldownWithoutSecondsReason = "rate limited for some more seconds."
+    private static let cooldownWithoutSecondsReason = "the service asked for a wait of some more seconds."
 
     /// Makes a result with a correction, as the chain gives it when all
     /// providers fail.

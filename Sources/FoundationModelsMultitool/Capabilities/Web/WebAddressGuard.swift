@@ -155,6 +155,11 @@ struct WebAddressGuard: Sendable {
 ///
 /// A refused hop is not followed, and the check cancels the task. The
 /// fetcher then reads ``failure`` in place of the cancel error.
+///
+/// `URLSession` also stops a chain after 20 hops, the limit of the Fetch
+/// standard, before it asks this check about hop 21. The fetcher reads that
+/// error as ``WebFetchFailure/tooManyRedirects(url:limit:)`` too. Thus a
+/// host limit above 20 has no effect.
 final class RedirectCheck: NSObject, URLSessionTaskDelegate, Sendable {
     /// The guard that checks each hop.
     private let addressGuard: WebAddressGuard
@@ -165,8 +170,21 @@ final class RedirectCheck: NSObject, URLSessionTaskDelegate, Sendable {
     /// The URL of the first request, for the failure text.
     private let origin: String
 
-    /// The number of hops so far, and the failure of the first refused hop.
-    private let state = Mutex<(hops: Int, failure: WebFetchFailure?)>((0, nil))
+    /// The state of the chain of one request.
+    private struct ChainState {
+        /// The number of hops so far.
+        var hops = 0
+
+        /// The URL of each request of the chain: the first request and each
+        /// hop.
+        var visited: Set<String>
+
+        /// The failure of the first refused hop.
+        var failure: WebFetchFailure?
+    }
+
+    /// The hops so far, and the failure of the first refused hop.
+    private let state: Mutex<ChainState>
 
     /// Makes the check for one request.
     ///
@@ -178,6 +196,7 @@ final class RedirectCheck: NSObject, URLSessionTaskDelegate, Sendable {
         self.addressGuard = addressGuard
         self.limit = limit
         self.origin = origin
+        state = Mutex(ChainState(visited: [origin]))
     }
 
     /// The failure of the refused hop, or `nil` when no hop was refused.
@@ -185,7 +204,9 @@ final class RedirectCheck: NSObject, URLSessionTaskDelegate, Sendable {
         state.withLock { $0.failure }
     }
 
-    /// Counts the hop, and checks its URL with the guard.
+    /// Counts the hop, and checks its URL with the guard. A hop back to a URL
+    /// of the chain is refused first. RFC 9110, section 15.4: a client SHOULD
+    /// detect cyclical redirections.
     ///
     /// - Parameters:
     ///   - session: The session of the request.
@@ -197,15 +218,18 @@ final class RedirectCheck: NSObject, URLSessionTaskDelegate, Sendable {
         _: URLSession, task: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse,
         newRequest request: URLRequest
     ) async -> URLRequest? {
-        let hops = state.withLock { state in
+        guard let url = request.url else {
+            return refuse(.refused(WebGuardRefusal(reason: "the redirect has no URL")), task: task)
+        }
+        let (hops, isNew) = state.withLock { state in
             state.hops += 1
-            return state.hops
+            return (state.hops, state.visited.insert(url.absoluteString).inserted)
+        }
+        guard isNew else {
+            return refuse(.redirectLoop(url: origin, repeated: url.absoluteString), task: task)
         }
         guard hops <= limit else {
             return refuse(.tooManyRedirects(url: origin, limit: limit), task: task)
-        }
-        guard let url = request.url else {
-            return refuse(.refused(WebGuardRefusal(reason: "the redirect has no URL")), task: task)
         }
         if let refusal = await addressGuard.check(url) {
             return refuse(.refused(refusal), task: task)

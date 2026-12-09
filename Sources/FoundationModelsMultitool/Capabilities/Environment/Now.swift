@@ -113,9 +113,6 @@ extension Now {
         static let utcOffset = "xxxxx"
     }
 
-    /// The locale of each format. It does not change with the user.
-    private static let posixLocale = Locale(identifier: "en_US_POSIX")
-
     // MARK: Corrective text
 
     /// The correction for an identifier that names no time zone. The
@@ -182,12 +179,7 @@ extension Now {
     ///   - zone: The time zone of the text.
     /// - Returns: The text.
     private static func text(of instant: Date, as pattern: String, in zone: TimeZone) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = posixLocale
-        formatter.timeZone = zone
-        formatter.dateFormat = pattern
-        return formatter.string(from: instant)
+        DateFormatter.makePOSIX(pattern: pattern, zone: zone).string(from: instant)
     }
 
     // MARK: Corrective results
