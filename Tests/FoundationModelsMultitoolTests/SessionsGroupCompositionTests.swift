@@ -4,8 +4,8 @@
 // `sessions` tool gets the group, a document of the group runs on the
 // endpoint of the directory, a near-miss name is refused with a correction
 // (Extras SHARED-SURFACES, "GraphQL is strict"), and the gate reads the
-// content marks of the group. `ComposedGraphQLReleaseTests` shows that the end of a composed
-// endpoint releases the endpoint of the group.
+// content marks of the group. `ComposedGraphQLReleaseTests` shows that the
+// end of a composed endpoint releases the endpoint of the group.
 //
 // Each case uses its own `InMemorySessionDirectory`. No case reads a clock or
 // waits for a time.

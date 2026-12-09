@@ -66,10 +66,9 @@ enum FileNames {
     /// same intent in the words of a shell.
     ///
     /// In the tool, `listFiles` and `findFiles` are `glob`. `find` names a
-    /// search and never a list (catalog contract), so the endpoint has no
-    /// `findFiles`; it becomes the search of the files with card
-    /// 01M98A8VK8FJCHQJPRNJDXGEKT. `trash` is not an alias of `remove`: it
-    /// becomes the verb that moves a file to the trash.
+    /// search and never a list (catalog contract). The endpoint takes
+    /// `search` only: GraphQL is strict. `trash` is not an alias of `remove`:
+    /// it becomes the verb that moves a file to the trash.
     static let verbAliases: [String: [String]] = [
         "show": ["show", "get", "read", "cat", "view", "open", "readFile", "readText", "getFile"],
         "add": ["write", "save", "saveFile"],
@@ -156,8 +155,9 @@ enum FileNames {
     /// whose key is `path`, and the names that are special to a file.
     ///
     /// A file has no layer, and its search takes no parameter alias of the
-    /// contract, so the table has no name for them. The table keeps the names of the tags
-    /// of the contract (Extras 4b2f916): the catalog check asks for them.
+    /// contract, so the table has no name for them. The table keeps the
+    /// names of the tags of the contract (Extras 4b2f916): the catalog check
+    /// asks for them.
     static let file: NounAliasTable = {
         var catalog = NounAliasTable.makeCatalog(singular: "file", plural: "files", key: key)
         catalog.parameters["layer"] = nil

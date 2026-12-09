@@ -6,8 +6,11 @@ import FoundationModelsExtras
 
 /// The names and the aliases of the noun `snapshot`.
 ///
-/// The package writes each alias one time. ``VerbSynonyms`` reads the table
-/// for the other names of the verbs of `tools.snapshots`.
+/// The package writes each alias one time. These read the table:
+///
+/// - The resolver of ``SnapshotsTool``.
+/// - The group `snapshots`, for its noun and its standard fields.
+/// - ``VerbSynonyms``, for the other names of the verbs of `tools.snapshots`.
 enum SnapshotNames {
     /// The group of the verbs in `tools`.
     static let group = SnapshotsCapability.nounName

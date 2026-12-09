@@ -412,6 +412,17 @@ struct ComposedGraphQLDelegationTests {
         #expect(event.errors?.first?["extensions", "code"] == .string(GraphQLReply.validationFailedCode))
     }
 
+    @Test("a near-miss name of a feed is refused with a correction that names the feed")
+    func nearMissFeedNameIsRefused() async throws {
+        var events = try await ComposedGraphQLSchema(groups: [RootNamedEndpoint().group]).subscribe(
+            query: "subscription { labelChanged }", viewer: nil, session: nil
+        ).makeAsyncIterator()
+        let event = try JSONDecoder().decode(Response.self, from: Data(try #require(try await events.next()).utf8))
+        let realNames = GraphQLReply.names(in: event.errors?.first?["extensions", "correction"].string ?? "")
+
+        #expect(realNames.contains("labelsChanged"), "names: \(realNames)")
+    }
+
     // MARK: - Feeds
 
     @Test("<group>Changed delegates to the package feed changes")
@@ -525,8 +536,9 @@ struct ComposedGraphQLDelegationTests {
     func nearMissNameCorrectionListsTheFields() async throws {
         let errors = try await response(#"mutation { notes { create(input: {title: "x"}) { id } } }"#).errors
 
-        #expect(
-            errors?.first?["extensions", "correction"].string?.contains("The fields of NotesMutation are: ") == true)
+        let realNames = GraphQLReply.names(in: errors?.first?["extensions", "correction"].string ?? "")
+
+        #expect(realNames.contains(GraphQLCatalogGroup.Standard.add), "names: \(realNames)")
     }
 
     @Test("the correction of a wrong name of a group field gives the name hint of the group")

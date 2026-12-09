@@ -819,9 +819,10 @@ These are the operations that a session has as each catalog noun has them:
 
 The `path` of `export session` takes the names of a file of the files that it
 has not already, in the tool: `filePath` and `pathname`, after `file` and
-`fileName`. `Session.export` takes `path` only. A folder (`dir`, `directory`, `folder`, `dirpath`) is not
-the file of an export. A call must name `export session` in `op`: the tool does
-not infer a write from the keys of a call.
+`fileName`. `Session.export` takes `path` only. A folder (`dir`, `directory`,
+`folder`, `dirpath`) is not the file of an export. A call must name
+`export session` in `op`: the tool does not infer a write from the keys of a
+call.
 
 These are the operations that only a session has:
 

@@ -168,9 +168,9 @@ struct UnifiedGraphQLToolTests {
     func wrongFieldNamesTheRealFields() async throws {
         let response = try await call("{ notes { listEverything(first: 1) { items { id } } } }")
 
-        #expect(
-            response.firstCorrection?.contains("The fields of NotesQuery are: ") == true,
-            "correction was: \(response.firstCorrection ?? "none")")
+        let realNames = GraphQLReply.names(in: response.firstCorrection ?? "")
+
+        #expect(realNames.contains(GraphQLCatalogGroup.Standard.list), "names: \(realNames)")
     }
 
     // MARK: - The tool context
