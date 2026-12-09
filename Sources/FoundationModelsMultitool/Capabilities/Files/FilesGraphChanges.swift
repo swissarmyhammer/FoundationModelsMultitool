@@ -2,8 +2,8 @@
 // the `changes(after:)` subscription, the root `cursor` query, and the one
 // change log of the session folder.
 //
-// The watch of the disk is a watch of the shared `FolderWatcher` (package
-// FolderWatch). The feed reads no path and no flag of its batches: at each
+// The watch of the disk is a watch of the `FolderWatcher` (package
+// FolderWatch) that the host gives (`FilesFolderWatch`). The feed reads no path and no flag of its batches: at each
 // batch, it reads the tree again and compares it with the tree that it read
 // before. One change holds the paths that the read added, changed and
 // removed. The log keeps the newest change of each path, and no count
@@ -65,13 +65,13 @@ final class FilesGraphChangeFeed: Sendable {
     ///
     /// - Parameters:
     ///   - context: The file context of the files capability.
-    ///   - watcher: The folder watcher that watches the session folder, or
-    ///     `nil` for no watch of the disk.
+    ///   - folderWatch: How the feed watches the session folder: with the
+    ///     folder watcher of the host, or with no watch of the disk.
     ///   - batchLogger: The logger of the reads that the batches of the watch
     ///     start, or `nil` for the logger of the library.
-    init(context: FileContext, watcher: FolderWatcher?, batchLogger: Logger?) {
+    init(context: FileContext, folderWatch: FilesFolderWatch, batchLogger: Logger?) {
         tree = FilesGraphTreeState(
-            root: context.root, excludePatterns: context.excludePatterns, log: log, watcher: watcher,
+            root: context.root, excludePatterns: context.excludePatterns, log: log, folderWatch: folderWatch,
             batchLogger: batchLogger)
     }
 
@@ -103,6 +103,15 @@ final class FilesGraphChangeFeed: Sendable {
     var batchReadCount: Int {
         get async {
             await tree.batchReadCount
+        }
+    }
+
+    /// `true` while the watch of the disk runs: the feed watches the session
+    /// folder with the folder watcher of the host. A test reads it to know
+    /// that a feed with no watch starts no stream.
+    var isWatchingTheDisk: Bool {
+        get async {
+            await tree.isWatchingTheDisk
         }
     }
 
@@ -161,6 +170,14 @@ actor FilesGraphTreeState {
     /// The state of the watch of the disk.
     private var watch: WatchState
 
+    /// `true` while the watch of the disk runs.
+    var isWatchingTheDisk: Bool {
+        guard case .watching = watch else {
+            return false
+        }
+        return true
+    }
+
     /// The error of a watch that could not start, or `nil`.
     var watchFailure: FilesGraphError? {
         guard case .failed(let failure) = watch else {
@@ -203,19 +220,24 @@ actor FilesGraphTreeState {
     ///   - root: The session folder.
     ///   - excludePatterns: The host exclude patterns.
     ///   - log: The change log.
-    ///   - watcher: The folder watcher that watches the session folder, or
-    ///     `nil` for no watch of the disk.
+    ///   - folderWatch: How the state watches the session folder: with the
+    ///     folder watcher of the host, or with no watch of the disk.
     ///   - batchLogger: The logger of the reads that the batches of the watch
     ///     start, or `nil` for the logger of the library.
     init(
-        root: URL, excludePatterns: ExcludePatterns, log: IDChangeLog, watcher: FolderWatcher?,
+        root: URL, excludePatterns: ExcludePatterns, log: IDChangeLog, folderWatch: FilesFolderWatch,
         batchLogger: Logger?
     ) {
         self.root = root
         self.excludePatterns = excludePatterns
         self.log = log
         self.batchLogger = batchLogger
-        watch = watcher.map(WatchState.notStarted) ?? .noWatcher
+        switch folderWatch {
+        case .watcher(let watcher):
+            watch = .notStarted(watcher)
+        case .none:
+            watch = .noWatcher
+        }
     }
 
     deinit {

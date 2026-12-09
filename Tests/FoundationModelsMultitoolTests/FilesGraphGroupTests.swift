@@ -72,7 +72,10 @@ struct FilesGraphGroupTests {
     func theCapabilityGivesTheGroup() {
         let setup = Setup()
 
-        #expect(FilesCapability(root: setup.root).graphQLGroups.map(\.name) == [FilesGraph.endpointName])
+        #expect(
+            FilesCapability(root: setup.root, folderWatch: .testProcessWatcher).graphQLGroups.map(\.name) == [
+                FilesGraph.endpointName
+            ])
     }
 
     @Test("the group check finds no problem")

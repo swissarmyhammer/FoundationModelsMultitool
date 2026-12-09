@@ -25,6 +25,7 @@ import FoundationModelsRouter
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// The registry path of the write verb, through which a test reaches the
 /// change journal the ten files verbs share.
@@ -67,7 +68,7 @@ func makeFilesRun(
 ) async throws -> FilesRun {
     let root = TestSupport.makeCanonicalTemporaryDirectory(named: directoryName)
     let registry = try MultiTool.Builder(mode: .open)
-        .withFiles(root: root, recordsChanges: recordsChanges)
+        .withFiles(root: root, recordsChanges: recordsChanges, folderWatch: .testProcessWatcher)
         .addTools(tools)
         .buildRegistry()
     let write = try #require(registry.tools[writeVerbPath] as? Write)

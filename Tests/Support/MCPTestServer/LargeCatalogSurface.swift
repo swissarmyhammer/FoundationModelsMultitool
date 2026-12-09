@@ -101,6 +101,11 @@ public struct LargeCatalogSurface: Sendable {
 /// one slice at a time. Nothing here lowers a budget: the size is what forty
 /// ordinary verb descriptions weigh beside the two local capabilities.
 ///
+/// The files capability starts no watch of the disk (`folderWatch: .none`).
+/// The surface measures the catalog, and no test of it reads the change feed
+/// of the `files` endpoint. Thus the surface uses no folder watcher of the
+/// test process.
+///
 /// - Parameters:
 ///   - root: the session root the files capability reads and writes under.
 ///     The caller owns that directory and removes it when its test ends.
@@ -138,7 +143,7 @@ public func makeLargeCatalogSurface(
         connectedServers.append(connected)
     }
     let registry = try await MultiTool.Builder(mode: .open)
-        .withFiles(root: root, readOnly: false)
+        .withFiles(root: root, readOnly: false, folderWatch: .none)
         .withShell(
             storeDirectory: root.appendingPathComponent(shellStoreDirectoryName, isDirectory: true))
         .withMCP(servers: connectedServers)

@@ -3,6 +3,7 @@ import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Holds the did-you-mean ranker to naming the RUNNER for a guess that asks to
 /// run a command, over the nine-entry files-and-shell surface.
@@ -56,7 +57,7 @@ struct HintRankingTests {
     ) throws -> (registry: MultiTool.Registry, bundle: MultiTool.RegistryBundle) {
         let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, readOnly: false)
+            .withFiles(root: root, readOnly: false, folderWatch: .testProcessWatcher)
             .withShell(
                 storeDirectory: root.appendingPathComponent(
                     Self.shellStoreDirectoryName, isDirectory: true))

@@ -20,6 +20,7 @@ import FoundationModels
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Pins the plain-`Tool` contract of the six files verbs.
 ///
@@ -85,7 +86,8 @@ import Testing
     /// - Returns: the verb of that type.
     /// - Throws: a failed requirement when the capability holds no such verb.
     private static func verb<Verb: Tool>(of type: Verb.Type, in root: URL) throws -> Verb {
-        try #require(FilesCapability(root: root).tools.compactMap { $0 as? Verb }.first)
+        try #require(
+            FilesCapability(root: root, folderWatch: .testProcessWatcher).tools.compactMap { $0 as? Verb }.first)
     }
 
     /// Require that a result carries the outside-the-root correction.

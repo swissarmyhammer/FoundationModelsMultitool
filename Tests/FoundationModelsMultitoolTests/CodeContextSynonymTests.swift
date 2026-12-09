@@ -44,7 +44,9 @@ struct StandInCodeContextTool: Tool {
     private static func run(_ code: String, files: Bool = false) async throws -> String {
         var builder = MultiTool.Builder(mode: .open).addGroup(named: "code_context", verbs.map { StandInCodeContextTool(name: $0) })
         if files {
-            builder = builder.withFiles(root: TestSupport.makeTemporaryDirectory(named: "CodeContextSynonymTests"))
+            builder = builder.withFiles(
+                root: TestSupport.makeTemporaryDirectory(named: "CodeContextSynonymTests"),
+                folderWatch: .testProcessWatcher)
         }
         return try await MultiTool(registry: try builder.buildRegistry()).call(arguments: RunCodeArguments(code: code))
     }

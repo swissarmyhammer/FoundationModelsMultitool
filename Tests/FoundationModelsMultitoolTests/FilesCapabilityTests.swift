@@ -5,6 +5,7 @@ import FoundationModelsRouter
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Coverage for `FilesCapability` and for `MultiTool.Builder.withFiles(...)` —
 /// eventplan.md § "Registration of capabilities: noun/verb": *"The Builder opts
@@ -91,7 +92,7 @@ struct FilesCapabilityTests {
     ///
     /// - Returns: The capability.
     private func makeCapability() -> FilesCapability {
-        FilesCapability(root: makeRoot())
+        FilesCapability(root: makeRoot(), folderWatch: .testProcessWatcher)
     }
 
     /// A registry holding the files capability and nothing else.
@@ -100,7 +101,7 @@ struct FilesCapabilityTests {
     /// - Throws: When the surface does not render.
     private func makeFilesRegistry() throws -> MultiTool.Registry {
         try MultiTool.Builder(mode: .open)
-            .withFiles(root: makeRoot())
+            .withFiles(root: makeRoot(), folderWatch: .testProcessWatcher)
             .buildRegistry()
     }
 
@@ -129,7 +130,7 @@ struct FilesCapabilityTests {
     @Test("a file verb mounted by the session answers its value inline, never a pending envelope")
     func aFileVerbMountedByTheSessionAnswersInline() async throws {
         let root = makeRoot()
-        let capability = FilesCapability(root: root)
+        let capability = FilesCapability(root: root, folderWatch: .testProcessWatcher)
         let path = root.appendingPathComponent("note.txt", isDirectory: false).path
         try Self.sharedContextContent.write(toFile: path, atomically: true, encoding: .utf8)
         try await withOuterRunContext { context in
@@ -194,7 +195,7 @@ struct FilesCapabilityTests {
     @Test("a write result is visible to a following read")
     func aWriteResultIsVisibleToAFollowingRead() async throws {
         let root = makeRoot()
-        let capability = FilesCapability(root: root)
+        let capability = FilesCapability(root: root, folderWatch: .testProcessWatcher)
         let path = root.appendingPathComponent("note.txt", isDirectory: false).path
 
         let write = try Self.verb(Write.self, in: capability)
@@ -218,7 +219,7 @@ struct FilesCapabilityTests {
     func theSessionSettingsReachTheOneContext() throws {
         let root = makeRoot()
 
-        let capability = FilesCapability(root: root, readOnly: true)
+        let capability = FilesCapability(root: root, readOnly: true, folderWatch: .testProcessWatcher)
 
         let read = try Self.verb(Read.self, in: capability)
         #expect(read.context.root == root)
@@ -267,7 +268,7 @@ struct FilesCapabilityTests {
 
         #expect {
             try MultiTool.Builder(mode: .open)
-                .withFiles(root: root)
+                .withFiles(root: root, folderWatch: .testProcessWatcher)
                 .register(noun: Self.filesNoun, tool: WeatherTool())
                 .buildRegistry()
         } throws: { error in
@@ -285,8 +286,8 @@ struct FilesCapabilityTests {
 
         #expect {
             try MultiTool.Builder(mode: .open)
-                .withFiles(root: root)
-                .withFiles(root: root)
+                .withFiles(root: root, folderWatch: .testProcessWatcher)
+                .withFiles(root: root, folderWatch: .testProcessWatcher)
                 .buildRegistry()
         } throws: { error in
             guard let builderError = error as? MultiToolBuilderError else { return false }
@@ -305,7 +306,7 @@ struct FilesCapabilityTests {
     @Test("searchTools finds each files verb, with the runnable example of that verb")
     func searchToolsFindsEachFilesVerbWithItsRunnableExample() async throws {
         let surface = try MultiTool.Builder(mode: .open)
-            .withFiles(root: makeRoot())
+            .withFiles(root: makeRoot(), folderWatch: .testProcessWatcher)
             .build()
         let selection = ScriptedLanguageModel([Self.selectionReply])
         let searcher = MetadataSearcher(

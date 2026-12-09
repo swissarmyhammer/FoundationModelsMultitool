@@ -768,6 +768,8 @@ struct LiveRouterFixture {
     /// ``resolve(_:)`` makes each live router here. A test of the router
     /// configuration gives its own loader, metadata source, and pool, and
     /// gets the same cache directory as a live router.
+    /// The router watches the folders of its sessions with
+    /// `TestFolderWatcher.shared`, the one folder watcher of the test process.
     ///
     /// - Parameters:
     ///   - recordingsDir: The durable transcripts root of the router.
@@ -790,7 +792,8 @@ struct LiveRouterFixture {
             recordingLevel: .full,
             metadataSource: metadataSource,
             loader: loader,
-            pool: pool
+            pool: pool,
+            folderWatcher: TestFolderWatcher.shared
         )
     }
 

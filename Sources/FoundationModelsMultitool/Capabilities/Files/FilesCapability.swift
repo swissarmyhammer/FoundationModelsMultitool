@@ -17,7 +17,7 @@
 // **The capability is off by default**, and nothing here makes it otherwise.
 // eventplan.md § "The capability contract": "The modules are opt-in ... They
 // are off by default. This keeps the permission posture at the registry
-// boundary." A host that never calls `MultiTool.Builder.withFiles(root:)`
+// boundary." A host that never calls `MultiTool.Builder.withFiles(root:folderWatch:)`
 // renders no `tools.files` namespace at all.
 //
 // **The boundary of the session is the initializer's whole configuration.**
@@ -29,7 +29,6 @@
 // decisions. Multitool gives no default exclude pattern: the host knows
 // which folders are its own (the ACP agent gives `.acp-agent/`).
 
-import FolderWatch
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
@@ -38,13 +37,16 @@ import FoundationModelsExtras
 ///
 /// ```swift
 /// let surface = try MultiTool.Builder(mode: .open)
-///     .withFiles(root: workspaceURL)      // tools.files.read, .write, .makeDirectory,
-///     .build()                            //   .removeDirectory, .delete, .edit, .patch, .list, .glob, .grep
+///     .withFiles(root: workspaceURL, folderWatch: .watcher(folderWatcher))
+///     .build()  // tools.files.read, .write, .makeDirectory, .removeDirectory,
+///               //   .delete, .edit, .patch, .list, .glob, .grep
 /// ```
 ///
-/// `MultiTool.Builder.withFiles(root:additionalRoots:readOnly:allowSymlinks:recordsChanges:excludePatterns:)`
+/// `MultiTool.Builder.withFiles(root:additionalRoots:readOnly:allowSymlinks:recordsChanges:excludePatterns:folderWatch:)`
 /// is the short form of `withCapability(FilesCapability(...))`, and it takes
-/// the same six arguments. Register this type directly where a host builds
+/// the same seven arguments. `folderWatch` has no default: the host gives its
+/// one `FolderWatcher`, or `.none` for no watch of the disk
+/// (``FilesFolderWatch``). Register this type directly where a host builds
 /// the capability once and hands it on.
 ///
 /// The ten verbs render in the order they are listed:
@@ -130,14 +132,14 @@ public struct FilesCapability: Capability {
     ///     rule of the host, and the model must not turn them off. Otherwise
     ///     one search with `respectGitIgnore: false` finds the hidden files
     ///     again. The default, empty, excludes nothing.
-    ///   - folderWatcher: The folder watcher that watches the session folder
-    ///     for the change feed of the `files` GraphQL endpoint. Give the one
+    ///   - folderWatch: How the change feed of the `files` GraphQL endpoint
+    ///     watches the session folder. Give `.watcher(_:)` with the ONE
     ///     `FolderWatcher` of the host process: each watcher has its own
     ///     FSEvents stream, and the system can refuse a stream when there are
-    ///     too many. The default is one watcher of this package for the
-    ///     process. Give `nil` for no watch of the disk: the feed then starts
-    ///     no FSEvents stream, and it gives only the changes that the verbs
-    ///     and the mutations of the session make.
+    ///     too many. Give `.none` for no watch of the disk: the feed then
+    ///     starts no FSEvents stream, and it gives only the changes that the
+    ///     verbs and the mutations of the session make. The value has no
+    ///     default: the package makes no watcher.
     public init(
         root: URL,
         additionalRoots: Set<URL> = [],
@@ -145,7 +147,7 @@ public struct FilesCapability: Capability {
         allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
         excludePatterns: [String] = [],
-        folderWatcher: FolderWatcher? = FilesGraph.processWatcher
+        folderWatch: FilesFolderWatch
     ) {
         // The one context of the session. Every verb holds it, which is why
         // a read sees a write and the journal is one journal.
@@ -169,6 +171,6 @@ public struct FilesCapability: Capability {
             Glob(context: context),
             Grep(context: context),
         ]
-        self.graph = FilesGraph(context: context, watcher: folderWatcher)
+        self.graph = FilesGraph(context: context, folderWatch: folderWatch)
     }
 }

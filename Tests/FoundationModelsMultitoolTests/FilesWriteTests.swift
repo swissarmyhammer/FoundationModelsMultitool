@@ -20,6 +20,7 @@ import Foundation
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Behavioral tests for the `tools.files.write` verb.
 ///
@@ -456,7 +457,7 @@ import Testing
     /// capability, such as the shell.
     @Test func everyPathTheDescriptionNamesIsAFilesVerb() {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
-        let capability = FilesCapability(root: root)
+        let capability = FilesCapability(root: root, folderWatch: .testProcessWatcher)
         let filesPaths = Set(capability.tools.map { "\(capability.noun).\($0.name)" })
 
         let named = Self.pathsNamedByTheDescription(in: FileContext(root: root))

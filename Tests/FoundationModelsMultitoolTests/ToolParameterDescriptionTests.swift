@@ -39,7 +39,7 @@ struct ToolParameterDescriptionTests {
         let servers = MCPServerRegistry(storage: InMemoryMCPServerStorage([]))
         let builder = try MultiTool.Builder(mode: .open)
             .withShell(storeDirectory: TestSupport.makeTemporaryDirectory(named: directoryName))
-            .withFiles(root: root)
+            .withFiles(root: root, folderWatch: .testProcessWatcher)
             .withGit(root: root)
             .withEnvironment()
             .withWeb(configuration: WebConfiguration(providers: []))
