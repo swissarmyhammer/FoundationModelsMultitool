@@ -6,8 +6,9 @@
 //
 // The content of a transcript (`Session.messages` and each other field that
 // gives the text of the transcript) runs `read session`, the text of a message
-// to a session runs `read inbox`, and the content of the session of another
-// agent runs `read external session`. Thus a rule on one of these operations
+// to a session runs `read message` and `read session`, and the content of the
+// session of another agent runs `read external session`. Thus a rule on one
+// of these operations
 // stops a read of that content through the endpoint, at each depth of a
 // document and in a fragment. The facts of a session (its id, its title, its
 // state and its dates) run no read.
@@ -61,8 +62,10 @@ extension SessionsGraph {
     ///   final message, its recap, and the title and the text of a message of
     ///   the transcript, `read session`.
     /// - The text of a message to a session, from `inbox`, `message` and
-    ///   `updateMessage`: `read inbox`, the operation that reads the messages
-    ///   to a session. `read session` reads the transcript, not the inbox.
+    ///   `updateMessage`: the GraphQL-only, read-only `read message`, because
+    ///   a read of the text marks no message read, and `read session`, so that
+    ///   a rule on the read of the sessions stops the text too. `read inbox`
+    ///   marks the messages read, so its `change` fact is not true here.
     /// - The prompts and the entries of the session of another agent: `read
     ///   external session`.
     ///
@@ -76,7 +79,7 @@ extension SessionsGraph {
         "Session.recap": [ReadSession.opString],
         "TranscriptMessage.title": [ReadSession.opString],
         "TranscriptMessage.text": [ReadSession.opString],
-        "Message.text": [ReadInbox.opString],
+        "Message.text": [ReadMessage.opString, ReadSession.opString],
         "ExternalSession.firstPrompt": [ReadExternalSession.opString],
         "ExternalSession.lastPrompt": [ReadExternalSession.opString],
         "ExternalSession.displayText": [ReadExternalSession.opString],

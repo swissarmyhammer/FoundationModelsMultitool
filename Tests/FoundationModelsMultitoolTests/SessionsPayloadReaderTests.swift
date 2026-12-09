@@ -91,7 +91,7 @@ struct SessionsPayloadReaderTests {
     /// Each parameter of each operation of the tool, from its descriptors.
     static let parameterCases: [ParameterCase] = {
         let tool = try? SessionsTool(directory: InMemorySessionDirectory())
-        return (tool?.operationDescriptors ?? []).flatMap { operation in
+        return (tool?.modelOperationDescriptors ?? []).flatMap { operation in
             operation.parameters.map { parameter in
                 ParameterCase(opString: operation.opString, parameter: parameter.name, aliases: parameter.aliases)
             }
@@ -100,7 +100,8 @@ struct SessionsPayloadReaderTests {
 
     @Test("the table of the parameters has each operation that has a parameter")
     func theTableHasEachOperation() {
-        let expected = SessionsTool.operations.filter { !$0.parameters.isEmpty }.map(\.opString)
+        let expected = SessionsTool.operations.filter { $0.exposure.includesTool && !$0.parameters.isEmpty }
+            .map(\.opString)
 
         #expect(Set(Self.parameterCases.map(\.opString)) == Set(expected))
     }

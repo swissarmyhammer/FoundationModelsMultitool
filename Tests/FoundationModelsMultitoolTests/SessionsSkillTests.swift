@@ -104,12 +104,12 @@ import Testing
         try skillText().matches(of: /tools\.sessions\.([A-Za-z]+)/).map { String($0.output.1) }
     }
 
-    /// The operation descriptors of a `sessions` tool over an empty
-    /// directory.
+    /// The operation descriptors that a model sees in a `sessions` tool over
+    /// an empty directory: the skill names no GraphQL-only operation.
     ///
-    /// - Returns: One descriptor for each operation of the tool.
+    /// - Returns: One descriptor for each operation that a model sees.
     private static func descriptors() throws -> [OperationDescriptor] {
-        try SessionsTool(directory: InMemorySessionDirectory()).operationDescriptors
+        try SessionsTool(directory: InMemorySessionDirectory()).modelOperationDescriptors
     }
 
     /// The problem of one example, or `nil` when the example names an

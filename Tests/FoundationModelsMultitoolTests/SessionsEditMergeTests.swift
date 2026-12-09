@@ -65,7 +65,7 @@ struct SessionsEditMergeTests {
 
     @Test("the tool has 23 operations, none of the five one-field operations, and no edit message")
     func theToolHasNoOneFieldOperation() throws {
-        let opStrings = SessionsTool.operations.map(\.opString)
+        let opStrings = SessionsTool.operations.filter(\.exposure.includesTool).map(\.opString)
 
         #expect(opStrings.count == Self.operationCount)
         #expect(Set(opStrings).isDisjoint(with: Self.removedOps))

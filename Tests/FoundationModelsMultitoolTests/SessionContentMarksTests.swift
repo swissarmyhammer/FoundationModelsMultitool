@@ -2,8 +2,9 @@
 // that give the content of a transcript or of a message, through
 // `GraphQLGate` (card 01M9BVKJY9BVE9ERWD154QHXKX): a field that gives the
 // content of a transcript runs `read session`, a field that gives the text of
-// a message to a session runs `read inbox`, and a field that gives the
-// content of the session of another agent runs `read external session`. Each
+// a message to a session runs `read message` and `read session`, and a field
+// that gives the content of the session of another agent runs `read external
+// session`. Each
 // such field runs its operation at each depth and in a fragment. A selection
 // with no content, for example `session(id:) { id }`, runs no read.
 //
@@ -24,8 +25,8 @@ struct SessionContentMarksTests {
     /// The op string of a read of the transcript of a session.
     private static let readSession = ReadSession.opString
 
-    /// The op string of a read of the messages to a session.
-    private static let readInbox = ReadInbox.opString
+    /// The op string of a read of the text of a message to a session.
+    private static let readMessage = ReadMessage.opString
 
     /// The op string of a read of the session of another agent.
     private static let readExternalSession = ReadExternalSession.opString
@@ -88,13 +89,20 @@ struct SessionContentMarksTests {
         #"mutation { continueExternalSession(input: { source: "codex", id: "x" }) { lastSummary } }"#,
     ].map { document in ContentCase(opString: readSession, document: document) }
 
-    /// Each field that gives the text of a message to a session, through each
-    /// root field that gives a message.
-    static let inboxCases = [
+    /// The documents that select the text of a message to a session, through
+    /// each root field that gives a message.
+    static let messageTextDocuments = [
         #"{ inbox(sessionId: "s") { text } }"#,
         #"{ message(id: "m", sessionId: "s") { text } }"#,
         #"mutation { updateMessage(input: { id: "m", sessionId: "s", read: true }) { text } }"#,
-    ].map { document in ContentCase(opString: readInbox, document: document) }
+    ]
+
+    /// Each field that gives the text of a message to a session, through each
+    /// root field that gives a message: it runs `read message`, and `read
+    /// session` too, so a rule on each one stops the text.
+    static let inboxCases = [readMessage, readSession].flatMap { opString in
+        messageTextDocuments.map { document in ContentCase(opString: opString, document: document) }
+    }
 
     /// Each field that gives the content of the session of another agent,
     /// through each root field that gives one.
@@ -134,11 +142,47 @@ struct SessionContentMarksTests {
         #expect(await Self.denialCode(of: document, denying: Self.readSession) == Self.denied)
     }
 
-    @Test("an inline fragment that selects the text of a message runs read inbox")
+    @Test("an inline fragment that selects the text of a message runs read message")
     func anInlineFragmentWithTheTextIsARead() async {
         let document = #"{ inbox(sessionId: "s") { ... on Message { text } } }"#
 
-        #expect(await Self.denialCode(of: document, denying: Self.readInbox) == Self.denied)
+        #expect(await Self.denialCode(of: document, denying: Self.readMessage) == Self.denied)
+    }
+
+    @Test("the text of a message has the fact read only: a read marks no message read")
+    func theTextOfAMessageIsARead() {
+        let operations = Self.sessions.fieldMarks["Message.text"]?.operations ?? []
+
+        #expect(Set(operations.flatMap(\.facts)) == [.read])
+    }
+
+    @Test("read message is a read-only operation of GraphQL only")
+    func readMessageIsAGraphQLOnlyRead() throws {
+        let tool = try SessionsTool(directory: InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) }))
+        let readMessage = tool.operationDescriptors.first { $0.opString == Self.readMessage }
+
+        #expect(readMessage?.exposure == .graphQL && readMessage?.isReadOnly == true)
+    }
+
+    @Test("perform of read message gives the text of a message and marks it not read")
+    func performOfReadMessageGivesTheTextAndMarksNothing() async throws {
+        let directory = InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) })
+        let sender = SessionsToolFixtures.summary()
+        let target = SessionsToolFixtures.summary()
+        directory.register(sender)
+        directory.register(target)
+        let text = "Please look at the failing test."
+        _ = try await directory.send(
+            OutgoingSessionMessage(from: .session(sender.id), to: .session(target.id), text: text))
+        let message = try #require(try await directory.inbox(of: target.id, markRead: false).first)
+        let tool = try SessionsTool(directory: directory)
+
+        let output = try await tool.perform(
+            SessionsToolFixtures.payload(
+                Self.readMessage, [("id", message.id.description), ("sessionId", target.id.ulidString)]))
+
+        #expect(output.contains(text), "output was: \(output)")
+        #expect(try await directory.inbox(of: target.id, markRead: false).count == 1)
     }
 
     @Test("session(id:) { id } runs no read session")
@@ -149,12 +193,12 @@ struct SessionContentMarksTests {
         #expect(await Self.denialCode(of: document, denying: Self.readSession) == nil)
     }
 
-    @Test("inbox(sessionId:) { id } runs no read inbox")
+    @Test("inbox(sessionId:) { id } runs no read message")
     func theFactsOfAMessageAreNoRead() async throws {
         let document = #"{ inbox(sessionId: "s") { id sentAt isRead } }"#
         try FileContentMarksTests.requireValid(document, on: Self.sessions)
 
-        #expect(await Self.denialCode(of: document, denying: Self.readInbox) == nil)
+        #expect(await Self.denialCode(of: document, denying: Self.readMessage) == nil)
     }
 
     @Test("externalSessions { sessions { title } } runs no read external session")

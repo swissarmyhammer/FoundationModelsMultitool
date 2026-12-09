@@ -227,7 +227,7 @@ extension ReadInbox {
     /// - Returns: The summary of each sending session that the directory
     ///   knows, by its id.
     /// - Throws: The error of `summary(of:)`.
-    private static func senderSummaries(
+    static func senderSummaries(
         of messages: [SessionMessage], in directory: any SessionDirectory
     ) async throws -> [ULID: SessionSummary] {
         var summaries: [ULID: SessionSummary] = [:]
