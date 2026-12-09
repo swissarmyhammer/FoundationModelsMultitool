@@ -1,5 +1,5 @@
-// `FolderEntryWatch` — a watch of a folder that ends when a new file is in
-// the folder.
+// `FolderEntryWatch` — a watch of a folder that ends when the folder holds a
+// file whose name has a suffix, or when the folder does not read.
 //
 // A test that must know that the code under test made a file waits on this
 // watch, and not on a poll of the folder. The watch is an event of the
