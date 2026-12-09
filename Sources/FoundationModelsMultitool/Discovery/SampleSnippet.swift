@@ -15,8 +15,9 @@ public struct SampleSnippetConfig: Sendable {
     ///
     /// Bounded because the gate feeds every failure back into the same session
     /// as its next turn. Without a ceiling, a generator that cannot satisfy
-    /// the gate would keep being asked; with one, discovery falls back to the
-    /// signatures alone.
+    /// the gate would keep being asked; with one, discovery gives the
+    /// signatures and the note of the attempts
+    /// (``SampleSnippet/exhaustedNote(attempts:lastFailure:)``).
     public static let defaultAttemptLimit = 3
 
     /// The model that writes the snippet.

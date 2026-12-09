@@ -199,17 +199,16 @@ private struct ScalarValues {
 
     /// Whether one of `patterns` is inside one of `texts`.
     ///
-    /// A pattern longer than the longest text cannot be inside a text, thus
-    /// the automaton holds only the patterns that can fit. A large value that
-    /// a call returned then costs no states when the answer is short.
+    /// The automaton holds only the patterns that can fit in a text
+    /// (``PatternSet/patterns(_:thatFitIn:)``). A large value that a call
+    /// returned then costs no states when the answer is short.
     ///
     /// - Parameters:
     ///   - patterns: the values to find.
     ///   - texts: the values to read.
     /// - Returns: `true` when a text holds a pattern.
     private static func anyPattern(of patterns: Set<String>, isIn texts: Set<String>) -> Bool {
-        guard let longest = texts.map(\.utf8.count).max() else { return false }
-        let automaton = PatternSet(patterns.filter { $0.utf8.count <= longest })
+        let automaton = PatternSet(PatternSet.patterns(patterns, thatFitIn: texts))
         return texts.contains(where: automaton.isAnyPattern(in:))
     }
 

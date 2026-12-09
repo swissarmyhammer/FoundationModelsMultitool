@@ -45,6 +45,19 @@ struct PatternSet {
         linkFailures()
     }
 
+    /// The patterns that can be inside one of `texts`: each pattern whose
+    /// UTF-8 length is at most the length of the longest text. A longer
+    /// pattern cannot be inside a text, thus it needs no state.
+    ///
+    /// - Parameters:
+    ///   - patterns: The texts to find.
+    ///   - texts: The texts to read.
+    /// - Returns: The patterns that fit, or none when there is no text.
+    static func patterns(_ patterns: some Sequence<String>, thatFitIn texts: some Sequence<String>) -> [String] {
+        guard let longest = texts.map(\.utf8.count).max() else { return [] }
+        return patterns.filter { $0.utf8.count <= longest }
+    }
+
     /// Whether one of the patterns is inside `text`.
     ///
     /// - Parameter text: The text to read.

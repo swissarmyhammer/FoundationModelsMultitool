@@ -201,6 +201,17 @@ struct FilesGraphSearchTests {
         #expect(result["files"] as? [String] == ["kept.txt"])
     }
 
+    @Test("grep names a binary file in skipped, with its reason")
+    func grepNamesASkippedFile() async throws {
+        let setup = Setup()
+        try setup.write("bin.dat", data: Data("needle\u{0}\n".utf8))
+
+        let reply = try await setup.run(#"{ grep(pattern: "needle") { skipped { count files { file reason } } } }"#)
+
+        let skipped = try #require(try reply.object("grep")["skipped"] as? [String: Any], "\(reply.messages)")
+        #expect(skipped["files"] as? [[String: String]] == [["file": "bin.dat", "reason": "binary"]])
+    }
+
     // MARK: - glob
 
     @Test("glob gives the files whose path matches the pattern, as the glob verb does")

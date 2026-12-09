@@ -467,7 +467,7 @@ import Testing
 
     // MARK: Binary skip
 
-    /// A file whose first bytes hold a NUL is binary and is skipped.
+    /// A file with a NUL byte is binary and is skipped.
     @Test func binaryFileIsSkipped() async throws {
         let root = Self.makeDirectory()
         try Self.writeBytes(
@@ -504,7 +504,7 @@ import Testing
         let result = try await Self.makeVerb(root: root)
             .call(arguments: GrepArguments(pattern: "match", contextLines: 0))
 
-        #expect(result.matchCount == 0)
+        #expect(result.skipped?.files.map(\.reason) == [GrepSkipReason.binary.rawValue])
     }
 
     /// `skipped` names each file that grep did not search, with its reason.
@@ -542,12 +542,37 @@ import Testing
         let root = Self.makeDirectory()
         let file = try Self.write("closed.txt", in: root, contents: "match\n")
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+        defer { Self.reopen(file) }
 
         let result = try await Self.makeVerb(root: root)
             .call(arguments: GrepArguments(pattern: "match"))
 
         #expect(result.skipped?.files.map { "\($0.file) \($0.reason)" } == ["closed.txt unreadable"])
+    }
+
+    /// A path that names a file that cannot be read gives a correction that
+    /// names it.
+    @Test func anUnreadableFileNamedDirectlyGivesACorrection() async throws {
+        let root = Self.makeDirectory()
+        let file = try Self.write("closed.txt", in: root, contents: "match\n")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        defer { Self.reopen(file) }
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GrepArguments(pattern: "match", path: "closed.txt"))
+
+        #expect(result.correction?.contains("closed.txt") == true)
+    }
+
+    /// The mode that gives the owner the read and the write of a file again,
+    /// so the cleanup of the folder can remove it.
+    private static let readWriteMode = 0o600
+
+    /// Gives the owner the read and the write of a file again.
+    ///
+    /// - Parameter file: The file that a test closed.
+    private static func reopen(_ file: URL) {
+        try? FileManager.default.setAttributes([.posixPermissions: readWriteMode], ofItemAtPath: file.path)
     }
 
     /// A search that skips no file has no `skipped`.

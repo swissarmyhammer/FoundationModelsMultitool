@@ -420,32 +420,48 @@ import Testing
         )
     }
 
-    /// A line that is near the find of ``elevenNearMissPair`` and is not a
-    /// match: 15 of its 20 characters are the same.
-    private static let nearMissLine = "bbbbbaaaaaaaaaaaaaaa"
+    /// The length of the find of ``onePagePlusOneNearMissPair``.
+    private static let nearMissFindLength = 20
+
+    /// The characters of ``nearMissLine`` that are not in the find.
+    private static let nearMissDifferenceLength = 5
+
+    /// A line that is near the find of ``onePagePlusOneNearMissPair`` and is
+    /// not a match: most of its characters are the same.
+    private static let nearMissLine =
+        String(repeating: "b", count: nearMissDifferenceLength)
+        + String(repeating: "a", count: nearMissFindLength - nearMissDifferenceLength)
 
     /// A find that each ``nearMissLine`` is near.
-    private static let elevenNearMissPair = EditEngine.Pair(find: String(repeating: "a", count: 20), replace: "X")
+    private static let onePagePlusOneNearMissPair = EditEngine.Pair(
+        find: String(repeating: "a", count: nearMissFindLength), replace: "X")
 
-    @Test func elevenNearMissesGiveOnePageAndTheCountOfTheRest() {
-        let lineCount = ListPaging.defaultSize + 1
-        let content = String(repeating: Self.nearMissLine + "\n", count: lineCount)
+    /// The number of near lines in ``onePagePlusOneNearMissResolution()``.
+    private static let onePagePlusOneLineCount = ListPaging.defaultSize + 1
 
-        let resolution = EditEngine.resolve(Self.elevenNearMissPair, in: content)
+    /// The resolution of ``onePagePlusOneNearMissPair`` in a content of one
+    /// page of near lines and one more.
+    ///
+    /// - Returns: The resolution.
+    private static func onePagePlusOneNearMissResolution() -> EditEngine.Resolution {
+        let content = String(repeating: nearMissLine + "\n", count: onePagePlusOneLineCount)
+        return EditEngine.resolve(onePagePlusOneNearMissPair, in: content)
+    }
+
+    @Test func onePagePlusOneNearMissGiveOnePageAndTheCountOfTheRest() {
+        let resolution = Self.onePagePlusOneNearMissResolution()
 
         guard case .noMatch(let nearMisses, let notShown) = resolution else {
             Issue.record("expected noMatch, got \(resolution)")
             return
         }
-        #expect("\(nearMisses.count) \(notShown)" == "\(ListPaging.defaultSize) 1")
+        let expected = "\(ListPaging.defaultSize) \(Self.onePagePlusOneLineCount - ListPaging.defaultSize)"
+        #expect("\(nearMisses.count) \(notShown)" == expected)
     }
 
-    @Test func elevenNearMissesGiveAnOutcomeNoteWithTheCountOfTheRest() {
-        let lineCount = ListPaging.defaultSize + 1
-        let content = String(repeating: Self.nearMissLine + "\n", count: lineCount)
-
-        let resolution = EditEngine.resolve(Self.elevenNearMissPair, in: content)
-        let outcome = EditOutcomeProjection.outcome(for: resolution, find: Self.elevenNearMissPair.find)
+    @Test func onePagePlusOneNearMissGiveAnOutcomeNoteWithTheCountOfTheRest() {
+        let outcome = EditOutcomeProjection.outcome(
+            for: Self.onePagePlusOneNearMissResolution(), find: Self.onePagePlusOneNearMissPair.find)
 
         #expect(outcome.note?.hasPrefix("Not shown: 1 more near miss,") == true)
     }

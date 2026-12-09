@@ -17,6 +17,12 @@
 // a drifted `find` to the same byte span. Parity is pinned by golden
 // vectors generated from the Rust crate
 // (`Tests/FoundationModelsMultitoolTests/FilesGoldens/edit-match-golden.json`).
+//
+// One difference is on purpose: the Rust crate keeps 3 near-misses
+// (`MAX_NEAR_MISSES`, with no source), and a no-match verdict here keeps one
+// page of `ListPaging` and counts the rest, because a cut is never silent.
+// The near list of the golden case `anchor_non_unique_first_line` is thus
+// not Rust output: it has each of its 6 near-misses.
 
 import Foundation
 import FoundationModelsExtras

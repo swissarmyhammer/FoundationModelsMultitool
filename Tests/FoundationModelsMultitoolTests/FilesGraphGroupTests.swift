@@ -184,6 +184,17 @@ struct FilesGraphGroupTests {
         #expect(items.map { [$0["path"] as? String, ($0["line"] as? Int).map(String.init)] } == [["a.txt", "1"]])
     }
 
+    @Test("search names a binary file in skipped, with its reason")
+    func searchNamesASkippedFile() async throws {
+        let setup = Setup()
+        try setup.write("bin.dat", data: Data("needle\u{0}\n".utf8))
+
+        let reply = try await setup.run(#"{ search(query: "needle") { skipped { count files { file reason } } } }"#)
+
+        let skipped = try #require(try reply.object("search")["skipped"] as? [String: Any], "\(reply.messages)")
+        #expect(skipped["files"] as? [[String: String]] == [["file": "bin.dat", "reason": "binary"]])
+    }
+
     @Test("search gives the number of the hits of the whole search")
     func searchGivesTheTotal() async throws {
         let setup = Setup()

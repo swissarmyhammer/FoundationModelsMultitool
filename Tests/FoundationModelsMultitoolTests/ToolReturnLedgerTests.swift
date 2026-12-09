@@ -150,9 +150,12 @@ struct ToolReturnLedgerTests {
     /// is inside another one.
     private static let firstManyValue = 1000
 
-    /// The last of ``manyValues``: the 513th value, one past the 512 values
-    /// that bounded the ledger before.
-    private static let lastManyValue = 1512
+    /// The most values that the ledger compared before, on either side.
+    private static let formerRecordedValueBound = 512
+
+    /// The last of ``manyValues``: one past the values that bounded the
+    /// ledger before.
+    private static let lastManyValue = firstManyValue + formerRecordedValueBound
 
     /// The values of the tests of many values, more than the ledger held
     /// before.
@@ -198,9 +201,12 @@ struct ToolReturnLedgerTests {
 
     // MARK: - Large values and Unicode forms
 
-    /// The length of the large recorded value: far longer than the answer.
-    private static let largeValueLength = 1_000_000
+    /// The length of each large value: far longer than a short answer.
+    private static let largeValueLength = 100_000
 
+    /// It passes on the old ledger too, which held one value under its
+    /// bound. It pins the answer of the length filter of the automaton:
+    /// the filter leaves out a pattern that cannot fit, and the notice stays.
     @Test("a large recorded value beside a short answer that carries none of it gets the notice")
     func aLargeRecordedValueBesideAShortAnswerGetsTheNotice() async throws {
         let ledger = ToolReturnLedger()
@@ -209,6 +215,26 @@ struct ToolReturnLedgerTests {
         #expect(ledger.notice(forReturnValue: .string("done")) != nil)
     }
 
+    @Test("the automaton of a short answer holds no pattern that is longer than the answer")
+    func aPatternLongerThanEachTextIsLeftOut() {
+        let long = String(repeating: "x", count: Self.largeValueLength)
+
+        #expect(PatternSet.patterns([long, "do"], thatFitIn: ["done"]) == ["do"])
+    }
+
+    /// Each side is large and they share no text: each automaton holds the
+    /// whole of its side, and the notice still comes.
+    @Test("a large recorded value beside a large answer that shares no text gets the notice")
+    func twoLargeValuesThatShareNoTextGetTheNotice() async throws {
+        let ledger = ToolReturnLedger()
+        ledger.record(.string(String(repeating: "x", count: Self.largeValueLength)))
+
+        #expect(ledger.notice(forReturnValue: .string(String(repeating: "y", count: Self.largeValueLength))) != nil)
+    }
+
+    /// It passes on the old ledger too: `String.contains` compared by
+    /// canonical equivalence. It pins the NFC form of the values, which the
+    /// byte automaton needs.
     @Test("an answer that has a recorded value in another Unicode normal form carries it")
     func anotherNormalFormOfTheValueIsCarried() async throws {
         let ledger = ToolReturnLedger()

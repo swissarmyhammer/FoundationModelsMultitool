@@ -199,11 +199,26 @@ struct SampleSnippetTests {
 
     @Test("the feedback of a snippet that does not parse is exactly the engine message, the fix and the envelope")
     func theFeedbackOfASyntaxErrorIsExact() async throws {
-        let (_, _, calls) = try await Self.generate(replies: ["```js\nreturn x +;\n```", Self.goodSnippet])
+        let snippet = "return x +;"
+        let (_, _, calls) = try await Self.generate(replies: ["```js\n\(snippet)\n```", Self.goodSnippet])
 
-        let feedback = try #require(calls[1].prompt)
-        #expect(feedback.hasPrefix("That snippet does not parse. JavaScript reported: "))
-        #expect(feedback.hasSuffix(" Fix it. \(Self.envelope)"))
+        let reported = try #require(Self.syntaxError(of: snippet))
+        #expect(
+            calls[1].prompt
+                == "That snippet does not parse. JavaScript reported: \(reported) Fix it. \(Self.envelope)")
+    }
+
+    /// The message of the syntax check of `snippet`, as the engine gives it.
+    ///
+    /// - Parameter snippet: the snippet to check.
+    /// - Returns: the description of the error, or `nil` when it parses.
+    static func syntaxError(of snippet: String) -> String? {
+        do {
+            try JSCInterpreter().checkSyntax(of: snippet)
+            return nil
+        } catch {
+            return (error as? InterpreterError)?.description ?? String(describing: error)
+        }
     }
 
     @Test("the feedback of an invented path is exactly the path, the real paths and the envelope")
@@ -220,12 +235,15 @@ struct SampleSnippetTests {
 
     @Test("the feedback of a failed dry run is exactly the thrown message, the fix and the envelope")
     func theFeedbackOfADryRunFailureIsExact() async throws {
-        let (_, _, calls) = try await Self.generate(
-            replies: ["```js\nconst trip = await tools.getCities({});\nreturn trip.itinerary;\n```", Self.goodSnippet])
+        let snippet = "const trip = await tools.getCities({});\nreturn trip.itinerary;"
+        let (_, _, calls) = try await Self.generate(replies: ["```js\n\(snippet)\n```", Self.goodSnippet])
 
-        let feedback = try #require(calls[1].prompt)
-        #expect(feedback.hasPrefix("That snippet failed when its calls were checked against the declared signatures: "))
-        #expect(feedback.hasSuffix(" Fix it. \(Self.envelope)"))
+        let thrown = try #require(
+            await TypedMockDryRun.apiUsageFailure(in: snippet, against: try Self.entries(), using: JSCInterpreter()))
+        #expect(
+            calls[1].prompt
+                == "That snippet failed when its calls were checked against the declared signatures: \(thrown) "
+                + "Fix it. \(Self.envelope)")
     }
 
     @Test("the four feedback messages are distinct, so each failure kind is legible on its own")
@@ -247,13 +265,20 @@ struct SampleSnippetTests {
 
     // MARK: - Never blocking discovery
 
+    /// The replies past the attempt limit that the script of
+    /// ``alwaysFailingGeneratorGivesUpAtTheAttemptLimit()`` holds, so a loop
+    /// that does not stop at the limit would get them.
+    static let repliesPastTheLimit = 2
+
     @Test("an always-failing generator gives up at the attempt limit instead of looping")
     func alwaysFailingGeneratorGivesUpAtTheAttemptLimit() async throws {
         let noFence = "I cannot write that."
-        let (sample, _, calls) = try await Self.generate(replies: [noFence, noFence, noFence, noFence, noFence])
+        let replies = Array(
+            repeating: noFence, count: SampleSnippetConfig.defaultAttemptLimit + Self.repliesPastTheLimit)
+        let (sample, _, calls) = try await Self.generate(replies: replies)
 
         #expect(sample == nil)
-        #expect(calls.count == 3)
+        #expect(calls.count == SampleSnippetConfig.defaultAttemptLimit)
     }
 
     @Test("running out of attempts gives a note with the count of attempts and the last failure")

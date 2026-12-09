@@ -59,13 +59,19 @@ enum GrepSkipReason: String, CaseIterable, Encodable, Sendable {
     /// The file cannot be read.
     case unreadable
 
+    /// What the reason says about the file: the one text of each reason,
+    /// which ``described`` and ``correction(path:)`` both give.
+    var meaning: String {
+        switch self {
+        case .binary: "it has a NUL byte"
+        case .notUTF8: "it is not UTF-8 text"
+        case .unreadable: "it cannot be read"
+        }
+    }
+
     /// The reason as a caller reads it: the raw value, and what it means.
     var described: String {
-        switch self {
-        case .binary: "binary (it has a NUL byte)"
-        case .notUTF8: "notUTF8 (it is not UTF-8 text)"
-        case .unreadable: "unreadable (it cannot be read)"
-        }
+        "\(rawValue) (\(meaning))"
     }
 
     /// Each reason as a caller reads it, in the order of the cases: the one
@@ -81,11 +87,8 @@ enum GrepSkipReason: String, CaseIterable, Encodable, Sendable {
     ///   ``GrepMatch/file``.
     /// - Returns: The correction.
     func correction(path: String) -> String {
-        switch self {
-        case .binary: "The file is binary (it has a NUL byte), and grep searches only text: \(path)"
-        case .notUTF8: "The file is not UTF-8 text, and grep searches only UTF-8 text: \(path)"
-        case .unreadable: "The file cannot be read, thus grep cannot search it: \(path)"
-        }
+        "grep did not search the file, because \(meaning) (\(rawValue)). grep searches only UTF-8 text that "
+            + "it can read: \(path)"
     }
 }
 
