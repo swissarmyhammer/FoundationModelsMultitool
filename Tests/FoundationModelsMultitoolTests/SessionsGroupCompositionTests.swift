@@ -149,7 +149,7 @@ struct SessionsGroupCompositionTests {
             #"mutation { sessions { start(input: {message: "\#(Self.firstMessage)"}) { id } } }"#,
             on: try Setup().composed(), viewer: Self.clientViewer)
 
-        #expect(response.firstCode == GraphQLToolkitError.graphQLValidationFailed(detail: "").code)
+        #expect(response.firstCode == GraphQLReply.validationFailedCode)
     }
 
     // MARK: - The strict names
@@ -161,7 +161,7 @@ struct SessionsGroupCompositionTests {
         let response = try await ComposedGraphQLReleaseTests.run(
             #"mutation { sessions { delete(input: {id: "\#(setup.id)"}) { id } } }"#, on: try setup.composed())
 
-        #expect(response.firstCode == GraphQLToolkitError.graphQLValidationFailed(detail: "").code)
+        #expect(response.firstCode == GraphQLReply.validationFailedCode)
     }
 
     @Test("the correction of sessions { delete } names trash")
@@ -171,7 +171,9 @@ struct SessionsGroupCompositionTests {
         let response = try await ComposedGraphQLReleaseTests.run(
             #"mutation { sessions { delete(input: {id: "\#(setup.id)"}) { id } } }"#, on: try setup.composed())
 
-        #expect(response.firstCorrection?.contains(GraphQLCatalogGroup.Standard.trash) == true)
+        let realNames = GraphQLReply.names(in: response.firstCorrection ?? "")
+
+        #expect(realNames.contains(GraphQLCatalogGroup.Standard.trash), "names: \(realNames)")
     }
 
     @Test("sessions { delete } trashes no session")
@@ -190,18 +192,20 @@ struct SessionsGroupCompositionTests {
         let response = try await ComposedGraphQLReleaseTests.run(
             "{ sessions { listSessions { items { id } } } }", on: try Setup().composed())
 
-        let realNames = response.firstCorrection?.components(separatedBy: "are: ").last?
-            .trimmingCharacters(in: CharacterSet(charactersIn: ".")).components(separatedBy: ", ")
+        let realNames = GraphQLReply.names(in: response.firstCorrection ?? "")
 
-        #expect(realNames?.contains("list") == true, "correction was: \(response.firstCorrection ?? "none")")
+        #expect(realNames.contains(GraphQLCatalogGroup.Standard.list), "names: \(realNames)")
     }
 
     @Test("sessions { trash }, the exact name, trashes the session")
     func trashRuns() async throws {
         let setup = Setup()
 
-        let response = try await ComposedGraphQLReleaseTests.run(
-            #"mutation { sessions { trash(input: {id: "\#(setup.id)"}) { id } } }"#, on: try setup.composed())
+        let composed = try setup.composed()
+        let response = try await SessionsToolFixtures.asCaller(in: setup.directory) { _ in
+            try await ComposedGraphQLReleaseTests.run(
+                #"mutation { sessions { trash(input: {id: "\#(setup.id)"}) { id } } }"#, on: composed)
+        }
 
         #expect(
             Self.group(of: response)?.dictionary?["trash"]?.dictionary?["id"]?.string == setup.id,

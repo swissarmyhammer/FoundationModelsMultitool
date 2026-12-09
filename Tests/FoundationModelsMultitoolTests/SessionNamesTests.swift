@@ -64,7 +64,6 @@ struct SessionNamesTests {
             "to": ["address", "target", "recipient"],
             "message": ["text", "content", "body"],
             "inReplyTo": ["messageId", "replyTo"],
-            "sessionId": ["sessionID", "session"],
         ])
 
     /// The table of the noun `externalSession`.

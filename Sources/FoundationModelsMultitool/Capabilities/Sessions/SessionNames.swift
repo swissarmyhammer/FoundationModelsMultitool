@@ -121,13 +121,12 @@ enum SessionNames {
         singular: "session", plural: "sessions", trash: true, trashIdentity: .itemID)
 
     /// The table of the noun `message`. `id` is the key of a message, so it
-    /// is no alias of `inReplyTo`. `sessionId` is the session that got the
-    /// message, in the operation `read message`.
+    /// is no alias of `inReplyTo`.
     static let message = NounAliasTable(
         singular: "message", plural: "messages",
         parameters: [
             "to": ["address", "target", "recipient"], "message": ["text", "content", "body"],
-            "inReplyTo": ["messageId", "replyTo"], "sessionId": ["sessionID", "session"],
+            "inReplyTo": ["messageId", "replyTo"],
         ])
 
     /// The name of the root field that gives one message to a session. The

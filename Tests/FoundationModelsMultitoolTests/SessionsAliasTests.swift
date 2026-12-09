@@ -217,6 +217,16 @@ struct SessionsAliasTests {
         #expect(try query.object("session")["id"] as? String == setup.id)
     }
 
+    @Test("a mutation of the endpoint takes the id of a session by its real name")
+    func theEndpointTakesTheIDInAMutation() async throws {
+        let setup = try Setup()
+
+        let mutation = try await setup.run(
+            "mutation { updateSession(input: {id: \(Self.idPlaceholder), pinned: true}) { id } }")
+
+        #expect(try mutation.object("updateSession")["id"] as? String == setup.id)
+    }
+
     @Test("the filter of the sessions takes the names of the endpoint in the tool")
     func theToolFilterTakesTheNamesOfTheEndpoint() async throws {
         let setup = try Setup()

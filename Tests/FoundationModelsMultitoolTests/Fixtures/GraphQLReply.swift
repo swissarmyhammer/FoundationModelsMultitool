@@ -101,13 +101,31 @@ struct GraphQLReply {
 
     /// Tells if the response refuses a wrong name of the document with a
     /// correction that names a real name: each error has the code
-    /// ``validationFailedCode``, and a correction holds `name`. A document is
+    /// ``validationFailedCode``, and a correction gives `name` in its
+    /// "Did you mean" sentence or in its list of the real names. A document is
     /// strict, so the endpoint does not rewrite the wrong name.
     ///
     /// - Parameter name: The real name that the correction gives.
     /// - Returns: `true` for such a refusal.
     func refusesWrongName(correctingTo name: String) -> Bool {
         !codes.isEmpty && codes.allSatisfy { code in code == Self.validationFailedCode }
-            && corrections.contains { correction in correction.contains(name) }
+            && corrections.contains { correction in Self.names(in: correction).contains(name) }
+    }
+
+    /// Gives the real names that a correction gives: each quoted name of its
+    /// "Did you mean" sentence, and each name of its lists of the real names
+    /// ("The fields of Note are: id, title."). The wrong name of the
+    /// statement ("Note has no field "titel".") is not in the result.
+    ///
+    /// - Parameter correction: The `extensions.correction` of an error.
+    /// - Returns: The real names, in the order of the text.
+    static func names(in correction: String) -> [String] {
+        let suggested = correction.matches(of: /Did you mean ([^?]+)\?/).flatMap { match in
+            match.output.1.matches(of: /"([^"]+)"/).map { String($0.output.1) }
+        }
+        let listed = correction.matches(of: /are: ([^.]*)\./).flatMap { match in
+            match.output.1.components(separatedBy: ", ")
+        }
+        return suggested + listed
     }
 }

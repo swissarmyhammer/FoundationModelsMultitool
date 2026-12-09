@@ -64,7 +64,7 @@ struct SessionsGraphProvenanceTests {
 
     /// ``sessionsWithSourceTitleQuery`` with the old name `source_title` for
     /// `sourceTitle`.
-    private static let sessionsWithSourceTitleAliasQuery = """
+    private static let sessionsWithSourceTitleOldNameQuery = """
         { sessions { items { id importedFrom { source_title } } } }
         """
 
@@ -222,7 +222,7 @@ struct SessionsGraphProvenanceTests {
         let setup = Setup()
         _ = try await setup.importSession(with: Self.titledProvenance)
 
-        let reply = try await setup.run(Self.sessionsWithSourceTitleAliasQuery)
+        let reply = try await setup.run(Self.sessionsWithSourceTitleOldNameQuery)
 
         #expect(reply.refusesWrongName(correctingTo: "sourceTitle"), "errors: \(reply.messages)")
     }

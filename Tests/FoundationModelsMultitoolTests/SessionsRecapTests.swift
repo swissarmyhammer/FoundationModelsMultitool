@@ -37,9 +37,9 @@ struct SessionsRecapTests {
     /// The `session` query of the recap facts of one session.
     private static let recapQuery = "query($id: ID!) { session(id: $id) { recap recapAt } }"
 
-    /// The `session` query of the recap facts of one session, with the
-    /// aliases of the two fields.
-    private static let recapAliasQuery = "query($id: ID!) { session(id: $id) { sessionRecap recapTime } }"
+    /// The `session` query of the recap facts of one session, with the old
+    /// names `sessionRecap` and `recapTime` of the two fields.
+    private static let recapOldNamesQuery = "query($id: ID!) { session(id: $id) { sessionRecap recapTime } }"
 
     /// The "Recap:" line of `check session` for a session with no recap,
     /// then the start of the next line.
@@ -138,7 +138,7 @@ struct SessionsRecapTests {
     func theOldNamesAreRefused() async throws {
         let setup = try Setup(recap: Self.recap)
 
-        let reply = try await GraphQLReply.run(Self.recapAliasQuery, variables: setup.variables, on: setup.graph)
+        let reply = try await GraphQLReply.run(Self.recapOldNamesQuery, variables: setup.variables, on: setup.graph)
 
         #expect(
             reply.refusesWrongName(correctingTo: "recap") && reply.refusesWrongName(correctingTo: "recapAt"),

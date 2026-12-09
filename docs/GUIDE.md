@@ -617,9 +617,9 @@ endpoint takes the name of each field alone:
 | none | none | `Subscription.changes` |
 
 - The key of a server is `id`. The tool also takes the aliases `name`,
-  `mcpServerName`, `mcpServerId`, `mcpServerID` and `server`; the endpoint takes
-  `id` only. Its value is the name of the server,
-  and the item gives it also as `name`. `server` is another name of the noun:
+  `mcpServerName`, `mcpServerId`, `mcpServerID` and `server`. The endpoint
+  takes `id` only. Its value is the name of the server, and the item gives it
+  also as `name`. `server` is another name of the noun:
   `add server` is `add mcp server`.
 - A rename is `edit mcp server` or `updateMCPServer` with `newName`, which has the
   alias `newId` in the tool.
@@ -790,8 +790,9 @@ These are the operations that a session has as each catalog noun has them:
   in the Trash, with their subagent sessions. An empty list of `ids` is
   `INVALID_SESSION`. `Mutation.emptyTrash` gives
   `EmptyTrashPayload { count, ids }`. The operation `empty trash` takes the
-  alias `id` for `ids` in the tool; the input field `ids` takes no alias. The `id` of a restore and each id of an empty of the Trash look at the
-  sessions in the Trash for a short id and a slug.
+  alias `id` for `ids` in the tool. The input field `ids` takes no alias. The
+  `id` of a restore and each id of an empty of the Trash look at the sessions
+  in the Trash for a short id and a slug.
 - The state of a session in the Trash is `trashed` in the tool and `TRASHED` in
   the endpoint, and `Session.trashedAt` gives the time of the trash. `list
   sessions` with the state `trashed` and `Query.sessions` with the filter
@@ -816,9 +817,9 @@ These are the operations that a session has as each catalog noun has them:
 - `Mutation.startSession` is the old form of `addSession`. Its input has
   `agentId` and `cwd`.
 
-The `path` of `export session` and of `Session.export` takes the names of a
-file of the files that it has not already: `filePath` and `pathname`, after
-`file` and `fileName`. A folder (`dir`, `directory`, `folder`, `dirpath`) is not
+The `path` of `export session` takes the names of a file of the files that it
+has not already, in the tool: `filePath` and `pathname`, after `file` and
+`fileName`. `Session.export` takes `path` only. A folder (`dir`, `directory`, `folder`, `dirpath`) is not
 the file of an export. A call must name `export session` in `op`: the tool does
 not infer a write from the keys of a call.
 
@@ -931,7 +932,6 @@ each argument and input field alone:
 | a message | `to` | `address`, `target`, `recipient` |
 | a message | `message` | `text`, `content`, `body` |
 | a message | `inReplyTo` | `messageId`, `replyTo` |
-| a message | `sessionId` | `sessionID`, `session` |
 | an external session | `source` | `agent`, `from` |
 | an external session | `id` | `sourceId`, `sourceID` |
 | an external session | `folder` | `cwd` |

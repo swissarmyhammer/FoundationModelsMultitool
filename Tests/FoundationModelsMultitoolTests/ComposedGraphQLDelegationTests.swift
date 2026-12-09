@@ -29,9 +29,6 @@ struct ComposedGraphQLDelegationTests {
         let extensions: Map?
     }
 
-    /// The code of the error of a document that fails validation.
-    private static let validationFailedCode = GraphQLToolkitError.graphQLValidationFailed(detail: "").code
-
     /// The probe of the case.
     let probe = CompositionProbe()
 
@@ -412,7 +409,7 @@ struct ComposedGraphQLDelegationTests {
         ).makeAsyncIterator()
         let event = try JSONDecoder().decode(Response.self, from: Data(try #require(try await events.next()).utf8))
 
-        #expect(event.errors?.first?["extensions", "code"] == .string(Self.validationFailedCode))
+        #expect(event.errors?.first?["extensions", "code"] == .string(GraphQLReply.validationFailedCode))
     }
 
     // MARK: - Feeds
@@ -521,7 +518,7 @@ struct ComposedGraphQLDelegationTests {
     func nearMissNameFailsValidation() async throws {
         let errors = try await response(#"mutation { notes { create(input: {title: "x"}) { id } } }"#).errors
 
-        #expect(errors?.map { error in error["extensions", "code"] } == [.string(Self.validationFailedCode)])
+        #expect(errors?.map { error in error["extensions", "code"] } == [.string(GraphQLReply.validationFailedCode)])
     }
 
     @Test("the correction of a near-miss name of a group field lists the real fields of the group")
