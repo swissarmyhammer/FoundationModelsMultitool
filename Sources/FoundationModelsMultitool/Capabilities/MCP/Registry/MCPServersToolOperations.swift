@@ -422,8 +422,9 @@ extension EditMCPServer {
     verb: "trash", noun: "mcp server",
     description: """
         Move one MCP server with all its settings from this Mac to the Trash. It deletes nothing: restore mcp \
-        server puts it back. To keep it in the list, use disable mcp server. Sessions that run now do not change.
-        """, facts: [.change], exposure: .both)
+        server puts it back. To keep it in the list, use disable mcp server. Each session that runs now disconnects \
+        the server at once.
+        """, facts: [.change, .network], exposure: .both)
 struct TrashMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -440,7 +441,7 @@ extension TrashMCPServer {
         await context.answer {
             let record = try await context.registry.trash(named: id, at: context.registry.now())
             return "Moved MCP server \(record.item.name) to the Trash, trashID \(record.trashID). "
-                + "\(RestoreMCPServer.opString) puts it back.\n\(MCPServersToolText.nextSession)"
+                + "\(RestoreMCPServer.opString) puts it back.\n\(MCPServersToolText.trashApplies(in: context.registry))"
         }
     }
 }
@@ -451,8 +452,9 @@ extension TrashMCPServer {
     verb: "restore", noun: "mcp server",
     description: """
         Put one MCP server back from the Trash, at its old place in the list. Give trashID when the Trash has more \
-        than one record of the name.
-        """, facts: [.change], exposure: .both)
+        than one record of the name. When the host gives its running sessions and the server is on, a session that \
+        runs now and had the server makes a new connect; a server that is off stays disconnected.
+        """, facts: [.change, .network], exposure: .both)
 struct RestoreMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -471,7 +473,8 @@ extension RestoreMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let server = try await context.registry.restore(named: id, trashID: trashID)
-            return "Put back MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.nextSession)"
+            return "Put back MCP server \(MCPServersToolText.line(server))\n"
+                + MCPServersToolText.applies(enabled: server.enabled, in: context.registry)
         }
     }
 }
@@ -637,6 +640,13 @@ enum MCPServersToolText {
         of its tools is refused with \(MCPServerDisabledRefusal.disabledCode).
         """
 
+    /// What a trash does now: each running session that has the server
+    /// disconnects it at once, and loses its tools at the next message.
+    static let trashDisconnectsNow = """
+        Each session that runs now disconnects the server now, and its tools go away at the next message. A call of \
+        one of its tools is refused with \(MCPServerDisabledRefusal.trashedCode).
+        """
+
     /// What an enable does: later sessions connect the server, and a running
     /// session that had it connects it again.
     static let connectsAgain = """
@@ -659,6 +669,16 @@ enum MCPServersToolText {
             return nextSession
         }
         return enabled ? connectsAgain : disconnectsNow
+    }
+
+    /// The text of what a trash applies to, after the port of the registry.
+    ///
+    /// - Parameter registry: The registry, whose port tells if a trash
+    ///   changes the sessions that run now.
+    /// - Returns: ``trashDisconnectsNow`` with a port of live sessions, and
+    ///   ``nextSession`` else.
+    static func trashApplies(in registry: MCPServerRegistry) -> String {
+        registry.hasLiveSessions ? trashDisconnectsNow : nextSession
     }
 
     /// One line for a server: its name, transport, switch, what runs, its

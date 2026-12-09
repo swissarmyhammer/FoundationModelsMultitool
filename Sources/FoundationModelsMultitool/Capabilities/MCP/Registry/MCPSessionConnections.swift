@@ -13,8 +13,11 @@
 //   call of one of its tools is refused with `MCP_SERVER_DISABLED`, and the
 //   `SurfaceRefresher` of the session takes its verbs off the surface at the
 //   next submission boundary;
-// - `enable mcp server` starts a new connect in each session where the
-//   server is faulted or disconnected, and the refresher puts the verbs back.
+// - `trash mcp server` disconnects the server in the same way, and a later
+//   call is refused with `MCP_SERVER_TRASHED`;
+// - `enable mcp server`, and `restore mcp server` of a server that is on,
+//   start a new connect in each session where the server is faulted or
+//   disconnected, and the refresher puts the verbs back.
 //
 // The port holds the servers and no copy of their state: each read asks the
 // server. It keeps the task of each new connect, so that a disable and the
@@ -158,8 +161,9 @@ public final class MCPSessionConnections: MCPServerConnections {
     }
 
     /// Disconnects one server in each session that has it, because the user
-    /// turned it off, and returns when each connection is closed (see
-    /// `MCPServer.disconnect(refusing:)`). A new connect of the server that
+    /// turned it off or moved it to the Trash, and returns when each
+    /// connection is closed (see `MCPServer.disconnect(refusing:)`). A new
+    /// connect of the server that
     /// an enable started ends first, so it cannot connect the server again
     /// after this call.
     ///

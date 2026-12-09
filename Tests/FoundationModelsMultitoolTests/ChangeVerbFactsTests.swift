@@ -1,6 +1,7 @@
-// `ChangeVerbFactsTests` — the facts of the change verbs `disable`, `tag` and
-// `untag mcp server`, `edit`, `tag` and `untag session`, and `export session`
-// (card 01M9DXHAE179Q5SSB8XS5NWJNH).
+// `ChangeVerbFactsTests` — the facts of the change verbs `disable`, `trash`,
+// `restore`, `tag` and `untag mcp server`, `edit`, `tag` and `untag session`,
+// and `export session` (card 01M9DXHAE179Q5SSB8XS5NWJNH; `trash` and `restore`:
+// card 01M9ED4VFJ0KM7KCRCAACVYDW9).
 //
 // A rule gate decides from the facts of an operation. Each verb declares its
 // facts in its `@Operation`, so the facts have one source: the gate of a model
@@ -46,14 +47,17 @@ struct ChangeVerbFactsTests {
     /// The fixed time of the directory, so that no case reads a clock.
     private static let fixedDate = Date(timeIntervalSince1970: 0)
 
-    /// The facts of each verb of the cases but `disable mcp server`: each one
-    /// changes something, and none deletes, uses the network, sends or
-    /// delegates.
+    /// The facts of each verb of the cases but `disable`, `trash` and
+    /// `restore mcp server`: each one changes something, and none deletes,
+    /// uses the network, sends or delegates.
     static let changeFacts: [OperationFact] = [.change]
 
     /// The facts of `disable mcp server`: it changes the setting, and it
     /// closes the connection of the server in each running session, which can
-    /// be a network connection (card 01M9E6Q03JVVMP8C6NMQHFCKJM).
+    /// be a network connection (card 01M9E6Q03JVVMP8C6NMQHFCKJM). `trash mcp
+    /// server` closes it too, and `restore mcp server` opens it again for a
+    /// server that is on (card 01M9ED4VFJ0KM7KCRCAACVYDW9), so they have the
+    /// same facts.
     static let disableFacts: [OperationFact] = [.change, .network]
 
     // MARK: - The cases
@@ -107,6 +111,12 @@ struct ChangeVerbFactsTests {
             op: DisableMCPServer.opString, noun: .mcpServers, verb: DisableMCPServer.verb,
             members: #""id": "\#(serverName)""#, facts: disableFacts),
         ToolCase(
+            op: TrashMCPServer.opString, noun: .mcpServers, verb: TrashMCPServer.verb,
+            members: #""id": "\#(serverName)""#, facts: disableFacts),
+        ToolCase(
+            op: RestoreMCPServer.opString, noun: .mcpServers, verb: RestoreMCPServer.verb,
+            members: #""id": "\#(serverName)""#, facts: disableFacts),
+        ToolCase(
             op: TagMCPServer.opString, noun: .mcpServers, verb: TagMCPServer.verb,
             members: #""id": "\#(serverName)", "tags": ["\#(tag)"]"#),
         ToolCase(
@@ -149,6 +159,14 @@ struct ChangeVerbFactsTests {
         FieldCase(
             op: DisableMCPServer.opString,
             document: #"mutation { mcpServers { update(input: {id: "\#(serverName)", enabled: false}) { id } } }"#,
+            facts: disableFacts),
+        FieldCase(
+            op: TrashMCPServer.opString,
+            document: #"mutation { mcpServers { trash(input: {id: "\#(serverName)"}) { id } } }"#,
+            facts: disableFacts),
+        FieldCase(
+            op: RestoreMCPServer.opString,
+            document: #"mutation { mcpServers { restore(input: {id: "\#(serverName)"}) { id } } }"#,
             facts: disableFacts),
         FieldCase(
             op: TagMCPServer.opString,

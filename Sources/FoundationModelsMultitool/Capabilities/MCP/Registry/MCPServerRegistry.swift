@@ -13,7 +13,10 @@
 // The Trash is the settings form of Extras (`docs/SHARED-SURFACES.md`, "The
 // Trash", form 2): `TrashList` has the rules, and a storage that adopts
 // `TrashStorage` keeps the records. A trash gives the change `removed`, a
-// restore gives `added`, and an empty of the Trash gives no change.
+// restore gives `added`, and an empty of the Trash gives no change. Through
+// the port of the live sessions (`MCPServerConnections`), a trash disconnects
+// the server in each running session, as a disable does, and a restore
+// connects it again only when the server is on.
 
 import Foundation
 import FoundationModelsExtras
@@ -585,6 +588,12 @@ public actor MCPServerRegistry {
     /// makes a new record with its own trash id, also for a name that is in
     /// the Trash already. The live list and the Trash change in one write.
     ///
+    /// Then the server is disconnected in each live session that has it, as
+    /// for a disable, and the call returns when each connection is closed
+    /// (``MCPServerConnections/disconnect(_:refusing:)``). A later call of one
+    /// of its tools is refused with
+    /// ``MCPServerDisabledRefusal/trashedCode``.
+    ///
     /// - Parameters:
     ///   - name: The name of the server.
     ///   - date: The time of the trash. The host gives it, so a test needs no
@@ -607,12 +616,19 @@ public actor MCPServerRegistry {
             }
             try await trashStorage.save(live: list.live, trash: list.records)
             await self.publish(.removed(record.item))
+            await self.connections.disconnect(
+                record.item.name, refusing: MCPServerDisabledRefusal(server: record.item.name, cause: .trashed))
             return record
         }
     }
 
     /// Puts one server back from the Trash, at its old index, clamped to the
     /// end of the live list.
+    ///
+    /// Then a server that is on starts a new connect in each live session
+    /// where it is disconnected (``MCPServerConnections/reconnect(_:)``). A
+    /// server that is off stays disconnected there: a later call of one of
+    /// its tools is refused with ``MCPServerDisabledRefusal/disabledCode``.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
@@ -641,13 +657,30 @@ public actor MCPServerRegistry {
             try await self.check(entry)
             try await trashStorage.save(live: list.live, trash: list.records)
             await self.publish(.added(entry))
+            await self.connectAfterRestore(entry)
             return entry
+        }
+    }
+
+    /// Connects a restored server again in the live sessions, after its
+    /// switch: a server that is on starts a new connect, and a server that is
+    /// off stays disconnected with the refusal of a disable, because it is no
+    /// longer in the Trash.
+    ///
+    /// - Parameter entry: The server in the live list.
+    private func connectAfterRestore(_ entry: MCPServerEntry) async {
+        if entry.enabled {
+            await connections.reconnect(entry.name)
+        } else {
+            await connections.disconnect(entry.name, refusing: MCPServerDisabledRefusal(server: entry.name))
         }
     }
 
     /// Deletes records of the Trash for good. It is the only call that
     /// deletes a server for good. The live list does not change, so the
-    /// subscribers get no change.
+    /// subscribers get no change. The live sessions do not change either: the
+    /// trash disconnected each server of a record already, and only a restore
+    /// connects one again.
     ///
     /// - Parameter ids: Names and trash ids: a name selects each record of
     ///   that server, and a trash id selects one record. `nil` selects each

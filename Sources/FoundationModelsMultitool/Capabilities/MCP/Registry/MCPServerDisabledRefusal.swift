@@ -1,8 +1,9 @@
 // `MCPServerDisabledRefusal` — the refusal of a call of a tool of an MCP
-// server that the user turned off (`disable mcp server`).
+// server that the user turned off (`disable mcp server`) or moved to the Trash
+// (`trash mcp server`).
 //
-// A disable disconnects the server in each running session
-// (`MCPServerConnections.disconnect(_:)`). Until the next submission boundary
+// A disable and a trash disconnect the server in each running session
+// (`MCPServerConnections.disconnect(_:refusing:)`). Until the next submission boundary
 // takes the verbs of the server off the surface, a snippet can still call one
 // of them: that call gets this refusal in band, as the two-part answer of
 // Extras (`CodedError.toolAnswer`). A call that was in flight at the disable
@@ -12,38 +13,83 @@
 // No code of the toolkit fits. `NOT_FOUND` tells that no server has the id,
 // and a disabled server stays in the list. Thus the refusal has its own code,
 // `MCP_SERVER_DISABLED`.
+//
+// A trashed server has the code `MCP_SERVER_TRASHED`. Extras and the registry
+// have no shared code for an item in the Trash (`Trash` of Extras has only
+// `<NOUNS>_UNAVAILABLE`, and `TRASHED_SESSION` is a code of the sessions). The
+// record stays in the Trash, so `NOT_FOUND` is not true, and the cure is not
+// the cure of a disable: a restore, not an enable. Thus the trash has a code
+// of its own, beside `MCP_SERVER_DISABLED`.
 
 import FoundationModelsExtras
 
-/// The refusal of a call of a tool of an MCP server that the user turned off.
+/// The refusal of a call of a tool of an MCP server that the user turned off
+/// or moved to the Trash.
 public struct MCPServerDisabledRefusal: CodedError, Equatable {
-    /// The code of each refusal of this type.
+    /// The code of each refusal of a server that the user turned off.
     public static let disabledCode = "MCP_SERVER_DISABLED"
+
+    /// The code of each refusal of a server in the Trash.
+    public static let trashedCode = "MCP_SERVER_TRASHED"
+
+    /// Why the server is off.
+    public enum Cause: Equatable, Sendable {
+        /// The user turned the server off (`disable mcp server`).
+        case disabled
+
+        /// The user moved the server to the Trash (`trash mcp server`).
+        case trashed
+    }
 
     /// The name of the server.
     public let server: String
 
-    /// Makes the refusal of one server.
+    /// Why the server is off.
+    public let cause: Cause
+
+    /// Makes the refusal of one server that the user turned off.
     ///
     /// - Parameter server: The name of the server that the user turned off.
     public init(server: String) {
+        self.init(server: server, cause: .disabled)
+    }
+
+    /// Makes the refusal of one server.
+    ///
+    /// - Parameters:
+    ///   - server: The name of the server.
+    ///   - cause: Why the server is off.
+    public init(server: String, cause: Cause) {
         self.server = server
+        self.cause = cause
     }
 
-    /// ``disabledCode``.
+    /// ``disabledCode`` for a disable, and ``trashedCode`` for a trash.
     public var code: String {
-        Self.disabledCode
+        switch cause {
+        case .disabled: Self.disabledCode
+        case .trashed: Self.trashedCode
+        }
     }
 
-    /// The text for a person: the server is off.
+    /// The text for a person: the server is off, or in the Trash.
     public var message: String {
-        "The MCP server “\(server)” is turned off."
+        switch cause {
+        case .disabled: "The MCP server “\(server)” is turned off."
+        case .trashed: "The MCP server “\(server)” is in the Trash."
+        }
     }
 
     /// The text for the model: the tools of the server do not run, and only
-    /// the user turns the server on again.
+    /// the user turns the server on again or puts it back from the Trash.
     public var correction: String? {
-        "MCP server \(server) is off, so its tools do not run. Do not call its tools again. To use them, ask the "
-            + "user to turn the server on with enable mcp server of the mcpServers tool."
+        switch cause {
+        case .disabled:
+            "MCP server \(server) is off, so its tools do not run. Do not call its tools again. To use them, ask the "
+                + "user to turn the server on with enable mcp server of the mcpServers tool."
+        case .trashed:
+            "MCP server \(server) is in the Trash, so its tools do not run. Do not call its tools again. To use them, "
+                + "ask the user to put the server back with restore mcp server of the mcpServers tool."
+        }
     }
 }

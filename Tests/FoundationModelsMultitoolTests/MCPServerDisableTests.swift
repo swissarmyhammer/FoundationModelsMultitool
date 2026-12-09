@@ -36,10 +36,10 @@ struct MCPServerDisableTests {
     // MARK: - Fixtures
 
     /// The name of the server of each case.
-    private static let serverName = "github"
+    static let serverName = "github"
 
     /// The name of the held tool of the in-flight case.
-    private static let heldToolName = "held"
+    static let heldToolName = "held"
 
     /// The text each case sends to the echo tool.
     private static let echoText = "hi"
@@ -49,17 +49,17 @@ struct MCPServerDisableTests {
     private static let startAndEnd = 2
 
     /// The count of tasks of a new connect that one enable starts.
-    private static let oneTask = 1
+    static let oneTask = 1
 
     /// The count of tasks of a new connect that two enables start.
     private static let twoTasks = 2
 
     /// The path of the echo verb of the server on the surface.
-    private static let echoPath = "\(serverName).\(ScriptedServer.echoToolName)"
+    static let echoPath = "\(serverName).\(ScriptedServer.echoToolName)"
 
     /// A staging that gives each staged registry, as its paths, in stage
     /// order, on one stream.
-    private final class StreamingStaging: RegistryStaging {
+    final class StreamingStaging: RegistryStaging {
         /// The paths of each staged registry, in stage order.
         let stages: AsyncStream<[String]>
 
@@ -81,7 +81,7 @@ struct MCPServerDisableTests {
 
     /// The pieces of one case: the server, the live port with the server
     /// attached to one session, and the registry over that port.
-    private struct Ground {
+    struct Ground {
         /// The connected server.
         let server: MCPServer
 
@@ -148,7 +148,7 @@ struct MCPServerDisableTests {
     ///   - holder: Keeps each scripted server alive.
     /// - Returns: The connected server.
     /// - Throws: What the connect throws.
-    private static func connectedServer(
+    static func connectedServer(
         serving tools: [ScriptedTool], over kind: MCPTransportKind = .inMemory, holder: ScriptedServerHolder
     ) async throws -> MCPServer {
         let server = MCPTestSupport.makeServer(name: serverName)
@@ -173,7 +173,7 @@ struct MCPServerDisableTests {
     ///   - call: The task of the call.
     ///   - held: The tool that holds the call.
     /// - Returns: The outcome of the call.
-    private static func outcome(
+    static func outcome(
         of call: Task<CallTool.Result, any Error>, releasing held: HeldScriptedTool
     ) async -> Result<CallTool.Result, any Error> {
         await withTaskCancellationHandler {
@@ -186,7 +186,7 @@ struct MCPServerDisableTests {
 
     /// A transport factory that counts its calls. Each call builds a new
     /// scripted server with the echo tool.
-    private final class CountingFactory: Sendable {
+    final class CountingFactory: Sendable {
         /// The count of calls of the first connect alone.
         static let firstConnectOnly = 1
 
@@ -228,7 +228,7 @@ struct MCPServerDisableTests {
     /// The hooks of the tasks of a new connect of a port: each task waits at
     /// its start until the case opens ``hold`` or cancels the task, and each
     /// task gives one event on ``ends`` at its end.
-    private final class HeldReconnects: Sendable {
+    final class HeldReconnects: Sendable {
         /// The gate at the start of each task.
         let hold = TestGate()
 
@@ -277,7 +277,7 @@ struct MCPServerDisableTests {
     ///
     /// - Parameter scripted: The scripted server.
     /// - Returns: True when the loop ended with no cancel.
-    private static func loopEnded(of scripted: ScriptedServer) async -> Bool {
+    static func loopEnded(of scripted: ScriptedServer) async -> Bool {
         await withTaskCancellationHandler {
             await scripted.waitUntilCompleted()
             return !Task.isCancelled
@@ -287,7 +287,7 @@ struct MCPServerDisableTests {
     }
 
     /// The arguments of one call of the echo verb.
-    private static var echoArguments: GeneratedContent {
+    static var echoArguments: GeneratedContent {
         GeneratedContent(properties: [ScriptedServer.echoTextArgument: echoText])
     }
 

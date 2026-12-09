@@ -52,7 +52,7 @@ public protocol MCPServerConnections: Sendable {
     func reconnect(_ server: String) async
 
     /// Ends the connection of one server in each live session that has it,
-    /// because the user turned the server off.
+    /// because the user turned the server off or moved it to the Trash.
     ///
     /// The call returns when each connection is closed: the program of a
     /// stdio server ended, and the connection of an http server is closed.
