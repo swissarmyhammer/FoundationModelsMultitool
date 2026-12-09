@@ -62,7 +62,7 @@ struct SessionsGraphProvenanceTests {
         { sessions { items { id importedFrom { sourceTitle } } } }
         """
 
-    /// ``sessionsWithSourceTitleQuery`` with the alias `source_title` for
+    /// ``sessionsWithSourceTitleQuery`` with the old name `source_title` for
     /// `sourceTitle`.
     private static let sessionsWithSourceTitleAliasQuery = """
         { sessions { items { id importedFrom { source_title } } } }
@@ -179,24 +179,16 @@ struct SessionsGraphProvenanceTests {
         #expect(try Self.session(session.id, in: reply)["importedFrom"] is NSNull)
     }
 
-    /// `sessions` takes the snake-case aliases of `importedFrom` and of the
-    /// fields of `SessionImportProvenance`, gives each value at the name of
-    /// the call, and reports the rewrite.
-    @Test("sessions takes imported_from and the snake-case names of the fields of the provenance")
-    func sessionsTakesTheProvenanceAliases() async throws {
+    /// A document is strict: `imported_from` is no field of a session, and
+    /// the correction names `importedFrom`.
+    @Test("sessions refuses imported_from with a correction that names importedFrom")
+    func sessionsRefusesImportedFrom() async throws {
         let setup = Setup()
-        let copy = try await setup.importSession(with: Self.titledProvenance)
+        _ = try await setup.importSession(with: Self.titledProvenance)
 
-        let reply = try await setup.run(
-            "{ sessions { items { id imported_from { source_id source_path } } } }")
-        let provenance = try #require(try Self.session(copy, in: reply)["imported_from"] as? [String: Any])
+        let reply = try await setup.run("{ sessions { items { id imported_from { sourceId } } } }")
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote("imported_from", to: "importedFrom"))
-        #expect(
-            [provenance["source_id"], provenance["source_path"]].map { $0 as? String } == [
-                Self.titledProvenance.sourceID, Self.titledProvenance.sourcePath,
-            ])
+        #expect(reply.refusesWrongName(correctingTo: "importedFrom"), "errors: \(reply.messages)")
     }
 
     /// `sessions` gives the title of the source session as the
@@ -223,28 +215,16 @@ struct SessionsGraphProvenanceTests {
         #expect(try Self.sourceTitle(of: copy, in: reply) is NSNull)
     }
 
-    /// `sessions` takes `source_title` for the `sourceTitle` of the
-    /// provenance, and gives the value at the name of the call.
-    @Test("sessions takes source_title and gives the sourceTitle at the name of the call")
-    func sessionsTakesTheSourceTitleAlias() async throws {
-        let setup = Setup()
-        let copy = try await setup.importSession(with: Self.titledProvenance)
-
-        let reply = try await setup.run(Self.sessionsWithSourceTitleAliasQuery)
-        let provenance = try #require(try Self.session(copy, in: reply)["importedFrom"] as? [String: Any])
-
-        #expect(provenance["source_title"] as? String == Self.titledProvenance.sourceTitle)
-    }
-
-    /// `sessions` reports the rewrite of `source_title` to `sourceTitle`.
-    @Test("sessions reports the rewrite of source_title to sourceTitle")
-    func sessionsReportsTheSourceTitleRewrite() async throws {
+    /// A document is strict: `source_title` is no field of the provenance,
+    /// and the correction names `sourceTitle`.
+    @Test("sessions refuses source_title with a correction that names sourceTitle")
+    func sessionsRefusesSourceTitle() async throws {
         let setup = Setup()
         _ = try await setup.importSession(with: Self.titledProvenance)
 
         let reply = try await setup.run(Self.sessionsWithSourceTitleAliasQuery)
 
-        #expect(reply.rewrote("source_title", to: "sourceTitle"))
+        #expect(reply.refusesWrongName(correctingTo: "sourceTitle"), "errors: \(reply.messages)")
     }
 
     // MARK: - The SDL

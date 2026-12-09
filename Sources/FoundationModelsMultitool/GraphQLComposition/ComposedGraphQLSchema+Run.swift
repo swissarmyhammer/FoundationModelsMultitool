@@ -2,9 +2,10 @@
 // Extras SHARED-SURFACES, "The unified namespace", parts 5 and 7; the half of
 // Multitool, section 2).
 //
-// - The forgiving name rewrite runs on the composed schema, with the names of
-//   the groups (`GraphQLNameRules.groups`), so a field of a group gets the
-//   word order and the verbs of a root field.
+// - The document is strict (Extras SHARED-SURFACES, "GraphQL is strict"): no
+//   code rewrites it. A wrong name fails validation on the composed schema,
+//   and its error gets the correction of `GraphQLNameCorrection`, with the
+//   name hints of the groups.
 // - Introspection runs on the composed schema only.
 // - Each group selection runs as ONE package document. In a mutation, the
 //   root fields of the composed document run in series, and the fields of one
@@ -23,41 +24,30 @@ import FoundationModelsExtras
 import GraphQL
 
 extension ComposedGraphQLSchema {
-    /// The rules of the forgiving name rewrite of the composed schema: the general verbs, the names of the groups,
-    /// so that each field of a group gets the position `NamePosition.groupField`, and the verb aliases of each field
-    /// of a group (``GraphQLCatalogGroup/fieldAliases``) in a selection on its group type, so that `delete` finds
-    /// `trash`. An exact name wins over an alias, and an alias of two fields is a tie. The long form of a field
-    /// (`forkSession` for `fork`) is another spelling of its name and no alias: it gets the unknown-name answer.
-    public var nameRules: GraphQLNameRules {
-        Self.nameRules(of: groups)
-    }
-
-    /// Gives the rules of the forgiving name rewrite of some groups (``nameRules``).
+    /// Gives each error of a run on the composed schema with its code, and with the two-part error of a wrong name
+    /// when the error states one: `GRAPHQL_VALIDATION_FAILED`, a message for a person, and the correction in
+    /// `extensions.correction`, which names the near real names, the real name of a name hint of a group, and the
+    /// list of the real names (`GraphQLNameCorrection.coded(_:in:hints:)`). The `data` does not change.
     ///
-    /// - Parameter groups: The groups of the schema.
-    /// - Returns: The rules.
-    static func nameRules(of groups: [GraphQLCatalogGroup]) -> GraphQLNameRules {
-        let groupTypes = groups.flatMap { group in
-            [OperationType.query, .mutation].compactMap { operation in
-                group.typeName(of: operation).map { typeName in
-                    let fields = group.packageFields(of: operation)
-                    return (typeName, group.fieldAliases.filter { field, _ in fields[field] != nil })
-                }
-            }
-        }
-        return GraphQLNameRules(
-            aliases: GraphQLAliasTable(byType: Dictionary(groupTypes) { first, _ in first }),
-            groups: Set(groups.map(\.name)))
+    /// - Parameters:
+    ///   - result: The result of the GraphQL engine on the composed schema.
+    ///   - groups: The groups of the call, whose name hints the correction reads
+    ///     (`GraphQLCatalogGroup.composedNameHints(of:)`).
+    /// - Returns: The result with coded errors.
+    func coded(_ result: GraphQLResult, groups: [GraphQLCatalogGroup]) -> GraphQLResult {
+        GraphQLNameCorrection.coded(result, in: schema, hints: GraphQLCatalogGroup.composedNameHints(of: groups))
     }
 
     /// Runs one query or mutation document on the composed schema.
     ///
     /// The response follows the GraphQL specification, as the response of a package endpoint does. Each error of a
-    /// package has its path under its group, and keeps its `extensions`. The rewrites of the name rewrite come
-    /// first in `extensions.rewrites`, then the rewrites of each package, with the response key of the group at the
-    /// start of each path. The warnings of the name rewrite come first in `extensions.warnings`, then the warnings of
-    /// each package, each message after "In the group `<group>`: ". Each other `extensions` key of a package is
-    /// under `extensions.groups.<response key>.<key>`, with the response key of its group selection.
+    /// package has its path under its group, and keeps its `extensions`. The response has the warnings of each
+    /// package in `extensions.warnings`, each message after "In the group `<group>`: ". Each other `extensions` key
+    /// of a package is under `extensions.groups.<response key>.<key>`, with the response key of its group selection.
+    ///
+    /// The document is strict: the run does not change a name of the document or a key of a variable. A wrong name of
+    /// a field, an argument or an `input` field fails validation, no group runs, and its error gives the correction
+    /// of ``coded(_:groups:)``.
     ///
     /// A run after ``close()`` gives one error with the code ``ComposedGraphQLEndpointClosed/closedCode``, and no
     /// group runs.
@@ -93,79 +83,62 @@ extension ComposedGraphQLSchema {
         } catch {
             return try Self.closedResponse(of: error, formattedWith: formatting)
         }
-        let refusal = { (errors: [GraphQLError], rewrites: [NameRewrite], warnings: [ResponseWarning]) in
-            try GraphQLResponse(result: GraphQLResult(errors: errors), rewrites: rewrites, warnings: warnings)
-                .json(formattedWith: formatting)
+        let refusal = { (errors: [GraphQLError]) in
+            try GraphQLResponse(result: GraphQLResult(errors: errors)).json(formattedWith: formatting)
         }
-        let rewritten: RewrittenDocument
-        do {
-            rewritten = try DocumentRewriter(for: schema, rules: Self.nameRules(of: groups))
-                .rewrittenDocument(from: query, variables: variables, operationName: operationName)
-        } catch let error as GraphQLError {
-            return try refusal([error.codedAsParseFailure()], [], [])
-        }
-        guard rewritten.ties.isEmpty else {
-            return try refusal(
-                rewritten.codedCallerResult(from: GraphQLResult(errors: rewritten.ties)).errors, rewritten.rewrites,
-                rewritten.warnings)
-        }
+        let request = GraphQLRequest(query: query, operationName: operationName, variables: variables)
         let typenameAlias: String
         let planning: GraphQLResult
         let planningRun: GroupRunContext
         do {
-            typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: try parse(source: rewritten.text))
+            typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: try parse(source: query))
             planningRun = GroupRunContext(
                 viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .planning)
-            planning = try await engineResult(of: rewritten, operationName: operationName, in: planningRun)
+            planning = try await engineResult(of: request, in: planningRun)
         } catch let error as GraphQLError {
-            return try refusal([error.codedAsParseFailure()], rewritten.rewrites, rewritten.warnings)
+            return try refusal([error.codedAsParseFailure()])
         }
         guard planning.errors.isEmpty else {
-            return try refusal(
-                rewritten.codedCallerResult(from: GraphQLResult(errors: planning.errors)).errors, rewritten.rewrites,
-                rewritten.warnings)
+            return try refusal(coded(GraphQLResult(errors: planning.errors), groups: groups).errors)
         }
         let delegations: [String: GroupDelegation]
         do {
             delegations = try await GroupPrePass(viewer: viewer, session: session, gate: gate).delegations(
                 of: planningRun.plans(inOrderOf: planning.data?.dictionary.map { data in Array(data.keys) } ?? []))
         } catch let denial as any CodedError {
-            return try refusal([GroupPrePass.responseError(of: denial)], rewritten.rewrites, rewritten.warnings)
+            return try refusal([GroupPrePass.responseError(of: denial)])
         }
         let run = GroupRunContext(
             viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations))
         let engineResult: GraphQLResult
         do {
-            engineResult = try await self.engineResult(of: rewritten, operationName: operationName, in: run)
+            engineResult = try await self.engineResult(of: request, in: run)
         } catch let error as GraphQLError {
-            return try refusal([error.codedAsParseFailure()], rewritten.rewrites, rewritten.warnings)
+            return try refusal([error.codedAsParseFailure()])
         }
         let collected = run.collected(inOrderOf: engineResult.data?.dictionary.map { data in Array(data.keys) } ?? [])
-        let result = rewritten.codedCallerResult(
-            from: GraphQLResult(
+        let result = coded(
+            GraphQLResult(
                 data: engineResult.data,
-                errors: engineResult.errors.filter { error in !Self.isRepeat(error, of: collected.errors) }))
+                errors: engineResult.errors.filter { error in !Self.isRepeat(error, of: collected.errors) }),
+            groups: groups)
         return try GraphQLResponse(
             result: GraphQLResult(data: result.data, errors: collected.errors + result.errors),
-            rewrites: rewritten.rewrites + collected.rewrites, warnings: rewritten.warnings + collected.warnings,
-            extensions: PackageResponse.groupsExtension(of: collected.extensions)
+            warnings: collected.warnings, extensions: PackageResponse.groupsExtension(of: collected.extensions)
         ).json(formattedWith: formatting)
     }
 
-    /// Runs the rewritten document on the composed schema in one run context.
+    /// Runs the document of the caller on the composed schema in one run context.
     ///
     /// - Parameters:
-    ///   - rewritten: The document after the name rewrite, with its variables.
-    ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
+    ///   - request: The document of the caller, with its variables and the name of its operation.
     ///   - run: The context of the run: the planning run or the delegating run.
     /// - Returns: The result of the GraphQL engine.
     /// - Throws: A ``GraphQLError`` of the engine, for example for a document that does not parse.
-    private func engineResult(
-        of rewritten: RewrittenDocument, operationName: String?, in run: GroupRunContext
-    ) async throws -> GraphQLResult {
+    private func engineResult(of request: GraphQLRequest, in run: GroupRunContext) async throws -> GraphQLResult {
         try await graphql(
-            schema: schema, request: rewritten.text, rootValue: run, context: run,
-            variableValues: rewritten.variables, operationName: operationName)
+            schema: schema, request: request.query, rootValue: run, context: run,
+            variableValues: request.variables, operationName: request.operationName)
     }
 
     /// Tells if an error of the composed run only repeats the errors of a package: the error of a group whose

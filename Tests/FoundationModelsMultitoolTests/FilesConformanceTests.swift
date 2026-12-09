@@ -109,7 +109,7 @@ struct FilesConformanceTests {
         let tool = try FileVerbsTool(verbs: FilesCapability(root: setup.root).tools)
 
         let problems = await GraphQLCatalogConformance.problems(
-            tool: tool, endpoint: setup.graph, rules: FilesGraph.rules, noun: FileNames.file, columns: [.content],
+            tool: tool, endpoint: setup.graph, noun: FileNames.file, columns: [.content],
             oneSided: Self.readFormat)
 
         let known = Self.pageProblems.union(Self.filterProblems).union(Self.verbProblems)

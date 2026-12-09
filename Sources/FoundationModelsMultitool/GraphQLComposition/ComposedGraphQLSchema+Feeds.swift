@@ -8,7 +8,7 @@
 //
 // The package subscription gives its one root field the name of the composed
 // field, so each event of the package is already in the form of the composed
-// document: the composer adds only the rewrites of the composed document.
+// document.
 //
 // A feed gets the same gate pre-pass as a group selection (M3b), before the
 // package feed starts: the scope of its group, `GraphQLGate.check` with the
@@ -20,13 +20,12 @@ import GraphQL
 extension ComposedGraphQLSchema {
     /// Starts one subscription document on the composed schema: one feed of one group.
     ///
-    /// The name rewrite runs first, the same as for
-    /// ``execute(query:variables:operationName:viewer:session:gate:formattedWith:)``.
-    /// A document that does not parse or validate, or that is not a subscription, gives a stream of one response
-    /// with the errors, and the stream then ends. Each response has the rewrites of the name rewrite, then the
-    /// rewrites of the package, in `extensions.rewrites`, and each other `extensions` key of the package under
-    /// `extensions.groups.<response key>.<key>`. Each response has the warnings of the name rewrite, then the
-    /// warnings of the package, each message after "In the group `<group>`: ", in `extensions.warnings`.
+    /// The document is strict, the same as for
+    /// ``execute(query:variables:operationName:viewer:session:gate:formattedWith:)``: a wrong name fails validation,
+    /// and its error gives the correction of ``coded(_:groups:)``. A document that does not parse or validate, or that
+    /// is not a subscription, gives a stream of one response with the errors, and the stream then ends. Each response
+    /// has each other `extensions` key of the package under `extensions.groups.<response key>.<key>`, and the warnings
+    /// of the package, each message after "In the group `<group>`: ", in `extensions.warnings`.
     ///
     /// Before the package feed starts, the gate pre-pass checks the scope of the group of the feed, runs
     /// `GraphQLGate.check` on the package document with the path `subscription.<feed>`, for example
@@ -63,41 +62,34 @@ extension ComposedGraphQLSchema {
         } catch {
             return .single(try Self.closedResponse(of: error, formattedWith: formatting))
         }
-        let rewritten: RewrittenDocument
         let document: Document
         do {
-            rewritten = try DocumentRewriter(for: schema, rules: Self.nameRules(of: groups))
-                .rewrittenDocument(from: query, variables: variables, operationName: operationName)
-            document = try parse(source: rewritten.text)
+            document = try parse(source: query)
         } catch let error as GraphQLError {
             return .single(
                 try GraphQLResponse(result: GraphQLResult(errors: [error.codedAsParseFailure()]))
                     .json(formattedWith: formatting))
         }
-        let errorResponse: @Sendable ([GraphQLError]) throws -> String = { errors in
-            try GraphQLResponse(
-                result: rewritten.codedCallerResult(from: GraphQLResult(errors: errors)),
-                rewrites: rewritten.rewrites
-            ).json(formattedWith: formatting)
+        let errorResponse: @Sendable ([GraphQLError]) throws -> String = { [self] errors in
+            try GraphQLResponse(result: coded(GraphQLResult(errors: errors), groups: groups))
+                .json(formattedWith: formatting)
         }
         let refusal = { (errors: [GraphQLError]) throws -> AsyncThrowingStream<String, Error> in
             .single(try errorResponse(errors))
         }
-        let errors = rewritten.ties.isEmpty ? validate(schema: schema, ast: document) : rewritten.ties
+        let errors = validate(schema: schema, ast: document)
         guard errors.isEmpty else {
             return try refusal(errors)
         }
         guard
-            let feed = Self.feed(
-                of: document, operationName: operationName, variables: rewritten.variables, groups: groups)
+            let feed = Self.feed(of: document, operationName: operationName, variables: variables, groups: groups)
         else {
             return try refusal([GraphQLError(message: Self.notAFeedMessage)])
         }
         let packageDocument = try PackageDocumentWriter(
             schema: schema, fragments: document.fragmentsByName, typenameAlias: nil
         ).feedDocument(
-            of: feed.field, packageField: feed.packageField, operation: feed.operation,
-            variables: rewritten.variables)
+            of: feed.field, packageField: feed.packageField, operation: feed.operation, variables: variables)
         let plan = GroupSelectionPlan(
             feedUnderKey: feed.responseKey, named: feed.field.name.value, of: feed.group, document: packageDocument)
         let delegation: GroupDelegation?
@@ -123,8 +115,7 @@ extension ComposedGraphQLSchema {
                 let response = try PackageResponse(json: json)
                 return try GraphQLResponse(
                     result: GraphQLResult(data: response.data, errors: response.errors(under: [])),
-                    rewrites: rewritten.rewrites + response.rewrites,
-                    warnings: rewritten.warnings + response.warnings(inGroup: groupName),
+                    warnings: response.warnings(inGroup: groupName),
                     extensions: PackageResponse.groupsExtension(of: [(responseKey, response.extensions)])
                 ).json(formattedWith: formatting)
             },

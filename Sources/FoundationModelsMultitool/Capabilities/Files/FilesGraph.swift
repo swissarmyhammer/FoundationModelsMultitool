@@ -64,18 +64,12 @@ import Logging
 /// removed. The endpoint starts its watch of the disk at the first `cursor`
 /// or `changes` call.
 ///
-/// The name rewrite takes the names of ``FileNames``, the one alias table of
-/// the noun `file`: for example `tree` and `listFiles` for `files`, `writeFile`
-/// for `addFile`, `since` for the `after` of `changes`, and `id` for a `path`.
-/// The verbs of `tools.files` read the same table, so a field and its verb take
-/// the same names for a parameter.
+/// A document is strict (Extras SHARED-SURFACES, "GraphQL is strict"): each
+/// field, argument and input field has one name. A wrong name fails
+/// validation, with a correction that names the real names.
 public struct FilesGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "files"
-
-    /// The other names that a call can write for the names of the schema: the
-    /// table of the noun `file`, which the verbs of `tools.files` read too.
-    static let rules = GraphQLNameRules(nouns: [FileNames.file])
 
     /// The name of the endpoint.
     public let name = endpointName
@@ -150,15 +144,15 @@ public struct FilesGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> String {
         try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName,
             formattedWith: .sortedKeys, context: context)
     }
 
-    /// Starts one GraphQL subscription: `changes(after:)`, or its alias
-    /// `fileChanges`. The stream gives one response for each change of the
-    /// tree, and ends with one `RESYNC_REQUIRED` response when the change log
-    /// cannot resume after the cursor. The log keeps the newest change of
-    /// each path, and no count (``IDChangeLog``).
+    /// Starts one GraphQL subscription: `changes(after:)`. The stream gives
+    /// one response for each change of the tree, and ends with one
+    /// `RESYNC_REQUIRED` response when the change log cannot resume after the
+    /// cursor. The log keeps the newest change of each path, and no count
+    /// (``IDChangeLog``).
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -173,7 +167,7 @@ public struct FilesGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName,
             formattedWith: .sortedKeys, context: context)
     }
 

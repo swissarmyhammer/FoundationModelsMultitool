@@ -18,10 +18,6 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "mcpServers"
 
-    /// The name rules: the aliases of ``MCPServerNames``, which the
-    /// `mcpServers` tool reads too.
-    static let rules = GraphQLNameRules(nouns: MCPServerNames.tables)
-
     /// The name of the endpoint.
     public let name = endpointName
 
@@ -144,7 +140,7 @@ public final class MCPServersGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> String {
         try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName,
             formattedWith: .sortedKeys, context: context)
     }
 
@@ -162,7 +158,7 @@ public final class MCPServersGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName,
             formattedWith: .sortedKeys, context: context)
     }
 

@@ -33,9 +33,6 @@ final class GroupRunContext: Sendable {
         /// The errors, with their paths in the composed response.
         var errors: [GraphQLError] = []
 
-        /// The rewrites, with their paths in the composed response.
-        var rewrites: [NameRewrite] = []
-
         /// The warnings, each message after the name of its group.
         var warnings: [ResponseWarning] = []
 
@@ -94,8 +91,8 @@ final class GroupRunContext: Sendable {
         return keys.compactMap { key in table[key] }
     }
 
-    /// Keeps the errors, the rewrites, the warnings and the other `extensions` keys of one package response, under
-    /// the response key of its group.
+    /// Keeps the errors, the warnings and the other `extensions` keys of one package response, under the response key
+    /// of its group.
     ///
     /// - Parameters:
     ///   - response: The package response.
@@ -104,7 +101,6 @@ final class GroupRunContext: Sendable {
     func collect(_ response: PackageResponse, underGroupKey key: String, ofGroup group: String) {
         collected.withLock { collected in
             collected[key, default: Collected()].errors += response.errors(under: [key])
-            collected[key, default: Collected()].rewrites += response.rewrites(under: [key])
             collected[key, default: Collected()].warnings += response.warnings(inGroup: group)
             collected[key, default: Collected()].extensions.append((key, response.extensions))
         }
@@ -114,14 +110,14 @@ final class GroupRunContext: Sendable {
     ///
     /// - Parameter keys: The response keys of the composed data, in the order of the document. A group whose key is
     ///   not there, for example because the data is `null`, comes after them, in the order of the keys.
-    /// - Returns: The errors, the rewrites and the warnings of each group, in that order.
+    /// - Returns: The errors, the warnings and the other `extensions` keys of each group, in that order.
     func collected(inOrderOf keys: [String]) -> Collected {
         let table = collected.withLock { collected in collected }
         let order = keys.filter { key in table[key] != nil } + table.keys.filter { key in !keys.contains(key) }.sorted()
         let groups = order.compactMap { key in table[key] }
         return Collected(
-            errors: groups.flatMap(\.errors), rewrites: groups.flatMap(\.rewrites),
-            warnings: groups.flatMap(\.warnings), extensions: groups.flatMap(\.extensions))
+            errors: groups.flatMap(\.errors), warnings: groups.flatMap(\.warnings),
+            extensions: groups.flatMap(\.extensions))
     }
 }
 

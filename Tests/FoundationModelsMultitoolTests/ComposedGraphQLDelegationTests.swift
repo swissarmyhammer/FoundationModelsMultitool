@@ -9,8 +9,8 @@ import ULID
 /// Coverage for the run of a document on the composed schema (M3 of the
 /// unified namespace): the delegation of each group selection to ONE package
 /// document, the variables, the fragments, the order of the writes, the error
-/// paths, the merged extensions, the feeds, the forgiving names, and the
-/// introspection of the composed schema.
+/// paths, the merged extensions, the feeds, the strict names with their
+/// corrections, and the introspection of the composed schema.
 ///
 /// No package gives a group yet, so each case runs over the small Graphiti
 /// packages of `ComposedGraphQLTestEndpoints.swift`.
@@ -28,6 +28,9 @@ struct ComposedGraphQLDelegationTests {
         /// The `extensions` of the response.
         let extensions: Map?
     }
+
+    /// The code of the error of a document that fails validation.
+    private static let validationFailedCode = GraphQLToolkitError.graphQLValidationFailed(detail: "").code
 
     /// The probe of the case.
     let probe = CompositionProbe()
@@ -347,11 +350,11 @@ struct ComposedGraphQLDelegationTests {
         #expect(extensions?["warnings", 0, "code"] == .string(CompositionNotesResolver.pinWarningCode))
     }
 
-    @Test("the rewrites of a package go into the composed response, with the group at the start of the path")
-    func packageRewritesAreMergedUnderTheGroup() async throws {
+    @Test("the composed response has no extensions.rewrites")
+    func composedResponseHasNoRewrites() async throws {
         let extensions = try await response(#"mutation { notes { pin(input: {id: "n1"}) { id } } }"#).extensions
 
-        #expect(extensions?["rewrites", 0, "path"] == ["notes", "pinNote", "input", "id"])
+        #expect(extensions?.dictionary?["rewrites"] == nil)
     }
 
     @Test("a package warning starts with the group in the composed response")
@@ -402,14 +405,14 @@ struct ComposedGraphQLDelegationTests {
                 + #""warnings":[{"code":"LATE","message":"In the group `labels`: Late."}]}}"#)
     }
 
-    @Test("an event of a feed gives the warnings of the name rewrite of the composed document")
-    func feedEventGivesTheRewriteWarnings() async throws {
+    @Test("a feed document with a variable that it does not read fails validation")
+    func feedWithAnUnreadVariableFailsValidation() async throws {
         var events = try await ComposedGraphQLSchema(groups: [RootNamedEndpoint().group]).subscribe(
             query: "subscription ($unread: Int) { labelsChanged }", viewer: nil, session: nil
         ).makeAsyncIterator()
         let event = try JSONDecoder().decode(Response.self, from: Data(try #require(try await events.next()).utf8))
 
-        #expect(event.extensions?["warnings", 0, "code"] == .string(DocumentRewriter.unreadVariableWarningCode))
+        #expect(event.errors?.first?["extensions", "code"] == .string(Self.validationFailedCode))
     }
 
     // MARK: - Feeds
@@ -507,32 +510,40 @@ struct ComposedGraphQLDelegationTests {
 
     // MARK: - Names and introspection
 
-    @Test("a forgiving name of a group field finds the field")
-    func forgivingNameFindsTheGroupField() async throws {
+    @Test("a near-miss name of a group field runs no package document")
+    func nearMissNameRunsNoPackageDocument() async throws {
+        _ = try await run(#"mutation { notes { create(input: {title: "x"}) { id } } }"#)
+
+        #expect(documents.isEmpty)
+    }
+
+    @Test("a near-miss name of a group field fails validation")
+    func nearMissNameFailsValidation() async throws {
+        let errors = try await response(#"mutation { notes { create(input: {title: "x"}) { id } } }"#).errors
+
+        #expect(errors?.map { error in error["extensions", "code"] } == [.string(Self.validationFailedCode)])
+    }
+
+    @Test("the correction of a near-miss name of a group field lists the real fields of the group")
+    func nearMissNameCorrectionListsTheFields() async throws {
+        let errors = try await response(#"mutation { notes { create(input: {title: "x"}) { id } } }"#).errors
+
         #expect(
-            try await response(#"mutation { notes { create(input: {title: "x"}) { id } } }"#).data
-                == ["notes": ["create": ["id": "new-x"]]])
+            errors?.first?["extensions", "correction"].string?.contains("The fields of NotesMutation are: ") == true)
     }
 
-    @Test("an alias of a group field finds the field")
-    func aliasOfAGroupFieldFindsTheField() async throws {
-        _ = try await run(#"mutation { notes { delete(input: {id: "n1"}) { id } } }"#)
+    @Test("the correction of a wrong name of a group field gives the name hint of the group")
+    func wrongNameCorrectionGivesTheNameHint() async throws {
+        let errors = try await response(#"mutation { notes { delete(input: {id: "n1"}) { id } } }"#).errors
 
-        #expect(documents == [#"mutation { delete: trashNote(input: { id: "n1" }) { id } }"#])
+        #expect(errors?.first?["extensions", "correction"].string?.contains(#"Did you mean "trash"?"#) == true)
     }
 
-    @Test("the exact name of a group field wins over an alias of another field")
-    func exactGroupFieldNameWinsOverAnAlias() async throws {
+    @Test("the exact name of a group field runs")
+    func exactGroupFieldNameRuns() async throws {
         _ = try await run(#"mutation { notes { pin(input: {id: "n1"}) { id } } }"#)
 
         #expect(documents == [#"mutation { pin: pinNote(input: { id: "n1" }) { id } }"#])
-    }
-
-    @Test("an alias of two group fields is a tie, and the document does not run")
-    func sharedAliasOfTwoGroupFieldsIsATie() async throws {
-        let errors = try await response(#"mutation { notes { discard(input: {id: "n1"}) { id } } }"#).errors
-
-        #expect(errors?.map { error in error["extensions", "code"] } == ["AMBIGUOUS_NAME"])
     }
 
     @Test("introspection runs on the composed schema")

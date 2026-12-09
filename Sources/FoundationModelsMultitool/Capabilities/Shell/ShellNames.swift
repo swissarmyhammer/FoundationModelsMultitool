@@ -9,8 +9,7 @@ import FoundationModelsExtras
 /// The sandbox reads the table ``command``: ``VerbSynonyms`` takes the other
 /// names of the verbs of `tools.shell` from it, and ``ToolInvoker`` renames the
 /// arguments of each verb with it. The resolver of ``ShellTool`` reads the
-/// table ``shell``. The shell has no GraphQL endpoint, so no
-/// `GraphQLNameRules` reads them.
+/// table ``shell``.
 enum ShellNames {
     /// The group of the verbs in `tools`.
     static let group = ShellCapability.nounName

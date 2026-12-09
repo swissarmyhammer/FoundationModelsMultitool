@@ -291,17 +291,18 @@ struct SessionsGraphUsageTests {
         #expect(recentAfterUnpin == Self.ids([usage.newest, usage.middle, usage.oldest]))
     }
 
-    /// The bare verb `edit` is an alias of `updateSession`, also for a pin,
-    /// and the rewrite shows in the response (D86).
-    @Test("the bare verb edit with pinned true runs updateSession and reports the rewrite")
-    func theBareVerbEditPins() async throws {
+    /// The bare verb `edit` is no mutation: a document is strict, so the
+    /// endpoint refuses it with a correction that names `updateSession`, and
+    /// pins nothing.
+    @Test("the bare verb edit with pinned true is refused, and pins nothing")
+    func theBareVerbEditIsRefused() async throws {
         let usage = Usage()
 
         let reply = try await GraphQLReply.run(
             "mutation { edit(input: {id: \"\(usage.newest.id.ulidString)\", pinned: true}) { id } }", on: usage.graph)
 
-        #expect(reply.rewrote("edit", to: "updateSession"), "messages: \(reply.messages)")
-        #expect(try await usage.directory.summary(of: usage.newest.id)?.isPinned == true)
+        #expect(reply.refusesWrongName(correctingTo: "updateSession"), "messages: \(reply.messages)")
+        #expect(try await usage.directory.summary(of: usage.newest.id)?.isPinned == false)
     }
 
     /// An id that no session has is `NOT_FOUND`, and nothing is pinned.

@@ -5,8 +5,6 @@
 //   package document `trash: trashNote(...)` is `["trash"]` there, and
 //   `["notes", "trash"]` in the composed response. An alias stays.
 // - `extensions.code` and each other extension of an error stay.
-// - `extensions.rewrites` of the package go into the composed response, with
-//   the response key of the group at the start of each path.
 // - `extensions.warnings` of the package go into the composed response, each
 //   message after "In the group `<group>`: ".
 // - Each other key of the `extensions` of the package goes under
@@ -19,10 +17,10 @@ import Foundation
 import FoundationModelsExtras
 import GraphQL
 
-/// The response of one package document: its data, its errors, its rewrites
-/// and its warnings.
+/// The response of one package document: its data, its errors, its warnings
+/// and its other `extensions` keys.
 struct PackageResponse: Sendable {
-    /// A key of a response, an error, a rewrite or a warning.
+    /// A key of a response, an error or a warning.
     private enum Key {
         /// The `data` of a response.
         static let data = "data"
@@ -33,9 +31,6 @@ struct PackageResponse: Sendable {
         /// The `extensions` of a response or of an error.
         static let extensions = "extensions"
 
-        /// The `rewrites` of the `extensions` of a response.
-        static let rewrites = "rewrites"
-
         /// The `warnings` of the `extensions` of a response.
         static let warnings = "warnings"
 
@@ -45,14 +40,8 @@ struct PackageResponse: Sendable {
         /// The `code` of a warning.
         static let code = "code"
 
-        /// The `path` of an error or of a rewrite.
+        /// The `path` of an error.
         static let path = "path"
-
-        /// The `from` of a rewrite.
-        static let from = "from"
-
-        /// The `to` of a rewrite.
-        static let to = "to"
 
         /// The key of the composed `extensions` that holds the other keys of each group.
         static let groups = "groups"
@@ -64,13 +53,10 @@ struct PackageResponse: Sendable {
     /// The errors of the response, with their paths in the package document.
     let errors: [GraphQLError]
 
-    /// The rewrites of the response, with their paths in the package document.
-    let rewrites: [NameRewrite]
-
     /// The warnings of the response.
     let warnings: [ResponseWarning]
 
-    /// The other keys of the `extensions` of the response, for example `txn`, with no `rewrites` and no `warnings`.
+    /// The other keys of the `extensions` of the response, for example `txn`, with no `warnings`.
     let extensions: [String: Map]
 
     /// Reads the JSON text of a package response.
@@ -82,17 +68,11 @@ struct PackageResponse: Sendable {
         let extensions = response[Key.extensions]
         data = Self.present(response[Key.data])
         errors = (response[Key.errors].array ?? []).map(Self.error(of:))
-        rewrites = (extensions[Key.rewrites].array ?? []).map { rewrite in
-            NameRewrite(
-                from: rewrite[Key.from].string ?? "", to: rewrite[Key.to].string ?? "",
-                path: (rewrite[Key.path].array ?? []).map { element in element.string ?? element.description })
-        }
         warnings = (extensions[Key.warnings].array ?? []).map { warning in
             ResponseWarning(message: warning[Key.message].string ?? "", code: warning[Key.code].string)
         }
-        let ownedKeys = [Key.rewrites, Key.warnings]
         self.extensions = Dictionary(
-            (extensions.dictionary ?? [:]).filter { key, _ in !ownedKeys.contains(key) }
+            (extensions.dictionary ?? [:]).filter { key, _ in key != Key.warnings }
                 .map { key, value in (key, value) }
         ) { first, _ in first }
     }
@@ -142,14 +122,6 @@ struct PackageResponse: Sendable {
                 message: error.message, locations: [],
                 path: IndexPath(keys.map(\.indexPathValue) + error.path.elements), extensions: error.extensions)
         }
-    }
-
-    /// Gives the rewrites of the response with a path that starts with some response keys.
-    ///
-    /// - Parameter keys: The response keys before the path of the package document, for example `["notes"]`.
-    /// - Returns: The rewrites.
-    func rewrites(under keys: [String]) -> [NameRewrite] {
-        rewrites.map { rewrite in NameRewrite(from: rewrite.from, to: rewrite.to, path: keys + rewrite.path) }
     }
 
     /// Gives one error of the response, with its message, its path and its extensions, and no location: a

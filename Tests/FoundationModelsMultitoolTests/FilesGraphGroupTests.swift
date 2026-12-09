@@ -130,13 +130,13 @@ struct FilesGraphGroupTests {
         #expect(file["kind"] as? String == "FILE")
     }
 
-    @Test("file with the old argument path fails validation, with no rewrite")
+    @Test("file with the old argument path is refused with a correction that names id")
     func fileWithPathFailsValidation() async throws {
         let setup = try Self.nestedTree()
 
         let reply = try await setup.run(#"{ file(path: "README.md") { id } }"#)
 
-        #expect(reply.data?["file"] == nil && !reply.messages.isEmpty && reply.rewrites.isEmpty)
+        #expect(reply.data?["file"] == nil && reply.refusesWrongName(correctingTo: "id"), "errors: \(reply.messages)")
     }
 
     @Test("text gives the whole text of a file")

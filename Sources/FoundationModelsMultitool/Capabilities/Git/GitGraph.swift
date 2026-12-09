@@ -56,17 +56,12 @@ import GraphQL
 /// Each root field is a query, and no query runs an operation of a tool,
 /// thus the endpoint has no marks.
 ///
-/// The name rewrite takes the names of ``GitNames``, the one alias table of
-/// the noun `commit` that the git verbs read too: for example `sha` and
-/// `revision` for a `ref`.
+/// A document is strict (Extras SHARED-SURFACES, "GraphQL is strict"): each
+/// field and argument has one name. A wrong name fails validation, with a
+/// correction that names the real names.
 public struct GitGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "git"
-
-    /// The other names that a call can write for the names of the schema:
-    /// the table of the noun `commit`, which the verbs of `tools.git` read
-    /// too.
-    static let rules = GraphQLNameRules(nouns: [GitNames.commit])
 
     /// The name of the endpoint.
     public let name = endpointName
@@ -142,12 +137,6 @@ public struct GitGraph: GraphQLEndpoint {
         }
     }
 
-    /// The rules of the name rewrite, so that the gate sees the canonical
-    /// name of each field.
-    public var nameRules: GraphQLNameRules {
-        Self.rules
-    }
-
     /// Runs one GraphQL document.
     ///
     /// - Parameters:
@@ -162,7 +151,7 @@ public struct GitGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> String {
         try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName,
             formattedWith: .sortedKeys, context: GitGraphContext())
     }
 
@@ -181,7 +170,7 @@ public struct GitGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName,
             formattedWith: .sortedKeys, context: GitGraphContext())
     }
 

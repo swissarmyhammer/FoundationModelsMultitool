@@ -69,9 +69,8 @@ struct SnapshotsGraphChangesTests {
     private static let checkpointOwnerQuery =
         "query($sessionId: ID!, $index: Int!) { checkpoint(sessionId: $sessionId, index: $index) { id owner } }"
 
-    /// The subscription with the alias `snapshotChanges` of `changes`.
-    private static let aliasDocument =
-        "subscription($after: String) { snapshotChanges(after: $after) { cursor sessionId added changed removed } }"
+    /// The subscription with the old name `snapshotChanges` of `changes`.
+    private static let oldNameDocument = "subscription($after: String) { snapshotChanges(after: $after) { cursor } }"
 
     /// The `checkpoint` query of one index of a session.
     private static let checkpointQuery =
@@ -467,25 +466,22 @@ struct SnapshotsGraphChangesTests {
         #expect(replies.map(\.codes) == [[Self.resyncRequired]])
     }
 
-    // MARK: - The alias
+    // MARK: - The old name
 
-    /// `snapshotChanges` is an alias of `changes`: the subscription runs, and
-    /// the response reports the rewrite.
-    @Test("snapshotChanges works through the alias")
-    func snapshotChangesWorksThroughTheAlias() async throws {
+    /// `snapshotChanges` is the old name of `changes`: a document is strict,
+    /// so the subscription does not start, and its one response is the
+    /// correction that names `changes`.
+    @Test("snapshotChanges is refused with a correction that names changes")
+    func snapshotChangesIsRefused() async throws {
         let fixture = try await Fixture()
         let graph = Self.graph(of: fixture)
         var subscription = try await Self.subscribe(
             to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient),
-            document: Self.aliasDocument)
+            document: Self.oldNameDocument)
 
-        let index = try await fixture.takeFirst()
         let reply = try await subscription.nextReply()
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote("snapshotChanges", to: "changes"))
-        let change = try reply.object("snapshotChanges")
-        #expect(change["added"] as? [String] == [try await Self.checkpointId(index, on: graph)])
+        #expect(reply.refusesWrongName(correctingTo: "changes"), "errors: \(reply.messages)")
     }
 
     // MARK: - One change log for each store

@@ -394,27 +394,28 @@ struct SessionsGraphPageTests {
         #expect(reply.codes == ["INVALID_PAGE_SIZE"])
     }
 
-    // MARK: - Aliases
+    // MARK: - Strict names
 
-    /// The alias tables take `limit` and `cursor` for the arguments of
-    /// `sessions`, and `nodes` and `endCursor` for the fields of its page,
-    /// and the response tells each rewrite in `extensions.rewrites`.
-    @Test("the aliases of the sessions page work and show in extensions.rewrites")
-    func theAliasesOfThePageWork() async throws {
-        let directory = InMemorySessionDirectory()
-        let registered = Self.registerSessions(Self.smallPageSize, in: directory)
-        let graph = SessionsGraph.endpoint(of: directory)
-        let cursor = try #require(try await Self.page(first: Self.onePage, on: graph).nextCursor)
+    /// The endpoint is strict: `limit` is the name of the page size in the
+    /// tool only, so the endpoint refuses it with a correction that names
+    /// `first`.
+    @Test("sessions refuses limit with a correction that names first")
+    func sessionsRefusesLimit() async throws {
+        let graph = SessionsGraph.endpoint(of: InMemorySessionDirectory())
 
-        let reply = try await GraphQLReply.run(
-            "{ sessions(limit: \(Self.onePage), cursor: \"\(cursor)\") { nodes { id } endCursor } }", on: graph)
+        let reply = try await GraphQLReply.run("{ sessions(limit: \(Self.onePage)) { items { id } } }", on: graph)
 
-        let page = try reply.object("sessions")
-        #expect(try #require(page["nodes"] as? [[String: Any]]).compactMap { $0["id"] as? String } == [registered[Self.onePage]])
-        #expect(reply.rewrote("limit", to: "first"))
-        #expect(reply.rewrote("cursor", to: "after"))
-        #expect(reply.rewrote("nodes", to: "items"))
-        #expect(reply.rewrote("endCursor", to: "nextCursor"))
+        #expect(reply.refusesWrongName(correctingTo: GraphQLPage.firstArgument), "errors: \(reply.messages)")
+    }
+
+    /// `nodes` is no field of a page: the correction names `items`.
+    @Test("the page of sessions refuses nodes with a correction that names items")
+    func thePageRefusesNodes() async throws {
+        let graph = SessionsGraph.endpoint(of: InMemorySessionDirectory())
+
+        let reply = try await GraphQLReply.run("{ sessions { nodes { id } } }", on: graph)
+
+        #expect(reply.refusesWrongName(correctingTo: "items"), "errors: \(reply.messages)")
     }
 
     // MARK: - The fields of a session

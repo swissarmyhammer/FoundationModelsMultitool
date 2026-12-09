@@ -5,8 +5,7 @@ import FoundationModelsExtras
 
 /// The names and the aliases of the noun `web`.
 ///
-/// The resolver of ``WebTool`` reads this table. The web has no GraphQL
-/// group, so no `GraphQLNameRules` reads it.
+/// The resolver of ``WebTool`` reads this table.
 enum WebNames {
     /// The noun of the web: the group of `tools.web` and the name of
     /// ``WebTool``.

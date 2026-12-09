@@ -384,11 +384,6 @@ struct ClosingEndpoint: GraphQLEndpoint {
         base.fieldMarks
     }
 
-    /// The name rules of the base endpoint, so that the gate finds the canonical name of each field of the base.
-    var nameRules: GraphQLNameRules {
-        base.nameRules
-    }
-
     /// The count of the stored responses of a subscription of the base endpoint.
     ///
     /// - Parameters:

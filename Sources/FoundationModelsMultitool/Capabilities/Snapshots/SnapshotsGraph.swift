@@ -61,18 +61,12 @@ import GraphQL
 /// access. Thus each caller, the agent or a client, reads and rolls back each
 /// session, and gets the `owner` of each snapshot.
 ///
-/// The name rewrite takes `rollback`, `reset` and `rewind` for
-/// `rollbackTimeline`, `snapshotChanges` for `changes`, and the general query
-/// verbs, for example `listCheckpoints` for `checkpoints`.
+/// A document is strict (Extras SHARED-SURFACES, "GraphQL is strict"): each
+/// field and argument has one name. A wrong name fails validation, with a
+/// correction that names the real names.
 public struct SnapshotsGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "snapshots"
-
-    /// The other names that a call can write for the names of the schema,
-    /// from the one alias table of the noun `snapshot` (``SnapshotNames``):
-    /// `rollback`, `reset` and `rewind` for the `rollbackTimeline` mutation,
-    /// and `snapshotChanges` for the `changes` subscription.
-    static let rules = GraphQLNameRules(nouns: [SnapshotNames.snapshot])
 
     /// The name of the endpoint.
     public let name = endpointName
@@ -201,14 +195,13 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> String {
         try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName,
             formattedWith: .sortedKeys, context: context)
     }
 
-    /// Starts one GraphQL subscription: `changes(after:sessionId:)`, or its
-    /// alias `snapshotChanges`. The stream gives one response for each new
-    /// snapshot, and ends with one `RESYNC_REQUIRED` response when a change
-    /// after the cursor is lost.
+    /// Starts one GraphQL subscription: `changes(after:sessionId:)`. The
+    /// stream gives one response for each new snapshot, and ends with one
+    /// `RESYNC_REQUIRED` response when a change after the cursor is lost.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -222,7 +215,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName,
             formattedWith: .sortedKeys, context: context)
     }
 

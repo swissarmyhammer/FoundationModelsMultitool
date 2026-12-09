@@ -1,8 +1,10 @@
-// `FilesAliasTests` — the verbs of `tools.files` and the `files` GraphQL
-// endpoint take the same names for the noun `file` (TestudoApp D250, D251).
+// `FilesAliasTests` — the verbs of `tools.files` take the names of the table
+// of the noun `file` (TestudoApp D250, D251). The `files` GraphQL endpoint is
+// strict (Extras SHARED-SURFACES, "GraphQL is strict"): it refuses each such
+// name with a correction that names the real name.
 //
 // Each case uses its own temporary session folder. The aliases are text here,
-// because the verbs and the endpoint read one table.
+// because the verbs read one table.
 
 import Foundation
 import FoundationModels
@@ -180,7 +182,7 @@ struct FilesAliasTests {
     }
 
     @Test(
-        "the endpoint refuses two names of one parameter, and changes nothing",
+        "the endpoint refuses an alias of a parameter, and changes nothing",
         arguments: [
             #"removeFile(input: { file: "a.txt", id: "7" })"#,
             #"updateFile(input: { id: "a.txt", content: "new", text: "other" })"#,
@@ -198,17 +200,23 @@ struct FilesAliasTests {
 
     // MARK: - The parameters
 
-    /// `Query.file`, `addFile`, `updateFile` and `trashFile` take only `id`:
-    /// a name of a path is no name of that `id`.
-    @Test("the verbs and removeFile take each alias of the path", arguments: pathAliases)
+    @Test("the verbs take each alias of the path", arguments: pathAliases)
     func eachPathAliasWorks(_ alias: String) async throws {
         let setup = try Self.setupWithFile()
 
         let read = try await Self.run(#"return await tools.files.read({ \#(alias): "a.txt" });"#, in: setup)
-        let mutation = try await setup.run(#"mutation { removeFile(input: { \#(alias): "a.txt" }) { path } }"#)
 
         #expect(read.contains("hello"), "read: \(read)")
-        #expect(mutation.data?["removeFile"] as? [String: Any] != nil, "errors: \(mutation.messages)")
+    }
+
+    /// The endpoint is strict: `removeFile` takes the name `path` only.
+    @Test("removeFile refuses each alias of the path with a correction that names path", arguments: pathAliases)
+    func removeFileRefusesEachPathAlias(_ alias: String) async throws {
+        let setup = try Self.setupWithFile()
+
+        let reply = try await setup.run(#"mutation { removeFile(input: { \#(alias): "a.txt" }) { path } }"#)
+
+        #expect(reply.refusesWrongName(correctingTo: FileNames.key), "errors: \(reply.messages)")
     }
 
     @Test("name is not an alias of the path")
@@ -240,28 +248,41 @@ struct FilesAliasTests {
         #expect(output.contains("none"), "output: \(output)")
     }
 
-    @Test("the verbs and the endpoint take text for the content")
+    @Test("the write verb takes text for the content")
     func textIsTheContent() async throws {
         let setup = Setup()
 
         _ = try await Self.run(#"return await tools.files.write({ path: "tool.txt", text: "one" });"#, in: setup)
-        _ = try await setup.run(#"mutation { addFile(input: { id: "endpoint.txt", text: "two" }) { id } }"#)
 
-        #expect([setup.text(of: "tool.txt"), setup.text(of: "endpoint.txt")] == ["one", "two"])
+        #expect(setup.text(of: "tool.txt") == "one")
     }
 
-    @Test("the edit verb and updateFile take content and its alias text", arguments: ["content", "text"])
+    /// The endpoint is strict: `addFile` takes the name `content` only.
+    @Test("addFile refuses text with a correction that names content")
+    func addFileRefusesText() async throws {
+        let setup = Setup()
+
+        let reply = try await setup.run(#"mutation { addFile(input: { id: "endpoint.txt", text: "two" }) { id } }"#)
+
+        #expect(reply.refusesWrongName(correctingTo: FileNames.contentParameter), "errors: \(reply.messages)")
+    }
+
+    @Test("the edit verb takes content and its alias text", arguments: ["content", "text"])
     func theEditTakesTheContent(_ name: String) async throws {
         let tool = try Self.setupWithFile()
+
+        _ = try await Self.run(#"return await tools.files.edit({ path: "a.txt", \#(name): "new" });"#, in: tool)
+
+        #expect(tool.text(of: "a.txt") == "new")
+    }
+
+    @Test("updateFile takes content")
+    func updateFileTakesTheContent() async throws {
         let endpoint = try Self.setupWithFile()
-        let fields = #"path: "a.txt", \#(name): "new""#
 
-        _ = try await Self.run("return await tools.files.edit({ \(fields) });", in: tool)
-        // The input names the file `id`, and the verb names it `path`.
-        let input = fields.replacingOccurrences(of: "path:", with: "id:")
-        _ = try await endpoint.run("mutation { updateFile(input: { \(input) }) { id } }")
+        _ = try await endpoint.run(#"mutation { updateFile(input: { id: "a.txt", content: "new" }) { id } }"#)
 
-        #expect([tool.text(of: "a.txt"), endpoint.text(of: "a.txt")] == ["new", "new"])
+        #expect(endpoint.text(of: "a.txt") == "new")
     }
 
     @Test("an edit with its values by position is the same edit as before the content")
@@ -273,23 +294,31 @@ struct FilesAliasTests {
         #expect(setup.text(of: "a.txt") == "bye\n")
     }
 
-    @Test("the verbs and the endpoint take each alias of find and replace", arguments: editAliases)
+    @Test("the edit verb takes each alias of find and replace", arguments: editAliases)
     func eachEditAliasWorks(find: String, replace: String) async throws {
         let tool = try Self.setupWithFile()
-        let endpoint = try Self.setupWithFile()
         let fields = #"path: "a.txt", \#(find): ["hello"], \#(replace): ["bye"]"#
 
         _ = try await Self.run("return await tools.files.edit({ \(fields) });", in: tool)
-        // The input names the file `id`, and the verb names it `path`.
-        let input = fields.replacingOccurrences(of: "path:", with: "id:")
-        _ = try await endpoint.run("mutation { updateFile(input: { \(input) }) { id } }")
 
-        #expect([tool.text(of: "a.txt"), endpoint.text(of: "a.txt")] == ["bye\n", "bye\n"])
+        #expect(tool.text(of: "a.txt") == "bye\n")
+    }
+
+    /// The endpoint is strict: `updateFile` takes the names `find` and
+    /// `replace` only.
+    @Test("updateFile refuses an alias of find with a correction that names find")
+    func updateFileRefusesAnAliasOfFind() async throws {
+        let endpoint = try Self.setupWithFile()
+
+        let reply = try await endpoint.run(
+            #"mutation { updateFile(input: { id: "a.txt", oldText: ["hello"], replace: ["bye"] }) { id } }"#)
+
+        #expect(reply.refusesWrongName(correctingTo: FileNames.findParameter), "errors: \(reply.messages)")
     }
 
     // MARK: - The queries
 
-    /// Each other name of a query, with its document.
+    /// Each other name of a query, with its real field and its document.
     static let queryNames = [
         ("listFiles", "files", "{ listFiles { items { path } } }"),
         ("allFiles", "files", "{ allFiles { items { path } } }"),
@@ -304,28 +333,28 @@ struct FilesAliasTests {
         ("changedFiles", "diffs", "{ changedFiles { path } }"),
     ]
 
-    @Test("the endpoint takes each other name of a query", arguments: queryNames)
-    func eachQueryNameWorks(name: String, field: String, document: String) async throws {
+    @Test(
+        "the endpoint refuses each other name of a query with a correction that names the field",
+        arguments: queryNames)
+    func eachQueryNameIsRefused(name: String, field: String, document: String) async throws {
         let reply = try await Self.setupWithFile().run(document)
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote(name, to: field), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: field), "\(name): \(reply.messages)")
     }
 
-    @Test("the subscription takes its other names", arguments: ["fileChanges", "filesChanges"])
-    func eachSubscriptionNameWorks(_ name: String) async throws {
+    @Test(
+        "the subscription refuses its other names with a correction that names changes",
+        arguments: ["fileChanges", "filesChanges"])
+    func eachSubscriptionNameIsRefused(_ name: String) async throws {
         let setup = try Self.setupWithFile()
         let cursor = try await GraphQLReply.cursor(of: setup.graph)
-        try setup.write("b.txt")
-        await setup.graph.changes.rescan()
 
         let responses = try await setup.graph.subscribe(
-            query: "subscription($after: String) { \(name)(since: $after) { added } }",
+            query: "subscription($after: String) { \(name)(after: $after) { added } }",
             variables: ["after": .string(cursor)], operationName: nil, viewer: nil)
-        let first = try #require(try await responses.first { _ in true })
-        let reply = try GraphQLReply(json: first)
+        let reply = try GraphQLReply(json: try #require(try await responses.first { _ in true }))
 
-        #expect(try reply.object(name)["added"] as? [String] == ["b.txt"])
+        #expect(reply.refusesWrongName(correctingTo: "changes"), "errors: \(reply.messages)")
     }
 
     // MARK: - The pages of glob

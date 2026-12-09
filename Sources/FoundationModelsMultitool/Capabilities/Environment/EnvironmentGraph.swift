@@ -123,7 +123,7 @@ public struct EnvironmentGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: nameRules,
+            to: query, variables: variables, operationName: operationName,
             formattedWith: .sortedKeys, context: EnvironmentGraphContext())
     }
 
@@ -143,7 +143,7 @@ public struct EnvironmentGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: nameRules,
+            to: query, variables: variables, operationName: operationName,
             formattedWith: .sortedKeys, context: EnvironmentGraphContext())
     }
 

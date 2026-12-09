@@ -41,9 +41,12 @@ struct SessionsGraphExportTests {
     /// The `session` query of one id, with the format named.
     private static let markdownQuery = "query($id: ID!) { session(id: $id) { export(format: MARKDOWN) } }"
 
-    /// The `session` query of one id, with the aliases of the field and of
-    /// its `thoughts` argument.
-    private static let aliasQuery = "query($id: ID!) { session(id: $id) { exportSession(includeThoughts: true) } }"
+    /// The `session` query of one id, with the old name of the field.
+    private static let oldFieldQuery = "query($id: ID!) { session(id: $id) { exportSession } }"
+
+    /// The `session` query of one id, with the old name of the `thoughts`
+    /// argument of `export`.
+    private static let oldArgumentQuery = "query($id: ID!) { session(id: $id) { export(includeThoughts: true) } }"
 
     // MARK: - Helpers
 
@@ -158,25 +161,27 @@ struct SessionsGraphExportTests {
         #expect(reply.messages == [SessionsToolText.exportFailed(setup.session.id, error: failure)])
     }
 
-    // MARK: - The aliases
+    // MARK: - The old names
 
-    @Test("the alias exportSession reaches export, and shows in extensions.rewrites")
-    func theExportSessionAliasReachesExport() async throws {
+    @Test("exportSession is refused with a correction that names export")
+    func exportSessionIsRefused() async throws {
         let setup = Setup(exporter: RecordingTranscriptExporter(text: Self.markdown))
 
-        let reply = try await GraphQLReply.run(Self.aliasQuery, variables: ["id": .string(setup.id)], on: setup.graph)
+        let reply = try await GraphQLReply.run(
+            Self.oldFieldQuery, variables: ["id": .string(setup.id)], on: setup.graph)
 
-        #expect(reply.rewrote("exportSession", to: "export"))
+        #expect(reply.refusesWrongName(correctingTo: "export"), "errors: \(reply.messages)")
     }
 
-    @Test("the alias includeThoughts of export asks the exporter for the thoughts")
-    func theIncludeThoughtsAliasAsksForTheThoughts() async throws {
+    @Test("export refuses includeThoughts with a correction that names thoughts, and asks the exporter for nothing")
+    func includeThoughtsIsRefused() async throws {
         let exporter = RecordingTranscriptExporter(text: Self.markdown)
         let setup = Setup(exporter: exporter)
 
-        let reply = try await GraphQLReply.run(Self.aliasQuery, variables: ["id": .string(setup.id)], on: setup.graph)
+        let reply = try await GraphQLReply.run(
+            Self.oldArgumentQuery, variables: ["id": .string(setup.id)], on: setup.graph)
 
-        #expect(await exporter.requests.map(\.includeThoughts) == [true], "errors: \(reply.messages)")
-        #expect(reply.rewrote("includeThoughts", to: "thoughts"))
+        #expect(reply.refusesWrongName(correctingTo: "thoughts"), "errors: \(reply.messages)")
+        #expect(await exporter.requests.isEmpty)
     }
 }

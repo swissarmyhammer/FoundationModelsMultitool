@@ -455,13 +455,13 @@ struct MCPServersTrashTests {
         #expect(item["uncovered"] is NSNull)
     }
 
-    @Test("removeMCPServer is an alias of trashMCPServer")
-    func removeIsAnAliasOfTrash() async throws {
+    @Test("removeMCPServer is refused with a correction that names trashMCPServer")
+    func removeIsRefused() async throws {
         let setup = try Setup([Self.server("github")])
 
         let reply = try await setup.run(#"mutation { removeMCPServer(input: {id: "github"}) { trashID } }"#)
 
-        #expect(reply.rewrote("removeMCPServer", to: "trashMCPServer"), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: "trashMCPServer"), "errors: \(reply.messages)")
     }
 
     @Test("restoreMCPServer gives the live server, with no trashID")

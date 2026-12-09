@@ -103,7 +103,7 @@ struct MCPServersCatalogTests {
         let setup = try Setup([Self.server("github")])
 
         let problems = await GraphQLCatalogConformance.problems(
-            tool: setup.tool, endpoint: setup.graph, rules: MCPServersGraph.rules, noun: MCPServerNames.server,
+            tool: setup.tool, endpoint: setup.graph, noun: MCPServerNames.server,
             columns: MCPServersGraph.catalogColumns, oneSided: MCPServersCatalogTests.oneSided)
 
         #expect(problems == [])

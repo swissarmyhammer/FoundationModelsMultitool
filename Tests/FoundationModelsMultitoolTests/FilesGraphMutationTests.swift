@@ -119,12 +119,12 @@ struct FilesGraphMutationTests {
     }
 
     @Test(
-        "addFile takes the names of the write verb and the catalog as aliases",
+        "addFile refuses the names of the write verb with a correction that names addFile",
         arguments: ["createFile", "writeFile", "write"])
-    func addFileTakesItsAliases(alias: String) async throws {
+    func addFileRefusesItsOldNames(alias: String) async throws {
         let reply = try await Setup().run(#"mutation { \#(alias)(input: { id: "a.md", content: "x" }) { id } }"#)
 
-        #expect(reply.rewrote(alias, to: "addFile"), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: "addFile"), "errors: \(reply.messages)")
     }
 
     @Test("addFile in a folder that is not there gives INVALID_FILE with the correction of the write verb")
@@ -231,15 +231,17 @@ struct FilesGraphMutationTests {
         #expect(reply.codes == ["INVALID_FILE"] && message.contains("`content`") && message.contains("`find`"))
     }
 
-    @Test("updateFile takes the names of the edit verb and the catalog as aliases", arguments: ["editFile", "edit"])
-    func updateFileTakesItsAliases(alias: String) async throws {
+    @Test(
+        "updateFile refuses the names of the edit verb with a correction that names updateFile",
+        arguments: ["editFile", "edit"])
+    func updateFileRefusesItsOldNames(alias: String) async throws {
         let setup = Setup()
         try setup.write("a.txt", text: Self.text)
 
         let reply = try await setup.run(
             #"mutation { \#(alias)(input: { id: "a.txt", find: ["hello"], replace: ["bye"] }) { id } }"#)
 
-        #expect(reply.rewrote(alias, to: "updateFile"), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: "updateFile"), "errors: \(reply.messages)")
     }
 
     @Test("updateFile whose find text is not in the file gives INVALID_FILE and changes nothing")
@@ -288,15 +290,16 @@ struct FilesGraphMutationTests {
     }
 
     @Test(
-        "removeFile takes the names of the delete verb and the catalog as aliases",
+        "removeFile refuses the names of the delete verb with a correction that names removeFile",
         arguments: ["deleteFile", "delete", "unlinkFile", "eraseFile"])
-    func removeFileTakesItsAliases(alias: String) async throws {
+    func removeFileRefusesItsOldNames(alias: String) async throws {
         let setup = Setup()
         try setup.write("a.txt", text: Self.text)
 
         let reply = try await setup.run(#"mutation { \#(alias)(input: { path: "a.txt" }) { id } }"#)
 
-        #expect(reply.rewrote(alias, to: "removeFile"), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: "removeFile"), "errors: \(reply.messages)")
+        #expect(setup.text(of: "a.txt") == Self.text)
     }
 
     @Test("removeFile of a path where there is no file gives NOT_FOUND")
@@ -385,15 +388,15 @@ struct FilesGraphMutationTests {
         #expect(payload["status"] as? String == "applied" && (payload["files"] as? [Any])?.count == 1)
     }
 
-    @Test("patchFiles takes patch, the name of the patch verb, as an alias")
-    func patchFilesTakesItsAlias() async throws {
+    @Test("patchFiles refuses patch, the name of the patch verb, with a correction that names patchFiles")
+    func patchFilesRefusesItsOldName() async throws {
         let setup = Setup()
 
         let reply = try await setup.run(
             "mutation($patch: String!) { patch(input: { patch: $patch }) { status } }",
             variables: ["patch": .string(Self.addPatch("p.txt", in: setup.root))])
 
-        #expect(reply.rewrote("patch", to: "patchFiles"), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: "patchFiles"), "errors: \(reply.messages)")
     }
 
     /// A patch envelope over the files of ``makePatchSetup()`` that has the
@@ -564,21 +567,21 @@ struct FilesGraphMutationTests {
         #expect(payload["created"] as? Bool == false)
     }
 
-    @Test("addFolder takes makeDirectory, the name of its verb, as an alias")
-    func addFolderTakesItsAlias() async throws {
+    @Test("addFolder refuses makeDirectory, the name of its verb, with a correction that names addFolder")
+    func addFolderRefusesItsOldName() async throws {
         let reply = try await Setup().run(#"mutation { makeDirectory(input: { path: "One" }) { path } }"#)
 
-        #expect(reply.rewrote("makeDirectory", to: "addFolder"), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: "addFolder"), "errors: \(reply.messages)")
     }
 
-    @Test("removeFolder takes removeDirectory, the name of its verb, as an alias")
-    func removeFolderTakesItsAlias() async throws {
+    @Test("removeFolder refuses removeDirectory, the name of its verb, with a correction that names removeFolder")
+    func removeFolderRefusesItsOldName() async throws {
         let setup = Setup()
         try setup.makeFolder("Empty")
 
         let reply = try await setup.run(#"mutation { removeDirectory(input: { path: "Empty" }) { id } }"#)
 
-        #expect(reply.rewrote("removeDirectory", to: "removeFolder"), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: "removeFolder"), "errors: \(reply.messages)")
     }
 
     @Test("removeFolder gives the id and the path of the folder")

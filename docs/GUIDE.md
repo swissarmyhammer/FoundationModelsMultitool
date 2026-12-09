@@ -19,6 +19,18 @@ tools that you gave it. The guarantees and the escape hatches are in
 [`docs/SECURITY.md`](SECURITY.md). Read that before you mount the shell
 capability or the web capability.
 
+A GraphQL document is strict (Extras `docs/SHARED-SURFACES.md`, "GraphQL is
+strict"). Each field, argument and input field of each endpoint and of the one
+composed endpoint `sah` has one name. No endpoint rewrites a document. A wrong
+name, for example `listSessions` for `sessions` or `sessions { delete }` for
+`sessions { trash }`, fails validation with the code
+`GRAPHQL_VALIDATION_FAILED`. The `message` of the error is for a person, and
+`extensions.correction` is for a model: it names the wrong name, the near real
+names, and the list of the real names of its position. A response has no
+`extensions.rewrites`. The other names in this guide (the aliases of a verb,
+of a parameter and of a noun) are names of the tools and of `tools.*` in a
+snippet only.
+
 ### Modes
 
 Each `MultiTool.Builder` has a tool mode: the `ToolMode` of
@@ -110,24 +122,24 @@ The capability also gives the `files` GraphQL endpoint to the clients of the
 host. The endpoint does the same work as the verbs, over the same root, the
 same path guard and the same change journal:
 
-| Field | The verb that does the work | Aliases |
-|---|---|---|
-| `Query.files` | none: one page of one level of the tree, or of each level below a folder with `under:` | `listFiles`, `allFiles`, `tree`, `fileTree` |
-| `Query.file` | `read` | `showFile`, `getFile`, `readFile`, `catFile`, `viewFile`, `openFile`, `readTextFile` |
-| `Query.search` | `search files` of the `files` tool | none |
-| `Query.diffs` | none | `changedFiles` |
-| `Query.diff` | none | none |
-| `Mutation.addFile` | `write` | `createFile`, `newFile`, `writeFile`, `saveFile`, `write` |
-| `Mutation.updateFile` | `edit` | `editFile`, `changeFile`, `edit` |
-| `Mutation.removeFile` | `delete` | `deleteFile`, `rmFile`, `delFile`, `unlinkFile`, `eraseFile`, `delete` |
-| `Mutation.trashFile` | `trash file` of the `files` tool | none |
-| `Mutation.patchFiles` | `patch` | `patch` |
-| `Mutation.addFolder` | `makeDirectory` | `makeDirectory` |
-| `Mutation.removeFolder` | `removeDirectory` | `removeDirectory` |
-| `Query.glob` | `glob` | `globFiles`, `matchFiles` |
-| `Query.grep` | `grep` | `grepFiles` |
-| `Query.cursor` | none: the place of the newest change | none |
-| `Subscription.changes` | none | `fileChanges`, `filesChanges`; `since` for `after` |
+| Field | The verb that does the work |
+|---|---|
+| `Query.files` | none: one page of one level of the tree, or of each level below a folder with `under:` |
+| `Query.file` | `read` |
+| `Query.search` | `search files` of the `files` tool |
+| `Query.diffs` | none |
+| `Query.diff` | none |
+| `Mutation.addFile` | `write` |
+| `Mutation.updateFile` | `edit` |
+| `Mutation.removeFile` | `delete` |
+| `Mutation.trashFile` | `trash file` of the `files` tool |
+| `Mutation.patchFiles` | `patch` |
+| `Mutation.addFolder` | `makeDirectory` |
+| `Mutation.removeFolder` | `removeDirectory` |
+| `Query.glob` | `glob` |
+| `Query.grep` | `grep` |
+| `Query.cursor` | none: the place of the newest change |
+| `Subscription.changes` | none |
 
 - A client that follows the files does three steps. First it queries `cursor`,
   then it queries the files in a second request, then it subscribes to
@@ -150,8 +162,9 @@ same path guard and the same change journal:
   is a `chmod` of the session folder to the mode that it has: it makes no
   file, but it changes the status change time (`ctime`) of the folder. Only
   `WATCH_NOT_STARTED` ends a subscription, when the watch cannot start.
-- The verbs and the endpoint read one table of names (`FileNames`). Each field
-  takes the parameter names of its verb, with the same aliases:
+- The verbs read one table of names (`FileNames`). Each verb takes the
+  parameter names with these aliases. A field of the endpoint takes the name
+  of the parameter alone:
 
   | Parameter | Aliases |
   |---|---|
@@ -323,9 +336,9 @@ same path guard and the same change journal:
   write to a path that `Query.files` does not give is no change there. But when
   that write also makes a parent folder that `Query.files` gives, the new parent
   folder is one change.
-- The model can call the verbs by the catalog names too, by the name and the
-  aliases of the field that does the same work, and by the usual words for the
-  work:
+- The model can call the verbs by the catalog names too, by the name of the
+  field that does the same work and the names of its verb with the noun, and
+  by the usual words for the work:
 
   | Verb | The other names |
   |---|---|
@@ -346,12 +359,9 @@ same path guard and the same change journal:
   contract: the verbs `tag` (alias `label`) and `untag` (alias `unlabel`), and
   the parameter `tags` (alias `tag`). A file has no tags yet, so no verb of
   `tools.files` takes them.
-- `allFiles` and `listFiles` have two meanings. In the endpoint they are
-  `Query.files`. In `tools.files`, `allFiles` is `list`, and `listFiles` and
-  `findFiles` are `glob`. In the endpoint, `find` names a search and never a
-  list, so `findFiles` is not `Query.files`. The search of the files in the
-  endpoint is `Query.search`, and `search` and `searchFiles` are no aliases
-  of `grep` there.
+- In `tools.files`, `allFiles` is `list`, and `listFiles` and `findFiles` are
+  `glob`. The endpoint takes none of them: its list is `Query.files`, and its
+  search of the files is `Query.search`.
 
 ### Web
 
@@ -587,39 +597,40 @@ endpoint in `graphQLEndpoints`, so a host serves no new endpoint.
 `MCPServersTool(registry:)` gives a model the `mcpServers` tool over the
 `MCPServerRegistry` of the host. The tool also gives the `mcpServers` GraphQL
 endpoint to the clients of the host. An MCP server is a noun of the catalog
-contract, and the two read one table of names (`MCPServerNames`):
+contract. The tool reads one table of names (`MCPServerNames`), and the
+endpoint takes the name of each field alone:
 
-| Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
-|---|---|---|---|
-| `list mcp servers` | `all` | `Query.mcpServers` | `servers`, `listMcpServers`, `listServers`, `allMcpServers`, `allServers` |
-| `show mcp server` | `get` | `Query.mcpServer` | `server`, `showMcpServer`, `showServer`, `getMcpServer`, `getServer` |
-| `search mcp servers` | `find` | `Query.searchMCPServers` | `searchServers`, `findMcpServers`, `findServers` |
-| `add mcp server` | `create`, `new` | `Mutation.addMCPServer` | `addServer`, `createMcpServer`, `createServer`, `newMcpServer`, `newServer` |
-| `edit mcp server` | `update`, `change` | `Mutation.updateMCPServer` | `editMcpServer`, `editServer`, `updateServer`, `changeMcpServer`, `changeServer` |
-| `trash mcp server` | `remove`, `delete`, `rm`, `del` | `Mutation.trashMCPServer` | `removeMcpServer`, `deleteMcpServer`, `trashServer`, `removeServer`, `deleteServer`, `rmMcpServer`, `rmServer`, `delMcpServer`, `delServer` |
-| `restore mcp server` | `untrash`, `putBack` | `Mutation.restoreMCPServer` | `untrashMcpServer`, `putBackMcpServer`, `restoreServer`, `untrashServer`, `putBackServer` |
-| `empty trash` | none | `Mutation.emptyTrash` | none |
-| `enable mcp server`, `disable mcp server` | none | `Mutation.updateMCPServer` with `enabled` | none |
-| `tag mcp server`, `untag mcp server` | `label`, `unlabel` | none yet | none |
-| `list diagnostics` | `all` | `Query.diagnostics` | `listDiagnostics` |
-| none | none | `Query.cursor` | none |
-| none | none | `Subscription.changes` | `mcpServerChanges`, `mcpServersChanges` |
+| Operation of the tool | Aliases of the verb | Field of the endpoint |
+|---|---|---|
+| `list mcp servers` | `all` | `Query.mcpServers` |
+| `show mcp server` | `get` | `Query.mcpServer` |
+| `search mcp servers` | `find` | `Query.searchMCPServers` |
+| `add mcp server` | `create`, `new` | `Mutation.addMCPServer` |
+| `edit mcp server` | `update`, `change` | `Mutation.updateMCPServer` |
+| `trash mcp server` | `remove`, `delete`, `rm`, `del` | `Mutation.trashMCPServer` |
+| `restore mcp server` | `untrash`, `putBack` | `Mutation.restoreMCPServer` |
+| `empty trash` | none | `Mutation.emptyTrash` |
+| `enable mcp server`, `disable mcp server` | none | `Mutation.updateMCPServer` with `enabled` |
+| `tag mcp server`, `untag mcp server` | `label`, `unlabel` | none yet |
+| `list diagnostics` | `all` | `Query.diagnostics` |
+| none | none | `Query.cursor` |
+| none | none | `Subscription.changes` |
 
-- The key of a server is `id`, with the aliases `name`, `mcpServerName`,
-  `mcpServerId`, `mcpServerID` and `server`. Its value is the name of the server,
+- The key of a server is `id`. The tool also takes the aliases `name`,
+  `mcpServerName`, `mcpServerId`, `mcpServerID` and `server`; the endpoint takes
+  `id` only. Its value is the name of the server,
   and the item gives it also as `name`. `server` is another name of the noun:
   `add server` is `add mcp server`.
 - A rename is `edit mcp server` or `updateMCPServer` with `newName`, which has the
-  alias `newId` on the two sides.
+  alias `newId` in the tool.
 - The `command` of `add mcp server` and `edit mcp server` takes the names of a
-  command of the shell, `cmd`, `script` and `commandline`, on the two sides.
+  command of the shell, `cmd`, `script` and `commandline`, in the tool.
 - A list and a search give pages of 10. The tool takes `limit` and `cursor`, and
   the endpoint takes `first` and `after`. `mcpServers` gives an `MCPServerPage`
   with `items` and `nextCursor`, and `searchMCPServers` gives an
   `MCPServerSearchPage` with `items`, `nextCursor` and `unknownKeys`. The search
-  takes `query`, with the aliases `text` and `q`; `limit` and `first`, and
-  `cursor` and `after`, are aliases of each other. `changes(after:)` takes `since`
-  for `after`.
+  takes `query`. In the tool, `query` has the aliases `text` and `q`, and
+  `limit` and `first`, and `cursor` and `after`, are aliases of each other.
 - `list mcp servers` and `mcpServers` take `filter`: a query in the one query
   syntax of the registry. The list gives each live server that matches the
   filter, in the stored order, then each record of the Trash that matches it,
@@ -743,22 +754,23 @@ A session is a catalog noun, as a file and an MCP server are. Make the tool with
 `SessionsTool.init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)`
 over the session directory of the host, and mount it with `withSessions(_:)`. The
 `sessions` GraphQL endpoint gives the same work to the clients of the host. The
-two read one set of name tables (`SessionNames`).
+tool reads one set of name tables (`SessionNames`), and the endpoint takes the
+name of each field, argument and input field alone.
 
 These are the operations that a session has as each catalog noun has them:
 
-| Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
-|---|---|---|---|
-| `list sessions` | `all` | `Query.sessions` | `listSessions`, `allSessions` |
-| `show session` | `get`, `check` | `Query.session` | `showSession`, `getSession`, `checkSession` |
-| `add session` | `create`, `new`, `start` | `Mutation.addSession` | `add`, `create`, `new`, `createSession`, `newSession` |
-| `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` | `edit`, `update`, `change`, `rename`, `editSession`, `changeSession`, `renameSession` |
-| `trash session` | `remove`, `delete`, `rm`, `del` | `Mutation.trashSession` | `trash`, `delete`, `rm`, `del`, `removeSession`, `deleteSession` |
-| `restore session` | `untrash`, `putBack` | `Mutation.restoreSession` | `restore`, `untrash`, `putBack`, `untrashSession`, `putBackSession` |
-| `empty trash` | none | `Mutation.emptyTrash` | none |
-| `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions`, `findSessions` |
-| none | none | `Query.cursor` | none |
-| none | none | `Subscription.changes` | `sessionChanges`, `sessionsChanges` |
+| Operation of the tool | Aliases of the verb | Field of the endpoint |
+|---|---|---|
+| `list sessions` | `all` | `Query.sessions` |
+| `show session` | `get`, `check` | `Query.session` |
+| `add session` | `create`, `new`, `start` | `Mutation.addSession` |
+| `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` |
+| `trash session` | `remove`, `delete`, `rm`, `del` | `Mutation.trashSession` |
+| `restore session` | `untrash`, `putBack` | `Mutation.restoreSession` |
+| `empty trash` | none | `Mutation.emptyTrash` |
+| `search sessions` | `grep`, `find` | `Query.searchSessions` |
+| none | none | `Query.cursor` |
+| none | none | `Subscription.changes` |
 
 - A client that follows the sessions does three steps. First it queries `cursor`,
   then it queries the sessions in a second request, then it subscribes to
@@ -777,8 +789,8 @@ These are the operations that a session has as each catalog noun has them:
   `ids` it deletes those sessions in the Trash, and with no `ids` each session
   in the Trash, with their subagent sessions. An empty list of `ids` is
   `INVALID_SESSION`. `Mutation.emptyTrash` gives
-  `EmptyTrashPayload { count, ids }`, and its input field `ids` takes the alias
-  `id`. The `id` of a restore and each id of an empty of the Trash look at the
+  `EmptyTrashPayload { count, ids }`. The operation `empty trash` takes the
+  alias `id` for `ids` in the tool; the input field `ids` takes no alias. The `id` of a restore and each id of an empty of the Trash look at the
   sessions in the Trash for a short id and a slug.
 - The state of a session in the Trash is `trashed` in the tool and `TRASHED` in
   the endpoint, and `Session.trashedAt` gives the time of the trash. `list
@@ -798,10 +810,11 @@ These are the operations that a session has as each catalog noun has them:
   `removeTags` removes tags; the other tags stay. A tag in the two lists is
   refused. So two callers
   do not lose a change.
-- `find` is the universal alias of a search: `find sessions` and `findSessions`
-  search the transcripts, as `search sessions` and `searchSessions` do.
-- `Mutation.startSession`, with the alias `start`, is the old form of
-  `addSession`. Its input has `agentId` and `cwd`.
+- `find` is the universal alias of a search in the tool: `find sessions`
+  searches the transcripts, as `search sessions` does. The endpoint takes
+  `searchSessions` only.
+- `Mutation.startSession` is the old form of `addSession`. Its input has
+  `agentId` and `cwd`.
 
 The `path` of `export session` and of `Session.export` takes the names of a
 file of the files that it has not already: `filePath` and `pathname`, after
@@ -811,27 +824,27 @@ not infer a write from the keys of a call.
 
 These are the operations that only a session has:
 
-| Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
-|---|---|---|---|
-| `read session` | none | `Session.messages` | `readSession`, `transcript`, `read` |
-| `tag session` | `label` | `Mutation.tagSession` | `tag`, `label`, `labelSession` |
-| `untag session` | `unlabel` | `Mutation.untagSession` | `untag`, `unlabel`, `unlabelSession` |
-| `fork session` | `branch` | `Mutation.forkSession` | `fork`, `branch`, `branchSession` |
-| `export session` | `save` | `Session.export` | `exportSession`, `saveSession` |
-| `show share` | `get` | `Query.share` | `showShare`, `getShare` |
-| `add share` | `create`, `new` | `Mutation.addShare` | `createShare`, `newShare` |
-| `edit share` | `update`, `change`, `refresh` | `Mutation.updateShare` | `refresh`, `editShare`, `changeShare`, `refreshShare` |
-| `remove share` | `delete`, `rm`, `del` | `Mutation.removeShare` | `deleteShare`, `rmShare`, `delShare`, `unshareSession` |
-| `send message` | none | `Mutation.sendMessage` | `send` |
-| `reply message` | none | `Mutation.replyMessage` | `reply` |
-| `read inbox` | none | `Mutation.updateMessage` | `editMessage` |
-| none | none | `Query.inbox` | none |
-| `read message` (GraphQL only) | none | `Message.text` | none |
-| none | none | `Query.message` | none |
-| `read session` | none | `Query.messages` | none |
-| none | none | `Query.pinnedSessions` | none |
-| none | none | `Query.recentSessions` | none |
-| none | none | `Query.unreadableFolders` | none |
+| Operation of the tool | Aliases of the verb | Field of the endpoint |
+|---|---|---|
+| `read session` | none | `Session.messages` |
+| `tag session` | `label` | `Mutation.tagSession` |
+| `untag session` | `unlabel` | `Mutation.untagSession` |
+| `fork session` | `branch` | `Mutation.forkSession` |
+| `export session` | `save` | `Session.export` |
+| `show share` | `get` | `Query.share` |
+| `add share` | `create`, `new` | `Mutation.addShare` |
+| `edit share` | `update`, `change`, `refresh` | `Mutation.updateShare` |
+| `remove share` | `delete`, `rm`, `del` | `Mutation.removeShare` |
+| `send message` | none | `Mutation.sendMessage` |
+| `reply message` | none | `Mutation.replyMessage` |
+| `read inbox` | none | `Mutation.updateMessage` |
+| none | none | `Query.inbox` |
+| `read message` (GraphQL only) | none | `Message.text` |
+| none | none | `Query.message` |
+| `read session` | none | `Query.messages` |
+| none | none | `Query.pinnedSessions` |
+| none | none | `Query.recentSessions` |
+| none | none | `Query.unreadableFolders` |
 
 - `tag` and `untag` each do a part of the work of `edit session`.
 - The share is a noun whose key is the id of its session. `add share` of a
@@ -874,8 +887,7 @@ These are the operations that only a session has:
   session that you can see. A filter that matches few messages can read many
   messages of the directory for one page. The
   field runs `read session`, with its `sessionId` as the `id`, because it gives
-  the text of the messages. `session` is an alias of `sessionId`, and `cursor`
-  is an alias of `after`. A session that you cannot see gives an empty page.
+  the text of the messages. A session that you cannot see gives an empty page.
 - A read mark is one state for the account (the user, 2026-12-08). A message that
   one device or the session marked read is read on each device: `isRead` is true
   for each viewer, and `Query.inbox` of each device omits the message.
@@ -883,21 +895,22 @@ These are the operations that only a session has:
 An external session is a session of another agent, for example of Codex. The host
 reads them from its index:
 
-| Operation of the tool | Field of the endpoint | Aliases of the field |
-|---|---|---|
-| `list external sessions` | `Query.externalSessions` | `listExternalSessions` |
-| `count external sessions` | `Query.externalSessionCounts` | `countExternalSessions` |
-| `read external session` | `Subscription.externalSessionUpdates` | none |
-| `continue external session` | `Mutation.continueExternalSession` | `continue` |
-| `rebuild external session index` | `Mutation.rebuildExternalSessionIndex` | `rebuild` |
-| none | `Subscription.externalSessionChanges` | none |
+| Operation of the tool | Field of the endpoint |
+|---|---|
+| `list external sessions` | `Query.externalSessions` |
+| `count external sessions` | `Query.externalSessionCounts` |
+| `read external session` | `Subscription.externalSessionUpdates` |
+| `continue external session` | `Mutation.continueExternalSession` |
+| `rebuild external session index` | `Mutation.rebuildExternalSessionIndex` |
+| none | `Subscription.externalSessionChanges` |
 
 The nouns of the tables are `session` (`sessions`), `trash` (`trash`),
 `message` (`messages`), `inbox` (`inboxes`), `share` (`shares`),
 `externalSession` (`externalSessions`) and `externalSessionIndex`
 (`externalSessionIndexes`).
 
-The parameters have these aliases, in the tool and in the endpoint:
+The parameters have these aliases in the tool. The endpoint takes the name of
+each argument and input field alone:
 
 | Noun | Parameter | Aliases |
 |---|---|---|
@@ -919,8 +932,6 @@ The parameters have these aliases, in the tool and in the endpoint:
 | a message | `message` | `text`, `content`, `body` |
 | a message | `inReplyTo` | `messageId`, `replyTo` |
 | a message | `sessionId` | `sessionID`, `session` |
-| a message | `fromSession` (only the endpoint) | `fromSessionId`, `from_session` |
-| the inbox | `sessionId` (only the endpoint) | `id`, `session` |
 | an external session | `source` | `agent`, `from` |
 | an external session | `id` | `sourceId`, `sourceID` |
 | an external session | `folder` | `cwd` |
@@ -929,9 +940,7 @@ The parameters have these aliases, in the tool and in the endpoint:
 | an external session | `fromTurn` | `from_turn`, `start` |
 | an external session | `turns` | `count` |
 | an external session | `entry` | `entryId`, `entryID` |
-| a page of the endpoint | `first`, `after` | `limit`, `cursor` |
 | a page of a list or a read of sessions in the tool | `cursor` | `after` |
-| `Subscription.changes` | `after` | `since` |
 
 - The `id` of a session accepts the id, the short id, or `@` and the slug.
 - The filters of `list sessions` are parameters of the tool. The `filter` of
@@ -945,8 +954,7 @@ The parameters have these aliases, in the tool and in the endpoint:
   cursor of another filter gives `INVALID_CURSOR`. A page has no session in the
   Trash unless the filter names `trashed` (`is:trashed`). The cursor holds the id
   of the last session of the page, so a session that starts during a read comes
-  before it and does not move the next pages. `limit` and `cursor` are the
-  aliases of `first` and `after`.
+  before it and does not move the next pages.
 - `list sessions`, `list external sessions`, `search sessions`, `read session` and
   `read external session` of the tool give pages of 10 when the call gives no
   `limit`. When more items follow, the answer gives the next call with its

@@ -59,11 +59,6 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
         .server
     }
 
-    /// The rules of the name rewrite of the composed schema (``ComposedGraphQLSchema/nameRules``).
-    public var nameRules: GraphQLNameRules {
-        composed.nameRules
-    }
-
     /// Builds the endpoint from the static SDL of each group, with no session.
     ///
     /// The build calls the endpoint resolver of each group one time, with no session, for the version of its

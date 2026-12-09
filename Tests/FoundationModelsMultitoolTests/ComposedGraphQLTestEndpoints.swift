@@ -278,13 +278,11 @@ struct CompositionNotesResolver: Sendable {
         try Self.note(withID: arguments.input.id)
     }
 
-    /// Resolves `Mutation.pinNote`, with a warning and a resolver rewrite.
+    /// Resolves `Mutation.pinNote`, with a warning.
     func pinNote(
         context: CompositionContext, arguments: CompositionInputArguments<CompositionNoteIDInput>
     ) async throws -> CompositionNote {
         await context.warnings.add(Self.pinWarning, code: Self.pinWarningCode)
-        ResolverRewrites.current?.add(
-            NameRewrite(from: arguments.input.id, to: arguments.input.id, path: ["pinNote", "input", "id"]))
         return try Self.note(withID: arguments.input.id)
     }
 
@@ -576,14 +574,18 @@ enum CompositionGroups {
                 query: ["node": "node"], mutation: declaresPin ? [:] : [pinField: pinPackageField]),
             declaredExtraFields: declaresPin
                 ? [.init(root: .mutation, packageField: pinPackageField, verb: pinField, noun: "note")] : [],
-            fieldAliases: [
-                GraphQLCatalogGroup.Standard.trash: ["delete", "discard", "pin"], "pin": ["discard"],
-            ],
+            nameHints: [deleteHintKey: GraphQLCatalogGroup.Standard.trash],
             feeds: GraphQLCatalogGroup.feeds(ofGroup: "notes", extraFeeds: ["pins"]))
     }
 
     /// The name of the extra field `pin` of the `notes` group.
     static let pinField = "pin"
+
+    /// The wrong name `delete` of a mutation of the `notes` group: the group gives the name hint `trash` for it.
+    static let deleteField = "delete"
+
+    /// The key of the name hint of ``deleteField``: a mutation of the group (`GraphQLCatalogGroup.nameHints`).
+    static let deleteHintKey = "Mutation.\(deleteField)"
 
     /// The root field of the package of the extra field `pin` of the `notes` group.
     static let pinPackageField = "pinNote"
@@ -616,18 +618,18 @@ enum CompositionGroups {
     ///   - fields: The standard fields.
     ///   - extraFields: The extra fields of the hand map.
     ///   - declaredExtraFields: The extra fields with their verbs and their nouns. The default has none.
-    ///   - fieldAliases: The verb aliases of the fields of the group.
+    ///   - nameHints: The name hints of the group. The default has none.
     ///   - feeds: The feeds.
     /// - Returns: The group.
     private static func group(
         _ name: String, over endpoint: any GraphQLEndpoint, probe: CompositionProbe,
         fields: GraphQLCatalogGroup.Fields, extraFields: GraphQLCatalogGroup.Fields = GraphQLCatalogGroup.Fields(),
-        declaredExtraFields: [GraphQLCatalogGroup.ExtraField] = [], fieldAliases: [String: [String]] = [:],
+        declaredExtraFields: [GraphQLCatalogGroup.ExtraField] = [], nameHints: [String: String] = [:],
         feeds: [String: String]
     ) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: name, scope: .server, sdl: endpoint.schema, standardFields: fields, extraFields: extraFields,
-            declaredExtraFields: declaredExtraFields, fieldAliases: fieldAliases, feeds: feeds, fieldMarks: .none,
+            declaredExtraFields: declaredExtraFields, nameHints: nameHints, feeds: feeds, fieldMarks: .none,
             descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
             endpoint: { session in
                 probe.record { records in records.sessions.append(session) }

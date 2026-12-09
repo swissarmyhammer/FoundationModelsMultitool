@@ -57,7 +57,7 @@ struct SessionsConformanceTests {
         let tool = try SessionsTool(directory: directory)
 
         let problems = await GraphQLCatalogConformance.problems(
-            tool: tool, endpoint: SessionsGraph.endpoint(of: directory), rules: SessionsGraph.rules,
+            tool: tool, endpoint: SessionsGraph.endpoint(of: directory),
             noun: SessionNames.session, columns: [.trash], oneSided: Self.oneSided, hostMakesKey: true)
 
         let known = Self.filterProblems.union(Self.toolPageProblems)

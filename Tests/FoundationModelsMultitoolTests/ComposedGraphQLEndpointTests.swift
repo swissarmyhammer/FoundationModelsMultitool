@@ -123,11 +123,6 @@ struct ComposedGraphQLEndpointTests {
         #expect(try ComposedGraphQLEndpoint(groups: groups).version == "notes:3,tags:7")
     }
 
-    @Test("the name rules of the endpoint have the names of its groups")
-    func nameRulesHaveTheGroups() {
-        #expect(endpoint.nameRules.groups == ["notes", "tags"])
-    }
-
     // MARK: - The build
 
     @Test("a group version that isValidVersionPart refuses is refused with invalidVersionPart")

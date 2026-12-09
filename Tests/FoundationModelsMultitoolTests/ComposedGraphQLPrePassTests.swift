@@ -20,9 +20,18 @@ struct ComposedGraphQLPrePassTests {
         /// The `errors` of the response, each as a map.
         let errors: [Map]?
 
+        /// The `extensions` of the response, or `nil` when it has none.
+        let extensions: Map?
+
         /// The `extensions.code` of the first error, or `nil` when the response has no error.
         var firstCode: String? {
             errors?.first?.dictionary?["extensions"]?.dictionary?["code"]?.string
+        }
+
+        /// The `extensions.correction` of the first error, or `nil` when the response has no error or the error has
+        /// no correction.
+        var firstCorrection: String? {
+            errors?.first?.dictionary?["extensions"]?.dictionary?["correction"]?.string
         }
 
         /// The `message` of the first error, or `nil` when the response has no error.

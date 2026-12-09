@@ -80,22 +80,21 @@ struct MCPServersGraphTests {
         #expect(MCPServersGraph.endpoint(of: setup.registry) === setup.graph)
     }
 
-    @Test("the endpoint conforms, with the listMCPServers and mcpServerChanges alias probes")
+    @Test("the endpoint conforms")
     func theEndpointConforms() async throws {
         let setup = Setup()
-        let cursor = try await GraphQLReply.cursor(of: setup.graph)
-        try await setup.registry.setEnabled(true, named: "linear")
-        let probes = [
-            GraphQLAliasProbe(query: "{ listMCPServers { items { name } } }", from: "listMCPServers", to: "mcpServers"),
-            GraphQLAliasProbe(
-                query: "subscription($after: String) { mcpServerChanges(after: $after) { changed } }",
-                variables: ["after": .string(cursor)], from: "mcpServerChanges", to: "changes", kind: .subscription),
-        ]
 
         let problems = await GraphQLEndpointConformance.problems(
-            of: setup.graph, scope: .server, probes: probes, codes: Self.codes, clock: ManualRunClock())
+            of: setup.graph, scope: .server, codes: Self.codes, clock: ManualRunClock())
 
         #expect(problems.isEmpty, "problems: \(problems)")
+    }
+
+    @Test("listMCPServers is refused with a correction that names mcpServers")
+    func listMCPServersIsRefused() async throws {
+        let reply = try await GraphQLReply.run("{ listMCPServers { items { name } } }", on: Setup().graph)
+
+        #expect(reply.refusesWrongName(correctingTo: "mcpServers"), "errors: \(reply.messages)")
     }
 
     @Test("the schema matches the golden file")

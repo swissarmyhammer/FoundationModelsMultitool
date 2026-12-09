@@ -232,25 +232,22 @@ struct FilesGraphTests {
                 == ["files", "1", GraphQLEndpointScope.sessionFolder.rawValue])
     }
 
-    @Test("the endpoint conforms with no exception, with the tree and fileChanges alias probes")
+    @Test("the endpoint conforms with no exception")
     func theEndpointConforms() async throws {
         let setup = Setup()
         try setup.write("a.txt")
-        let cursor = try await GraphQLReply.cursor(of: setup.graph)
-        try setup.write("b.txt")
-        await setup.graph.changes.rescan()
-        let probes = [
-            GraphQLAliasProbe(query: "{ tree { items { path } } }", from: "tree", to: "files"),
-            GraphQLAliasProbe(
-                query: "subscription($after: String) { fileChanges(after: $after) { added } }",
-                variables: ["after": .string(cursor)], from: "fileChanges", to: "changes", kind: .subscription),
-        ]
 
         let problems = await GraphQLEndpointConformance.problems(
-            of: setup.graph, scope: .sessionFolder, probes: probes, codes: FilesGraphError.codes,
-            clock: ManualRunClock())
+            of: setup.graph, scope: .sessionFolder, codes: FilesGraphError.codes, clock: ManualRunClock())
 
         #expect(problems.isEmpty, "problems: \(problems)")
+    }
+
+    @Test("tree is refused with a correction that names files")
+    func treeIsRefused() async throws {
+        let reply = try await GraphQLReply.run("{ tree { items { path } } }", on: Setup().graph)
+
+        #expect(reply.refusesWrongName(correctingTo: "files"), "errors: \(reply.messages)")
     }
 
     @Test("the schema matches the golden file")

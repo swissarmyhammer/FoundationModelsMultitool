@@ -1,6 +1,8 @@
-// `MCPServersAliasTests` — the aliases of the `mcpServers` tool and of the
-// `mcpServers` GraphQL endpoint are the same (TestudoApp D250): each alias of
-// a verb and each alias of the noun works in the tool and in the endpoint.
+// `MCPServersAliasTests` — the aliases of the `mcpServers` tool (TestudoApp
+// D250): each alias of a verb and each alias of the noun works in the tool.
+// The `mcpServers` GraphQL endpoint is strict (Extras SHARED-SURFACES,
+// "GraphQL is strict"): it refuses each such name with a correction that
+// names the real field.
 //
 // Each case uses its own registry over an `InMemoryMCPServerStorage`.
 
@@ -11,8 +13,8 @@ import Testing
 
 @testable import FoundationModelsMultitool
 
-/// Behavioral tests for the shared aliases of ``MCPServersTool`` and
-/// ``MCPServersGraph``.
+/// Behavioral tests for the aliases of ``MCPServersTool``, and for the
+/// corrections of ``MCPServersGraph`` for the same names.
 @Suite("MCPServersAliasTests")
 struct MCPServersAliasTests {
 
@@ -83,22 +85,22 @@ struct MCPServersAliasTests {
             selection: "items { name }"),
         OperationCase(
             verbs: ["show", "get"], fields: ["name": "github"], answer: "- github", field: "mcpServer",
-            arguments: "(name: \"github\")"),
+            arguments: "(id: \"github\")"),
         OperationCase(
             verbs: ["add", "create", "new"], fields: ["name": "linear", "url": "https://example.com/mcp"],
             answer: "Added MCP server", field: "addMCPServer", documentKind: "mutation",
-            arguments: "(input: {name: \"linear\", url: \"https://example.com/mcp\"})"),
+            arguments: "(input: {id: \"linear\", url: \"https://example.com/mcp\"})"),
         OperationCase(
             verbs: ["edit", "update", "change"], fields: ["name": "github", "newName": "gh"],
             answer: "Changed MCP server", field: "updateMCPServer", documentKind: "mutation",
-            arguments: "(input: {name: \"github\", newName: \"gh\"})"),
+            arguments: "(input: {id: \"github\", newName: \"gh\"})"),
         OperationCase(
             verbs: ["trash", "remove", "delete", "rm", "del"], fields: ["name": "github"],
             answer: "Moved MCP server github to the Trash", field: "trashMCPServer", documentKind: "mutation",
-            arguments: "(input: {name: \"github\"})", selection: "id trashID"),
+            arguments: "(input: {id: \"github\"})", selection: "id trashID"),
         OperationCase(
             verbs: ["restore", "untrash", "putBack"], fields: ["name": "linear"], answer: "Put back MCP server",
-            field: "restoreMCPServer", documentKind: "mutation", arguments: "(input: {name: \"linear\"})",
+            field: "restoreMCPServer", documentKind: "mutation", arguments: "(input: {id: \"linear\"})",
             selection: "id"),
     ]
 
@@ -106,6 +108,28 @@ struct MCPServersAliasTests {
     static let verbCases = operationCases.flatMap { operation in
         operation.verbs.map { verb in VerbCase(verb: verb, operation: operation) }
     }
+
+    /// One name of the tool for the field of an operation, which is not the
+    /// name of the field.
+    struct OtherNameCase: Sendable, CustomTestStringConvertible {
+        /// The name: a verb of the operation with a name of the noun.
+        let name: String
+
+        /// The operation.
+        let operation: OperationCase
+
+        /// The name of the case in the test report.
+        var testDescription: String { "\(name) (\(operation.field))" }
+    }
+
+    /// Each verb of each operation with each name of the noun in the form of
+    /// a field, which is not the name of the field.
+    static let otherNameCases = verbCases.flatMap { verbCase in
+        ["MCPServer", "Server"].map { noun in
+            OtherNameCase(
+                name: "\(verbCase.verb)\(noun)\(verbCase.operation.nounSuffix)", operation: verbCase.operation)
+        }
+    }.filter { otherName in otherName.name != otherName.operation.field }
 
     // MARK: - The table
 
@@ -125,39 +149,6 @@ struct MCPServersAliasTests {
             "list": ["limit": ["first"], "cursor": ["after"]],
             "add": ["command": ["cmd", "script", "commandline"]],
             "edit": ["command": ["cmd", "script", "commandline"]],
-        ],
-        rootFields: [
-            "Query": [
-                "mcpServers": ["listMcpServers", "allMcpServers", "servers", "listServers", "allServers"],
-                "mcpServer": ["getMcpServer", "showMcpServer", "server", "showServer", "getServer"],
-                "searchMCPServers": ["findMcpServers", "searchServers", "findServers"],
-                "diagnostics": ["listDiagnostics"],
-                "cursor": [],
-            ],
-            "Mutation": [
-                "addMCPServer": ["createMcpServer", "addServer", "createServer", "newMcpServer", "newServer"],
-                "updateMCPServer": [
-                    "editMcpServer", "editServer", "updateServer", "changeMcpServer", "changeServer",
-                ],
-                "trashMCPServer": [
-                    "removeMcpServer", "deleteMcpServer", "trashServer", "removeServer", "deleteServer", "rmMcpServer",
-                    "rmServer", "delMcpServer", "delServer",
-                ],
-                "restoreMCPServer": [
-                    "untrashMcpServer", "putBackMcpServer", "restoreServer", "untrashServer", "putBackServer",
-                ],
-                "emptyTrash": [],
-            ],
-            "Subscription": ["changes": ["mcpServerChanges", "mcpServersChanges"]],
-        ],
-        arguments: [
-            "Query.diagnostics": ["first": ["limit"], "after": ["cursor"]],
-            "Query.mcpServers": ["first": ["limit"], "after": ["cursor"]],
-            "Mutation.addMCPServer": ["command": ["cmd", "script", "commandline"]],
-            "Mutation.emptyTrash": ["ids": ["id"]],
-            "Mutation.updateMCPServer": ["command": ["cmd", "script", "commandline"], "newName": ["newId"]],
-            "Query.searchMCPServers": ["query": ["text", "q"], "first": ["limit"], "after": ["cursor"]],
-            "Subscription.changes": ["after": ["since"]],
         ])
 
     @Test("the table has each alias at each position, and no other alias")
@@ -179,18 +170,26 @@ struct MCPServersAliasTests {
         #expect(answer.hasPrefix(operation.answer), "\(op): \(answer)")
     }
 
-    @Test("the endpoint takes each verb with each name of the noun", arguments: verbCases, ["MCPServer", "Server"])
-    func theEndpointTakesEachVerb(_ verbCase: VerbCase, noun: String) async throws {
-        let operation = verbCase.operation
-        let name = "\(verbCase.verb)\(noun)\(operation.nounSuffix)"
-
+    @Test("the endpoint runs the field of each operation by its real name", arguments: operationCases)
+    func theEndpointRunsEachField(_ operation: OperationCase) async throws {
         let reply = try await GraphQLReply.run(
-            "\(operation.documentKind) { \(name)\(operation.arguments) { \(operation.selection) } }",
+            "\(operation.documentKind) { \(operation.field)\(operation.arguments) { \(operation.selection) } }",
             on: MCPServersGraph.endpoint(of: Self.makeRegistry()))
 
-        #expect(reply.codes.isEmpty, "\(name): \(reply.messages)")
-        #expect(reply.data?[name] != nil, "\(name)")
-        #expect(name == operation.field || reply.rewrote(name, to: operation.field), "rewrites: \(reply.rewrites)")
+        #expect(reply.codes.isEmpty && reply.data?[operation.field] != nil, "\(operation.field): \(reply.messages)")
+    }
+
+    @Test(
+        "the endpoint refuses each other name of a field with a correction that names the field",
+        arguments: otherNameCases)
+    func theEndpointRefusesEachOtherName(_ otherName: OtherNameCase) async throws {
+        let operation = otherName.operation
+
+        let reply = try await GraphQLReply.run(
+            "\(operation.documentKind) { \(otherName.name)\(operation.arguments) { \(operation.selection) } }",
+            on: MCPServersGraph.endpoint(of: Self.makeRegistry()))
+
+        #expect(reply.refusesWrongName(correctingTo: operation.field), "\(otherName.name): \(reply.messages)")
     }
 
     @Test("a call with no op and a new name runs edit mcp server")
@@ -202,13 +201,20 @@ struct MCPServersAliasTests {
         #expect(answer.hasPrefix("Changed MCP server - gh"), "answer: \(answer)")
     }
 
-    @Test("the endpoint takes servers and server for its two queries")
-    func theEndpointTakesTheShortNoun() async throws {
+    @Test("the endpoint refuses servers with a correction that names mcpServers")
+    func theEndpointRefusesTheShortNoun() async throws {
         let reply = try await GraphQLReply.run(
-            "{ servers { items { name } } server(name: \"github\") { name } }",
+            "{ servers { items { name } } }", on: MCPServersGraph.endpoint(of: Self.makeRegistry()))
+
+        #expect(reply.refusesWrongName(correctingTo: "mcpServers"), "errors: \(reply.messages)")
+    }
+
+    @Test("the endpoint refuses name for the id of a server with a correction that names id")
+    func theEndpointRefusesNameForTheID() async throws {
+        let reply = try await GraphQLReply.run(
+            #"mutation { addMCPServer(input: {name: "linear", url: "https://example.com/mcp"}) { name } }"#,
             on: MCPServersGraph.endpoint(of: Self.makeRegistry()))
 
-        #expect(reply.rewrote("servers", to: "mcpServers"), "rewrites: \(reply.rewrites)")
-        #expect(reply.rewrote("server", to: "mcpServer"), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: "id"), "errors: \(reply.messages)")
     }
 }

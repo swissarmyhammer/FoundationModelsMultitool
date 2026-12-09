@@ -197,15 +197,16 @@ struct SharedVerbAliasTests {
         #expect(VerbSynonyms.rows(for: new.name).map(\.path) == [new.path])
     }
 
-    @Test("the endpoint takes each new name of a field", arguments: newFieldNames)
-    func theEndpointTakesEachNewName(_ new: NewFieldName) async throws {
+    @Test(
+        "the endpoint refuses each new name of a field with a correction that names the field",
+        arguments: newFieldNames)
+    func theEndpointRefusesEachNewName(_ new: NewFieldName) async throws {
         let setup = FilesGraphTests.Setup()
         try setup.write("a.txt", text: "hello\n")
 
         let reply = try await setup.run(new.document)
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote(new.name, to: new.field), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: new.field), "\(new.name): \(reply.messages)")
     }
 
     @Test("a verb alias that is a name of the noun gives no field alias of the noun twice")

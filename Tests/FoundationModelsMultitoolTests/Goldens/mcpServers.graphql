@@ -346,7 +346,7 @@ input AddMCPServerInput {
 The fields of one MCP server to change. A field that is not given does not change.
 """
 input UpdateMCPServerInput {
-  """The id of the MCP server: its name. name is an alias."""
+  """The id of the MCP server: its name."""
   id: String!
 
   """The new name, which is the new id."""
@@ -395,13 +395,13 @@ input UpdateMCPServerInput {
 
 """The fields of trashMCPServer."""
 input TrashMCPServerInput {
-  """The id of the MCP server: its name. name is an alias."""
+  """The id of the MCP server: its name."""
   id: ID!
 }
 
 """The fields of restoreMCPServer."""
 input RestoreMCPServerInput {
-  """The id of the MCP server: its name. name is an alias."""
+  """The id of the MCP server: its name."""
   id: ID!
 
   """The record to put back. Omit it for the newest record of the id."""
@@ -457,7 +457,7 @@ type Query {
 
   """One MCP server, or null when no server has the id."""
   mcpServer(
-    """The id of the MCP server: its name. name is an alias."""
+    """The id of the MCP server: its name."""
     id: String!
   ): MCPServer
 

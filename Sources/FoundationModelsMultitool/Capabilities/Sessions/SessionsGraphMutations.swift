@@ -40,8 +40,8 @@ import ULID
 ///
 /// The name of the mutation is the verb and the noun of the op in camel case
 /// (`addSession`), or a name of the form
-/// `verbNoun` that a mutation gives in its place. ``SessionNames`` has the
-/// aliases of the mutations and of the fields of their input objects.
+/// `verbNoun` that a mutation gives in its place. A mutation and the fields of
+/// its input object have one name each: a document is strict.
 struct SessionsGraphMutation: Sendable {
     /// The end of the name of the input object of a mutation.
     private static let inputSuffix = "Input"
@@ -185,12 +185,6 @@ struct SessionsGraphMutation: Sendable {
         name = OperationVerbTool.verbName(for: "\(oldVerb) \(operation.noun)")
         self.oldVerb = oldVerb
         inputName = Self.inputName(of: name)
-    }
-
-    /// The verb and the noun of the work, as one text: two mutations with the
-    /// same work have the same text.
-    var work: String {
-        "\(verb) \(noun)"
     }
 
     /// Gives the usual name of the input object of a mutation: the name of

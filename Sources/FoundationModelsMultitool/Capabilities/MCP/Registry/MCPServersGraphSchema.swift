@@ -24,7 +24,7 @@ struct MCPServersGraphAPI: API {
     typealias SchemaField = FieldComponent<MCPServersGraphResolver, MCPServersGraphContext>
 
     /// The text of the id of a server.
-    private static let idDescription = "The id of the MCP server: its name. name is an alias."
+    private static let idDescription = "The id of the MCP server: its name."
 
     /// The text of the secret inputs.
     private static let secretDescription =

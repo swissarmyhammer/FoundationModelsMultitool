@@ -103,10 +103,9 @@ struct GitGraphTests {
     @Test("the endpoint conforms to the conventions")
     func theEndpointConformsToTheConventions() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
-        let probe = GraphQLAliasProbe(query: "{ getCommit(ref: \"HEAD\") { sha } }", from: "getCommit", to: "commit")
 
         let problems = await GraphQLEndpointConformance.problems(
-            of: GitGraph(root: repository.workDirectory), scope: .sessionFolder, probes: [probe], codes: GitGraphError.codes,
+            of: GitGraph(root: repository.workDirectory), scope: .sessionFolder, codes: GitGraphError.codes,
             exceptions: [GraphQLConventionException(rule: .changes, removedBy: Self.noChangeFeedCard)])
         // The repository deletes its folder when it goes, thus it stays to the end of the check.
         withExtendedLifetime(repository) {}
@@ -158,15 +157,26 @@ struct GitGraphTests {
         #expect(reply.codes.isEmpty && reply.isNull("commit"), "errors: \(reply.messages)")
     }
 
-    /// `sha` is a name of the argument `ref`, from the one alias table of the
-    /// noun `commit`.
-    @Test("commit takes sha for ref")
-    func commitTakesShaForRef() async throws {
+    /// `sha` is a name of the parameter `ref` of the git verbs only: a
+    /// document is strict, so the endpoint refuses it.
+    @Test("commit refuses sha with a correction that names ref")
+    func commitRefusesSha() async throws {
         let (repository, shas) = try GitTestHistory.makeThreeCommits()
 
-        let commit = try await Self.object("{ commit(sha: \"\(shas[0])\") { subject } }", key: "commit", in: repository)
+        let reply = try await Self.run("{ commit(sha: \"\(shas[0])\") { subject } }", in: repository)
 
-        #expect(commit["subject"] as? String == "first")
+        #expect(reply.refusesWrongName(correctingTo: "ref"), "errors: \(reply.messages)")
+    }
+
+    /// `getCommit` is the old long name of `commit`: a document is strict, so
+    /// the endpoint refuses it.
+    @Test("getCommit is refused with a correction that names commit")
+    func getCommitIsRefused() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let reply = try await Self.run("{ getCommit(ref: \"HEAD\") { sha } }", in: repository)
+
+        #expect(reply.refusesWrongName(correctingTo: "commit"), "errors: \(reply.messages)")
     }
 
     /// `commits` gives the commits that the ref reaches, newest first.

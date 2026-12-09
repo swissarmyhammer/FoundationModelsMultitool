@@ -4,8 +4,7 @@ import GraphQL
 import Testing
 
 /// The parts of one GraphQL response of an endpoint that a test reads: the
-/// `data` object, the code and the message of each error, and the
-/// `extensions.rewrites` list.
+/// `data` object, and the code, the message and the correction of each error.
 struct GraphQLReply {
 
     /// Runs one GraphQL document on an endpoint and reads the response.
@@ -53,8 +52,9 @@ struct GraphQLReply {
     /// The message of each error, in order.
     let messages: [String]
 
-    /// The `extensions.rewrites` list.
-    let rewrites: [[String: Any]]
+    /// The `extensions.correction` of each error that has one, in order: the
+    /// correction of a wrong name (`GraphQLNameCorrection` of Extras).
+    let corrections: [String]
 
     /// Reads a response.
     ///
@@ -66,7 +66,7 @@ struct GraphQLReply {
         let errors = object["errors"] as? [[String: Any]] ?? []
         codes = errors.compactMap { error in (error["extensions"] as? [String: Any])?["code"] as? String }
         messages = errors.compactMap { error in error["message"] as? String }
-        rewrites = (object["extensions"] as? [String: Any])?["rewrites"] as? [[String: Any]] ?? []
+        corrections = errors.compactMap { error in (error["extensions"] as? [String: Any])?["correction"] as? String }
     }
 
     /// The list of objects at `key` of `data`.
@@ -95,20 +95,19 @@ struct GraphQLReply {
         data?[key] is NSNull
     }
 
-    /// Tells if the response reports the rewrite of `from` to `to` in
-    /// `extensions.rewrites`. The rewrite can be of a name or of a value.
+    /// The code of the error of a document that fails validation, for
+    /// example a document with a wrong name.
+    static let validationFailedCode = GraphQLToolkitError.graphQLValidationFailed(detail: "").code
+
+    /// Tells if the response refuses a wrong name of the document with a
+    /// correction that names a real name: each error has the code
+    /// ``validationFailedCode``, and a correction holds `name`. A document is
+    /// strict, so the endpoint does not rewrite the wrong name.
     ///
-    /// - Parameters:
-    ///   - from: The name or the value that the call wrote.
-    ///   - to: The name of the schema that the call reached, or the canonical
-    ///     form of the value.
-    ///   - path: The path of the rewrite in the document. When it is `nil`,
-    ///     the path of the rewrite is not examined.
-    /// - Returns: `true` when the list holds the rewrite.
-    func rewrote(_ from: String, to: String, at path: [String]? = nil) -> Bool {
-        rewrites.contains { rewrite in
-            rewrite["from"] as? String == from && rewrite["to"] as? String == to
-                && (path == nil || rewrite["path"] as? [String] == path)
-        }
+    /// - Parameter name: The real name that the correction gives.
+    /// - Returns: `true` for such a refusal.
+    func refusesWrongName(correctingTo name: String) -> Bool {
+        !codes.isEmpty && codes.allSatisfy { code in code == Self.validationFailedCode }
+            && corrections.contains { correction in correction.contains(name) }
     }
 }
