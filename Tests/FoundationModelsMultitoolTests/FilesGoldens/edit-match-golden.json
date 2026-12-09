@@ -474,7 +474,7 @@
         },
         {
             "group": "noMatch",
-            "name": "anchor_non_unique_first_line",
+            "name": "repeated_first_and_last_lines_is_no_match",
             "content": "open {\n    alpha;\nclose }\nopen {\n    beta;\nclose }\n",
             "find": "open {\n    DRIFTED INTERIOR\nclose }",
             "outcome": {
@@ -539,7 +539,7 @@
         },
         {
             "group": "noMatch",
-            "name": "anchor_inverted_last_before_first",
+            "name": "last_line_before_first_line_is_no_match",
             "content": "THE_END marker\nsome middle text\nTHE_START marker\n",
             "find": "THE_START marker\ndrifted\nTHE_END marker",
             "outcome": {
@@ -577,7 +577,7 @@
         },
         {
             "group": "noMatch",
-            "name": "anchor_empty_first_line",
+            "name": "blank_first_line_is_no_match",
             "content": "alpha\nbeta\ngamma\n",
             "find": "\nzeta-unmatched",
             "outcome": {

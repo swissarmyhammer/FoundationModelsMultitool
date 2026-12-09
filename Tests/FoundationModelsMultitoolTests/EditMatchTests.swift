@@ -23,9 +23,9 @@ import Testing
 ///   similarity. The `nearMiss` group and `empty_find_blank_lines_no_match`
 ///   show this.
 /// - Rust keeps 3 near-misses (`MAX_NEAR_MISSES`, with no source), and this
-///   port keeps one page of `ListPaging` and counts the rest. The near list of
-///   `anchor_non_unique_first_line` thus has each of its 6 near-misses, ranked
-///   by similarity.
+///   port keeps one page of `ListPaging` and counts the rest. The near list
+///   of `repeated_first_and_last_lines_is_no_match` thus has each of its 6
+///   near-misses, ranked by similarity.
 ///
 /// Cases are grouped by rung (`exact`, `normalized`, `crlf`, `nearMiss`,
 /// `ambiguous`, `noMatch`, `empty`, `combined`) so each rung is
@@ -104,9 +104,9 @@ import Testing
     /// Assert one fixture case reproduces the fixture outcome exactly, and that
     /// a located span indexes the **original** bytes. Most fixtures are Rust
     /// output; the `nearMiss` group, `empty_find_blank_lines_no_match`, and
-    /// the near list of `anchor_non_unique_first_line` are not (see the doc of
-    /// this suite). The count of the near-misses after the page is not in the
-    /// fixtures: `EditEngineTests` tests it.
+    /// the near list of `repeated_first_and_last_lines_is_no_match` are not
+    /// (see the doc of this suite). The count of the near-misses after the
+    /// page is not in the fixtures: `EditEngineTests` tests it.
     private func assertParity(_ testCase: Golden.Case) {
         let result = EditMatch.findMatch(find: testCase.find, in: testCase.content)
         let name = testCase.name
@@ -221,18 +221,6 @@ import Testing
         }
         #expect(rung == .normalized)
         #expect(originalBytes(of: content, in: range) == "one\r\ntwo")
-    }
-
-    /// A find whose first and last lines are in the file, but whose middle
-    /// lines are not, is a no-match: no rung applies lines it did not compare.
-    @Test func matchingFirstAndLastLinesWithOtherMiddleLinesIsANoMatch() {
-        let content = "fn f() {\n    let a = 1;\n    let b = 2;\n    let c = 3;\n}\n"
-        let find = "fn f() {\n    DIFFERENT INTERIOR\n}"
-        let result = EditMatch.findMatch(find: find, in: content)
-        guard case .noMatch = result else {
-            Issue.record("expected a no-match, got \(result)")
-            return
-        }
     }
 
     // MARK: Near-miss candidate quality

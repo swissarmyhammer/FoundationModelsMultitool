@@ -25,15 +25,16 @@
 // - The Rust crate also applies an anchor match: the first and last lines of
 //   the `find`, with the lines between them not compared. That match is not
 //   exact, so this port does not have it.
-//   A `find` that no rung locates is a no-match, with the lines ranked by
-//   their similarity to the `find` as near-misses. The model then sends an
-//   exact `find` or a hashline anchor. The golden vectors of the groups
-//   `nearMiss` and `empty` that show this are not Rust output.
 // - The Rust crate keeps 3 near-misses (`MAX_NEAR_MISSES`, with no source),
 //   and a no-match verdict here keeps one page of `ListPaging` and counts
 //   the rest, because a cut is never silent. The near list of the golden
-//   case `anchor_non_unique_first_line` is thus not Rust output: it has each
-//   of its 6 near-misses.
+//   case `repeated_first_and_last_lines_is_no_match` is thus not Rust
+//   output: it has each of its 6 near-misses.
+//
+// Thus a `find` that no rung locates is a no-match, with the lines ranked by
+// their similarity to the `find` as near-misses. The model then sends an
+// exact `find` or a hashline anchor. The golden vectors of the groups
+// `nearMiss` and `empty` that show this are not Rust output.
 
 import Foundation
 import FoundationModelsExtras
@@ -71,11 +72,12 @@ import FoundationModelsExtras
 /// (`Tests/FoundationModelsMultitoolTests/FilesGoldens/edit-match-golden.json`)
 /// pin them. The Rust crate also has an anchor rung that applies a span whose
 /// middle lines it does not compare, and a fuzzy rung that applies a similar
-/// line; this port has neither, because neither match is exact. The ``Rung/unicode`` rung is a
-/// deliberate extension **beyond** the Rust crate — it ports the grok/codex
-/// `apply_patch` pass-4 confusable matcher. It folds confusables only and
-/// leaves the ported rungs untouched, so the golden vectors remain
-/// byte-identical; flagged here for future upstream parity with the Rust crate.
+/// line; this port has neither, because neither match is exact. The
+/// ``Rung/unicode`` rung is a deliberate extension **beyond** the Rust
+/// crate — it ports the grok/codex `apply_patch` pass-4 confusable matcher.
+/// It folds confusables only and leaves the ported rungs untouched, so the
+/// golden vectors remain byte-identical; flagged here for future upstream
+/// parity with the Rust crate.
 ///
 /// All byte ranges returned index the **original** content's UTF-8 bytes, so a
 /// located span preserves the original indentation and line endings even when
