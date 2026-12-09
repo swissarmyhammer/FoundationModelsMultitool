@@ -101,6 +101,10 @@ public actor ScriptedServer {
     /// reaches.
     private let elicitationResultWaiters = CountWaiters<CreateElicitation.Result>()
 
+    /// The event each `tools/list` answer waits for, or `nil` when an answer
+    /// goes out at once — see ``holdListAnswers(until:)``.
+    private var listAnswerTrigger: (@Sendable () async -> Void)?
+
     /// Whether the message loop of the wrapped server ended: the transport
     /// closed, thus no notification and no elicitation result comes any
     /// more. A count wait that starts after the end returns at once.
@@ -240,7 +244,7 @@ public actor ScriptedServer {
     private func registerHandlers() async {
         await server.withMethodHandler(ListTools.self) { [weak self] params in
             try await Self.withResolvedSelf(self) { instance in
-                await instance.listToolsPage(cursor: params.cursor)
+                await instance.answerList(cursor: params.cursor)
             }
         }
 
@@ -347,6 +351,29 @@ public actor ScriptedServer {
             guard let self else { return }
             await mutation(self)
         }
+    }
+
+    /// Holds each later `tools/list` answer until `trigger` returns: a
+    /// round trip of a re-list that the test keeps open while it sends more
+    /// notifications. No time sets when the answer goes out.
+    ///
+    /// - Parameter trigger: The event each answer waits for. The answer goes
+    ///   out when it returns.
+    public func holdListAnswers(until trigger: @escaping @Sendable () async -> Void) {
+        listAnswerTrigger = trigger
+    }
+
+    /// Answers one `tools/list` request after the event of
+    /// ``holdListAnswers(until:)``, when a test set one.
+    ///
+    /// - Parameter cursor: The cursor of the previous page, or `nil` for the
+    ///   first page.
+    /// - Returns: The page — see ``listToolsPage(cursor:)``.
+    private func answerList(cursor: String?) async -> ListTools.Result {
+        if let listAnswerTrigger {
+            await listAnswerTrigger()
+        }
+        return listToolsPage(cursor: cursor)
     }
 
     /// Answers one `tools/list` request: every tool when ``toolsPageSize`` is

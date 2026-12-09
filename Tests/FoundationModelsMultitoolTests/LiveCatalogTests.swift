@@ -14,10 +14,11 @@ import Testing
 ///
 /// A port of the live cases of
 /// `../FoundationModelsMCP/Tests/FoundationModelsMCPTests/LiveCatalogTests.swift`.
-/// Every case that exercises the coalesce window drives an injected clock, so
-/// the window sleeps for no real time. A case that sends a burst of more than
-/// one notification drives a `GatedClock`, and it opens the window only after
-/// the server counted the whole burst (see `emitBurstInOneWindow`).
+/// A re-list waits on no clock: it coalesces a burst on an event, the end of
+/// its round trip. A case that sends a burst of more than one notification
+/// holds the `tools/list` answer of the scripted server, and it lets the
+/// answer go only after the server counted the whole burst (see
+/// `emitBurstDuringOneRelist`).
 ///
 /// **Two cases of the source are not here.**
 /// `midCallFaultEmitsFaultedThenReadySnapshots` and
@@ -71,10 +72,6 @@ struct LiveCatalogTests {
     /// How many snapshots the dynamic scenario produces: the connect, then
     /// one per stage of `advanceDynamicToolsetScenario()`.
     private static let dynamicScenarioSnapshots = 4
-
-    /// How many coalesce windows one burst asks for: one watcher sleeps one
-    /// window for the whole burst.
-    private static let oneCoalesceWindow = 1
 
     /// How many leading connect attempts the flaky transport of the failed
     /// reconnect case fails.
@@ -215,43 +212,66 @@ struct LiveCatalogTests {
         #expect(Set(epochs).count == epochs.count)
     }
 
-    /// Sends a burst of ``burstCount`` notifications from `scripted`, and
-    /// ends the coalesce window of `server` only after `server` counted each
-    /// one.
+    /// Sends a burst of ``burstCount`` notifications from `scripted` while
+    /// the round trip of the re-list of `server` is open, and lets that
+    /// round trip end only after `server` counted each notification.
     ///
-    /// The window sleeps on `windowClock`, and that clock holds the sleep
-    /// until the test opens it. A window on a clock that ends at once can
-    /// end before the last notification of the burst arrives, and a slow
-    /// machine then splits one burst into two re-lists. No test checks the
-    /// speed of the machine (card `^pfvdg5b`), thus the event that opens the
-    /// window is the count of the server, and not a time. Then it waits
-    /// until the re-list ended, thus the server emitted its snapshot before
-    /// this returns.
+    /// The first notification starts the re-list, and `scripted` holds its
+    /// `tools/list` answer on a gate. A round trip that ends before the last
+    /// notification of the burst arrives would split one burst into two
+    /// re-lists on a slow machine. No test checks the speed of the machine
+    /// (card `^pfvdg5b`), thus the event that ends the round trip is the
+    /// count of the server, and not a time. Then it waits until the re-list
+    /// ended, thus the server emitted its snapshot before this returns.
     ///
     /// - Parameters:
     ///   - scripted: The server that sends the burst.
-    ///   - server: The server whose window coalesces the burst.
-    ///   - windowClock: The clock `server` sleeps its window on.
+    ///   - server: The server whose re-list coalesces the burst.
     /// - Throws: What the burst throws.
-    private static func emitBurstInOneWindow(
-        from scripted: ScriptedServer, to server: MCPServer, windowClock: GatedClock
-    ) async throws {
-        // The server resumes this wait when it counts the last notification
-        // of the burst.
-        try await MCPTestSupport.waitForNotifications(of: server, count: burstCount) {
-            try await scripted.emitToolListChangedBurst(count: burstCount)
+    private static func emitBurstDuringOneRelist(from scripted: ScriptedServer, to server: MCPServer) async throws {
+        let listGate = ConcurrencyGate()
+        try await listGate.acquire()
+        await scripted.holdListAnswers {
+            try? await listGate.acquire()
+            await listGate.release()
         }
-        windowClock.open()
+        do {
+            // The server resumes this wait when it counts the last
+            // notification of the burst.
+            try await MCPTestSupport.waitForNotifications(of: server, count: burstCount) {
+                try await scripted.emitToolListChangedBurst(count: burstCount)
+            }
+        } catch {
+            await listGate.release()
+            throw error
+        }
+        await listGate.release()
         await MCPTestSupport.waitForRelistEnd(of: server)
     }
 
     // MARK: - Coalescing
 
+    /// A `tools/list_changed` notification starts its re-list at once: the
+    /// re-list sleeps on no clock.
+    @Test func aNotificationReListsWithNoWaitOnTheClock() async throws {
+        let scripted = await Self.scriptedServerWithInitialTool()
+        let clock = ManualClock()
+        let server = try await MCPTestSupport.connectedMCPServer(
+            to: scripted, over: .inMemory, name: Self.serverName, clock: clock)
+        try await MCPTestSupport.withConnection(of: server) {
+            await scripted.addTool(ScriptedServer.echoTool(named: Self.addedToolName))
+            try await MCPTestSupport.waitForRelist(of: server, after: Self.oneChange) {
+                try await scripted.emitToolListChanged()
+            }
+            #expect(clock.recordedSleeps.isEmpty)
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
     @Test func coalescesRapidBurstIntoOneRelist() async throws {
         let scripted = await Self.scriptedServerWithInitialTool()
-        let windowClock = GatedClock()
         let server = try await MCPTestSupport.connectedMCPServer(
-            to: scripted, over: .inMemory, name: Self.serverName, clock: windowClock)
+            to: scripted, over: .inMemory, name: Self.serverName)
         try await MCPTestSupport.withConnection(of: server) {
             let recording = await recordCatalogUpdates(from: server)
             defer { recording.task.cancel() }
@@ -263,14 +283,12 @@ struct LiveCatalogTests {
             #expect(afterConnect.first?.epoch == Self.firstEpoch)
 
             await scripted.addTool(ScriptedServer.echoTool(named: Self.addedToolName))
-            try await Self.emitBurstInOneWindow(from: scripted, to: server, windowClock: windowClock)
+            try await Self.emitBurstDuringOneRelist(from: scripted, to: server)
 
             let afterBurst = await recording.snapshots(atLeast: Self.snapshotsAfterOneMore)
 
-            // The burst coalesced into one re-list, not five: one watcher asked
-            // for one window, and the server emitted one snapshot after the
-            // connect.
-            #expect(windowClock.recordedSleeps.count == Self.oneCoalesceWindow)
+            // The burst coalesced into one snapshot, not five: the server
+            // emitted one snapshot after the connect.
             #expect(await server.catalogEpoch == Self.secondEpoch)
             #expect(afterBurst.count == Self.snapshotsAfterOneMore)
             #expect(afterBurst.last?.epoch == Self.secondEpoch)
@@ -285,9 +303,8 @@ struct LiveCatalogTests {
 
     @Test func epochsStrictlyIncreaseAcrossEmissions() async throws {
         let first = await Self.scriptedServerWithInitialTool()
-        let windowClock = GatedClock()
         let server = try await MCPTestSupport.connectedMCPServer(
-            to: first, over: .inMemory, name: Self.serverName, clock: windowClock)
+            to: first, over: .inMemory, name: Self.serverName)
         let second = await Self.scriptedServerWithInitialTool()
         try await MCPTestSupport.withConnection(of: server) {
             let recording = await recordCatalogUpdates(from: server)
@@ -296,7 +313,7 @@ struct LiveCatalogTests {
 
             // A coalesced re-list.
             await first.addTool(ScriptedServer.echoTool(named: Self.addedToolName))
-            try await Self.emitBurstInOneWindow(from: first, to: server, windowClock: windowClock)
+            try await Self.emitBurstDuringOneRelist(from: first, to: server)
             _ = await recording.snapshots(atLeast: Self.snapshotsAfterOneMore)
 
             // A reconnect to a differently-tooled server, same actor — an

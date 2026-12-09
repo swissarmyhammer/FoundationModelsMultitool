@@ -200,8 +200,11 @@ enum EditEngine {
     /// tie from the recovery ladder. The ``occurrence`` is the candidate's 1-based
     /// position in the list (the value the caller passes back as `occurrence` to
     /// select it), ``line`` and ``text`` locate it, and ``context`` carries the
-    /// surrounding lines (up to ``contextRadius`` on each side, excluding the
-    /// focal line) so the model can tell the sites apart.
+    /// surrounding lines (excluding the focal line) so the model can tell the
+    /// sites apart: the smallest window, the same size at each site, in which
+    /// no two sites on different lines read the same, and never one that
+    /// reaches the line of another site. No count of lines sets that size; see
+    /// ``withDistinguishingContext(_:in:)``.
     struct Candidate: Equatable, Sendable {
         /// The candidate's 1-based position in the candidate list.
         let occurrence: Int
@@ -690,11 +693,10 @@ enum EditEngine {
         case .unique(let range, _, _):
             return .recovered(range: range)
         case .ambiguous(let spans):
-            return .ambiguous(
-                spans.enumerated().map { offset, span in
-                    candidate(occurrence: offset + firstOccurrence, span: span, in: workingLines)
-                }
-            )
+            let candidates = spans.enumerated().map { offset, span in
+                candidate(occurrence: offset + firstOccurrence, span: span, in: workingLines)
+            }
+            return .ambiguous(withDistinguishingContext(candidates, in: workingLines))
         case .noMatch(let spans, let notShown):
             return .noMatch(spans.map { nearMiss(for: pair.find, span: $0) }, notShown: notShown)
         }
@@ -894,7 +896,7 @@ enum EditEngine {
             let occurrence = candidates.count + firstOccurrence
             candidates.append(candidate(occurrence: occurrence, forByteRange: range, in: workingLines, of: working))
         }
-        return candidates
+        return withDistinguishingContext(candidates, in: workingLines)
     }
 
     /// Build the candidate list for several literal occurrences.
@@ -905,9 +907,10 @@ enum EditEngine {
     /// - Returns: the ordered candidates, numbered from ``firstOccurrence``.
     private static func literalCandidates(_ ranges: [Range<Int>], in working: String) -> [Candidate] {
         let workingLines = lineTexts(of: working)
-        return ranges.enumerated().map { offset, range in
+        let candidates = ranges.enumerated().map { offset, range in
             candidate(occurrence: offset + firstOccurrence, forByteRange: range, in: workingLines, of: working)
         }
+        return withDistinguishingContext(candidates, in: workingLines)
     }
 
     /// Build a candidate for a literal occurrence at a byte range.
@@ -930,29 +933,25 @@ enum EditEngine {
 
     /// Build a candidate at a 1-based line, carrying an explicit focal text.
     ///
-    /// This is the single point where a ``Candidate`` is constructed: every other
+    /// This is the single point where a site is constructed: every other
     /// candidate builder narrows down to this core by supplying the focal `line`
-    /// and its `text`, and the ±``contextRadius`` context is always taken around
-    /// that same line.
+    /// and its `text`. The site has no context yet: the context of a site
+    /// depends on each other site, and ``withDistinguishingContext(_:in:)``
+    /// adds it to the whole list.
     ///
     /// - Parameters:
     ///   - occurrence: the candidate's 1-based position in the list.
     ///   - line: the 1-based focal line.
     ///   - text: the focal line's text.
     ///   - workingLines: the working copy's per-line texts.
-    /// - Returns: the candidate with the given focal text and surrounding context.
+    /// - Returns: the candidate with the given focal text and no context.
     private static func candidate(
         occurrence: Int,
         line: Int,
         text: String,
         in workingLines: [String]
     ) -> Candidate {
-        Candidate(
-            occurrence: occurrence,
-            line: line,
-            text: text,
-            context: contextLines(around: line, in: workingLines)
-        )
+        Candidate(occurrence: occurrence, line: line, text: text, context: [])
     }
 
     /// Build a candidate for an ``EditMatch/Span`` from a ladder tie.
@@ -977,17 +976,137 @@ enum EditEngine {
         candidate(occurrence: occurrence, line: line, text: lineText(at: line, in: workingLines), in: workingLines)
     }
 
-    /// The context lines within ``contextRadius`` of a focal line, excluding the focal line itself.
+    /// The candidates, each with the context that tells it apart from the others.
+    ///
+    /// The context of each candidate is the lines within one radius of its
+    /// focal line, the focal line excluded. The radius grows from `0` until
+    /// the windows of the focal lines all read differently, and it stops
+    /// before a window reaches the focal line of another site: past that line
+    /// a window shows the lines of that other site again, and in content that
+    /// repeats itself no window would read differently before the ends of the
+    /// file. Thus the context of all candidates holds about two times the
+    /// lines of the file at most. Candidates on the same line share one
+    /// window, and no radius tells them apart: their line is counted one time.
+    /// No count of lines sets the size of the context: the content does.
+    ///
+    /// - Parameters:
+    ///   - candidates: the candidates, with no context.
+    ///   - workingLines: the working copy's per-line texts.
+    /// - Returns: the candidates, in the same order, with their context.
+    private static func withDistinguishingContext(_ candidates: [Candidate], in workingLines: [String]) -> [Candidate] {
+        let radius = distinguishingRadius(of: Set(candidates.map(\.line)).sorted(), in: workingLines)
+        return candidates.map { candidate in
+            Candidate(
+                occurrence: candidate.occurrence,
+                line: candidate.line,
+                text: candidate.text,
+                context: contextLines(around: candidate.line, radius: radius, in: workingLines)
+            )
+        }
+    }
+
+    /// The smallest radius at which the windows of `focalLines` all read
+    /// differently, or the largest radius at which no window reaches the
+    /// focal line of another site.
+    ///
+    /// Each step compares only the two lines that it adds to each window:
+    /// two windows read the same at one radius when they read the same at the
+    /// radius before and their two new lines read the same. Thus each step
+    /// costs one look at each focal line, and not one look at each line of
+    /// each window.
+    ///
+    /// - Parameters:
+    ///   - focalLines: the distinct 1-based focal lines, in ascending order.
+    ///   - workingLines: the working copy's per-line texts.
+    /// - Returns: the radius, `0` or more.
+    private static func distinguishingRadius(of focalLines: [Int], in workingLines: [String]) -> Int {
+        let nearestGap = zip(focalLines, focalLines.dropFirst()).map { $1 - $0 }.min() ?? 0
+        var radius = 0
+        var windowClasses = refinedWindowClasses(
+            focalLines.map { _ in 0 }, of: focalLines, radius: radius, in: workingLines)
+        while Set(windowClasses).count < focalLines.count, radius + 1 < nearestGap {
+            radius += 1
+            windowClasses = refinedWindowClasses(windowClasses, of: focalLines, radius: radius, in: workingLines)
+        }
+        return radius
+    }
+
+    /// The two lines that one step adds to a window, and the class of the
+    /// window before the step: two windows read the same when their steps are
+    /// equal.
+    private struct WindowStep: Hashable {
+        /// The class of the window at the radius before.
+        let inner: Int
+
+        /// The text of the line the step adds above, or `nil` past the content.
+        let above: String?
+
+        /// The text of the line the step adds below, or `nil` past the content.
+        let below: String?
+    }
+
+    /// The class of each window at `radius`: two focal lines get the same
+    /// class when their windows read the same.
+    ///
+    /// - Parameters:
+    ///   - classes: the class of each window at the radius before, in the
+    ///     order of `focalLines`; all the same at radius `0`.
+    ///   - focalLines: the distinct 1-based focal lines.
+    ///   - radius: the radius of the step.
+    ///   - workingLines: the working copy's per-line texts.
+    /// - Returns: the class of each window at `radius`, in the order of `focalLines`.
+    private static func refinedWindowClasses(
+        _ classes: [Int], of focalLines: [Int], radius: Int, in workingLines: [String]
+    ) -> [Int] {
+        var classOfStep: [WindowStep: Int] = [:]
+        return zip(classes, focalLines).map { inner, line in
+            let step = WindowStep(
+                inner: inner,
+                above: optionalLineText(at: line - radius, in: workingLines),
+                below: optionalLineText(at: line + radius, in: workingLines))
+            if let known = classOfStep[step] {
+                return known
+            }
+            let added = classOfStep.count
+            classOfStep[step] = added
+            return added
+        }
+    }
+
+    /// The text of a 1-based line, or `nil` when the line is past the content.
+    ///
+    /// - Parameters:
+    ///   - line: the 1-based line.
+    ///   - workingLines: the working copy's per-line texts.
+    /// - Returns: the text, or `nil`.
+    private static func optionalLineText(at line: Int, in workingLines: [String]) -> String? {
+        workingLines.indices.contains(line - 1) ? workingLines[line - 1] : nil
+    }
+
+    /// The 1-based line numbers within `radius` of a focal line, clamped to the content.
     ///
     /// - Parameters:
     ///   - line: the 1-based focal line.
+    ///   - radius: the count of lines on each side of the focal line.
+    ///   - lineCount: the count of lines of the content.
+    /// - Returns: the line numbers, the focal line included; empty when the
+    ///   focal line is past the content.
+    private static func windowRange(around line: Int, radius: Int, lineCount: Int) -> [Int] {
+        let lowerBound = max(1, line - radius)
+        let upperBound = min(lineCount, line + radius)
+        guard lowerBound <= upperBound else { return [] }
+        return Array(lowerBound...upperBound)
+    }
+
+    /// The context lines within `radius` of a focal line, excluding the focal line itself.
+    ///
+    /// - Parameters:
+    ///   - line: the 1-based focal line.
+    ///   - radius: the count of lines on each side of the focal line.
     ///   - workingLines: the working copy's per-line texts.
     /// - Returns: the surrounding lines, nearest bounds clamped to the content, focal line omitted.
-    private static func contextLines(around line: Int, in workingLines: [String]) -> [ContextLine] {
-        let lowerBound = max(1, line - contextRadius)
-        let upperBound = min(workingLines.count, line + contextRadius)
-        guard lowerBound <= upperBound else { return [] }
-        return (lowerBound...upperBound)
+    private static func contextLines(around line: Int, radius: Int, in workingLines: [String]) -> [ContextLine] {
+        windowRange(around: line, radius: radius, lineCount: workingLines.count)
             .filter { $0 != line }
             .map { ContextLine(line: $0, text: workingLines[$0 - 1]) }
     }
@@ -1160,7 +1279,7 @@ enum EditEngine {
     ///   - workingLines: the per-line texts.
     /// - Returns: the line's text, or `""` when the line is out of range.
     private static func lineText(at line: Int, in workingLines: [String]) -> String {
-        workingLines.indices.contains(line - 1) ? workingLines[line - 1] : ""
+        optionalLineText(at: line, in: workingLines) ?? ""
     }
 
     /// The 1-based line number of a UTF-8 byte offset in `content`.
@@ -1294,9 +1413,6 @@ enum EditEngine {
     }
 
     // MARK: Constants
-
-    /// The number of context lines retained on each side of a candidate's focal line.
-    private static let contextRadius = 2
 
     /// The 1-based number of the first occurrence, used as the base for occurrence numbering and selection.
     private static let firstOccurrence = 1

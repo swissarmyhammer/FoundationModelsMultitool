@@ -36,9 +36,9 @@ import Testing
 /// 7. `addServer(_:)` puts a late server's verbs on the surface, and the late
 ///    server is watched for its own changes after that.
 ///
-/// **Every server sleeps on a `ManualClock`**, so the coalesce window of a
-/// `tools/list_changed` re-list takes no real time — the convention of
-/// `LiveCatalogTests` and `RegistryRebuildTests`. The dynamic-scenario cases
+/// **Every server sleeps on a `ManualClock`**, so no delay between retries
+/// takes real time — the convention of `LiveCatalogTests` and
+/// `RegistryRebuildTests`. A `tools/list_changed` re-list waits on no clock. The dynamic-scenario cases
 /// run each stage with `advanceDynamicToolsetScenario()`, thus no timer
 /// decides what the surface holds when a case reads it.
 ///

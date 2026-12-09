@@ -64,8 +64,9 @@ extension MCPTestSupport {
     /// until no notification arrived during a round trip, emits its snapshot,
     /// and only then ends. It clears its own entry and emits in one actor
     /// step, thus a server with no task in its entry already emitted. Thus
-    /// the end of that task is the end of the re-list. The task ends by
-    /// itself once its coalesce window ends on the clock of the server.
+    /// the end of that task is the end of the re-list. The task waits on no
+    /// clock: it ends by itself once a round trip ends with no new
+    /// notification.
     ///
     /// - Parameter server: The server that re-lists.
     static func waitForRelistEnd(of server: MCPServer) async {

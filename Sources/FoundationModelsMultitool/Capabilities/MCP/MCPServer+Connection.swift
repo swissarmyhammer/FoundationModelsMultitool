@@ -332,8 +332,8 @@ extension MCPServer {
     /// connect that still runs, in one step: that connect throws
     /// `CancellationError`. This method writes no state after that step, thus a
     /// connect that starts during the teardown keeps its own state. Then it
-    /// cancels a `tools/list_changed` watcher still waiting out its coalesce
-    /// window, so it re-lists nothing against the disconnected client. Every
+    /// cancels a `tools/list_changed` watcher, so it re-lists nothing against
+    /// the disconnected client. Every
     /// call still in flight ends as `MCPServerError.lost`: the answer it waited
     /// for can no longer arrive. For the same reason, each URL-mode accept that
     /// the host's handler gave and this actor holds, and each open URL-mode
