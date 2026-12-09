@@ -135,7 +135,9 @@ public struct FilesCapability: Capability {
     ///     `FolderWatcher` of the host process: each watcher has its own
     ///     FSEvents stream, and the system can refuse a stream when there are
     ///     too many. The default is one watcher of this package for the
-    ///     process.
+    ///     process. Give `nil` for no watch of the disk: the feed then starts
+    ///     no FSEvents stream, and it gives only the changes that the verbs
+    ///     and the mutations of the session make.
     public init(
         root: URL,
         additionalRoots: Set<URL> = [],
@@ -143,7 +145,7 @@ public struct FilesCapability: Capability {
         allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
         excludePatterns: [String] = [],
-        folderWatcher: FolderWatcher = FilesGraph.processWatcher
+        folderWatcher: FolderWatcher? = FilesGraph.processWatcher
     ) {
         // The one context of the session. Every verb holds it, which is why
         // a read sees a write and the journal is one journal.

@@ -125,6 +125,9 @@ extension MultiTool.Builder {
     ///     `FolderWatcher` of the host process: each watcher has its own
     ///     FSEvents stream, and the system can refuse a stream when there are
     ///     too many. Defaults to one watcher of this package for the process.
+    ///     Give `nil` for no watch of the disk: the feed then starts no
+    ///     FSEvents stream, and it gives only the changes that the verbs and
+    ///     the mutations of the session make.
     @discardableResult
     public func withFiles(
         root: URL,
@@ -133,7 +136,7 @@ extension MultiTool.Builder {
         allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
         excludePatterns: [String] = [],
-        folderWatcher: FolderWatcher = FilesGraph.processWatcher
+        folderWatcher: FolderWatcher? = FilesGraph.processWatcher
     ) -> Self {
         withCapability(
             FilesCapability(
