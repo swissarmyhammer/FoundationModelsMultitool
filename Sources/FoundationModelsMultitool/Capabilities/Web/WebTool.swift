@@ -10,8 +10,8 @@
 // `maxCharacters`.
 //
 // No host mounts the tool yet, and `tools.web.search` and `tools.web.fetch`
-// do not change. The operations state no `exposure:` until the Extras
-// argument lands; then each one is `.tool` (no GraphQL group).
+// do not change. Each operation states `exposure: .tool`: the web has no
+// GraphQL group.
 
 import Foundation
 import FoundationModels

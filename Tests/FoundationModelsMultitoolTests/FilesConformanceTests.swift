@@ -1,7 +1,7 @@
-// `FilesConformanceTests` — the verbs of `tools.files` and the `files` GraphQL
-// endpoint conform to the catalog contract of the noun `file` (TestudoApp
-// D250, D251), and each write verb and its mutation do the same work on the
-// disk.
+// `FilesConformanceTests` — each mutation of the `files` GraphQL endpoint
+// takes the parameters of its verb of `tools.files`, and each write verb and
+// its mutation do the same work on the disk. The group check of the noun
+// `file` is in `FilesGraphGroupTests`.
 //
 // Each case uses its own temporary session folders.
 
@@ -9,82 +9,26 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 import GraphQL
-import Operations
 import Testing
 
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// The verbs of `tools.files` as one tool with operations, for the catalog
-/// check of the toolkit.
-///
-/// Each verb is a tool of its own, and the check reads the descriptors of one
-/// tool. This type has the descriptors only: the names come from the schemas
-/// of the verbs, and the aliases are the aliases that ``ToolInvoker`` accepts
-/// for each verb.
-private struct FileVerbsTool: OperationDescribing {
-    /// The refusal of a call: the check reads the descriptors and calls
-    /// nothing.
-    struct NotCallable: Error {}
+/// The schema of a verb of `tools.files`, as far as the tests read it.
+private struct FileVerbSchema: Decodable {
+    /// One property of the schema.
+    struct Property: Decodable {}
 
-    /// The schema of a verb, as far as the check reads it.
-    private struct Schema: Decodable {
-        /// One property of the schema.
-        struct Property: Decodable {}
+    /// The properties, by name.
+    let properties: [String: Property]
 
-        /// The properties, by name.
-        let properties: [String: Property]
-
-        /// The names of the required properties.
-        let required: [String]?
-    }
-
-    let name = "files"
-    let description = "The verbs of tools.files."
-    let operationDescriptors: [OperationDescriptor]
-
-    /// Makes the tool from the verbs of the files capability.
-    ///
-    /// - Parameter verbs: The verbs.
-    /// - Throws: What the encoder and the decoder of a schema throw.
-    init(verbs: [any Tool]) throws {
-        operationDescriptors = try FileNames.operations.map { operation in
-            let verb = try #require(verbs.first { $0.name == operation.toolVerb })
-            let noun = operation.verb == "list" ? FileNames.file.plural : FileNames.file.singular
-            return OperationDescriptor(
-                verb: operation.verb, noun: noun, opString: "\(operation.verb) \(noun)",
-                description: verb.description, parameters: try Self.parameters(of: verb))
-        }
-    }
-
-    /// Reads the parameters of a verb.
+    /// Reads the names of the parameters of a verb.
     ///
     /// - Parameter verb: The verb.
-    /// - Returns: The parameters, in alphabetical order.
+    /// - Returns: The names of the parameters.
     /// - Throws: What the encoder and the decoder of a schema throw.
-    static func parameters(of verb: any Tool) throws -> [OperationParameterDescriptor] {
-        let schema = try JSONDecoder().decode(Schema.self, from: JSONEncoder().encode(verb.parameters))
-        let names = schema.properties.keys.sorted()
-        let renames = (verb as? any NounAliasedTool).map { aliased in
-            OperationResolver().argumentRenames(
-                verb: aliased.aliasVerb, parameters: names, declaredAliases: aliased.declaredArgumentAliases,
-                in: aliased.aliasTable
-            ).renames
-        }
-        return names.map { name in
-            let aliases = Set((renames ?? [:]).filter { $0.value == name }.keys)
-            return OperationParameterDescriptor(
-                name: name, type: .string, required: schema.required?.contains(name) ?? false, description: "",
-                aliases: aliases.sorted(), allowedValues: nil)
-        }
-    }
-
-    func call(arguments: GeneratedContent) async throws -> String {
-        throw NotCallable()
-    }
-
-    func perform(_ arguments: GeneratedContent) async throws -> String {
-        throw NotCallable()
+    static func parameterNames(of verb: any Tool) throws -> Set<String> {
+        Set(try JSONDecoder().decode(Self.self, from: JSONEncoder().encode(verb.parameters)).properties.keys)
     }
 }
 
@@ -94,80 +38,6 @@ struct FilesConformanceTests {
 
     /// A session folder and its endpoint.
     typealias Setup = FilesGraphTests.Setup
-
-    // MARK: - The catalog contract
-
-    /// The name that only the verb `read` has.
-    private static let readFormat: Set<GraphQLCatalogOneSidedName> = [
-        GraphQLCatalogOneSidedName(
-            "format", onlyIn: .tool, reason: "the line anchors for a model; a client selects the field text"),
-    ]
-
-    @Test("the verbs and the endpoint conform to the catalog contract")
-    func theNounConforms() async throws {
-        let setup = Setup()
-        let tool = try FileVerbsTool(verbs: FilesCapability(root: setup.root).tools)
-
-        let problems = await GraphQLCatalogConformance.problems(
-            tool: tool, endpoint: setup.graph, noun: FileNames.file, columns: [.content],
-            oneSided: Self.readFormat)
-
-        let known = Self.pageProblems.union(Self.filterProblems).union(Self.verbProblems)
-        #expect(problems.filter { !known.contains($0) } == [])
-        withKnownIssue("The old verbs read, write and edit take path: card 01M9B5X64DK068DCEC7DGYHW6Q") {
-            #expect(problems.filter(Self.verbProblems.contains) == [])
-        }
-        withKnownIssue("Query.files and list files give no page yet: card 01M98QZ8DYPXPNPG8R693TYABS") {
-            #expect(problems.filter(Self.pageProblems.contains) == [])
-        }
-        withKnownIssue("list files: no filter yet, card 01M98QZ8DYPXPNPG8R693TYABS") {
-            #expect(problems.filter(Self.filterProblems.contains) == [])
-        }
-    }
-
-    /// The problems of the old check that the files break of step 3 (card
-    /// 01M9B5X64DK068DCEC7DGYHW6Q) makes: `Query.file`, `addFile` and
-    /// `updateFile` take the `id` of the group form, and the old verbs `read`,
-    /// `write` and `edit` keep `path`, `offset` and `limit` until they go at
-    /// step 5. `removeFile` keeps `path` too: the alias `id` of `path` went
-    /// with the strict GraphQL document (Extras SHARED-SURFACES, "GraphQL is
-    /// strict"), so its input has no field `id`. Only these exact texts are
-    /// known: each other problem fails the test, and the known issue fails
-    /// when the verbs go.
-    private static let verbProblems: Set = [
-        "The field Mutation.removeFile has no input field id.",
-        "The parameter limit of show file has no argument of the same name in Query.file.",
-        "The parameter offset of show file has no argument of the same name in Query.file.",
-        "The parameter path of show file has no argument of the same name in Query.file.",
-        "The argument id of Query.file has no parameter of the same name in show file.",
-        "The parameter path of add file has no input field of the same name in Mutation.addFile.",
-        "The input field id of Mutation.addFile has no parameter of the same name in add file.",
-        "The parameter path of edit file has no input field of the same name in Mutation.updateFile.",
-        "The input field id of Mutation.updateFile has no parameter of the same name in edit file.",
-    ]
-
-    /// The problems of the filter check of Extras 67aeb60 (K2) that stay
-    /// until the list of files takes the query text `filter` (card
-    /// 01M98QZ8DYPXPNPG8R693TYABS). Only these exact texts are known: each
-    /// other problem fails the test, and the known issue fails when the
-    /// filter comes.
-    private static let filterProblems: Set = [
-        "The operation list files has no parameter filter.",
-        "The field Query.files has no argument filter.",
-        "The field unknownKeys of FilePage is not [String!]!.",
-    ]
-
-    /// The problems of the page check of Extras dec6769 that stay until the
-    /// list of files gives pages (card 01M98QZ8DYPXPNPG8R693TYABS). Only these
-    /// exact texts are known: each other problem fails the test, and the known
-    /// issue fails when the page comes.
-    private static let pageProblems: Set = [
-        "The field Query.files has no argument first.",
-        "The field Query.files has no argument after.",
-        "The field Query.files does not give a non-null FilePage.",
-        "The operation list files has no parameter limit.",
-        "The operation list files has no parameter cursor.",
-    ]
 
     /// The verbs whose work a mutation does.
     static let writeVerbs = FileNames.operations.filter { $0.field?.root == "Mutation" }.map(\.toolVerb)
@@ -185,7 +55,7 @@ struct FilesConformanceTests {
         let fields = try inputType.fields().keys.map { name in
             name == NounAliasTable.idParameter ? FileNames.key : name
         }
-        #expect(try Set(fields) == Set(FileVerbsTool.parameters(of: verb).map(\.name)))
+        #expect(try Set(fields) == FileVerbSchema.parameterNames(of: verb))
     }
 
     // MARK: - The same result on the disk
