@@ -137,7 +137,7 @@ extension SessionsGraph {
     /// ``rootFieldOperations``, of ``contentFieldOperations`` and of
     /// ``readFields``, and the marks that the group derives from the
     /// operations of the tool
-    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:)`) for each
+    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)`) for each
     /// field that the table does not mark. Now the table marks each root
     /// field and each feed, so a derived mark goes only to a field of the
     /// group that comes later. The table wins: it names the renamed

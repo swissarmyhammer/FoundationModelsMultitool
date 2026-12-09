@@ -4,8 +4,9 @@
 // field gives the check only that operation and its facts, and each other
 // input fails closed to the whole set of the field.
 //
-// A tag of a server carries only the fact `change`, so a check that judges
-// only a call with more facts than `change` makes no judge call for it.
+// A tag of a server carries only the fact `change`: the card counts that as
+// 0 judge calls. Rules owns the field check and its judge, so this suite
+// proves the facts that the check gets; it runs no judge.
 //
 // The gate reads the schema and the marks of the endpoint and runs no field,
 // so no case changes a server.
@@ -24,35 +25,18 @@ struct MCPServersUpdateMarksTests {
         UntagMCPServer.opString,
     ]
 
-    /// Gives the operations that the gate gives the check for the one root
-    /// field of a document. The `sessions` cases use it too.
-    ///
-    /// - Parameters:
-    ///   - document: The document, with one root field.
-    ///   - endpoint: The endpoint.
-    /// - Returns: The operations of the work of the field.
-    static func operations(of document: String, on endpoint: any GraphQLEndpoint) async throws
-        -> [GraphQLFieldOperation]
-    {
-        let check = ComposedGraphQLPrePassTests.RecordingCheck()
-        let denial = await GraphQLGate.check(
-            query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil, checks: [check])
-        try #require(denial == nil)
-        return try #require(check.works.first).operations
-    }
-
     /// Gives the operations that the gate gives the check for one update of
     /// the server `github`.
     ///
     /// - Parameter input: The fields of the input after `id`, in GraphQL.
     /// - Returns: The operations of the work of the field.
     private static func operations(of input: String) async throws -> [GraphQLFieldOperation] {
-        try await operations(
+        try await GateFieldWork.operations(
             of: #"mutation { updateMCPServer(input: {id: "github", \#(input)}) { id } }"#,
             on: MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage())))
     }
 
-    @Test("a tag-only update carries change only, so it makes no judge call")
+    @Test("a tag-only update carries change only")
     func aTagOnlyUpdateCarriesChangeOnly() async throws {
         let facts = try await Self.operations(of: #"addTags: ["a"]"#).flatMap(\.facts)
 

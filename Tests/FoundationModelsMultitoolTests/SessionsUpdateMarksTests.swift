@@ -25,7 +25,7 @@ struct SessionsUpdateMarksTests {
     /// - Parameter input: The fields of the input after `id`, in GraphQL.
     /// - Returns: The operations of the work of the field.
     private static func operations(of input: String) async throws -> [GraphQLFieldOperation] {
-        try await MCPServersUpdateMarksTests.operations(
+        try await GateFieldWork.operations(
             of: #"mutation { updateSession(input: {id: "s1", \#(input)}) { id } }"#,
             on: SessionsGraph.endpoint(of: InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) })))
     }
