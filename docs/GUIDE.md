@@ -166,12 +166,18 @@ same path guard and the same change journal:
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
   `excludePatterns` of the host, as their verbs do.
 - `tools.files.glob` and `Query.glob` give one page of the matching files,
-  newest first. `first` is the size of the page: the default is 10, and there
-  is no maximum. Send the `nextCursor` of a page as `after` to get the next
-  page. `total` counts each match of the whole search. Each page walks and
-  sorts the whole folder tree again. A bad `first` or `after` gives the shared
-  page codes: the correction of the verb starts with `INVALID_PAGE_SIZE: ` or
-  `INVALID_CURSOR: `, and the endpoint gives the code.
+  newest first. The verb takes `limit` and `cursor`, the names of a page of
+  each tool verb (`ListPaging`); the field takes `first` and `after`, the
+  names of the endpoint. The size of the page has a default of 10, and there
+  is no maximum. Send the `nextCursor` of a page as `cursor` (`after` in the
+  endpoint) to get the next page. `total` counts each match of the whole
+  search. Each page walks and sorts the whole folder tree again. A bad size or
+  cursor gives the shared page codes: the correction of the verb starts with
+  `INVALID_PAGE_SIZE: ` or `INVALID_CURSOR: `, and the endpoint gives the code.
+  `tools.files.glob` took `first` and `after` before, and keeps no alias of
+  them: each name that a verb does not know has no effect, so a snippet that
+  still gives `first` gets a page of the default size, and a snippet that
+  still gives `after` gets the first page again.
 - An error of the endpoint has one of these codes:
 
   | Code | The cause |
@@ -181,8 +187,8 @@ same path guard and the same change journal:
   | `FILE_READ_ONLY` | A mutation on a read-only session. |
   | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
   | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
-  | `INVALID_PAGE_SIZE` | `first` of `glob` is below 1. The same code as each page of the other nouns. |
-  | `INVALID_CURSOR` | `after` of `glob` is not a cursor of this search. The same code as each page of the other nouns. |
+  | `INVALID_PAGE_SIZE` | `first` of `Query.glob` is below 1. The same code as each page of the other nouns. |
+  | `INVALID_CURSOR` | `after` of `Query.glob` is not a cursor of this search. The same code as each page of the other nouns. |
   | `FILE_UNREADABLE` | The file is there, but it cannot be read. |
   | `GIT_FAILED` | The git repository of the session folder cannot be read. |
   | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the files again. |
@@ -245,8 +251,10 @@ same path guard and the same change journal:
   a folder, a package and a file that is not UTF-8 text.
 - `Query.search(query:glob:path:filter:first:after:)` gives a page of the
   hits of `search files` of the `files` tool, with `query` as its pattern: each
-  hit has the `path`, the `line`, the `text` and `isMatch` of a matched line or
-  a context line. The filter `is:match` keeps only the matched lines. The page
+  hit is a matched line, with the `path`, the `line`, the `text` and `isMatch`.
+  The field gives no context line, the same as the default of `search files`
+  and of grep, ripgrep and `git grep`. The filter `is:match` keeps the matched
+  lines. The page
   also gives `total` and `rows`, the shared `SearchRow` of the unified search,
   one row for each hit.
 - `trashFile(input: { id, recursive })` moves a file or a folder to the macOS
@@ -386,10 +394,10 @@ mount it. The capability adds eight verbs under `tools.git`:
 | `tools.git.status` | none | `staged`, `unstaged`, `untracked`, and `renamed` paths, `isClean`, and the current `branch` (null for a detached HEAD, for a repository with no commit, and for a HEAD that could not be read) |
 | `tools.git.branches` | none | the local `branches`, the `current` branch, and the `main` branch |
 | `tools.git.changes` | `branch?`, `range?` | `branch` (`HEAD` for a detached HEAD), `parentBranch`, `range`, and the changed `files` |
-| `tools.git.show` | `path?`, `ref?`, `offset?`, `limit?` | the `content` of the file at the ref (HEAD when you omit it), or of the whole commit when you omit `path`; `isCapped` and `nextOffset` when more lines follow |
-| `tools.git.log` | `ref?`, `path?`, `skip?`, `limit?`, `cursor?` | one page of `commits`, newest first: `sha`, `shortSha`, `author`, `date`, and `subject`; `isCapped` and `nextCursor` when more commits follow |
-| `tools.git.commit` | `ref?`, `limit?`, `cursor?` | one commit (HEAD when you omit `ref`): `sha`, `shortSha`, `author`, `date`, the full `message`, the `parents`, and one page of the changed `files`, each with `status`, `additions`, and `deletions`; `isCapped` and `nextCursor` when more files follow |
-| `tools.git.blame` | `path`, `startLine?`, `endLine?`, `limit?`, `rev?` | one row for each line: `line`, `text`, `state`, and the `sha`, `author`, and `date` of the commit (the work folder when you omit `rev`); `isCapped` and `nextStartLine` when more rows follow |
+| `tools.git.show` | `path?`, `ref?`, `offset?`, `limit?` | the `content` of the file at the ref (HEAD when you omit it), or of the whole commit when you omit `path`; `isCapped` and `nextOffset` when a `limit` stops before the last line |
+| `tools.git.log` | `ref?`, `path?`, `skip?`, `limit?`, `cursor?` | one page of `commits`, newest first: `sha`, `shortSha`, `author`, `date`, and `subject`; `total` (null with a `path`); `isCapped` and `nextCursor` when more commits follow |
+| `tools.git.commit` | `ref?`, `limit?`, `cursor?` | one commit (HEAD when you omit `ref`): `sha`, `shortSha`, `author`, `date`, the full `message`, the `parents`, one page of the changed `files`, each with `status`, `additions`, and `deletions`, and the `total` of the files; `isCapped` and `nextCursor` when more files follow |
+| `tools.git.blame` | `path`, `startLine?`, `endLine?`, `limit?`, `rev?` | one row for each line: `line`, `text`, `state`, and the `sha`, `author`, and `date` of the commit (the work folder when you omit `rev`); `isCapped` and `nextStartLine` when a `limit` stops before the end of the range |
 | `tools.git.diff` | `left?`, `right?`, `leftText?`, `rightText?`, `language?` | a semantic diff: a `summary` of the counts and the `changes`, one for each entity and one for each changed run of lines that no entity holds |
 
 The verbs take other names of their arguments, from one table (`GitNames`):
@@ -410,9 +418,14 @@ return { branch: changes.branch, parent: changes.parentBranch, diffs };
 
 These are the rules of the capability:
 
-- A list gives pages of 10 items with a cursor: the commits of `log` and the
-  files of `commit` (the decision of the user of 2026-12-07). `limit` gives
-  another count, with no maximum, and a value below 1 is a correction. When
+- A list gives pages of `ListPaging.defaultSize` (10) items with a cursor: the
+  commits of `log` and the files of `commit` (the decision of the user of
+  2026-12-07). `limit` gives another count, with no maximum, and a value below
+  1 is a correction. `total` is the number of items of the whole list: each
+  file of the commit, and each commit of the log. A log with a `path` has a
+  null `total`, because the count reads the diff of each commit of the
+  history. To read the whole log in a snippet, give `limit: total`: one call
+  is one walk of the history, and each page is a walk too. When
   more items follow, the result has `nextCursor`: give it as `cursor` to read
   the next page, with the same other arguments and with no `ref` and no
   `skip`. The cursor holds
@@ -424,13 +437,12 @@ These are the rules of the capability:
   simplifies a merge history in another way. A call that a host mounts directly has a text budget: a
   page that does not fit in it has the first items that fit, and `nextCursor`
   names the first item that was cut.
-- `show` and `blame` give the lines of one text, not a list. `show` takes
-  `offset` (the 1-based first line) and `limit` (the number of lines), the same
-  as `tools.files.read`, and gives at most 1000 lines when you omit `limit`. `blame`
-  takes `startLine`, `endLine`, and `limit`, and `offset` is a name of
-  `startLine`. A range with `endLine` gives each of its rows; with neither
-  `endLine` nor `limit`, `blame` gives at most 1000 rows. A given `limit` has no
-  maximum. `nextOffset` and `nextStartLine` name the rest.
+- `show` and `blame` give the lines of one text, not a list. Each gives the
+  whole text when you give no range, the same as `tools.files.read`. `show`
+  takes `offset` (the 1-based first line) and `limit` (the number of lines).
+  `blame` takes `startLine`, `endLine`, and `limit`, and `offset` is a name of
+  `startLine`. A given `limit` has no maximum. When a `limit` stops before the
+  end, `nextOffset` and `nextStartLine` name the rest.
 - A call of `runCode` that ends cancels each inner call, and each loop of the
   capability over commits, files, lines, or diffs stops at that cancel.
 - The capability is read-only. No verb changes the repository. To change a
@@ -1130,6 +1142,17 @@ end of a session, not after a crash. The user removes them by hand. They are in
 of the user), or in the folder that the host gave to the call
 (`ToolContext.toolOutputFolder`). A host can show their size from these
 folders. The file `log` of an earlier version stays too.
+
+`tools.shell.grepHistory` and `search shell` give the matches in pages of
+`ListPaging.defaultSize` (10): `limit` is another size, with no maximum, and
+the `nextCursor` of a page, sent as `cursor` with the same `pattern`,
+`literal` and `commandID`, gives the next page. The cursor holds the command
+and the line of the last match of the page. Output only grows at its end, so
+new output between two calls does not move a page and no match comes two
+times. `total` counts each match of the whole output. A `limit` below 1 and a
+cursor of another search give the shared page errors (`INVALID_PAGE_SIZE`,
+`INVALID_CURSOR`): `tools.shell.grepHistory` throws them, and `search shell`
+gives them as a correction that starts with the code.
 
 A stored output that cannot be read (its files were removed, or the system
 refuses the read) is never an empty result. `tools.shell.getLines` and

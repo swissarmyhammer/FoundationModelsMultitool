@@ -302,6 +302,20 @@ struct ShellToolTests {
         #expect(try Self.matchTexts(of: found) == [Self.metacharacterLine])
     }
 
+    /// `search shell` gives pages: the `cursor` of a page reads the next
+    /// page.
+    @Test func searchShellReadsTheNextPageWithTheCursor() async throws {
+        let tool = try makeTool()
+        _ = try await Self.runWritingCommand(on: tool)
+        let first = try await Self.answer(tool, SearchShell.opString, [("pattern", "^(be|ga)"), ("limit", 1)])
+        let cursor = try #require(first["nextCursor"] as? String)
+
+        let next = try await Self.answer(
+            tool, SearchShell.opString, [("pattern", "^(be|ga)"), ("limit", 1), ("cursor", cursor)])
+
+        #expect(try Self.matchTexts(of: next) == ["gamma"])
+    }
+
     /// `search shell` takes the lane F name `regex` for `pattern`.
     @Test func searchShellTakesThePatternAlias() async throws {
         let tool = try makeTool()

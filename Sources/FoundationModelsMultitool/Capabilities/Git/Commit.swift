@@ -17,9 +17,11 @@
 // A rename from outside the root is a new file below the root, and a rename
 // from the root to a path outside the root is a removal of the old path.
 //
-// The files are a list, thus they come in pages of 10 with a cursor: the
-// decision of the user of 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`).
-// `limit` gives another count, with no maximum. `nextCursor` holds the sha of
+// The files are a list, thus they come in pages of `ListPaging.defaultSize`
+// with a cursor: the decision of the user of 2026-12-07 (card
+// `01M988B2M8R3ZCWRV2Z9W21DQJ`). `limit` gives another count, with no maximum.
+// `total` is the number of files of the commit below the root: the read of the
+// commit holds each file. `nextCursor` holds the sha of
 // the commit and the number of files before the next page (`GitPageCursor`),
 // thus a new commit between two calls does not move a page when the ref is a
 // branch or HEAD. A call that a host mounts directly has a text budget; a page
@@ -50,12 +52,12 @@ struct CommitArguments {
             + "Omit it to show HEAD.")
     var ref: String?
 
-    /// The largest number of files, or `nil` for ``Commit/defaultLimit``.
+    /// The largest number of files, or `nil` for `ListPaging.defaultSize`.
     ///
     /// The guide carries ``minimumLimit``, thus a guided generator cannot
     /// write a value that the verb refuses.
     @Guide(
-        description: "The largest number of files to give. Omit it to give a page of 10.",
+        description: "The largest number of files to give. Omit it to give a page of \(ListPaging.defaultSize).",
         .minimum(CommitArguments.minimumLimit))
     var limit: Int?
 
@@ -157,6 +159,11 @@ struct CommitResult {
             + "follows.")
     var nextCursor: String?
 
+    /// The number of files below the root that the commit changes, also the
+    /// files of the other pages; `nil` with a correction.
+    @Guide(description: "The number of files of the commit, on each page; null when there is a correction.")
+    var total: Int?
+
     /// Why the verb answered no commit, or `nil` when the commit stands.
     @Guide(description: "Why the verb answered no commit; null when the commit stands.")
     var correction: String?
@@ -165,11 +172,6 @@ struct CommitResult {
 extension Commit {
 
     // MARK: Bounds
-
-    /// The number of files when the call names no limit: a page of 10, the
-    /// decision of the user of 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`):
-    /// each list gives pages of 10 items with a cursor.
-    static let defaultLimit = 10
 
     /// The bound on `limit`: a file count of
     /// ``CommitArguments/minimumLimit`` or more.
@@ -206,14 +208,15 @@ extension Commit {
         case .failure(let rejection):
             return Self.corrective(rejection.correctiveMessage)
         case .success(let (start, detail, files)):
-            let page = files.dropFirst(start.skip).prefix(arguments.limit ?? Self.defaultLimit)
+            let page = files.dropFirst(start.skip).prefix(arguments.limit ?? ListPaging.defaultSize)
             let hasMore = start.skip + page.count < files.count
+            let place = FilePlace(skip: start.skip, total: files.count)
             return try await ModelTextRoom.fitPage(
-                Self.result(of: detail, files: Array(page), skip: start.skip, hasMore: hasMore), count: page.count,
+                Self.result(of: detail, files: Array(page), place: place, hasMore: hasMore), count: page.count,
                 in: ToolContext.current?.modelTextBudget, text: { $0.generatedContent.jsonString }, cut: Self.messageCut
             ) { count in
                 Self.result(
-                    of: detail, files: Array(page.prefix(count)), skip: start.skip, hasMore: hasMore || count < page.count)
+                    of: detail, files: Array(page.prefix(count)), place: place, hasMore: hasMore || count < page.count)
             }
         }
     }
@@ -255,19 +258,19 @@ extension Commit {
     /// - Parameters:
     ///   - detail: The detail that the `LibGit2` layer gave.
     ///   - files: The files of the page.
-    ///   - skip: The number of files before the page.
+    ///   - place: The number of files before the page, and of the commit.
     ///   - hasMore: Whether more files follow the page.
     /// - Returns: The result, with the cursor of the first file that the page
     ///   does not hold.
     private static func result(
-        of detail: LibGit2CommitDetail, files: [CommitFile], skip: Int, hasMore: Bool
+        of detail: LibGit2CommitDetail, files: [CommitFile], place: FilePlace, hasMore: Bool
     ) -> CommitResult {
         CommitResult(
             sha: detail.facts.sha, shortSha: detail.facts.shortSha, author: detail.facts.author,
             date: detail.facts.formattedDate, message: detail.message, parents: detail.parentShas,
             files: files, isCapped: hasMore,
-            nextCursor: hasMore ? GitPageCursor(sha: detail.facts.sha, skip: skip + files.count).text : nil,
-            correction: nil)
+            nextCursor: hasMore ? GitPageCursor(sha: detail.facts.sha, skip: place.skip + files.count).text : nil,
+            total: place.total, correction: nil)
     }
 
     /// The cut of a page whose first file alone does not fit: the message of
@@ -335,7 +338,7 @@ extension Commit {
     private static func corrective(_ message: String) -> CommitResult {
         CommitResult(
             sha: "", shortSha: "", author: "", date: "", message: "", parents: [], files: [], isCapped: false,
-            nextCursor: nil, correction: message)
+            nextCursor: nil, total: nil, correction: message)
     }
 }
 
@@ -353,7 +356,8 @@ extension Commit {
 /// counts. The ref is a branch, a tag, a sha, or a form such as `HEAD~1`; with
 /// no ref, the verb reads HEAD. Each path is relative to the root, and a file
 /// outside the root is not in the list. The files come in pages of
-/// ``defaultLimit`` files, or of `limit` files; `isCapped` says that more files
+/// `ListPaging.defaultSize` files, or of `limit` files, with the `total` of the
+/// files; `isCapped` says that more files
 /// follow, and `nextCursor` reads them. The verb only reads. A limit out of
 /// range, a wrong cursor, an unknown ref, a ref that names no commit, a root in
 /// no repository, and a failed read each come back as a `correction`, not as an
@@ -372,8 +376,9 @@ struct Commit: Tool {
         deleted, or renamed) and the number of lines it adds and removes (null for a binary \
         file). ref is a branch, a tag, a sha, or a form such as HEAD~1; omit it to show HEAD. \
         Each path is relative to the session root, and a file outside the session root is not \
-        in the list. files is one page: limit is the largest number of files: \(Commit.defaultLimit) \
-        when omitted, and a given limit has no upper bound. When isCapped is true, more files follow: give nextCursor \
+        in the list. files is one page: limit is the largest number of files: \(ListPaging.defaultSize) \
+        when omitted, and a given limit has no upper bound. total is the number of files of the \
+        commit. When isCapped is true, more files follow: give nextCursor \
         as cursor, with the same limit and no ref, to read the next page. A limit out of range, a \
         wrong cursor, an unknown ref, a ref that names no commit, and a root in no git repository \
         each come back as a correction rather than as an error — read it, correct the call, and \
@@ -386,4 +391,15 @@ struct Commit: Tool {
     /// The compiler-synthesized memberwise initializer takes this one
     /// property, thus the capability makes the verb as `Commit(context:)`.
     let context: GitContext
+}
+
+/// The place of one page of the files of `tools.git.commit` in the list of
+/// the files of the commit.
+private struct FilePlace {
+
+    /// The number of files before the page.
+    let skip: Int
+
+    /// The number of files of the commit below the root.
+    let total: Int
 }

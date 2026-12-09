@@ -417,9 +417,7 @@ extension GitGraphAPI {
             Argument("endLine", at: \Arguments.endLine)
                 .description("The 1-based last line to blame, included. None: the last line."),
             Argument("limit", at: \Arguments.limit)
-                .description(
-                    "The most lines to give. None: each line to endLine, or \(Blame.defaultLineCount) lines when "
-                        + "endLine is none too. nextStartLine then reads the rest."),
+                .description("The most lines to give. None: each line of the range. nextStartLine then reads the rest."),
         ]
     }
 
