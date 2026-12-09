@@ -690,8 +690,11 @@ endpoint takes the name of each field alone:
   host gives `MCPSessionConnections(logger:transports:)` the maker of a
   transport factory from an entry, because the host resolves each `keychain:`
   reference. A port with no maker cannot connect with the new settings: an
-  edit closes the connection of each session and forgets the old settings,
-  and the server comes back in a new session.
+  edit closes the connection of each session and forgets the old settings, a
+  call of one of its tools is refused with `MCP_SERVER_EDITED`, an enable does
+  not connect it in that session, and the server comes back in a new session.
+  The answer of `edit mcp server` and of an enable says which of these
+  applies.
 - Each item has `connections`: one row for each live session that has the server,
   with `sessionId`, `state` (`CONNECTING`, `READY`, `DISCONNECTED` or `FAULTED`)
   and the `reason` of a fault.

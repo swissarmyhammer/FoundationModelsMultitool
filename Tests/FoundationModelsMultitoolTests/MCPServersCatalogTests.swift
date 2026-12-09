@@ -136,6 +136,11 @@ struct MCPServersCatalogTests {
             edits.withLock { $0.map(\.server) }
         }
 
+        /// True: the recording port stands for a port with a maker.
+        var connectsWithNewSettings: Bool {
+            true
+        }
+
         /// Records the edit.
         ///
         /// - Parameters:

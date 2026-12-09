@@ -197,6 +197,12 @@ public actor MCPServerRegistry {
         !(connections is NoMCPServerConnections)
     }
 
+    /// True when the port of the host connects a server with its new
+    /// settings after an edit (``MCPServerConnections/connectsWithNewSettings``).
+    nonisolated var connectsWithNewSettings: Bool {
+        connections.connectsWithNewSettings
+    }
+
     /// True when the host can start the program of a stdio server: false in
     /// the `sandboxed` mode of the tools, where no program starts.
     private let canRunPrograms: Bool
@@ -420,21 +426,50 @@ public actor MCPServerRegistry {
     func update(
         named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
     ) async throws -> MCPServerEntry {
+        try await editing(named: name, with: update, references: references).entry
+    }
+
+    /// The result of one change: the server after it, and whether the
+    /// change gave the live sessions new settings.
+    struct Edit: Sendable {
+        /// The server after the change.
+        let entry: MCPServerEntry
+
+        /// True when the change gave the server a new transport or a
+        /// reference of a new secret value, so the registry called
+        /// ``MCPServerConnections/edit(_:to:)``.
+        let givesNewSettings: Bool
+    }
+
+    /// Does ``update(named:with:references:)``, and also tells if the change
+    /// gave the server new settings.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the server.
+    ///   - update: The change.
+    ///   - references: The reference of each secret key.
+    /// - Returns: The server after the change, and whether it has new
+    ///   settings.
+    /// - Throws: What ``update(named:with:references:)`` throws.
+    func editing(
+        named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
+    ) async throws -> Edit {
         try await oneAtATime { try await self.updateNow(named: name, with: update, references: references) }
     }
 
-    /// The work of ``update(named:with:references:)``, which
+    /// The work of ``editing(named:with:references:)``, which
     /// ``oneAtATime(_:)`` runs.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
     ///   - update: The change.
     ///   - references: The reference of each secret key.
-    /// - Returns: The server after the change.
+    /// - Returns: The server after the change, and whether it has new
+    ///   settings.
     /// - Throws: What ``update(named:with:references:)`` throws.
     private func updateNow(
         named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
-    ) async throws -> MCPServerEntry {
+    ) async throws -> Edit {
         var servers = try await storage.loadServers()
         let index = try Self.index(of: name, in: servers)
         let old = servers[index]
@@ -445,7 +480,8 @@ public actor MCPServerRegistry {
             try await storage.saveServers(servers)
             publish(.updated(changed, previousName: name))
         }
-        if changed.transport != old.transport || !references.isEmpty {
+        let givesNewSettings = changed.transport != old.transport || !references.isEmpty
+        if givesNewSettings {
             await connections.edit(name, to: changed)
         }
         switch update.enabled {
@@ -456,7 +492,7 @@ public actor MCPServerRegistry {
         case nil:
             break
         }
-        return changed
+        return Edit(entry: changed, givesNewSettings: givesNewSettings)
     }
 
     /// Adds tags to one server. A tag that the server has stays one time.

@@ -416,13 +416,21 @@ extension MCPServer {
 
     /// Replaces the factory that a later ``reconnect()`` calls, with no
     /// connect and no teardown: for example after an edit of the settings of
-    /// the server. This actor then keeps no reference to the old factory, nor
-    /// to an object that it holds, for example an old secret.
+    /// the server. The stored reference to the old factory goes, and with it
+    /// the reference of this actor to each object that the factory holds,
+    /// for example an old secret. A connect that still runs keeps its own
+    /// reference until it ends, so a caller that must free the old factory
+    /// calls ``disconnect()`` first.
     ///
     /// - Parameter factory: The new factory, or `nil` for none: a later
     ///   ``reconnect()`` then throws ``MCPServerError/neverConnected``.
     func replaceTransportFactory(with factory: TransportFactory?) {
         transportFactory = factory
+    }
+
+    /// Whether this server has a factory for a ``reconnect()``.
+    var hasTransportFactory: Bool {
+        transportFactory != nil
     }
 
     /// Whether the user turned this server off: it is `.disconnected` by a

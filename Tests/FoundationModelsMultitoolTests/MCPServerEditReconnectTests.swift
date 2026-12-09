@@ -73,6 +73,15 @@ struct MCPServerEditReconnectTests {
         .http(url: newAddress, headers: headers)
     }
 
+    /// The code of the refusal of a call after an edit on a port with no
+    /// maker.
+    private static let editedCode = "MCP_SERVER_EDITED"
+
+    /// The name of the server that a case attaches to another session after
+    /// a change, so that its name on the changes of the port marks the end of
+    /// the names of the change.
+    private static let sentinelName = "sentinel"
+
     /// The arguments of the program of the stdio server before the edit.
     private static let oldArgs = [ServerMode.flagName, ServerMode.echo.rawValue]
 
@@ -176,9 +185,7 @@ struct MCPServerEditReconnectTests {
             }
             let values = MCPServerEditReconnectTests.values(of: headers, in: keychain)
             return { [self] in
-                let scripted = ScriptedServer()
-                await scripted.addTool(ScriptedServer.echoTool())
-                await holder.retain(scripted)
+                let scripted = await holder.makeEchoServer()
                 let loopback = LoopbackHTTPServer(serving: scripted, didReceive: { [self] request in
                     record(Arrival(address: address, secret: request.header(MCPServerEditReconnectTests.headerName)))
                 })
@@ -268,19 +275,20 @@ struct MCPServerEditReconnectTests {
         /// The Keychain of the case, with the old secret.
         let keychain = MCPServerEditReconnectTests.keychainWithTheOldSecret()
 
-        /// The gates of the secret of each entry, by the entry.
-        private let gates = Mutex<[MCPServerEntry: SecretGates]>([:])
+        /// The gates of the secret of each entry, by the transport of the
+        /// entry.
+        private let gates = Mutex<[MCPServerEntry.Transport: SecretGates]>([:])
 
         /// Keeps each scripted server alive.
         private let holder = ScriptedServerHolder()
 
-        /// The gates of the secret of `entry`, or `nil` when no factory of
-        /// it was made.
+        /// The gates of the secret of an entry with `transport`, or `nil`
+        /// when no factory of such an entry was made.
         ///
-        /// - Parameter entry: The entry.
+        /// - Parameter transport: The transport of the entry.
         /// - Returns: The gates.
-        func gates(of entry: MCPServerEntry) -> SecretGates? {
-            gates.withLock { $0[entry] }
+        func gates(of transport: MCPServerEntry.Transport) -> SecretGates? {
+            gates.withLock { $0[transport] }
         }
 
         /// Makes the factory of an http entry, which holds its secret.
@@ -295,11 +303,9 @@ struct MCPServerEditReconnectTests {
                 value: MCPServerEditReconnectTests.values(of: headers, in: keychain)[
                     MCPServerEditReconnectTests.headerName] ?? "")
             let transportReleased = TestGate()
-            gates.withLock { $0[entry] = SecretGates(factory: secret.released, transport: transportReleased) }
+            gates.withLock { $0[entry.transport] = SecretGates(factory: secret.released, transport: transportReleased) }
             return { [holder] in
-                let scripted = ScriptedServer()
-                await scripted.addTool(ScriptedServer.echoTool())
-                await holder.retain(scripted)
+                let scripted = await holder.makeEchoServer()
                 return MCPServerTrashDisconnectTests.SecretHoldingTransport(
                     wrapping: try await scripted.startOnInMemoryPair(), secret: secret.value,
                     released: transportReleased)
@@ -329,12 +335,73 @@ struct MCPServerEditReconnectTests {
         func factory(of entry: MCPServerEntry) -> TransportFactory {
             entries.withLock { $0.append(entry) }
             return { [holder] in
-                let scripted = ScriptedServer()
-                await scripted.addTool(ScriptedServer.echoTool())
-                await holder.retain(scripted)
+                let scripted = await holder.makeEchoServer()
                 return try await scripted.startOnInMemoryPair()
             }
         }
+    }
+
+    /// A client transport whose `disconnect()` waits: it opens ``reached``,
+    /// and closes the wrapped transport only after ``release`` opens. A
+    /// cancel of the case ends the wait.
+    actor HeldDisconnectTransport: WrappingTransport {
+        /// The transport every operation delegates to.
+        let wrapped: any Transport
+
+        /// The receive stream of ``wrapped``, cached by the connect.
+        var wrappedReceiveStream: AsyncThrowingStream<Data, Swift.Error>?
+
+        /// Opens when a disconnect starts.
+        nonisolated let reached: TestGate
+
+        /// The disconnect waits until this gate opens.
+        nonisolated let release: TestGate
+
+        /// The logger of this double — a no-op.
+        nonisolated let logger = HeldDisconnectTransport.noOpLogger(label: "mcp.transport.held-disconnect")
+
+        /// Makes a wrapper around `wrapped`.
+        ///
+        /// - Parameters:
+        ///   - wrapped: The transport to delegate to.
+        ///   - reached: Opens when a disconnect starts.
+        ///   - release: The disconnect waits until this gate opens.
+        init(wrapping wrapped: any Transport, reached: TestGate, release: TestGate) {
+            self.wrapped = wrapped
+            self.reached = reached
+            self.release = release
+        }
+
+        /// Delegates the connect to the wrapped transport.
+        ///
+        /// - Throws: What the `connect()` of the wrapped transport throws.
+        func connect() async throws {
+            try await connectWrapped()
+        }
+
+        /// Opens ``reached``, waits for ``release`` or a cancel, and then
+        /// closes the wrapped transport.
+        func disconnect() async {
+            reached.open()
+            try? await release.wait()
+            await wrapped.disconnect()
+        }
+    }
+
+    /// The names that `changes` gives before the name of the sentinel. The
+    /// wait ends on a cancel of the case too.
+    ///
+    /// - Parameter changes: The changes of the port.
+    /// - Returns: The names, in order.
+    private static func namesBeforeTheSentinel(on changes: AsyncStream<String>) async -> [String] {
+        var names: [String] = []
+        for await name in changes {
+            guard name != sentinelName else {
+                break
+            }
+            names.append(name)
+        }
+        return names
     }
 
     /// The pieces of one case: a server connected with the factory of its
@@ -354,21 +421,31 @@ struct MCPServerEditReconnectTests {
         let session = ULID()
 
         /// Connects a server with the factory of `entry`, attaches it to one
-        /// session of a new port with `transports`, and makes a registry
-        /// over the port that stores `entry`.
+        /// session of a new port, and makes a registry over the port that
+        /// stores `entry`.
         ///
         /// - Parameters:
         ///   - entry: The server.
         ///   - keychain: The Keychain of the case.
         ///   - transports: The transport factory maker of the host.
+        ///   - makesTransports: True to give `transports` to the port; false
+        ///     for a port with no maker. The default is true.
+        ///   - hooks: The hooks of each task of a new connect of the port.
+        ///     The default does nothing.
+        ///   - first: The factory of the first connect, or `nil` for the
+        ///     factory that `transports` makes for `entry`. The default is
+        ///     `nil`.
         /// - Throws: What the connect throws.
         init(
             entry: MCPServerEntry, keychain: MCPServerSecretsTests.RecordingSecrets,
-            transports: @escaping MCPSessionConnections.TransportFactoryMaker
+            transports: @escaping MCPSessionConnections.TransportFactoryMaker, makesTransports: Bool = true,
+            hooks: MCPSessionConnections.ReconnectTaskHooks = MCPSessionConnections.ReconnectTaskHooks(),
+            connectingVia first: TransportFactory? = nil
         ) async throws {
             server = MCPTestSupport.makeServer(name: entry.name)
-            try await server.connect(via: transports(entry), backoffPolicy: .default)
-            sessions = MCPSessionConnections(logger: MCPSessionConnections.defaultLogger, transports: transports)
+            try await server.connect(via: first ?? transports(entry), backoffPolicy: .default)
+            sessions = MCPSessionConnections(
+                logger: MCPSessionConnections.defaultLogger, hooks: hooks, transports: makesTransports ? transports : nil)
             sessions.attach([server], to: session)
             registry = MCPServerRegistry(
                 storage: InMemoryMCPServerStorage([entry]), secrets: keychain, connections: sessions)
@@ -414,6 +491,15 @@ struct MCPServerEditReconnectTests {
                 MCPServerUpdate(url: MCPServerEditReconnectTests.newAddress),
                 secrets: [MCPServerEditReconnectTests.secretKey: MCPServerEditReconnectTests.newSecret],
                 saving: MCPServerEditReconnectTests.newHTTPTransport)
+        }
+
+        /// The answer of one call of the echo verb of the server.
+        ///
+        /// - Returns: The answer.
+        /// - Throws: What the call throws.
+        func callEcho() async throws -> String {
+            let verb = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: server)
+            return try await verb.call(arguments: MCPServerDisableTests.echoArguments)
         }
 
         /// The states of the connections of the server, one for each session.
@@ -521,7 +607,30 @@ struct MCPServerEditReconnectTests {
         let ground = try await Ground(
             entry: Self.oldHTTPEntry, keychain: factories.keychain, transports: { factories.factory(of: $0) })
         try await MCPTestSupport.withConnection(of: ground.server) {
-            let old = try #require(factories.gates(of: Self.oldHTTPEntry))
+            let old = try #require(factories.gates(of: Self.oldHTTPEntry.transport))
+
+            try await Self.edit(ground, whileOff: whileOff) { try await ground.editAddressAndSecret() }
+            // The deinit of the factory and of the transport opens each gate.
+            // An object that an object still holds never opens it, and the
+            // time limit of the suite cancels the wait.
+            try await old.factory.wait()
+            try await old.transport.wait()
+            let new = try #require(factories.gates(of: Self.newHTTPTransport))
+
+            #expect(!new.factory.isOpen)
+        }
+    }
+
+    @Test(
+        "with no maker, after an edit, no live object holds the old secret of the server",
+        arguments: [true, false])
+    func withNoMakerNoLiveObjectHoldsTheOldSecret(whileOff: Bool) async throws {
+        let factories = SecretHoldingFactories()
+        let ground = try await Ground(
+            entry: Self.oldHTTPEntry, keychain: factories.keychain, transports: { factories.factory(of: $0) },
+            makesTransports: false)
+        try await MCPTestSupport.withConnection(of: ground.server) {
+            let old = try #require(factories.gates(of: Self.oldHTTPEntry.transport))
 
             try await Self.edit(ground, whileOff: whileOff) { try await ground.editAddressAndSecret() }
             // The deinit of the factory and of the transport opens each gate.
@@ -530,7 +639,81 @@ struct MCPServerEditReconnectTests {
             try await old.factory.wait()
             try await old.transport.wait()
 
-            #expect(old.factory.isOpen && old.transport.isOpen)
+            #expect(factories.gates(of: Self.newHTTPTransport) == nil)
+        }
+    }
+
+    // MARK: - The order of the changes
+
+    @Test("an edit while the new connect of an enable waits to start connects the server with the new settings")
+    func anEditDuringAPendingEnableConnectsWithTheNewSettings() async throws {
+        let hosts = Hosts()
+        let held = MCPServerDisableTests.HeldReconnects()
+        let ground = try await Ground(
+            entry: Self.oldHTTPEntry, keychain: hosts.keychain, transports: { hosts.factory(of: $0) },
+            hooks: held.hooks)
+        let newArrival = Arrival(address: Self.newAddress, secret: Self.newSecret)
+        try await MCPTestSupport.withConnection(of: ground.server) {
+            try await ground.turnOff()
+            try await ground.turnOn()
+
+            try await ground.editAddressAndSecret()
+            // The task of the enable, which the edit ended, and the task of the edit.
+            await held.releaseAndWaitForEnds(MCPServerDisableTests.twoTasks)
+            let mark = hosts.count
+            _ = try await ground.callEcho()
+
+            #expect(hosts.arrivals(after: mark) == [newArrival])
+        }
+    }
+
+    @Test("right after an edit of a server that is on returns, no call reaches the old address")
+    func rightAfterAnEditNoCallReachesTheOldAddress() async throws {
+        let hosts = Hosts()
+        let ground = try await Ground(
+            entry: Self.oldHTTPEntry, keychain: hosts.keychain, transports: { hosts.factory(of: $0) })
+        try await MCPTestSupport.withConnection(of: ground.server) {
+            try await ground.editAddressAndSecret()
+            let mark = hosts.count
+            _ = try await ground.callEcho()
+
+            #expect(!hosts.arrivals(after: mark).contains { $0.address == Self.oldAddress })
+        }
+    }
+
+    @Test("a detach while an edit closes the old connection leaves no new connect of the detached server")
+    func aDetachDuringAnEditLeavesNoConnect() async throws {
+        let maker = RecordingMaker()
+        let holder = ScriptedServerHolder()
+        let reached = TestGate()
+        let release = TestGate()
+        let ground = try await Ground(
+            entry: Self.oldHTTPEntry, keychain: Self.keychainWithTheOldSecret(),
+            transports: { maker.factory(of: $0) },
+            connectingVia: {
+                let scripted = await holder.makeEchoServer()
+                return HeldDisconnectTransport(
+                    wrapping: try await scripted.startOnInMemoryPair(), reached: reached, release: release)
+            })
+        try await MCPTestSupport.withConnection(of: ground.server) {
+            try await ensuring({ release.open() }) {
+                let changes = ground.sessions.changes()
+                let edit = Task { try await ground.editAddressAndSecret() }
+                try await reached.wait()
+
+                await ground.sessions.detach(session: ground.session)
+                release.open()
+                try await withTaskCancellationHandler {
+                    try await edit.value
+                } onCancel: {
+                    edit.cancel()
+                }
+                ground.sessions.attach([MCPTestSupport.makeServer(name: Self.sentinelName)], to: ULID())
+
+                // The detach and the end of the edit each give one name; a new
+                // connect gives one more at its start.
+                #expect(await Self.namesBeforeTheSentinel(on: changes) == [Self.serverName, Self.serverName])
+            }
         }
     }
 
@@ -589,6 +772,7 @@ struct MCPServerEditReconnectTests {
 
         let saved = try await registry.update(
             named: Self.serverName, with: MCPServerUpdate(), secrets: [Self.secretKey: Self.newSecret])
+        try #require(saved.transport == Self.oldHTTPEntry.transport)
 
         #expect(port.editedEntries == [saved])
     }
@@ -605,13 +789,31 @@ struct MCPServerEditReconnectTests {
             let edited = try await ground.registry.update(
                 named: Self.serverName, with: MCPServerUpdate(args: Self.newArgs))
             try #require(edited.transport == Self.newDisableGroundTransport)
-            let changes = ground.sessions.changes()
 
             try await ground.turnOn()
-            // The start and the end of the new connect each give one name.
-            await MCPServerDisableTests.waitFor(MCPServerDisableTests.startAndEnd, of: changes)
+            let answer = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: server)
+                .call(arguments: MCPServerDisableTests.echoArguments)
 
             #expect(factory.calls == MCPServerDisableTests.CountingFactory.firstConnectOnly)
+            #expect(answer.contains(#""code":"\#(Self.editedCode)""#), "answer: \(answer)")
+        }
+    }
+
+    @Test("with no maker, a call after an edit of a server that is on is refused with MCP_SERVER_EDITED")
+    func withNoMakerACallAfterAnEditIsRefused() async throws {
+        let factory = MCPServerDisableTests.CountingFactory()
+        let server = try await factory.connectedServer()
+        let ground = MCPServerDisableTests.Ground(attaching: server)
+        let verb = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: server)
+        try await MCPTestSupport.withConnection(of: server) {
+            let edited = try await ground.registry.update(
+                named: Self.serverName, with: MCPServerUpdate(args: Self.newArgs))
+            try #require(edited.transport == Self.newDisableGroundTransport)
+
+            let answer = try await verb.call(arguments: MCPServerDisableTests.echoArguments)
+
+            #expect(
+                answer.hasPrefix("Error:") && answer.contains(#""code":"\#(Self.editedCode)""#), "answer: \(answer)")
         }
     }
 

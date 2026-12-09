@@ -408,11 +408,10 @@ extension EditMCPServer {
                 try await context.requireApproval(MCPServersToolText.approval(changing: id, to: changed))
             }
             let references = try await context.registry.requestSecrets(keys, server: changed.name)
-            let before = try await context.registry.server(named: id)
-            let saved = try await context.registry.update(named: id, with: update, references: references)
-            let newSettings = saved.transport != before?.transport || !references.isEmpty
-            let applies = MCPServersToolText.applies(enabled: enabled, newSettings: newSettings, in: context.registry)
-            return "Changed MCP server \(MCPServersToolText.line(saved))\n\(applies)"
+            let saved = try await context.registry.editing(named: id, with: update, references: references)
+            let applies = MCPServersToolText.applies(
+                enabled: enabled, newSettings: saved.givesNewSettings, in: context.registry)
+            return "Changed MCP server \(MCPServersToolText.line(saved.entry))\n\(applies)"
         }
     }
 }
@@ -666,6 +665,24 @@ enum MCPServersToolText {
         connects it with them.
         """
 
+    /// What an edit of the settings of a server does now on a port that
+    /// cannot connect with new settings: each running session that has the
+    /// server disconnects it.
+    static let newSettingsNextSession = """
+        Each session that starts after the change has the new settings. A session that runs now and had the server \
+        cannot connect with them: it disconnects the server now, and its tools go away at the next message. A call of \
+        one of its tools is refused with \(MCPServerDisabledRefusal.editedCode).
+        """
+
+    /// What an enable does on a port that cannot connect with new settings:
+    /// a running session connects the server again, unless an edit gave the
+    /// server new settings in that session.
+    static let connectsAgainUnlessEdited = """
+        Each session that starts after the change has the server. A session that runs now and had the server makes \
+        a new connect; when the connect succeeds, its tools come back at the next message. A session in which an edit \
+        changed the settings of the server does not connect it: the server comes back in a new session.
+        """
+
     /// The text of what a change applies to, after the switch of the change
     /// and the port of the registry.
     ///
@@ -676,17 +693,29 @@ enum MCPServersToolText {
     ///     a new transport or a new secret value. The default is false.
     ///   - registry: The registry, whose port tells if a switch changes the
     ///     sessions that run now.
-    /// - Returns: With a port of live sessions: ``disconnectsNow`` for false,
-    ///   ``connectsAgain`` for true, and ``newSettingsNow`` for new settings
-    ///   with no switch. ``nextSession`` else.
+    /// - Returns: ``nextSession`` with no port of live sessions. Else
+    ///   ``disconnectsNow`` for false; for a port that connects with new
+    ///   settings, ``connectsAgain`` for true and ``newSettingsNow`` for new
+    ///   settings with no switch; for a port that cannot,
+    ///   ``newSettingsNextSession`` for new settings and
+    ///   ``connectsAgainUnlessEdited`` for true. ``nextSession`` else.
     static func applies(enabled: Bool?, newSettings: Bool = false, in registry: MCPServerRegistry) -> String {
         guard registry.hasLiveSessions else {
             return nextSession
         }
-        guard let enabled else {
-            return newSettings ? newSettingsNow : nextSession
+        guard enabled != false else {
+            return disconnectsNow
         }
-        return enabled ? connectsAgain : disconnectsNow
+        guard registry.connectsWithNewSettings else {
+            if newSettings {
+                return newSettingsNextSession
+            }
+            return enabled == true ? connectsAgainUnlessEdited : nextSession
+        }
+        if enabled == true {
+            return connectsAgain
+        }
+        return newSettings ? newSettingsNow : nextSession
     }
 
     /// What a restore of a server that is on does now: each server that the

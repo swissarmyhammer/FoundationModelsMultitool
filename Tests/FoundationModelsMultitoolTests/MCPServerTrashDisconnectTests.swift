@@ -124,9 +124,7 @@ struct MCPServerTrashDisconnectTests {
         let server = MCPTestSupport.makeServer(name: serverName)
         try await server.connect(
             via: {
-                let scripted = ScriptedServer()
-                await scripted.addTool(ScriptedServer.echoTool())
-                await holder.retain(scripted)
+                let scripted = await holder.makeEchoServer()
                 return SecretHoldingTransport(
                     wrapping: try await MCPTestSupport.clientTransport(serving: scripted, over: kind),
                     secret: secret, released: released)

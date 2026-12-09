@@ -23,8 +23,10 @@
 // - an edit of the transport or of a secret of a server gives each session
 //   its new settings, through the maker of the host
 //   (`init(logger:transports:)`): a server that is on connects again with
-//   them, and a server that is off connects with them at its enable. No
-//   connection, and no object of the port, keeps the old settings.
+//   them, and a server that is off connects with them at its enable. With no
+//   maker, the edit disconnects the server, a later call is refused with
+//   `MCP_SERVER_EDITED`, and a new session has the server. No connection,
+//   and no reference of the port, keeps the old settings.
 //
 // The port holds the servers and no copy of their state: each read asks the
 // server. It keeps the task of each new connect, so that a disable and the
@@ -205,13 +207,20 @@ public final class MCPSessionConnections: MCPServerConnections {
     }
 
     /// Starts a new connect of each server that is faulted or disconnected,
-    /// and that no trash marked.
+    /// and that no trash marked. A server with no factory, after an edit on
+    /// a port with no maker, gets no connect: it keeps the refusal of the
+    /// edit.
     ///
     /// - Parameters:
     ///   - servers: The servers.
     ///   - name: The name of the servers.
     private func reconnect(_ servers: [MCPServer], named name: String) async {
         for connected in servers {
+            guard await connected.hasTransportFactory else {
+                // An edit on a port with no maker took the factory away.
+                await refuseAfterEdit(connected, named: name)
+                continue
+            }
             switch await connected.state {
             case .faulted, .disconnected:
                 startReconnect(of: connected, named: name)
@@ -306,20 +315,35 @@ public final class MCPSessionConnections: MCPServerConnections {
         }
     }
 
+    /// True when the host gave the maker of a transport factory
+    /// (``init(logger:transports:)``), so that an edit connects a server with
+    /// its new settings.
+    public var connectsWithNewSettings: Bool {
+        transports != nil
+    }
+
     /// Gives the new settings of one server to each session that has it,
     /// after an edit of its transport or of a secret, and returns when no
     /// connection with the old settings is open.
     ///
-    /// A new connect of the server that an enable started ends first. Then,
-    /// with the maker of the host (``init(logger:transports:)``), the server
-    /// gets the factory of `entry` in place of its old factory. A server
-    /// that is on and not disconnected starts a new connect with it: the new
-    /// connect closes the old connection first. A server that is off keeps
-    /// the new factory, and its enable connects it with the new settings.
+    /// For each server: a new connect that an enable started ends first.
+    /// Then a server that the user did not turn off is disconnected, and the
+    /// call waits until its old connection, and each connect of the host
+    /// that still runs, is closed. Then:
     ///
-    /// With no maker, the port cannot connect with the new settings: it
-    /// closes the connection of each server that the user did not turn off,
-    /// and takes its factory away. The server comes back in a new session.
+    /// - With the maker of the host (``init(logger:transports:)``), the server
+    ///   gets the factory of `entry` in place of its old factory. When
+    ///   `entry` is on, a new connect starts with it. When `entry` is off,
+    ///   a later enable connects with it.
+    /// - With no maker, the port cannot connect with the new settings. The
+    ///   server loses its factory, and a call of one of its tools is refused
+    ///   with ``MCPServerDisabledRefusal/editedCode``; its verbs leave the
+    ///   surface at the next submission boundary. A later enable does not
+    ///   connect it: a new session has it.
+    ///
+    /// The switch of `entry`, and not the state of the server, tells if the
+    /// server is on: a server whose connect a fault or a cancel ended
+    /// connects again too.
     ///
     /// A server that a trash marked does not change: it keeps the settings
     /// of its record of the Trash.
@@ -330,31 +354,37 @@ public final class MCPSessionConnections: MCPServerConnections {
     public func edit(_ server: String, to entry: MCPServerEntry) async {
         for connected in unmarked(named: server) {
             await endReconnect(of: connected)
-            await give(entry, to: connected, named: server)
+            guard let transports else {
+                await refuseAfterEdit(connected, named: server)
+                continue
+            }
+            if await !connected.isTurnedOff {
+                await connected.disconnect()
+            }
+            await connected.replaceTransportFactory(with: transports(entry))
+            if entry.enabled {
+                startReconnect(of: connected, named: server)
+            }
         }
         publish(names: [server])
     }
 
-    /// Gives the settings of `entry` to one server, as ``edit(_:to:)``
-    /// states.
+    /// Ends one server after an edit on a port with no maker: a server that
+    /// the user did not turn off is disconnected with the refusal of an
+    /// edit, a server that is off gets that refusal in place of its own, and
+    /// the server loses its factory.
     ///
     /// - Parameters:
-    ///   - entry: The server after the change.
-    ///   - connected: The server in one session.
-    ///   - name: The name of the server, for ``changes()`` and the log.
-    private func give(_ entry: MCPServerEntry, to connected: MCPServer, named name: String) async {
-        guard let transports else {
-            if await !connected.isTurnedOff {
-                await connected.disconnect()
-            }
-            await connected.replaceTransportFactory(with: nil)
-            return
+    ///   - connected: The server.
+    ///   - name: The name of the server.
+    private func refuseAfterEdit(_ connected: MCPServer, named name: String) async {
+        let refusal = MCPServerDisabledRefusal(server: name, cause: .edited)
+        if await connected.isTurnedOff {
+            await connected.replaceOffRefusal(with: refusal)
+        } else {
+            await connected.disconnect(refusing: refusal)
         }
-        await connected.replaceTransportFactory(with: transports(entry))
-        guard entry.enabled, await connected.state != .disconnected else {
-            return
-        }
-        startReconnect(of: connected, named: name)
+        await connected.replaceTransportFactory(with: nil)
     }
 
     /// The servers that a trash marked, of each record.
@@ -386,7 +416,9 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// Starts and keeps the task of a new connect of one server. The task
     /// does nothing when it is cancelled before it starts.
     ///
-    /// A server that a trash marked gets no task.
+    /// A server that a trash marked gets no task, and a server that no
+    /// session has now gets no task: a detach that ran during the work of
+    /// the caller has already ended each task of the server.
     ///
     /// The new task replaces the task of an earlier enable. It cancels that
     /// task and waits for its end first, so the one kept task stands for
@@ -402,7 +434,7 @@ public final class MCPSessionConnections: MCPServerConnections {
             // Under the lock of the tasks: a trash marks the server before it
             // ends the task, or after this task is kept and the trash ends it.
             let isMarked = trashMarks.withLock { Self.marked(in: $0).contains(ObjectIdentifier(connected)) }
-            guard !isMarked else { return false }
+            guard !isMarked, isAttached(connected) else { return false }
             let earlier = tasks[ObjectIdentifier(connected)]
             earlier?.cancel()
             tasks[ObjectIdentifier(connected)] = Task {
@@ -454,6 +486,14 @@ public final class MCPSessionConnections: MCPServerConnections {
         }
         task.cancel()
         await task.value
+    }
+
+    /// Whether a session has the server now.
+    ///
+    /// - Parameter connected: The server.
+    /// - Returns: True when a session has it.
+    private func isAttached(_ connected: MCPServer) -> Bool {
+        sessions.withLock { sessions in sessions.values.contains { $0.contains { $0 === connected } } }
     }
 
     /// The servers with a name in each session, in the order of the session

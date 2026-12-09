@@ -32,10 +32,11 @@ public struct MCPServerConnection: Equatable, Sendable {
 
 /// The live connections of the MCP servers in the sessions of the host.
 ///
-/// No requirement has a default. A disable, a trash, a restore and an edit
-/// each end a connection that must not stay, so a port that compiles with no
-/// implementation of one of them could keep a server connected that the user
-/// turned off, or connected with its old secret.
+/// No requirement has a default. A disable, a trash and an edit each end a
+/// connection that must not stay, and a restore decides if a trashed server
+/// connects again. A port that compiles with no implementation of one of them
+/// could keep a server connected that the user turned off or trashed, or
+/// connected with its old address, program or secret.
 public protocol MCPServerConnections: Sendable {
     /// The connections of one server, one for each live session that has it.
     ///
@@ -96,15 +97,23 @@ public protocol MCPServerConnections: Sendable {
     ///   - enabled: The switch of the server.
     func restore(_ server: String, trashID: String, enabled: Bool) async
 
+    /// True when the port connects a server with its new settings after
+    /// ``edit(_:to:)``; false when an edit can only disconnect the server in
+    /// the live sessions, or when the port has no live session.
+    var connectsWithNewSettings: Bool { get }
+
     /// Gives the new settings of one server to each live session that has
     /// it, after a change of its transport (the url, the headers, the
     /// command, the args or the env) or of the value of one of its secrets.
     ///
-    /// After the call, no connection and no new connect of the server in a
-    /// live session uses the old settings, and the port keeps no object that
-    /// holds them, for example the old secret. A server that is on connects
-    /// again with the new settings, and a later enable of a server that is
-    /// off connects it with the new settings.
+    /// The call returns when no connection of the server in a live session
+    /// uses the old settings, and the port keeps no reference to them, for
+    /// example to the old secret. When ``connectsWithNewSettings`` is true,
+    /// a server whose `entry` is on connects again with the new settings,
+    /// and a later enable of a server that is off connects it with them.
+    /// When it is false, the server is disconnected in the live sessions,
+    /// and a call of one of its tools is refused with
+    /// ``MCPServerDisabledRefusal/editedCode``.
     ///
     /// - Parameters:
     ///   - server: The name of the server in the live sessions: its name
@@ -160,6 +169,11 @@ public struct NoMCPServerConnections: MCPServerConnections {
     ///   - trashID: The trash id of the restored record.
     ///   - enabled: The switch of the server.
     public func restore(_ server: String, trashID: String, enabled: Bool) async {}
+
+    /// False: no session has a connection.
+    public var connectsWithNewSettings: Bool {
+        false
+    }
 
     /// Does nothing: no session has a connection.
     ///

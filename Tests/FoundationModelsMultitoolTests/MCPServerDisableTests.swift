@@ -52,7 +52,7 @@ struct MCPServerDisableTests {
     static let oneTask = 1
 
     /// The count of tasks of a new connect that two enables start.
-    private static let twoTasks = 2
+    static let twoTasks = 2
 
     /// The path of the echo verb of the server on the surface.
     static let echoPath = "\(serverName).\(ScriptedServer.echoToolName)"
@@ -207,9 +207,7 @@ struct MCPServerDisableTests {
         /// - Throws: What the start of the scripted server throws.
         func make() async throws -> any Transport {
             count.withLock { $0 += 1 }
-            let scripted = ScriptedServer()
-            await scripted.addTool(ScriptedServer.echoTool())
-            await holder.retain(scripted)
+            let scripted = await holder.makeEchoServer()
             return try await scripted.startOnInMemoryPair()
         }
 
