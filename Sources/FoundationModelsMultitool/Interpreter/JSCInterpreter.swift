@@ -272,7 +272,7 @@ public final class JSCInterpreter: Interpreter {
     /// 3 Important Limits" (1993, from chapter 5 of *Usability Engineering*):
     /// "0.1 second is about the limit for having the user feel that the
     /// system is reacting instantaneously". Thus a cancel stops a busy
-    /// snippet inside that limit.
+    /// snippet within one poll: at about that limit.
     private static let watchdogPollInterval: TimeInterval = 0.1
 
     /// The label the job queue of every run carries (see the type doc for

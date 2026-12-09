@@ -38,9 +38,10 @@ import Testing
 ///
 /// **Every server sleeps on a `ManualClock`**, so no delay between retries
 /// takes real time — the convention of `LiveCatalogTests` and
-/// `RegistryRebuildTests`. A `tools/list_changed` re-list waits on no clock. The dynamic-scenario cases
-/// run each stage with `advanceDynamicToolsetScenario()`, thus no timer
-/// decides what the surface holds when a case reads it.
+/// `RegistryRebuildTests`. A `tools/list_changed` re-list waits on no clock.
+/// The dynamic-scenario cases run each stage with
+/// `advanceDynamicToolsetScenario()`, thus no timer decides what the surface
+/// holds when a case reads it.
 ///
 /// **The connect emits a snapshot of its own**, and an `AsyncStream` holds what
 /// it emitted before a consumer read it. So the refresher rebuilds one time as

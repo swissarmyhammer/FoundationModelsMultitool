@@ -25,9 +25,12 @@
 // and each snapshot is whole, never a delta, thus a consumer reads the last
 // one alone.
 //
-// **What cancellation does.** `disconnect()` cancels the watcher. A watcher
-// that finds itself cancelled after its window re-lists nothing and emits
-// nothing: there is no client to ask, and the next connect discovers afresh.
+// **What cancellation does.** `disconnect()` cancels the watcher and clears
+// its state, thus a notification on the next connection starts a watcher of
+// its own. A cancelled watcher reads the cancel before each round trip and
+// before its snapshot: it starts no more round trips and emits nothing. A
+// round trip that was open at the disconnect gets the error of the
+// disconnected client. The next connect discovers afresh.
 
 import MCP
 
@@ -47,7 +50,9 @@ extension MCPServer {
         record(.mcpToolListChanged, level: .debug)
         guard !isCoalescingToolListChanged else { return }
         isCoalescingToolListChanged = true
-        coalescingTask = Task { await self.coalesceAndRelist() }
+        coalescingWatcherNumber += 1
+        let watcher = coalescingWatcherNumber
+        coalescingTask = Task { await self.coalesceAndRelist(as: watcher) }
     }
 
     /// Re-lists until a whole round trip completes with no further
@@ -61,21 +66,22 @@ extension MCPServer {
     /// generation. A notification that arrived before this task ran is in the
     /// generation already, thus the first round trip reads its change.
     ///
-    /// A `disconnect()` that came before this task ran cancelled it: the task
-    /// then re-lists nothing and emits nothing.
-    private func coalesceAndRelist() async {
-        guard !Task.isCancelled else {
-            finishCoalescing()
-            return
-        }
-        var observedGeneration: Int
+    /// The task reads the cancel of a `disconnect()` before each round trip
+    /// and before its snapshot: a cancelled task starts no more round trips
+    /// and emits nothing.
+    ///
+    /// - Parameter watcher: The number of this watcher —
+    ///   ``coalescingWatcherNumber`` when it started.
+    private func coalesceAndRelist(as watcher: Int) async {
+        var observedGeneration = toolListChangedGeneration
         var lastRelistSucceeded = false
         repeat {
+            guard !Task.isCancelled else { break }
             observedGeneration = toolListChangedGeneration
             lastRelistSucceeded = await relistOnce()
         } while observedGeneration != toolListChangedGeneration
-        finishCoalescing()
-        if lastRelistSucceeded {
+        finishCoalescing(of: watcher)
+        if lastRelistSucceeded, !Task.isCancelled {
             emitCatalogSnapshot()
         }
     }
@@ -122,8 +128,29 @@ extension MCPServer {
 
     /// Clears the watcher state ``handleToolListChangedNotification()`` set,
     /// so the next notification starts a new watcher — the one exit every
-    /// path of `coalesceAndRelist()` goes through.
-    private func finishCoalescing() {
+    /// path of `coalesceAndRelist(as:)` goes through.
+    ///
+    /// A watcher clears only its own state. After a `disconnect()` cleared
+    /// it, a notification on the next connection can start a new watcher
+    /// before the old one ends; the old one then leaves the state of the new
+    /// one as it is.
+    ///
+    /// - Parameter watcher: The number of the watcher that ends.
+    private func finishCoalescing(of watcher: Int) {
+        guard watcher == coalescingWatcherNumber else { return }
+        clearCoalescing()
+    }
+
+    /// Cancels the running watcher, when one runs, and clears its state: the
+    /// step of a `disconnect()` and of a cancelled connect. A notification on
+    /// the next connection then starts a watcher of its own.
+    func endCoalescing() {
+        coalescingTask?.cancel()
+        clearCoalescing()
+    }
+
+    /// Clears the watcher state: no watcher runs.
+    private func clearCoalescing() {
         isCoalescingToolListChanged = false
         coalescingTask = nil
     }

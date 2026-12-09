@@ -98,8 +98,8 @@ struct LibGit2MergeTargetTests {
     private static let olderMergeBaseTime: Int64 = 1_700_000_000
 
     /// A committer time 30 days (2 592 000 seconds) after
-    /// ``olderMergeBaseTime``: the old weights let 1 000 000 seconds of
-    /// recency outweigh one commit of distance.
+    /// ``olderMergeBaseTime``: the old weights let more than 1 000 000
+    /// seconds of recency outweigh one commit of distance.
     private static let newerMergeBaseTime: Int64 = 1_702_592_000
 
     /// The distance of a near candidate, in commits.
@@ -161,6 +161,32 @@ struct LibGit2MergeTargetTests {
         let newer = LibGit2Repository.MergeRank(distance: Self.sharedDistance, isPerfectMatch: false, mergeBaseTime: Self.newerMergeBaseTime)
         let older = LibGit2Repository.MergeRank(distance: Self.sharedDistance, isPerfectMatch: false, mergeBaseTime: Self.olderMergeBaseTime)
         #expect(newer > older)
+    }
+
+    /// Two ranks with the same facts tie: neither ranks lower, and they are
+    /// equal.
+    @Test("two ranks with the same facts tie")
+    func twoRanksWithTheSameFactsTie() {
+        let first = LibGit2Repository.MergeRank(
+            distance: Self.sharedDistance, isPerfectMatch: false, mergeBaseTime: Self.olderMergeBaseTime)
+        let second = LibGit2Repository.MergeRank(
+            distance: Self.sharedDistance, isPerfectMatch: false, mergeBaseTime: Self.olderMergeBaseTime)
+        #expect(!(first < second) && !(second < first) && first == second)
+    }
+
+    /// Of two candidates with the same rank, the first in the list wins
+    /// (rule 4). The two candidates are at the same commit, and the list
+    /// names them out of alphabetical order.
+    @Test("of two candidates with the same rank the first wins")
+    func ofTwoCandidatesWithTheSameRankTheFirstWins() throws {
+        let repository = try Self.makeMain()
+        try repository.createBranch(named: "twin-a")
+        try repository.createBranch(named: "twin-b")
+        try Self.commitOnNewBranch("issue/7", file: "issue7.txt", in: repository)
+        let opened = try LibGit2Repository(discoveringFrom: repository.workDirectory)
+        let tip = try #require(try opened.branchCommitID(named: "issue/7"))
+
+        #expect(try opened.bestCandidate(among: ["twin-b", "twin-a"], forCommit: tip) == "twin-b")
     }
 
     // MARK: - Helpers

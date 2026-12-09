@@ -229,12 +229,8 @@ struct LiveCatalogTests {
     ///   - server: The server whose re-list coalesces the burst.
     /// - Throws: What the burst throws.
     private static func emitBurstDuringOneRelist(from scripted: ScriptedServer, to server: MCPServer) async throws {
-        let listGate = ConcurrencyGate()
-        try await listGate.acquire()
-        await scripted.holdListAnswers {
-            try? await listGate.acquire()
-            await listGate.release()
-        }
+        let listGate = ReleaseGate()
+        await scripted.holdListAnswers { await listGate.wait() }
         do {
             // The server resumes this wait when it counts the last
             // notification of the burst.
@@ -266,6 +262,42 @@ struct LiveCatalogTests {
             #expect(clock.recordedSleeps.isEmpty)
         }
         withExtendedLifetime(scripted) {}
+    }
+
+    /// A disconnect that comes while a re-list waits for its answer ends that
+    /// re-list, and a notification on the next connection starts a re-list
+    /// of its own, which reads the tools of the new server.
+    @Test func aNotificationAfterADisconnectDuringAReListGetsItsOwnReList() async throws {
+        let first = await Self.scriptedServerWithInitialTool()
+        let second = await Self.scriptedServerWithInitialTool()
+        let server = try await MCPTestSupport.connectedMCPServer(to: first, over: .inMemory, name: Self.serverName)
+        let listAsked = ReleaseGate()
+        let listGate = ReleaseGate()
+        await first.holdListAnswers {
+            await listAsked.release()
+            await listGate.wait()
+        }
+        do {
+            try await MCPTestSupport.withConnection(of: server) {
+                try await MCPTestSupport.waitForNotifications(of: server, count: Self.oneChange) {
+                    try await first.emitToolListChanged()
+                }
+                await listAsked.wait()
+                await server.disconnect()
+                try await server.connect(
+                    via: try await MCPTestSupport.clientTransport(serving: second, over: .inMemory))
+                await second.addTool(ScriptedServer.echoTool(named: Self.addedToolName))
+                try await MCPTestSupport.waitForRelist(of: server, after: Self.oneChange) {
+                    try await second.emitToolListChanged()
+                }
+                #expect(await server.discoveredTools.map(\.name) == [Self.initialToolName, Self.addedToolName])
+            }
+        } catch {
+            await listGate.release()
+            throw error
+        }
+        await listGate.release()
+        withExtendedLifetime((first, second)) {}
     }
 
     @Test func coalescesRapidBurstIntoOneRelist() async throws {

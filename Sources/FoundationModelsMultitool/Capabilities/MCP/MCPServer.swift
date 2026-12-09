@@ -364,12 +364,19 @@ public actor MCPServer {
     /// The task `handleToolListChangedNotification()` started to run
     /// `coalesceAndRelist()`, or `nil` when no watcher is running.
     ///
-    /// Stored, so that `disconnect()` cancels a watcher that did not run yet
-    /// instead of letting it re-list against a client the host just
-    /// disconnected; cleared back to `nil` by the watcher itself once it
-    /// finishes. A watcher in a round trip at the disconnect gets no answer
-    /// from the old client, and emits nothing.
+    /// Stored, so that `disconnect()` cancels the watcher instead of letting
+    /// it re-list against a client the host just disconnected, and clears it
+    /// back to `nil`; cleared back to `nil` by the watcher itself once it
+    /// finishes, too. A round trip that was open at the disconnect gets the
+    /// error of the disconnected client, and the cancelled watcher emits
+    /// nothing.
     var coalescingTask: Task<Void, Never>?
+
+    /// The number of the last watcher that
+    /// `handleToolListChangedNotification()` started — read by the watcher
+    /// when it ends, so that it clears only its own state, and not the state
+    /// of a watcher of a newer connection.
+    var coalescingWatcherNumber = 0
 
     /// Every `tools/call` in flight, keyed by its request id — see
     /// `MCPServer+Call.swift`. An entry is added when a call starts, and

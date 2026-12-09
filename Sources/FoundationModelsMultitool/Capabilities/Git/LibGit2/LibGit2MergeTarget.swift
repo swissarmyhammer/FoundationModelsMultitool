@@ -37,10 +37,11 @@
 //   that have no source: max(1000 − d, 0) × 1000 for the distance, 100 for a
 //   perfect match, and the committer time ÷ 1000 for the recency. The intent
 //   of the weights is that the distance outweighs the other parts, and the
-//   recency is a small part. The weights do not do that: a merge-base 1 000 000 seconds newer outweighed one commit of
-//   distance, 100 000 seconds outweighed a perfect match, and each distance
-//   of 1000 commits or more tied. This layer compares the facts in order (an
-//   order of rank, with no weight), which is what the comment says.
+//   recency is a small part. The weights do not do that: a merge-base more
+//   than 1 000 000 seconds newer outweighed one commit of distance, more than
+//   100 000 seconds newer outweighed a perfect match, and each distance of
+//   1000 commits or more tied. This layer compares the facts in order (an
+//   order of rank, with no weight), which is what that intent says.
 // - When the source cannot count the commits of rule 3, it takes the largest
 //   count as the distance, and a type conversion makes that count −1, which
 //   then gets the best distance score. The comment of the source says that

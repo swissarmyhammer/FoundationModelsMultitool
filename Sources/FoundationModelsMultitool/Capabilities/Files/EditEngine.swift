@@ -202,9 +202,10 @@ enum EditEngine {
     /// select it), ``line`` and ``text`` locate it, and ``context`` carries the
     /// surrounding lines (excluding the focal line) so the model can tell the
     /// sites apart: the smallest window, the same size at each site, in which
-    /// no two sites on different lines read the same, and never one that
-    /// reaches the line of another site. No count of lines sets that size; see
-    /// ``withDistinguishingContext(_:in:)``.
+    /// no two sites on different lines read the same. When no such window
+    /// stops before the line of another site, it is the largest window that
+    /// does, and two sites can then read the same. No count of lines sets that
+    /// size; see ``withDistinguishingContext(_:in:)``.
     struct Candidate: Equatable, Sendable {
         /// The candidate's 1-based position in the candidate list.
         let occurrence: Int
@@ -215,7 +216,7 @@ enum EditEngine {
         /// The current text of the candidate's line, excluding its terminator.
         let text: String
 
-        /// The surrounding context lines, excluding the focal ``line``, nearest first.
+        /// The surrounding context lines, excluding the focal ``line``, in ascending line order.
         let context: [ContextLine]
 
         /// Creates a candidate.
@@ -694,7 +695,7 @@ enum EditEngine {
             return .recovered(range: range)
         case .ambiguous(let spans):
             let candidates = spans.enumerated().map { offset, span in
-                candidate(occurrence: offset + firstOccurrence, span: span, in: workingLines)
+                candidate(occurrence: offset + firstOccurrence, span: span)
             }
             return .ambiguous(withDistinguishingContext(candidates, in: workingLines))
         case .noMatch(let spans, let notShown):
@@ -943,14 +944,8 @@ enum EditEngine {
     ///   - occurrence: the candidate's 1-based position in the list.
     ///   - line: the 1-based focal line.
     ///   - text: the focal line's text.
-    ///   - workingLines: the working copy's per-line texts.
     /// - Returns: the candidate with the given focal text and no context.
-    private static func candidate(
-        occurrence: Int,
-        line: Int,
-        text: String,
-        in workingLines: [String]
-    ) -> Candidate {
+    private static func candidate(occurrence: Int, line: Int, text: String) -> Candidate {
         Candidate(occurrence: occurrence, line: line, text: text, context: [])
     }
 
@@ -959,10 +954,9 @@ enum EditEngine {
     /// - Parameters:
     ///   - occurrence: the candidate's 1-based position in the list.
     ///   - span: the ladder candidate span.
-    ///   - workingLines: the working copy's per-line texts.
-    /// - Returns: the candidate located at the span's start line, carrying the span's text.
-    private static func candidate(occurrence: Int, span: EditMatch.Span, in workingLines: [String]) -> Candidate {
-        candidate(occurrence: occurrence, line: span.startLine, text: span.text, in: workingLines)
+    /// - Returns: the candidate located at the span's start line, carrying the span's text, with no context.
+    private static func candidate(occurrence: Int, span: EditMatch.Span) -> Candidate {
+        candidate(occurrence: occurrence, line: span.startLine, text: span.text)
     }
 
     /// Build a candidate at a 1-based line, taking its focal text from the working lines.
@@ -971,9 +965,9 @@ enum EditEngine {
     ///   - occurrence: the candidate's 1-based position in the list.
     ///   - line: the 1-based focal line.
     ///   - workingLines: the working copy's per-line texts.
-    /// - Returns: the candidate with focal text and surrounding context.
+    /// - Returns: the candidate with its focal text and no context.
     private static func candidate(occurrence: Int, line: Int, in workingLines: [String]) -> Candidate {
-        candidate(occurrence: occurrence, line: line, text: lineText(at: line, in: workingLines), in: workingLines)
+        candidate(occurrence: occurrence, line: line, text: lineText(at: line, in: workingLines))
     }
 
     /// The candidates, each with the context that tells it apart from the others.

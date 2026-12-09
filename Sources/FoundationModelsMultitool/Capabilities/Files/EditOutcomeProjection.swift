@@ -54,7 +54,7 @@ struct EditCandidate: Encodable, Sendable {
     /// The current text of the candidate's line, excluding its terminator.
     let text: String
 
-    /// The surrounding context lines, excluding the focal ``line``, nearest first.
+    /// The surrounding context lines, excluding the focal ``line``, in ascending line order.
     let context: [EditContextLine]
 
     /// Creates a candidate.
