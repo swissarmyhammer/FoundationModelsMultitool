@@ -232,18 +232,19 @@ import Testing
     /// The capability initializer gives the patterns to its verbs.
     @Test func capabilityGivesThePatternsToItsVerbs() async throws {
         let root = try Self.makeAgentTree()
-        let capability = FilesCapability(root: root, excludePatterns: Self.agentFolderPatterns)
+        let capability = FilesCapability(
+            root: root, excludePatterns: Self.agentFolderPatterns, folderWatch: .testProcessWatcher)
         let glob = try #require(capability.tools.compactMap { $0 as? Glob }.first)
         let result = try await glob.call(arguments: GlobArguments(pattern: Self.jsonLinesPattern))
         #expect(result.files == [Self.notesPath])
     }
 
-    /// `withFiles(excludePatterns:)` gives the patterns to the verbs a
+    /// `withFiles(root:excludePatterns:folderWatch:)` gives the patterns to the verbs a
     /// snippet calls.
     @Test func builderGivesThePatternsToTheSnippetVerbs() async throws {
         let root = try Self.makeAgentTree()
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, excludePatterns: Self.agentFolderPatterns)
+            .withFiles(root: root, excludePatterns: Self.agentFolderPatterns, folderWatch: .testProcessWatcher)
             .buildRegistry()
         let output = try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(

@@ -3,6 +3,7 @@ import FoundationModels
 import Testing
 
 import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// The bare-session scenario: the files verbs mounted on a plain
 /// `LanguageModelSession` with no Router at all.
@@ -31,7 +32,7 @@ struct FilesBareSessionTests {
         let root = LiveRouterFixture.makeTempDir()
         let fileURL = root.appendingPathComponent(filesBareSessionFileName, isDirectory: false)
         try Data(filesBareSessionFileText.utf8).write(to: fileURL)
-        let capability = FilesCapability(root: root)
+        let capability = FilesCapability(root: root, folderWatch: .testProcessWatcher)
 
         try await runBareSessionScenario(
             named: filesBareSessionScenarioName,

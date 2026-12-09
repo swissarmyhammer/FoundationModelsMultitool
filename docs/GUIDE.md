@@ -74,18 +74,41 @@ These are the rules of the modes:
 
 ### Files
 
-The files capability is off by default. Call `withFiles(root:)` on the
-builder to mount it. The capability adds ten verbs under `tools.files`:
+The files capability is off by default. Call `withFiles(root:folderWatch:)`
+on the builder to mount it. The capability adds ten verbs under `tools.files`:
 `read`, `write`, `makeDirectory`, `removeDirectory`, `delete`, `edit`,
 `patch`, `list`, `glob`, and `grep`. Each path stays in `root` (and in the `additionalRoots` that you
 give).
+
+The `folderWatch` argument is necessary, and it has no default. It tells the
+`files` GraphQL endpoint how to watch `root` for its change feed:
+
+- `.watcher(folderWatcher)` watches `root` with the `FolderWatcher` that you
+  give. The type is in the `FolderWatch` package: add its product
+  `FolderWatch` to your target, and write `import FolderWatch`. Give the ONE
+  `FolderWatcher` of your app process, the same watcher that you give to the
+  Router and to your other packages. Each watcher has its own FSEvents stream,
+  and the system can refuse a stream when a process has too many. The package
+  makes no watcher of its own.
+- `.none` starts no watch of the disk. The change feed then gives only the
+  changes that the verbs and the mutations of the session make.
+
+```swift
+import FolderWatch
+
+let folderWatcher = FolderWatcher()  // the one watcher of the app process
+let builder = MultiTool.Builder(mode: .open)
+    .withFiles(root: workspaceURL, folderWatch: .watcher(folderWatcher))
+```
 
 Give `excludePatterns` to hide files from the search verbs. The patterns use
 the gitignore syntax, and they are relative to `root`:
 
 ```swift
 let builder = MultiTool.Builder(mode: .open)
-    .withFiles(root: workspaceURL, excludePatterns: [".acp-agent/", "*.log", "!keep.log"])
+    .withFiles(
+        root: workspaceURL, excludePatterns: [".acp-agent/", "*.log", "!keep.log"],
+        folderWatch: .watcher(folderWatcher))
 ```
 
 These are the rules of the option:
@@ -116,7 +139,7 @@ These are the rules of the option:
 - The package has no default pattern. The host names its own folders (for
   example, the ACP agent gives `.acp-agent/` to hide its transcripts).
 
-`FilesCapability(root:excludePatterns:)` takes the same option.
+`FilesCapability(root:excludePatterns:folderWatch:)` takes the same options.
 
 The capability also gives the `files` GraphQL endpoint to the clients of the
 host. The endpoint does the same work as the verbs, over the same root, the
@@ -152,9 +175,9 @@ same path guard and the same change journal:
   one change for each path that the session folder held, also a deleted one,
   until the endpoint goes away: a client that is behind must still get a
   delete.
-- The feed watches the session folder with the one folder watcher of the
-  process (FolderWatch). At each batch of the watch, the feed reads the tree
-  again and records the difference as one change. The stream is "not proved"
+- The feed watches the session folder with the folder watcher that the host
+  gives in `folderWatch` (FolderWatch). At each batch of the watch, the feed
+  reads the tree again and records the difference as one change. The stream is "not proved"
   until a marker proves it: then the feed reads the tree one time, and that
   read finds each change that the stream lost before the proof. A batch of
   lost events also gives one full read. `cursor`, `changes` and the mutations

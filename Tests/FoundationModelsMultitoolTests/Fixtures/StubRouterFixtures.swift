@@ -442,6 +442,9 @@ func makeStubSession(
 /// handles vend sessions over ``ToolCallingBackend``, and its `embedding`
 /// handle answers ``StubEmbeddingContainer``'s constant vector.
 ///
+/// The router watches the folders of its sessions with
+/// `TestFolderWatcher.shared`, the one folder watcher of the test process.
+///
 /// - Parameters:
 ///   - recorder: Where the router journals every transcript event. Defaults
 ///     to a fresh recorder no test reads.
@@ -475,7 +478,8 @@ func makeStubProfile(
         recorder: recorder,
         probe: StubMachine(),
         metadataSource: StubMetadata(),
-        loader: loader
+        loader: loader,
+        folderWatcher: TestFolderWatcher.shared
     )
     if let runClock {
         await router.useRunClock(runClock)

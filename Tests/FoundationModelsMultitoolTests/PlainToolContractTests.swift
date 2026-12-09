@@ -9,7 +9,7 @@
 // no test held that fact: a later change that depended on the ambient context
 // in a files verb would have broken a bare-session host in silence.
 //
-// The suite constructs each verb through `FilesCapability(root:)`, the way a
+// The suite constructs each verb through `FilesCapability(root:folderWatch:)`, the way a
 // host does, and calls `call(arguments:)` directly. No `ToolContext` is bound
 // in the test task, thus the verb answers with the context it was given and
 // with nothing else. The gated `FilesBareSessionTests` in `IntegrationTests/`
@@ -20,6 +20,7 @@ import FoundationModels
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Pins the plain-`Tool` contract of the six files verbs.
 ///
@@ -85,7 +86,8 @@ import Testing
     /// - Returns: the verb of that type.
     /// - Throws: a failed requirement when the capability holds no such verb.
     private static func verb<Verb: Tool>(of type: Verb.Type, in root: URL) throws -> Verb {
-        try #require(FilesCapability(root: root).tools.compactMap { $0 as? Verb }.first)
+        try #require(
+            FilesCapability(root: root, folderWatch: .testProcessWatcher).tools.compactMap { $0 as? Verb }.first)
     }
 
     /// Require that a result carries the outside-the-root correction.

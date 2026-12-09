@@ -1,4 +1,3 @@
-import FolderWatch
 import Foundation
 import FoundationModelsExtras
 
@@ -120,14 +119,14 @@ extension MultiTool.Builder {
     ///     a call sets `respectGitIgnore` to `false`: the model sets that
     ///     argument, but the patterns are the rule of the host, and the
     ///     model must not turn them off. Defaults to none.
-    ///   - folderWatcher: the folder watcher that watches `root` for the
-    ///     change feed of the `files` GraphQL endpoint. Give the one
-    ///     `FolderWatcher` of the host process: each watcher has its own
-    ///     FSEvents stream, and the system can refuse a stream when there are
-    ///     too many. Defaults to one watcher of this package for the process.
-    ///     Give `nil` for no watch of the disk: the feed then starts no
-    ///     FSEvents stream, and it gives only the changes that the verbs and
-    ///     the mutations of the session make.
+    ///   - folderWatch: how the change feed of the `files` GraphQL endpoint
+    ///     watches `root`. Give `.watcher(_:)` with the ONE `FolderWatcher`
+    ///     of the host process: each watcher has its own FSEvents stream, and
+    ///     the system can refuse a stream when there are too many. Give
+    ///     `.none` for no watch of the disk: the feed then starts no FSEvents
+    ///     stream, and it gives only the changes that the verbs and the
+    ///     mutations of the session make. No default: the package makes no
+    ///     watcher.
     @discardableResult
     public func withFiles(
         root: URL,
@@ -136,7 +135,7 @@ extension MultiTool.Builder {
         allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
         excludePatterns: [String] = [],
-        folderWatcher: FolderWatcher? = FilesGraph.processWatcher
+        folderWatch: FilesFolderWatch
     ) -> Self {
         withCapability(
             FilesCapability(
@@ -146,7 +145,7 @@ extension MultiTool.Builder {
                 allowSymlinks: allowSymlinks,
                 recordsChanges: recordsChanges,
                 excludePatterns: excludePatterns,
-                folderWatcher: folderWatcher
+                folderWatch: folderWatch
             )
         )
     }
@@ -284,7 +283,7 @@ extension MultiTool.Builder {
     /// `MCPServer.waitUntilReady()` and reads its catalog.
     ///
     /// A server whose name is a noun another registration owns — a server
-    /// named `files` beside `withFiles(root:)` — makes `buildRegistry()`
+    /// named `files` beside `withFiles(root:folderWatch:)` — makes `buildRegistry()`
     /// fail, as for any other capability. When a tool of the server has the
     /// name of a verb under that noun, the two paths collide first, and the
     /// failure is `.duplicateName`. Otherwise the failure is

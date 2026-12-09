@@ -347,7 +347,7 @@ struct GitCancelTests {
 
         let codes = try await Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            let graph = FilesGraph(context: FileContext(root: root), watcher: FilesGraph.noWatch)
+            let graph = FilesGraph(context: FileContext(root: root), folderWatch: .none)
             return try await GraphQLReply.run("{ files { items { path } } }", on: graph).codes
         }.value
 

@@ -3,6 +3,7 @@ import FoundationModelsMetadataRegistry
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Coverage for `APISurface.Entry`'s `SearchableMetadata` conformance (task
 /// p44m84d): the rendered tool catalog becomes searchable by the registry
@@ -100,7 +101,9 @@ struct APISurfaceSearchableMetadataTests {
     /// The surface of the files capability, whose verbs have other names.
     private func filesSurface() throws -> APISurface {
         let root = try scratch.makeDirectory(prefix: "search-metadata-tests")
-        return try MultiTool.Builder(mode: .open).withFiles(root: root, readOnly: false).build()
+        return try MultiTool.Builder(mode: .open).withFiles(
+            root: root, readOnly: false, folderWatch: .testProcessWatcher
+        ).build()
     }
 
     @Test("the other names of a package verb are the aliases of its search metadata")

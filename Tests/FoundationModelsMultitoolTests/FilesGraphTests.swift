@@ -6,7 +6,6 @@
 // Each case uses its own temporary session folder. The endpoint of a case
 // starts no watch of the disk, so no case waits for an event of the system.
 
-import FolderWatch
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
@@ -70,7 +69,7 @@ struct FilesGraphTests {
             context = FileContext(
                 root: root, additionalRoots: additionalRoots, readOnly: readOnly, allowSymlinks: allowSymlinks,
                 recordsChanges: recordsChanges, excludePatterns: excludePatterns)
-            graph = FilesGraph(context: context, watcher: FilesGraph.noWatch)
+            graph = FilesGraph(context: context, folderWatch: .none)
         }
 
         /// Writes a text file, and makes each parent folder that is missing.
@@ -740,17 +739,12 @@ struct FilesGraphTests {
     @Test("runCode gives the files endpoint of its files capability")
     func runCodeGivesTheFilesEndpoint() throws {
         let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphTests"))
-        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root).buildRegistry()
+        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root, folderWatch: .testProcessWatcher)
+            .buildRegistry()
 
         let tool: any Tool = MultiTool(registry: registry)
 
         #expect(
             (tool as? any GraphQLEndpointTool)?.graphQLEndpoints.map(\.endpointDescription.name) == ["files"])
     }
-}
-
-extension FilesGraph {
-    /// The watch of a case: none. A case reads the tree again with
-    /// `changes.rescan()`, so it knows when each change is in the log.
-    static let noWatch: FolderWatcher? = nil
 }

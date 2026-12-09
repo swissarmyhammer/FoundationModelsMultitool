@@ -19,6 +19,7 @@ import FoundationModelsRouter
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Behavioral tests for the delivery of a change set through the session.
 ///
@@ -81,7 +82,7 @@ struct FileChangeEventTests {
             try Data(file.contents.utf8).write(
                 to: root.appendingPathComponent(file.name, isDirectory: false))
         }
-        let capability = FilesCapability(root: root, recordsChanges: true)
+        let capability = FilesCapability(root: root, recordsChanges: true, folderWatch: .testProcessWatcher)
         try await withStubRun { run in
             try await body(Ground(run: run, capability: capability, root: root))
         }

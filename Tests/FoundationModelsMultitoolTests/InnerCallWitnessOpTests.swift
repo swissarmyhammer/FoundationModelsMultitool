@@ -6,6 +6,7 @@ import ULID
 import os
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// The `(tool, op)` pair a `ToolCallWitness` sees for each inner `tools.*`
 /// call of one `runCode` snippet.
@@ -137,7 +138,7 @@ struct InnerCallWitnessOpTests {
     ///   `buildRegistry()` throws.
     private func makeRegistry() throws -> MultiTool.Registry {
         try MultiTool.Builder(mode: .open)
-            .withFiles(root: try makeSeededRoot())
+            .withFiles(root: try makeSeededRoot(), folderWatch: .testProcessWatcher)
             .addGroup(named: Self.codeContextGroup, [AmbientRecordingTool(name: Self.getSymbolVerb)])
             .buildRegistry()
     }

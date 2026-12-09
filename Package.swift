@@ -91,7 +91,9 @@ private let hooksDependencyName = "FoundationModelsHooks"
 /// swift-log, which `telemetryProducts` already links. The library target
 /// links its `FolderWatch` product, and the unit test target links its
 /// `FolderWatchTestSupport` product, which gives events with no stream of
-/// the system.
+/// the system. The `multitoolTestSupportTargetName` target links the
+/// `FolderWatch` product for `TestFolderWatcher`, the one watcher of a test
+/// process.
 private let folderWatchDependencyName = "FolderWatch"
 
 /// Base URL for packages published under the swissarmyhammer GitHub
@@ -467,7 +469,9 @@ private let scenarioGradingTargetName = "ScenarioGrading"
 /// target links Router and no target of this package. The helpers here name
 /// the `internal` web verbs, thus this target links the library target and
 /// reads it with `@testable import`. It also links `gitProducts`, because
-/// `TemporaryGitRepository` calls the libgit2 C API to build its repository.
+/// `TemporaryGitRepository` calls the libgit2 C API to build its repository,
+/// and the `folderWatchDependencyName` product, because `TestFolderWatcher`
+/// is the one folder watcher of a test process.
 /// Each consumer reads this target with `@testable import` too, because a
 /// helper whose signature names an `internal` type of the library cannot be
 /// `public`. SwiftPM builds each target with testability in a debug build,
@@ -731,12 +735,15 @@ let package = Package(
             path: "\(testSupportPath)\(scenarioGradingTargetName)"
         ),
         // The helpers that the unit tests and the live web suites share — see
-        // `multitoolTestSupportTargetName`. It links the library target, and
-        // `gitProducts` for the libgit2 calls of `TemporaryGitRepository`.
+        // `multitoolTestSupportTargetName`. It links the library target,
+        // `gitProducts` for the libgit2 calls of `TemporaryGitRepository`, and
+        // the `folderWatchDependencyName` product for `TestFolderWatcher`,
+        // the one folder watcher of a test process.
         .target(
             name: multitoolTestSupportTargetName,
             dependencies: [
-                .target(name: packageName)
+                .target(name: packageName),
+                .product(name: folderWatchDependencyName, package: folderWatchDependencyName),
             ] + gitProducts,
             path: "\(testSupportPath)\(multitoolTestSupportTargetName)"
         ),

@@ -13,7 +13,6 @@
 // each mutation and each search query calls the verb that does its work, over
 // the same `FileContext`.
 
-import FolderWatch
 import Foundation
 import FoundationModelsExtras
 import GraphQL
@@ -83,14 +82,6 @@ public struct FilesGraph: GraphQLEndpoint {
     /// The root resolver over the file context.
     private let resolver: FilesGraphResolver
 
-    /// The folder watcher of the `files` endpoints of this package when the
-    /// host gives none: one for the process. Each such endpoint watches its
-    /// session folder with it, so these endpoints have one FSEvents stream
-    /// for all session folders (FolderWatch, "One watcher for each process").
-    /// It is the default value of the `folderWatcher` parameter of
-    /// ``FilesCapability`` and `withFiles`, so it is `@usableFromInline`.
-    @usableFromInline static let processWatcher = FolderWatcher()
-
     /// The change feed of the session folder, which the watch of the disk
     /// feeds.
     let changes: FilesGraphChangeFeed
@@ -103,16 +94,15 @@ public struct FilesGraph: GraphQLEndpoint {
     ///
     /// - Parameters:
     ///   - context: The file context that the verbs of the capability share.
-    ///   - watcher: The folder watcher that watches the session folder, or
-    ///     `nil` for no watch of the disk. The default is
-    ///     ``processWatcher``.
+    ///   - folderWatch: How the change feed watches the session folder: with
+    ///     the folder watcher of the host, or with no watch of the disk.
     ///   - batchLogger: The logger of the reads that the batches of the watch
     ///     start, or `nil` for the logger of the library. A test gives the
     ///     logger of its capture.
-    init(context: FileContext, watcher: FolderWatcher? = FilesGraph.processWatcher, batchLogger: Logger? = nil) {
+    init(context: FileContext, folderWatch: FilesFolderWatch, batchLogger: Logger? = nil) {
         resolver = FilesGraphResolver(context: context)
         changes = FilesGraphChangeFeed(
-            context: context, watcher: watcher, batchLogger: batchLogger)
+            context: context, folderWatch: folderWatch, batchLogger: batchLogger)
         fieldMarks = .none
         fieldMarks = Self.marks(of: group(marks: .none))
     }
