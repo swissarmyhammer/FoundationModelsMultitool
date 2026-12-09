@@ -77,7 +77,7 @@ struct SessionContentMarksTests {
         "{ sessions { items { messages { total } } } }",
         "{ sessions { items { recap } } }",
         "{ pinnedSessions { lastSummary } }",
-        "{ recentSessions { export } }",
+        "{ recentSessions { items { export } } }",
         #"{ session(id: "s") { parent { messages { total } } } }"#,
         #"{ session(id: "s") { startedBy { recap } } }"#,
         #"{ session(id: "s") { children { lastSummary } } }"#,

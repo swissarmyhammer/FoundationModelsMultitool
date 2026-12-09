@@ -416,6 +416,7 @@ struct GraphQLFieldMarksCoverageTests {
             #"{ searchSessions(query: "a", first: 2, after: "c") { nextCursor } }"#,
             #"{ externalSessions(first: 2, after: "c") { nextCursor } }"#,
             #"{ sessions(first: 2, after: "c") { nextCursor } }"#,
+            #"{ recentSessions(first: 2, after: "c") { nextCursor } }"#,
         ])
     func aSearchGivesTheNamesOfTheTool(_ document: String) async throws {
         let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)

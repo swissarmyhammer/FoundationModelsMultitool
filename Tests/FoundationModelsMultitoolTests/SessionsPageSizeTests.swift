@@ -721,8 +721,10 @@ struct SessionsPageSizeTests {
             document: { _, count in "{ sessions\(count.isEmpty ? "" : "(\(count))") { items { id } nextCursor } }" },
             count: "first", path: ["sessions", "items"], cursor: "nextCursor", givesEachItemWithNoCount: false),
         EndpointList(
-            document: { _, count in "{ recentSessions\(count.isEmpty ? "" : "(\(count))") { id } }" },
-            path: ["recentSessions"]),
+            document: { _, count in
+                "{ recentSessions\(count.isEmpty ? "" : "(\(count))") { items { id } nextCursor } }"
+            },
+            count: "first", path: ["recentSessions", "items"], cursor: "nextCursor", givesEachItemWithNoCount: false),
         EndpointList(document: { id, count in "{ inbox(sessionId: \"\(id)\" \(count)) { id } }" }, path: ["inbox"]),
         EndpointList(
             document: { _, count in

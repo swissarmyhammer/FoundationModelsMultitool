@@ -1206,12 +1206,15 @@ type Query {
   pinnedSessions: [Session!]!
 
   """
-  The Recent list of this server: the sessions that a client opened, the last one first. A pinned session is not in it.
+  One page of the Recent list of this server: the sessions that a client opened, the last use first. A pinned session is not in it. A session that a client opens during the read moves to the front, before the cursor: the next pages do not give it again, and a new read gives it first.
   """
   recentSessions(
-    """The most sessions to give, 1 or more. None: each session."""
-    limit: Int
-  ): [Session!]!
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): SessionPage!
 
   """
   The path of each session folder of this server that it cannot read, for example a folder of another app that the sandbox does not permit. Each list leaves out its sessions and gives the sessions of the other folders.
