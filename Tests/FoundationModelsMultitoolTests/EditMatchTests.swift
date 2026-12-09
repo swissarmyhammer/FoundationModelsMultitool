@@ -169,10 +169,14 @@ import Testing
         try assertGroupParity("ambiguous")
     }
 
+    /// A find that no rung locates is a no-match, and its near-misses are the
+    /// lines of the fixture, ranked by similarity.
     @Test func noMatchNearMissesMatchFixtures() throws {
         try assertGroupParity("noMatch")
     }
 
+    /// An empty find matches no rung: it is a no-match, and only blank lines
+    /// are its near-misses.
     @Test func emptyFindGuardsMatchFixtures() throws {
         try assertGroupParity("empty")
     }

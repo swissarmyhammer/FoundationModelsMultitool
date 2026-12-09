@@ -523,8 +523,9 @@ extension Edit {
 /// `alreadyApplied`, `consumedTarget`) with its JSON `outcomes` says how
 /// to retry. A `find` that is only similar to a text never applies: the
 /// status is `nearMiss`, with the most similar lines first. The path is
-/// bounded through the session's ``PathGuard``, and the session's ``FileChangeJournal`` delivers a landed commit to the
-/// session when it is recording. Under an ambient context, the journal also
+/// bounded through the session's ``PathGuard``, and the session's
+/// ``FileChangeJournal`` delivers a landed commit to the session when it
+/// is recording. Under an ambient context, the journal also
 /// posts the display diff of the change to the client. A pair whose `find` and `replace` are
 /// identical once `N:HH|` prefixes are removed makes no change: it is
 /// skipped, the other pairs still apply, and the result's `skipped` and
