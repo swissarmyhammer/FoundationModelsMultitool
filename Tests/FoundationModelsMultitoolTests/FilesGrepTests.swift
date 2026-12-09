@@ -378,6 +378,17 @@ import Testing
         #expect(matches.map(\.isMatch) == [true])
     }
 
+    /// With no `contextLines`, a match has no context line: the default of
+    /// grep, ripgrep and `git grep`, which give context only when asked.
+    @Test func withNoContextLinesAMatchHasNoContextLine() async throws {
+        let root = Self.makeDirectory()
+        try Self.write("a.txt", in: root, contents: "one\ntwo\nthree\nfour\nfive\n")
+
+        let result = try await Self.makeVerb(root: root).call(arguments: GrepArguments(pattern: "three"))
+
+        #expect(try #require(result.matches).map(\.line) == [3])
+    }
+
     /// A `contextLines` of two carries the surrounding lines, each flagged
     /// as context, and only the match line counts.
     @Test func contextLinesTwoIncludesSurroundingContextFlaggedNotMatch() async throws {

@@ -30,6 +30,12 @@
 // more commits stand behind the limit, and the layer does not give it. The
 // walk never adds 1 to the limit, thus the largest integer is a limit too.
 //
+// With no path filter, the walk then counts the rest of the commits, thus the
+// log has its total. The sort already read each commit before the first one
+// came, thus the count adds no read of a commit. With a path filter, the log
+// has no total: the count would read the tree diff of each commit of the
+// history.
+//
 // The cancel: the sort of the walk reads the whole history before the first
 // commit comes (`limit_list` and `sort_in_topological_order` in `revwalk.c`).
 // A hide callback (`git_revwalk_add_hide_cb`) hides each commit after a
@@ -53,6 +59,10 @@ struct LibGit2Log: Equatable, Sendable {
     /// Whether more commits that match stand behind the last one, thus the
     /// limit cut the log.
     let hasMore: Bool
+
+    /// The number of commits of the whole log, also the skipped commits, or
+    /// `nil` for a log with a path filter.
+    let total: Int?
 }
 
 extension LibGit2Repository {
@@ -83,7 +93,8 @@ extension LibGit2Repository {
     ///   - skip: The number of commits that pass the path filter to leave out
     ///     before the first commit of the log.
     ///   - limit: The largest number of commits in the log.
-    /// - Returns: The log, or `nil` when the ref names no object.
+    /// - Returns: The log, with its total when `path` is `nil`, or `nil` when
+    ///   the ref names no object.
     /// - Throws: ``LibGit2Error`` when the ref is not valid, when the object
     ///   that it names does not peel to a commit, or when the walk fails;
     ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
@@ -105,7 +116,23 @@ extension LibGit2Repository {
             commits.append(try commitFacts(withID: id))
         }
         let hasMore = commits.count == limit ? try nextID(of: walk, touching: path) != nil : false
-        return LibGit2Log(startSha: String(cString: git_oid_tostr_s(&startID)), commits: commits, hasMore: hasMore)
+        let total = try path == nil ? skipped + commits.count + (hasMore ? 1 + restCount(of: walk) : 0) : nil
+        return LibGit2Log(
+            startSha: String(cString: git_oid_tostr_s(&startID)), commits: commits, hasMore: hasMore, total: total)
+    }
+
+    /// Counts the commits that a walk with no path filter has not given yet.
+    ///
+    /// - Parameter walk: The walk, sorted and pushed.
+    /// - Returns: The number of the commits.
+    /// - Throws: ``LibGit2Error`` when the walk fails; ``LibGit2/cancelled``
+    ///   when the task of the call is cancelled.
+    private func restCount(of walk: OpaquePointer) throws(LibGit2Error) -> Int {
+        var count = 0
+        while try nextID(of: walk, touching: nil) != nil {
+            count += 1
+        }
+        return count
     }
 
     // MARK: - The walk

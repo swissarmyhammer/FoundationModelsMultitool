@@ -337,8 +337,8 @@ struct FilesAliasTests {
     /// The files of the page test: more than two pages of two.
     private static let pagedNames = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]
 
-    @Test("tools.files.glob takes first and after as themselves: after is not the alias of replace")
-    func globDispatchPagesWithFirstAndAfter() async throws {
+    @Test("tools.files.glob takes limit and cursor as themselves")
+    func globDispatchPagesWithLimitAndCursor() async throws {
         let setup = Setup()
         for name in Self.pagedNames {
             try setup.write(name, text: Self.text)
@@ -346,8 +346,8 @@ struct FilesAliasTests {
                 [.modificationDate: Self.fixedDate], ofItemAtPath: setup.root.appendingPathComponent(name).path)
         }
         let code = """
-            const a = await tools.files.glob({ pattern: "*.txt", first: 2 });
-            const b = await tools.files.glob({ pattern: "*.txt", first: 2, after: a.nextCursor });
+            const a = await tools.files.glob({ pattern: "*.txt", limit: 2 });
+            const b = await tools.files.glob({ pattern: "*.txt", limit: 2, cursor: a.nextCursor });
             return JSON.stringify({ paths: a.files.concat(b.files).map(String), total: b.total });
             """
 
@@ -355,5 +355,49 @@ struct FilesAliasTests {
         let returned = try JSONDecoder().decode(String.self, from: Data(output.utf8))
 
         #expect(returned == #"{"paths":["e.txt","d.txt","c.txt","b.txt"],"total":5}"#, "output: \(output)")
+    }
+
+    /// The verb took `first` before; it takes `limit` in its place, with no
+    /// alias. A snippet that still gives `first` gets the ordinary answer of a
+    /// name that the verb does not know: the name has no effect, so the page
+    /// has the default size and holds each of the five files.
+    @Test("tools.files.glob has no name first: the old name gives the page of the default size")
+    func globHasNoNameFirst() async throws {
+        let setup = Setup()
+        for name in Self.pagedNames {
+            try setup.write(name, text: Self.text)
+        }
+        let code = """
+            const a = await tools.files.glob({ pattern: "*.txt", first: 2 });
+            return a.files.length;
+            """
+
+        let output = try await Self.run(code, in: setup)
+
+        #expect(output == "\(Self.pagedNames.count)", "output: \(output)")
+    }
+
+    /// The verb took `first` and `after` before; it took `limit` and `cursor`
+    /// in their place, with no alias of `after`. A snippet that still gives
+    /// `after` gets the ordinary answer of a name that the verb does not know:
+    /// the name has no effect, so the call gives the first page again.
+    @Test("tools.files.glob has no name after: the old name gives the first page again")
+    func globHasNoNameAfter() async throws {
+        let setup = Setup()
+        for name in Self.pagedNames {
+            try setup.write(name, text: Self.text)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Self.fixedDate], ofItemAtPath: setup.root.appendingPathComponent(name).path)
+        }
+        let code = """
+            const a = await tools.files.glob({ pattern: "*.txt", limit: 2 });
+            const b = await tools.files.glob({ pattern: "*.txt", limit: 2, after: a.nextCursor });
+            return JSON.stringify(b.files.map(String));
+            """
+
+        let output = try await Self.run(code, in: setup)
+        let returned = try JSONDecoder().decode(String.self, from: Data(output.utf8))
+
+        #expect(returned == #"["e.txt","d.txt"]"#, "output: \(output)")
     }
 }

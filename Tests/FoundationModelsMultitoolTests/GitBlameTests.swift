@@ -50,6 +50,11 @@ struct GitBlameTests {
     /// The `state` of a line of a file that git does not track.
     private static let untrackedState = "untracked"
 
+    /// The number of lines of a long file: one more line than the default
+    /// count of 1 000 that the verb had before (commit a5280f62, with no
+    /// source). The verb now blames the whole file, as `tools.files.read` does.
+    private static let longFileLineCount = 1_001
+
     // MARK: - Whole file
 
     /// Each line names the commit that last changed it, its author and date,
@@ -162,20 +167,16 @@ struct GitBlameTests {
 
     // MARK: - The window
 
-    /// A file longer than the default count gives the first
-    /// ``Blame/defaultLineCount`` rows, and `isCapped` and `nextStartLine`
-    /// say where the rest starts.
-    @Test("a file longer than the default count gives the first rows and the next start line")
-    func aFileLongerThanTheDefaultCountGivesTheFirstRowsAndTheNextStartLine() async throws {
-        let repository = try Self.repository(withLineCount: Blame.defaultLineCount + 1)
+    /// With neither `endLine` nor `limit`, a long file gives a row for each
+    /// of its lines: no cap and no next start line.
+    @Test("with neither endLine nor limit a long file gives each row")
+    func withNeitherEndLineNorLimitALongFileGivesEachRow() async throws {
+        let repository = try Self.repository(withLineCount: Self.longFileLineCount)
 
         let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory))
 
-        #expect(result.correction == nil)
-        #expect(result.isCapped)
-        #expect(result.lines.count == Blame.defaultLineCount)
-        #expect(result.lines.last?.line == Blame.defaultLineCount)
-        #expect(result.nextStartLine == Blame.defaultLineCount + 1)
+        #expect(result.lines.count == Self.longFileLineCount)
+        #expect(!result.isCapped)
     }
 
     /// A limit gives that count of rows from the start line.
@@ -192,11 +193,11 @@ struct GitBlameTests {
         #expect(result.nextStartLine == 3)
     }
 
-    /// A range with an end line gives each row of the range, also a range
-    /// that is longer than the default count.
+    /// A range with an end line gives each row of the range, also the range
+    /// of a long file.
     @Test("a range with an end line gives each row of the range")
     func aRangeWithAnEndLineGivesEachRowOfTheRange() async throws {
-        let lineCount = Blame.defaultLineCount + 1
+        let lineCount = Self.longFileLineCount
         let repository = try Self.repository(withLineCount: lineCount)
 
         let result = try await Self.blame(
@@ -210,7 +211,7 @@ struct GitBlameTests {
     /// A given limit has no maximum: the largest integer gives each row.
     @Test("the largest integer as limit gives each row")
     func theLargestIntegerAsLimitGivesEachRow() async throws {
-        let lineCount = Blame.defaultLineCount + 1
+        let lineCount = Self.longFileLineCount
         let repository = try Self.repository(withLineCount: lineCount)
 
         let result = try await Self.blame(

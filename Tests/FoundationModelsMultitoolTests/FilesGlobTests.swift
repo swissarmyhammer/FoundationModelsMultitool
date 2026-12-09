@@ -23,7 +23,7 @@ import Testing
 /// walk, the full broad-pattern matrix (each broad pattern rejected
 /// unscoped and permitted when a `path` scopes the walk), case sensitivity
 /// in both directions, strict mtime-descending order with explicitly set
-/// file dates, the pages of `first` and `after` over the whole sorted
+/// file dates, the pages of `limit` and `cursor` over the whole sorted
 /// list, the nonexistent-directory correction, the
 /// outside-the-root path correction, a long pattern that parses and finds
 /// its file, and the invalid-glob-syntax correction.
@@ -299,7 +299,7 @@ import Testing
         var cursor: String?
         for _ in Self.tiedNames {
             let page = try await verb.call(
-                arguments: GlobArguments(pattern: "*.txt", first: Self.smallPage, after: cursor))
+                arguments: GlobArguments(pattern: "*.txt", limit: Self.smallPage, cursor: cursor))
             paths += page.files
             total = page.total
             cursor = page.nextCursor
@@ -309,42 +309,42 @@ import Testing
         #expect(cursor == nil && paths == Self.tiedNames.sorted(by: >) && paths.count == total)
     }
 
-    /// A `first` far above the number of matches gives each match on one
+    /// A `limit` far above the number of matches gives each match on one
     /// page: the verb has no largest page size.
-    @Test func firstFarAboveEachPageGivesEachMatch() async throws {
+    @Test func limitFarAboveEachPageGivesEachMatch() async throws {
         let root = Self.makeDirectory()
         for index in 1...Self.overOnePage {
             try Self.write("f\(index).txt", in: root, modified: Self.fixedBaseDate)
         }
 
         let result = try await Self.makeVerb(root: root)
-            .call(arguments: GlobArguments(pattern: "*.txt", first: Self.farAbovePage))
+            .call(arguments: GlobArguments(pattern: "*.txt", limit: Self.farAbovePage))
 
         #expect(result.files.count == Self.overOnePage && result.nextCursor == nil)
     }
 
-    /// The first page of `first` files is the newest matches, and the total
+    /// The first page of `limit` files is the newest matches, and the total
     /// counts each match of the whole list.
     @Test func firstPageIsTheNewestMatches() async throws {
         let root = Self.makeDirectory()
         try Self.writeDatedFiles(in: root)
 
         let result = try await Self.makeVerb(root: root)
-            .call(arguments: GlobArguments(pattern: "*.txt", first: Self.smallPage))
+            .call(arguments: GlobArguments(pattern: "*.txt", limit: Self.smallPage))
 
         #expect(result.files == ["f5.txt", "f4.txt"] && result.total == Self.pagedTestFileCount)
     }
 
-    /// The `nextCursor` of a page, sent as `after`, gives the next newest
+    /// The `nextCursor` of a page, sent as `cursor`, gives the next newest
     /// matches.
     @Test func nextCursorGivesTheNextPage() async throws {
         let root = Self.makeDirectory()
         try Self.writeDatedFiles(in: root)
         let verb = Self.makeVerb(root: root)
-        let first = try await verb.call(arguments: GlobArguments(pattern: "*.txt", first: Self.smallPage))
+        let first = try await verb.call(arguments: GlobArguments(pattern: "*.txt", limit: Self.smallPage))
 
         let second = try await verb.call(
-            arguments: GlobArguments(pattern: "*.txt", first: Self.smallPage, after: first.nextCursor))
+            arguments: GlobArguments(pattern: "*.txt", limit: Self.smallPage, cursor: first.nextCursor))
 
         #expect(second.files == ["f3.txt", "f2.txt"])
     }
@@ -355,7 +355,7 @@ import Testing
         try Self.writeDatedFiles(in: root)
 
         let result = try await Self.makeVerb(root: root)
-            .call(arguments: GlobArguments(pattern: "*.txt", first: Self.pagedTestFileCount))
+            .call(arguments: GlobArguments(pattern: "*.txt", limit: Self.pagedTestFileCount))
 
         #expect(result.files.count == Self.pagedTestFileCount && result.nextCursor == nil)
     }
@@ -366,9 +366,9 @@ import Testing
         let root = Self.makeDirectory()
         try Self.writeDatedFiles(in: root)
         let verb = Self.makeVerb(root: root)
-        let first = try await verb.call(arguments: GlobArguments(pattern: "*.txt", first: Self.smallPage))
+        let first = try await verb.call(arguments: GlobArguments(pattern: "*.txt", limit: Self.smallPage))
 
-        let other = try await verb.call(arguments: GlobArguments(pattern: "f*", after: first.nextCursor))
+        let other = try await verb.call(arguments: GlobArguments(pattern: "f*", cursor: first.nextCursor))
 
         #expect(other.correction?.hasPrefix("\(PageError.invalidCursor.code): ") == true && other.files.isEmpty)
     }
@@ -380,12 +380,12 @@ import Testing
         try Self.writeDatedFiles(in: root)
 
         let result = try await Self.makeVerb(root: root)
-            .call(arguments: GlobArguments(pattern: "*.txt", first: 0))
+            .call(arguments: GlobArguments(pattern: "*.txt", limit: 0))
 
         #expect(result.correction?.hasPrefix("\(PageError.pageSizeBelowOne.code): ") == true && result.files.isEmpty)
     }
 
-    /// A call with no `first` gives the first page of
+    /// A call with no `limit` gives the first page of
     /// ``ListPaging/defaultSize`` files, the total of the whole search, and
     /// the cursor of the next page.
     @Test func directGlobGivesAtMostOnePage() async throws {

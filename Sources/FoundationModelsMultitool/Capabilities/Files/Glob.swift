@@ -18,6 +18,11 @@
 // with no `path`, a bad `path`, and a missing directory are each a mistake
 // the model corrects inside the same answer. A thrown error would end the
 // answer instead.
+//
+// The page takes `limit` and `cursor`, the names of a page of each tool verb
+// (`ListPaging.limitText`, `ListPaging.cursorText`). `first` and `after` are
+// the names of the endpoint field `Query.glob` only. The verb took `first` and
+// `after` before; it keeps no alias of them.
 
 import FoundationModels
 import FoundationModelsExtras
@@ -63,12 +68,12 @@ struct GlobArguments {
     var respectGitIgnore: Bool?
 
     /// The most files of the page, or `nil` for ``ListPaging/defaultSize``.
-    @Guide(description: ListPaging.firstText)
-    var first: Int?
+    @Guide(description: ListPaging.limitText)
+    var limit: Int?
 
     /// The `nextCursor` of the page before, or `nil` for the first page.
-    @Guide(description: ListPaging.afterText)
-    var after: String?
+    @Guide(description: ListPaging.cursorText)
+    var cursor: String?
 }
 
 /// The result of `tools.files.glob`: one page of the matching files, or the
@@ -141,13 +146,13 @@ extension Glob {
     /// gives the shared page code and not the correction of the verb.
     ///
     /// - Parameter arguments: The arguments of the call.
-    /// - Throws: ``PageError/pageSizeBelowOne`` for a `first` below 1, and
-    ///   ``PageError/invalidCursor`` for an `after` that is not a cursor of
+    /// - Throws: ``PageError/pageSizeBelowOne`` for a `limit` below 1, and
+    ///   ``PageError/invalidCursor`` for a `cursor` that is not a cursor of
     ///   this search.
     static func checkPage(of arguments: GlobArguments) throws(PageError) {
         let resolved = Resolved(arguments)
         _ = try GlobEngine.pageRequest(
-            PageArguments(first: arguments.first, after: arguments.after),
+            PageArguments(first: arguments.limit, after: arguments.cursor),
             in: GlobEngine.pageList(
                 pattern: resolved.pattern, path: arguments.path, caseSensitive: resolved.caseSensitive,
                 respectGitIgnore: resolved.respectGitIgnore))
@@ -178,7 +183,7 @@ extension Glob {
             path: arguments.path,
             caseSensitive: resolved.caseSensitive,
             respectGitIgnore: resolved.respectGitIgnore,
-            page: PageArguments(first: arguments.first, after: arguments.after),
+            page: PageArguments(first: arguments.limit, after: arguments.cursor),
             in: context
         )
         try Task.checkCancellation()
@@ -213,8 +218,8 @@ extension Glob {
 /// The contract: matches come back as paths relative to the session root,
 /// or as absolute paths for the files in another root of the session,
 /// sorted by modification time with the newest first, one page at a time:
-/// `first` is the size of the page, and the `nextCursor` of a page, sent
-/// as `after`, gives the next page. The walk is
+/// `limit` is the size of the page, and the `nextCursor` of a page, sent
+/// as `cursor`, gives the next page. The walk is
 /// git-aware — inside a repository the ignore rules hide ignored files
 /// unless `respectGitIgnore` is off — and the search root is bounded
 /// through the session's ``PathGuard``, thus the search never leaves the
@@ -238,9 +243,9 @@ struct Glob: Tool {
         path matches a glob pattern, newest first. \
         `*`, `?`, `[...]`, and `**` are supported, and matching is case-insensitive unless \
         caseSensitive is true. Matches are relative to the session root, or absolute for \
-        a file in another folder of the session. They come one page at a time: first is the \
+        a file in another folder of the session. They come one page at a time: limit is the \
         most files of the page (the default is \(ListPaging.defaultSize)), and the nextCursor \
-        of a page, sent as after, gives the next page. Inside a git repository the ignore \
+        of a page, sent as cursor, gives the next page. total counts each match of the search. Inside a git repository the ignore \
         rules apply unless respectGitIgnore is false. A broad pattern such as `*` or \
         `**/*.swift` must give a path. A bad pattern, a broad pattern with no path, a bad \
         path, a missing directory, and a bad page or cursor each come back as a correction \
