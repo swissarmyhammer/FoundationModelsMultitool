@@ -31,8 +31,8 @@ struct FallbackParserPlugin: SemanticParserPlugin {
     /// The lines are the lines of the Rust `str::lines`. A blank line is a
     /// line of whitespace only (``RustText/isBlank(_:)``). The first line
     /// starts a chunk, and each non-blank line that follows a blank line
-    /// starts a new chunk. Thus each line is in one chunk, the blank lines
-    /// between two paragraphs end the chunk before them, and a file with no
+    /// starts a new chunk. Thus each line is in one chunk. The blank lines
+    /// between two paragraphs are in the chunk before them. A file with no
     /// blank line is one chunk. Each chunk is named `lines <first>-<last>`
     /// with 1-based line numbers. The content is the lines joined by a
     /// newline.

@@ -37,9 +37,17 @@ struct FallbackParserPluginTests {
         #expect(Self.entities("").isEmpty)
     }
 
-    /// A file with no blank line is one chunk, at each length: no count of
-    /// lines cuts a chunk.
-    @Test("a file with no blank line is one chunk", arguments: [1, 20, 21, 45])
+    /// The count of lines in each chunk of the old Rust plugin: `CHUNK_SIZE`
+    /// in `parser/plugins/fallback.rs`. This plugin does not use it. The
+    /// tests use it to show that no count of lines cuts a chunk.
+    private static let oldRustChunkLineCount = 20
+
+    /// A file with no blank line is one chunk, at each length: one line, the
+    /// old Rust chunk, one line more than the old Rust chunk, and more than
+    /// two old Rust chunks.
+    @Test(
+        "a file with no blank line is one chunk",
+        arguments: [1, oldRustChunkLineCount, oldRustChunkLineCount + 1, 2 * oldRustChunkLineCount + 1])
     func aFileWithNoBlankLineIsOneChunk(lineCount: Int) {
         #expect(Self.chunkNames(Self.numberedLines(lineCount)) == ["lines 1-\(lineCount)"])
     }
@@ -57,8 +65,8 @@ struct FallbackParserPluginTests {
     }
 
     /// The blank lines between two paragraphs are in the chunk before them.
-    @Test("the blank lines between two paragraphs end the chunk before them")
-    func theBlankLinesBetweenTwoParagraphsEndTheChunkBeforeThem() {
+    @Test("the blank lines between two paragraphs are in the chunk before them")
+    func theBlankLinesBetweenTwoParagraphsAreInTheChunkBeforeThem() {
         #expect(Self.chunkNames("a\n\n\nb\n") == ["lines 1-3", "lines 4-4"])
     }
 

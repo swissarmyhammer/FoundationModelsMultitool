@@ -17,10 +17,15 @@ import Testing
 /// each entity, the content hash included. serde_yaml_ng 0.10.0, toml
 /// 1.1.2, and serde_json 1.0.150 were in its `Cargo.lock`.
 ///
-/// The fallback cases are not Rust output. Their expected entities come
-/// from the paragraph rule of ``FallbackParserPlugin``: a new chunk starts
-/// at each non-blank line that follows a blank line. The content hash is
-/// the XXH3 64-bit hash of the content, from the `xxhash` Python package.
+/// The fallback expected file is not Rust output. A Python program wrote the
+/// entities of each fallback case from the paragraph rule of
+/// ``FallbackParserPlugin``: a new chunk starts at each non-blank line that
+/// follows a blank line. The content hash is the XXH3 64-bit hash of the
+/// content, from the `xxhash` Python package. Ten cases were in the old
+/// Rust file. For each of them, the rule gives the same entities as the old
+/// Rust file. The `no-blank-line` case has 45 lines: it is the old Rust case
+/// `forty-five`, which has more lines than two of the old Rust chunks of 20
+/// lines (`CHUNK_SIZE`).
 @Suite("DataPluginEntityGoldenTests")
 struct DataPluginEntityGoldenTests {
 
