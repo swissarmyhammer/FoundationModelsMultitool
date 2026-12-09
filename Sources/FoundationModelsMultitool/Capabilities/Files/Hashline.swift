@@ -2,9 +2,11 @@
 // and drift-tolerant resolution.
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
-// Hashline.swift`. The sibling declares the type `public` for its own
-// module surface; this package keeps it internal, the same way `PathGuard`
-// and `PathCorrective` beside it do.
+// Hashline.swift`, except the resolution of an anchor: the sibling follows a
+// moved line in a window on its hash alone, and here the text decides (see
+// below). The sibling declares the type `public` for its own module surface;
+// this package keeps it internal, the same way `PathGuard` and
+// `PathCorrective` beside it do.
 //
 // eventplan.md § "Consolidation of the siblings": the files capability's
 // read and edit verbs consume these primitives. `read file` tags content so

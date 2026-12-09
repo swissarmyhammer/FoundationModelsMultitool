@@ -824,10 +824,3 @@ extension EditEngineTests {
         #expect(nearMisses.first?.note == LineDiff.wholeReplacementNote)
     }
 }
-
-extension EditEngine.Resolution {
-    /// The near misses of a no-match, and `nil` for each other resolution.
-    fileprivate var nearMisses: [EditEngine.NearMiss]? {
-        if case .noMatch(let nearMisses, _) = self { nearMisses } else { nil }
-    }
-}
