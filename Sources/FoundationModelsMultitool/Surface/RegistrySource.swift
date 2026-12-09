@@ -502,9 +502,10 @@ extension MultiTool {
             guard let operationTool = tool as? any OperationDescribing else { return [tool] }
             let view = operationTool.modelOperationDescriptors
             guard !view.isEmpty else { return [] }
-            let names = ModelOperationName.of(descriptors: view, inTool: operationTool.name)
-            return try zip(view, names).map { descriptor, name in
-                try OperationVerbTool(parent: operationTool, descriptor: descriptor, name: name.snippet)
+            let names = OperationVerbTool.modelNames(of: view, in: operationTool)
+            return try view.map { descriptor in
+                let name = OperationVerbTool.modelName(of: descriptor, in: operationTool, names: names)
+                return try OperationVerbTool(parent: operationTool, descriptor: descriptor, name: name.snippet)
             }
         }
 

@@ -77,6 +77,10 @@ struct OperationVerbTool: Tool, Sendable {
 
     /// Creates the verb for one operation of `parent`.
     ///
+    /// This init builds the short-name table of `parent` for each call
+    /// (``modelName(of:in:)``). The registry builds the table one time for
+    /// each tool and gives the name to ``init(parent:descriptor:name:)``.
+    ///
     /// - Parameters:
     ///   - parent: The tool every call goes to.
     ///   - descriptor: The operation of `parent` this verb presents.
@@ -121,6 +125,11 @@ struct OperationVerbTool: Tool, Sendable {
     /// model view gets `OperationDescriptor.modelName(inTool:)`, which checks
     /// no other operation.
     ///
+    /// This function reads the model view of `parent` and builds its
+    /// short-name table for each call. `MultiTool.RegistrySource.verbs(of:)`
+    /// builds the table one time for each tool with ``modelNames(of:in:)``,
+    /// and gives each name to ``init(parent:descriptor:name:)``.
+    ///
     /// - Parameters:
     ///   - descriptor: The operation.
     ///   - parent: The tool of the operation, whose name is the noun of the tool.
@@ -128,10 +137,45 @@ struct OperationVerbTool: Tool, Sendable {
     static func modelName(
         of descriptor: OperationDescriptor, in parent: any OperationDescribing
     ) -> ModelOperationName {
-        let view = parent.modelOperationDescriptors
+        let names = modelNames(of: parent.modelOperationDescriptors, in: parent)
+        return modelName(of: descriptor, in: parent, names: names)
+    }
+
+    /// The short-name table of `parent`: the model name of each operation of
+    /// `view`, by its op string.
+    ///
+    /// The names come from `ModelOperationName.of(descriptors:inTool:)` of
+    /// Extras over all of `view`. When two operations have one op string, the
+    /// first in `view` gives the name.
+    ///
+    /// - Parameters:
+    ///   - view: The model view of `parent` (`modelOperationDescriptors`).
+    ///   - parent: The tool, whose name is the noun of the tool.
+    /// - Returns: The model names, by op string.
+    static func modelNames(
+        of view: [OperationDescriptor], in parent: any OperationDescribing
+    ) -> [String: ModelOperationName] {
         let names = ModelOperationName.of(descriptors: view, inTool: parent.name)
-        let match = zip(view, names).first { operation, _ in operation.opString == descriptor.opString }
-        return match?.1 ?? descriptor.modelName(inTool: parent.name)
+        return Dictionary(zip(view.map(\.opString), names)) { first, _ in first }
+    }
+
+    /// The model name of one operation, from the short-name table of its
+    /// tool.
+    ///
+    /// A descriptor that is not in the table gets
+    /// `OperationDescriptor.modelName(inTool:)`, which checks no other
+    /// operation.
+    ///
+    /// - Parameters:
+    ///   - descriptor: The operation.
+    ///   - parent: The tool of the operation, whose name is the noun of the tool.
+    ///   - names: The short-name table of `parent`, from ``modelNames(of:in:)``.
+    /// - Returns: The model name.
+    static func modelName(
+        of descriptor: OperationDescriptor, in parent: any OperationDescribing,
+        names: [String: ModelOperationName]
+    ) -> ModelOperationName {
+        names[descriptor.opString] ?? descriptor.modelName(inTool: parent.name)
     }
 
     /// The camelCase identifier of an op string.

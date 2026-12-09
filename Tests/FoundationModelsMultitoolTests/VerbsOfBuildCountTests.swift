@@ -35,11 +35,24 @@ struct VerbsOfBuildCountTests {
         tool.modelOperationDescriptors.map { OperationVerbTool.modelName(of: $0, in: tool).snippet }
     }
 
+    /// An operation with the op string of `add note` and another verb, so
+    /// that the tool has two operations with one op string and two model
+    /// names.
+    private static let duplicateAddNote = OperationDescriptor(
+        verb: "make", noun: "note", opString: NotesOperationTool.addNoteOp,
+        description: "Makes a note.", parameters: [])
+
+    /// The count is the number of reads of the descriptors of the tool. Each
+    /// build of the model view reads them, and each build of the short-name
+    /// table reads the model view of the tool first, so a build for each
+    /// verb adds one read for each verb. The count is taken across the one
+    /// call only.
     @Test("verbs(of:) reads the descriptors of a tool of many verbs one time")
     func verbsOfReadsTheDescriptorsOneTime() throws {
         let tool = CountingNotesOperationTool()
+        let readsBefore = tool.descriptorReads
         _ = try MultiTool.RegistrySource.verbs(of: tool)
-        #expect(tool.descriptorReads == Self.readsForOneTool)
+        #expect(tool.descriptorReads - readsBefore == Self.readsForOneTool)
     }
 
     @Test("verbs(of:) gives each verb of each operation tool the name of its operation")
@@ -47,5 +60,12 @@ struct VerbsOfBuildCountTests {
         let tools = try ToolParameterDescriptionTests.tools().compactMap { $0 as? any OperationDescribing }
         let changed = try tools.filter { try Self.verbNames(of: $0) != Self.modelNames(of: $0) }.map(\.name)
         #expect(changed == [])
+    }
+
+    @Test("verbs(of:) gives two operations with one op string the name of the first")
+    func verbsOfGivesADuplicateOpTheFirstName() throws {
+        let tool = RenamedNotesOperationTool(name: NotesOperationTool().name, addedDescriptors: [Self.duplicateAddNote])
+        let names = try Self.verbNames(of: tool)
+        #expect(names == Self.modelNames(of: tool))
     }
 }
