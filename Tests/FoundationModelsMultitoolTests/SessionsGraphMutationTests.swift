@@ -537,7 +537,7 @@ struct SessionsGraphMutationTests {
         let reply = try await GraphQLReply.runAsUnknownCaller(
             "mutation { startSession(input: \(Self.startInput)) { id } }", on: SessionsGraph.endpoint(of: directory))
 
-        #expect(answer.hasPrefix("\(AddSession.opString) acts for your own session"), "answer: \(answer)")
+        #expect(answer == SessionsToolText.noCallerSession(AddSession.opString))
         #expect(reply.codes == [GraphQLFieldDenial.unknownCallerCode])
         #expect(try await directory.sessions(matching: SessionQuery(includesRecorded: true)).isEmpty)
     }

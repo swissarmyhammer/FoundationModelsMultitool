@@ -28,14 +28,15 @@ struct LongFormNameTests {
     /// The mutation that writes the declared extra field `pin`.
     static let shortFormMutation = #"mutation { notes { pin(input: {id: "n1"}) { id } } }"#
 
-    /// Runs a document on the composed schema of the `notes` group that declares `pin` with its verb and its noun.
+    /// Runs a document on the composed schema of the `notes` group that declares `pin` with its verb and its noun,
+    /// as the root model (``asRootModel(viewer:_:)``).
     ///
     /// - Parameter query: The document.
     /// - Returns: The decoded response.
     /// - Throws: A fault of the composition or of the run.
     private func response(_ query: String) async throws -> Response {
         let composed = try ComposedGraphQLSchema(groups: [CompositionGroups.notes(probe: probe, declaresPin: true)])
-        let text = try await composed.execute(query: query, viewer: nil, session: nil)
+        let text = try await asRootModel { try await composed.execute(query: query, viewer: nil, session: nil) }
         return try JSONDecoder().decode(Response.self, from: Data(text.utf8))
     }
 

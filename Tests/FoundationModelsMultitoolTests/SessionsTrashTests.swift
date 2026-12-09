@@ -105,25 +105,6 @@ struct SessionsTrashTests {
         #expect(trashed.answer.contains(RestoreSession.opString), "answer: \(trashed.answer)")
     }
 
-    /// The tool, with no caller session, gives the corrective of
-    /// `MISSING_CALLER`. The mutation, with no viewer and no `ToolContext`,
-    /// has no known origin, and gives `UNKNOWN_CALLER` first.
-    @Test("a trash with no caller session is refused by the tool and the mutation, and trashes nothing")
-    func aTrashWithNoCallerIsRefused() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let target = Fixtures.summary()
-        directory.register(target)
-
-        let answer = try await Self.call(Self.trashOp, target.id.ulidString, on: directory)
-        let reply = try await GraphQLReply.runAsUnknownCaller(
-            "mutation { trashSession(input: {id: \"\(target.id.ulidString)\"}) { id } }",
-            on: SessionsGraph.endpoint(of: directory))
-
-        #expect(answer.hasPrefix("\(Self.trashOp) acts for your own session"), "answer: \(answer)")
-        #expect(reply.codes == [GraphQLFieldDenial.unknownCallerCode])
-        #expect(try await Fixtures.summary(of: target.id, in: directory).state == .idle)
-    }
-
     @Test("a trash with a slug of two sessions lists each match, and trashes nothing")
     func aTrashOfTwoSessionsIsRefused() async throws {
         let directory = Fixtures.directoryWithLauncher()

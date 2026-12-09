@@ -253,13 +253,123 @@ struct UnknownCallerTests {
         #expect(try await SessionsToolFixtures.summary(of: target.id, in: directory).state == .idle)
     }
 
-    @Test("a query from an unknown caller runs: the rule refuses only a change")
+    /// A document shape whose mutation an unknown caller sends: the operation, the variables and the code that the
+    /// call gives. The mutation of each shape adds the server `probe`, so a refused shape changes nothing.
+    struct Shape: Sendable, CustomTestStringConvertible {
+        /// The name of the shape.
+        let name: String
+
+        /// The document on the package endpoint.
+        let package: String
+
+        /// The document on the composed endpoint.
+        let composed: String
+
+        /// The operation to run, or `nil`.
+        let operationName: String?
+
+        /// The values of the variables.
+        let variables: [String: Map]
+
+        /// The codes of the call.
+        let codes: [String]
+
+        var testDescription: String {
+            name
+        }
+    }
+
+    /// The input of each shape.
+    private static let shapeInput = #"{id: "probe", url: "https://example.com/mcp", enabled: false}"#
+
+    /// The shapes of a document of an unknown caller.
+    static let shapes = [
+        Shape(
+            name: "a document with a query and a mutation that names the mutation",
+            package: "query Q { cursor } mutation M { addMCPServer(input: \(shapeInput)) { id } }",
+            composed: "query Q { mcpServers { cursor } } mutation M { mcpServers { add(input: \(shapeInput)) { id } } }",
+            operationName: "M", variables: [:], codes: [unknownCaller]),
+        Shape(
+            name: "a mutation in a fragment",
+            package: "mutation { ...F } fragment F on Mutation { addMCPServer(input: \(shapeInput)) { id } }",
+            composed: "mutation { ...F } fragment F on Mutation { mcpServers { add(input: \(shapeInput)) { id } } }",
+            operationName: nil, variables: [:], codes: [unknownCaller]),
+        Shape(
+            name: "a mutation under a skip that a variable turns off",
+            package: "mutation($skip: Boolean!) { addMCPServer(input: \(shapeInput)) @skip(if: $skip) { id } }",
+            composed:
+                "mutation($skip: Boolean!) { mcpServers { add(input: \(shapeInput)) @skip(if: $skip) { id } } }",
+            operationName: nil, variables: ["skip": .bool(false)], codes: [unknownCaller]),
+    ]
+
+    @Test("each shape of a mutation of an unknown caller gives UNKNOWN_CALLER and adds nothing", arguments: shapes)
+    func eachShapeOfAnUnknownMutationIsRefused(_ shape: Shape) async throws {
+        for path in Path.allCases {
+            let probe = try Self.mcpServersProbe()
+            let json =
+                switch path {
+                case .package:
+                    try await probe.package.execute(
+                        query: shape.package, variables: shape.variables, operationName: shape.operationName,
+                        viewer: nil)
+                case .composed:
+                    try await ComposedGraphQLEndpoint(groups: [probe.group]).execute(
+                        query: shape.composed, variables: shape.variables, operationName: shape.operationName,
+                        viewer: nil)
+                }
+
+            #expect(try GraphQLReply(json: json).codes == shape.codes, "path: \(path)")
+            #expect(try await !probe.applied(), "path: \(path)")
+        }
+    }
+
+    @Test("a document with a query and a mutation that names the query runs the query and adds nothing")
+    func theQueryOfADocumentWithAMutationRuns() async throws {
+        let probe = try Self.mcpServersProbe()
+
+        let json = try await probe.package.execute(
+            query: "query Q { cursor } mutation M { addMCPServer(input: \(Self.shapeInput)) { id } }", variables: [:],
+            operationName: "Q", viewer: nil)
+
+        #expect(try GraphQLReply(json: json).codes.isEmpty)
+        #expect(try await !probe.applied())
+    }
+
+    @Test("a document with two operations and no operation name changes nothing")
+    func aDocumentWithNoOperationNameChangesNothing() async throws {
+        let probe = try Self.mcpServersProbe()
+
+        let json = try await probe.package.execute(
+            query: "query Q { cursor } mutation M { addMCPServer(input: \(Self.shapeInput)) { id } }", variables: [:],
+            operationName: nil, viewer: nil)
+
+        #expect(try !GraphQLReply(json: json).codes.isEmpty)
+        #expect(try await !probe.applied())
+    }
+
+    /// A gate that says child run lets the call through the rule of the composer, but the package endpoint reads only
+    /// the viewer and the `ToolContext`, so a call with neither stays refused.
+    @Test("a composed call with a child-run gate and no ToolContext gives UNKNOWN_CALLER, and adds nothing")
+    func aChildRunGateWithNoToolContextIsRefused() async throws {
+        let probe = try Self.mcpServersProbe()
+
+        let json = try await ComposedGraphQLEndpoint(groups: [probe.group])
+            .with(session: Self.session, gate: ComposedGraphQLGate(isChildRun: true))
+            .execute(query: probe.composedMutation, variables: [:], operationName: nil, viewer: nil)
+
+        #expect(try GraphQLReply(json: json).codes == [Self.unknownCaller])
+        #expect(try await !probe.applied())
+    }
+
+    @Test("a query from an unknown caller runs, through each endpoint: the rule refuses only a change")
     func aQueryOfAnUnknownCallerRuns() async throws {
-        let directory = SessionsToolFixtures.directoryWithLauncher()
+        let endpoint = SessionsGraph.endpoint(of: SessionsToolFixtures.directoryWithLauncher())
 
-        let reply = try await GraphQLReply.run(
-            "{ sessions { items { id } } }", on: SessionsGraph.endpoint(of: directory))
+        let package = try await GraphQLReply.runAsUnknownCaller("{ sessions { items { id } } }", on: endpoint)
+        let composed = try await GraphQLReply.runAsUnknownCaller(
+            "{ sessions { list { items { id } } } }", on: try ComposedGraphQLEndpoint(groups: [endpoint.catalogGroup]))
 
-        #expect(reply.codes.isEmpty)
+        #expect(package.codes.isEmpty && package.data != nil)
+        #expect(composed.codes.isEmpty && composed.data != nil)
     }
 }

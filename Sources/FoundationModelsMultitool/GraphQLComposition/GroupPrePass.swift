@@ -84,7 +84,10 @@ struct GroupPrePass {
     /// call, and the group path of each root field of the document, for example `mutation.notes.trash`.
     ///
     /// The composed endpoint is the one endpoint of a host, so the gate refuses the mutation of a call whose origin
-    /// is not known (`UNKNOWN_CALLER`): a call with no viewer, no `ToolContext` and no child run.
+    /// is not known (`UNKNOWN_CALLER`): a call with no viewer, no `ToolContext` and no child run. A gate with
+    /// ``ComposedGraphQLGate/isChildRun`` and no `ToolContext` passes this rule, but a package endpoint that refuses
+    /// an unknown caller itself (for example `files`) reads only the viewer and the `ToolContext`, and refuses the
+    /// mutation.
     ///
     /// The gate reads the marks of the endpoint (``GraphQLEndpoint/fieldMarks``), not the `fieldMarks` of the group.
     /// A group must give the same marks as the endpoint of its package.

@@ -10,9 +10,11 @@ struct GraphQLReply {
     /// Runs one GraphQL document on an endpoint and reads the response.
     ///
     /// Each GraphQL endpoint test runs its documents through this one helper.
-    /// A call of the agent (no viewer) runs as the root model
+    /// A mutation of the agent (no viewer) runs as the root model
     /// (``asRootModel(viewer:_:)``): in the `ToolContext` that is bound, or
-    /// else in the context of a new root session.
+    /// else in the context of a new root session. A mutation with no viewer
+    /// and no `ToolContext` has no known origin (``runAsUnknownCaller(_:on:)``).
+    /// A query runs as it is, because the origin rule refuses only a change.
     ///
     /// - Parameters:
     ///   - document: The GraphQL document.
@@ -27,10 +29,21 @@ struct GraphQLReply {
         _ document: String, variables: [String: Map] = [:], viewer: GraphQLViewer? = nil,
         on endpoint: some GraphQLEndpoint
     ) async throws -> GraphQLReply {
-        try await asRootModel(viewer: viewer) {
+        let call = {
             try GraphQLReply(
                 json: await endpoint.execute(query: document, variables: variables, operationName: nil, viewer: viewer))
         }
+        return try await isMutation(document) ? asRootModel(viewer: viewer, call) : call()
+    }
+
+    /// Tells if a document has a mutation operation.
+    ///
+    /// - Parameter document: The GraphQL document.
+    /// - Returns: `true` for a document with a mutation, and `false` for a
+    ///   document with none or one that does not parse.
+    private static func isMutation(_ document: String) -> Bool {
+        let definitions = (try? parse(source: Source(body: document)))?.definitions ?? []
+        return definitions.contains { definition in (definition as? OperationDefinition)?.operation == .mutation }
     }
 
     /// Runs one GraphQL document on an endpoint as an unknown caller: with no

@@ -213,7 +213,7 @@ struct SessionsEmptyTrashTests {
         let reply = try await GraphQLReply.runAsUnknownCaller(
             "mutation { emptyTrash(input: {}) { count } }", on: SessionsGraph.endpoint(of: setup.directory))
 
-        #expect(answer.hasPrefix("\(SessionsEmptyTrashTests.emptyOp) acts for your own session"), "answer: \(answer)")
+        #expect(answer == SessionsToolText.noCallerSession(EmptyTrash.opString))
         #expect(reply.codes == [GraphQLFieldDenial.unknownCallerCode])
         #expect(try await setup.has(setup.first.id))
     }

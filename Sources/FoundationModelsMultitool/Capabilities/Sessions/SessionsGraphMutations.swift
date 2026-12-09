@@ -231,7 +231,9 @@ extension SessionsGraphContext {
     ///   no caller session.
     /// - Returns: The sender.
     /// - Throws: ``SessionsRefusal`` for a call with no viewer and no caller
-    ///   session.
+    ///   session. Only the `sessions` tool reaches this refusal: the endpoint
+    ///   refuses a mutation with no viewer and no `ToolContext` before it runs
+    ///   (`UNKNOWN_CALLER`).
     func actor(of mutation: SessionsGraphMutation) throws(SessionsRefusal) -> SessionMessageSender {
         guard let viewer = sessions.viewer else {
             return .session(try actions.callerID(for: mutation.toolOpString ?? mutation.name))
