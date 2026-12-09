@@ -106,6 +106,25 @@ struct GraphQLFieldMarksCoverageTests {
         #expect(unmarked == [])
     }
 
+    @Test("the graph group check finds no problem in git and environment", arguments: [Group.git, .environment])
+    func eachGraphGroupConforms(_ group: Group) async throws {
+        let catalogGroup = try #require(Self.graphGroup(group))
+
+        #expect(await GraphQLCatalogGroupConformance.problems(graphGroup: catalogGroup) == [])
+    }
+
+    /// Gives the catalog group of a group of the form `graph`.
+    ///
+    /// - Parameter group: The group: `git` or `environment`.
+    /// - Returns: The catalog group, or `nil` for a group of another form.
+    private static func graphGroup(_ group: Group) -> GraphQLCatalogGroup? {
+        switch group {
+        case .git: GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName)).catalogGroup
+        case .environment: EnvironmentGraph().catalogGroup
+        case .sessions, .mcpServers, .files, .snapshots: nil
+        }
+    }
+
     @Test("the mcpServers group gives the marks of its endpoint")
     func theServersGroupGivesTheMarksOfItsEndpoint() {
         let servers = MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage()))
@@ -270,6 +289,74 @@ struct GraphQLFieldMarksCoverageTests {
         let named = Self.rootFieldMarks.filter { $0.group == group }.map(\.coordinate).sorted()
 
         #expect(try Self.rootFields(of: Self.endpoint(group).endpoint) == named)
+    }
+
+    // MARK: - No mutation is an unmarked mutation
+
+    /// Gives a literal of an input type: the required fields of an input
+    /// object, the first value of an enum, one item of a list, and a plain
+    /// value of a scalar.
+    ///
+    /// - Parameter type: The input type.
+    /// - Returns: The literal, in GraphQL syntax.
+    /// - Throws: The error of an input object whose fields do not build.
+    private static func literal(of type: any GraphQLInputType) throws -> String {
+        switch type {
+        case let nonNull as GraphQLNonNull:
+            return try literal(of: try #require(nonNull.ofType as? any GraphQLInputType))
+        case let list as GraphQLList:
+            return "[\(try literal(of: try #require(list.ofType as? any GraphQLInputType)))]"
+        case let object as GraphQLInputObjectType:
+            let required = try object.fields().filter { $0.value.type is GraphQLNonNull }.sorted { $0.key < $1.key }
+            let fields = try required.map { name, field in "\(name): \(try literal(of: field.type))" }
+            return "{ \(fields.joined(separator: ", ")) }"
+        case let enumType as GraphQLEnumType:
+            return try #require(enumType.values.first?.name)
+        case let scalar as GraphQLScalarType:
+            return scalarLiterals[scalar.name] ?? #""x""#
+        default:
+            Issue.record("The input type \(type) has no literal.")
+            return ""
+        }
+    }
+
+    /// The literal of each scalar that is not a text.
+    private static let scalarLiterals = ["Int": "1", "Float": "1.0", "Boolean": "true"]
+
+    /// Gives a document that runs one mutation with each required argument,
+    /// and selects `__typename` when the field gives an object.
+    ///
+    /// - Parameters:
+    ///   - coordinate: The coordinate of the mutation, for example
+    ///     `Mutation.tagSession`.
+    ///   - endpoint: The endpoint.
+    /// - Returns: The document.
+    /// - Throws: The error of a schema that does not build.
+    private static func document(of coordinate: String, on endpoint: any GraphQLEndpoint) throws -> String {
+        let schema = try buildSchema(source: endpoint.schema)
+        let name = String(coordinate.dropFirst("Mutation.".count))
+        let mutation = try #require(schema.mutationType)
+        let field = try #require(try mutation.fields()[name])
+        let arguments = try field.args.filter { $0.value.type is GraphQLNonNull }.map { name, argument in
+            "\(name): \(try literal(of: argument.type))"
+        }
+        let argumentText = arguments.isEmpty ? "" : "(\(arguments.joined(separator: ", ")))"
+        let selection = getNamedType(type: field.type) is GraphQLScalarType ? "" : " { __typename }"
+        return "mutation { \(name)\(argumentText)\(selection) }"
+    }
+
+    @Test(
+        "each mutation of each group runs through the gate, and none is an unmarked mutation",
+        arguments: rootFieldMarks.filter { $0.coordinate.hasPrefix("Mutation.") })
+    func eachMutationIsMarked(_ field: RootFieldMark) async throws {
+        let endpoint = Self.endpoint(field.group).endpoint
+        let document = try Self.document(of: field.coordinate, on: endpoint)
+        try FileContentMarksTests.requireValid(document, on: endpoint)
+
+        let denial = await GraphQLGate.check(
+            query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil, checks: [])
+
+        #expect(denial == nil, "denial: \(String(describing: denial))")
     }
 
     // MARK: - The work that the gate gives to a check
