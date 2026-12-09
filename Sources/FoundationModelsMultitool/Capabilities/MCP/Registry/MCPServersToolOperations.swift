@@ -540,7 +540,7 @@ extension EnableMCPServer {
     verb: "disable", noun: "mcp server",
     description: """
         Turn off and disconnect one MCP server and keep its settings, so that sessions do not have its tools.
-        """)
+        """, facts: [.change])
 struct DisableMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -564,7 +564,7 @@ extension DisableMCPServer {
 @Generable
 @Operation(
     verb: "tag", noun: "mcp server",
-    description: "Add tags to one MCP server. The other tags stay. Gives the tags after the call.")
+    description: "Add tags to one MCP server. The other tags stay. Gives the tags after the call.", facts: [.change])
 struct TagMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -591,7 +591,8 @@ extension TagMCPServer {
 @Generable
 @Operation(
     verb: "untag", noun: "mcp server",
-    description: "Remove only the named tags from one MCP server. The other tags stay. Gives the tags after the call.")
+    description: "Remove only the named tags from one MCP server. The other tags stay. Gives the tags after the call.",
+    facts: [.change])
 struct UntagMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
