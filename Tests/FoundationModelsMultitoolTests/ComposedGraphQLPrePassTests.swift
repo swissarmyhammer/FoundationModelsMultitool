@@ -117,24 +117,11 @@ struct ComposedGraphQLPrePassTests {
     /// A device of the user: a viewer that is a person.
     static let person = GraphQLViewer(clientId: "device")
 
-    /// The operation of `Mutation.trashNote`, so that the checks of the gate run on it.
-    static let trashOperation = GraphQLFieldOperation(
-        tool: "notes",
-        descriptor: OperationDescriptor(
-            verb: "trash", noun: "note", opString: "trash note", description: "Trash a note.", parameters: []))
-
-    /// The operation of the feed `Subscription.changes`, so that the checks of the gate run on it.
-    static let changesOperation = GraphQLFieldOperation(
-        tool: "notes",
-        descriptor: OperationDescriptor(
-            verb: "watch", noun: "note", opString: "watch note", description: "Watch the notes.", parameters: [],
-            isReadOnly: true))
-
     /// The marks of the `notes` package: each mutation and the feed `changes` run an operation, `pinNote` only a
     /// person can select, and `addNote` a child run cannot select.
     static let marks = GraphQLFieldMarks([
-        "Mutation.trashNote": GraphQLFieldMark(operation: trashOperation),
-        "Subscription.changes": GraphQLFieldMark(operation: changesOperation),
+        "Mutation.trashNote": GraphQLFieldMark(operations: [CompositionMarks.trashNote]),
+        "Subscription.changes": GraphQLFieldMark(operations: [CompositionMarks.watchNotes]),
         "Mutation.pinNote": GraphQLFieldMark(operations: [CompositionMarks.pinNote], personOnly: true),
         "Mutation.addNote": GraphQLFieldMark(operations: [CompositionMarks.addNote], parentOnly: true),
     ])
@@ -206,7 +193,7 @@ struct ComposedGraphQLPrePassTests {
 
     @Test("a denial in the second group means the first group did not run")
     func denialInTheSecondGroupRunsNoGroup() async throws {
-        let check = RecordingCheck(denial: Self.denial, deniedOp: Self.trashOperation.op)
+        let check = RecordingCheck(denial: Self.denial, deniedOp: CompositionMarks.trashNote.op)
         _ = try await run(Self.tagThenTrash, gate: ComposedGraphQLGate(checks: [check]))
 
         #expect(probe.current.runs.isEmpty)

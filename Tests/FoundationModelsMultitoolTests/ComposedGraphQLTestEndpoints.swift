@@ -749,28 +749,43 @@ final class RecordedTexts: Sendable {
 /// The marks of the mutations of the test packages. The gate refuses a mutation with no operation mark
 /// (`UNMARKED_MUTATION`), so each mutation of a package runs one test operation.
 enum CompositionMarks {
+    /// The name of the tool of the `notes` package.
+    static let notesTool = "notes"
+
+    /// The name of the tool of the `tags` package.
+    static let tagsTool = "tags"
+
     /// Gives the operation `<verb> <noun>` of a test package, a change.
     ///
     /// - Parameters:
     ///   - verb: The verb.
-    ///   - noun: The noun, which is also the name of the tool.
+    ///   - noun: The noun.
+    ///   - tool: The name of the tool: the name of the package, for example `notes`.
     /// - Returns: The operation.
-    static func operation(_ verb: String, _ noun: String) -> GraphQLFieldOperation {
+    static func operation(_ verb: String, _ noun: String, tool: String) -> GraphQLFieldOperation {
         GraphQLFieldOperation(
-            tool: noun,
+            tool: tool,
             descriptor: OperationDescriptor(
                 verb: verb, noun: noun, opString: "\(verb) \(noun)", description: "\(verb) a \(noun).", parameters: [],
                 facts: [.change]))
     }
 
     /// The operation `add note` of `Mutation.addNote`.
-    static let addNote = operation("add", "note")
+    static let addNote = operation("add", "note", tool: notesTool)
 
     /// The operation `trash note` of `Mutation.trashNote`.
-    static let trashNote = operation("trash", "note")
+    static let trashNote = operation("trash", "note", tool: notesTool)
 
     /// The operation `pin note` of `Mutation.pinNote`.
-    static let pinNote = operation("pin", "note")
+    static let pinNote = operation("pin", "note", tool: notesTool)
+
+    /// The read operation `watch note` of the feed `Subscription.changes` of the `notes` package, for the cases
+    /// that give the feed an operation.
+    static let watchNotes = GraphQLFieldOperation(
+        tool: notesTool,
+        descriptor: OperationDescriptor(
+            verb: "watch", noun: "note", opString: "watch note", description: "Watch the notes.", parameters: [],
+            isReadOnly: true))
 
     /// The marks of the `notes` package: each mutation runs its operation.
     static let notes = GraphQLFieldMarks([
@@ -780,5 +795,7 @@ enum CompositionMarks {
     ])
 
     /// The marks of the `tags` package: `addTag` runs `add tag`.
-    static let tags = GraphQLFieldMarks(["Mutation.addTag": GraphQLFieldMark(operations: [operation("add", "tag")])])
+    static let tags = GraphQLFieldMarks([
+        "Mutation.addTag": GraphQLFieldMark(operations: [operation("add", "tag", tool: tagsTool)])
+    ])
 }
