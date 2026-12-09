@@ -22,7 +22,9 @@ extension SessionsGraph {
     /// `untag session` (its `addTags` and `removeTags`). `updateMessage`
     /// marks messages read, which is the change of `read inbox`: no other
     /// operation of the tool marks a message read. `unreadableFolders` is a
-    /// part of the answer of `list sessions`.
+    /// part of the answer of `list sessions`. `messages` reads the content of
+    /// the messages to a session, and its filter reads their text, so it runs
+    /// `read session`, with its `sessionId` as the `id` of that operation.
     static let rootFieldOperations: [String: [String]] = [
         "Query.sessions": [ListSessions.opString],
         "Query.sessionPage": [ListSessions.opString],
@@ -31,6 +33,7 @@ extension SessionsGraph {
         "Query.unreadableFolders": [ListSessions.opString],
         "Query.searchSessions": [SearchSessions.opString],
         "Query.session": [ShowSession.opString],
+        "Query.\(SessionNames.messagesField)": [ReadSession.opString],
         "Query.share": [ShowShare.opString],
         "Query.externalSessions": [ListExternalSessions.opString],
         "Query.externalSessionCounts": [CountExternalSessions.opString],
@@ -98,6 +101,7 @@ extension SessionsGraph {
         "Query.searchSessions": ["limit": "first", "cursor": "after"],
         "Query.externalSessions": ["limit": "first", "cursor": "after"],
         "Query.sessionPage": ["cursor": "after"],
+        "Query.\(SessionNames.messagesField)": ["id": "sessionId"],
         "SessionSearchHit.snippet": ["id": "session"],
         "SessionSearchHit.terms": ["id": "session"],
     ]

@@ -62,9 +62,7 @@ struct SessionsGraphMessageQueryTests {
     private static func sessionWithMessages(
         in directory: InMemorySessionDirectory
     ) async throws -> (session: ULID, sent: [MailID]) {
-        let target = Fixtures.summary()
-        directory.register(target)
-        return (target.id, try await Fixtures.sendUserMessages(sentCount, to: target.id, in: directory))
+        try await Fixtures.sessionWithUserMessages(sentCount, in: directory)
     }
 
     // MARK: - The message

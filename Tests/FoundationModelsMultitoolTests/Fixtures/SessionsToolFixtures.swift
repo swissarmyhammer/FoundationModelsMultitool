@@ -140,6 +140,23 @@ enum SessionsToolFixtures {
         return ids
     }
 
+    /// Registers a session and sends `count` messages from the user
+    /// ``userClientID`` to it.
+    ///
+    /// - Parameters:
+    ///   - count: The number of the messages.
+    ///   - directory: The directory.
+    /// - Returns: The session and the ids of the messages, in the order of
+    ///   delivery.
+    /// - Throws: What the directory throws.
+    static func sessionWithUserMessages(
+        _ count: Int, in directory: InMemorySessionDirectory
+    ) async throws -> (session: ULID, sent: [MailID]) {
+        let target = summary()
+        directory.register(target)
+        return (target.id, try await sendUserMessages(count, to: target.id, in: directory))
+    }
+
     /// The ids of the unread messages to `id`. The read does not mark them
     /// read.
     ///

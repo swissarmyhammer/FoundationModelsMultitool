@@ -186,7 +186,8 @@ struct GraphQLFieldMarksCoverageTests {
             "Query.pinnedSessions": read("list sessions"), "Query.recentSessions": read("list sessions"),
             "Query.unreadableFolders": read("list sessions"), "Query.searchSessions": read("search sessions"),
             "Query.session": read("show session"), "Query.share": read("show share"),
-            "Query.inbox": noOperation, "Query.message": noOperation, "Query.cursor": noOperation,
+            "Query.inbox": noOperation, "Query.message": noOperation, "Query.messages": read("read session"),
+            "Query.cursor": noOperation,
             "Query.externalSessions": read("list external sessions"),
             "Query.externalSessionCounts": read("count external sessions"),
             "Mutation.addSession": (["add session"], [.change, .delegate]),
@@ -440,6 +441,15 @@ struct GraphQLFieldMarksCoverageTests {
         let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
 
         #expect(arguments.contains(#""cursor":"c""#))
+    }
+
+    @Test("messages gives its sessionId as the id of read session")
+    func theMessagesOfASessionGiveTheSessionId() async throws {
+        let document = #"{ messages(sessionId: "s1") { total } }"#
+
+        let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
+
+        #expect(arguments.contains(#""id":"s1""#))
     }
 
     @Test("startSession gives the agent and the folder of add session with their names in the tool")

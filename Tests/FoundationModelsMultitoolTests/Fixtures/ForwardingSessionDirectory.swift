@@ -61,6 +61,18 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// The roots that ``unreadableRecordingRoots()`` gives.
     var unreadableRoots: [URL] = []
 
+    /// The messages that ``inbox(of:markRead:)`` gives in their order, in
+    /// place of the inbox of the backing directory, or `nil` for the inbox of
+    /// the backing directory. A test sets them for messages that the backing
+    /// directory cannot make: for example two messages in one millisecond
+    /// whose ids sort against their delivery numbers.
+    var inboxMessages: [SessionMessage]? = nil
+
+    /// The error that ``inbox(of:markRead:)`` throws, or `nil` for a read
+    /// that works. A test sets it for a session that goes away between two
+    /// reads of one call.
+    var inboxError: SessionDirectoryError? = nil
+
     /// The roots that the directory cannot list: ``unreadableRoots``.
     ///
     /// - Returns: The roots.
@@ -181,15 +193,24 @@ struct ForwardingSessionDirectory: SessionDirectory {
         try await backing.send(message)
     }
 
-    /// The unread messages of the backing directory to `id`.
+    /// The unread messages of the backing directory to `id`, or
+    /// ``inboxMessages`` when a test set them.
     ///
     /// - Parameters:
     ///   - id: The session id.
-    ///   - markRead: True to mark them read.
+    ///   - markRead: True to mark them read. ``inboxMessages`` stay as they
+    ///     are.
     /// - Returns: The messages.
-    /// - Throws: The error of the backing directory.
+    /// - Throws: ``inboxError`` when a test set it, else the error of the
+    ///   backing directory.
     func inbox(of id: ULID, markRead: Bool) async throws -> [SessionMessage] {
-        try await backing.inbox(of: id, markRead: markRead)
+        if let inboxError {
+            throw inboxError
+        }
+        if let inboxMessages {
+            return inboxMessages
+        }
+        return try await backing.inbox(of: id, markRead: markRead)
     }
 
     /// Marks messages of the backing directory read.

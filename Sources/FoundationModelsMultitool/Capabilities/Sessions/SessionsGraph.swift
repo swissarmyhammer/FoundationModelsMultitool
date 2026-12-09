@@ -4,7 +4,8 @@
 //
 // The schema is in `SessionsGraphSchema.swift`, its mutations are in
 // `SessionsGraphMutations.swift`, its page query is in
-// `SessionsGraphPages.swift`, its search query is in
+// `SessionsGraphPages.swift`, its message page query is in
+// `SessionsGraphMessagePages.swift`, its search query is in
 // `SessionsGraphSearch.swift`, the `SessionImportProvenance` type is in
 // `SessionsGraphProvenance.swift`, its external session query, subscriptions
 // and mutation are in `SessionsGraphExternal.swift`, its object types are in
@@ -61,6 +62,11 @@ import Synchronization
 /// - `Query.inbox(sessionId:limit:)` gives the unread messages to a session,
 ///   the oldest first. It marks none read (D72): only the `read inbox` op of
 ///   the tool and the `updateMessage` mutation do.
+/// - `Query.messages(sessionId:filter:first:after:)` gives the unread
+///   messages to a session in pages, in the order of their delivery numbers,
+///   and marks none read. Its cursor is a keyset on the delivery number, so a
+///   read mark or a new message between two pages does not break it. The keys
+///   of its filter are the names of the fields of `Message`.
 /// - `Query.message(id:sessionId:)` gives one message to a session, read or
 ///   not read, and marks nothing. Its `isRead` is one state for the account
 ///   (``SessionsGraphMessage/isReadOnEachDevice(_:)``).

@@ -230,10 +230,27 @@ extension ReadInbox {
     static func senderSummaries(
         of messages: [SessionMessage], in directory: any SessionDirectory
     ) async throws -> [ULID: SessionSummary] {
+        try await senderSummaries(of: messages) { sender in try await directory.summary(of: sender) }
+    }
+
+    /// The summary of each session that sent one of `messages`, from a
+    /// lookup that can see only some sessions, for example the sessions that
+    /// the viewer of an endpoint call can see.
+    ///
+    /// - Parameters:
+    ///   - messages: The messages.
+    ///   - summary: Gives the summary of a session, or `nil` for a session
+    ///     that the lookup does not give.
+    /// - Returns: The summary of each sending session that the lookup gives,
+    ///   by its id.
+    /// - Throws: The error of `summary`.
+    static func senderSummaries(
+        of messages: [SessionMessage], lookingUp summary: (ULID) async throws -> SessionSummary?
+    ) async throws -> [ULID: SessionSummary] {
         var summaries: [ULID: SessionSummary] = [:]
         // A loop and not a `map`: each lookup awaits the directory.
         for case .session(let sender) in messages.map(\.from) where summaries[sender] == nil {
-            summaries[sender] = try await directory.summary(of: sender)
+            summaries[sender] = try await summary(sender)
         }
         return summaries
     }

@@ -284,6 +284,39 @@ struct SessionsGraphSender: Sendable {
 /// The `Message` object: one message that the directory delivered to a
 /// session.
 struct SessionsGraphMessage: Sendable {
+    /// The name of the type in the schema. Its page type, `MessagePage`,
+    /// comes from it.
+    static let typeName = "Message"
+
+    /// The names of the fields of the `Message` type. The schema and the
+    /// filter keys of `Query.messages` read these names, so a filter key is
+    /// always the name of a field.
+    enum FieldName {
+        /// The message id.
+        static let id = "id"
+
+        /// The session or the user that sent the message.
+        static let from = "from"
+
+        /// The session that the message went to.
+        static let to = "to"
+
+        /// The text of the message.
+        static let text = "text"
+
+        /// The message that this message answers.
+        static let inReplyTo = "inReplyTo"
+
+        /// The time the directory delivered the message.
+        static let sentAt = "sentAt"
+
+        /// The depth of the message in its chain.
+        static let chainDepth = "chainDepth"
+
+        /// The read state of the message.
+        static let isRead = "isRead"
+    }
+
     /// The id of the message, canonical: a ULID in upper case.
     let id: ToolkitID
 

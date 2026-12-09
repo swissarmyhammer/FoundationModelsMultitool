@@ -104,9 +104,10 @@ struct SessionNamesTests {
             "sessionId": ["sessionID", "session"],
         ],
         rootFields: [
-            "Query": ["message": []],
+            "Query": ["message": [], "messages": []],
             "Mutation": ["sendMessage": ["send"], "replyMessage": ["reply"], "updateMessage": ["editMessage"]],
-        ])
+        ],
+        arguments: ["Query.messages": ["after": ["cursor"]]])
 
     /// The table of the noun `externalSession`.
     private static let externalSession = NounAliasTable(

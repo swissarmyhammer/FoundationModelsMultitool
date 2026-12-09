@@ -158,7 +158,9 @@ enum SessionNames {
 
     /// The table of the noun `message`. `id` is the key of a message, so it
     /// is no alias of `inReplyTo`. `sessionId` is the session that got the
-    /// message, in `updateMessage`.
+    /// message, in `updateMessage`, `message` and `messages`. The page of
+    /// ``messagesField`` takes `cursor` for `after`, as each other page of the
+    /// endpoint does.
     static let message: NounAliasTable = {
         var table = NounAliasTable(
             singular: "message", plural: "messages",
@@ -166,8 +168,11 @@ enum SessionNames {
                 "to": ["address", "target", "recipient"], "message": ["text", "content", "body"],
                 "inReplyTo": ["messageId", "replyTo"], "fromSession": ["fromSessionId", "from_session"],
                 "sessionId": ["sessionID", "session"],
-            ])
-        table.rootFields = ["Query": [messageField: []], "Mutation": mutationFields(of: table)]
+            ],
+            arguments: ["Query.\(messagesField)": pageArguments])
+        table.rootFields = [
+            "Query": [messageField: [], messagesField: []], "Mutation": mutationFields(of: table),
+        ]
         return table
     }()
 
@@ -175,6 +180,12 @@ enum SessionNames {
     /// schema reads the name here, apart from its resolver, so a move of the
     /// field into a group of the catalog changes only this name.
     static let messageField = "message"
+
+    /// The name of the root field that gives the unread messages to a session
+    /// in pages. The schema, the resolver and the identity of the cursors read
+    /// the name here, so a move of the field into a group of the catalog
+    /// changes only this name.
+    static let messagesField = "messages"
 
     /// The table of the noun `inbox`. Only the endpoint has the parameter
     /// `sessionId`: the tool reads the inbox of the caller.

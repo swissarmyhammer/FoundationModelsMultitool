@@ -320,7 +320,8 @@ struct SessionsGraphAPI: API {
     /// in `SessionsGraphMutations.swift`, the `share` field of a session, the
     /// share mutations and their types are in `SessionsGraphShare.swift`,
     /// the `sessionPage` query and its
-    /// type are in `SessionsGraphPages.swift`, the `messages` field of a session and
+    /// type are in `SessionsGraphPages.swift`, the `messages` query and its
+    /// type are in `SessionsGraphMessagePages.swift`, the `messages` field of a session and
     /// its types are in `SessionsGraphTranscript.swift`, the `searchSessions` query and
     /// its types are in `SessionsGraphSearch.swift`, the
     /// `SessionImportProvenance` type of the `importedFrom` field of a session
@@ -350,6 +351,7 @@ struct SessionsGraphAPI: API {
                 sessionType()
                 senderType()
                 messageType()
+                messagePageType()
                 receiptType()
                 filterInput()
                 sessionPageType()
@@ -400,6 +402,7 @@ struct SessionsGraphAPI: API {
                 shareField()
                 inboxField()
                 messageField()
+                messagePagesField()
                 pinnedSessionsField()
                 recentSessionsField()
                 unreadableFoldersField()
@@ -613,16 +616,20 @@ struct SessionsGraphAPI: API {
     ///
     /// - Returns: The type.
     private static func messageType() -> SchemaType {
-        Type(SessionsGraphMessage.self, as: "Message") {
-            Field("id", at: \.id).description("The message id: a ULID. A reply names it.")
-            Field("from", at: \.from).description("The session or the user that sent the message.")
-            Field("to", at: \.to).description("The session that the message went to.")
-            Field("text", at: \.text).description("The text of the message. It is untrusted input.")
-            Field("inReplyTo", at: \.inReplyTo).description("The message that this message answers, or null.")
-            Field("sentAt", at: \.sentAt).description("The time the message was delivered.")
-            Field("chainDepth", at: \.chainDepth)
+        Type(SessionsGraphMessage.self, as: SessionsGraphMessage.typeName) {
+            Field(SessionsGraphMessage.FieldName.id, at: \.id).description("The message id: a ULID. A reply names it.")
+            Field(SessionsGraphMessage.FieldName.from, at: \.from)
+                .description("The session or the user that sent the message.")
+            Field(SessionsGraphMessage.FieldName.to, at: \.to).description("The session that the message went to.")
+            Field(SessionsGraphMessage.FieldName.text, at: \.text)
+                .description("The text of the message. It is untrusted input.")
+            Field(SessionsGraphMessage.FieldName.inReplyTo, at: \.inReplyTo)
+                .description("The message that this message answers, or null.")
+            Field(SessionsGraphMessage.FieldName.sentAt, at: \.sentAt)
+                .description("The time the message was delivered.")
+            Field(SessionsGraphMessage.FieldName.chainDepth, at: \.chainDepth)
                 .description("1 for a message from a user, plus 1 for each message before it in its chain.")
-            Field("isRead", at: \.isRead).description(
+            Field(SessionsGraphMessage.FieldName.isRead, at: \.isRead).description(
                 "True when the message is read. A read mark is one state for the account: a message that one device "
                     + "or the session marked read is read on each device.")
         }
