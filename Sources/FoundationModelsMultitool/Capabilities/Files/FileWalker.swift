@@ -196,12 +196,54 @@ enum FileWalker {
         accept: (_ absolutePath: String, _ walkRelativePath: String) -> Bool,
         build: (_ absolutePath: String, _ shownPath: String) -> Element?
     ) async -> [Element] {
+        var results: [Element] = []
+        await walkAndVisit(
+            walkRoot: walkRoot, sessionRoot: sessionRoot, roots: roots, respectGitIgnore: respectGitIgnore,
+            excludePatterns: excludePatterns, accept: accept
+        ) { absolute, shownPath in
+            if let element = build(absolute, shownPath) { results.append(element) }
+        }
+        return results
+    }
+
+    /// Walks the files under a root and gives each file that the predicate
+    /// accepts to a visitor, one at a time.
+    ///
+    /// The rules are those of
+    /// ``walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``:
+    /// the same enumeration, the same shown paths, and the same host exclude
+    /// patterns. This walk keeps no list of results: the visitor gets each
+    /// kept file in enumeration order, and keeps what it needs. Thus a caller
+    /// that keeps a bounded part of the files (the page of a glob) holds no
+    /// result for each file.
+    ///
+    /// - Parameters:
+    ///   - walkRoot: the canonical directory to enumerate.
+    ///   - sessionRoot: the canonical session root. The shown path of a file in it
+    ///     is relative to it, and the shown path of each other file is absolute.
+    ///   - roots: the roots of the session. The shown path of a file out of
+    ///     the session folder starts with the root that holds `walkRoot`.
+    ///   - respectGitIgnore: whether a present repository's ignore rules are
+    ///     honored. It does not turn off `excludePatterns`.
+    ///   - excludePatterns: the host exclude patterns, matched against the
+    ///     path relative to `sessionRoot`.
+    ///   - accept: whether to keep a file, given its absolute path and its walk-relative path.
+    ///   - visit: gets a kept file's absolute path and its shown path (see
+    ///     ``FilesGraphTreeRoot/shownPath(of:)``).
+    static func walkAndVisit(
+        walkRoot: URL,
+        sessionRoot: URL,
+        roots: [URL],
+        respectGitIgnore: Bool,
+        excludePatterns: ExcludePatterns,
+        accept: (_ absolutePath: String, _ walkRelativePath: String) -> Bool,
+        visit: (_ absolutePath: String, _ shownPath: String) -> Void
+    ) async {
         let holder = ([sessionRoot] + roots.map(canonicalDirectory)).first { root in
             relativePath(ofAbsolute: walkRoot.path, under: root.path) != nil
         }
         let root = FilesGraphTreeRoot(
             walkRoot, sessionFolder: sessionRoot, excluding: excludePatterns, heldBy: holder, joinsLetterCase: false)
-        var results: [Element] = []
         let files = await candidateFiles(
             walkRoot: walkRoot, sessionFolder: sessionRoot, respectGitIgnore: respectGitIgnore)
         for file in files {
@@ -209,10 +251,8 @@ enum FileWalker {
             guard let relativeToWalk = relativePath(ofAbsolute: absolute, under: walkRoot.path) else { continue }
             let fileRoot = root.named(asListed: file.listedWalkRoot)
             guard accept(absolute, relativeToWalk), !fileRoot.excludes(file: relativeToWalk) else { continue }
-            guard let element = build(absolute, fileRoot.shownPath(of: relativeToWalk)) else { continue }
-            results.append(element)
+            visit(absolute, fileRoot.shownPath(of: relativeToWalk))
         }
-        return results
     }
 
     /// The repository-listed files under a directory, or `nil` when no
