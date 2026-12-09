@@ -905,6 +905,16 @@ extension EditEngineTests {
         #expect(resolution.nearMisses?.first?.startLine == Self.closeFindLine)
     }
 
+    /// A find whose first and last lines are in the file, and whose middle
+    /// line is not, changes nothing: it is a no-match with near misses.
+    @Test func aFindWithOtherMiddleLinesChangesNothing() throws {
+        let content = "fn f() {\n    let a = 1;\n}\n"
+        let pair = EditEngine.Pair(find: "fn f() {\n    let z = 9;\n}", replace: "X")
+
+        let resolution = try #require(EditEngine.apply([pair], to: content).failureResolution)
+        #expect(resolution.nearMisses?.isEmpty == false, "expected a no-match, got \(resolution)")
+    }
+
     /// A find that is the text of a line applies.
     @Test func anExactFindApplies() throws {
         let pair = EditEngine.Pair(find: "beta", replace: "BETA")

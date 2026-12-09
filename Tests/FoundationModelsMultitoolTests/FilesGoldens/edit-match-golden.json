@@ -184,17 +184,59 @@
             }
         },
         {
-            "group": "anchor",
-            "name": "anchor_tolerates_interior_drift",
+            "group": "nearMiss",
+            "name": "matching_first_and_last_lines_is_no_match",
             "content": "fn f() {\n    let a = 1;\n    let b = 2;\n    let c = 3;\n}\n",
             "find": "fn f() {\n    DIFFERENT INTERIOR\n}",
             "outcome": {
-                "kind": "unique",
-                "range": {
-                    "start": 0,
-                    "end": 55
-                },
-                "rung": "anchor"
+                "kind": "noMatch",
+                "near": [
+                    {
+                        "range": {
+                            "start": 0,
+                            "end": 8
+                        },
+                        "startLine": 1,
+                        "endLine": 1,
+                        "text": "fn f() {"
+                    },
+                    {
+                        "range": {
+                            "start": 9,
+                            "end": 23
+                        },
+                        "startLine": 2,
+                        "endLine": 2,
+                        "text": "    let a = 1;"
+                    },
+                    {
+                        "range": {
+                            "start": 24,
+                            "end": 38
+                        },
+                        "startLine": 3,
+                        "endLine": 3,
+                        "text": "    let b = 2;"
+                    },
+                    {
+                        "range": {
+                            "start": 39,
+                            "end": 53
+                        },
+                        "startLine": 4,
+                        "endLine": 4,
+                        "text": "    let c = 3;"
+                    },
+                    {
+                        "range": {
+                            "start": 54,
+                            "end": 55
+                        },
+                        "startLine": 5,
+                        "endLine": 5,
+                        "text": "}"
+                    }
+                ]
             }
         },
         {

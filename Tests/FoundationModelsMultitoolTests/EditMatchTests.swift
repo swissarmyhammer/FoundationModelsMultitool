@@ -16,17 +16,19 @@ import Testing
 ///
 /// Two differences from the Rust crate are on purpose, and the fixtures that
 /// show them are not Rust output:
-/// - The Rust crate applies a fuzzy match; this port never does (coordinator
-///   decision, card ^hv04ce2). A `find` that no rung locates is a no-match
-///   whose near-misses are the lines ranked by similarity. The `nearMiss`
-///   group and `empty_find_blank_lines_no_match` show this.
+/// - The Rust crate applies a fuzzy match and a first/last-line anchor match;
+///   this port does neither, because only an exact `find` or a hashline
+///   anchor applies (coordinator decision, card ^hv04ce2). A `find` that no
+///   rung locates is a no-match whose near-misses are the lines ranked by
+///   similarity. The `nearMiss` group and `empty_find_blank_lines_no_match`
+///   show this.
 /// - Rust keeps 3 near-misses (`MAX_NEAR_MISSES`, with no source), and this
 ///   port keeps one page of `ListPaging` and counts the rest. The near list of
 ///   `anchor_non_unique_first_line` thus has each of its 6 near-misses, ranked
 ///   by similarity.
 ///
-/// Cases are grouped by rung (`exact`, `normalized`, `crlf`, `anchor`,
-/// `nearMiss`, `ambiguous`, `noMatch`, `empty`, `combined`) so each rung is
+/// Cases are grouped by rung (`exact`, `normalized`, `crlf`, `nearMiss`,
+/// `ambiguous`, `noMatch`, `empty`, `combined`) so each rung is
 /// exercised by its own fixture table, driven by one shared assertion path.
 @Suite struct EditMatchTests {
     // MARK: Golden fixture model
@@ -90,7 +92,6 @@ import Testing
         "exact": .exact,
         "normalized": .normalized,
         "unicode": .unicode,
-        "anchor": .anchor,
     ]
 
     private func assertSpan(_ actual: EditMatch.Span, matches fixture: Golden.SpanFixture, in name: String) {
@@ -153,10 +154,6 @@ import Testing
 
     @Test func crlfNormalizedFindMatchesRustFixtures() throws {
         try assertGroupParity("crlf")
-    }
-
-    @Test func anchorRungMatchesRustFixtures() throws {
-        try assertGroupParity("anchor")
     }
 
     /// A find that is only similar to a line is a no-match, and the lines
@@ -226,18 +223,16 @@ import Testing
         #expect(originalBytes(of: content, in: range) == "one\r\ntwo")
     }
 
-    @Test func anchorSpanPreservesDriftedInteriorBytes() {
+    /// A find whose first and last lines are in the file, but whose middle
+    /// lines are not, is a no-match: no rung applies lines it did not compare.
+    @Test func matchingFirstAndLastLinesWithOtherMiddleLinesIsANoMatch() {
         let content = "fn f() {\n    let a = 1;\n    let b = 2;\n    let c = 3;\n}\n"
         let find = "fn f() {\n    DIFFERENT INTERIOR\n}"
-        guard case .unique(let range, let rung) = EditMatch.findMatch(find: find, in: content) else {
-            Issue.record("expected a unique anchor match")
+        let result = EditMatch.findMatch(find: find, in: content)
+        guard case .noMatch = result else {
+            Issue.record("expected a no-match, got \(result)")
             return
         }
-        #expect(rung == .anchor)
-        #expect(
-            originalBytes(of: content, in: range)
-                == "fn f() {\n    let a = 1;\n    let b = 2;\n    let c = 3;\n}"
-        )
     }
 
     // MARK: Near-miss candidate quality
@@ -256,7 +251,7 @@ import Testing
     private static let survivingNearMissCount = 2
 
     @Test func nearMissesAreTheClosestCandidatesInDescendingOrder() {
-        // A find with no exact/normalized/anchor match must surface the
+        // A find with no exact/normalized/unicode match must surface the
         // similar lines as near-misses: ordered by non-increasing similarity,
         // capped, all with positive similarity, and the zero-similarity line
         // dropped entirely.

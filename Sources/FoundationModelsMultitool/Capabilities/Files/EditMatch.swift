@@ -11,19 +11,24 @@
 // `EditEngine` (card ^87tzkdp) consumes this layer as its recovery-ladder
 // rung, and the golden suite (`EditMatchTests`) pins it.
 //
-// Rungs 1, 2, and 4 are an algorithm-exact port of the Rust
+// Rungs 1 and 2 are an algorithm-exact port of the Rust
 // `swissarmyhammer-edit-match` crate. Golden vectors from the Rust crate
 // (`Tests/FoundationModelsMultitoolTests/FilesGoldens/edit-match-golden.json`)
 // pin them.
 //
-// Two differences are on purpose:
+// Three differences are on purpose (coordinator decision, card ^hv04ce2:
+// only an exact `find` or a hashline anchor applies):
 // - The Rust crate also applies a fuzzy match: a line whose similarity
-//   passes an accept threshold and a margin over the next line. Those numbers
-//   have no source but the Rust crate, so this port has no fuzzy match (coordinator decision,
-//   card ^hv04ce2). A `find` that no rung locates is a no-match, with the
-//   lines ranked by their similarity to the `find` as near-misses. The model
-//   then sends an exact `find` or a hashline anchor. The golden vectors of
-//   the groups `nearMiss` and `empty` that show this are not Rust output.
+//   passes an accept threshold and a margin over the next line. Those
+//   numbers have no source but the Rust crate, so this port has no fuzzy
+//   match.
+// - The Rust crate also applies an anchor match: the first and last lines of
+//   the `find`, with the lines between them not compared. That match is not
+//   exact, so this port does not have it.
+//   A `find` that no rung locates is a no-match, with the lines ranked by
+//   their similarity to the `find` as near-misses. The model then sends an
+//   exact `find` or a hashline anchor. The golden vectors of the groups
+//   `nearMiss` and `empty` that show this are not Rust output.
 // - The Rust crate keeps 3 near-misses (`MAX_NEAR_MISSES`, with no source),
 //   and a no-match verdict here keeps one page of `ListPaging` and counts
 //   the rest, because a cut is never silent. The near list of the golden
@@ -37,10 +42,11 @@ import FoundationModelsExtras
 ///
 /// When an `edit files` operation supplies a bare-string `find` (not a hashline
 /// anchor), that string is a *description* of a span, not a byte-exact copy: the
-/// model may have dropped indentation, normalized line endings, or paraphrased
-/// an interior line. ``findMatch(find:in:)`` resolves such a description to a
-/// concrete byte span in the original content by climbing a four-rung ladder and
-/// stopping at the first rung that gives a verdict:
+/// model may have dropped indentation, normalized line endings, or typed ASCII
+/// in place of typographic punctuation. ``findMatch(find:in:)`` resolves such a
+/// description to a concrete byte span in the original content by climbing a
+/// three-rung ladder and stopping at the first rung that gives a verdict. Each
+/// rung is an exact match after a fixed normalization:
 ///
 /// 1. ``Rung/exact`` — literal substring match.
 /// 2. ``Rung/normalized`` — match after normalizing line endings and trailing
@@ -50,8 +56,8 @@ import FoundationModelsExtras
 ///    punctuation (smart quotes, en/em dashes, exotic spaces) to their ASCII
 ///    forms, so an ASCII-authored `find` resolves against content that carries
 ///    typographic punctuation. Fires only after ``Rung/normalized`` has descended.
-/// 4. ``Rung/anchor`` — match the unique first and last lines of `find` and span
-///    the region between them, tolerating interior drift.
+///    It is an exact match after a fixed fold, the same kind of rule as
+///    ``Rung/normalized``: each line must be equal after the fold and the trim.
 ///
 /// When no rung gives a verdict, the result is
 /// ``MatchResult/noMatch(near:notShown:)``: each line of the content, ranked by
@@ -59,12 +65,13 @@ import FoundationModelsExtras
 /// applies, however similar it is: the caller sends an exact `find` or a
 /// hashline anchor.
 ///
-/// Rungs 1, 2, and 4 are an algorithm-exact port of the Rust
+/// Rungs 1 and 2 are an algorithm-exact port of the Rust
 /// `swissarmyhammer-edit-match` crate, and golden vectors generated from the
 /// Rust crate
 /// (`Tests/FoundationModelsMultitoolTests/FilesGoldens/edit-match-golden.json`)
-/// pin them. The Rust crate also has a fifth, fuzzy rung that applies a
-/// similar line; this port does not have it. The ``Rung/unicode`` rung is a
+/// pin them. The Rust crate also has an anchor rung that applies a span whose
+/// middle lines it does not compare, and a fuzzy rung that applies a similar
+/// line; this port has neither, because neither match is exact. The ``Rung/unicode`` rung is a
 /// deliberate extension **beyond** the Rust crate — it ports the grok/codex
 /// `apply_patch` pass-4 confusable matcher. It folds confusables only and
 /// leaves the ported rungs untouched, so the golden vectors remain
@@ -84,12 +91,10 @@ enum EditMatch {
         case normalized
         /// Match after additionally folding confusable typographic punctuation
         /// (smart quotes, en/em dashes, exotic spaces) to ASCII before the
-        /// whitespace-normalized line comparison. A deliberate extension beyond
-        /// the Rust crate; see the type-level discussion.
+        /// whitespace-normalized line comparison. It is an exact match after
+        /// a fixed fold, like ``normalized``. A deliberate extension beyond the
+        /// Rust crate; see the type-level discussion.
         case unicode
-        /// Match keyed on the unique first and last lines of `find`, spanning the
-        /// (possibly drifted) interior between them.
-        case anchor
     }
 
     /// A located span in the original content.
@@ -131,8 +136,8 @@ enum EditMatch {
 
     /// Run the literal-find recovery ladder, returning the first unique match.
     ///
-    /// Climbs the ladder (``Rung/exact`` → ``Rung/normalized`` → ``Rung/unicode``
-    /// → ``Rung/anchor``) and stops at the first rung that produces a definite
+    /// Climbs the ladder (``Rung/exact`` → ``Rung/normalized`` →
+    /// ``Rung/unicode``) and stops at the first rung that produces a definite
     /// verdict, so a higher rung is always preferred over a lower one. When no
     /// rung gives a verdict, the lines most similar to `find` are the
     /// near-misses of a no-match. Pure: `(find, content)` in, ``MatchResult``
@@ -214,7 +219,6 @@ enum EditMatch {
         LadderRung(rung: .exact, locate: locateExact),
         LadderRung(rung: .normalized, locate: locateNormalized),
         LadderRung(rung: .unicode, locate: locateUnicode),
-        LadderRung(rung: .anchor, locate: locateAnchor),
     ]
 
     // MARK: Rung 1 — exact
@@ -404,40 +408,6 @@ enum EditMatch {
         default:
             return .ambiguous(candidates: matchedRanges.map { span(of: contentBytes, range: $0) })
         }
-    }
-
-    // MARK: Rung 4 — anchor
-
-    /// Rung 4 — first/last-line anchor match; `nil` to descend.
-    ///
-    /// Requires `find` to have at least two non-empty anchor lines. The first
-    /// normalized line of `find` must occur on exactly one content line, the
-    /// last on exactly one content line strictly after it; the span runs from the
-    /// start of the first to the end of the last, covering any interior drift.
-    ///
-    /// - Parameters:
-    ///   - contentBytes: the original content's UTF-8 bytes.
-    ///   - find: the description to locate.
-    ///   - rung: the rung tag to stamp onto a match.
-    /// - Returns: a verdict, or `nil` to descend to the next rung.
-    private static func locateAnchor(contentBytes: [UInt8], find: String, rung: Rung) -> MatchResult? {
-        let findNormalized = trimmingTrailingEmpty(lines(of: find).map(normalize))
-        guard findNormalized.count >= minimumAnchorLineCount,
-            let first = findNormalized.first, let last = findNormalized.last,
-            !first.isEmpty, !last.isEmpty
-        else { return nil }
-
-        let contentLines = physicalLines(in: contentBytes)
-        let contentNormalized = contentLines.map { normalize(text(of: contentBytes, in: $0)) }
-        let firstHits = contentNormalized.indices.filter { contentNormalized[$0] == first }
-        let lastHits = contentNormalized.indices.filter { contentNormalized[$0] == last }
-        guard firstHits.count == 1, lastHits.count == 1 else { return nil }
-
-        let startIndex = firstHits[0]
-        let endIndex = lastHits[0]
-        guard endIndex > startIndex else { return nil }
-        let range = contentLines[startIndex].lowerBound..<contentLines[endIndex].upperBound
-        return .unique(range: range, rung: rung)
     }
 
     // MARK: Near-misses
@@ -759,10 +729,6 @@ enum EditMatch {
     }
 
     // MARK: Private constants
-
-    /// The minimum count of normalized `find` lines the anchor rung requires:
-    /// a first line and a last line, so the two anchors are distinct lines.
-    private static let minimumAnchorLineCount = 2
 
     /// The UTF-8 byte for a line feed (`\n`).
     private static let newlineByte: UInt8 = 0x0A
