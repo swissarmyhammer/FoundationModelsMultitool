@@ -283,13 +283,19 @@ struct UnknownCallerTests {
     /// The input of each shape.
     private static let shapeInput = #"{id: "probe", url: "https://example.com/mcp", enabled: false}"#
 
+    /// The document of a query `Q` and a mutation `M` that adds the server `probe`, on the package endpoint.
+    private static let queryAndMutationPackage =
+        "query Q { cursor } mutation M { addMCPServer(input: \(shapeInput)) { id } }"
+
+    /// The document of a query `Q` and a mutation `M` that adds the server `probe`, on the composed endpoint.
+    private static let queryAndMutationComposed =
+        "query Q { mcpServers { cursor } } mutation M { mcpServers { add(input: \(shapeInput)) { id } } }"
+
     /// The shapes of a document of an unknown caller.
     static let shapes = [
         Shape(
             name: "a document with a query and a mutation that names the mutation",
-            package: "query Q { cursor } mutation M { addMCPServer(input: \(shapeInput)) { id } }",
-            composed:
-                "query Q { mcpServers { cursor } } mutation M { mcpServers { add(input: \(shapeInput)) { id } } }",
+            package: queryAndMutationPackage, composed: queryAndMutationComposed,
             operationName: "M", variables: [:], codes: [unknownCaller]),
         Shape(
             name: "a mutation in a fragment",
@@ -338,13 +344,10 @@ struct UnknownCallerTests {
             switch path {
             case .package:
                 try await probe.package.execute(
-                    query: "query Q { cursor } mutation M { addMCPServer(input: \(shapeInput)) { id } }",
-                    variables: [:], operationName: operationName, viewer: nil)
+                    query: queryAndMutationPackage, variables: [:], operationName: operationName, viewer: nil)
             case .composed:
                 try await ComposedGraphQLEndpoint(groups: [probe.group]).execute(
-                    query: "query Q { mcpServers { cursor } } "
-                        + "mutation M { mcpServers { add(input: \(shapeInput)) { id } } }",
-                    variables: [:], operationName: operationName, viewer: nil)
+                    query: queryAndMutationComposed, variables: [:], operationName: operationName, viewer: nil)
             }
         return Outcome(codes: try GraphQLReply(json: json).codes, applied: try await probe.applied())
     }
