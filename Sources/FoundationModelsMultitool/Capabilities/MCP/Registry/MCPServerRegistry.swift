@@ -200,7 +200,14 @@ public actor MCPServerRegistry {
     /// The one searcher of the servers (`MCPServerSearch`). It is kept, and each search
     /// (``searchPage(query:filter:first:after:)``) first updates it to the stored servers; an
     /// update with no changed server does nothing.
-    private let searcher = MetadataSearcher<MCPServerMetadata>(items: [], mode: .retrieval)
+    ///
+    /// The servers have a Trash, so the searcher has the noun of the list
+    /// operation (`nouns:`). A search that asks for the Trash gets
+    /// `INVALID_QUERY` with the corrective of FoundationModelsExtras
+    /// (`Trash.searchCorrective(nouns:)`). The corrective tells the caller to
+    /// use `list mcp servers` with `is:trashed`.
+    private let searcher = MetadataSearcher<MCPServerMetadata>(
+        items: [], mode: .retrieval, nouns: ListMCPServers.noun)
 
     /// Makes a registry over the storage of a host.
     ///
@@ -264,7 +271,9 @@ public actor MCPServerRegistry {
     ///   - after: The cursor of the page before, or `nil`.
     /// - Returns: The page of the registry search.
     /// - Throws: The errors of `MetadataSearcher.searchPage` (`INVALID_CURSOR`,
-    ///   `INVALID_PAGE_SIZE`) and an error of the storage.
+    ///   `INVALID_PAGE_SIZE`, and `INVALID_QUERY` with the Trash corrective for
+    ///   a query or a filter that asks for the Trash) and an error of the
+    ///   storage.
     func searchPage(
         query: FoundationModelsMetadataRegistry.SearchQuery, filter: FoundationModelsMetadataRegistry.SearchQuery?,
         first: Int?, after: String?

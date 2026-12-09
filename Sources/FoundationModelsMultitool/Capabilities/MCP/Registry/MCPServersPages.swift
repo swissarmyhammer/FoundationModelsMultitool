@@ -160,7 +160,8 @@ enum MCPServerSearch {
     /// the endpoint.
     static let filterText =
         "Optional. A query that only tests: a server that does not match it is not in the result, and its "
-        + "words do not rank. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of "
+        + "words do not rank. INVALID_QUERY for a filter that does not parse, or for a query or a filter "
+        + "that asks for the Trash (the Trash is list mcp servers with is:trashed). INVALID_CURSOR for a cursor of "
         + "another query or filter."
 
     /// One page of the servers that match `query` and `filter`, the best match
@@ -176,7 +177,8 @@ enum MCPServerSearch {
     /// - Returns: The page, with `total` and one row of the unified search for
     ///   each server.
     /// - Throws: `SearchQueryError` (`INVALID_QUERY`) for a query or a filter that
-    ///   does not parse, `PageError` (`INVALID_CURSOR`) for a cursor of another
+    ///   does not parse or that asks for the Trash (with the Trash corrective),
+    ///   `PageError` (`INVALID_CURSOR`) for a cursor of another
     ///   query, filter or list and (`INVALID_PAGE_SIZE`) for a size below 1, and
     ///   an error of the storage.
     static func page(
