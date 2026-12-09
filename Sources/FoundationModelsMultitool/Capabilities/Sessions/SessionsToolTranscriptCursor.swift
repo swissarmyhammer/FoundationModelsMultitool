@@ -11,14 +11,14 @@
 // cursor.
 //
 // A cursor of a message depends on the next message: its entry id, else its
-// kind, its date, its author, its title and its text, together with the
-// message before it in the transcript. Thus an equal message at another place
-// does not pass the check, unless the message before it is equal too. A cursor
-// of a turn depends on the last turn that the page gives and on the turn before
-// it: their full text. A new record of the session does not change them. The
-// time of an entry is not in the check: the host can give each entry the date
-// of the whole session, which changes at each new record. The next turn is not
-// complete when the read stops.
+// kind, its author, its title and its text, together with the message before
+// it in the transcript. Thus an equal message at another place does not pass
+// the check, unless the message before it is equal too. A cursor of a turn
+// depends on the last turn that the page gives and on the turn before it:
+// their full text. A new record of the session does not change them. The date
+// of a message and the time of an entry are not in a check: the host can give
+// each message and each entry the date of the whole session, which changes at
+// each new record. The next turn is not complete when the read stops.
 
 import Foundation
 import FoundationModelsExtras
@@ -204,14 +204,14 @@ struct TranscriptCursor: Sendable, Equatable {
     /// The facts of a message that a check reads.
     ///
     /// - Parameter message: The message.
-    /// - Returns: Its entry id, else its kind, its date, its author, its title
-    ///   and its text.
+    /// - Returns: Its entry id, else its kind, its author, its title and its
+    ///   text. Not its date: the host can give each message the date of the
+    ///   whole session.
     private static func facts(of message: SessionTranscriptMessage) -> String {
         if let entryID = message.entryID {
             return "entry \(entryID)"
         }
-        let date = message.date.map { "\($0.timeIntervalSinceReferenceDate)" }
-        return [message.kind.rawValue, date ?? "", message.author ?? "", message.title ?? "", message.text]
+        return [message.kind.rawValue, message.author ?? "", message.title ?? "", message.text]
             .joined(separator: "\n")
     }
 
