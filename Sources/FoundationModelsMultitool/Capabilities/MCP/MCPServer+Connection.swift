@@ -428,11 +428,6 @@ extension MCPServer {
         transportFactory = factory
     }
 
-    /// Whether this server has a factory for a ``reconnect()``.
-    var hasTransportFactory: Bool {
-        transportFactory != nil
-    }
-
     /// Whether the user turned this server off: it is `.disconnected` by a
     /// ``disconnect(refusing:)``, and no connect started after it.
     var isTurnedOff: Bool {

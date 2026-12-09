@@ -426,7 +426,7 @@ public actor MCPServerRegistry {
     func update(
         named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
     ) async throws -> MCPServerEntry {
-        try await editing(named: name, with: update, references: references).entry
+        try await edit(named: name, with: update, references: references).entry
     }
 
     /// The result of one change: the server after it, and whether the
@@ -441,8 +441,8 @@ public actor MCPServerRegistry {
         let givesNewSettings: Bool
     }
 
-    /// Does ``update(named:with:references:)``, and also tells if the change
-    /// gave the server new settings.
+    /// Changes one server as ``update(named:with:references:)`` does, and
+    /// also tells if the change gave the server new settings.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
@@ -451,13 +451,13 @@ public actor MCPServerRegistry {
     /// - Returns: The server after the change, and whether it has new
     ///   settings.
     /// - Throws: What ``update(named:with:references:)`` throws.
-    func editing(
+    func edit(
         named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
     ) async throws -> Edit {
         try await oneAtATime { try await self.updateNow(named: name, with: update, references: references) }
     }
 
-    /// The work of ``editing(named:with:references:)``, which
+    /// The work of ``edit(named:with:references:)``, which
     /// ``oneAtATime(_:)`` runs.
     ///
     /// - Parameters:

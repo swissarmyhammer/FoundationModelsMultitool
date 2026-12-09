@@ -52,8 +52,10 @@ public protocol MCPServerConnections: Sendable {
     func changes() -> AsyncStream<String>
 
     /// Starts a new connect of one server in each live session where its
-    /// connection is faulted or disconnected. The call does not wait for the
-    /// connect.
+    /// connection is faulted or disconnected. A server whose settings an
+    /// edit took away (see ``edit(_:to:)``) gets no connect: a call of one of
+    /// its tools is refused with ``MCPServerDisabledRefusal/editedCode``. The
+    /// call does not wait for the connect.
     ///
     /// - Parameter server: The name of the server.
     func reconnect(_ server: String) async
@@ -112,8 +114,14 @@ public protocol MCPServerConnections: Sendable {
     /// a server whose `entry` is on connects again with the new settings,
     /// and a later enable of a server that is off connects it with them.
     /// When it is false, the server is disconnected in the live sessions,
-    /// and a call of one of its tools is refused with
-    /// ``MCPServerDisabledRefusal/editedCode``.
+    /// a call of one of its tools is refused with
+    /// ``MCPServerDisabledRefusal/editedCode``, and a later ``reconnect(_:)``
+    /// does not connect it: a new session has it.
+    ///
+    /// A server of the name that a trash took out of a live session loses
+    /// its old settings too, and a later restore of its record does not
+    /// connect it: its calls are refused with
+    /// ``MCPServerDisabledRefusal/editedCode``, and a new session has it.
     ///
     /// - Parameters:
     ///   - server: The name of the server in the live sessions: its name

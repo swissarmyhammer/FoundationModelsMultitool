@@ -19,14 +19,18 @@
 //   until a restore of the same record of the Trash takes the mark off;
 // - `enable mcp server`, and `restore mcp server` of a server that is on,
 //   start a new connect in each session where the server is faulted or
-//   disconnected, and the refresher puts the verbs back;
+//   disconnected, and the refresher puts the verbs back. A server whose
+//   settings an edit took away gets no connect: its calls are refused with
+//   `MCP_SERVER_EDITED`;
 // - an edit of the transport or of a secret of a server gives each session
 //   its new settings, through the maker of the host
 //   (`init(logger:transports:)`): a server that is on connects again with
 //   them, and a server that is off connects with them at its enable. With no
 //   maker, the edit disconnects the server, a later call is refused with
-//   `MCP_SERVER_EDITED`, and a new session has the server. No connection,
-//   and no reference of the port, keeps the old settings.
+//   `MCP_SERVER_EDITED`, and a new session has the server. A trashed server
+//   of the name loses its old settings too, and a restore of its record is
+//   refused in the same way. No connection, and no reference of the port,
+//   keeps the old settings.
 //
 // The port holds the servers and no copy of their state: each read asks the
 // server. It keeps the task of each new connect, so that a disable and the
@@ -48,6 +52,10 @@ public final class MCPSessionConnections: MCPServerConnections {
     public typealias TransportFactoryMaker = @Sendable (MCPServerEntry) -> TransportFactory
 
     /// The connected servers of each session.
+    ///
+    /// A change takes this lock alone, or inside the lock of ``reconnects``
+    /// (the check of a new connect). Code that holds this lock takes no
+    /// other lock.
     private let sessions = Mutex<[ULID: [MCPServer]]>([:])
 
     /// The task of the last new connect of each server that an enable
@@ -66,6 +74,17 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// A change takes this lock only inside the lock of ``reconnects``, so a
     /// trash and the start of a new connect cannot both win.
     private let trashMarks = Mutex<[String: Set<ObjectIdentifier>]>([:])
+
+    /// The servers whose settings an edit took away, by their identity: a
+    /// server of a session on a port with no maker, and a server that a
+    /// trash marked when an edit or an add with a secret changed the
+    /// settings of its name. A new connect never connects such a server: a
+    /// later enable or restore refuses its calls with
+    /// ``MCPServerDisabledRefusal/editedCode``, and a new session has the
+    /// server. An edit through the maker takes the mark off. A server leaves
+    /// the marks when its session detaches or an attach replaces it. Code
+    /// takes this lock alone.
+    private let editMarks = Mutex<Set<ObjectIdentifier>>([])
 
     /// The subscribers of ``changes()``.
     private let subscribers = Mutex<[UUID: AsyncStream<String>.Continuation]>([:])
@@ -142,7 +161,7 @@ public final class MCPSessionConnections: MCPServerConnections {
     public func attach(_ servers: [MCPServer], to session: ULID) {
         let old = sessions.withLock { sessions in sessions.updateValue(servers, forKey: session) ?? [] }
         let kept = Set(servers.map(ObjectIdentifier.init))
-        unmark(old.map(ObjectIdentifier.init).filter { !kept.contains($0) })
+        forget(old.map(ObjectIdentifier.init).filter { !kept.contains($0) })
         publish(namesOf: old + servers)
     }
 
@@ -154,7 +173,7 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// - Parameter session: The session.
     public func detach(session: ULID) async {
         let old = sessions.withLock { sessions in sessions.removeValue(forKey: session) ?? [] }
-        unmark(old.map(ObjectIdentifier.init))
+        forget(old.map(ObjectIdentifier.init))
         for server in old {
             await endReconnect(of: server)
         }
@@ -194,8 +213,10 @@ public final class MCPSessionConnections: MCPServerConnections {
     }
 
     /// Starts a new connect of one server in each session where it is
-    /// faulted or disconnected, and where no trash marked it. The call does
-    /// not wait for the connect. The start and the end of each connect give
+    /// faulted or disconnected, and where no trash marked it. A server whose
+    /// settings an edit took away gets no connect: its calls are refused
+    /// with ``MCPServerDisabledRefusal/editedCode``. The call does not wait
+    /// for the connect. The start and the end of each connect give
     /// the name of the server on
     /// ``changes()``. A connect that fails is reported to the logger, and
     /// the server keeps the state of the failure, which
@@ -207,17 +228,16 @@ public final class MCPSessionConnections: MCPServerConnections {
     }
 
     /// Starts a new connect of each server that is faulted or disconnected,
-    /// and that no trash marked. A server with no factory, after an edit on
-    /// a port with no maker, gets no connect: it keeps the refusal of the
-    /// edit.
+    /// and that no trash marked. A server whose settings an edit took away
+    /// (``editMarks``) gets no connect: its calls are refused with
+    /// ``MCPServerDisabledRefusal/editedCode``.
     ///
     /// - Parameters:
     ///   - servers: The servers.
     ///   - name: The name of the servers.
     private func reconnect(_ servers: [MCPServer], named name: String) async {
         for connected in servers {
-            guard await connected.hasTransportFactory else {
-                // An edit on a port with no maker took the factory away.
+            guard !editMarks.withLock({ $0.contains(ObjectIdentifier(connected)) }) else {
                 await refuseAfterEdit(connected, named: name)
                 continue
             }
@@ -250,8 +270,29 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// - Parameter name: The name of the servers.
     /// - Returns: The servers.
     private func unmarked(named name: String) -> [MCPServer] {
+        partition(named: name).unmarked
+    }
+
+    /// The servers with a name in each session that a trash marked.
+    ///
+    /// - Parameter name: The name of the servers.
+    /// - Returns: The servers.
+    private func trashed(named name: String) -> [MCPServer] {
+        partition(named: name).marked
+    }
+
+    /// The servers with a name in each session, split by the marks of each
+    /// trash.
+    ///
+    /// - Parameter name: The name of the servers.
+    /// - Returns: The servers that a trash marked, and the others.
+    private func partition(named name: String) -> (marked: [MCPServer], unmarked: [MCPServer]) {
         let marked = reconnects.withLock { _ in trashMarks.withLock { Self.marked(in: $0) } }
-        return attached(named: name).flatMap(\.servers).filter { !marked.contains(ObjectIdentifier($0)) }
+        let servers = attached(named: name).flatMap(\.servers)
+        return (
+            servers.filter { marked.contains(ObjectIdentifier($0)) },
+            servers.filter { !marked.contains(ObjectIdentifier($0)) }
+        )
     }
 
     /// Disconnects each server: first ends its new connect, then closes its
@@ -345,13 +386,15 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// server is on: a server whose connect a fault or a cancel ended
     /// connects again too.
     ///
-    /// A server that a trash marked does not change: it keeps the settings
-    /// of its record of the Trash.
+    /// A server that a trash marked loses its factory and gets the mark of
+    /// an edit (``editMarks``): the reference of its record can give a new
+    /// secret value now, so a restore of the record does not connect it.
     ///
     /// - Parameters:
     ///   - server: The name of the server in the sessions.
     ///   - entry: The server after the change.
     public func edit(_ server: String, to entry: MCPServerEntry) async {
+        await forgetTheSettings(of: trashed(named: server))
         for connected in unmarked(named: server) {
             await endReconnect(of: connected)
             guard let transports else {
@@ -362,11 +405,23 @@ public final class MCPSessionConnections: MCPServerConnections {
                 await connected.disconnect()
             }
             await connected.replaceTransportFactory(with: transports(entry))
+            _ = editMarks.withLock { $0.remove(ObjectIdentifier(connected)) }
             if entry.enabled {
                 startReconnect(of: connected, named: server)
             }
         }
         publish(names: [server])
+    }
+
+    /// Takes the factory away from each server, and marks it: no new
+    /// connect connects it again (see ``editMarks``).
+    ///
+    /// - Parameter servers: The servers.
+    private func forgetTheSettings(of servers: [MCPServer]) async {
+        for connected in servers {
+            await connected.replaceTransportFactory(with: nil)
+            _ = editMarks.withLock { $0.insert(ObjectIdentifier(connected)) }
+        }
     }
 
     /// Ends one server after an edit on a port with no maker: a server that
@@ -384,7 +439,7 @@ public final class MCPSessionConnections: MCPServerConnections {
         } else {
             await connected.disconnect(refusing: refusal)
         }
-        await connected.replaceTransportFactory(with: nil)
+        await forgetTheSettings(of: [connected])
     }
 
     /// The servers that a trash marked, of each record.
@@ -393,6 +448,15 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// - Returns: The identities of the servers.
     private static func marked(in marks: [String: Set<ObjectIdentifier>]) -> Set<ObjectIdentifier> {
         marks.values.reduce(into: Set()) { $0.formUnion($1) }
+    }
+
+    /// Takes each mark off servers that leave the port: the marks of each
+    /// trash and the marks of an edit.
+    ///
+    /// - Parameter ids: The identities of the servers.
+    private func forget(_ ids: [ObjectIdentifier]) {
+        unmark(ids)
+        editMarks.withLock { $0.subtract(ids) }
     }
 
     /// Takes the marks of each trash off some servers, and drops a record

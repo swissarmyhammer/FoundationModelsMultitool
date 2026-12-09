@@ -75,6 +75,11 @@ extension MCPServerRegistry {
     /// secret port. The entry, the storage and the change hold only the
     /// references.
     ///
+    /// A new secret value changes what the references of the name give, so
+    /// after the add the live sessions get the new settings of the name
+    /// (``MCPServerConnections/edit(_:to:)``): a server of the name that a
+    /// trash took out keeps no old secret.
+    ///
     /// The registry checks the server with the references of the name scheme
     /// before it stores a value, so a refused server stores no secret.
     ///
@@ -89,7 +94,11 @@ extension MCPServerRegistry {
     public func add(_ entry: MCPServerEntry, secrets: [MCPSecretKey: String]) async throws -> MCPServerEntry {
         try await validate(try entry.setting(references: entry.schemeReferences(of: secrets.keys)))
         let references = try await storeSecrets(secrets, server: entry.name)
-        return try await add(try entry.setting(references: references))
+        let added = try await add(try entry.setting(references: references))
+        if !references.isEmpty {
+            await connections.edit(added.name, to: added)
+        }
+        return added
     }
 
     /// Changes one server, and first stores each secret value through the
