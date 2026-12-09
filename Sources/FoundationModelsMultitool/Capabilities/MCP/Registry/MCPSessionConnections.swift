@@ -14,7 +14,9 @@
 //   `SurfaceRefresher` of the session takes its verbs off the surface at the
 //   next submission boundary;
 // - `trash mcp server` disconnects the server in the same way, and a later
-//   call is refused with `MCP_SERVER_TRASHED`;
+//   call is refused with `MCP_SERVER_TRASHED`. The port marks the server: no
+//   new connect connects it again, also when a new server gets its name,
+//   until a restore of the same server takes the mark off;
 // - `enable mcp server`, and `restore mcp server` of a server that is on,
 //   start a new connect in each session where the server is faulted or
 //   disconnected, and the refresher puts the verbs back.
@@ -38,6 +40,13 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// The task of the last new connect of each server that an enable
     /// started, by the identity of the server.
     private let reconnects = Mutex<[ObjectIdentifier: Task<Void, Never>]>([:])
+
+    /// The servers that a trash disconnected, by their identity. A new
+    /// connect never connects one of them: only a restore of the same server
+    /// (``restore(_:enabled:)``) takes the mark off. Thus a new server with
+    /// the name, and its enable, cannot connect the trashed server, its
+    /// program or its secret again.
+    private let trashed = Mutex<Set<ObjectIdentifier>>([])
 
     /// The subscribers of ``changes()``.
     private let subscribers = Mutex<[UUID: AsyncStream<String>.Continuation]>([:])
@@ -103,6 +112,7 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// - Parameter session: The session.
     public func detach(session: ULID) async {
         let old = sessions.withLock { sessions in sessions.removeValue(forKey: session) ?? [] }
+        trashed.withLock { $0.subtract(old.map(ObjectIdentifier.init)) }
         for server in old {
             await endReconnect(of: server)
         }
@@ -142,7 +152,8 @@ public final class MCPSessionConnections: MCPServerConnections {
     }
 
     /// Starts a new connect of one server in each session where it is
-    /// faulted or disconnected. The call does not wait for the connect. The
+    /// faulted or disconnected, and not trashed. The call does not wait for
+    /// the connect. The
     /// start and the end of each connect give the name of the server on
     /// ``changes()``. A connect that fails is reported to the logger, and
     /// the server keeps the state of the failure, which
@@ -150,7 +161,9 @@ public final class MCPSessionConnections: MCPServerConnections {
     ///
     /// - Parameter server: The name of the server.
     public func reconnect(_ server: String) async {
-        for connected in attached(named: server).flatMap(\.servers) {
+        let marked = trashed.withLock { $0 }
+        let servers = attached(named: server).flatMap(\.servers)
+        for connected in servers where !marked.contains(ObjectIdentifier(connected)) {
             switch await connected.state {
             case .faulted, .disconnected:
                 startReconnect(of: connected, named: server)
@@ -172,10 +185,34 @@ public final class MCPSessionConnections: MCPServerConnections {
     ///   - refusal: The refusal of a later call of a tool of the server.
     public func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async {
         for connected in attached(named: server).flatMap(\.servers) {
+            if refusal.cause == .trashed {
+                trashed.withLock { _ = $0.insert(ObjectIdentifier(connected)) }
+            }
             await endReconnect(of: connected)
             await connected.disconnect(refusing: refusal)
         }
         publish(names: [server])
+    }
+
+    /// Puts back one server that a trash disconnected, after a restore of
+    /// the same server: it takes the mark of the trash off each server of the
+    /// name. Then a server that is on starts a new connect, and a server that
+    /// is off stays disconnected; a later call of one of its tools is refused
+    /// with the refusal of a disable, with no new teardown.
+    ///
+    /// - Parameters:
+    ///   - server: The name of the server.
+    ///   - enabled: The switch of the server.
+    public func restore(_ server: String, enabled: Bool) async {
+        let servers = attached(named: server).flatMap(\.servers)
+        trashed.withLock { $0.subtract(servers.map(ObjectIdentifier.init)) }
+        guard !enabled else {
+            await reconnect(server)
+            return
+        }
+        for connected in servers {
+            await connected.replaceOffRefusal(with: MCPServerDisabledRefusal(server: server))
+        }
     }
 
     /// Starts and keeps the task of a new connect of one server. The task

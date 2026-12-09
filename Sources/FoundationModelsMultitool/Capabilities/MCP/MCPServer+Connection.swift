@@ -403,6 +403,17 @@ extension MCPServer {
         emitCatalogSnapshot()
     }
 
+    /// Replaces the refusal of a server that the user turned off, with no new
+    /// teardown and no snapshot: for example the refusal of a trash with the
+    /// refusal of a disable, when a restore puts back a server that is off.
+    /// A server that is not turned off does not change.
+    ///
+    /// - Parameter refusal: The refusal that each later call gets.
+    func replaceOffRefusal(with refusal: any CodedError) {
+        guard isTurnedOff else { return }
+        offRefusal = refusal
+    }
+
     /// Whether the user turned this server off: it is `.disconnected` by a
     /// ``disconnect(refusing:)``, and no connect started after it.
     var isTurnedOff: Bool {

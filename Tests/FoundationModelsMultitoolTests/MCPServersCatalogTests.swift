@@ -67,6 +67,23 @@ struct MCPServersCatalogTests {
             disconnects.withLock { $0.map(\.refusal.server) }
         }
 
+        /// The switch of the server of each restore, in order.
+        private let restores = Mutex<[(server: String, enabled: Bool)]>([])
+
+        /// The switch of the server of each restore.
+        var restoredSwitches: [Bool] {
+            restores.withLock { $0.map(\.enabled) }
+        }
+
+        /// Records the restore.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server.
+        ///   - enabled: The switch of the server.
+        func restore(_ server: String, enabled: Bool) async {
+            restores.withLock { $0.append((server, enabled)) }
+        }
+
         /// The code of the refusal of each disconnect.
         var refusalCodes: [String] {
             disconnects.withLock { $0.map(\.refusal.code) }
@@ -674,7 +691,7 @@ struct MCPServersCatalogTests {
         #expect(reply.codes == [PageError.invalidCursor.code])
     }
 
-    @Test("the texts of the switch say that an enable applies to later sessions, and a disable and a trash disconnect now")
+    @Test("the texts of the switch say that an enable applies to later sessions, and a disable disconnects now")
     func theTextsOfTheSwitchSayWhatTheyApplyTo() throws {
         let setup = try Setup([])
         let ops: Set = ["add mcp server", "edit mcp server", "enable mcp server", "disable mcp server"]
@@ -692,7 +709,7 @@ struct MCPServersCatalogTests {
         let editedEnabled = try #require(edit.parameters.first { $0.name == "enabled" }).description
         #expect(editedEnabled.contains("start after the change"), "text: \(editedEnabled)")
         #expect(editedEnabled.contains("disconnects it from each session that runs now"), "text: \(editedEnabled)")
-        #expect(trash.description.contains("Each session that runs now disconnects the server at once."))
+        #expect(trash.description.contains("each session that runs now disconnects the server at once."))
     }
 
     @Test("edit mcp server and updateMCPServer add and remove only the named tags")

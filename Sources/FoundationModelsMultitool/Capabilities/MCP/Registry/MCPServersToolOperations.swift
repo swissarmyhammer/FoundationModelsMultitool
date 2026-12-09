@@ -422,8 +422,8 @@ extension EditMCPServer {
     verb: "trash", noun: "mcp server",
     description: """
         Move one MCP server with all its settings from this Mac to the Trash. It deletes nothing: restore mcp \
-        server puts it back. To keep it in the list, use disable mcp server. Each session that runs now disconnects \
-        the server at once.
+        server puts it back. To keep it in the list, use disable mcp server. When the host gives its running \
+        sessions, each session that runs now disconnects the server at once.
         """, facts: [.change, .network], exposure: .both)
 struct TrashMCPServer {
     /// The name of the server.
@@ -453,7 +453,8 @@ extension TrashMCPServer {
     description: """
         Put one MCP server back from the Trash, at its old place in the list. Give trashID when the Trash has more \
         than one record of the name. When the host gives its running sessions and the server is on, a session that \
-        runs now and had the server makes a new connect; a server that is off stays disconnected.
+        runs now and had the server makes a new connect; a server that is off stays disconnected. A restore of \
+        another server with the name applies to later sessions only.
         """, facts: [.change, .network], exposure: .both)
 struct RestoreMCPServer {
     /// The name of the server.
@@ -472,9 +473,9 @@ extension RestoreMCPServer {
     /// - Returns: The server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            let server = try await context.registry.restore(named: id, trashID: trashID)
+            let (server, putBack) = try await context.registry.restoreForSessions(named: id, trashID: trashID)
             return "Put back MCP server \(MCPServersToolText.line(server))\n"
-                + MCPServersToolText.applies(enabled: server.enabled, in: context.registry)
+                + MCPServersToolText.applies(enabled: putBack ? server.enabled : nil, in: context.registry)
         }
     }
 }

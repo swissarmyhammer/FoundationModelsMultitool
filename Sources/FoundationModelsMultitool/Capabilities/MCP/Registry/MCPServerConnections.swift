@@ -66,6 +66,33 @@ public protocol MCPServerConnections: Sendable {
     ///   - refusal: The refusal of a later call, which names the server by
     ///     its name after the change.
     func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async
+
+    /// Puts back one server that a trash disconnected in the live sessions,
+    /// after a restore of the same server. A server that is on starts a new
+    /// connect, and a server that is off stays disconnected with the refusal
+    /// of a disable.
+    ///
+    /// - Parameters:
+    ///   - server: The name of the server.
+    ///   - enabled: The switch of the server.
+    func restore(_ server: String, enabled: Bool) async
+}
+
+extension MCPServerConnections {
+    /// Puts back one server after a restore: a new connect when it is on,
+    /// and the disconnect of a disable when it is off. A port that keeps no
+    /// mark of a trash gets this.
+    ///
+    /// - Parameters:
+    ///   - server: The name of the server.
+    ///   - enabled: The switch of the server.
+    public func restore(_ server: String, enabled: Bool) async {
+        if enabled {
+            await reconnect(server)
+        } else {
+            await disconnect(server, refusing: MCPServerDisabledRefusal(server: server))
+        }
+    }
 }
 
 /// The port of a host with no live session: no connection, no change.
