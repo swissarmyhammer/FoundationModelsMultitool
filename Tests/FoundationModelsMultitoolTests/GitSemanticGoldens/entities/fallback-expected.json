@@ -46,100 +46,206 @@
     ]
   },
   {
-    "name": "twenty",
+    "name": "no-blank-line",
     "pluginId": "fallback",
     "panicked": false,
     "entities": [
       {
-        "id": "file.txt::chunk::lines 1-20",
+        "id": "file.txt::chunk::lines 1-45",
         "filePath": "file.txt",
         "entityType": "chunk",
-        "name": "lines 1-20",
+        "name": "lines 1-45",
         "parentId": null,
-        "content": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20",
-        "contentHash": "36120580a219231e",
+        "content": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45",
+        "contentHash": "64a3829b86d53c68",
         "structuralHash": null,
         "startLine": 1,
-        "endLine": 20,
-        "metadata": null
-      }
-    ]
-  },
-  {
-    "name": "twenty-one",
-    "pluginId": "fallback",
-    "panicked": false,
-    "entities": [
-      {
-        "id": "file.txt::chunk::lines 1-20",
-        "filePath": "file.txt",
-        "entityType": "chunk",
-        "name": "lines 1-20",
-        "parentId": null,
-        "content": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20",
-        "contentHash": "36120580a219231e",
-        "structuralHash": null,
-        "startLine": 1,
-        "endLine": 20,
-        "metadata": null
-      },
-      {
-        "id": "file.txt::chunk::lines 21-21",
-        "filePath": "file.txt",
-        "entityType": "chunk",
-        "name": "lines 21-21",
-        "parentId": null,
-        "content": "line 21",
-        "contentHash": "e5db03146e96227c",
-        "structuralHash": null,
-        "startLine": 21,
-        "endLine": 21,
-        "metadata": null
-      }
-    ]
-  },
-  {
-    "name": "forty-five",
-    "pluginId": "fallback",
-    "panicked": false,
-    "entities": [
-      {
-        "id": "file.txt::chunk::lines 1-20",
-        "filePath": "file.txt",
-        "entityType": "chunk",
-        "name": "lines 1-20",
-        "parentId": null,
-        "content": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20",
-        "contentHash": "36120580a219231e",
-        "structuralHash": null,
-        "startLine": 1,
-        "endLine": 20,
-        "metadata": null
-      },
-      {
-        "id": "file.txt::chunk::lines 21-40",
-        "filePath": "file.txt",
-        "entityType": "chunk",
-        "name": "lines 21-40",
-        "parentId": null,
-        "content": "line 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40",
-        "contentHash": "488a59fda1f1e89a",
-        "structuralHash": null,
-        "startLine": 21,
-        "endLine": 40,
-        "metadata": null
-      },
-      {
-        "id": "file.txt::chunk::lines 41-45",
-        "filePath": "file.txt",
-        "entityType": "chunk",
-        "name": "lines 41-45",
-        "parentId": null,
-        "content": "line 41\nline 42\nline 43\nline 44\nline 45",
-        "contentHash": "1b9d71b3c1a71362",
-        "structuralHash": null,
-        "startLine": 41,
         "endLine": 45,
+        "metadata": null
+      }
+    ]
+  },
+  {
+    "name": "paragraphs",
+    "pluginId": "fallback",
+    "panicked": false,
+    "entities": [
+      {
+        "id": "file.txt::chunk::lines 1-3",
+        "filePath": "file.txt",
+        "entityType": "chunk",
+        "name": "lines 1-3",
+        "parentId": null,
+        "content": "Alpha one.\nAlpha two.\n",
+        "contentHash": "7fcb7c26a1e17268",
+        "structuralHash": null,
+        "startLine": 1,
+        "endLine": 3,
+        "metadata": null
+      },
+      {
+        "id": "file.txt::chunk::lines 4-4",
+        "filePath": "file.txt",
+        "entityType": "chunk",
+        "name": "lines 4-4",
+        "parentId": null,
+        "content": "Beta one.",
+        "contentHash": "27864aea8f42642e",
+        "structuralHash": null,
+        "startLine": 4,
+        "endLine": 4,
+        "metadata": null
+      }
+    ]
+  },
+  {
+    "name": "several-blank-lines",
+    "pluginId": "fallback",
+    "panicked": false,
+    "entities": [
+      {
+        "id": "file.txt::chunk::lines 1-3",
+        "filePath": "file.txt",
+        "entityType": "chunk",
+        "name": "lines 1-3",
+        "parentId": null,
+        "content": "a\n\n",
+        "contentHash": "7d9154aa0251420e",
+        "structuralHash": null,
+        "startLine": 1,
+        "endLine": 3,
+        "metadata": null
+      },
+      {
+        "id": "file.txt::chunk::lines 4-4",
+        "filePath": "file.txt",
+        "entityType": "chunk",
+        "name": "lines 4-4",
+        "parentId": null,
+        "content": "b",
+        "contentHash": "575a0b1c44d8843f",
+        "structuralHash": null,
+        "startLine": 4,
+        "endLine": 4,
+        "metadata": null
+      }
+    ]
+  },
+  {
+    "name": "leading-blank-lines",
+    "pluginId": "fallback",
+    "panicked": false,
+    "entities": [
+      {
+        "id": "file.txt::chunk::lines 1-2",
+        "filePath": "file.txt",
+        "entityType": "chunk",
+        "name": "lines 1-2",
+        "parentId": null,
+        "content": "\n",
+        "contentHash": "384868fba0c21fdc",
+        "structuralHash": null,
+        "startLine": 1,
+        "endLine": 2,
+        "metadata": null
+      },
+      {
+        "id": "file.txt::chunk::lines 3-3",
+        "filePath": "file.txt",
+        "entityType": "chunk",
+        "name": "lines 3-3",
+        "parentId": null,
+        "content": "a",
+        "contentHash": "e6c632b61e964e1f",
+        "structuralHash": null,
+        "startLine": 3,
+        "endLine": 3,
+        "metadata": null
+      }
+    ]
+  },
+  {
+    "name": "trailing-blank-lines",
+    "pluginId": "fallback",
+    "panicked": false,
+    "entities": [
+      {
+        "id": "file.txt::chunk::lines 1-3",
+        "filePath": "file.txt",
+        "entityType": "chunk",
+        "name": "lines 1-3",
+        "parentId": null,
+        "content": "a\n\n",
+        "contentHash": "7d9154aa0251420e",
+        "structuralHash": null,
+        "startLine": 1,
+        "endLine": 3,
+        "metadata": null
+      }
+    ]
+  },
+  {
+    "name": "whitespace-blank-line",
+    "pluginId": "fallback",
+    "panicked": false,
+    "entities": [
+      {
+        "id": "file.txt::chunk::lines 1-2",
+        "filePath": "file.txt",
+        "entityType": "chunk",
+        "name": "lines 1-2",
+        "parentId": null,
+        "content": "a\n \t",
+        "contentHash": "1f35549a723c2234",
+        "structuralHash": null,
+        "startLine": 1,
+        "endLine": 2,
+        "metadata": null
+      },
+      {
+        "id": "file.txt::chunk::lines 3-3",
+        "filePath": "file.txt",
+        "entityType": "chunk",
+        "name": "lines 3-3",
+        "parentId": null,
+        "content": "b",
+        "contentHash": "575a0b1c44d8843f",
+        "structuralHash": null,
+        "startLine": 3,
+        "endLine": 3,
+        "metadata": null
+      }
+    ]
+  },
+  {
+    "name": "crlf-paragraphs",
+    "pluginId": "fallback",
+    "panicked": false,
+    "entities": [
+      {
+        "id": "file.txt::chunk::lines 1-2",
+        "filePath": "file.txt",
+        "entityType": "chunk",
+        "name": "lines 1-2",
+        "parentId": null,
+        "content": "a\n",
+        "contentHash": "e841f27363849a18",
+        "structuralHash": null,
+        "startLine": 1,
+        "endLine": 2,
+        "metadata": null
+      },
+      {
+        "id": "file.txt::chunk::lines 3-3",
+        "filePath": "file.txt",
+        "entityType": "chunk",
+        "name": "lines 3-3",
+        "parentId": null,
+        "content": "b",
+        "contentHash": "575a0b1c44d8843f",
+        "structuralHash": null,
+        "startLine": 3,
+        "endLine": 3,
         "metadata": null
       }
     ]
