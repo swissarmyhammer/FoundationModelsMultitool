@@ -17,12 +17,8 @@ enum FileContentMarks {
     ///
     /// - Returns: The tool.
     static func describingTool() -> FilesTool {
-        do {
-            return try FilesTool(context: FileContext(root: FileManager.default.temporaryDirectory))
-        } catch {
-            // The operations of the tool are a static list, and the tests of the
-            // tool build it: a schema that does not fuse is an error of the code.
-            preconditionFailure("The operations of the files tool do not fuse into one schema: \(error)")
+        GraphQLToolFieldMarks.describingTool {
+            try FilesTool(context: FileContext(root: FileManager.default.temporaryDirectory))
         }
     }
 

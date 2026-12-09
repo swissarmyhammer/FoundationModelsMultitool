@@ -14,7 +14,6 @@
 
 import Foundation
 import FoundationModelsExtras
-import Operations
 
 extension SessionsGraph {
     /// The operations of the `sessions` tool whose work each root field
@@ -85,10 +84,23 @@ extension SessionsGraph {
         "ExternalSessionEntry.payload": [ReadExternalSession.opString],
     ]
 
+    /// The name in the tool, then the name in the endpoint, of each
+    /// parameter with another name, by the coordinate of the field.
+    /// `startSession` writes the agent and the folder of `add session` as
+    /// `agentId` and `cwd`, and the pages of the searches write `limit` and
+    /// `cursor` as `first` and `after`. The filter of `sessions` and of
+    /// `sessionPage` is one object, so its fields keep their names in it.
+    static let renamedParameters: [String: [String: String]] = [
+        "Mutation.startSession": ["agent": "agentId", "folder": "cwd"],
+        "Query.searchSessions": ["limit": "first", "cursor": "after"],
+        "Query.externalSessions": ["limit": "first", "cursor": "after"],
+        "Query.sessionPage": ["cursor": "after"],
+    ]
+
     /// The root fields that read and run no operation of the tool, each as
     /// `Type.field`: the cursor of the newest change, the feeds, and the
-    /// messages to a session. `inbox` and `message` mark no message read, so
-    /// they do not do the work of `read inbox`, which does; the text of a
+    /// messages to a session. `inbox` and `message` mark no message read.
+    /// Only `updateMessage` does the work of `read inbox`. The text of a
     /// message is the nested field `Message.text`. Each one gets a mark with
     /// no operation.
     static let readFields = [
@@ -96,31 +108,23 @@ extension SessionsGraph {
         "Subscription.externalSessionChanges",
     ]
 
-    /// Makes the operation tool of the `sessions` tool over a directory, so
-    /// that the marks read the declarations of its operations. The marks run
-    /// no operation.
-    ///
-    /// - Parameter directory: The directory of the endpoint.
-    /// - Returns: The operation tool.
-    static func describingTool(of directory: any SessionDirectory) -> OperationTool<SessionsToolContext> {
-        do {
-            return try SessionsTool.operationTool(context: SessionsToolContext(directory: directory))
-        } catch {
-            // The operations of the tool are a static list, and the tests of the
-            // tool build it: a schema that does not fuse is an error of the code.
-            preconditionFailure("The operations of the sessions tool do not fuse into one schema: \(error)")
-        }
-    }
+    /// The marks of each endpoint: the marks of ``rootFieldOperations``, of
+    /// ``contentFieldOperations`` and of ``readFields``. The marks read only
+    /// the static declarations of the operations of the `sessions` tool, so
+    /// they are the same for each directory, and the process builds them one
+    /// time, as it builds the schema.
+    static let endpointFieldMarks = marks(
+        tool: GraphQLToolFieldMarks.describingTool { try SessionsTool(directory: InMemorySessionDirectory()) })
 
     /// The marks of the endpoint: the marks of ``rootFieldOperations``, of
     /// ``contentFieldOperations`` and of ``readFields``.
     ///
-    /// - Parameter tool: The operation tool of the `sessions` tool.
+    /// - Parameter tool: The `sessions` tool.
     /// - Returns: The marks.
     static func marks(tool: any OperationDescribing) -> GraphQLFieldMarks {
         let operations = rootFieldOperations.merging(contentFieldOperations) { root, _ in root }
         return GraphQLFieldMarks(
-            GraphQLToolFieldMarks.marks(operations, tool: tool)
+            GraphQLToolFieldMarks.marks(operations, tool: tool, renamedParameters: renamedParameters)
                 .merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { operation, _ in operation })
     }
 }

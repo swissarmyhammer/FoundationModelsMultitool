@@ -60,3 +60,5 @@ shell: run shell
   Run one shell command with /bin/sh -c: the test suite, one failing test, the build, a script, git status, git diff, or any other program.
 snapshots: take snapshot
   Record the state of the work tree as a new checkpoint, with an optional label.
+snapshots: rollback snapshot
+  Make the whole work tree equal to the point after one checkpoint: restore each changed file and delete each file that did not exist at that point.

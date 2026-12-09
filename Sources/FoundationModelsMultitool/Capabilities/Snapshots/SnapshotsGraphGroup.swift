@@ -45,8 +45,9 @@ extension SnapshotsGraph {
     ]
 
     /// The operations of the root fields of the endpoint that are not fields
-    /// of the group, by their coordinates: `rollbackTimeline`, the rollback
-    /// of before, runs `rollback snapshot` as `rollbackSnapshot` does.
+    /// of the group, by their coordinates: the old root field
+    /// `rollbackTimeline`, which is not a field of the group, runs `rollback
+    /// snapshot` as `rollbackSnapshot` does.
     static let rootFieldOperations = [
         "Mutation.\(SnapshotNames.rollbackField)": [RollbackSnapshotOperation.opString]
     ]
@@ -75,14 +76,7 @@ extension SnapshotsGraph {
     ///   - store: The store of the endpoint, which the tool describes.
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup, store: SnapshotStore) -> GraphQLFieldMarks {
-        let tool: SnapshotsTool
-        do {
-            tool = try SnapshotsTool(store: store)
-        } catch {
-            // The operations of the tool are a static list, and the tests of the
-            // tool build it: a schema that does not fuse is an error of the code.
-            preconditionFailure("The operations of the snapshots tool do not fuse into one schema: \(error)")
-        }
+        let tool = GraphQLToolFieldMarks.describingTool { try SnapshotsTool(store: store) }
         let derived = group.derivedFieldMarks(tool: tool, operations: markOperations)
         let roots = GraphQLToolFieldMarks.marks(rootFieldOperations, tool: tool)
             .merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { operation, _ in operation }

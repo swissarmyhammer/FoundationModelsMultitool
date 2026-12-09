@@ -80,16 +80,17 @@ struct SnapshotsToolTests {
         /// - Parameter fields: The fields of the call, other than its `op`.
         /// - Returns: The decoded answer.
         /// - Throws: What the tool throws, or the error of the decoder.
-        func take(_ fields: [(String, any ConvertibleToGeneratedContent)] = []) async throws -> TakeAnswer {
+        func take(_ fields: [(String, any ConvertibleToGeneratedContent)] = []) async throws -> CheckpointAnswer {
             let answer = try await HookSession.$current.withValue(session) {
                 try await tool.call(arguments: SessionsToolFixtures.payload(takeOp, fields))
             }
-            return try JSONDecoder().decode(TakeAnswer.self, from: Data(answer.utf8))
+            return try JSONDecoder().decode(CheckpointAnswer.self, from: Data(answer.utf8))
         }
     }
 
-    /// The answer of `take snapshot`, as the model reads it.
-    private struct TakeAnswer: Decodable {
+    /// The answer of `take snapshot` and of `rollback snapshot`, as the
+    /// caller reads it: the two operations give one shape.
+    private struct CheckpointAnswer: Decodable {
 
         /// The new checkpoint, or `nil` when no checkpoint was made.
         let checkpoint: Checkpoint?
@@ -186,7 +187,7 @@ struct SnapshotsToolTests {
     func takeWithNoSessionIsCorrected() async throws {
         let fixture = try await Fixture()
         let answer = try await fixture.tool.call(arguments: SessionsToolFixtures.payload(Self.takeOp))
-        let decoded = try JSONDecoder().decode(TakeAnswer.self, from: Data(answer.utf8))
+        let decoded = try JSONDecoder().decode(CheckpointAnswer.self, from: Data(answer.utf8))
         #expect(decoded.correction == SnapshotError.unavailable.correctiveMessage)
     }
 
@@ -197,7 +198,7 @@ struct SnapshotsToolTests {
         let answer = try await HookSession.$current.withValue(fixture.session) {
             try await fixture.tool.perform(SessionsToolFixtures.payload(Self.takeOp))
         }
-        let decoded = try JSONDecoder().decode(TakeAnswer.self, from: Data(answer.utf8))
+        let decoded = try JSONDecoder().decode(CheckpointAnswer.self, from: Data(answer.utf8))
         #expect(decoded.checkpoint?.index == 1)
     }
 
@@ -215,7 +216,9 @@ struct SnapshotsToolTests {
         let answer = try await HookSession.$current.withValue(fixture.session) {
             try await fixture.tool.perform(SessionsToolFixtures.payload(Self.rollbackOp, [("index", 0)]))
         }
-        let decoded = try JSONDecoder().decode(TakeAnswer.self, from: Data(answer.utf8))
-        #expect(decoded.checkpoint?.files == [Self.changedFile])
+        let decoded = try JSONDecoder().decode(CheckpointAnswer.self, from: Data(answer.utf8))
+        let changed = fixture.repository.workDirectory.appendingPathComponent(Self.changedFile)
+        #expect(decoded.checkpoint?.files == [Self.changedFile] && !decoded.isUnchanged && decoded.correction == nil)
+        #expect(!FileManager.default.fileExists(atPath: changed.path))
     }
 }

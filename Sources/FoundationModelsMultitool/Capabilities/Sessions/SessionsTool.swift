@@ -149,35 +149,21 @@ public struct SessionsTool: Tool, OperationDescribing {
         endpoint = SessionsGraph.endpoint(
             of: directory, exporter: exporter, searcher: searcher, sharer: sharer,
             externalSessionHost: externalSessionHost, messageSource: messageSource)
-        operationTool = try Self.operationTool(
+        operationTool = try OperationTool(
+            name: Self.toolName,
+            description: SessionsToolText.toolDescription,
             context: SessionsToolContext(
                 directory: directory, exporter: endpoint.exporter, searcher: endpoint.searcher,
                 sharer: endpoint.sharer,
-                externalSessionHost: endpoint.externalSessionHost, messageSource: endpoint.messageSource))
-        payloadReader = SessionsPayloadReader(tool: operationTool)
-    }
-
-    /// Makes the operation tool of ``operations`` over a context, with no
-    /// endpoint. The tool and the marks of the endpoint
-    /// (``SessionsGraph/fieldMarks``) read it, so the operations have one
-    /// declaration.
-    ///
-    /// - Parameter context: The context of the operations.
-    /// - Returns: The operation tool.
-    /// - Throws: The error of `OperationTool.init` when the schema of the
-    ///   operations cannot be fused.
-    static func operationTool(context: SessionsToolContext) throws -> OperationTool<SessionsToolContext> {
-        try OperationTool(
-            name: toolName,
-            description: SessionsToolText.toolDescription,
-            context: context,
-            operations: operations,
+                externalSessionHost: endpoint.externalSessionHost, messageSource: endpoint.messageSource),
+            operations: Self.operations,
             resolver: OperationResolver(
                 nouns: SessionNames.tables,
                 defaultOp: SessionNames.defaultOp),
             // Only Extras 8571cd8 and later has this argument: an older Extras, whose schema has false texts, does not
             // compile.
             namesOperationsInTexts: true)
+        payloadReader = SessionsPayloadReader(tool: operationTool)
     }
 
     /// The model-facing name of the tool: `sessions`.

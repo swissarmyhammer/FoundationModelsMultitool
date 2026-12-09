@@ -5,7 +5,6 @@
 // endpoint, thus the endpoint, its resolvers and its goldens do not change.
 
 import FoundationModelsExtras
-import Operations
 
 extension MCPServersGraph {
     /// The columns of the catalog noun `mcpServer`.
@@ -49,21 +48,19 @@ extension MCPServersGraph {
     /// gets a mark with no operation.
     static let readFields = ["Query.cursor"]
 
-    /// Makes the operation tool of the `mcpServers` tool over a registry, so
-    /// that the marks read the declarations of its operations. The marks
-    /// approve no change: they run no operation.
-    ///
-    /// - Parameter registry: The registry of the endpoint.
-    /// - Returns: The operation tool.
-    static func describingTool(of registry: MCPServerRegistry) -> OperationTool<MCPServersToolContext> {
-        do {
-            return try MCPServersTool.operationTool(registry: registry, approve: { _ in false })
-        } catch {
-            // The operations of the tool are a static list, and the tests of the
-            // tool build it: a schema that does not fuse is an error of the code.
-            preconditionFailure("The operations of the mcpServers tool do not fuse into one schema: \(error)")
+    /// The marks of each endpoint and of its group (``marks(of:tool:)``). The
+    /// marks read only the static declarations of the operations of the
+    /// `mcpServers` tool and the static shape of the group, so they are the
+    /// same for each registry, and the process builds them one time, over an
+    /// empty registry in memory. The marks approve no change: they run no
+    /// operation.
+    static let endpointFieldMarks: GraphQLFieldMarks = {
+        let registry = MCPServerRegistry(storage: InMemoryMCPServerStorage())
+        let tool = GraphQLToolFieldMarks.describingTool {
+            try MCPServersTool(registry: registry, approve: { _ in false })
         }
-    }
+        return marks(of: endpoint(of: registry).group(marks: .none), tool: tool)
+    }()
 
     /// The marks of the endpoint and of its group: the marks that the group
     /// derives from the operations of the `mcpServers` tool

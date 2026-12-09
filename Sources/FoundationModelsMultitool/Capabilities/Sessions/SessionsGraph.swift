@@ -217,11 +217,13 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// The scope of the endpoint: the server.
     public let scope = GraphQLEndpointScope.server
 
-    /// The marks of the fields (``marks(tool:)``): the operation of the
+    /// The marks of the fields (``endpointFieldMarks``): the operation of the
     /// `sessions` tool of each root field, and the read of each nested field
     /// that gives the content of a transcript or of a message. The gate reads
     /// them.
-    public let fieldMarks: GraphQLFieldMarks
+    public var fieldMarks: GraphQLFieldMarks {
+        Self.endpointFieldMarks
+    }
 
     /// The directory that each call reads.
     private let directory: any SessionDirectory
@@ -257,7 +259,6 @@ public final class SessionsGraph: GraphQLEndpoint {
     private init(directory: any SessionDirectory) {
         self.directory = directory
         changes = SessionsGraphChangeFeed(directory: directory, capacity: Self.changeLogCapacity)
-        fieldMarks = Self.marks(tool: Self.describingTool(of: directory))
     }
 
     /// Gives the one endpoint of `directory` (EXTRAS-9 rule 1), and keeps
