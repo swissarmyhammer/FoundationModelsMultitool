@@ -37,11 +37,26 @@ extension SnapshotsGraph {
 
     /// The operations of the fields of the group whose set is not the set of
     /// the catalog contract, by the name of the field in the group:
-    /// `takeSnapshot` runs `take snapshot` of the `snapshots` tool. That tool
-    /// has no rollback operation (the verb `rollback` of the capability is not
-    /// an operation of the tool), so the rollbacks get no mark, and a check
-    /// gets them as fields with no operation.
-    static let markOperations = [takeField: [TakeSnapshotOperation.opString]]
+    /// `takeSnapshot` runs `take snapshot` of the `snapshots` tool, and
+    /// `rollbackSnapshot` runs its GraphQL-only operation `rollback snapshot`.
+    static let markOperations = [
+        takeField: [TakeSnapshotOperation.opString],
+        rollbackSnapshotField: [RollbackSnapshotOperation.opString],
+    ]
+
+    /// The operations of the root fields of the endpoint that are not fields
+    /// of the group, by their coordinates: `rollbackTimeline`, the rollback
+    /// of before, runs `rollback snapshot` as `rollbackSnapshot` does.
+    static let rootFieldOperations = [
+        "Mutation.\(SnapshotNames.rollbackField)": [RollbackSnapshotOperation.opString]
+    ]
+
+    /// The root fields of the endpoint that read and run no operation of a
+    /// tool, each as `Type.field`: the `snapshots` tool has no list and no
+    /// show. Each one gets a mark with no operation.
+    static let readFields = [
+        "Query.checkpoints", "Query.checkpoint", "Query.snapshots", "Query.snapshot", "Query.cursor",
+    ]
 
     /// The fields of the endpoint that give the content of a file, each as
     /// `Type.field`: the diffs of a snapshot. Each one runs `read file` of the
@@ -51,8 +66,9 @@ extension SnapshotsGraph {
     static let contentFields = ["Snapshot.changes"]
 
     /// The marks of the endpoint and of its group: the marks that the group
-    /// derives from the operations of the `snapshots` tool, and the mark
-    /// `read file` of each field of ``contentFields``.
+    /// derives from the operations of the `snapshots` tool, the marks of
+    /// ``rootFieldOperations`` and ``readFields``, and the mark `read file` of
+    /// each field of ``contentFields``.
     ///
     /// - Parameters:
     ///   - group: The group of the endpoint with no marks.
@@ -68,8 +84,11 @@ extension SnapshotsGraph {
             preconditionFailure("The operations of the snapshots tool do not fuse into one schema: \(error)")
         }
         let derived = group.derivedFieldMarks(tool: tool, operations: markOperations)
+        let roots = GraphQLToolFieldMarks.marks(rootFieldOperations, tool: tool)
+            .merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { operation, _ in operation }
         let content = FileContentMarks.marks(of: contentFields, tool: FileContentMarks.describingTool())
-        return GraphQLFieldMarks(derived.merging(content) { root, _ in root })
+        return GraphQLFieldMarks(
+            derived.merging(roots) { group, _ in group }.merging(content) { root, _ in root })
     }
 
     /// The group of this endpoint, with the marks of the endpoint

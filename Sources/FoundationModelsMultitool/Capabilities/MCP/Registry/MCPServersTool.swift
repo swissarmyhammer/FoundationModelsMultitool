@@ -83,9 +83,27 @@ public struct MCPServersTool: Tool, OperationDescribing {
     ///   operations cannot be fused.
     public init(registry: MCPServerRegistry, approve: @escaping MCPServerApprover = askTheUser) throws {
         endpoint = MCPServersGraph.endpoint(of: registry)
-        operationTool = try OperationTool(
-            name: Self.toolName,
-            description: Self.toolDescription,
+        operationTool = try Self.operationTool(registry: registry, approve: approve)
+    }
+
+    /// Makes the operation tool of the operations over a registry, with no
+    /// endpoint. The tool and the marks of the endpoint
+    /// (``MCPServersGraph/fieldMarks``) read it, so the operations have one
+    /// declaration.
+    ///
+    /// - Parameters:
+    ///   - registry: The registry.
+    ///   - approve: Asks the user to approve a change that runs another
+    ///     program or reaches another server.
+    /// - Returns: The operation tool.
+    /// - Throws: The error of `OperationTool.init` when the schema of the
+    ///   operations cannot be fused.
+    static func operationTool(
+        registry: MCPServerRegistry, approve: @escaping MCPServerApprover
+    ) throws -> OperationTool<MCPServersToolContext> {
+        try OperationTool(
+            name: toolName,
+            description: toolDescription,
             context: MCPServersToolContext(registry: registry, approve: approve),
             operations: [
                 AnyOperation(ListMCPServers.self),

@@ -1,5 +1,6 @@
 // `SnapshotsToolTests` — the behavioral suite of the `snapshots` operation
-// tool: its one operation, `take snapshot`.
+// tool: its one operation that a model sees, `take snapshot`, and its
+// GraphQL-only operation `rollback snapshot`.
 //
 // Each test makes its own temporary git repository and its own
 // `SnapshotStore` in a temporary folder outside the repository. The test opens
@@ -29,8 +30,12 @@ struct SnapshotsToolTests {
     /// The session key that each test opens.
     private static let sessionKey = "lineage-one"
 
-    /// The op string of the one operation of the tool.
+    /// The op string of the one operation of the tool that a model sees.
     private static let takeOp = "take snapshot"
+
+    /// The op string of the GraphQL-only operation that rolls the work tree
+    /// back.
+    private static let rollbackOp = "rollback snapshot"
 
     /// The label that a test gives to `take snapshot`.
     private static let label = "before refactor"
@@ -126,10 +131,24 @@ struct SnapshotsToolTests {
         #expect(tool.name == "snapshots")
     }
 
-    @Test("the only operation of the tool is take snapshot")
-    func onlyOperationIsTake() throws {
+    @Test("the only operation that a model sees is take snapshot")
+    func onlyModelOperationIsTake() throws {
         let tool = try Self.makeTool()
-        #expect(tool.operationDescriptors.map(\.opString) == [Self.takeOp])
+        #expect(tool.modelOperationDescriptors.map(\.opString) == [Self.takeOp])
+    }
+
+    @Test("rollback snapshot is an operation of GraphQL only")
+    func rollbackIsGraphQLOnly() throws {
+        let tool = try Self.makeTool()
+        let rollback = tool.operationDescriptors.first { $0.opString == Self.rollbackOp }
+        #expect(rollback?.exposure == .graphQL)
+    }
+
+    @Test("rollback snapshot is a change and a delete for the deny rules")
+    func rollbackIsAChangeAndADelete() throws {
+        let tool = try Self.makeTool()
+        let rollback = tool.operationDescriptors.first { $0.opString == Self.rollbackOp }
+        #expect(rollback?.facts == [.change, .delete])
     }
 
     @Test("take snapshot is a change for the deny rules")
@@ -182,13 +201,21 @@ struct SnapshotsToolTests {
         #expect(decoded.checkpoint?.index == 1)
     }
 
-    @Test("perform refuses rollback, which is not an operation of the tool")
-    func performRefusesRollback() async throws {
+    @Test("a model call of rollback resolves no operation, because rollback is GraphQL only")
+    func aModelCallOfRollbackResolvesNoOperation() throws {
+        let tool = try Self.makeTool()
+        #expect(tool.operationDescriptor(for: SessionsToolFixtures.payload(Self.rollbackOp)) == nil)
+    }
+
+    @Test("perform of rollback snapshot rolls the work tree back, as the rollback verb does")
+    func performRollsBack() async throws {
         let fixture = try await Fixture()
-        await #expect(throws: (any Error).self) {
-            try await HookSession.$current.withValue(fixture.session) {
-                try await fixture.tool.perform(SessionsToolFixtures.payload("rollback snapshot"))
-            }
+        try fixture.repository.write("new\n", to: Self.changedFile)
+        _ = try await fixture.take()
+        let answer = try await HookSession.$current.withValue(fixture.session) {
+            try await fixture.tool.perform(SessionsToolFixtures.payload(Self.rollbackOp, [("index", 0)]))
         }
+        let decoded = try JSONDecoder().decode(TakeAnswer.self, from: Data(answer.utf8))
+        #expect(decoded.checkpoint?.files == [Self.changedFile])
     }
 }

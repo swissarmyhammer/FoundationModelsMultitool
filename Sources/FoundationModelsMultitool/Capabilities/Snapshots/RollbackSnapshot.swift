@@ -24,12 +24,15 @@ import FoundationModelsHooks
 @Generable
 struct RollbackSnapshotArguments {
 
+    /// The text of the index: the verb and the `rollback snapshot` operation
+    /// of ``SnapshotsTool`` read it.
+    static let indexGuide =
+        "The index of the checkpoint to go back to, as tools.snapshots.list gives it (from 1). 0 is the "
+        + "baseline: the state when the session opened."
+
     /// The index of the snapshot to go back to, as `tools.snapshots.list`
     /// gives it. The index 0 is the baseline.
-    @Guide(
-        description:
-            "The index of the checkpoint to go back to, as tools.snapshots.list gives it (from 1). 0 is the "
-            + "baseline: the state when the session opened.")
+    @Guide(description: indexGuide)
     var index: Int
 }
 
@@ -38,7 +41,7 @@ struct RollbackSnapshotArguments {
 @Generable(
     description: "the new rollback checkpoint with the files it changed, or isUnchanged when the work tree is "
         + "already equal to that point, or the correction that says why no rollback was made.")
-struct RollbackSnapshotResult: SnapshotRecordResult {
+struct RollbackSnapshotResult: SnapshotRecordResult, Encodable {
 
     /// The new rollback snapshot, or `nil` when no snapshot was made.
     @Guide(
@@ -70,9 +73,24 @@ extension RollbackSnapshot {
     ///   correction.
     /// - Throws: `CancellationError` when the call is cancelled.
     func call(arguments: RollbackSnapshotArguments) async throws -> RollbackSnapshotResult {
-        let index = arguments.index
-        return try await context.perform { [context] store, sessionKey, owner in
-            await context.modelCheckpoint(try await store.rollback(sessionKey: sessionKey, owner: owner, to: index))
+        try await context.rollback(to: arguments.index)
+    }
+}
+
+extension SnapshotsContext {
+
+    /// Makes the work tree of the session key of the bound session equal to
+    /// the tree after snapshot `index`, for that session as the owner: the
+    /// work of the `rollback` verb and of the `rollback snapshot` operation
+    /// of ``SnapshotsTool``.
+    ///
+    /// - Parameter index: The index of the snapshot. The index 0 is the
+    ///   baseline.
+    /// - Returns: The new rollback snapshot, "no change", or the correction.
+    /// - Throws: `CancellationError` when the call is cancelled.
+    func rollback(to index: Int) async throws -> RollbackSnapshotResult {
+        try await perform { [self] store, sessionKey, owner in
+            await modelCheckpoint(try await store.rollback(sessionKey: sessionKey, owner: owner, to: index))
         }.resolve(corrective: RollbackSnapshotResult.corrective, then: RollbackSnapshotResult.result(of:))
     }
 }

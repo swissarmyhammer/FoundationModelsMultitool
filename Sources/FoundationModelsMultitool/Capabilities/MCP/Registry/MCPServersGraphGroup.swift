@@ -5,6 +5,7 @@
 // endpoint, thus the endpoint, its resolvers and its goldens do not change.
 
 import FoundationModelsExtras
+import Operations
 
 extension MCPServersGraph {
     /// The columns of the catalog noun `mcpServer`.
@@ -22,7 +23,69 @@ extension MCPServersGraph {
     /// the groups of a host and the doctor rows read it.
     static let groupOwner = "FoundationModelsMultitool"
 
-    /// The group of this endpoint, of the form `catalog`.
+    /// The operations of the fields of the group, by the name of the field in
+    /// the group. The catalog contract writes the noun as `mcpServer`, and
+    /// the tool writes it as `mcp server` (``MCPServerNames/server``), so the
+    /// op strings of the contract name no operation of the tool. `update`
+    /// does the work of `edit`, `enable`, `disable`, `tag` and `untag mcp
+    /// server`: its input changes the fields, the switch and the tags.
+    static let markOperations: [String: [String]] = [
+        GraphQLCatalogGroup.Standard.list: [ListMCPServers.opString],
+        GraphQLCatalogGroup.Standard.show: [ShowMCPServer.opString],
+        GraphQLCatalogGroup.Standard.search: [SearchMCPServers.opString],
+        GraphQLCatalogGroup.Standard.diagnostics: [ListMCPServerDiagnostics.opString],
+        GraphQLCatalogGroup.Standard.add: [AddMCPServer.opString],
+        GraphQLCatalogGroup.Standard.update: [
+            EditMCPServer.opString, EnableMCPServer.opString, DisableMCPServer.opString, TagMCPServer.opString,
+            UntagMCPServer.opString,
+        ],
+        GraphQLCatalogGroup.Standard.trash: [TrashMCPServer.opString],
+        GraphQLCatalogGroup.Standard.restore: [RestoreMCPServer.opString],
+        GraphQLCatalogGroup.Standard.emptyTrash: [EmptyMCPServersTrash.opString],
+    ]
+
+    /// The root fields of the endpoint that read and run no operation of the
+    /// tool, each as `Type.field`: the cursor of the newest change. Each one
+    /// gets a mark with no operation.
+    static let readFields = ["Query.cursor"]
+
+    /// Makes the operation tool of the `mcpServers` tool over a registry, so
+    /// that the marks read the declarations of its operations. The marks
+    /// approve no change: they run no operation.
+    ///
+    /// - Parameter registry: The registry of the endpoint.
+    /// - Returns: The operation tool.
+    static func describingTool(of registry: MCPServerRegistry) -> OperationTool<MCPServersToolContext> {
+        do {
+            return try MCPServersTool.operationTool(registry: registry, approve: { _ in false })
+        } catch {
+            // The operations of the tool are a static list, and the tests of the
+            // tool build it: a schema that does not fuse is an error of the code.
+            preconditionFailure("The operations of the mcpServers tool do not fuse into one schema: \(error)")
+        }
+    }
+
+    /// The marks of the endpoint and of its group: the marks that the group
+    /// derives from the operations of the `mcpServers` tool
+    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:)`, with
+    /// ``markOperations``), and the marks of ``readFields``.
+    ///
+    /// - Parameters:
+    ///   - group: The group of the endpoint with no marks.
+    ///   - tool: The operation tool of the `mcpServers` tool.
+    /// - Returns: The marks.
+    static func marks(of group: GraphQLCatalogGroup, tool: any OperationDescribing) -> GraphQLFieldMarks {
+        let derived = group.derivedFieldMarks(tool: tool, operations: markOperations)
+        return GraphQLFieldMarks(derived.merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { group, _ in group })
+    }
+
+    /// The group of this endpoint, with the marks of the endpoint
+    /// (``fieldMarks``).
+    public var catalogGroup: GraphQLCatalogGroup {
+        group(marks: fieldMarks)
+    }
+
+    /// The group of this endpoint, of the form `catalog`, with some marks.
     ///
     /// The standard fields come from the noun table ``MCPServerNames/server``
     /// and the columns: `list`, `show`, `search`, `diagnostics`, `cursor`,
@@ -32,7 +95,10 @@ extension MCPServersGraph {
     /// generated texts. The host gives the registry of the endpoint, and the
     /// SDL of the group is the static ``sdl``. The group gives this endpoint
     /// for each session, because the host has one list of servers.
-    public var catalogGroup: GraphQLCatalogGroup {
+    ///
+    /// - Parameter marks: The marks of the group.
+    /// - Returns: The group.
+    func group(marks: GraphQLFieldMarks) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: Self.endpointName,
             owner: Self.groupOwner,
@@ -42,7 +108,7 @@ extension MCPServersGraph {
             standardFields: GraphQLCatalogGroup.standardFields(
                 of: MCPServerNames.server, columns: Self.catalogColumns, endpointFields: Self.catalogEndpointFields),
             feeds: GraphQLCatalogGroup.feeds(ofGroup: Self.endpointName),
-            fieldMarks: fieldMarks,
+            fieldMarks: marks,
             endpoint: { [self] _ in self })
     }
 }

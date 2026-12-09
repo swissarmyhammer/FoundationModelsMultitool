@@ -1,8 +1,8 @@
 // `FileContentMarksTests` — the field marks of the groups files, snapshots
 // and git through `GraphQLGate` (step 3b, card 01M9B5X64DK068DCEC7DGYHW6Q): a
 // field that gives the content of a file runs `read file` at each depth and in
-// a fragment, a selection with no content runs no read, and a mutation with no
-// operation goes to `checkUnresolved`.
+// a fragment, a selection with no content runs no read, and each mutation runs
+// an operation, so the check never gets one in `checkUnresolved`.
 //
 // The gate reads the schema and the marks of an endpoint and runs no field, so
 // no case needs a file or a repository.
@@ -75,7 +75,7 @@ struct FileContentMarksTests {
     ///   - opString: The operation that the check denies. The default is
     ///     `read file`.
     /// - Returns: The code of the denial, or `nil` when the document can run.
-    private static func denialCode(
+    static func denialCode(
         of document: String, on endpoint: any GraphQLEndpoint, denying opString: String = readFile,
         deniesUnresolved: Bool = true
     ) async -> String? {
@@ -93,7 +93,7 @@ struct FileContentMarksTests {
     ///   - endpoint: The endpoint.
     /// - Throws: An error when the document does not parse or does not
     ///   validate on the schema of the endpoint.
-    private static func requireValid(_ document: String, on endpoint: any GraphQLEndpoint) throws {
+    static func requireValid(_ document: String, on endpoint: any GraphQLEndpoint) throws {
         let errors = validate(schema: try buildSchema(source: endpoint.schema), ast: try parse(source: document))
         try #require(errors.isEmpty, "errors: \(errors)")
     }
@@ -224,11 +224,13 @@ struct FileContentMarksTests {
         #expect(code == DenyingCheck.deniedCode)
     }
 
-    @Test("addFolder runs no operation, so the check gets it in checkUnresolved")
-    func addFolderIsUnresolved() async {
+    @Test("addFolder runs write file, which makes each folder of its path")
+    func addFolderRunsWriteFile() async {
         let document = #"mutation { addFolder(input: { path: "New" }) { path } }"#
 
-        #expect(await Self.denialCode(of: document, on: Self.files) == DenyingCheck.unresolvedCode)
+        let code = await Self.denialCode(of: document, on: Self.files, denying: WriteFile.opString)
+
+        #expect(code == DenyingCheck.deniedCode)
     }
 
     // MARK: - snapshots
@@ -262,11 +264,13 @@ struct FileContentMarksTests {
         #expect(await Self.denialCode(of: document, on: Self.snapshots) == nil)
     }
 
-    @Test("rollbackSnapshot runs no operation, so the check gets it in checkUnresolved")
-    func rollbackSnapshotIsUnresolved() async {
+    @Test("rollbackSnapshot runs the GraphQL-only operation rollback snapshot")
+    func rollbackSnapshotRunsItsOperation() async {
         let document = #"mutation { rollbackSnapshot(input: { id: "s:1" }) { id } }"#
 
-        #expect(await Self.denialCode(of: document, on: Self.snapshots) == DenyingCheck.unresolvedCode)
+        let code = await Self.denialCode(of: document, on: Self.snapshots, denying: RollbackSnapshotOperation.opString)
+
+        #expect(code == DenyingCheck.deniedCode)
     }
 
     // MARK: - git

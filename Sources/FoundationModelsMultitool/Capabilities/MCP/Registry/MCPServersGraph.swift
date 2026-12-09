@@ -44,6 +44,17 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// The tasks that feed the change log.
     private let feeds: [Task<Void, Never>]
 
+    /// The marks of the fields, which the initializer sets one time: the
+    /// marks of the group `mcpServers` (``marks(of:tool:)``).
+    private let storedFieldMarks = Mutex(GraphQLFieldMarks.none)
+
+    /// The marks of the fields: the marks of the group `mcpServers`
+    /// (``marks(of:tool:)``). The gate reads them, and the group gives the
+    /// same.
+    public var fieldMarks: GraphQLFieldMarks {
+        storedFieldMarks.withLock { $0 }
+    }
+
     /// Makes the endpoint of a registry. The endpoint subscribes to the
     /// changes of the registry and of its connections before it returns.
     ///
@@ -66,6 +77,8 @@ public final class MCPServersGraph: GraphQLEndpoint {
                 }
             },
         ]
+        let marks = Self.marks(of: group(marks: .none), tool: Self.describingTool(of: registry))
+        storedFieldMarks.withLock { $0 = marks }
     }
 
     deinit {
