@@ -101,17 +101,22 @@ extension ComposedGraphQLSchema {
         }
         let events = try await endpoint.subscribe(
             query: checkedDocument.text, variables: checkedDocument.variables, operationName: nil, viewer: viewer)
-        return .encoding(events) { json in
-            let response = try PackageResponse(json: json)
-            return try GraphQLResponse(
-                result: GraphQLResult(data: response.data, errors: response.errors(under: [])),
-                rewrites: rewritten.rewrites + response.rewrites,
-                warnings: rewritten.warnings + response.warnings(inGroup: feed.group.name),
-                extensions: PackageResponse.groupsExtension(of: [(feed.responseKey, response.extensions)])
-            ).json(formattedWith: formatting)
-        } errorResponse: { codedError in
-            try errorResponse([GraphQLError(message: codedError.message, originalError: codedError)])
-        }
+        // The labels and no trailing closure: with a trailing closure, Swift 6.4.2 picks the form of Extras that
+        // takes a stream of `GraphQLResult`, and the stream here is a stream of package JSON text.
+        return .encoding(
+            events,
+            with: { json in
+                let response = try PackageResponse(json: json)
+                return try GraphQLResponse(
+                    result: GraphQLResult(data: response.data, errors: response.errors(under: [])),
+                    rewrites: rewritten.rewrites + response.rewrites,
+                    warnings: rewritten.warnings + response.warnings(inGroup: feed.group.name),
+                    extensions: PackageResponse.groupsExtension(of: [(feed.responseKey, response.extensions)])
+                ).json(formattedWith: formatting)
+            },
+            errorResponse: { codedError in
+                try errorResponse([GraphQLError(message: codedError.message, originalError: codedError)])
+            })
     }
 
     /// The message of the error of a document that is not a subscription to EXACTLY one feed of a group: a query,

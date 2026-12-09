@@ -349,7 +349,9 @@ extension SessionsGraphAPI {
             Field("url", at: \.url).description("The link of the share.")
             Field("anyoneWithLink", at: \.anyoneWithLink)
                 .description(
-                    "True when anyone with the link can open the share now. False when only the invited people can.")
+                    "The actual access: true when anyone with the link can open the share now, false when only the "
+                        + "invited people can. It can be different from the anyoneWithLink of the input: a share of "
+                        + "the session that exists keeps its access.")
             Field("thoughts", at: \.thoughts).description("True when the share has the thoughts of the agent.")
             Field("toolOutput", at: \.toolOutput).description("True when the share has the output of the tool calls.")
             Field("updatedAt", at: \.updatedAt).description("The time of the snapshot of the share.")

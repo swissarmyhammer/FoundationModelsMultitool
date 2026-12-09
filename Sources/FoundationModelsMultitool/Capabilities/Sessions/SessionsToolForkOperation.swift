@@ -50,7 +50,7 @@ extension ForkSession {
     /// - Returns: The id, the short id and the name of the fork, and the
     ///   sentence that tells that it works alone. A corrective for a call
     ///   with no caller, an id that names no session or more than one
-    ///   session, an archived source, a server that cannot fork, or another
+    ///   session, a source in the Trash, a server that cannot fork, or another
     ///   error of the directory.
     func execute(in context: SessionsToolContext) async throws -> String {
         await context.answer(asCallerOf: Self.opString) { callerID in
@@ -77,8 +77,9 @@ extension SessionsToolContext {
     ///     or `nil` for none. A text that holds only space is none.
     ///   - forker: The session or the user that asks for the fork.
     /// - Returns: The fork.
-    /// - Throws: Each error of `SessionDirectory.fork(_:)`: an unknown or
-    ///   archived source, a cut out of range, and a server that cannot fork.
+    /// - Throws: Each error of `SessionDirectory.fork(_:)`: an unknown source
+    ///   or a source in the Trash, a cut out of range, and a server that
+    ///   cannot fork.
     func fork(
         session source: ULID, at cut: SessionForkCut, firstPrompt message: String?, by forker: SessionMessageSender
     ) async throws -> SessionSummary {

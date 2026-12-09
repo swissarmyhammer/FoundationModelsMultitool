@@ -8,14 +8,14 @@ import FoundationModelsExtras
 
 extension MCPServersGraph {
     /// The columns of the catalog noun `mcpServer`.
-    static let catalogColumns: Set<GraphQLCatalogColumn> = [.enabled, .diagnostics, .search]
+    static let catalogColumns: Set<GraphQLCatalogColumn> = [.enabled, .diagnostics, .search, .tags, .trash]
 
     /// The root fields of the endpoint that write the noun as `MCPServer`, by
     /// the name of the field in the catalog contract, which writes it as
     /// `McpServer` (``MCPServerNames/server``).
     static let catalogEndpointFields = [
         "searchMcpServers": "searchMCPServers", "addMcpServer": "addMCPServer", "updateMcpServer": "updateMCPServer",
-        "removeMcpServer": "removeMCPServer",
+        "trashMcpServer": "trashMCPServer", "restoreMcpServer": "restoreMCPServer",
     ]
 
     /// The Swift package that gives the group: this package. The wire list of
@@ -26,7 +26,7 @@ extension MCPServersGraph {
     ///
     /// The standard fields come from the noun table ``MCPServerNames/server``
     /// and the columns: `list`, `show`, `search`, `diagnostics`, `cursor`,
-    /// `add`, `update` and `remove`. A server has no `enable` and no
+    /// `add`, `update`, `trash`, `restore` and `emptyTrash`. A server has no `enable` and no
     /// `disable` field: `update(input: { id, enabled })` turns it on and off.
     /// The feed is `mcpServersChanged`. The texts of the group are the
     /// generated texts. The host gives the registry of the endpoint, and the

@@ -10,10 +10,10 @@
 // `Variables`) over one `EnvironmentContext`. Thus the endpoint and the verbs
 // give the same values, with the same filter and the same secret handling.
 //
-// **Nothing attaches the endpoint yet.** `EnvironmentCapability` does not give
-// it in `graphQLEndpoints`, thus a host that calls `withEnvironment()` serves
-// no new endpoint. A later step (the unified namespace, step 3) gives it as a
-// `GraphQLCatalogGroup`.
+// **The endpoint is a group only.** `EnvironmentCapability` does not give it
+// in `graphQLEndpoints`, thus a host that calls `withEnvironment()` serves no
+// new endpoint. It gives it as the group `environment` of the unified
+// namespace (``EnvironmentGraph/catalogGroup``, step 3).
 
 import Foundation
 import FoundationModelsExtras
@@ -79,6 +79,16 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     /// - Parameter context: The inputs that each query reads.
     init(context: EnvironmentContext) {
         resolver = EnvironmentGraphResolver(environment: context)
+    }
+
+    /// The root query fields of the endpoint. Each one is a field of the group
+    /// `environment` with the same name.
+    static let queryFields = ["now", "os", "variables"]
+
+    /// The group `environment` of the namespace: a graph with no changes,
+    /// because the endpoint keeps no state and has no change feed.
+    public var catalogGroup: GraphQLCatalogGroup {
+        .readOnlyGraph(of: self, queryFields: Self.queryFields)
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

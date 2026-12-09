@@ -8,8 +8,8 @@ import ULID
 @testable import MultitoolTestSupport
 
 /// Coverage for the change operations of ``SessionsTool`` — `add session`,
-/// `tag session`, `untag session`, and `edit session` with a title or with
-/// archived true —
+/// `tag session`, `untag session`, `edit session` with a title, and
+/// `trash session` —
 /// over an `InMemorySessionDirectory`.
 ///
 /// Each case reads the state of the directory after the call, so it proves
@@ -51,21 +51,16 @@ struct SessionsToolChangeTests {
     /// The sentence of the answer of a start.
     private static let startSentence = "The session works in the background."
 
-    /// The sentence of the answer of an archive.
-    private static let archiveSentence = "The session is archived."
+    /// The sentence of the answer of a trash.
+    private static let trashSentence = "The session is in the Trash."
 
-    /// The op that brings an archived session back, with archived false,
-    /// which the archive answer names (D204).
-    private static let editSessionOp = "edit session"
+    /// The op string of `trash session`.
+    private static let trashOp = "trash session"
 
-    /// The call of the code-mode verb `edit` that the corrective of a session
-    /// that is archived already names, with archived false (D204).
-    /// `editSession` is no name of the verb.
-    private static let editSessionVerb = "edit (op `edit session`) with archived false"
-
-    /// The words of the archive answer and of the corrective of a session
-    /// that is archived already that tell how to unarchive.
-    private static let unarchiveWords = "archived false"
+    /// The call of the code-mode verb `restore` that the answer of a trash and
+    /// the corrective of a session in the Trash name (D204).
+    /// `restoreSession` is no name of the verb.
+    private static let restoreSessionVerb = "restore (op `restore session`)"
 
     /// The words of the corrective of a start with no launcher.
     private static let noLauncherWords = "cannot start a session"
@@ -519,30 +514,30 @@ struct SessionsToolChangeTests {
         #expect(try await SessionsToolFixtures.summary(of: other.id, in: directory).title == Self.title)
     }
 
-    // MARK: - edit session with archived true
+    // MARK: - trash session
 
-    @Test("edit session with archived true archives the session and gives its id, agent, folder and the archive sentence")
-    func editSessionArchivesTheSession() async throws {
+    @Test("trash session moves the session to the Trash and gives its id, agent, folder and the trash sentence")
+    func trashSessionMovesTheSessionToTheTrash() async throws {
         let directory = InMemorySessionDirectory()
         let other = Fixtures.summary()
         directory.register(other)
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload("edit session", [("id", other.id.ulidString), ("archived", true)]))
+            try await tool.call(arguments: Fixtures.payload(Self.trashOp, [("id", other.id.ulidString)]))
         }
 
-        let archived = try await SessionsToolFixtures.summary(of: other.id, in: directory)
-        #expect(archived.state == .trashed)
-        #expect(!archived.isLive)
+        let trashed = try await SessionsToolFixtures.summary(of: other.id, in: directory)
+        #expect(trashed.state == .trashed)
+        #expect(!trashed.isLive)
         #expect(output.contains(other.id.ulidString), "output was: \(output)")
         #expect(output.contains(Fixtures.agentID), "output was: \(output)")
         #expect(output.contains(Fixtures.workingFolder.path), "output was: \(output)")
-        #expect(output.contains(Self.archiveSentence), "output was: \(output)")
+        #expect(output.contains(Self.trashSentence), "output was: \(output)")
     }
 
-    @Test("edit session with archived true of a session that is archived already gives a corrective that says so")
-    func editSessionOfAnArchivedSessionIsACorrective() async throws {
+    @Test("trash session of a session in the Trash gives a corrective that says so")
+    func trashSessionOfATrashedSessionIsACorrective() async throws {
         let directory = InMemorySessionDirectory()
         let other = Fixtures.summary()
         directory.register(other)
@@ -550,30 +545,29 @@ struct SessionsToolChangeTests {
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload("edit session", [("id", other.id.ulidString), ("archived", true)]))
+            try await tool.call(arguments: Fixtures.payload(Self.trashOp, [("id", other.id.ulidString)]))
         }
 
-        #expect(output.contains("archived already"), "output was: \(output)")
-        #expect(!output.contains(Self.archiveSentence), "output was: \(output)")
+        #expect(output.contains("in the Trash already"), "output was: \(output)")
+        #expect(!output.contains(Self.trashSentence), "output was: \(output)")
     }
 
-    @Test("edit session with archived true says that edit session with archived false brings the session back")
-    func editSessionArchiveNamesTheUnarchive() async throws {
+    @Test("trash session says that restore session puts the session back")
+    func trashSessionNamesTheRestore() async throws {
         let directory = InMemorySessionDirectory()
         let other = Fixtures.summary()
         directory.register(other)
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload("edit session", [("id", other.id.ulidString), ("archived", true)]))
+            try await tool.call(arguments: Fixtures.payload(Self.trashOp, [("id", other.id.ulidString)]))
         }
 
-        #expect(output.contains(Self.editSessionOp), "output was: \(output)")
-        #expect(output.contains(Self.unarchiveWords), "output was: \(output)")
+        #expect(output.contains(Self.restoreSessionVerb), "output was: \(output)")
     }
 
-    @Test("edit session with archived true of an archived session names editSession with archived false")
-    func editSessionOfAnArchivedSessionNamesTheUnarchive() async throws {
+    @Test("trash session of a session in the Trash names restore session")
+    func trashSessionOfATrashedSessionNamesTheRestore() async throws {
         let directory = InMemorySessionDirectory()
         let other = Fixtures.summary()
         directory.register(other)
@@ -581,34 +575,33 @@ struct SessionsToolChangeTests {
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload("edit session", [("id", other.id.ulidString), ("archived", true)]))
+            try await tool.call(arguments: Fixtures.payload(Self.trashOp, [("id", other.id.ulidString)]))
         }
 
-        #expect(output.contains(Self.editSessionVerb), "output was: \(output)")
-        #expect(output.contains(Self.unarchiveWords), "output was: \(output)")
+        #expect(output.contains(Self.restoreSessionVerb), "output was: \(output)")
     }
 
-    @Test("edit session with archived true of an unknown id gives a corrective that names listSessions")
-    func editSessionArchiveOfAnUnknownIDNamesListSessions() async throws {
+    @Test("trash session of an unknown id gives a corrective that names listSessions")
+    func trashSessionOfAnUnknownIDNamesListSessions() async throws {
         let directory = InMemorySessionDirectory()
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload("edit session", [("id", Self.absentID.ulidString), ("archived", true)]))
+            try await tool.call(arguments: Fixtures.payload(Self.trashOp, [("id", Self.absentID.ulidString)]))
         }
 
         #expect(output.contains(Self.absentID.ulidString), "output was: \(output)")
         #expect(output.contains(Self.listSessionsVerb), "output was: \(output)")
     }
 
-    @Test("edit session with archived true and no ToolContext gives a corrective and archives nothing")
-    func editSessionArchiveWithNoCallerIsACorrective() async throws {
+    @Test("trash session with no ToolContext gives a corrective and trashes nothing")
+    func trashSessionWithNoCallerIsACorrective() async throws {
         let directory = InMemorySessionDirectory()
         let other = Fixtures.summary()
         directory.register(other)
         let tool = try SessionsTool(directory: directory)
 
-        let output = try await tool.call(arguments: Fixtures.payload("edit session", [("id", other.id.ulidString), ("archived", true)]))
+        let output = try await tool.call(arguments: Fixtures.payload(Self.trashOp, [("id", other.id.ulidString)]))
 
         #expect(output.contains("session"), "output was: \(output)")
         #expect(try await SessionsToolFixtures.summary(of: other.id, in: directory).state == .idle)
@@ -630,12 +623,12 @@ struct SessionsToolChangeTests {
         /// What `renameSession`, the alias of `edit`, gave.
         let renamed: String
 
-        /// What `archiveSession`, the alias of `remove`, gave.
-        let archived: String
+        /// What `deleteSession`, the alias of `trash`, gave.
+        let trashed: String
     }
 
     @Test(
-        "tools.sessions.add, tag, untag and the aliases renameSession and archiveSession change the directory in one runCode snippet"
+        "tools.sessions.add, tag, untag and the aliases renameSession and deleteSession change the directory in one runCode snippet"
     )
     func theChangeVerbsWorkInASnippet() async throws {
         let directory = Fixtures.directoryWithLauncher()
@@ -653,8 +646,8 @@ struct SessionsToolChangeTests {
                         const tagged = await tools.sessions.tag({ id: "\(id)", tags: ["\(Self.reviewTag)"] });
                         const untagged = await tools.sessions.untag({ id: "\(id)", tags: ["\(Self.urgentTag)"] });
                         const renamed = await tools.sessions.renameSession({ id: "\(id)", title: "\(Self.title)" });
-                        const archived = await tools.sessions.archiveSession({ id: "\(id)" });
-                        return { started, tagged, untagged, renamed, archived };
+                        const trashed = await tools.sessions.deleteSession({ id: "\(id)" });
+                        return { started, tagged, untagged, renamed, trashed };
                         """))
             return (output, try await Self.sessions(startedBy: callerID, in: directory))
         }
@@ -664,6 +657,6 @@ struct SessionsToolChangeTests {
         #expect(started.count == 1, "started was: \(report.started)")
         #expect(changed.tags == [Self.reviewTag], "tagged was: \(report.tagged), untagged was: \(report.untagged)")
         #expect(changed.title == Self.title, "renamed was: \(report.renamed)")
-        #expect(changed.state == .trashed, "archived was: \(report.archived)")
+        #expect(changed.state == .trashed, "trashed was: \(report.trashed)")
     }
 }

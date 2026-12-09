@@ -79,7 +79,7 @@ struct SessionsConformanceTests {
 
         let problems = await GraphQLCatalogConformance.problems(
             tool: tool, endpoint: SessionsGraph.endpoint(of: directory), rules: SessionsGraph.rules,
-            noun: SessionNames.session, columns: [], oneSided: Self.oneSided, hostMakesKey: true)
+            noun: SessionNames.session, columns: [.trash], oneSided: Self.oneSided, hostMakesKey: true)
 
         let known = Self.pageProblems.union(Self.filterProblems)
         #expect(problems.filter { $0 != Self.filterObjectProblem && !known.contains($0) } == [])

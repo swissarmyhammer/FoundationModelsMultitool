@@ -80,7 +80,8 @@ extension ShowShare {
         Share a session as a read-only link, which by default lets anyone with the link read all its content, also \
         its later turns. It uses iCloud sharing. The content has the thoughts and the tool output, if you do not \
         leave them out. Gives the link and the state of the share, not the content. A session that has a share \
-        already gives SHARE_EXISTS and its link, with no change.
+        already gives SHARE_EXISTS and its link, with no change. A private share is usable only after the owner \
+        invites people with the command Share Session… of the Session menu, because this tool cannot invite a person.
         """, facts: [.change, .send])
 struct AddShare {
     /// The session to share: its id, its short id or its slug.
@@ -119,7 +120,8 @@ extension AddShare {
             let options = SessionShareOptions(
                 thoughts: thoughts, toolOutput: toolOutput, anyoneWithLink: anyoneWithLink)
             let share = try await SessionsToolContext.addShare(of: target, options: options, with: sharer)
-            return SessionsToolText.shareAnswer(share, of: target, change: .new)
+            return SessionsToolText.shareAnswer(
+                share, of: target, change: .new, askedAnyoneWithLink: options.anyoneWithLink)
         }
     }
 }
@@ -173,7 +175,8 @@ extension EditShare {
             let changes = SessionShareChanges(
                 thoughts: thoughts, toolOutput: toolOutput, anyoneWithLink: anyoneWithLink)
             let share = try await SessionsToolContext.editShare(of: target, with: changes, sharer: sharer)
-            return SessionsToolText.shareAnswer(share, of: target, change: .updated)
+            return SessionsToolText.shareAnswer(
+                share, of: target, change: .updated, askedAnyoneWithLink: anyoneWithLink)
         }
     }
 }

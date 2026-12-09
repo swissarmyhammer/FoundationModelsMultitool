@@ -298,14 +298,14 @@ struct SessionsGraphQueryTests {
 
     // MARK: - The endpoint contract
 
-    /// The endpoint has the name `sessions`, the version `3` and the server
+    /// The endpoint has the name `sessions`, the version `4` and the server
     /// scope.
-    @Test("the endpoint is sessions, version 3, with the server scope")
+    @Test("the endpoint is sessions, version 4, with the server scope")
     func theEndpointFacts() {
         let graph = SessionsGraph.endpoint(of: InMemorySessionDirectory())
 
         #expect(graph.name == "sessions")
-        #expect(graph.version == "3")
+        #expect(graph.version == "4")
         #expect(graph.scope == .server)
     }
 
@@ -702,14 +702,14 @@ struct SessionsGraphQueryTests {
         #expect(ids == [tree.startedByStarted.id.ulidString])
     }
 
-    /// A `state` of `ARCHIVED` also finds the sessions that are not live,
+    /// A `state` of `TRASHED` also finds the sessions that are not live,
     /// as `list sessions` does.
-    @Test("state ARCHIVED finds the archived sessions, which are not live")
-    func archivedStateFindsRecordedSessions() async throws {
+    @Test("state TRASHED finds the sessions in the Trash, which are not live")
+    func trashedStateFindsRecordedSessions() async throws {
         let tree = Tree()
         _ = try await tree.directory.trash(tree.stranger.id, by: .user(clientID: Self.clientId))
 
-        let ids = try Self.ids(of: await Self.sessions(filter: ["state": "ARCHIVED"], on: tree.graph))
+        let ids = try Self.ids(of: await Self.sessions(filter: ["state": "TRASHED"], on: tree.graph))
 
         #expect(ids == [tree.stranger.id.ulidString])
     }

@@ -2,7 +2,7 @@
 //
 // The verb records the state of the work tree of the session key of the bound
 // session, with an optional label. When no file changed after the last
-// snapshot, the store makes no checkpoint, and the result says "no change".
+// snapshot, the store makes no snapshot, and the result says "no change".
 //
 // The verb is a plain `FoundationModels.Tool` that holds the context of the
 // snapshots capability, in the pattern of `Capabilities/Git/Status.swift`.
@@ -19,12 +19,12 @@ struct TakeSnapshotArguments {
     /// ``SnapshotsTool`` also gives.
     static let labelGuide = "A short label for the checkpoint, for example 'before refactor'. Optional."
 
-    /// The label of the checkpoint, or `nil` for no label.
+    /// The label of the snapshot, or `nil` for no label.
     @Guide(description: labelGuide)
     var label: String?
 }
 
-/// The result of `tools.snapshots.take`: the new checkpoint, "no change", or
+/// The result of `tools.snapshots.take`: the new snapshot, "no change", or
 /// the correction that says why no snapshot was taken.
 ///
 /// The result is `Encodable`, thus the `take snapshot` operation of
@@ -32,11 +32,11 @@ struct TakeSnapshotArguments {
 @Generable(
     description: "the new checkpoint, or isUnchanged when no file changed after the last snapshot, or the "
         + "correction that says why no snapshot was taken.")
-struct TakeSnapshotResult: SnapshotCheckpointResult, Encodable {
+struct TakeSnapshotResult: SnapshotRecordResult, Encodable {
 
-    /// The new checkpoint, or `nil` when no checkpoint was made.
+    /// The new snapshot, or `nil` when no snapshot was made.
     @Guide(description: "The new checkpoint; null when no checkpoint was made.")
-    var checkpoint: SnapshotCheckpoint?
+    var checkpoint: SnapshotRecord?
 
     /// Whether no file changed after the last snapshot.
     @Guide(description: "True when no file changed after the last snapshot, thus no checkpoint was made.")
@@ -55,7 +55,7 @@ extension TakeSnapshot {
     /// session, for that session as the owner.
     ///
     /// - Parameter arguments: The optional label.
-    /// - Returns: The new checkpoint, "no change", or the correction.
+    /// - Returns: The new snapshot, "no change", or the correction.
     /// - Throws: `CancellationError` when the call is cancelled.
     func call(arguments: TakeSnapshotArguments) async throws -> TakeSnapshotResult {
         try await context.take(label: arguments.label)
@@ -68,8 +68,8 @@ extension SnapshotsContext {
     /// session, for that session as the owner: the work of the `take` verb
     /// and of the `take snapshot` operation of ``SnapshotsTool``.
     ///
-    /// - Parameter label: The label of the checkpoint, or `nil` for no label.
-    /// - Returns: The new checkpoint, "no change", or the correction.
+    /// - Parameter label: The label of the snapshot, or `nil` for no label.
+    /// - Returns: The new snapshot, "no change", or the correction.
     /// - Throws: `CancellationError` when the call is cancelled.
     func take(label: String?) async throws -> TakeSnapshotResult {
         let trigger = SnapshotTrigger.manual(label: label)
@@ -79,7 +79,7 @@ extension SnapshotsContext {
     }
 }
 
-/// Records the state of the work tree as a new checkpoint.
+/// Records the state of the work tree as a new snapshot.
 ///
 /// ```swift
 /// // In a snippet the model writes:

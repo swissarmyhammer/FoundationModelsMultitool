@@ -105,14 +105,14 @@ struct SessionsToolReferenceTests {
         #expect(try await SessionsToolFixtures.summary(of: target.id, in: directory).isPinned)
     }
 
-    @Test("edit session with archived true and @<short id> archives that session")
-    func editSessionWithAnAtShortIDArchivesTheSession() async throws {
+    @Test("trash session with @<short id> moves that session to the Trash")
+    func trashSessionWithAnAtShortIDTrashesTheSession() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(folder: Self.otherFolder)
         directory.register(target)
 
         _ = try await Self.callAsCaller(
-            "edit session", [("id", "@\(target.shortID)"), ("archived", true)], in: directory)
+            "trash session", [("id", "@\(target.shortID)")], in: directory)
 
         #expect(try await SessionsToolFixtures.summary(of: target.id, in: directory).state == .trashed)
     }

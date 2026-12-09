@@ -32,9 +32,9 @@ enum SessionState {
   IDLE
 
   """
-  The session is archived: hidden from the lists, not live. `updateSession` with archived: false brings it back.
+  The session is in the Trash: hidden from the lists, not live. `restoreSession` puts it back, and only `emptyTrash` deletes it.
   """
-  ARCHIVED
+  TRASHED
 }
 
 """How a session started."""
@@ -236,8 +236,15 @@ type Session {
   """
   lastUsedAt: DateTime
 
-  """The time of the archive, or null when the session is not archived."""
-  archivedAt: DateTime
+  """
+  The time that the session went to the Trash, or null when it is not in the Trash.
+  """
+  trashedAt: DateTime
+
+  """
+  The live session with the same id that a trash uncovered in a lower layer: always null, because a session has no layers.
+  """
+  uncovered: Session
 
   """
   Where the session came from when an import made it, or null when no import made it.
@@ -353,7 +360,7 @@ type SendReceipt {
   outcome: SendOutcome!
 
   """
-  Why the message was refused, or a note of a SENT receipt, for example `archived` for an archived target. Null when there is no reason and no note.
+  Why the message was refused, or a note of a SENT receipt, for example `trashed` for a target in the Trash. Null when there is no reason and no note.
   """
   reason: String
 }
@@ -373,7 +380,7 @@ input SessionFilter {
   kind: SessionKind
 
   """
-  The work state of the sessions. ARCHIVED also finds the sessions that are not live.
+  The work state of the sessions. TRASHED also finds the sessions that are not live.
   """
   state: SessionState
 
@@ -577,7 +584,7 @@ The fields of a session to change. A field that is absent or null does not chang
 """
 input UpdateSessionInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND. With archived: false, a short id or a slug names only an archived session.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
   """
   id: ID!
 
@@ -596,11 +603,6 @@ input UpdateSessionInput {
 
   """True to pin the session, false to unpin it."""
   pinned: Boolean
-
-  """
-  True archives the session, as removeSession does. False unarchives it: it shows in the lists again, and the messages that wait in its inbox can start a turn. The work that the archive stopped does not start again. A session that is not live stays a recorded session until a client or a fork opens it, and then the messages that wait can start a turn. A session that is archived already gives ARCHIVED_SESSION, and a session that is not archived gives NOT_ARCHIVED.
-  """
-  archived: Boolean
 }
 
 """The tags to add to a session."""
@@ -627,21 +629,39 @@ input UntagSessionInput {
   tags: [String!]!
 }
 
-"""The result of removeSession."""
-type RemoveSessionPayload {
-  """The id of the archived session."""
-  id: ID!
-
-  """The session after the archive."""
-  session: Session!
-}
-
-"""The session to archive."""
-input RemoveSessionInput {
+"""The session to move to the Trash."""
+input TrashSessionInput {
   """
   The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
   """
   id: ID!
+}
+
+"""The session in the Trash to restore."""
+input RestoreSessionInput {
+  """
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND. A short id or a slug names only a session in the Trash.
+  """
+  id: ID!
+}
+
+"""
+The sessions in the Trash to delete for good. An empty input deletes each one.
+"""
+input EmptyTrashInput {
+  """
+  The sessions in the Trash to delete. A short id or a slug names only a session in the Trash. Absent or null: each session in the Trash. An empty list is INVALID_SESSION.
+  """
+  ids: [ID!]
+}
+
+"""The result of emptyTrash."""
+type EmptyTrashPayload {
+  """The number of the deleted sessions, the subagent sessions too."""
+  count: Int!
+
+  """The ids of the deleted sessions, the oldest first."""
+  ids: [ID!]!
 }
 
 """The session to fork, and the first prompt of the fork."""
@@ -721,7 +741,7 @@ type SessionShare {
   url: String!
 
   """
-  True when anyone with the link can open the share now. False when only the invited people can.
+  The actual access: true when anyone with the link can open the share now, false when only the invited people can. It can be different from the anyoneWithLink of the input: a share of the session that exists keeps its access.
   """
   anyoneWithLink: Boolean!
 
@@ -809,12 +829,12 @@ type SessionChange {
   """The session that started: new, restored or forked."""
   added: [ID!]!
 
-  """The session whose facts, state or inbox changed, or that was archived."""
+  """
+  The session whose facts, state or inbox changed, or that went to the Trash or out of it.
+  """
   changed: [ID!]!
 
-  """
-  The sessions that left the server: none, because an archived session stays.
-  """
+  """The session that emptyTrash deleted: it left the server."""
   removed: [ID!]!
 }
 
@@ -1085,11 +1105,11 @@ type Query {
   ): [Session!]!
 
   """
-  One page of the sessions on this server that match the filter, in the order of their ids. A session that starts during the read comes on a later page, thus each session shows one time. A page has no archived session unless the filter has the state ARCHIVED.
+  One page of the sessions on this server that match the filter, in the order of their ids. A session that starts during the read comes on a later page, thus each session shows one time. A page has no session in the Trash unless the filter has the state TRASHED.
   """
   sessionPage(
     """
-    The filter. Its limit is the page size. Set includeRecorded to get each session that is not archived.
+    The filter. Its limit is the page size. Set includeRecorded to get each session that is not in the Trash.
     """
     filter: SessionFilter
 
@@ -1245,7 +1265,7 @@ type Mutation {
   ): Session!
 
   """
-  Changes a session: its title, its tags, its pin and its archive state, each field that the input gives, in one call. pinned: true puts it into the Pinned list of this server, after the other pins, and a second pin keeps its place. An input with no field to change gives INVALID_SESSION. Gives the session.
+  Changes a session: its title, its tags and its pin, each field that the input gives, in one call. pinned: true puts it into the Pinned list of this server, after the other pins, and a second pin keeps its place. An input with no field to change gives INVALID_SESSION. Gives the session.
   """
   updateSession(
     """The session and the fields to change."""
@@ -1267,15 +1287,31 @@ type Mutation {
   ): Session!
 
   """
-  Archives a session: stops all its work, also its background runs, and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, and updateSession with archived: false brings it back. A session that is archived already gives ARCHIVED_SESSION. Gives the id and the session.
+  Moves a session to the Trash: stops all its work, also its background runs, and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, restoreSession puts it back, and only emptyTrash deletes it. A session in the Trash already gives TRASHED_SESSION. Gives the session.
   """
-  removeSession(
+  trashSession(
     """The session."""
-    input: RemoveSessionInput!
-  ): RemoveSessionPayload!
+    input: TrashSessionInput!
+  ): Session!
 
   """
-  Forks a session: a new session of the kind FORK, in the folder of the source, with the history of the source up to its last completed turn. With a message, the fork starts work at once and can change files. A fork of a source that is not live opens the source too, and the messages that wait in its inbox can then start a turn of the source. An archived source gives ARCHIVED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives the fork.
+  Restores a session from the Trash. It shows in the lists again, and the messages that wait in its inbox can start a turn. The work that the trash stopped does not start again. A session that is not live stays a recorded session until a client or a fork opens it, and then the messages that wait can start a turn. A session that is not in the Trash gives NOT_IN_TRASH. Gives the session.
+  """
+  restoreSession(
+    """The session in the Trash."""
+    input: RestoreSessionInput!
+  ): Session!
+
+  """
+  Deletes sessions in the Trash for good, with their subagent sessions: the one delete of a session. An id of a session that is not in the Trash gives NOT_IN_TRASH, and a tree with a live session gives INVALID_SESSION; then no session is deleted. Gives the count and the ids.
+  """
+  emptyTrash(
+    """The sessions to delete, or none for each."""
+    input: EmptyTrashInput!
+  ): EmptyTrashPayload!
+
+  """
+  Forks a session: a new session of the kind FORK, in the folder of the source, with the history of the source up to its last completed turn. With a message, the fork starts work at once and can change files. A fork of a source that is not live opens the source too, and the messages that wait in its inbox can then start a turn of the source. A source in the Trash gives TRASHED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives the fork.
   """
   forkSession(
     """The session and the first prompt of the fork."""

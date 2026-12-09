@@ -17,7 +17,7 @@ import ULID
 @testable import MultitoolTestSupport
 
 /// Behavioral tests for `Query.sessionPage`: each session that is not
-/// archived in pages, in the order of the session ids, for each viewer kind.
+/// in the Trash in pages, in the order of the session ids, for each viewer kind.
 @Suite("SessionsGraphPageTests")
 struct SessionsGraphPageTests {
 
@@ -50,17 +50,17 @@ struct SessionsGraphPageTests {
     /// The `sessions` query with a filter.
     private static let sessionsQuery = "query($filter: SessionFilter) { sessions(filter: $filter) { id } }"
 
-    /// The client ID of the archive of a case.
+    /// The client ID of the trash of a case.
     private static let deviceClientId = "client-device"
 
-    /// The `sessionPage` query with a filter, with the archive time of each
+    /// The `sessionPage` query with a filter, with the trash time of each
     /// session.
-    private static let archiveTimeQuery =
-        "query($filter: SessionFilter) { sessionPage(filter: $filter) { sessions { id archivedAt } } }"
+    private static let trashTimeQuery =
+        "query($filter: SessionFilter) { sessionPage(filter: $filter) { sessions { id trashedAt } } }"
 
-    /// The seconds from the fixed time of the fixtures to the archive of the
-    /// archive time cases: one hour.
-    private static let archiveOffset: TimeInterval = 3600
+    /// The seconds from the fixed time of the fixtures to the trash of the
+    /// trash time cases: one hour.
+    private static let trashOffset: TimeInterval = 3600
 
     // MARK: - Helpers
 
@@ -132,17 +132,17 @@ struct SessionsGraphPageTests {
         return Page(ids: sessions.compactMap { $0["id"] as? String }, nextCursor: object["nextCursor"] as? String)
     }
 
-    /// Reads the first page with ``archiveTimeQuery``.
+    /// Reads the first page with ``trashTimeQuery``.
     ///
     /// - Parameters:
     ///   - filter: The filter.
     ///   - graph: The endpoint.
     /// - Returns: The sessions of the page, each with its `id` and its
-    ///   `archivedAt`.
+    ///   `trashedAt`.
     /// - Throws: What ``GraphQLReply/run(_:variables:viewer:on:)`` throws, or an error when
     ///   the response has no page.
-    private static func archiveTimes(filter: Map, on graph: SessionsGraph) async throws -> [[String: Any]] {
-        let reply = try await GraphQLReply.run(archiveTimeQuery, variables: ["filter": filter], on: graph)
+    private static func trashTimes(filter: Map, on graph: SessionsGraph) async throws -> [[String: Any]] {
+        let reply = try await GraphQLReply.run(trashTimeQuery, variables: ["filter": filter], on: graph)
         return try #require(try reply.object("sessionPage")["sessions"] as? [[String: Any]])
     }
 
@@ -242,15 +242,15 @@ struct SessionsGraphPageTests {
         #expect(first.ids + Self.ids(of: rest) == registered + started)
     }
 
-    /// With `includeRecorded`, the pages give each session that is not
-    /// archived, and no archived session.
-    @Test("an archived session is not in the pages")
-    func anArchivedSessionIsNotInThePages() async throws {
+    /// With `includeRecorded`, the pages give each session that is not in
+    /// the Trash, and no session in the Trash.
+    @Test("a session in the Trash is not in the pages")
+    func aTrashedSessionIsNotInThePages() async throws {
         let directory = InMemorySessionDirectory()
         let registered = Self.registerSessions(Self.smallPageSize * 2, in: directory)
-        let archived = try #require(registered.first)
+        let trashed = try #require(registered.first)
         _ = try await directory.trash(
-            try #require(ULID(ulidString: archived)), by: .user(clientID: Self.deviceClientId))
+            try #require(ULID(ulidString: trashed)), by: .user(clientID: Self.deviceClientId))
 
         let pages = try await Self.pages(
             filter: Self.recordedFilter(limit: Self.smallPageSize), on: SessionsGraph.endpoint(of: directory))
@@ -258,53 +258,53 @@ struct SessionsGraphPageTests {
         #expect(Self.ids(of: pages) == Array(registered.dropFirst()))
     }
 
-    /// A filter with the state `ARCHIVED` asks for the archived sessions:
-    /// the pages give them.
-    @Test("the state ARCHIVED gives the archived sessions in the pages")
-    func theArchivedStateGivesTheArchivedSessions() async throws {
+    /// A filter with the state `TRASHED` asks for the sessions in the
+    /// Trash: the pages give them.
+    @Test("the state TRASHED gives the sessions in the Trash in the pages")
+    func theTrashedStateGivesTheTrashedSessions() async throws {
         let directory = InMemorySessionDirectory()
         let registered = Self.registerSessions(Self.smallPageSize * 2, in: directory)
-        let archived = try #require(registered.first)
+        let trashed = try #require(registered.first)
         _ = try await directory.trash(
-            try #require(ULID(ulidString: archived)), by: .user(clientID: Self.deviceClientId))
+            try #require(ULID(ulidString: trashed)), by: .user(clientID: Self.deviceClientId))
 
         let pages = try await Self.pages(
-            filter: ["state": "ARCHIVED", "limit": .number(Number(Self.smallPageSize))],
+            filter: ["state": "TRASHED", "limit": .number(Number(Self.smallPageSize))],
             on: SessionsGraph.endpoint(of: directory))
 
-        #expect(Self.ids(of: pages) == [archived])
+        #expect(Self.ids(of: pages) == [trashed])
     }
 
-    /// An archived session gives the time of its archive, which the clock of
-    /// the directory stamped, as `archivedAt` (D204).
-    @Test("sessionPage with the state ARCHIVED gives the archivedAt of the archived session")
-    func anArchivedSessionGivesItsArchiveTime() async throws {
-        let archiveDate = Fixtures.fixedDate.addingTimeInterval(Self.archiveOffset)
-        let directory = InMemorySessionDirectory(now: { archiveDate })
+    /// A session in the Trash gives the time of its trash, which the clock of
+    /// the directory stamped, as `trashedAt` (D204).
+    @Test("sessionPage with the state TRASHED gives the trashedAt of the session in the Trash")
+    func aTrashedSessionGivesItsTrashTime() async throws {
+        let trashDate = Fixtures.fixedDate.addingTimeInterval(Self.trashOffset)
+        let directory = InMemorySessionDirectory(now: { trashDate })
         let session = Self.session(at: 0)
         directory.register(session)
         _ = try await directory.trash(session.id, by: .user(clientID: Self.deviceClientId))
 
-        let sessions = try await Self.archiveTimes(
-            filter: ["state": "ARCHIVED", "includeRecorded": true], on: SessionsGraph.endpoint(of: directory))
+        let sessions = try await Self.trashTimes(
+            filter: ["state": "TRASHED", "includeRecorded": true], on: SessionsGraph.endpoint(of: directory))
 
-        #expect(sessions.first?["archivedAt"] as? String == DateTime(archiveDate).rfc3339)
+        #expect(sessions.first?["trashedAt"] as? String == DateTime(trashDate).rfc3339)
     }
 
-    /// An unarchive clears the archive time: the session gives
-    /// `archivedAt: null` (D204).
-    @Test("an unarchived session gives archivedAt null")
-    func anUnarchivedSessionGivesNoArchiveTime() async throws {
-        let directory = InMemorySessionDirectory(now: { Fixtures.fixedDate.addingTimeInterval(Self.archiveOffset) })
+    /// A restore clears the trash time: the session gives `trashedAt: null`
+    /// (D204).
+    @Test("a restored session gives trashedAt null")
+    func aRestoredSessionGivesNoTrashTime() async throws {
+        let directory = InMemorySessionDirectory(now: { Fixtures.fixedDate.addingTimeInterval(Self.trashOffset) })
         let session = Self.session(at: 0)
         directory.register(session)
         _ = try await directory.trash(session.id, by: .user(clientID: Self.deviceClientId))
         _ = try await directory.putBack(session.id, by: .user(clientID: Self.deviceClientId))
 
-        let sessions = try await Self.archiveTimes(
+        let sessions = try await Self.trashTimes(
             filter: ["includeRecorded": true], on: SessionsGraph.endpoint(of: directory))
 
-        #expect(try #require(sessions.first)["archivedAt"] is NSNull)
+        #expect(try #require(sessions.first)["trashedAt"] is NSNull)
     }
 
     /// The `sessions` query keeps its order: the newest first.

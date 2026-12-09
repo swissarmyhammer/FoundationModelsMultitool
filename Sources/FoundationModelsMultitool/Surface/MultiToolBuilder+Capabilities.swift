@@ -1,3 +1,4 @@
+import FolderWatch
 import Foundation
 import FoundationModelsExtras
 
@@ -119,6 +120,11 @@ extension MultiTool.Builder {
     ///     a call sets `respectGitIgnore` to `false`: the model sets that
     ///     argument, but the patterns are the rule of the host, and the
     ///     model must not turn them off. Defaults to none.
+    ///   - folderWatcher: the folder watcher that watches `root` for the
+    ///     change feed of the `files` GraphQL endpoint. Give the one
+    ///     `FolderWatcher` of the host process: each watcher has its own
+    ///     FSEvents stream, and the system can refuse a stream when there are
+    ///     too many. Defaults to one watcher of this package for the process.
     @discardableResult
     public func withFiles(
         root: URL,
@@ -126,7 +132,8 @@ extension MultiTool.Builder {
         readOnly: Bool = false,
         allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
-        excludePatterns: [String] = []
+        excludePatterns: [String] = [],
+        folderWatcher: FolderWatcher = FilesGraph.processWatcher
     ) -> Self {
         withCapability(
             FilesCapability(
@@ -135,7 +142,8 @@ extension MultiTool.Builder {
                 readOnly: readOnly,
                 allowSymlinks: allowSymlinks,
                 recordsChanges: recordsChanges,
-                excludePatterns: excludePatterns
+                excludePatterns: excludePatterns,
+                folderWatcher: folderWatcher
             )
         )
     }

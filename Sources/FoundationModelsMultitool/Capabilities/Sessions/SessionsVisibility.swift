@@ -83,7 +83,7 @@ struct SessionsVisibility: Sendable {
         return unbounded
     }
 
-    /// Each session: live, recorded and archived.
+    /// Each session: live, recorded and in the Trash.
     ///
     /// - Returns: The sessions, the newest first.
     /// - Throws: The error of the directory.

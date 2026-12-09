@@ -151,8 +151,8 @@ struct SessionsToolTextLineTests {
         Answer("add session") { SessionsToolText.started(summary($0)) },
         Answer("edit session, a title") { SessionsToolText.renamed(summary($0)) },
         Answer("tag session") { SessionsToolText.tags(of: summary($0)) },
-        Answer("edit session, archived true") { SessionsToolText.archived(summary($0)) },
-        Answer("edit session, archived false") { SessionsToolText.unarchived(summary($0)) },
+        Answer("trash session") { SessionsToolText.trashed(summary($0)) },
+        Answer("restore session") { SessionsToolText.restored(summary($0)) },
         Answer("a reference with two sessions") {
             SessionsToolText.ambiguousReference($0, matches: [summary($0)], outcome: "Nothing changed.")
         },
@@ -263,7 +263,7 @@ struct SessionsToolTextLineTests {
         Answer("a state token") { SessionsToolText.unknownSearchState($0) },
         Answer("a token with no value") { SessionsToolText.searchTokenWithNoValue($0) },
         Answer("a session reference") { SessionsToolText.notASessionID($0) },
-        Answer("a reference of an archived session") { SessionsToolText.notAnArchivedSession($0) },
+        Answer("a reference of a session in the Trash") { SessionsToolText.notATrashedSession($0) },
         Answer("a full session id") { SessionsToolText.notAFullSessionID($0, parameter: "parent") },
         Answer("a relative folder") { SessionsToolText.relativeFolder($0, parameter: "folder") },
         Answer("a value of a parameter") { SessionsToolText.unknownValue($0, parameter: "kind", allowed: ["root"]) },

@@ -171,6 +171,22 @@ struct OperationVerbToolTests {
         #expect(verb.name == Self.listNoteLongVerbName)
     }
 
+    // MARK: - The one operation
+
+    @Test("a verb is a SingleOperationTool, and its operation is its descriptor")
+    func aVerbIsASingleOperationTool() throws {
+        let verb: any Tool = try Self.verb(for: NotesOperationTool.addNoteOp, on: NotesOperationTool())
+
+        #expect((verb as? any SingleOperationTool)?.operation.opString == NotesOperationTool.addNoteOp)
+    }
+
+    @Test("a verb is not OperationDescribing, so the expansion of the registry does not take it for an operation tool")
+    func aVerbIsNotOperationDescribing() throws {
+        let verb: any Tool = try Self.verb(for: NotesOperationTool.addNoteOp, on: NotesOperationTool())
+
+        #expect(!(verb is any OperationDescribing))
+    }
+
     // MARK: - The rendered surface
 
     @Test("render() declares the parameters in descriptor order with a parsed JSON result")

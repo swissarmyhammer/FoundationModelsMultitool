@@ -13,9 +13,11 @@
 // each mutation and each search query calls the verb that does its work, over
 // the same `FileContext`.
 
+import FolderWatch
 import Foundation
 import FoundationModelsExtras
 import GraphQL
+import Logging
 
 /// The `files` GraphQL endpoint: the file tree, one file, the diffs and the
 /// changes of the session folder, over one ``FilesCapability``.
@@ -26,19 +28,24 @@ import GraphQL
 /// capability, so a path outside the root set of the session gives
 /// `PATH_REFUSED`.
 ///
-/// - `Query.files` gives the file tree of the session folder, in path order:
-///   each file and each folder that the ignore rules of git and the host
-///   exclude patterns do not exclude. A package is one leaf. With a `path`, it
-///   gives the items of the tree below that folder, and it refuses the paths
-///   that the `list` verb refuses.
-/// - `Query.file(path:)` gives one file, folder or package, with its size and
-///   its text, or `null` when nothing is at the path. `offset` and `limit`
-///   select the lines of the text, by the rules of the `read` verb.
+/// - `Query.files(path:filter:first:after:)` gives one page of one level of
+///   the file tree, in path order: each file and each folder that the ignore
+///   rules of git and the host exclude patterns do not exclude. A package is
+///   one leaf. With a `path`, the level is that folder, and it refuses the
+///   paths that the `list` verb refuses. The filter term `under:<folder>`
+///   gives each level below that folder.
+/// - `Query.file(id:)` gives one file, folder or package by its id, its path,
+///   or `null` when nothing is at the path. `File.text(start:end:)` gives its
+///   whole text, or the lines from `start` to `end`, by the window of the
+///   `read` verb.
+/// - `Query.search` gives a page of the hits of the search of the
+///   `files` tool.
 /// - `Query.diffs` gives each file of the work tree that differs from HEAD,
 ///   with its unified diff, and `Query.diff(path:)` gives one of them.
 /// - `Query.glob` and `Query.grep` do the work of the `glob` and `grep` verbs.
-/// - `Mutation.addFile`, `updateFile` and `removeFile` are the catalog
-///   operations of the `file` noun. `addFile` does the work of the `write` verb
+/// - `Mutation.addFile`, `updateFile`, `trashFile` and `removeFile` are the
+///   catalog operations of the `file` noun. `trashFile` moves an item to the
+///   macOS Trash with the `trash file` engine of the `files` tool. `addFile` does the work of the `write` verb
 ///   for a new file, and gives `FILE_EXISTS` for a path that has a file.
 ///   `updateFile` does the work of the `write` or the `edit` verb for a file
 ///   that is there, and `removeFile` does the work of the `delete` verb.
@@ -86,19 +93,38 @@ public struct FilesGraph: GraphQLEndpoint {
     /// The root resolver over the file context.
     private let resolver: FilesGraphResolver
 
+    /// The folder watcher of the `files` endpoints of this package when the
+    /// host gives none: one for the process. Each such endpoint watches its
+    /// session folder with it, so these endpoints have one FSEvents stream
+    /// for all session folders (FolderWatch, "One watcher for each process").
+    /// It is the default value of the `folderWatcher` parameter of
+    /// ``FilesCapability`` and `withFiles`, so it is `@usableFromInline`.
+    @usableFromInline static let processWatcher = FolderWatcher()
+
     /// The change feed of the session folder, which the watch of the disk
     /// feeds.
     let changes: FilesGraphChangeFeed
+
+    /// The marks of the fields: the marks of the group `files`
+    /// (``marks(of:)``). The gate reads them, and the group gives the same.
+    public private(set) var fieldMarks: GraphQLFieldMarks
 
     /// Makes the endpoint over the file context of a files capability.
     ///
     /// - Parameters:
     ///   - context: The file context that the verbs of the capability share.
-    ///   - watch: Starts the watch of the session folder. The default is the
-    ///     FSEvents watch of the system.
-    init(context: FileContext, watch: @escaping FolderTreeWatch.Starter = FolderTreeWatch.fileSystemEvents) {
+    ///   - watcher: The folder watcher that watches the session folder, or
+    ///     `nil` for no watch of the disk. The default is
+    ///     ``processWatcher``.
+    ///   - batchLogger: The logger of the reads that the batches of the watch
+    ///     start, or `nil` for the logger of the library. A test gives the
+    ///     logger of its capture.
+    init(context: FileContext, watcher: FolderWatcher? = FilesGraph.processWatcher, batchLogger: Logger? = nil) {
         resolver = FilesGraphResolver(context: context)
-        changes = FilesGraphChangeFeed(context: context, watch: watch, capacity: Self.changeLogCapacity)
+        changes = FilesGraphChangeFeed(
+            context: context, watcher: watcher, batchLogger: batchLogger, capacity: Self.changeLogCapacity)
+        fieldMarks = .none
+        fieldMarks = Self.marks(of: group(marks: .none))
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -191,6 +217,9 @@ enum FilesGraphError: CodedError, Equatable {
 
         /// The code of ``FilesGraphError/invalidFile(correction:)``.
         case invalidFile = "INVALID_FILE"
+
+        /// The code of ``FilesGraphError/watchNotStarted``.
+        case watchNotStarted = "WATCH_NOT_STARTED"
     }
 
     /// Each code of the endpoint itself, for the conformance check. The
@@ -222,6 +251,13 @@ enum FilesGraphError: CodedError, Equatable {
     /// text is not in the file. The correction says how to correct the call.
     case invalidFile(correction: String)
 
+    /// `WATCH_NOT_STARTED`: the folder watcher could not start the watch of
+    /// the session folder, so the change feed gives no change of the disk.
+    /// Each `changes` subscription ends with it. The error of the watcher goes
+    /// to the log, and not to the client, because its text has the path of
+    /// the disk.
+    case watchNotStarted
+
     /// The code of the error, for example `PATH_REFUSED`.
     var code: String {
         switch self {
@@ -231,6 +267,7 @@ enum FilesGraphError: CodedError, Equatable {
         case .readOnly: Code.readOnly.rawValue
         case .fileExists: Code.fileExists.rawValue
         case .invalidFile: Code.invalidFile.rawValue
+        case .watchNotStarted: Code.watchNotStarted.rawValue
         }
     }
 
@@ -257,6 +294,9 @@ enum FilesGraphError: CodedError, Equatable {
             "\(reason) To change a file that is there, call updateFile."
         case .invalidFile(let correction):
             correction
+        case .watchNotStarted:
+            "The watch of the session folder cannot start, so no change of the disk can come. "
+                + "Query the files to see the changes."
         }
     }
 }

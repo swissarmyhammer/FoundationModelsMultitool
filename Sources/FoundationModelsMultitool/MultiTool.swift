@@ -840,13 +840,9 @@ public struct MultiTool: GraphQLEndpointTool {
             }
             let resolution = await UnknownToolHint.hint(
                 message: interpreterError.message,
-                // `arguments.code`, never `code`: the preamble prepended above
-                // spells out every real `tools.*` path, so handing the glue to
-                // a rule that asks what the *model* reached for would find a
-                // real path every time.
-                snippet: arguments.code,
                 surface: bundle.registry.surface,
-                searcher: bundle.hintSearcher
+                searcher: bundle.hintSearcher,
+                hasDiscovery: bundle.registry.supportsSearchTools
             )
             if let resolution {
                 Self.logImaginedTool(resolution)
@@ -1841,7 +1837,9 @@ public struct MultiTool: GraphQLEndpointTool {
                     with: "`tools.\(path ?? tool.name)({ \(mainField ?? "…"): … })`"))
         }
         let beforeCall = gate.map { gate in
-            { @Sendable (content: GeneratedContent) in try await gate.pass(tool, argumentsJSON: content.jsonString) }
+            { @Sendable (content: GeneratedContent) in
+                try await gate.pass(tool, arguments: content, argumentsJSON: content.jsonString)
+            }
         }
         let (output, notes) = try await ToolInvoker.invokeNoting(
             tool, content: content, binding: binding, journalOp: journalOp, beforeCall: beforeCall)
@@ -1916,7 +1914,10 @@ public struct MultiTool: GraphQLEndpointTool {
                 .array(registry.surface.entries.map { .string($0.path) })
             },
             HostFunction(name: docsGlobalName) { arguments in
-                .string(renderDocs(for: arguments.first, in: registry.surface, asksUser: asksUser))
+                .string(
+                    renderDocs(
+                        for: arguments.first, in: registry.surface, asksUser: asksUser,
+                        hasDiscovery: registry.supportsSearchTools))
             },
         ]
     }
@@ -1924,16 +1925,22 @@ public struct MultiTool: GraphQLEndpointTool {
     /// Renders `docs(name)`'s result: the exact `APISurface.Entry.block` for
     /// the entry whose `path` matches `name`, reused rather than re-rendered.
     ///
-    /// When `name` matches no entry — which includes `argument` not being a
-    /// string at all — the result is an error naming the closest known names,
-    /// never a crash.
+    /// When `name` matches no entry, a name with one part gets an error that
+    /// names the closest known names. A dotted name whose first part is no
+    /// group of the session gets the general answer of
+    /// `UnknownToolHint.generalAnswer(hasDiscovery:)`. An argument that is not
+    /// a string gets a usage error. No case is a crash.
     ///
     /// - Parameters:
     ///   - argument: the argument of the `docs()` call.
     ///   - surface: the catalog the entries are read from.
     ///   - asksUser: tells if the sandbox has the `elicit` global.
+    ///   - hasDiscovery: tells if the session has `searchTools`, for the general answer of a name
+    ///     that is no tool.
     /// - Returns: the documentation, or an error text.
-    private static func renderDocs(for argument: InterpreterValue?, in surface: APISurface, asksUser: Bool) -> String {
+    private static func renderDocs(
+        for argument: InterpreterValue?, in surface: APISurface, asksUser: Bool, hasDiscovery: Bool
+    ) -> String {
         // `tools.docs()` (noturn24): no name is the globals page and every
         // path, the same lists `docs("globals")` and `help()` give.
         if argument == nil || argument == .null {
@@ -1965,9 +1972,14 @@ public struct MultiTool: GraphQLEndpointTool {
         }
 
         let knownPaths = surface.entries.map(\.path)
-        let suggestions = nearestMatches(to: name, among: knownPaths)
+        // A dotted name whose noun (its first part) is no group of the session is no tool, for
+        // example an old noun: it gets the general answer, with no near names. A name with one
+        // part can be a wrong spelling of a tool, so it keeps its near names.
+        let parts = name.split(separator: ".", maxSplits: 1)
+        let isUnknownNoun = parts.count > 1 && !UnknownToolHint.isGroup(String(parts[0]), in: surface)
+        let suggestions = isUnknownNoun ? [] : nearestMatches(to: name, among: knownPaths)
         guard !suggestions.isEmpty else {
-            return "Unknown tool \"\(name)\". No tools are registered."
+            return "Unknown tool \"\(name)\". \(UnknownToolHint.generalAnswer(hasDiscovery: hasDiscovery))"
         }
         return "Unknown tool \"\(name)\". Did you mean: \(suggestions.joined(separator: ", "))?"
     }

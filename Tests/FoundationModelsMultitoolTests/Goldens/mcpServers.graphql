@@ -6,6 +6,72 @@ scalar DateTime
 """Any JSON value. The keys of each object are in sorted order."""
 scalar JSON
 
+"""
+One row of the unified search: one item of a noun that matches the query.
+"""
+type SearchRow {
+  """The id of the item."""
+  id: ID!
+
+  """The noun, for example skill."""
+  noun: String!
+
+  """The title of the item."""
+  title: String!
+
+  """A short text of the item that shows the match. Null when none."""
+  snippet: String
+
+  """The keys of the item that the query matches."""
+  matchedKeys: [String!]!
+}
+
+"""One section of the unified search: the rows of one noun."""
+type SearchSection {
+  """The noun, for example skill."""
+  noun: String!
+
+  """The rows of the section, in the order of the search of the noun."""
+  rows: [SearchRow!]!
+
+  """
+  The cursor of the next rows of the noun, for the argument after. Null when no more rows follow.
+  """
+  nextCursor: String
+
+  """
+  The number of the rows that match. Null when the noun does not count them.
+  """
+  total: Int
+
+  """The error of the search of the noun. Null when it did not fail."""
+  error: SectionError
+}
+
+"""
+The error of one section: the search of its noun failed, and the other sections stay.
+"""
+type SectionError {
+  """The code of the error, in UPPER_SNAKE."""
+  code: String!
+
+  """The text of the error."""
+  message: String!
+}
+
+"""
+The result of the unified search: one section for each noun that has rows or an error.
+"""
+type SearchResult {
+  """
+  The sections, in the fixed order of the groups. A noun with no row and no error has no section.
+  """
+  sections: [SearchSection!]!
+
+  """The filter keys that no section knows, sorted."""
+  unknownKeys: [String!]!
+}
+
 """How serious a diagnostic is."""
 enum DiagnosticSeverity {
   """The item does not load."""
@@ -102,7 +168,7 @@ type MCPServerConnection {
   reason: String
 }
 
-"""One MCP server of this Mac."""
+"""One MCP server of this Mac, live or in the Trash."""
 type MCPServer {
   """The id: the name of the server and the noun of its tools."""
   id: ID!
@@ -139,6 +205,19 @@ type MCPServer {
 
   """Each rule that the stored server breaks."""
   diagnostics: [Diagnostic!]!
+
+  """
+  The id of the record in the Trash, or null for a live server. Give it to restoreMCPServer when the Trash has more than one record of the id.
+  """
+  trashID: ID
+
+  """The time of the trash in ISO 8601 and UTC, or null for a live server."""
+  trashedAt: String
+
+  """
+  The live server with the same id that shows from a lower layer after a trash. Always null: the servers of a host are one list with no layer.
+  """
+  uncovered: MCPServer
 }
 
 """One page of the MCP servers."""
@@ -178,14 +257,17 @@ type MCPServerSearchPage {
   nextCursor: String
 
   """
-  The metadata keys of the query that no server has. Show them when the page is empty.
+  The metadata keys of the query or of the filter that no server has. Show them when the page is empty.
   """
   unknownKeys: [String!]!
 
-  """
-  The count of the servers that match the query, or null: a search does not count them.
-  """
+  """The count of the servers that match the query and the filter."""
   total: Int
+
+  """
+  The row of each server of the page in the unified search, in the order of items.
+  """
+  rows: [SearchRow!]!
 }
 
 """
@@ -300,28 +382,49 @@ input UpdateMCPServerInput {
   """
   enabled: Boolean
 
-  """The tags to add. The other tags stay."""
+  """
+  The tags to add. The other tags stay. A tag that the server has, also in another case or with other separators, does not change.
+  """
   addTags: [String!]
 
   """
-  The tags to remove. The other tags stay. A tag in the two lists is INVALID_MCP_SERVER.
+  The tags to remove. The other tags stay. A tag in the two lists, also in another case or with other separators, is INVALID_TAGS.
   """
   removeTags: [String!]
 }
 
-"""The MCP server to remove."""
-input RemoveMCPServerInput {
+"""The fields of trashMCPServer."""
+input TrashMCPServerInput {
   """The id of the MCP server: its name. name is an alias."""
-  id: String!
+  id: ID!
 }
 
-"""The result of removeMCPServer."""
-type RemoveMCPServerPayload {
-  """The id of the removed server: its name."""
-  id: String!
+"""The fields of restoreMCPServer."""
+input RestoreMCPServerInput {
+  """The id of the MCP server: its name. name is an alias."""
+  id: ID!
 
-  """The server that applies after the remove: always null."""
-  item: MCPServer
+  """The record to put back. Omit it for the newest record of the id."""
+  trashID: ID
+}
+
+"""
+The fields of emptyTrash. The input {} deletes each record of the Trash.
+"""
+input EmptyTrashMcpServersInput {
+  """
+  The records to delete: a server id selects each record of that server, and a trash id selects one record. Omit it for each record.
+  """
+  ids: [ID!]
+}
+
+"""What emptyTrash deleted for good."""
+type EmptyTrashPayload {
+  """The number of the records that the call deleted."""
+  count: Int!
+
+  """The trash id of each record that the call deleted."""
+  ids: [ID!]!
 }
 
 type Query {
@@ -337,7 +440,7 @@ type Query {
   ): DiagnosticPage!
 
   """
-  One page of the MCP servers of this Mac that match the filter, in their stored order. INVALID_CURSOR for a cursor of another filter.
+  One page of the MCP servers of this Mac that match the filter: the live servers in their stored order, then the Trash, the newest first, which only a filter that names trashed shows. INVALID_CURSOR for a cursor of another filter.
   """
   mcpServers(
     """The most servers of the page. The default is 10."""
@@ -347,7 +450,7 @@ type Query {
     after: String
 
     """
-    Optional. Only the MCP servers that match this query; none gives each server. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
+    Optional. Only the MCP servers that match this query; none gives each live server, and is:trashed gives the Trash, the newest first. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
     """
     filter: String
   ): MCPServerPage!
@@ -359,13 +462,18 @@ type Query {
   ): MCPServer
 
   """
-  One page of the MCP servers that match a query, the best match first. INVALID_QUERY for a query that does not parse, INVALID_CURSOR for a cursor of another query.
+  One page of the MCP servers that match a query and a filter, the best match first. INVALID_QUERY for a query or a filter that does not parse, INVALID_CURSOR for a cursor of another query or filter.
   """
   searchMCPServers(
     """
     The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
     """
     query: String!
+
+    """
+    Optional. A query that only tests: a server that does not match it is not in the result, and its words do not rank. INVALID_QUERY for a filter that does not parse, or for a query or a filter that asks for the Trash (the Trash is list mcp servers with is:trashed). INVALID_CURSOR for a cursor of another query or filter.
+    """
+    filter: String
 
     """The most servers of the page. The default is 10."""
     first: Int = 10
@@ -396,12 +504,28 @@ type Mutation {
   ): MCPServer!
 
   """
-  Removes one MCP server with all its settings, with no undo. Gives the id, and the item that applies after the remove: always null, because a server has one list and no layer.
+  Moves one MCP server with all its settings to the Trash. It deletes nothing: restoreMCPServer puts it back. Gives the server with its trashID, or NOT_FOUND. A host with no Trash gives MCP_SERVERS_UNAVAILABLE.
   """
-  removeMCPServer(
-    """The server."""
-    input: RemoveMCPServerInput!
-  ): RemoveMCPServerPayload!
+  trashMCPServer(
+    """The server to move to the Trash."""
+    input: TrashMCPServerInput!
+  ): MCPServer
+
+  """
+  Puts one MCP server back from the Trash, at its old place in the list or at the end of a shorter list. Gives the server, or NOT_FOUND, MCP_SERVER_EXISTS when a live server has the id, or MCP_SERVERS_UNAVAILABLE for a host with no Trash.
+  """
+  restoreMCPServer(
+    """The server to put back."""
+    input: RestoreMCPServerInput!
+  ): MCPServer
+
+  """
+  Deletes for good the MCP servers in the Trash. It is the only call that deletes a server for good. Gives the count and the trash ids, or NOT_FOUND for an id that is not in the Trash.
+  """
+  emptyTrash(
+    """The records to delete."""
+    input: EmptyTrashMcpServersInput!
+  ): EmptyTrashPayload
 }
 
 type Subscription {

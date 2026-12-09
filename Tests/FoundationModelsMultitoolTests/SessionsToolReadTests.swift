@@ -63,9 +63,9 @@ struct SessionsToolReadTests {
     /// A text that is not a session id.
     private static let malformedID = "not-a-session"
 
-    /// Each spelling of the archived state: the raw value, and two spellings
+    /// Each spelling of the trashed state: the raw value, and two spellings
     /// in a different letter case.
-    private static let archivedSpellings = ["archived", "Archived", "ARCHIVED"]
+    private static let trashedSpellings = ["trashed", "Trashed", "TRASHED"]
 
     // MARK: - Helpers
 
@@ -149,22 +149,35 @@ struct SessionsToolReadTests {
     }
 
     @Test(
-        "list sessions with state archived, in any letter case, also finds the recorded sessions, with no includeRecorded",
-        arguments: archivedSpellings
+        "list sessions with state trashed, in any letter case, also finds the recorded sessions, with no includeRecorded",
+        arguments: trashedSpellings
     )
-    func listSessionsOfArchivedStateIncludesRecordedSessions(_ spelling: String) async throws {
+    func listSessionsOfTrashedStateIncludesRecordedSessions(_ spelling: String) async throws {
         let directory = InMemorySessionDirectory()
         let live = Fixtures.summary()
         directory.register(live)
-        let archived = Fixtures.summary()
-        directory.register(archived)
-        _ = try await directory.trash(archived.id, by: .user(clientID: "test"))
+        let trashed = Fixtures.summary()
+        directory.register(trashed)
+        _ = try await directory.trash(trashed.id, by: .user(clientID: "test"))
         let tool = try SessionsTool(directory: directory)
 
         let output = try await tool.call(arguments: Fixtures.payload("list sessions", [("state", spelling)]))
 
-        #expect(output.contains(archived.id.ulidString), "output was: \(output)")
+        #expect(output.contains(trashed.id.ulidString), "output was: \(output)")
         #expect(!output.contains(live.id.ulidString))
+    }
+
+    @Test("list sessions with state archived, the old name, gives a corrective and no session")
+    func listSessionsWithTheOldStateNameIsACorrective() async throws {
+        let directory = InMemorySessionDirectory()
+        let trashed = Fixtures.summary()
+        directory.register(trashed)
+        _ = try await directory.trash(trashed.id, by: .user(clientID: "test"))
+        let tool = try SessionsTool(directory: directory)
+
+        let output = try await tool.call(arguments: Fixtures.payload("list sessions", [("state", "archived")]))
+
+        #expect(!output.contains(trashed.id.ulidString), "output was: \(output)")
     }
 
     // MARK: - show session
@@ -335,12 +348,12 @@ struct SessionsToolReadTests {
     }
 
     @Test("an operation that is not show session gives NOT_FOUND for an unknown id")
-    func archiveOfAnUnknownSessionGivesNotFound() async throws {
+    func trashOfAnUnknownSessionGivesNotFound() async throws {
         let directory = InMemorySessionDirectory()
         let tool = try SessionsTool(directory: directory)
 
         let calls: [(String, [(String, any ConvertibleToGeneratedContent)])] = [
-            ("remove session", [("id", Self.absentID.ulidString)]),
+            ("trash session", [("id", Self.absentID.ulidString)]),
             ("edit session", [("id", Self.absentID.ulidString), ("pinned", true)]),
         ]
         for (op, fields) in calls {

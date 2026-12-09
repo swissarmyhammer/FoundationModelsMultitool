@@ -43,8 +43,8 @@ struct ListSessions {
     var kind: String?
 
     /// The work state of the sessions.
-    @Guide(description: "Optional. The work state of the sessions: working, needsInput, idle or archived.")
-    @OperationParam(allowedValues: ["working", "needsInput", "idle", "archived"])
+    @Guide(description: "Optional. The work state of the sessions: working, needsInput, idle or trashed.")
+    @OperationParam(allowedValues: ["working", "needsInput", "idle", "trashed"])
     var state: String?
 
     /// The parent or the original session of the sessions.
@@ -74,9 +74,9 @@ extension ListSessions {
     /// of the session ids, so that the cursor of the next page has a place in
     /// it.
     ///
-    /// A `state` of `archived` also finds the sessions that are not live,
-    /// because an archived session is never live. A `limit` under 1 is 1. With
-    /// no `limit`, the page has ``SessionsToolInput/defaultPageSize``
+    /// A `state` of `trashed` also finds the sessions that are not live,
+    /// because a session in the Trash is never live. A `limit` under 1 is 1.
+    /// With no `limit`, the page has ``SessionsToolInput/defaultPageSize``
     /// sessions. A page that does not fit in the room of the call gives its
     /// first sessions that fit.
     ///

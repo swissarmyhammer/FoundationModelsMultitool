@@ -25,6 +25,7 @@
 
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
 
 /// The git capability: one noun, and the read verbs of the repository that
 /// contains the root.
@@ -59,6 +60,14 @@ public struct GitCapability: Capability {
     /// The one context of the session: the root, the path guard, and the
     /// repository that contains the root. Each verb gets this context.
     let context: GitContext
+
+    /// The GraphQL catalog groups of the capability: the group `git` of the
+    /// `git` endpoint over ``context`` (``GitGraph/catalogGroup``). The
+    /// capability gives the endpoint as a group only, and its
+    /// `graphQLEndpoints` stay empty.
+    public var graphQLGroups: [GraphQLCatalogGroup] {
+        [GitGraph(context: context).catalogGroup]
+    }
 
     /// Makes the git capability over one session root.
     ///

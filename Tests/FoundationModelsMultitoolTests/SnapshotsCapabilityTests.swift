@@ -881,7 +881,7 @@ struct SnapshotsCapabilityTests {
     }
 
     /// A take and a rollback that made no checkpoint each give "no change"
-    /// through the one shared `result(of:)` of `SnapshotCheckpointResult`.
+    /// through the one shared `result(of:)` of `SnapshotRecordResult`.
     @Test("each checkpoint result type builds a no-change result through the shared builder")
     func eachCheckpointResultTypeBuildsANoChangeResult() {
         let take = TakeSnapshotResult.result(of: nil)
@@ -1055,9 +1055,9 @@ struct SnapshotsCapabilityTests {
         let resolution = try #require(
             await UnknownToolHint.hint(
                 message: "TypeError: tools.\(guess) is not a function",
-                snippet: "return await tools.\(guess)({ index: 1 });",
                 surface: registry.surface,
-                searcher: bundle.hintSearcher))
+                searcher: bundle.hintSearcher,
+                hasDiscovery: registry.supportsSearchTools))
 
         #expect(resolution.tier == .verbAlias)
         #expect(resolution.suggestedPaths == [Self.rollbackPath])

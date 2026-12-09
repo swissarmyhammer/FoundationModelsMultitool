@@ -1,8 +1,9 @@
 // The operations of the `mcpServers` tool: the operations of the catalog
 // contract for the noun `mcp server` (`list mcp servers`, `show mcp server`,
 // `search mcp servers`, `add mcp server`, `edit mcp server`,
-// `remove mcp server`, `enable mcp server`, `disable mcp server`,
-// `tag mcp server`, `untag mcp server` and `list diagnostics`).
+// `trash mcp server`, `restore mcp server`, `empty trash`,
+// `enable mcp server`, `disable mcp server`, `tag mcp server`,
+// `untag mcp server` and `list diagnostics`).
 //
 // Each answer is plain text, and each refusal is a corrective text. A text
 // names an env variable or a header, and never shows its value: a value can
@@ -21,11 +22,6 @@ private enum MCPServersParameterText {
     /// The `id` guide.
     static let id = """
         The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
-        """
-
-    /// The `id` guide of `show mcp server`, which gives the list with no id.
-    static let shownID = """
-        Optional. The name of the MCP server. With no id, you get the first page of the list of the servers.
         """
 
     /// The `command` guide of `add mcp server`.
@@ -84,11 +80,15 @@ private enum MCPServersParameterText {
         """
 
     /// The `addTags` guide of `edit mcp server`.
-    static let addTags = "Optional. The tags to add. The other tags stay."
+    static let addTags = """
+        Optional. The tags to add. The other tags stay. A tag that the server has, also in another case or with \
+        other separators, does not change.
+        """
 
     /// The `removeTags` guide of `edit mcp server`.
     static let removeTags = """
-        Optional. The tags to remove. The other tags stay. A tag in addTags and in removeTags is refused.
+        Optional. The tags to remove. The other tags stay. A tag in addTags and in removeTags, also in another case or \
+        with other separators, is refused.
         """
 
     /// The `tags` guide of `add mcp server`.
@@ -135,16 +135,17 @@ extension ListMCPServers {
     ///   match, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            let servers = try await context.registry.list()
             // The page arguments are checked first, as the endpoint does: a wrong cursor is wrong also for no server.
-            let page = try MCPServerList.page(of: servers, filter: filter, limit: limit, cursor: cursor)
-            guard !servers.isEmpty else {
-                let add = ModelOperationName.of(
-                    verb: AddMCPServer.verb, noun: AddMCPServer.noun, toolNoun: MCPServersTool.toolName)
-                return "This Mac has no MCP server. Add one with \(add.snippet) (op `\(add.op)`)."
-            }
+            let page = try MCPServerList.page(
+                of: try await context.registry.list(), trashed: try await context.registry.trashed(), filter: filter,
+                limit: limit, cursor: cursor)
             let filterText = CatalogListFilter.text(of: filter)
-            if page.items.isEmpty, let filterText {
+            guard !page.items.isEmpty else {
+                guard let filterText else {
+                    let add = ModelOperationName.of(
+                        verb: AddMCPServer.verb, noun: AddMCPServer.noun, toolNoun: MCPServersTool.toolName)
+                    return "This Mac has no MCP server. Add one with \(add.snippet) (op `\(add.op)`)."
+                }
                 return MCPServersToolText.noMatch(filter: filterText)
             }
             let lines = await MCPServersToolText.lines(of: page.items, in: context.registry)
@@ -153,28 +154,24 @@ extension ListMCPServers {
     }
 }
 
-/// Shows one MCP server (`show mcp server`).
+/// Shows one MCP server (`show mcp server`). The shared code of the
+/// operation tool runs `list mcp servers` for a call with no `id`.
 @Generable
 @Operation(
     verb: "show", noun: "mcp server", description: "Show one MCP server and its connections.", isReadOnly: true)
 struct ShowMCPServer {
-    /// The name of the server, or `nil` for the first page of the list.
-    @Guide(description: MCPServersParameterText.shownID)
-    var id: String?
+    /// The name of the server.
+    @Guide(description: MCPServersParameterText.id)
+    var id: String
 }
 
 extension ShowMCPServer {
-    /// Shows the server and one line for each live connection. With no `id`,
-    /// it gives the first page of the list, as `list mcp servers` does (the
-    /// catalog contract: `show <nouns>` with no `id` gives the list).
+    /// Shows the server and one line for each live connection.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: The server, the first page of the list, or a corrective.
+    /// - Returns: The server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
-        guard let id else {
-            return try await ListMCPServers(limit: nil, cursor: nil, filter: nil).execute(in: context)
-        }
-        return await context.answer {
+        await context.answer {
             guard let server = try await context.registry.server(named: id) else {
                 throw MCPServerRegistryError.unknownServer(id)
             }
@@ -196,6 +193,10 @@ struct SearchMCPServers {
     @Guide(description: FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
     var query: String
 
+    /// A query that only tests, or `nil` for none.
+    @Guide(description: MCPServerSearch.filterText)
+    var filter: String?
+
     /// The most servers of the page.
     @Guide(description: MCPServersParameterText.limit)
     var limit: Int?
@@ -213,9 +214,10 @@ extension SearchMCPServers {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let page = try await MCPServerSearch.page(
-                of: try await context.registry.list(), query: query, limit: limit, cursor: cursor)
+                in: context.registry, query: query, filter: filter, limit: limit, cursor: cursor)
             let lines = await MCPServersToolText.lines(of: page.items, in: context.registry)
-            return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString)
+            return MCPServersToolText.page(
+                lines, nextCursor: page.nextCursor, op: Self.opString, filter: CatalogListFilter.text(of: filter))
                 + MCPServersToolText.unknownKeys(page.unknownKeys)
         }
     }
@@ -320,7 +322,7 @@ extension AddMCPServer {
             var entry = try MCPServersToolText.entry(
                 name: id, command: command, args: args, env: env, url: url)
             entry.enabled = enabled ?? true
-            entry.tags = MCPServerEntry.normalized(tags ?? [])
+            entry.tags = try MCPServerEntry.checkedTags(tags ?? [])
             let keys = MCPServersToolText.secretKeys(headers: secretHeaderNames, env: secretEnvNames)
             try await context.registry.validate(try entry.setting(references: entry.schemeReferences(of: keys)))
             try await context.requireApproval(MCPServersToolText.approval(adding: entry))
@@ -411,31 +413,95 @@ extension EditMCPServer {
     }
 }
 
-// MARK: - Remove, switch and tags
+// MARK: - The Trash, the switch and the tags
 
-/// Removes one MCP server (`remove mcp server`).
+/// Moves one MCP server to the Trash (`trash mcp server`).
 @Generable
 @Operation(
-    verb: "remove", noun: "mcp server",
+    verb: "trash", noun: "mcp server",
     description: """
-        Delete one MCP server with all its settings from this Mac, with no undo. To keep the settings, use `disable \
-        mcp server`. Sessions that run now do not change.
-        """, facts: [.change, .delete])
-struct RemoveMCPServer {
+        Move one MCP server with all its settings from this Mac to the Trash. It deletes nothing: restore mcp \
+        server puts it back. To keep it in the list, use disable mcp server. Sessions that run now do not change.
+        """, facts: [.change])
+struct TrashMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
     var id: String
 }
 
-extension RemoveMCPServer {
-    /// Removes the server.
+extension TrashMCPServer {
+    /// Moves the server to the Trash, at the time of the clock of the
+    /// registry.
     ///
     /// - Parameter context: The shared context of the tool.
-    /// - Returns: The line of the removed server, or a corrective.
+    /// - Returns: The name and the trash id of the record, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            let removed = try await context.registry.remove(named: id)
-            return "Removed MCP server \(removed.name).\n\(MCPServersToolText.nextSession)"
+            let record = try await context.registry.trash(named: id, at: context.registry.now())
+            return "Moved MCP server \(record.item.name) to the Trash, trashID \(record.trashID). "
+                + "\(RestoreMCPServer.opString) puts it back.\n\(MCPServersToolText.nextSession)"
+        }
+    }
+}
+
+/// Puts one MCP server back from the Trash (`restore mcp server`).
+@Generable
+@Operation(
+    verb: "restore", noun: "mcp server",
+    description: """
+        Put one MCP server back from the Trash, at its old place in the list. Give trashID when the Trash has more \
+        than one record of the name.
+        """, facts: [.change])
+struct RestoreMCPServer {
+    /// The name of the server.
+    @Guide(description: MCPServersParameterText.id)
+    var id: String
+
+    /// The record to put back.
+    @Guide(description: "Optional. The trash id of the record to put back. Omit it for the newest record of the name.")
+    var trashID: String?
+}
+
+extension RestoreMCPServer {
+    /// Puts the server back.
+    ///
+    /// - Parameter context: The shared context of the tool.
+    /// - Returns: The server, or a corrective.
+    func execute(in context: MCPServersToolContext) async throws -> String {
+        await context.answer {
+            let server = try await context.registry.restore(named: id, trashID: trashID)
+            return "Put back MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.nextSession)"
+        }
+    }
+}
+
+/// Deletes records of the Trash of the MCP servers for good (`empty trash`).
+@Generable
+@Operation(
+    verb: "empty", noun: "trash",
+    description: """
+        Delete for good the MCP servers in the Trash. They cannot come back. Give ids for some records, or omit it \
+        for each record.
+        """, facts: [.delete])
+struct EmptyMCPServersTrash {
+    /// The records to delete, or `nil` for each record.
+    @Guide(
+        description: """
+            Optional. The records to delete: a name selects each record of that server, and a trash id selects one \
+            record. Omit it for each record.
+            """)
+    var ids: [String]?
+}
+
+extension EmptyMCPServersTrash {
+    /// Deletes the records.
+    ///
+    /// - Parameter context: The shared context of the tool.
+    /// - Returns: The count and the trash ids of the deleted records, or a
+    ///   corrective.
+    func execute(in context: MCPServersToolContext) async throws -> String {
+        await context.answer {
+            MCPServersToolText.emptied(try await context.registry.emptyTrash(ids: ids))
         }
     }
 }
@@ -576,6 +642,39 @@ enum MCPServersToolText {
         case .http(let url, let headers):
             return "- \(server.name) (http, \(state)): \(url)\(names(" headers", headers))\(tail)"
         }
+    }
+
+    /// The lines of the items of a list: a live server with its live
+    /// connections, or a record of the Trash with its time and its trash id.
+    ///
+    /// - Parameters:
+    ///   - items: The items.
+    ///   - registry: The registry, which gives the connections.
+    /// - Returns: The lines.
+    static func lines(of items: [MCPServerMetadata], in registry: MCPServerRegistry) async -> [String] {
+        var lines: [String] = []
+        for item in items {
+            guard let trash = item.trash else {
+                lines.append(line(item.entry, connections: await registry.connections(of: item.entry.name)))
+                continue
+            }
+            lines.append(line(item.entry) + "; in the Trash since \(trash.trashedAt), trashID \(trash.trashID)")
+        }
+        return lines
+    }
+
+    /// The answer of `empty trash`: the count and the trash ids of the
+    /// deleted records.
+    ///
+    /// - Parameter records: The deleted records.
+    /// - Returns: The answer.
+    static func emptied(_ records: [TrashedItem<MCPServerEntry>]) -> String {
+        guard !records.isEmpty else {
+            return "The Trash of the MCP servers had no record to delete. Nothing changed."
+        }
+        let noun = records.count == 1 ? "record" : "records"
+        let ids = records.map(\.trashID).joined(separator: ", ")
+        return "Deleted \(records.count) \(noun) of the Trash for good: \(ids)."
     }
 
     /// The lines of some servers, each with its live connections.
