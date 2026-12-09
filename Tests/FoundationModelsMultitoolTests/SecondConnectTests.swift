@@ -12,8 +12,13 @@
 //
 // The other cases use only the in-memory transport, which cannot stop the
 // process. They run in the test process. They read the attempts and the delays
-// of a retry, a connect with no retry, an instance that connected before
-// another, and an attempt that connected its instance and then failed.
+// of these connects:
+//
+// - A retry.
+// - A connect with no retry.
+// - An instance that connected before another.
+// - An attempt that connected its instance and then failed.
+// - An instance that connected over a different server (card ^ztp2d25).
 //
 // The clocks of `MCPTestSupport.makeServer` hold the time limit of an attempt
 // closed and end each delay at once, so no case depends on time.
@@ -48,6 +53,14 @@ struct SecondConnectTests {
     /// The error of each second connect over one closed instance.
     static let transportClosed = MCPServerError.transportClosed(
         serverName: serverName, underlying: ClosedTransportRefusal().description)
+
+    /// The name of the second server of the cases over two servers.
+    static let otherServerName = "second-connect-other"
+
+    /// The error of the second server of the cases over two servers, for an
+    /// instance that the first server closed.
+    static let transportClosedOnOther = MCPServerError.transportClosed(
+        serverName: otherServerName, underlying: ClosedTransportRefusal().description)
 
     /// The kinds of transport of swift-sdk that a host can give as one instance.
     enum Kind {
@@ -133,6 +146,70 @@ struct SecondConnectTests {
     /// - Returns: True for ``transportClosed``.
     static func isTransportClosed(_ error: (any Error)?) -> Bool {
         error as? MCPServerError == transportClosed
+    }
+
+    /// An in-memory instance that connected over a server of its own, and that
+    /// the disconnect of that server closed.
+    ///
+    /// - Returns: The scripted server, which the caller keeps alive, and the
+    ///   closed instance.
+    /// - Throws: What the start of the scripted server or the connect throws.
+    static func instanceClosedByAnotherServer() async throws -> (ScriptedServer, any Transport) {
+        let (scripted, transport) = try await transport(of: .inMemory)
+        let server = MCPTestSupport.makeServer(name: serverName)
+        try await server.connect(via: transport)
+        await server.disconnect()
+        return (scripted, transport)
+    }
+
+    /// What a connect with a retry did.
+    struct RetryOutcome {
+        /// The error of the connect, or `nil` when it succeeded.
+        let error: (any Error)?
+
+        /// The number of times that the connect called its factory.
+        let attempts: Int
+
+        /// Each delay that the connect waited for between two attempts.
+        let sleeps: [Swift.Duration]
+    }
+
+    /// Connects `server` with a retry over `transport`, through a factory that
+    /// counts each attempt.
+    ///
+    /// - Parameters:
+    ///   - transport: The instance that the factory gives on each attempt.
+    ///   - server: The server that connects. Its clock is `clock`.
+    ///   - clock: The clock of `server`, which records each delay.
+    /// - Returns: The error, the attempts and the delays of the connect.
+    static func retry(over transport: any Transport, on server: MCPServer, clock: ManualClock) async
+        -> RetryOutcome
+    {
+        let attempts = CallCounter()
+        var failure: (any Error)?
+        do {
+            try await server.connect(
+                via: {
+                    attempts.increment()
+                    return transport
+                }, backoffPolicy: twoAttempts)
+        } catch {
+            failure = error
+        }
+        return RetryOutcome(error: failure, attempts: attempts.count, sleeps: clock.recordedSleeps)
+    }
+
+    /// Connects a second server with a retry over an instance that the first
+    /// server closed.
+    ///
+    /// - Returns: The scripted server, which the caller keeps alive, and what
+    ///   the connect of the second server did.
+    /// - Throws: What ``instanceClosedByAnotherServer()`` throws.
+    static func retryOnOtherServer() async throws -> (ScriptedServer, RetryOutcome) {
+        let (scripted, transport) = try await instanceClosedByAnotherServer()
+        let clock = ManualClock()
+        let other = MCPTestSupport.makeServer(name: otherServerName, clock: clock)
+        return (scripted, await retry(over: transport, on: other, clock: clock))
     }
 
     /// An sdk `Server` that refuses `initialize` with an error answer, and
@@ -264,6 +341,30 @@ struct SecondConnectTests {
         }
 
         withExtendedLifetime((firstScripted, secondScripted)) {}
+    }
+
+    @Test("an instance that connected over another server gives transportClosed")
+    func anInstanceThatConnectedOverAnotherServerGivesTransportClosed() async throws {
+        let (scripted, outcome) = try await SecondConnectTests.retryOnOtherServer()
+
+        #expect(outcome.error as? MCPServerError == SecondConnectTests.transportClosedOnOther)
+        withExtendedLifetime(scripted) {}
+    }
+
+    @Test("an instance that connected over another server makes no second attempt")
+    func anInstanceThatConnectedOverAnotherServerMakesNoSecondAttempt() async throws {
+        let (scripted, outcome) = try await SecondConnectTests.retryOnOtherServer()
+
+        #expect(outcome.attempts == 1)
+        withExtendedLifetime(scripted) {}
+    }
+
+    @Test("an instance that connected over another server waits for no delay")
+    func anInstanceThatConnectedOverAnotherServerWaitsForNoDelay() async throws {
+        let (scripted, outcome) = try await SecondConnectTests.retryOnOtherServer()
+
+        #expect(outcome.sleeps.isEmpty)
+        withExtendedLifetime(scripted) {}
     }
 
     @Test("an attempt that connected its instance and then failed makes the retry give transportClosed")

@@ -81,11 +81,12 @@
 // - An error with no id, with which a server can refuse a notification.
 //
 // **This wrapper finds a closed instance.** Before the `connect()` of the wrapped
-// transport, this wrapper reads if that instance connected over the same server
-// before. Such an instance whose `connect()` throws `MCPError.connectionClosed`
-// is closed for good, and this wrapper throws a `ClosedTransportRefusal` in place
-// of that error. When the `connect()` returns, this wrapper records the instance
-// — see `ClosedTransportRefusal.swift`.
+// transport, this wrapper reads if that instance connected before, over a
+// server of the process. Such an instance whose `connect()` throws
+// `MCPError.connectionClosed` is closed for good, and this wrapper throws a
+// `ClosedTransportRefusal` in place of that error. When the `connect()`
+// returns, this wrapper records the instance — see
+// `ClosedTransportRefusal.swift`.
 //
 // **`import Logging` names ONE type, and logs nothing.** The sdk's `Transport`
 // protocol requires `var logger: Logging.Logger`, so this actor names the
@@ -146,7 +147,8 @@ actor DropObservingTransport: Transport {
     /// completion is in order with the other frames of the connection.
     private let onElicitationComplete: @Sendable (String) async -> Void
 
-    /// Each instance that connected over the server of this wrapper. The
+    /// Each instance that connected over a server that writes this record.
+    /// The server of this wrapper gives the record of the process. The
     /// wrapper reads it before the `connect()` of the wrapped transport, and
     /// writes it when that `connect()` returned — see
     /// `ClosedTransportRefusal.swift`.
@@ -246,7 +248,8 @@ actor DropObservingTransport: Transport {
     ///     each `notifications/elicitation/complete` frame, before the relay
     ///     yields that frame. Defaults to no relay.
     ///   - connectedTransports: The record of the server: each instance that
-    ///     connected over it. Defaults to a record of this wrapper only.
+    ///     connected over a server that writes it. `MCPServer` gives the record
+    ///     of the process. Defaults to a record of this wrapper only.
     init(
         wrapping wrapped: any Transport,
         onDrop: @escaping @Sendable () async -> Void,

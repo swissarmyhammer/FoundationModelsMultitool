@@ -127,10 +127,13 @@ extension MCPServer {
     ///
     /// - Parameter transport: The transport to connect over, constructed and
     ///   owned by the host.
-    /// - Throws: ``MCPServerError/transportClosed(serverName:underlying:)``
-    ///   when `transport` connected over this server before and a disconnect
-    ///   closed it, what `MCP.Client.connect(transport:)` throws, or
-    ///   `CancellationError` as ``connect(via:)-(TransportFactory)`` states.
+    /// - Throws: One of these errors:
+    ///   - ``MCPServerError/transportClosed(serverName:underlying:)``.
+    ///     `transport` connected before, over this or another server of the
+    ///     process, and a disconnect closed it.
+    ///   - What `MCP.Client.connect(transport:)` throws.
+    ///   - `CancellationError`, as ``connect(via:)-(TransportFactory)``
+    ///     states.
     public func connect(via transport: any Transport) async throws {
         try await connect(via: { transport })
     }
@@ -150,12 +153,14 @@ extension MCPServer {
     ///
     /// - Parameter factory: Builds (and, for a subprocess-backed transport,
     ///   spawns) a fresh `Transport` on demand.
-    /// - Throws: ``MCPServerError/transportClosed(serverName:underlying:)``
-    ///   when `factory` gave a transport instance that connected over this
-    ///   server before and that a disconnect closed, what `factory` throws, what
-    ///   `MCP.Client.connect(transport:)` throws, or `CancellationError` when
-    ///   the calling task is cancelled, or when a `disconnect()` or a newer
-    ///   connect replaced this one.
+    /// - Throws: One of these errors:
+    ///   - ``MCPServerError/transportClosed(serverName:underlying:)``.
+    ///     `factory` gave a transport instance that connected before, over
+    ///     this or another server of the process, and a disconnect closed it.
+    ///   - What `factory` throws.
+    ///   - What `MCP.Client.connect(transport:)` throws.
+    ///   - `CancellationError`. The calling task was cancelled, or a
+    ///     `disconnect()` or a newer connect replaced this one.
     public func connect(via factory: @escaping TransportFactory) async throws {
         try Task.checkCancellation()
         transportFactory = factory
@@ -184,12 +189,14 @@ extension MCPServer {
     ///   - transport: The transport to connect over, retried on every attempt.
     ///   - backoffPolicy: The per-attempt timeout, the delay schedule, and the
     ///     maximum number of attempts.
-    /// - Throws: ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:reason:)``
-    ///   once every attempt failed — never the raw error of the last attempt —
-    ///   ``MCPServerError/transportClosed(serverName:underlying:)`` when
-    ///   `transport` connected over this server before and a disconnect
-    ///   closed it, or `CancellationError` as
-    ///   ``connect(via:backoffPolicy:)-(TransportFactory,_)`` states.
+    /// - Throws: One of these errors:
+    ///   - ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:reason:)``.
+    ///     Each attempt failed. It is never the raw error of the last attempt.
+    ///   - ``MCPServerError/transportClosed(serverName:underlying:)``.
+    ///     `transport` connected before, over this or another server of the
+    ///     process, and a disconnect closed it.
+    ///   - `CancellationError`, as
+    ///     ``connect(via:backoffPolicy:)-(TransportFactory,_)`` states.
     public func connect(via transport: any Transport, backoffPolicy: BackoffPolicy) async throws {
         try await connect(via: { transport }, backoffPolicy: backoffPolicy)
     }
@@ -206,11 +213,11 @@ extension MCPServer {
     /// which case this fails at once after that one attempt, with no backoff
     /// delay, and throws
     /// ``MCPServerError/connectConfigurationFailed(serverName:underlying:stdioError:)``.
-    /// A transport instance that connected over this server before, that a
-    /// disconnect closed, and whose `connect()` then throws
-    /// `MCPError.connectionClosed` is closed for good: this fails at once the
-    /// same way, and throws
-    /// ``MCPServerError/transportClosed(serverName:underlying:)``.
+    /// A transport instance can connect before, over this or another server
+    /// of the process, and then a disconnect can close it. When the
+    /// `connect()` of such an instance throws `MCPError.connectionClosed`, the
+    /// instance is closed for good. This then fails at once the same way, and
+    /// throws ``MCPServerError/transportClosed(serverName:underlying:)``.
     ///
     /// An attempt that passes its time limit is over: a late success of the
     /// server is discarded, and its transport closes before the next attempt.
