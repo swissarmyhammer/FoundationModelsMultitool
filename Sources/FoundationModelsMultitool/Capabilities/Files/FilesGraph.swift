@@ -13,6 +13,7 @@
 // each mutation and each search query calls the verb that does its work, over
 // the same `FileContext`.
 
+import FolderWatch
 import Foundation
 import FoundationModelsExtras
 import GraphQL
@@ -91,6 +92,12 @@ public struct FilesGraph: GraphQLEndpoint {
     /// The root resolver over the file context.
     private let resolver: FilesGraphResolver
 
+    /// The folder watcher of the `files` endpoints of this package: one for
+    /// the process. Each endpoint watches its session folder with it, so the
+    /// process has one FSEvents stream for all session folders
+    /// (FolderWatch, "One watcher for each process").
+    static let processWatcher = FolderWatcher()
+
     /// The change feed of the session folder, which the watch of the disk
     /// feeds.
     let changes: FilesGraphChangeFeed
@@ -103,11 +110,12 @@ public struct FilesGraph: GraphQLEndpoint {
     ///
     /// - Parameters:
     ///   - context: The file context that the verbs of the capability share.
-    ///   - watch: Starts the watch of the session folder. The default is the
-    ///     FSEvents watch of the system.
-    init(context: FileContext, watch: @escaping FolderTreeWatch.Starter = FolderTreeWatch.fileSystemEvents) {
+    ///   - watcher: The folder watcher that watches the session folder, or
+    ///     `nil` for no watch of the disk. The default is
+    ///     ``processWatcher``.
+    init(context: FileContext, watcher: FolderWatcher? = FilesGraph.processWatcher) {
         resolver = FilesGraphResolver(context: context)
-        changes = FilesGraphChangeFeed(context: context, watch: watch, capacity: Self.changeLogCapacity)
+        changes = FilesGraphChangeFeed(context: context, watcher: watcher, capacity: Self.changeLogCapacity)
         fieldMarks = .none
         fieldMarks = Self.marks(of: group(marks: .none))
     }
@@ -202,6 +210,9 @@ enum FilesGraphError: CodedError, Equatable {
 
         /// The code of ``FilesGraphError/invalidFile(correction:)``.
         case invalidFile = "INVALID_FILE"
+
+        /// The code of ``FilesGraphError/watchNotStarted``.
+        case watchNotStarted = "WATCH_NOT_STARTED"
     }
 
     /// Each code of the endpoint itself, for the conformance check. The
@@ -233,6 +244,13 @@ enum FilesGraphError: CodedError, Equatable {
     /// text is not in the file. The correction says how to correct the call.
     case invalidFile(correction: String)
 
+    /// `WATCH_NOT_STARTED`: the folder watcher could not start the watch of
+    /// the session folder, so the change feed gives no change of the disk.
+    /// Each `changes` subscription ends with it. The error of the watcher goes
+    /// to the log, and not to the client, because its text has the path of
+    /// the disk.
+    case watchNotStarted
+
     /// The code of the error, for example `PATH_REFUSED`.
     var code: String {
         switch self {
@@ -242,6 +260,7 @@ enum FilesGraphError: CodedError, Equatable {
         case .readOnly: Code.readOnly.rawValue
         case .fileExists: Code.fileExists.rawValue
         case .invalidFile: Code.invalidFile.rawValue
+        case .watchNotStarted: Code.watchNotStarted.rawValue
         }
     }
 
@@ -268,6 +287,9 @@ enum FilesGraphError: CodedError, Equatable {
             "\(reason) To change a file that is there, call updateFile."
         case .invalidFile(let correction):
             correction
+        case .watchNotStarted:
+            "The watch of the session folder cannot start, so no change of the disk can come. "
+                + "Query the files to see the changes."
         }
     }
 }
