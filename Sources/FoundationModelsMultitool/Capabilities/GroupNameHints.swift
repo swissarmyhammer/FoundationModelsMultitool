@@ -14,8 +14,8 @@
 //    `searchFiles` → `search`);
 // 2. each verb of a table, and each of its synonyms, gives the field of that
 //    verb: the bare word (`delete` → `trash`) and the word with the noun
-//    (`deleteSession` → `trash`); the tool names of a field name it
-//    (`makeDirectory` → `addFolder`);
+//    (`deleteSession` → `trash`); then the tool names of a field name it
+//    (`makeDirectory` → `addFolder`, `patch` → `patchFiles`);
 // 3. a read field with no operation, for example `commit` of `git`, gives
 //    the long names of the catalog read of its noun (`getCommit` → `commit`).
 // A wrong name that is a real name, or that an earlier step gave, gets no
@@ -265,13 +265,22 @@ private struct HintNaming {
     let fieldVerbs: [String: [String]]
 
     /// Gives the wrong names of the fields of one root type, each with its field, in the order of the steps: first the
-    /// long name of the operation of each field, then the verbs of the tables, then the long names of each read field
-    /// with no operation. A word that two steps give keeps the field of the first.
+    /// long name of the operation of each field, then the verbs of the tables and the tool names of each field, then
+    /// the long names of each read field with no operation. A word that two steps give keeps the field of the first.
     ///
     /// - Parameter fields: The fields, in order.
     /// - Returns: The words, each with its field, in order.
     func words(of fields: [HintField]) -> [(word: String, field: HintField)] {
-        fields.flatMap(operationWords(of:)) + tableWords(of: fields) + fields.flatMap(Self.readWords(of:))
+        fields.flatMap(operationWords(of:)) + tableWords(of: fields) + fields.flatMap(toolNameWords(of:))
+            + fields.flatMap(Self.readWords(of:))
+    }
+
+    /// Gives the tool names of one field (``fieldVerbs``), for example `patch` for `patchFiles`.
+    ///
+    /// - Parameter field: The field.
+    /// - Returns: The words.
+    private func toolNameWords(of field: HintField) -> [(word: String, field: HintField)] {
+        (fieldVerbs[field.name] ?? []).map { word in (word, field) }
     }
 
     /// Gives the long names of the work of one field: the verb of its operation, or the name of a standard field,
@@ -294,15 +303,20 @@ private struct HintNaming {
     }
 
     /// Gives the words of the verbs of the tables. Each verb of a table names the field of its noun that has the verb
-    /// as its name or as a tool name (``fieldVerbs``), else the field whose operation has the verb.
+    /// as its name or as a tool name (``fieldVerbs``), else the field whose operation has the verb. The verbs of a
+    /// table go in the order of their fields, so a synonym of two verbs names the first field, as its long name of
+    /// step 1 does: `find` and `findFiles` both name `search`.
     ///
     /// - Parameter fields: The fields, in order.
     /// - Returns: The words.
     private func tableWords(of fields: [HintField]) -> [(word: String, field: HintField)] {
         tables.enumerated().flatMap { index, table in
             let tableFields = fields.filter { field in field.has(table, isGroupTable: index == 0) }
-            return table.verbs.keys.sorted().flatMap { verb -> [(word: String, field: HintField)] in
-                field(of: verb, among: tableFields).map { field in verbWords(of: verb, in: table, for: field) } ?? []
+            let verbFields = table.verbs.keys.sorted().compactMap { verb -> (verb: String, field: Int)? in
+                field(of: verb, among: tableFields).map { field in (verb, field) }
+            }
+            return verbFields.sorted { first, second in first.field < second.field }.flatMap { verb, field in
+                verbWords(of: verb, in: table, for: tableFields[field])
             }
         }
     }
@@ -312,11 +326,11 @@ private struct HintNaming {
     /// - Parameters:
     ///   - verb: The verb of the table.
     ///   - fields: The fields of the noun of the table, in order.
-    /// - Returns: The field, or `nil` when no field does the work of the verb.
-    private func field(of verb: String, among fields: [HintField]) -> HintField? {
+    /// - Returns: The index of the field in `fields`, or `nil` when no field does the work of the verb.
+    private func field(of verb: String, among fields: [HintField]) -> Int? {
         let operationVerb = operationVerbs[verb] ?? verb
-        return fields.first { field in field.name == verb || fieldVerbs[field.name]?.contains(verb) == true }
-            ?? fields.first { field in field.verb == operationVerb }
+        return fields.firstIndex { field in field.name == verb || fieldVerbs[field.name]?.contains(verb) == true }
+            ?? fields.firstIndex { field in field.verb == operationVerb }
     }
 
     /// Gives the words of one verb of a table for its field: the verb, each synonym of the verb, each tool name of
