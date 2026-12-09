@@ -12,8 +12,9 @@
 // `export session` writes a file, and no field of a group runs it: it is a
 // verb of the tool only.
 //
-// A denied call does not run, and a gate reads the marks and runs no field,
-// so no case needs a session. No case reads a clock or waits for a time.
+// Each check of the cases denies each call that changes something, so no
+// verb runs and no case needs a session. No case reads a clock or waits for a
+// time.
 
 import Foundation
 import FoundationModels
@@ -26,11 +27,8 @@ import Testing
 /// and `sessions` tools, through each gate.
 @Suite("ChangeVerbFactsTests")
 struct ChangeVerbFactsTests {
-    /// The code of a denial of the deny rule on `change`.
-    private static let deniedCode = ComposedGraphQLPrePassTests.ruleDeniedCode
-
-    /// The message of a denial of the deny rule on `change`.
-    private static let deniedMessage = "A rule denies each change."
+    /// The denial of the deny rule on `change`.
+    private static let denial = ComposedGraphQLPrePassTests.denial
 
     /// The MCP server of the cases.
     private static let serverName = "github"
@@ -39,8 +37,14 @@ struct ChangeVerbFactsTests {
     /// hold, because a denied call does not run.
     private static let sessionID = "01HZZZZZZZZZZZZZZZZZZZZZZZ"
 
-    /// The session of the calls through the composed endpoint.
-    private static let callerSession = "s1"
+    /// The tag that a case adds or removes.
+    private static let tag = "a"
+
+    /// The new title of the case of `edit session`.
+    private static let title = "t"
+
+    /// The fixed time of the directory, so that no case reads a clock.
+    private static let fixedDate = Date(timeIntervalSince1970: 0)
 
     /// The facts of each verb of the cases: each one changes something, and
     /// none deletes, uses the network, sends or delegates.
@@ -95,19 +99,19 @@ struct ChangeVerbFactsTests {
             members: #""id": "\#(serverName)""#),
         ToolCase(
             op: TagMCPServer.opString, noun: .mcpServers, verb: TagMCPServer.verb,
-            members: #""id": "\#(serverName)", "tags": ["a"]"#),
+            members: #""id": "\#(serverName)", "tags": ["\#(tag)"]"#),
         ToolCase(
             op: UntagMCPServer.opString, noun: .mcpServers, verb: UntagMCPServer.verb,
-            members: #""id": "\#(serverName)", "tags": ["a"]"#),
+            members: #""id": "\#(serverName)", "tags": ["\#(tag)"]"#),
         ToolCase(
             op: EditSession.opString, noun: .sessions, verb: EditSession.verb,
-            members: #""id": "\#(sessionID)", "title": "t""#),
+            members: #""id": "\#(sessionID)", "title": "\#(title)""#),
         ToolCase(
             op: TagSession.opString, noun: .sessions, verb: TagSession.verb,
-            members: #""id": "\#(sessionID)", "tags": ["a"]"#),
+            members: #""id": "\#(sessionID)", "tags": ["\#(tag)"]"#),
         ToolCase(
             op: UntagSession.opString, noun: .sessions, verb: UntagSession.verb,
-            members: #""id": "\#(sessionID)", "tags": ["a"]"#),
+            members: #""id": "\#(sessionID)", "tags": ["\#(tag)"]"#),
         ToolCase(
             op: ExportSession.opString, noun: .sessions, verb: ExportSession.verb,
             members: #""id": "\#(sessionID)""#),
@@ -135,19 +139,23 @@ struct ChangeVerbFactsTests {
             document: #"mutation { mcpServers { update(input: {id: "\#(serverName)", enabled: false}) { id } } }"#),
         FieldCase(
             op: TagMCPServer.opString,
-            document: #"mutation { mcpServers { update(input: {id: "\#(serverName)", addTags: ["a"]}) { id } } }"#),
+            document: """
+                mutation { mcpServers { update(input: {id: "\(serverName)", addTags: ["\(tag)"]}) { id } } }
+                """),
         FieldCase(
             op: UntagMCPServer.opString,
-            document: #"mutation { mcpServers { update(input: {id: "\#(serverName)", removeTags: ["a"]}) { id } } }"#),
+            document: """
+                mutation { mcpServers { update(input: {id: "\(serverName)", removeTags: ["\(tag)"]}) { id } } }
+                """),
         FieldCase(
             op: EditSession.opString,
-            document: #"mutation { sessions { update(input: {id: "\#(sessionID)", title: "t"}) { id } } }"#),
+            document: #"mutation { sessions { update(input: {id: "\#(sessionID)", title: "\#(title)"}) { id } } }"#),
         FieldCase(
             op: TagSession.opString,
-            document: #"mutation { sessions { tag(input: {id: "\#(sessionID)", tags: ["a"]}) { id } } }"#),
+            document: #"mutation { sessions { tag(input: {id: "\#(sessionID)", tags: ["\#(tag)"]}) { id } } }"#),
         FieldCase(
             op: UntagSession.opString,
-            document: #"mutation { sessions { untag(input: {id: "\#(sessionID)", tags: ["a"]}) { id } } }"#),
+            document: #"mutation { sessions { untag(input: {id: "\#(sessionID)", tags: ["\#(tag)"]}) { id } } }"#),
     ]
 
     // MARK: - The setup
@@ -164,7 +172,7 @@ struct ChangeVerbFactsTests {
             ]))
 
         /// The directory, with a fixed time.
-        let directory = InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) })
+        let directory = InMemorySessionDirectory(now: { ChangeVerbFactsTests.fixedDate })
 
         /// The `mcpServers` tool. The user refuses each approval.
         let mcpServers: MCPServersTool
@@ -204,7 +212,7 @@ struct ChangeVerbFactsTests {
                 .withOperationTool(noun: Noun.sessions.rawValue, tool: sessions)
                 .withInnerCallCheck { call in
                     call.facts.contains(.change)
-                        ? .deny(code: ChangeVerbFactsTests.deniedCode, message: ChangeVerbFactsTests.deniedMessage)
+                        ? .deny(code: ChangeVerbFactsTests.denial.code, message: ChangeVerbFactsTests.denial.message)
                         : .allow
                 }
                 .buildRegistry()
@@ -212,7 +220,8 @@ struct ChangeVerbFactsTests {
         }
 
         /// The composed endpoint over the groups of both tools, for
-        /// ``callerSession``, through a gate with one check.
+        /// the session of the calls of `ComposedGraphQLPrePassTests`, through
+        /// a gate with one check.
         ///
         /// - Parameter check: The check of the gate.
         /// - Returns: The endpoint.
@@ -220,7 +229,7 @@ struct ChangeVerbFactsTests {
         func composed(checking check: any GraphQLFieldCheck) throws -> ComposedGraphQLEndpoint {
             try ComposedGraphQLEndpoint(groups: [
                 MCPServersGraph.endpoint(of: registry).catalogGroup, SessionsGraph.endpoint(of: directory).catalogGroup,
-            ]).with(session: ChangeVerbFactsTests.callerSession, gate: ComposedGraphQLGate(checks: [check]))
+            ]).with(session: ComposedGraphQLPrePassTests.session, gate: ComposedGraphQLGate(checks: [check]))
         }
     }
 
@@ -235,11 +244,7 @@ struct ChangeVerbFactsTests {
         /// - Parameter work: The field and its operations.
         /// - Returns: The denial, or `nil`.
         func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-            guard work.operations.contains(where: { operation in operation.facts.contains(fact) }) else {
-                return nil
-            }
-            return GraphQLFieldDenial(
-                code: ChangeVerbFactsTests.deniedCode, message: ChangeVerbFactsTests.deniedMessage)
+            work.operations.contains { operation in operation.facts.contains(fact) } ? ChangeVerbFactsTests.denial : nil
         }
     }
 
@@ -259,35 +264,54 @@ struct ChangeVerbFactsTests {
 
     // MARK: - The tool
 
+    /// The gate of a model call finds the declared verb of a call of the
+    /// tool.
+    ///
+    /// - Parameter toolCase: The verb.
     @Test("the gate of a model call finds the verb of the call", arguments: toolCases)
     func theGateFindsTheVerb(_ toolCase: ToolCase) throws {
         #expect(try Self.lookedUpOperation(of: toolCase).opString == toolCase.op)
     }
 
+    /// The gate of a model call sees the fact `change` of the verb.
+    ///
+    /// - Parameter toolCase: The verb.
     @Test("the gate of a model call sees the change fact of the verb", arguments: toolCases)
     func theGateOfAModelCallSeesChange(_ toolCase: ToolCase) throws {
         #expect(try Self.lookedUpOperation(of: toolCase).facts == Self.changeFacts)
     }
 
+    /// The verb declares the fact `change`, so the fact does not come from
+    /// the fallback of Extras for an operation that declares no facts.
+    ///
+    /// - Parameter toolCase: The verb.
     @Test("the verb declares its facts, so the gate does not guess them", arguments: toolCases)
     func theVerbDeclaresItsFacts(_ toolCase: ToolCase) throws {
         #expect(try Self.lookedUpOperation(of: toolCase).declaredFacts == Self.changeFacts)
     }
 
+    /// A deny rule on `change` stops the verb when a `runCode` snippet calls
+    /// it, and the snippet gets the code and the message of the denial.
+    ///
+    /// - Parameter toolCase: The verb.
     @Test("a deny rule on change stops the verb in a runCode snippet", arguments: toolCases)
     func aDenyRuleOnChangeStopsTheSnippetCall(_ toolCase: ToolCase) async throws {
         let tool = try Setup().runCode()
 
         let output = try await tool.call(arguments: RunCodeArguments(code: toolCase.snippet))
 
-        #expect(output.contains("\(Self.deniedCode): \(Self.deniedMessage)"), "output: \(output)")
+        #expect(output.contains("\(Self.denial.code): \(Self.denial.message)"), "output: \(output)")
     }
 
     // MARK: - The field of the group
 
+    /// The gate of the field of the group sees the verb with the fact
+    /// `change`.
+    ///
+    /// - Parameter fieldCase: The verb and its field.
     @Test("the gate of the field of the group sees the change fact of the verb", arguments: fieldCases)
     func theGateOfTheFieldSeesChange(_ fieldCase: FieldCase) async throws {
-        let check = ComposedGraphQLPrePassTests.RecordingCheck()
+        let check = ComposedGraphQLPrePassTests.RecordingCheck(denial: Self.denial)
 
         _ = try await ComposedGraphQLReleaseTests.run(fieldCase.document, on: try Setup().composed(checking: check))
 
@@ -296,15 +320,21 @@ struct ChangeVerbFactsTests {
         #expect(verb.facts == Self.changeFacts)
     }
 
+    /// A deny rule on `change` stops the field of the group that runs the
+    /// verb.
+    ///
+    /// - Parameter fieldCase: The verb and its field.
     @Test("a deny rule on change stops the field of the group", arguments: fieldCases)
     func aDenyRuleOnChangeStopsTheField(_ fieldCase: FieldCase) async throws {
         let endpoint = try Setup().composed(checking: FactDenyingCheck(fact: .change))
 
         let response = try await ComposedGraphQLReleaseTests.run(fieldCase.document, on: endpoint)
 
-        #expect(response.firstCode == Self.deniedCode)
+        #expect(response.firstCode == Self.denial.code)
     }
 
+    /// No mark of the `sessions` endpoint names `export session`: the verb
+    /// writes a file, and only the tool runs it.
     @Test("no field of the sessions endpoint runs export session: it is a verb of the tool only")
     func noFieldRunsExportSession() {
         let marks = SessionsGraph.endpointFieldMarks
