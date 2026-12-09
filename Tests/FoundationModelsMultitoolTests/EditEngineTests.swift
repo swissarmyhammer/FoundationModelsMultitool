@@ -858,7 +858,7 @@ extension EditEngine.Normalization {
 
 extension EditEngineTests {
     /// The lines of a `find` whose near-miss diff passes the table bound of
-    /// `LineDiff`: the fuzzy rung compares each line of the content with the
+    /// `LineDiff`: the near-miss ranking compares each line of the content with the
     /// whole `find`, so a near miss is one line, and the table has one cell
     /// for each line of the `find`. One line more than the one million cells
     /// of the bound.
@@ -871,5 +871,54 @@ extension EditEngineTests {
 
         let nearMisses = try #require(resolution.nearMisses, "expected a no-match, got \(resolution)")
         #expect(nearMisses.first?.note == LineDiff.wholeReplacementNote)
+    }
+}
+
+// MARK: - A close find never applies
+
+extension EditEngineTests {
+    /// The 1-based line of the line that is near the find in ``closeFindContent``.
+    private static let closeFindLine = 2
+
+    /// A content whose second line is near ``closeFindPair`` and is not the same:
+    /// one letter is different. The first line is much less similar to it.
+    private static let closeFindContent = "completely unrelated text here\nthe quick brown fox\n"
+
+    /// A find that is near a line of ``closeFindContent`` and is not the same as it.
+    private static let closeFindPair = EditEngine.Pair(find: "the quick brown fax", replace: "X")
+
+    /// A find one letter from a line is a no-match, and that line is the first
+    /// near-miss, before a line of the file that comes earlier.
+    @Test func aNearIdenticalFindIsANoMatchWithTheNearMissFirst() throws {
+        let resolution = EditEngine.resolve(Self.closeFindPair, in: Self.closeFindContent)
+
+        let nearMisses = try #require(resolution.nearMisses, "expected a no-match, got \(resolution)")
+        #expect(nearMisses.first?.startLine == Self.closeFindLine)
+    }
+
+    /// A batch with a find one letter from a line fails on that pair as a
+    /// no-match, thus it commits nothing.
+    @Test func aNearIdenticalFindChangesNothing() throws {
+        let outcome = EditEngine.apply([Self.closeFindPair], to: Self.closeFindContent)
+
+        let resolution = try #require(outcome.failureResolution, "a close find must not apply, got \(outcome)")
+        #expect(resolution.nearMisses?.first?.startLine == Self.closeFindLine)
+    }
+
+    /// A find that is the text of a line applies.
+    @Test func anExactFindApplies() throws {
+        let pair = EditEngine.Pair(find: "beta", replace: "BETA")
+
+        let edited = try #require(EditEngine.apply([pair], to: "alpha\nbeta\ngamma\n").appliedContent)
+        #expect(edited == "alpha\nBETA\ngamma\n")
+    }
+
+    /// A hashline anchor from a read applies to its line.
+    @Test func aHashlineAnchorApplies() throws {
+        let content = "alpha\nbeta\ngamma\n"
+        let pair = EditEngine.Pair(find: anchor(forLine: Self.betaLine, in: content), replace: "BETA")
+
+        let edited = try #require(EditEngine.apply([pair], to: content).appliedContent)
+        #expect(edited == "alpha\nBETA\ngamma\n")
     }
 }

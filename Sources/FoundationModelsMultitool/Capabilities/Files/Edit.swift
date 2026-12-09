@@ -521,8 +521,9 @@ extension Edit {
 /// unresolved pair short-circuits before any mutation: the file stays
 /// byte-identical and the `status` (`ambiguous`, `nearMiss`,
 /// `alreadyApplied`, `consumedTarget`) with its JSON `outcomes` says how
-/// to retry. The path is bounded through the session's ``PathGuard``, and
-/// the session's ``FileChangeJournal`` delivers a landed commit to the
+/// to retry. A `find` that is only similar to a text never applies: the
+/// status is `nearMiss`, with the most similar lines first. The path is
+/// bounded through the session's ``PathGuard``, and the session's ``FileChangeJournal`` delivers a landed commit to the
 /// session when it is recording. Under an ambient context, the journal also
 /// posts the display diff of the change to the client. A pair whose `find` and `replace` are
 /// identical once `N:HH|` prefixes are removed makes no change: it is
@@ -562,7 +563,9 @@ struct Edit: Tool {
         the text of an existing file; content together with find or replace is a correction. An \
         unresolved find commits nothing: the status (ambiguous, nearMiss, alreadyApplied, \
         consumedTarget) and the JSON outcomes say how to retry, and the file stays \
-        byte-identical. A payload that cannot resolve, a path outside the session root, a \
+        byte-identical. A find that is only similar to a text of the file never applies: the \
+        status is nearMiss, with the most similar lines first; send the exact text or an N:HH| \
+        anchor. A payload that cannot resolve, a path outside the session root, a \
         missing or binary file, a read-only target, a read-only session, and a failed commit \
         each come back as a correction rather than as an error — read it, correct the call, and \
         ask again.

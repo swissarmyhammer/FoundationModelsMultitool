@@ -6,7 +6,7 @@ import Testing
 
 /// Parity and behavioral tests for the ``EditMatch`` recovery ladder.
 ///
-/// This suite is a port of the sibling FileTool suite. The golden fixtures in
+/// This suite is a port of the sibling FileTool suite. Most golden fixtures in
 /// `FilesGoldens/edit-match-golden.json` are generated directly from the Rust
 /// `swissarmyhammer-edit-match` crate (its `find_match` ladder and
 /// `similarity` scale). Asserting the Swift port against them pins the
@@ -14,14 +14,19 @@ import Testing
 /// re-indented, or had its line endings normalized must resolve to the exact
 /// same byte span here as in the Rust `edit files` tool.
 ///
-/// One difference from the Rust crate is on purpose: Rust keeps 3 near-misses
-/// (`MAX_NEAR_MISSES`, with no source), and this port keeps one page of
-/// `ListPaging` and counts the rest. The near list of
-/// `anchor_non_unique_first_line` thus has each of its 6 near-misses, in the
-/// order of the ladder.
+/// Two differences from the Rust crate are on purpose, and the fixtures that
+/// show them are not Rust output:
+/// - The Rust crate applies a fuzzy match; this port never does (coordinator
+///   decision, card ^hv04ce2). A `find` that no rung locates is a no-match
+///   whose near-misses are the lines ranked by similarity. The `nearMiss`
+///   group and `empty_find_blank_lines_no_match` show this.
+/// - Rust keeps 3 near-misses (`MAX_NEAR_MISSES`, with no source), and this
+///   port keeps one page of `ListPaging` and counts the rest. The near list of
+///   `anchor_non_unique_first_line` thus has each of its 6 near-misses, ranked
+///   by similarity.
 ///
 /// Cases are grouped by rung (`exact`, `normalized`, `crlf`, `anchor`,
-/// `fuzzy`, `ambiguous`, `noMatch`, `empty`, `combined`) so each rung is
+/// `nearMiss`, `ambiguous`, `noMatch`, `empty`, `combined`) so each rung is
 /// exercised by its own fixture table, driven by one shared assertion path.
 @Suite struct EditMatchTests {
     // MARK: Golden fixture model
@@ -47,7 +52,6 @@ import Testing
             let kind: String
             let range: RangeFixture?
             let rung: String?
-            let confidence: Float?
             let candidates: [SpanFixture]?
             let near: [SpanFixture]?
         }
@@ -62,7 +66,7 @@ import Testing
         let cases: [Case]
     }
 
-    /// Tolerance for comparing `Float` confidences/similarities decoded from the
+    /// Tolerance for comparing `Float` similarities decoded from the
     /// fixture's decimal JSON against values recomputed in Swift.
     private static let floatTolerance: Float = 1e-6
 
@@ -81,18 +85,13 @@ import Testing
         String(decoding: Array(content.utf8)[range], as: UTF8.self)
     }
 
-    private func rung(from name: String) -> EditMatch.Rung {
-        switch name {
-        case "exact": return .exact
-        case "normalized": return .normalized
-        case "unicode": return .unicode
-        case "anchor": return .anchor
-        case "fuzzy": return .fuzzy
-        default:
-            Issue.record("unknown rung \(name)")
-            return .fuzzy
-        }
-    }
+    /// The rungs a fixture names, by their name in the fixture.
+    private static let rungsByName: [String: EditMatch.Rung] = [
+        "exact": .exact,
+        "normalized": .normalized,
+        "unicode": .unicode,
+        "anchor": .anchor,
+    ]
 
     private func assertSpan(_ actual: EditMatch.Span, matches fixture: Golden.SpanFixture, in name: String) {
         #expect(actual.range == fixture.range.asRange, "\(name): span range")
@@ -101,24 +100,19 @@ import Testing
         #expect(actual.text == fixture.text, "\(name): span text")
     }
 
-    /// Assert one fixture case reproduces the Rust outcome exactly, and that a
-    /// located span indexes the **original** bytes. The one exception is the
-    /// near list of `anchor_non_unique_first_line`, which has more near-misses
-    /// than the cap of 3 of the Rust crate (see the doc of this suite). The
-    /// count of the near-misses after the page is not in the fixtures:
-    /// `EditEngineTests` tests it.
+    /// Assert one fixture case reproduces the fixture outcome exactly, and that
+    /// a located span indexes the **original** bytes. Most fixtures are Rust
+    /// output; the `nearMiss` group, `empty_find_blank_lines_no_match`, and
+    /// the near list of `anchor_non_unique_first_line` are not (see the doc of
+    /// this suite). The count of the near-misses after the page is not in the
+    /// fixtures: `EditEngineTests` tests it.
     private func assertParity(_ testCase: Golden.Case) {
         let result = EditMatch.findMatch(find: testCase.find, in: testCase.content)
         let name = testCase.name
         switch (result, testCase.outcome.kind) {
-        case (.unique(let range, let matchRung, let confidence), "unique"):
+        case (.unique(let range, let matchRung), "unique"):
             #expect(range == testCase.outcome.range?.asRange, "\(name): unique range")
-            #expect(matchRung == rung(from: testCase.outcome.rung ?? ""), "\(name): unique rung")
-            let expectedConfidence = testCase.outcome.confidence ?? -1
-            #expect(
-                abs(confidence - expectedConfidence) < Self.floatTolerance,
-                "\(name): confidence \(confidence) vs \(expectedConfidence)"
-            )
+            #expect(matchRung == Self.rungsByName[testCase.outcome.rung ?? ""], "\(name): unique rung")
             // Byte-preservation: the located range indexes valid original bytes.
             #expect(
                 range.lowerBound >= 0 && range.upperBound <= testCase.content.utf8.count,
@@ -165,19 +159,21 @@ import Testing
         try assertGroupParity("anchor")
     }
 
-    @Test func fuzzyRungMatchesRustFixtures() throws {
-        try assertGroupParity("fuzzy")
+    /// A find that is only similar to a line is a no-match, and the lines
+    /// come as near-misses ranked by similarity: no similar line applies.
+    @Test func closeFindsAreNoMatchesWithRankedNearMisses() throws {
+        try assertGroupParity("nearMiss")
     }
 
     @Test func ambiguousOutcomesMatchRustFixtures() throws {
         try assertGroupParity("ambiguous")
     }
 
-    @Test func noMatchNearMissesMatchRustFixtures() throws {
+    @Test func noMatchNearMissesMatchFixtures() throws {
         try assertGroupParity("noMatch")
     }
 
-    @Test func emptyFindGuardsMatchRustFixtures() throws {
+    @Test func emptyFindGuardsMatchFixtures() throws {
         try assertGroupParity("empty")
     }
 
@@ -204,7 +200,7 @@ import Testing
         // ORIGINAL indented bytes so the caller rewrites the real text on disk.
         let content = "fn outer() {\n    let x = compute();\n}\n"
         let find = "let x = compute();"
-        guard case .unique(let range, let rung, _) = EditMatch.findMatch(find: find, in: content) else {
+        guard case .unique(let range, let rung) = EditMatch.findMatch(find: find, in: content) else {
             Issue.record("expected a unique normalized match")
             return
         }
@@ -218,7 +214,7 @@ import Testing
         // bytes (interior "\r\n" retained), not the normalized LF form.
         let content = "one\r\ntwo\r\nthree\r\n"
         let find = "one\ntwo"
-        guard case .unique(let range, let rung, _) = EditMatch.findMatch(find: find, in: content) else {
+        guard case .unique(let range, let rung) = EditMatch.findMatch(find: find, in: content) else {
             Issue.record("expected a unique normalized match")
             return
         }
@@ -229,7 +225,7 @@ import Testing
     @Test func anchorSpanPreservesDriftedInteriorBytes() {
         let content = "fn f() {\n    let a = 1;\n    let b = 2;\n    let c = 3;\n}\n"
         let find = "fn f() {\n    DIFFERENT INTERIOR\n}"
-        guard case .unique(let range, let rung, _) = EditMatch.findMatch(find: find, in: content) else {
+        guard case .unique(let range, let rung) = EditMatch.findMatch(find: find, in: content) else {
             Issue.record("expected a unique anchor match")
             return
         }
@@ -244,8 +240,7 @@ import Testing
 
     /// The length, in scalars, of the all-`"a"` probe line the near-miss test
     /// scores content lines against. Long enough that the per-line
-    /// similarities land at clean, well-separated values below the accept
-    /// threshold.
+    /// similarities land at clean, well-separated values.
     private static let nearMissProbeLength = 20
 
     /// The most near-miss candidates that a no-match verdict shows: one page
@@ -257,10 +252,10 @@ import Testing
     private static let survivingNearMissCount = 2
 
     @Test func nearMissesAreTheClosestCandidatesInDescendingOrder() {
-        // A find with no exact/normalized/anchor match whose closest lines all
-        // sit BELOW the fuzzy accept threshold must surface those lines as
-        // near-misses: ordered by non-increasing similarity, capped, all with
-        // positive similarity, and the zero-similarity line dropped entirely.
+        // A find with no exact/normalized/anchor match must surface the
+        // similar lines as near-misses: ordered by non-increasing similarity,
+        // capped, all with positive similarity, and the zero-similarity line
+        // dropped entirely.
         let find = String(repeating: "a", count: Self.nearMissProbeLength)
         // Similarities to `find`: line 1 = 0.80, line 2 = 0.70, line 3 = 0.0.
         let content = "bbbbaaaaaaaaaaaaaaaa\nbbbbbbaaaaaaaaaaaaaa\nzzzzzzzzzzzzzzzzzzzz\n"
@@ -268,7 +263,7 @@ import Testing
             Issue.record("expected NoMatch with near-miss candidates")
             return
         }
-        #expect(!near.isEmpty, "close-but-below-threshold lines must be retained as near-misses")
+        #expect(!near.isEmpty, "similar lines must be retained as near-misses")
         #expect(near.count <= Self.nearMissCap, "the retained near-miss count is capped")
 
         let scores = near.map { EditMatch.similarity(find, originalBytes(of: content, in: $0.range)) }
@@ -300,15 +295,13 @@ import Testing
     // MARK: Unicode confusable rung
 
     /// Assert an ASCII-authored `find` resolves to a unique ``EditMatch/Rung/unicode``
-    /// match at confidence `1.0`, with the returned range indexing the original
-    /// (typographic) bytes.
+    /// match, with the returned range indexing the original (typographic) bytes.
     private func assertUnicodeMatch(content: String, find: String, original: String, _ label: String) {
-        guard case .unique(let range, let rung, let confidence) = EditMatch.findMatch(find: find, in: content) else {
+        guard case .unique(let range, let rung) = EditMatch.findMatch(find: find, in: content) else {
             Issue.record("\(label): expected a unique match")
             return
         }
         #expect(rung == .unicode, "\(label): rung must be unicode")
-        #expect(confidence == 1.0, "\(label): confidence must be 1.0")
         #expect(
             originalBytes(of: content, in: range) == original,
             "\(label): range must index the original typographic bytes"
@@ -369,7 +362,7 @@ import Testing
         // A verbatim ASCII occurrence and a confusable em-dash variant both exist;
         // the exact rung must win before the unicode rung is ever consulted.
         let content = "a-b\nother\na\u{2014}b\n"
-        guard case .unique(let range, let rung, _) = EditMatch.findMatch(find: "a-b", in: content) else {
+        guard case .unique(let range, let rung) = EditMatch.findMatch(find: "a-b", in: content) else {
             Issue.record("expected a unique exact match")
             return
         }

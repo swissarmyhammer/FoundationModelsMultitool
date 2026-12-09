@@ -208,6 +208,15 @@ same path guard and the same change journal:
   and `replace`, they edit the file. A call with the two, or with none of them,
   and a path that has no file change nothing. The endpoint gives `INVALID_FILE`
   or `NOT_FOUND`, and the verb gives a `correction`.
+- A `find` applies when it is an `N:HH` or `N:HH|text` anchor, or when it is
+  a text of the file. The text can have other line endings, other spaces at
+  the start and end of its lines, or ASCII in place of typographic quotes,
+  dashes and spaces. A `find` of two lines or more also applies when its first line and
+  its last line are each on one line of the file, in that order. A `find` that
+  is only similar to a text of the file never applies, however similar it is.
+  The edit changes nothing, and the status is `nearMiss`: the most similar
+  lines come first, one page of them, and a note counts the rest. Send the
+  exact text or an anchor.
 - `patchFiles` gives one result for each file of the patch. `action` is `added`,
   `modified`, `deleted` or `moved`, `path` is the path of the file, and `movedTo`
   is the new path of a moved file. One patch is one change in the `changes`
