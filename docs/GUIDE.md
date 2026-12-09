@@ -499,7 +499,9 @@ languages: Rust, TypeScript, TSX, JavaScript, JSX, Python, Go, Java, C, C++,
 C#, Ruby, PHP, Swift, Elixir, and Bash. It reads these data formats: JSON,
 YAML, TOML, CSV, and Markdown. A Vue file gives its `<script>` block to the
 TypeScript or JavaScript parser. A file of each other type goes to the
-fallback plugin, which compares chunks of lines. A changed line that no
+fallback plugin, which compares chunks of lines: each paragraph is one
+chunk, and a new chunk starts at each non-blank line that follows a blank
+line. A file with no blank line is one chunk. A changed line that no
 entity holds (a comment, an import, or other text at the top level) is a
 change too, with the `entityType` `lines` and a name such as `lines 12-14`.
 

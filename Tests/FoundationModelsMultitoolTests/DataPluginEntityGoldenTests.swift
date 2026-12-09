@@ -16,6 +16,11 @@ import Testing
 /// does) and wrote `<format>-expected.json`: the plugin id and every field of
 /// each entity, the content hash included. serde_yaml_ng 0.10.0, toml
 /// 1.1.2, and serde_json 1.0.150 were in its `Cargo.lock`.
+///
+/// The fallback cases are not Rust output. Their expected entities come
+/// from the paragraph rule of ``FallbackParserPlugin``: a new chunk starts
+/// at each non-blank line that follows a blank line. The content hash is
+/// the XXH3 64-bit hash of the content, from the `xxhash` Python package.
 @Suite("DataPluginEntityGoldenTests")
 struct DataPluginEntityGoldenTests {
 
