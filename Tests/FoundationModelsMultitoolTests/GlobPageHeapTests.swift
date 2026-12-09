@@ -207,10 +207,10 @@ import Testing
         } catch {
             return .failure(error)
         }
-        var numbered: [NumberedMatch] = []
-        for match in sorted {
-            let isCopy = numbered.last.map { last in last.match.rank == match.rank } ?? false
-            numbered.append(NumberedMatch(match: match, copy: isCopy ? (numbered.last?.copy ?? 0) + 1 : 0))
+        let numbered = sorted.indices.map { index in
+            NumberedMatch(
+                match: sorted[index],
+                copy: sorted[..<index].reversed().prefix { match in match.rank == sorted[index].rank }.count)
         }
         let start = request.after.map { cursor in
             let place = referencePlace(of: cursor)
@@ -340,8 +340,8 @@ import Testing
         #expect(mismatches.isEmpty, "\(mismatches.prefix(Self.shownMismatches))")
     }
 
-    /// A cursor whose id has a NUL character and no copy number after it is
-    /// not a cursor of a glob page.
+    /// A cursor whose id has a NUL character and no copy number of 1 or more
+    /// after it is not a cursor of a glob page.
     @Test func cursorWithNoCopyNumberAfterItsSeparatorIsInvalid() throws {
         let match = GlobEngine.Match(resultPath: "a.txt", modificationMilliseconds: Self.latestMilliseconds)
         let badCopies = ["", "x", "0", "-1"]

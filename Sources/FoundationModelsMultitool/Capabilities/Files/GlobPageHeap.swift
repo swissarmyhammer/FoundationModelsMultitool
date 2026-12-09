@@ -96,7 +96,8 @@ struct GlobPageHeap {
     /// list, a cursor with no order value, and a cursor whose order value is
     /// not an integer while the list has a match each give
     /// ``PageError/invalidCursor``. A cursor whose id has a NUL character and
-    /// no copy number after it also gives ``PageError/invalidCursor``.
+    /// no copy number of 1 or more after it also gives
+    /// ``PageError/invalidCursor``.
     ///
     /// - Parameters:
     ///   - pattern: the glob pattern of the search.
