@@ -6,6 +6,7 @@
 // parallel safely.
 
 import Foundation
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -31,9 +32,6 @@ struct GitLogTests {
 
     /// The number of hex characters in a short sha.
     private static let shortShaLength = 7
-
-    /// The page size of each list that the user decided on 2026-12-07.
-    private static let decidedPageSize = 10
 
     /// The number of words of a text that does not fit in ``smallRoom``.
     private static let longTextWords = 400
@@ -78,12 +76,12 @@ struct GitLogTests {
         #expect(result.commits.map(\.sha) == Array(shas.reversed().prefix(2)))
     }
 
-    /// With no limit, the log gives a page of 10 commits: the decision of the
-    /// user of 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`).
-    @Test("with no limit the log gives a page of 10 commits")
-    func withNoLimitTheLogGivesAPageOfTenCommits() async throws {
+    /// With no limit, the log gives a page of the size of `ListPaging`: the
+    /// decision of the user of 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`).
+    @Test("with no limit the log gives a page of the size of ListPaging")
+    func withNoLimitTheLogGivesAPageOfTheSizeOfListPaging() async throws {
         let repository = try TemporaryGitRepository()
-        for number in 0...Self.decidedPageSize {
+        for number in 0...ListPaging.defaultSize {
             try repository.write("\(number)\n", to: "a.txt")
             try repository.commit(message: "commit \(number)")
         }
@@ -91,7 +89,7 @@ struct GitLogTests {
         let result = try await Self.log(in: GitContext(root: repository.workDirectory))
 
         #expect(result.isCapped)
-        #expect(result.commits.count == Self.decidedPageSize)
+        #expect(result.commits.count == ListPaging.defaultSize)
     }
 
     /// A path keeps only the commits that change that path.
@@ -176,6 +174,69 @@ struct GitLogTests {
         let pages = try await Self.allPages(in: context, path: nil)
 
         #expect(pages == whole.commits.map(\.sha))
+    }
+
+    /// For each page size, with and without a path, the pages of a merge
+    /// history are the one walk of the whole log, and no commit comes two
+    /// times.
+    @Test(
+        "the pages of a merge history of each size are the one walk with no commit two times",
+        arguments: [1, 2, 3], [nil, "a.txt"] as [String?])
+    func thePagesOfAMergeHistoryOfEachSizeAreTheOneWalk(size: Int, path: String?) async throws {
+        let (repository, _) = try GitTestHistory.makeMergeHistory()
+        let context = GitContext(root: repository.workDirectory)
+        let whole = try await Self.log(in: context, path: path, limit: Int.max)
+
+        let pages = try await Self.allPages(in: context, path: path, size: size)
+
+        #expect(pages == whole.commits.map(\.sha))
+        #expect(Set(pages).count == pages.count)
+    }
+
+    /// With no path, the first page gives the number of commits of the whole
+    /// log as `total`.
+    @Test("with no path the first page gives the total of the log")
+    func withNoPathTheFirstPageGivesTheTotalOfTheLog() async throws {
+        let (repository, shas) = try GitTestHistory.makeMergeHistory()
+
+        let result = try await Self.log(in: GitContext(root: repository.workDirectory), limit: Self.pageSize)
+
+        #expect(result.total == shas.count)
+    }
+
+    /// With no path, the last page gives the same `total` as the first page.
+    @Test("with no path the last page gives the total of the log")
+    func withNoPathTheLastPageGivesTheTotalOfTheLog() async throws {
+        let (repository, shas) = try GitTestHistory.makeMergeHistory()
+        let context = GitContext(root: repository.workDirectory)
+        var page = try await Self.log(in: context, limit: Self.pageSize)
+        while let cursor = page.nextCursor {
+            page = try await Self.log(in: context, limit: Self.pageSize, cursor: cursor)
+        }
+
+        #expect(page.total == shas.count)
+    }
+
+    /// A skip after the end of the log gives no commit, and `total` is still
+    /// the number of commits of the whole log.
+    @Test("a skip after the end gives the total of the log")
+    func aSkipAfterTheEndGivesTheTotalOfTheLog() async throws {
+        let (repository, shas) = try GitTestHistory.makeThreeCommits()
+
+        let result = try await Self.log(in: GitContext(root: repository.workDirectory), skip: shas.count + 1)
+
+        #expect(result.total == shas.count)
+    }
+
+    /// With a path, `total` is null: the count would read the diff of each
+    /// commit of the history.
+    @Test("with a path the total is null")
+    func withAPathTheTotalIsNull() async throws {
+        let (repository, _) = try GitTestHistory.makeMergeHistory()
+
+        let result = try await Self.log(in: GitContext(root: repository.workDirectory), path: "a.txt", limit: 1)
+
+        #expect(result.total == nil)
     }
 
     /// The next page starts after the last commit of the page before: no

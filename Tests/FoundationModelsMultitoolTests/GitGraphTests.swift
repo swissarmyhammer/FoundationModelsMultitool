@@ -205,6 +205,29 @@ struct GitGraphTests {
         #expect(Self.subjects(of: page) == ["second"])
     }
 
+    /// With no path, `commits` gives the number of commits of the whole log as
+    /// `total`, as `tools.git.log` does.
+    @Test("commits with no path gives the total of the log")
+    func commitsWithNoPathGivesTheTotalOfTheLog() async throws {
+        let (repository, shas) = try GitTestHistory.makeThreeCommits()
+
+        let page = try await Self.object(
+            "{ commits(first: \(Self.pageSize)) { total } }", key: "commits", in: repository)
+
+        #expect(page["total"] as? Int == shas.count)
+    }
+
+    /// With a path, `commits` gives a null `total`.
+    @Test("commits with a path gives a null total")
+    func commitsWithAPathGivesANullTotal() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let page = try await Self.object(
+            "{ commits(path: \"\(Self.secondFile)\") { total } }", key: "commits", in: repository)
+
+        #expect(page["total"] is NSNull)
+    }
+
     /// A page size below one gives `INVALID_PAGE_SIZE`.
     @Test("commits with first 0 gives INVALID_PAGE_SIZE")
     func commitsWithFirstZeroGivesInvalidPageSize() async throws {
@@ -236,6 +259,18 @@ struct GitGraphTests {
         let files = try #require((commit["files"] as? [String: Any])?["items"] as? [[String: Any]])
 
         #expect(files.map { "\($0["path"] ?? ""):\($0["status"] ?? "")" } == ["\(Self.firstFile):MODIFIED"])
+    }
+
+    /// The files of a commit give the number of files of the commit as
+    /// `total`, as `tools.git.commit` does.
+    @Test("the files of a commit give the total of the files")
+    func theFilesOfACommitGiveTheTotalOfTheFiles() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let commit = try await Self.object(
+            "{ commit(ref: \"HEAD\") { files(first: 1) { total } } }", key: "commit", in: repository)
+
+        #expect((commit["files"] as? [String: Any])?["total"] as? Int == 1)
     }
 
     /// The diff of a commit is the unified diff against its first parent.

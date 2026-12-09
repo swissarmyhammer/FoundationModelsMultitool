@@ -13,8 +13,9 @@
 //   cuts the page.
 //
 // The page of a list that the endpoint holds whole has `total`. The page of
-// a list that a git verb pages itself has a null `total`: a count is a walk
-// of the whole log.
+// a list that a git verb pages itself has the `total` of the verb: each file of
+// a commit, and each commit of a log with no path. A log with a path has a
+// null `total`: the count would read the tree diff of each commit.
 
 import Foundation
 import FoundationModelsExtras
@@ -29,8 +30,8 @@ struct GitGraphPage<Item: Sendable>: Sendable {
     let nextCursor: String?
 
     /// The count of the items that match the request (`Page.total`), or
-    /// `nil` when the list cannot count them with no extra read: a list that
-    /// a git verb pages itself stops its read at the end of the page.
+    /// `nil` when the list cannot count them with no extra read: a log with
+    /// a path would read the tree diff of each commit.
     let total: Int?
 }
 

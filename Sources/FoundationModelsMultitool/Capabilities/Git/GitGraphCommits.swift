@@ -76,7 +76,7 @@ struct GitGraphCommit: Sendable {
         try GitGraphResolver.require(no: result.correction)
         return GitGraphPage(
             items: try result.files.map { file in try GitGraphCommitFile(sha: facts.sha, file: file) },
-            nextCursor: result.nextCursor, total: nil)
+            nextCursor: result.nextCursor, total: result.total)
     }
 
     /// Resolves `GitCommit.diff`: the unified diff of the commit against its
@@ -260,7 +260,8 @@ extension GitGraphResolver {
             cursor: arguments.after)
         let result = try await Self.unbudgeted { try await verb.call(arguments: verbArguments) }
         try Self.require(no: result.correction)
-        return GitGraphPage(items: try result.commits.map(commit(of:)), nextCursor: result.nextCursor, total: nil)
+        return GitGraphPage(
+            items: try result.commits.map(commit(of:)), nextCursor: result.nextCursor, total: result.total)
     }
 
     /// The node of one row of `tools.git.log`.

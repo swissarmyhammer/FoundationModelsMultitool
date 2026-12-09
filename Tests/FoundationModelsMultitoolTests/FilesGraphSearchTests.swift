@@ -113,9 +113,16 @@ struct FilesGraphSearchTests {
 
     // MARK: - The names
 
-    @Test("glob has the parameter names of the glob verb")
+    /// The names of a page in a tool verb, by the names of the page in the
+    /// endpoint: the verb takes `limit` and `cursor`, the field `first` and
+    /// `after` (`ListPaging`).
+    private static let verbPageNames = [GraphQLPage.firstArgument: "limit", GraphQLPage.afterArgument: "cursor"]
+
+    @Test("glob has the parameter names of the glob verb, with the page names of the endpoint")
     func globHasTheParameterNamesOfTheVerb() throws {
-        #expect(try Self.argumentNames(of: "glob") == Self.parameterNames(of: Glob(context: Setup().context)))
+        let fieldNames = try Self.argumentNames(of: "glob").map { name in Self.verbPageNames[name] ?? name }
+
+        #expect(Set(fieldNames) == (try Self.parameterNames(of: Glob(context: Setup().context))))
     }
 
     @Test("grep has the parameter names of the grep verb")

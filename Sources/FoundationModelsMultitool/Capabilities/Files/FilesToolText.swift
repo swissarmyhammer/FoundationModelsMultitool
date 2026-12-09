@@ -48,7 +48,8 @@ enum FilesToolText {
 
     /// The `contextLines` guide of `search files`.
     static let contextLines = """
-        Optional. The number of context lines on each side of a matched line. None: two. A text search only.
+        Optional. The number of context lines on each side of a matched line. None: no context line, as in grep. \
+        A text search only.
         """
 
     /// The `outputMode` guide of `search files`.

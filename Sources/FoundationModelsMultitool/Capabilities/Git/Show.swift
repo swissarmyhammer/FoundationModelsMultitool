@@ -15,9 +15,10 @@
 // The content is the lines of one text, not a list. It takes the window of
 // `tools.files.read`: `offset` is the 1-based first line and `limit` is the
 // number of lines, with no maximum, thus a model has one form for the two
-// verbs. A call with no `limit` gives ``Show/defaultLineCount`` lines. A
-// window that ends before the last line sets `isCapped`, and `nextOffset` is
-// the `offset` of the rest. The window counts lines in git's line model
+// verbs. A call with no `limit` gives each line from `offset` to the end of the
+// text, the same as `tools.files.read`: a text is not a list, thus it has no
+// page. A window that ends before the last line sets `isCapped`, and
+// `nextOffset` is the `offset` of the rest. The window counts lines in git's line model
 // (`GitPatch.lines(of:)`), the same as `tools.git.blame`.
 //
 // A file the verb cannot show stays IN BAND, as a `correction` beside no
@@ -59,13 +60,13 @@ struct ShowArguments {
         .minimum(ShowArguments.minimumOffset))
     var offset: Int?
 
-    /// The number of lines of the window, or `nil` for
-    /// ``Show/defaultLineCount``.
+    /// The number of lines of the window, or `nil` for each line to the end of
+    /// the text.
     ///
     /// The guide carries ``minimumLimit``, thus a guided generator cannot
     /// write a value that the verb refuses.
     @Guide(
-        description: "The maximum number of lines to return. Omit it to read the default number of lines.",
+        description: "The maximum number of lines to return. Omit it to read to the end of the file.",
         .minimum(ShowArguments.minimumLimit))
     var limit: Int?
 }
@@ -125,16 +126,6 @@ struct ShowResult {
 extension Show {
 
     // MARK: Bounds
-
-    /// The number of lines when the call names no limit.
-    ///
-    /// No source: commit 09806b4c made the number for the line cap of the
-    /// verb, and names no measurement and no decision. A text is not a list,
-    /// thus the page of 10 of the user decision of 2026-12-07 (card
-    /// `01M988B2M8R3ZCWRV2Z9W21DQJ`) is not for it. The decision of the user
-    /// on the share of the free room of the model for one tool result is
-    /// open (card `01M977X9QNC5DKNCXR9WR2QBRD`).
-    static let defaultLineCount = 1_000
 
     /// The bound on `offset`: a 1-based line number of
     /// ``ShowArguments/minimumOffset`` or more.
@@ -256,7 +247,7 @@ extension Show {
                 "The `offset` parameter (\(window.offset)) is past the end of \(path), which has \(lines.count) lines.",
                 path: path, ref: ref)
         }
-        let count = min(window.limit ?? defaultLineCount, lines.count - first)
+        let count = min(window.limit ?? lines.count, lines.count - first)
         let end = first + count
         guard first > 0 || end < lines.count else {
             return ShowResult(path: path, ref: ref, content: text, isCapped: false, nextOffset: nil, correction: nil)
@@ -295,8 +286,8 @@ extension Show {
 /// such as `HEAD~1`; with no ref, the verb reads HEAD. A file that a later
 /// commit removed from the work folder is readable at an older ref.
 /// `offset` and `limit` select a window of lines, as in `tools.files.read`; a
-/// call with no limit gives ``defaultLineCount`` lines, and `nextOffset` names
-/// the rest. The path is
+/// call with no limit gives each line to the end of the text, and when a
+/// `limit` stops before the end, `nextOffset` names the rest. The path is
 /// bounded through the session's ``PathGuard``. An unknown ref, an unknown
 /// path, a folder path, a binary file, a path outside the root, and a root in
 /// no repository each come back as a `correction`, not as an error.
@@ -314,9 +305,9 @@ struct Show: Tool {
         file, with path ".". To compare it with the \
         work folder, use tools.git.diff: a path with no ref reads the work folder. A file that \
         a later commit removed can be read at an older ref. offset is the 1-based line to start \
-        from and limit is the largest number of lines, as in the read of a file: at most \
-        \(Show.defaultLineCount) lines when limit is omitted, and a given limit has no upper bound. When isCapped is true, more lines follow: \
-        give nextOffset as offset to read them. An offset or a limit out of range, an \
+        from and limit is the largest number of lines, as in the read of a file: omit limit to \
+        read to the end, and a given limit has no upper bound. When isCapped is true, more lines \
+        follow: give nextOffset as offset to read them. An offset or a limit out of range, an \
         unknown ref, a path that the commit does not hold, a folder, a binary file, a path \
         outside the session root, and a root in no git repository each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.
@@ -336,6 +327,6 @@ private struct ShowWindow {
     /// The 1-based first line.
     let offset: Int
 
-    /// The number of lines, or `nil` for ``Show/defaultLineCount``.
+    /// The number of lines, or `nil` for each line to the end of the text.
     let limit: Int?
 }

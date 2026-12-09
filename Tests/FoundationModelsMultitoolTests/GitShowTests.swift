@@ -37,6 +37,11 @@ struct GitShowTests {
     /// The ref that `show` reads when the call names no ref.
     private static let defaultRef = "HEAD"
 
+    /// The number of lines of a long file: one more line than the default
+    /// count of 1 000 that the verb had before (commit 09806b4c, with no
+    /// source). The verb now gives the whole text, as `tools.files.read` does.
+    private static let longFileLineCount = 1_001
+
     // MARK: - Refs
 
     /// With no ref, `show` reads the file at HEAD, and the result names the
@@ -123,20 +128,17 @@ struct GitShowTests {
 
     // MARK: - The window
 
-    /// A file longer than the default count gives its first
-    /// ``Show/defaultLineCount`` lines, and `isCapped` and `nextOffset` say
-    /// where the rest starts.
-    @Test("a file longer than the default count gives the first lines and the next offset")
-    func aFileLongerThanTheDefaultCountGivesTheFirstLinesAndTheNextOffset() async throws {
-        let lines = Self.numberedLines(Show.defaultLineCount + 1)
+    /// With no limit, a long file gives each of its lines, as
+    /// `tools.files.read` does: no cap and no next offset.
+    @Test("with no limit a long file gives each line")
+    func withNoLimitALongFileGivesEachLine() async throws {
+        let lines = Self.numberedLines(Self.longFileLineCount)
         let repository = try Self.repository(holding: lines)
 
         let result = try await Self.show(Self.filePath, in: GitContext(root: repository.workDirectory))
 
-        #expect(result.correction == nil)
-        #expect(result.isCapped)
-        #expect(result.content == lines.prefix(Show.defaultLineCount).joined())
-        #expect(result.nextOffset == Show.defaultLineCount + 1)
+        #expect(result.content == lines.joined())
+        #expect(!result.isCapped)
     }
 
     /// `offset` and `limit` give a window of lines, with the rules of
@@ -168,10 +170,10 @@ struct GitShowTests {
     }
 
     /// A given limit has no maximum: the largest integer gives each line of a
-    /// file that is longer than the default count.
+    /// long file.
     @Test("the largest integer as limit gives each line")
     func theLargestIntegerAsLimitGivesEachLine() async throws {
-        let lines = Self.numberedLines(Show.defaultLineCount + 1)
+        let lines = Self.numberedLines(Self.longFileLineCount)
         let repository = try Self.repository(holding: lines)
 
         let result = try await Self.show(

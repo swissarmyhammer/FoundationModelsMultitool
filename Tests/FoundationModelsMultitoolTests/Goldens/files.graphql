@@ -604,7 +604,9 @@ type Query {
     """Whether the match ignores case."""
     caseInsensitive: Boolean
 
-    """The number of context lines on each side of a match. None: two."""
+    """
+    The number of context lines on each side of a match. None: no context line, as in grep.
+    """
     contextLines: Int
 
     """content (the default), filesWithMatches, or count."""
