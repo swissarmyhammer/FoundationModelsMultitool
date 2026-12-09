@@ -73,6 +73,7 @@ public struct SessionsTool: Tool, OperationDescribing {
         AnyOperation(ShowSession.self),
         AnyOperation(ReadSession.self),
         AnyOperation(ReadInbox.self),
+        AnyOperation(ReadMessage.self),
         AnyOperation(SendMessage.self),
         AnyOperation(ReplyMessage.self),
         AnyOperation(AddSession.self),

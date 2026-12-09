@@ -29,6 +29,10 @@ extension SessionsToolText {
     /// The answer of a send that gave no receipt.
     static let noTargetSentence = "No session took the message."
 
+    /// The answer of `read message` when no message to the session has the
+    /// id.
+    static let noMessage = "No message to the session has the id."
+
     /// The name of the target of a receipt with no target session.
     private static let unnamedTarget = "the target"
 

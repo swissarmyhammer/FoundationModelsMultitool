@@ -2,9 +2,9 @@
 //
 // The walk of a glob keeps only the best matches past the cursor of the page
 // in a ``GlobPageHeap``. These tests compare that page with a simple
-// reference (sort each match, then cut the page with `ListPaging.page`, the
-// path of each glob page before the heap) over many random trees and page
-// sizes, and they count the matches that the heap holds at one time. A
+// reference (sort each match, give each copy of one time and one path its
+// copy number, then cut the page) over many random trees and page sizes,
+// and they count the matches that the heap holds at one time. A
 // seeded generator makes each tree, thus each run gives the same trees and
 // no test reads the clock.
 
@@ -13,55 +13,10 @@ import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Tests of the bounded page that the glob walk keeps.
 @Suite struct GlobPageHeapTests {
-    // MARK: Seeded generator
-
-    /// A seeded generator of pseudo-random numbers: SplitMix64, from Steele,
-    /// Lea and Flood, "Fast Splittable Pseudorandom Number Generators"
-    /// (OOPSLA 2014). The three constants are those of the paper.
-    private struct SplitMix64: RandomNumberGenerator {
-        /// The golden-ratio step of SplitMix64.
-        private static let step: UInt64 = 0x9E37_79B9_7F4A_7C15
-
-        /// The first multiplier of the SplitMix64 mix.
-        private static let firstMultiplier: UInt64 = 0xBF58_476D_1CE4_E5B9
-
-        /// The second multiplier of the SplitMix64 mix.
-        private static let secondMultiplier: UInt64 = 0x94D0_49BB_1331_11EB
-
-        /// The first shift of the SplitMix64 mix.
-        private static let firstShift: UInt64 = 30
-
-        /// The second shift of the SplitMix64 mix.
-        private static let secondShift: UInt64 = 27
-
-        /// The third shift of the SplitMix64 mix.
-        private static let thirdShift: UInt64 = 31
-
-        /// The state of the generator.
-        private var state: UInt64
-
-        /// Makes a generator that starts from a seed.
-        ///
-        /// - Parameter seed: the first state.
-        init(seed: UInt64) {
-            state = seed
-        }
-
-        /// The next pseudo-random number.
-        ///
-        /// - Returns: the next 64 bits.
-        mutating func next() -> UInt64 {
-            state &+= Self.step
-            var mixed = state
-            mixed = (mixed ^ (mixed >> Self.firstShift)) &* Self.firstMultiplier
-            mixed = (mixed ^ (mixed >> Self.secondShift)) &* Self.secondMultiplier
-            return mixed ^ (mixed >> Self.thirdShift)
-        }
-    }
-
     // MARK: Random trees
 
     /// The fixed seed of the generator, thus each run makes the same trees.
@@ -164,8 +119,31 @@ import Testing
         .integer(match.modificationMilliseconds)
     }
 
-    /// The reference page: sort each match, then cut the page with
-    /// `ListPaging.page`.
+    /// A match of the reference with its copy number: the number of the
+    /// matches before it in the sorted list with its time and its path.
+    private struct NumberedMatch {
+        /// The match.
+        let match: GlobEngine.Match
+
+        /// The copy number of the match.
+        let copy: Int
+    }
+
+    /// The place of a cursor of the reference: its order value, its path and
+    /// its copy number.
+    ///
+    /// - Parameter cursor: the cursor of the page before.
+    /// - Returns: the place; the copy number is 0 for an id with no NUL
+    ///   character.
+    private static func referencePlace(of cursor: PageCursor) -> (PageOrderValue, String, Int) {
+        let parts = cursor.id.split(separator: "\u{0}", maxSplits: 1, omittingEmptySubsequences: false)
+        let copy = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
+        return (cursor.orderValue ?? .integer(0), String(parts[0]), copy)
+    }
+
+    /// The reference page: sort each match, give each copy its copy number,
+    /// then cut the page after the place of the cursor. `ListPaging.page`
+    /// over the sorted list gives the page errors.
     ///
     /// - Parameters:
     ///   - matches: each match, in any order.
@@ -180,13 +158,30 @@ import Testing
                 : lhs.modificationMilliseconds > rhs.modificationMilliseconds
         }
         do throws(PageError) {
-            let page = try ListPaging.page(
-                of: sorted, id: \.resultPath, order: referenceOrder, request: request, list: list)
-            return .success(
-                PageSummary(files: page.items.map(\.resultPath), total: sorted.count, nextCursor: page.nextCursor))
+            _ = try ListPaging.page(of: sorted, id: \.resultPath, order: referenceOrder, request: request, list: list)
         } catch {
             return .failure(error)
         }
+        let numbered = sorted.indices.map { index in
+            NumberedMatch(
+                match: sorted[index],
+                copy: sorted[..<index].reversed().prefix { match in match.rank == sorted[index].rank }.count)
+        }
+        let start = request.after.map { cursor in
+            let place = referencePlace(of: cursor)
+            return numbered.firstIndex { item in
+                let key = (PageOrderValue.integer(item.match.modificationMilliseconds), item.match.resultPath)
+                return key < (place.0, place.1) || (key == (place.0, place.1) && item.copy > place.2)
+            } ?? numbered.count
+        } ?? 0
+        let page = numbered[start..<(start + min(request.size, numbered.count - start))]
+        let nextCursor = page.endIndex < numbered.count ? page.last.map { last in
+            cursorText(
+                id: GlobPageHeap.pageID(path: last.match.resultPath, copy: last.copy),
+                value: .integer(last.match.modificationMilliseconds))
+        } : nil
+        return .success(
+            PageSummary(files: page.map(\.match.resultPath), total: sorted.count, nextCursor: nextCursor))
     }
 
     /// The page of the heap: offer each match in the walk order, then cut.
@@ -221,10 +216,10 @@ import Testing
         PageCursor(id: id, orderValue: value, list: list.key).text
     }
 
-    /// Makes the cursors of the comparison for one tree: each cursor that the
-    /// pages give, and the cursors that no page gives (a cursor between two
-    /// matches, past the end, of another kind of value, of no value, and of
-    /// another list).
+    /// Makes the cursors of the comparison for one tree: the cursor of the
+    /// first copy and of the second copy of each match, and the cursors that
+    /// no page gives (a cursor between two matches, past the end, of another
+    /// kind of value, of no value, and of another list).
     ///
     /// - Parameters:
     ///   - generator: the seeded generator.
@@ -234,8 +229,12 @@ import Testing
         let between = cursorText(
             id: randomPath(using: &generator),
             value: .integer(Int64.random(in: 0...latestMilliseconds, using: &generator)))
-        let ofMatches = matches.map { match in
-            cursorText(id: match.resultPath, value: .integer(match.modificationMilliseconds))
+        let ofMatches = matches.flatMap { match in
+            [0, 1].map { copy in
+                cursorText(
+                    id: GlobPageHeap.pageID(path: match.resultPath, copy: copy),
+                    value: .integer(match.modificationMilliseconds))
+            }
         }
         let pastEachMatch = cursorText(id: "", value: .integer(beforeEachMilliseconds))
         let ofText = cursorText(id: "a.txt", value: .text("a"))
@@ -268,11 +267,9 @@ import Testing
     }
 
     /// Each page of the chain of next cursors of a random tree is the page of
-    /// the reference, from the first page to the last.
-    ///
-    /// The chain does not always give each match: a match with the path and
-    /// the modification time of the last match of a page is after no cursor of
-    /// that page. That is the rule of `ListPaging.page`, thus the heap keeps it.
+    /// the reference, from the first page to the last, and the chain gives
+    /// each match one time: also two copies of one time and one path with a
+    /// page boundary between them.
     @Test func pagesOfTheNextCursorsAreTheReferencePages() throws {
         var generator = SplitMix64(seed: Self.seed)
         var mismatches: [String] = []
@@ -280,6 +277,7 @@ import Testing
             let matches = Self.randomTree(using: &generator)
             let size = Int.random(in: 1...Self.largestSmallPage, using: &generator)
             var cursor: String?
+            var given: [String] = []
             repeat {
                 let request = try PageRequest(size: size, cursor: cursor)
                 let expected = try Self.referencePage(matches, request: request).get()
@@ -287,10 +285,45 @@ import Testing
                 if actual != expected {
                     mismatches.append("size \(size), cursor \(cursor ?? "none"): \(actual) != \(expected)")
                 }
-                cursor = expected.nextCursor
-            } while cursor != nil
+                given += actual.files
+                cursor = actual.nextCursor
+            } while cursor != nil && given.count < matches.count
+            if given.sorted() != matches.map(\.resultPath).sorted() || cursor != nil {
+                mismatches.append("size \(size): the chain gave \(given.sorted()), not each match one time")
+            }
         }
         #expect(mismatches.isEmpty, "\(mismatches.prefix(Self.shownMismatches))")
+    }
+
+    /// A cursor whose id has a NUL character and no copy number of 1 or more
+    /// after it is not a cursor of a glob page.
+    @Test func cursorWithNoCopyNumberAfterItsSeparatorIsInvalid() throws {
+        let match = GlobEngine.Match(resultPath: "a.txt", modificationMilliseconds: Self.latestMilliseconds)
+        let badCopies = ["", "x", "0", "-1"]
+        for badCopy in badCopies {
+            let cursor = Self.cursorText(id: "a.txt\u{0}" + badCopy, value: .integer(Self.latestMilliseconds))
+            let page = Self.heapPage([match], request: try PageRequest(size: 1, cursor: cursor))
+            #expect(page == .failure(.invalidCursor), "copy \(badCopy)")
+        }
+    }
+
+    /// Two matches with the same modification time and the same path, with a
+    /// page boundary between them, are both given, one time each: the next
+    /// cursor of the first page tells the second copy from the first.
+    @Test func copiesOfOneMatchAcrossAPageBoundaryAreEachGivenOneTime() throws {
+        let copy = GlobEngine.Match(resultPath: "a.txt", modificationMilliseconds: Self.latestMilliseconds)
+        let older = GlobEngine.Match(resultPath: "b.txt", modificationMilliseconds: Self.beforeEachMilliseconds)
+        let matches = [copy, older, copy]
+        var pages: [PageSummary] = []
+        var cursor: String?
+        repeat {
+            let page = try Self.heapPage(matches, request: PageRequest(size: 1, cursor: cursor)).get()
+            pages.append(page)
+            cursor = page.nextCursor
+        } while cursor != nil && pages.count <= matches.count
+
+        #expect(pages.map(\.files) == [["a.txt"], ["a.txt"], ["b.txt"]])
+        #expect(pages.allSatisfy { page in page.total == matches.count })
     }
 
     /// A page size of `Int.max` past a cursor gives each match after the

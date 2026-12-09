@@ -24,7 +24,9 @@ import FoundationModelsExtras
 /// (``ListPaging``); ``total`` counts each match of the whole list, and
 /// ``nextCursor`` gives the next page while more matches follow. The walk
 /// keeps only the matches of the page (``GlobPageHeap``), and the page is the
-/// same as a cut of the whole sorted list.
+/// same as a cut of the whole sorted list. Two matches with the same time and
+/// the same path each have their own place in that order, thus the pages of
+/// the next cursors give each match one time.
 struct GlobMatches: Encodable, Sendable {
     /// The glob pattern that produced these matches.
     let pattern: String
@@ -212,12 +214,6 @@ struct GlobEngine: Sendable {
         return request
     }
 
-    /// The order of the matches: the newest modification first, and for one
-    /// modification time, the path in descending order.
-    static let newestFirst = PageOrder<Match>(descending: true) { match in
-        .integer(match.modificationMilliseconds)
-    }
-
     /// Cuts the page from the matches that the walk kept.
     ///
     /// - Parameters:
@@ -340,7 +336,9 @@ struct GlobEngine: Sendable {
         let modificationMilliseconds: Int64
 
         /// The place of the match in the order of the page: a match of a
-        /// greater rank comes first (``newestFirst``).
+        /// greater rank comes first: the newest modification first, and for
+        /// one modification time, the path in descending order. Two matches
+        /// of one rank are copies (``GlobPageHeap``).
         var rank: (Int64, String) {
             (modificationMilliseconds, resultPath)
         }
@@ -632,165 +630,163 @@ struct GlobPattern {
     ///   - caseSensitive: whether matching is case-sensitive.
     /// - Returns: `true` when the path matches.
     func matches(relativePath: String, caseSensitive: Bool) -> Bool {
+        var steps = 0
+        return matches(relativePath: relativePath, caseSensitive: caseSensitive, steps: &steps)
+    }
+
+    /// Whether a relative path matches this pattern, and the number of steps of the match.
+    ///
+    /// The test seam of ``matches(relativePath:caseSensitive:)``. A step is one
+    /// compare of a pattern position with a name position, or one `**` state
+    /// that a path component carries. The steps are not more than the pattern
+    /// length plus one, times the path length plus one.
+    ///
+    /// - Parameters:
+    ///   - relativePath: the candidate path relative to the search root.
+    ///   - caseSensitive: whether matching is case-sensitive.
+    ///   - steps: the counter that each step of the match increments.
+    /// - Returns: `true` when the path matches.
+    func matches(relativePath: String, caseSensitive: Bool, steps: inout Int) -> Bool {
         let pathComponents = relativePath.split(separator: "/", omittingEmptySubsequences: true)
         if isFilenameOnly {
             guard case .segment(let tokens) = components[0], let filename = pathComponents.last else { return false }
-            return Self.segmentMatches(tokens, Array(filename), caseSensitive: caseSensitive)
+            return Self.segmentMatches(tokens, Array(filename), caseSensitive: caseSensitive, steps: &steps)
         }
-        return Self.componentsMatch(components[...], pathComponents[...], caseSensitive: caseSensitive)
+        return Self.componentsMatch(components, pathComponents, caseSensitive: caseSensitive, steps: &steps)
     }
 
     // MARK: Component matching
 
-    /// Whether the pattern components match the path components, handling `**` recursion.
+    /// Whether the pattern components match the path components, with `**` as any number of components.
     ///
-    /// A `**` component matches zero or more path components by trying every
-    /// suffix; a segment component matches exactly one path component.
+    /// The match keeps a set of states. A state is the index of the next
+    /// pattern component. For each path component, a `**` state stays, and a
+    /// segment state goes to the next index when its segment matches the
+    /// component. Each state is in the set one time only, thus the match does
+    /// not backtrack: each pattern component meets each path component one
+    /// time at most.
     ///
     /// - Parameters:
-    ///   - patternComponents: the remaining pattern components.
-    ///   - pathComponents: the remaining path components.
+    ///   - patternComponents: the compiled pattern components.
+    ///   - pathComponents: the path components.
     ///   - caseSensitive: whether matching is case-sensitive.
+    ///   - steps: the counter that each step of the match increments.
     /// - Returns: `true` when the components match.
     private static func componentsMatch(
-        _ patternComponents: ArraySlice<Component>,
-        _ pathComponents: ArraySlice<Substring>,
-        caseSensitive: Bool
+        _ patternComponents: [Component],
+        _ pathComponents: [Substring],
+        caseSensitive: Bool,
+        steps: inout Int
     ) -> Bool {
-        guard let first = patternComponents.first else { return pathComponents.isEmpty }
-        switch first {
-        case .recursive:
-            return tryRecursiveMatches(patternComponents.dropFirst(), pathComponents, caseSensitive: caseSensitive)
-        case .segment(let tokens):
-            guard let head = pathComponents.first,
-                segmentMatches(tokens, Array(head), caseSensitive: caseSensitive)
-            else {
-                return false
+        var states = recursiveClosure(of: [0], in: patternComponents)
+        for pathComponent in pathComponents {
+            let characters = Array(pathComponent)
+            var nextStates: [Int] = []
+            for state in states where state < patternComponents.count {
+                switch patternComponents[state] {
+                case .recursive:
+                    steps += 1
+                    nextStates.append(state)
+                case .segment(let tokens):
+                    if segmentMatches(tokens, characters, caseSensitive: caseSensitive, steps: &steps) {
+                        nextStates.append(state + 1)
+                    }
+                }
             }
-            return componentsMatch(
-                patternComponents.dropFirst(), pathComponents.dropFirst(), caseSensitive: caseSensitive)
+            states = recursiveClosure(of: nextStates, in: patternComponents)
+            if states.isEmpty { return false }
         }
+        return states.contains(patternComponents.count)
     }
 
-    /// Whether a `**` component followed by `rest` matches `pathComponents`.
+    /// The set of states, with each state that a `**` can skip, in increasing order.
     ///
-    /// A `**` matches any number of path components including zero, so this
-    /// tries `rest` against every suffix of `pathComponents` — from the whole
-    /// slice down to the empty tail — and succeeds as soon as one suffix
-    /// matches. Extracting this backtracking loop keeps ``componentsMatch(_:_:caseSensitive:)``
-    /// shallow rather than nesting the loop inside its `switch`.
+    /// A `**` matches zero path components too, thus a state at a `**` also
+    /// gives the state after it.
     ///
     /// - Parameters:
-    ///   - rest: the pattern components following the `**`.
-    ///   - pathComponents: the path components the `**` and `rest` must cover.
-    ///   - caseSensitive: whether matching is case-sensitive.
-    /// - Returns: `true` when `rest` matches some suffix of `pathComponents`.
-    private static func tryRecursiveMatches(
-        _ rest: ArraySlice<Component>,
-        _ pathComponents: ArraySlice<Substring>,
-        caseSensitive: Bool
-    ) -> Bool {
-        var suffix = pathComponents
-        while true {
-            if componentsMatch(rest, suffix, caseSensitive: caseSensitive) { return true }
-            guard !suffix.isEmpty else { return false }
-            suffix = suffix.dropFirst()
+    ///   - states: the states before the closure.
+    ///   - patternComponents: the compiled pattern components.
+    /// - Returns: each state of `states` and each state after a `**` run from one of them, one time each.
+    private static func recursiveClosure(of states: [Int], in patternComponents: [Component]) -> [Int] {
+        var isMember = [Bool](repeating: false, count: patternComponents.count + 1)
+        for state in states {
+            var next = state
+            while !isMember[next] {
+                isMember[next] = true
+                guard next < patternComponents.count, case .recursive = patternComponents[next] else { break }
+                next += 1
+            }
         }
+        return isMember.indices.filter { isMember[$0] }
     }
 
     /// Whether a single-component token sequence matches a component's characters.
     ///
-    /// Backtracks over `*` runs; `?`, literals, and character classes each consume
-    /// one character. Filenames are short, so the simple backtracking match is
-    /// adequate.
+    /// The match uses two positions and the position of the last `*`. A `?`,
+    /// a literal, and a character class each consume one character. When a
+    /// token does not match, the last `*` takes one more character and the
+    /// match continues after that `*`. An earlier `*` never takes more
+    /// characters: the last `*` can take each run that the earlier one can.
+    /// Thus the steps are not more than the token count plus one, times the
+    /// character count plus one.
     ///
     /// - Parameters:
     ///   - tokens: the compiled tokens of one pattern component.
     ///   - characters: the candidate component's characters.
     ///   - caseSensitive: whether matching is case-sensitive.
+    ///   - steps: the counter that each step of the match increments.
     /// - Returns: `true` when the tokens match the characters exactly.
-    private static func segmentMatches(_ tokens: [Token], _ characters: [Character], caseSensitive: Bool) -> Bool {
-        segmentMatch(tokens, characters, tokenIndex: 0, characterIndex: 0, caseSensitive: caseSensitive)
-    }
-
-    /// Whether the tokens from `tokenIndex` match the characters from `characterIndex`.
-    ///
-    /// The recursive core of ``segmentMatches(_:_:caseSensitive:)``: a `*` run
-    /// delegates its backtracking to ``tryAnyRunMatch(_:_:tokenIndex:characterIndex:caseSensitive:)``,
-    /// while `?`, a literal, and a character class each consume exactly one
-    /// character before recursing on the remaining tokens.
-    ///
-    /// - Parameters:
-    ///   - tokens: the compiled tokens of one pattern component.
-    ///   - characters: the candidate component's characters.
-    ///   - tokenIndex: the index of the token to match next.
-    ///   - characterIndex: the index of the character to match next.
-    ///   - caseSensitive: whether matching is case-sensitive.
-    /// - Returns: `true` when the remaining tokens match the remaining characters exactly.
-    private static func segmentMatch(
+    private static func segmentMatches(
         _ tokens: [Token],
         _ characters: [Character],
-        tokenIndex: Int,
-        characterIndex: Int,
-        caseSensitive: Bool
+        caseSensitive: Bool,
+        steps: inout Int
     ) -> Bool {
-        guard tokenIndex < tokens.count else { return characterIndex == characters.count }
-        switch tokens[tokenIndex] {
-        case .anyRun:
-            return tryAnyRunMatch(
-                tokens, characters, tokenIndex: tokenIndex, characterIndex: characterIndex, caseSensitive: caseSensitive
-            )
-        case .singleCharacter:
-            return characterIndex < characters.count
-                && segmentMatch(
-                    tokens, characters, tokenIndex: tokenIndex + 1, characterIndex: characterIndex + 1,
-                    caseSensitive: caseSensitive)
-        case .literal(let expected):
-            return characterIndex < characters.count
-                && charactersEqual(expected, characters[characterIndex], caseSensitive: caseSensitive)
-                && segmentMatch(
-                    tokens, characters, tokenIndex: tokenIndex + 1, characterIndex: characterIndex + 1,
-                    caseSensitive: caseSensitive)
-        case .characterClass(let characterClass):
-            return characterIndex < characters.count
-                && characterClass.contains(characters[characterIndex], caseSensitive: caseSensitive)
-                && segmentMatch(
-                    tokens, characters, tokenIndex: tokenIndex + 1, characterIndex: characterIndex + 1,
-                    caseSensitive: caseSensitive)
-        }
-    }
-
-    /// Whether a `*` run at `tokenIndex` followed by the rest matches from `characterIndex`.
-    ///
-    /// A `*` matches any run of characters within the component, so this tries
-    /// the tokens after the `*` against every position from `characterIndex` to
-    /// the end of the component, succeeding as soon as one matches. Extracting
-    /// this backtracking loop keeps ``segmentMatch(_:_:tokenIndex:characterIndex:caseSensitive:)``
-    /// shallow rather than nesting the loop inside its `switch`.
-    ///
-    /// - Parameters:
-    ///   - tokens: the compiled tokens of one pattern component.
-    ///   - characters: the candidate component's characters.
-    ///   - tokenIndex: the index of the `*` run token.
-    ///   - characterIndex: the earliest character index the run may start consuming from.
-    ///   - caseSensitive: whether matching is case-sensitive.
-    /// - Returns: `true` when the tokens after the `*` match some suffix from `characterIndex`.
-    private static func tryAnyRunMatch(
-        _ tokens: [Token],
-        _ characters: [Character],
-        tokenIndex: Int,
-        characterIndex: Int,
-        caseSensitive: Bool
-    ) -> Bool {
-        var next = characterIndex
-        while true {
-            if segmentMatch(
-                tokens, characters, tokenIndex: tokenIndex + 1, characterIndex: next, caseSensitive: caseSensitive)
+        var tokenIndex = 0
+        var characterIndex = 0
+        var lastAnyRun: (tokenIndex: Int, characterIndex: Int)?
+        while characterIndex < characters.count {
+            steps += 1
+            if tokenIndex < tokens.count, case .anyRun = tokens[tokenIndex] {
+                lastAnyRun = (tokenIndex, characterIndex)
+                tokenIndex += 1
+            } else if tokenIndex < tokens.count,
+                token(tokens[tokenIndex], matches: characters[characterIndex], caseSensitive: caseSensitive)
             {
-                return true
+                tokenIndex += 1
+                characterIndex += 1
+            } else if let anyRun = lastAnyRun {
+                lastAnyRun = (anyRun.tokenIndex, anyRun.characterIndex + 1)
+                tokenIndex = anyRun.tokenIndex + 1
+                characterIndex = anyRun.characterIndex + 1
+            } else {
+                return false
             }
-            guard next < characters.count else { return false }
-            next += 1
+        }
+        while tokenIndex < tokens.count, case .anyRun = tokens[tokenIndex] {
+            tokenIndex += 1
+        }
+        return tokenIndex == tokens.count
+    }
+
+    /// Whether one token that consumes one character matches a character.
+    ///
+    /// - Parameters:
+    ///   - token: a `?`, a literal, or a character class token.
+    ///   - character: the candidate character.
+    ///   - caseSensitive: whether matching is case-sensitive.
+    /// - Returns: `true` when the token matches the character; `false` for a `*` run.
+    private static func token(_ token: Token, matches character: Character, caseSensitive: Bool) -> Bool {
+        switch token {
+        case .anyRun:
+            return false
+        case .singleCharacter:
+            return true
+        case .literal(let expected):
+            return charactersEqual(expected, character, caseSensitive: caseSensitive)
+        case .characterClass(let characterClass):
+            return characterClass.contains(character, caseSensitive: caseSensitive)
         }
     }
 
@@ -798,8 +794,8 @@ struct GlobPattern {
 
     /// Compiles one path component into a token sequence.
     ///
-    /// Collapses consecutive `*` into a single ``Token/anyRun`` so the backtracking
-    /// matcher does not branch redundantly.
+    /// Collapses consecutive `*` into a single ``Token/anyRun``, because a run of
+    /// `*` matches the same characters as one `*`.
     ///
     /// - Parameter part: the raw component text.
     /// - Returns: the compiled tokens.

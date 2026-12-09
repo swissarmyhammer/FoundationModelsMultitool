@@ -8,9 +8,10 @@
 // `SessionsGraphSearch.swift`, the `SessionImportProvenance` type is in
 // `SessionsGraphProvenance.swift`, its external session query, subscriptions
 // and mutation are in `SessionsGraphExternal.swift`, its object types are in
-// `SessionsGraphTypes.swift`, and its change feed and `changes` subscription
-// are in `SessionsGraphChanges.swift`. This file holds the endpoint, its name
-// rules, and the one endpoint of each directory.
+// `SessionsGraphTypes.swift`, its change feed and `changes` subscription
+// are in `SessionsGraphChanges.swift`, and its field marks are in
+// `SessionsGraphMarks.swift`. This file holds the endpoint, its name rules,
+// and the one endpoint of each directory.
 
 import Foundation
 import FoundationModelsExtras
@@ -215,6 +216,14 @@ public final class SessionsGraph: GraphQLEndpoint {
 
     /// The scope of the endpoint: the server.
     public let scope = GraphQLEndpointScope.server
+
+    /// The marks of the fields (``endpointFieldMarks``): the operation of the
+    /// `sessions` tool of each root field, and the read of each nested field
+    /// that gives the content of a transcript or of a message. The gate reads
+    /// them.
+    public var fieldMarks: GraphQLFieldMarks {
+        Self.endpointFieldMarks
+    }
 
     /// The directory that each call reads.
     private let directory: any SessionDirectory

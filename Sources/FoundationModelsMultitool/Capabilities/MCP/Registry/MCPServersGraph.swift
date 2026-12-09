@@ -44,6 +44,13 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// The tasks that feed the change log.
     private let feeds: [Task<Void, Never>]
 
+    /// The marks of the fields: the marks of the group `mcpServers`
+    /// (``endpointFieldMarks``). The gate reads them, and the group gives the
+    /// same.
+    public var fieldMarks: GraphQLFieldMarks {
+        Self.endpointFieldMarks
+    }
+
     /// Makes the endpoint of a registry. The endpoint subscribes to the
     /// changes of the registry and of its connections before it returns.
     ///

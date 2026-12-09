@@ -257,10 +257,11 @@ public actor MCPServer {
     ///   transport that must be freshly constructed on every attempt.
     var transportFactory: TransportFactory?
 
-    /// Each transport instance that connected over this server. The wrapper of
-    /// each attempt reads it to find a closed instance — see
-    /// `ClosedTransportRefusal.swift`.
-    let connectedTransports = ConnectedTransportRecord()
+    /// The one record of the process: each transport instance that connected
+    /// over a server of the process. Thus this server also finds an instance
+    /// that connected over a different server. The wrapper of each attempt
+    /// reads it to find a closed instance — see `ClosedTransportRefusal.swift`.
+    let connectedTransports = ConnectedTransportRecord.shared
 
     /// The number of the connect or the `disconnect()` that owns ``state``: the
     /// last one that started. A connect reads it after each wait, and stops

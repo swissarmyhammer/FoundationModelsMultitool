@@ -242,6 +242,11 @@ extension FilesGraphResolver {
     /// Resolves `Query.files`: one page of one level of the tree, or of each
     /// level below a folder when the filter names `under`.
     ///
+    /// ``FilesGraphTreePage`` reads the page one level at a time. A page of
+    /// each level below a folder starts the walk of the tree again at its
+    /// cursor, and its `total` is `null`: a count needs a read of the whole
+    /// tree. A page of one level has its count as its `total`.
+    ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The folder, the filter and the page.
@@ -254,37 +259,8 @@ extension FilesGraphResolver {
     ///   a filter that does not parse; `CancellationError` when the task of the
     ///   call is cancelled, because a cancel stops the listing of the files.
     func files(context _: FilesGraphContext, arguments: FilesGraphFilesArguments) async throws -> FilesGraphPage {
-        let sessionRoot = root
-        let (base, folder) = try arguments.path.map(listedFolder(at:)) ?? (sessionRoot, "")
-        let treeRoot = FilesGraphTreeRoot(base, sessionFolder: sessionRoot, excluding: context.excludePatterns)
-        let below = await FilesGraphTree.items(below: folder, under: treeRoot)
-        try Task.checkCancellation()
-        let eachLevel = FilesGraphItemMetadata.namesUnder(arguments.filter)
-        let listed = below.filter { item in
-            item.path != folder && (eachLevel || (FilesGraphTree.folders(holding: item.path).last ?? "") == folder)
-        }
-        // The path of an item as a client sees it: the folder of the list for
-        // the empty path, and `.` for the session folder, as `Query.file` gives.
-        let shown = { (path: String) -> String in
-            guard !path.isEmpty else {
-                return clientPath(of: base)
-            }
-            let text = treeRoot.shownPath(of: path)
-            return text.isEmpty ? clientPath(of: sessionRoot) : text
-        }
-        let metadata = listed.map { item in
-            FilesGraphItemMetadata(
-                FilesGraphFile(
-                    path: shown(item.path), kind: item.kind, url: treeRoot.url.appendingPathComponent(item.path)),
-                folders: ([""] + FilesGraphTree.folders(holding: item.path)).map(shown))
-        }
-        let page = try FoundationModelsMetadataRegistry.SearchQuery.listPage(
-            of: metadata.sorted { $0.id < $1.id }, filter: arguments.filter, order: nil,
-            request: try PageRequest(size: arguments.first, cursor: arguments.after), list: Self.listField,
-            parts: [arguments.path ?? ""])
-        return FilesGraphPage(
-            items: page.items.map(\.file), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys,
-            total: page.total)
+        let (base, folder) = try arguments.path.map(listedFolder(at:)) ?? (root, "")
+        return try await FilesGraphTreePage(resolver: self, base: base, folder: folder, arguments: arguments).read()
     }
 
     /// Resolves `Query.search`: one page of the hits of the search of the

@@ -1,10 +1,12 @@
 // `SnapshotsTool` — the `snapshots` tool: the operation tool of the snapshots
-// noun, with ONE operation, `take snapshot` (the unified namespace,
-// 2026-12-08: "SNAPSHOTS: `take snapshot` only").
+// noun, with ONE operation that a model sees, `take snapshot` (the unified
+// namespace, 2026-12-08: "SNAPSHOTS: `take snapshot` only").
 //
 // The list and the rollback of the snapshots are GraphQL only: they stay in
-// the `snapshots` endpoint of `SnapshotsCapability`. The tool gives no
-// endpoint of its own.
+// the `snapshots` endpoint of `SnapshotsCapability`. The tool declares the
+// GraphQL-only operation `rollback snapshot` (`exposure: .graphQL`), the
+// identity of the rollback mutations of that endpoint for the gate. The tool
+// gives no endpoint of its own.
 //
 // The tool has the shape of `SessionsTool`: a public struct that holds an
 // `OperationTool` of its operations. It is built BESIDE the verbs of
@@ -47,7 +49,8 @@ public struct SnapshotsTool: Tool, OperationDescribing {
 
     /// The operations of the tool, in the order of the schema.
     static let operations: [AnyOperation<SnapshotsContext>] = [
-        AnyOperation(TakeSnapshotOperation.self)
+        AnyOperation(TakeSnapshotOperation.self),
+        AnyOperation(RollbackSnapshotOperation.self),
     ]
 
     /// The tool that resolves and dispatches each call.

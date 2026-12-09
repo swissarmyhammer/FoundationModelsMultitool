@@ -85,6 +85,12 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     /// `environment` with the same name.
     static let queryFields = ["now", "os", "variables"]
 
+    /// The marks of the fields: a mark with no operation on each root field
+    /// (``queryFields``). Each one reads, and no tool has an operation of the
+    /// environment. The group gives the same.
+    public let fieldMarks = GraphQLFieldMarks(
+        GraphQLToolFieldMarks.queryReadMarks(of: queryFields))
+
     /// The group `environment` of the namespace: a graph with no changes,
     /// because the endpoint keeps no state and has no change feed.
     public var catalogGroup: GraphQLCatalogGroup {

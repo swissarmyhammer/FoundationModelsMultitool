@@ -109,7 +109,7 @@ sessions.folder
     continue external session: Optional. The absolute path of the folder of the new session, or . for the folder of your session. ~ expands. The default is the working folder of the source session.
 
 sessions.id
-  operations: show session, read session, edit session, tag session, untag session, trash session, restore session, fork session, export session, show share, add share, edit share, remove share, read external session, continue external session
+  operations: show session, read session, read message, edit session, tag session, untag session, trash session, restore session, fork session, export session, show share, add share, edit share, remove share, read external session, continue external session
   reason: The default and the cut of a fork differ, and a restore finds the session in the Trash.
   text:
     show: Optional. The session: its id or short id, with or without @, or @ and its slug. With no id, you get the list of the sessions.

@@ -89,10 +89,15 @@ public struct GitGraph: GraphQLEndpoint {
         "GitEntityChange.afterContent",
     ]
 
-    /// The marks of the fields: the mark `read file` of each field of
-    /// ``contentFields``. The group gives the same.
+    /// The marks of the fields: a mark with no operation on each root field
+    /// (``queryFields``: each one reads, and no tool has an operation of
+    /// git), and the mark `read file` of each field of ``contentFields``. The
+    /// group gives the same.
     public let fieldMarks = GraphQLFieldMarks(
-        FileContentMarks.marks(of: contentFields, tool: FileContentMarks.describingTool()))
+        GraphQLToolFieldMarks.queryReadMarks(of: queryFields)
+            .merging(FileContentMarks.marks(of: contentFields, tool: FileContentMarks.describingTool())) { root, _ in
+                root
+            })
 
     /// Makes the endpoint over a session folder.
     ///

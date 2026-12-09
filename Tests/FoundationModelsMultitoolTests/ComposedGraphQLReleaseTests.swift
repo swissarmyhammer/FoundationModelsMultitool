@@ -332,6 +332,29 @@ struct ClosingEndpoint: GraphQLEndpoint {
         base.schema
     }
 
+    /// The marks of the base endpoint, so that the gate sees the operation of each mutation of the base.
+    var fieldMarks: GraphQLFieldMarks {
+        base.fieldMarks
+    }
+
+    /// The name rules of the base endpoint, so that the gate finds the canonical name of each field of the base.
+    var nameRules: GraphQLNameRules {
+        base.nameRules
+    }
+
+    /// The count of the stored responses of a subscription of the base endpoint.
+    ///
+    /// - Parameters:
+    ///   - query: The subscription document.
+    ///   - variables: The values of the variables.
+    ///   - operationName: The operation, or `nil`.
+    /// - Returns: The count of the base, or `nil` when it does not know.
+    func storedResponseCount(ofSubscription query: String, variables: [String: Map], operationName: String?) async
+        -> Int?
+    {
+        await base.storedResponseCount(ofSubscription: query, variables: variables, operationName: operationName)
+    }
+
     /// Runs the document on the base endpoint, then closes the composed endpoint.
     func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?

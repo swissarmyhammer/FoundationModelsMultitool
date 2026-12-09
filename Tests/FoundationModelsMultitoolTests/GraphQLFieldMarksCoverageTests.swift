@@ -1,0 +1,453 @@
+// `GraphQLFieldMarksCoverageTests` — the field marks of each GraphQL group of
+// the package: `sessions`, `mcpServers`, `files`, `snapshots`, `git` and
+// `environment`. Each root field and each feed of a group has a mark, so the
+// gate never gives a mutation of a group to `checkUnresolved`, and each
+// mutation has the facts of the operations whose work it does.
+//
+// The marks read only the schema and the declarations of the operations, so
+// no case needs a session, a server or a repository.
+
+import Foundation
+import FoundationModelsExtras
+import FoundationModelsHooks
+import GraphQL
+import Testing
+
+@testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
+
+/// Behavioral tests for the field marks of each group of the package.
+@Suite("GraphQLFieldMarksCoverageTests", .ownsTemporaryDirectories)
+struct GraphQLFieldMarksCoverageTests {
+    /// A group of the package.
+    enum Group: String, CaseIterable, Sendable, CustomTestStringConvertible {
+        /// The `sessions` endpoint. It has no group yet, so its marks are the
+        /// marks of the endpoint.
+        case sessions
+
+        /// The `mcpServers` group.
+        case mcpServers
+
+        /// The `files` group.
+        case files
+
+        /// The `snapshots` group.
+        case snapshots
+
+        /// The `git` group.
+        case git
+
+        /// The `environment` group.
+        case environment
+
+        /// The name of the case in the test report.
+        var testDescription: String { rawValue }
+    }
+
+    /// The name of each temporary folder of a test.
+    private static let testDirectoryName = "GraphQLFieldMarksCoverageTests"
+
+    /// Gives the endpoint of a group, and the marks of the group: the marks of
+    /// its catalog group, or of the endpoint for `sessions`.
+    ///
+    /// - Parameter group: The group.
+    /// - Returns: The endpoint and the marks.
+    private static func endpoint(_ group: Group) -> (endpoint: any GraphQLEndpoint, marks: GraphQLFieldMarks) {
+        switch group {
+        case .sessions:
+            let sessions = SessionsGraph.endpoint(of: InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) }))
+            return (sessions, sessions.fieldMarks)
+        case .mcpServers:
+            let servers = MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage()))
+            return (servers, servers.catalogGroup.fieldMarks)
+        case .files:
+            let files = FilesGraphTests.Setup().graph
+            return (files, files.catalogGroup.fieldMarks)
+        case .snapshots:
+            let snapshots = SnapshotsGraph(
+                store: SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: testDirectoryName)),
+                sessionKey: { _ in nil })
+            return (snapshots, snapshots.catalogGroup.fieldMarks)
+        case .git:
+            let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName))
+            return (git, git.catalogGroup.fieldMarks)
+        case .environment:
+            let environment = EnvironmentGraph()
+            return (environment, environment.catalogGroup.fieldMarks)
+        }
+    }
+
+    /// Gives the coordinate of each root field of an endpoint, for example
+    /// `Mutation.trashSession`.
+    ///
+    /// - Parameters:
+    ///   - endpoint: The endpoint.
+    ///   - roots: The root types to read. The default is each root type.
+    /// - Returns: The coordinates, sorted.
+    /// - Throws: The error of a schema that does not build.
+    private static func rootFields(
+        of endpoint: any GraphQLEndpoint, roots: Set<String> = ["Query", "Mutation", "Subscription"]
+    ) throws -> [String] {
+        let schema = try buildSchema(source: endpoint.schema)
+        let types = [schema.queryType, schema.mutationType, schema.subscriptionType].compactMap { $0 }
+        return try types.filter { roots.contains($0.name) }.flatMap { type in
+            try type.fields().keys.map { name in "\(type.name).\(name)" }
+        }.sorted()
+    }
+
+    /// The separate check of the feeds that the coordinator asked for. The
+    /// table of the marks (``rootFieldMarks``) checks each root field too.
+    @Test("each feed of each group has a mark", arguments: Group.allCases)
+    func eachFeedHasAMark(_ group: Group) throws {
+        let (endpoint, marks) = Self.endpoint(group)
+
+        let unmarked = try Self.rootFields(of: endpoint, roots: ["Subscription"]).filter { marks[$0] == nil }
+
+        #expect(unmarked == [])
+    }
+
+    @Test("the graph group check finds no problem in git and environment", arguments: [Group.git, .environment])
+    func eachGraphGroupConforms(_ group: Group) async throws {
+        let catalogGroup = try #require(Self.graphGroup(group))
+
+        #expect(await GraphQLCatalogGroupConformance.problems(graphGroup: catalogGroup) == [])
+    }
+
+    /// Gives the catalog group of a group of the form `graph`.
+    ///
+    /// - Parameter group: The group: `git` or `environment`.
+    /// - Returns: The catalog group, or `nil` for a group of another form.
+    private static func graphGroup(_ group: Group) -> GraphQLCatalogGroup? {
+        switch group {
+        case .git: GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName)).catalogGroup
+        case .environment: EnvironmentGraph().catalogGroup
+        case .sessions, .mcpServers, .files, .snapshots: nil
+        }
+    }
+
+    @Test("the mcpServers group gives the marks of its endpoint")
+    func theServersGroupGivesTheMarksOfItsEndpoint() {
+        let servers = MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage()))
+
+        #expect(servers.catalogGroup.fieldMarks == servers.fieldMarks)
+    }
+
+    // MARK: - The operations and the facts of each root field
+
+    /// The operations and the facts of the mark of one root field.
+    struct RootFieldMark: Sendable, CustomTestStringConvertible {
+        /// The group of the field.
+        let group: Group
+
+        /// The coordinate of the field, for example `Mutation.tagSession`.
+        let coordinate: String
+
+        /// The op strings of the operations of the mark, the main operation
+        /// first. None for a read with no operation.
+        let operations: [String]
+
+        /// The facts of the operations.
+        let facts: Set<OperationFact>
+
+        /// The name of the case in the test report.
+        var testDescription: String { "\(group.rawValue) \(coordinate)" }
+    }
+
+    /// Makes the marks of the root fields of a group.
+    ///
+    /// - Parameters:
+    ///   - group: The group.
+    ///   - marks: The operations and the facts, by the coordinate of the field.
+    /// - Returns: The marks.
+    private static func marks(
+        of group: Group, _ marks: [String: ([String], Set<OperationFact>)]
+    ) -> [RootFieldMark] {
+        marks.sorted { $0.key < $1.key }.map { coordinate, mark in
+            RootFieldMark(group: group, coordinate: coordinate, operations: mark.0, facts: mark.1)
+        }
+    }
+
+    /// A read with no operation.
+    private static let noOperation: ([String], Set<OperationFact>) = ([], [])
+
+    /// One read operation.
+    ///
+    /// - Parameter opString: The op string.
+    /// - Returns: The operation and its fact.
+    private static func read(_ opString: String) -> ([String], Set<OperationFact>) {
+        ([opString], [.read])
+    }
+
+    /// The marks of the root fields of `sessions`.
+    static let sessionsMarks = marks(
+        of: .sessions,
+        [
+            "Query.sessions": read("list sessions"), "Query.sessionPage": read("list sessions"),
+            "Query.pinnedSessions": read("list sessions"), "Query.recentSessions": read("list sessions"),
+            "Query.unreadableFolders": read("list sessions"), "Query.searchSessions": read("search sessions"),
+            "Query.session": read("show session"), "Query.share": read("show share"),
+            "Query.inbox": noOperation, "Query.message": noOperation, "Query.cursor": noOperation,
+            "Query.externalSessions": read("list external sessions"),
+            "Query.externalSessionCounts": read("count external sessions"),
+            "Mutation.addSession": (["add session"], [.change, .delegate]),
+            "Mutation.startSession": (["add session"], [.change, .delegate]),
+            "Mutation.updateSession": (["edit session", "tag session", "untag session"], [.change]),
+            "Mutation.tagSession": (["tag session"], [.change]),
+            "Mutation.untagSession": (["untag session"], [.change]),
+            "Mutation.trashSession": (["trash session"], [.change]),
+            "Mutation.restoreSession": (["restore session"], [.change]),
+            "Mutation.emptyTrash": (["empty trash"], [.delete]),
+            "Mutation.forkSession": (["fork session"], [.change, .delegate]),
+            "Mutation.sendMessage": (["send message"], [.send, .delegate]),
+            "Mutation.replyMessage": (["reply message"], [.send, .delegate]),
+            "Mutation.updateMessage": (["read inbox"], [.change]),
+            "Mutation.addShare": (["add share"], [.change, .send]),
+            "Mutation.updateShare": (["edit share"], [.change, .send]),
+            "Mutation.removeShare": (["remove share"], [.change, .delete]),
+            "Mutation.continueExternalSession": (["continue external session"], [.change, .delegate]),
+            "Mutation.rebuildExternalSessionIndex": (["rebuild external session index"], [.change, .delete]),
+            "Subscription.changes": noOperation, "Subscription.externalSessionChanges": noOperation,
+            "Subscription.externalSessionUpdates": read("read external session"),
+        ])
+
+    /// The marks of the root fields of `mcpServers`.
+    static let serversMarks = marks(
+        of: .mcpServers,
+        [
+            "Query.mcpServers": read("list mcp servers"), "Query.mcpServer": read("show mcp server"),
+            "Query.searchMCPServers": read("search mcp servers"), "Query.diagnostics": read("list diagnostics"),
+            "Query.cursor": noOperation,
+            "Mutation.addMCPServer": (["add mcp server"], [.change, .network]),
+            "Mutation.updateMCPServer": (
+                ["edit mcp server", "enable mcp server", "disable mcp server", "tag mcp server", "untag mcp server"],
+                [.change, .delete, .network]
+            ),
+            "Mutation.trashMCPServer": (["trash mcp server"], [.change]),
+            "Mutation.restoreMCPServer": (["restore mcp server"], [.change]),
+            "Mutation.emptyTrash": (["empty trash"], [.delete]),
+            "Subscription.changes": noOperation,
+        ])
+
+    /// The marks of the root fields of `files`.
+    static let filesMarks = marks(
+        of: .files,
+        [
+            "Query.files": read("list files"), "Query.file": noOperation, "Query.diffs": noOperation,
+            "Query.diff": noOperation, "Query.search": read("search files"), "Query.glob": read("search files"),
+            "Query.grep": read("search files"), "Query.cursor": noOperation,
+            "Mutation.addFile": (["write file"], [.change]), "Mutation.updateFile": (["edit file"], [.change]),
+            "Mutation.removeFile": (["trash file"], [.change]), "Mutation.patchFiles": (["edit file"], [.change]),
+            "Mutation.addFolder": (["write file"], [.change]),
+            "Mutation.removeFolder": (["trash file"], [.change]),
+            "Mutation.trashFile": (["trash file"], [.change]),
+            "Subscription.changes": noOperation,
+        ])
+
+    /// The marks of the root fields of `snapshots`.
+    static let snapshotsMarks = marks(
+        of: .snapshots,
+        [
+            "Query.checkpoints": noOperation, "Query.checkpoint": noOperation, "Query.snapshots": noOperation,
+            "Query.snapshot": noOperation, "Query.cursor": noOperation,
+            "Mutation.takeSnapshot": (["take snapshot"], [.change]),
+            "Mutation.rollbackSnapshot": (["rollback snapshot"], [.change, .delete]),
+            "Mutation.rollbackTimeline": (["rollback snapshot"], [.change, .delete]),
+            "Subscription.changes": noOperation,
+        ])
+
+    /// The marks of the root fields of `git` and `environment`: each one reads
+    /// with no operation.
+    static let graphMarks =
+        marks(
+            of: .git,
+            Dictionary(
+                uniqueKeysWithValues: GitGraph.queryFields.map { field in ("Query.\(field)", noOperation) }))
+        + marks(
+            of: .environment,
+            Dictionary(
+                uniqueKeysWithValues: EnvironmentGraph.queryFields.map { field in ("Query.\(field)", noOperation) }))
+
+    /// The marks of each root field of each group.
+    static let rootFieldMarks = sessionsMarks + serversMarks + filesMarks + snapshotsMarks + graphMarks
+
+    @Test("each root field has the operations of its mark", arguments: rootFieldMarks)
+    func eachRootFieldHasItsOperations(_ field: RootFieldMark) {
+        let mark = Self.endpoint(field.group).marks[field.coordinate]
+
+        #expect(mark?.operations.map(\.op) == field.operations)
+    }
+
+    @Test("each root field has the facts of its operations", arguments: rootFieldMarks)
+    func eachRootFieldHasItsFacts(_ field: RootFieldMark) {
+        let mark = Self.endpoint(field.group).marks[field.coordinate]
+
+        #expect(Set(mark?.operations.flatMap(\.facts) ?? []) == field.facts)
+    }
+
+    @Test("the table of the marks names each root field of each group", arguments: Group.allCases)
+    func theTableNamesEachRootField(_ group: Group) throws {
+        let named = Self.rootFieldMarks.filter { $0.group == group }.map(\.coordinate).sorted()
+
+        #expect(try Self.rootFields(of: Self.endpoint(group).endpoint) == named)
+    }
+
+    // MARK: - No mutation is an unmarked mutation
+
+    /// Gives a literal of an input type: the required fields of an input
+    /// object, the first value of an enum, one item of a list, and a plain
+    /// value of a scalar.
+    ///
+    /// - Parameter type: The input type.
+    /// - Returns: The literal, in GraphQL syntax.
+    /// - Throws: The error of an input object whose fields do not build.
+    private static func literal(of type: any GraphQLInputType) throws -> String {
+        switch type {
+        case let nonNull as GraphQLNonNull:
+            return try literal(of: try #require(nonNull.ofType as? any GraphQLInputType))
+        case let list as GraphQLList:
+            return "[\(try literal(of: try #require(list.ofType as? any GraphQLInputType)))]"
+        case let object as GraphQLInputObjectType:
+            let required = try object.fields().filter { $0.value.type is GraphQLNonNull }.sorted { $0.key < $1.key }
+            let fields = try required.map { name, field in "\(name): \(try literal(of: field.type))" }
+            return "{ \(fields.joined(separator: ", ")) }"
+        case let enumType as GraphQLEnumType:
+            return try #require(enumType.values.first?.name)
+        case let scalar as GraphQLScalarType:
+            return scalarLiterals[scalar.name] ?? #""x""#
+        default:
+            Issue.record("The input type \(type) has no literal.")
+            return ""
+        }
+    }
+
+    /// The literal of each scalar that is not a text.
+    private static let scalarLiterals = ["Int": "1", "Float": "1.0", "Boolean": "true"]
+
+    /// Gives a document that runs one mutation with each required argument,
+    /// and selects `__typename` when the field gives no leaf (a scalar or an
+    /// enum).
+    ///
+    /// - Parameters:
+    ///   - coordinate: The coordinate of the mutation, for example
+    ///     `Mutation.tagSession`.
+    ///   - endpoint: The endpoint.
+    /// - Returns: The document.
+    /// - Throws: The error of a schema that does not build.
+    private static func document(of coordinate: String, on endpoint: any GraphQLEndpoint) throws -> String {
+        let schema = try buildSchema(source: endpoint.schema)
+        let name = String(coordinate.dropFirst("Mutation.".count))
+        let mutation = try #require(schema.mutationType)
+        let field = try #require(try mutation.fields()[name])
+        let arguments = try field.args.filter { $0.value.type is GraphQLNonNull }.map { name, argument in
+            "\(name): \(try literal(of: argument.type))"
+        }
+        let argumentText = arguments.isEmpty ? "" : "(\(arguments.joined(separator: ", ")))"
+        let selection = getNamedType(type: field.type) is any GraphQLLeafType ? "" : " { __typename }"
+        return "mutation { \(name)\(argumentText)\(selection) }"
+    }
+
+    @Test(
+        "each mutation of each group runs through the gate, and none is an unmarked mutation",
+        arguments: rootFieldMarks.filter { $0.coordinate.hasPrefix("Mutation.") })
+    func eachMutationIsMarked(_ field: RootFieldMark) async throws {
+        let endpoint = Self.endpoint(field.group).endpoint
+        let document = try Self.document(of: field.coordinate, on: endpoint)
+        try FileContentMarksTests.requireValid(document, on: endpoint)
+
+        let denial = await GraphQLGate.check(
+            query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil, checks: [])
+
+        #expect(denial == nil, "denial: \(String(describing: denial))")
+    }
+
+    // MARK: - The work that the gate gives to a check
+
+    /// A check that denies each field that runs an operation. The code of the
+    /// denial is the facts of the field, sorted and joined with a comma, and
+    /// the message is the arguments of the field, so that a case reads the
+    /// work that the gate gives.
+    struct EchoingCheck: GraphQLFieldCheck {
+        /// Denies the field with its facts and its arguments.
+        ///
+        /// - Parameter work: The field and its operations.
+        /// - Returns: The denial.
+        func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
+            let facts = Set(work.operations.flatMap(\.facts)).map(\.rawValue).sorted()
+            return GraphQLFieldDenial(code: facts.joined(separator: ","), message: work.argumentsJSON)
+        }
+    }
+
+    /// Runs the gate on a document with ``EchoingCheck``.
+    ///
+    /// - Parameters:
+    ///   - document: The document.
+    ///   - group: The group of the endpoint.
+    /// - Returns: The denial, or `nil` when no field runs an operation.
+    private static func work(of document: String, in group: Group) async -> GraphQLFieldDenial? {
+        await GraphQLGate.check(
+            query: document, variables: [:], operationName: nil, endpoint: endpoint(group).endpoint, viewer: nil,
+            checks: [EchoingCheck()])
+    }
+
+    @Test(
+        "a rename, a pin and a tag of a session have the fact change only",
+        arguments: [
+            #"mutation { updateSession(input: { id: "s", title: "t" }) { id } }"#,
+            #"mutation { updateSession(input: { id: "s", pinned: true }) { id } }"#,
+            #"mutation { tagSession(input: { id: "s", tags: ["a"] }) { id } }"#,
+        ])
+    func aPlainEditOfASessionIsAChangeOnly(_ document: String) async {
+        #expect(await Self.work(of: document, in: .sessions)?.code == OperationFact.change.rawValue)
+    }
+
+    @Test("an edit of the url of an MCP server has the fact network")
+    func anEditThatContactsAServerHasNetwork() async {
+        let document = #"mutation { updateMCPServer(input: { id: "a", url: "https://a.test" }) { id } }"#
+
+        let facts = await Self.work(of: document, in: .mcpServers)?.code.split(separator: ",")
+
+        #expect(facts?.contains(Substring(OperationFact.network.rawValue)) == true)
+    }
+
+    @Test(
+        "a search and a page give limit and cursor with their names in the tool",
+        arguments: [
+            #"{ searchSessions(query: "a", first: 2, after: "c") { nextCursor } }"#,
+            #"{ externalSessions(first: 2, after: "c") { nextCursor } }"#,
+        ])
+    func aSearchGivesTheNamesOfTheTool(_ document: String) async throws {
+        let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
+
+        #expect(arguments.contains(#""limit":2"#) && arguments.contains(#""cursor":"c""#))
+    }
+
+    @Test(
+        "the text of a hit of a search of one session gives that session as the id of read session",
+        arguments: [
+            #"{ searchSessions(query: "a", session: "s1") { results { hits { snippet } } } }"#,
+            #"{ searchSessions(query: "a", session: "s1") { results { hits { terms } } } }"#,
+        ])
+    func theTextOfAHitGivesTheSessionId(_ document: String) async throws {
+        let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
+
+        #expect(arguments.contains(#""id":"s1""#))
+    }
+
+    @Test("sessionPage gives after as the cursor of list sessions")
+    func aSessionPageGivesTheCursorOfTheTool() async throws {
+        let document = #"{ sessionPage(after: "c") { nextCursor } }"#
+
+        let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
+
+        #expect(arguments.contains(#""cursor":"c""#))
+    }
+
+    @Test("startSession gives the agent and the folder of add session with their names in the tool")
+    func startSessionGivesTheNamesOfTheTool() async throws {
+        let document = #"mutation { startSession(input: { agentId: "a", cwd: "w", message: "m" }) { id } }"#
+
+        let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
+
+        #expect(arguments.contains(#""agent":"a""#) && arguments.contains(#""folder":"w""#))
+    }
+}

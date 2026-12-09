@@ -194,9 +194,9 @@ public enum MCPServerError: Error, Sendable, Equatable, LostRunError {
     /// ``BackoffPolicy/connectTimeout``.
     case connectAttemptTimedOut
 
-    /// A connect gave a transport instance that connected over the same
-    /// server before and that a disconnect closed, and that transport refused
-    /// to connect again. Carries the name of the server and, as `underlying`,
+    /// A connect gave a transport instance that connected before, over this
+    /// or another server of the process, and that a disconnect closed. That
+    /// transport refused to connect again. Carries the name of the server and, as `underlying`,
     /// a text for a person that gives the cause and the fix. Each such refusal
     /// has the same text.
     ///

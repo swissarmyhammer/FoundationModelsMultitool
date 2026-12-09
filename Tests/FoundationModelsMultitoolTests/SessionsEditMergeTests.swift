@@ -25,9 +25,11 @@ struct SessionsEditMergeTests {
     /// The op string of `edit session`.
     private static let editOp = "edit session"
 
-    /// The number of operations of the tool: 27 before, less the five
-    /// one-field operations, with `show share` as the fourth share operation,
-    /// and with `restore session` and `empty trash` of the Trash.
+    /// The number of operations of the tool that a model sees
+    /// (`exposure.includesTool`): 27 before, less the five one-field
+    /// operations, with `show share` as the fourth share operation, and with
+    /// `restore session` and `empty trash` of the Trash. The GraphQL-only
+    /// `read message` is not one of them.
     private static let operationCount = 25
 
     /// The op strings that the tool does not have now. `edit message` is not
@@ -63,9 +65,9 @@ struct SessionsEditMergeTests {
 
     // MARK: - The operations
 
-    @Test("the tool has 23 operations, none of the five one-field operations, and no edit message")
+    @Test("a model sees 25 operations (operationCount), none of the five one-field operations, and no edit message")
     func theToolHasNoOneFieldOperation() throws {
-        let opStrings = SessionsTool.operations.map(\.opString)
+        let opStrings = SessionsTool.operations.filter(\.exposure.includesTool).map(\.opString)
 
         #expect(opStrings.count == Self.operationCount)
         #expect(Set(opStrings).isDisjoint(with: Self.removedOps))

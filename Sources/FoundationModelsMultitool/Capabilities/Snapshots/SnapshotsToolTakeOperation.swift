@@ -1,7 +1,8 @@
-// The `take snapshot` operation of the `snapshots` tool: the one tool
-// operation of the snapshots noun (the unified namespace, 2026-12-08). The
-// list and the rollback of the snapshots stay in the `snapshots` GraphQL
-// endpoint only.
+// The `take snapshot` operation of the `snapshots` tool: the one operation of
+// the snapshots noun that a model sees (the unified namespace, 2026-12-08).
+// The list of the snapshots stays in the `snapshots` GraphQL endpoint only,
+// and the rollback is the GraphQL-only operation `rollback snapshot`
+// (`SnapshotsToolRollbackOperation.swift`).
 //
 // The operation does no work of its own. It calls `SnapshotsContext.take`
 // (`TakeSnapshot.swift`), which the `tools.snapshots.take` verb also calls,

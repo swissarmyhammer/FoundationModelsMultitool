@@ -547,14 +547,15 @@ enum CompositionGroups {
     /// - Parameters:
     ///   - probe: The probe of the case.
     ///   - transaction: The transaction of each call of the package in `extensions.txn`, or `nil` for none.
-    ///   - fieldMarks: The marks of the root fields of the package. The default has none.
+    ///   - fieldMarks: The marks of the root fields of the package. The default is ``CompositionMarks/notes``: the
+    ///     gate refuses a mutation with no operation mark (`UNMARKED_MUTATION`).
     ///   - declaresPin: `true` when the group declares `pin` as an extra field with its verb and its noun
     ///     (`GraphQLCatalogGroup.ExtraField`), and `false` when the hand map of extra fields holds it. The default is
     ///     `false`.
     /// - Returns: The group.
     /// - Throws: An error of the schema builder of the package.
     static func notes(
-        probe: CompositionProbe, transaction: String? = nil, fieldMarks: GraphQLFieldMarks = .none,
+        probe: CompositionProbe, transaction: String? = nil, fieldMarks: GraphQLFieldMarks = CompositionMarks.notes,
         declaresPin: Bool = false
     ) throws -> GraphQLCatalogGroup {
         let endpoint = CompositionEndpoint(
@@ -597,7 +598,7 @@ enum CompositionGroups {
             name: "tags",
             engine: CompositionTagsAPI(
                 resolver: CompositionTagsResolver(probe: probe), schema: try CompositionTagsAPI.builtSchema.get()),
-            probe: probe, transaction: nil)
+            probe: probe, transaction: nil, fieldMarks: CompositionMarks.tags)
         return group(
             "tags", over: endpoint, probe: probe,
             fields: GraphQLCatalogGroup.Fields(
@@ -741,4 +742,60 @@ final class RecordedTexts: Sendable {
     func append(_ text: String) {
         texts.withLock { texts in texts.append(text) }
     }
+}
+
+// MARK: - The marks of the packages
+
+/// The marks of the mutations of the test packages. The gate refuses a mutation with no operation mark
+/// (`UNMARKED_MUTATION`), so each mutation of a package runs one test operation.
+enum CompositionMarks {
+    /// The name of the tool of the `notes` package.
+    static let notesTool = "notes"
+
+    /// The name of the tool of the `tags` package.
+    static let tagsTool = "tags"
+
+    /// Gives the operation `<verb> <noun>` of a test package, a change.
+    ///
+    /// - Parameters:
+    ///   - verb: The verb.
+    ///   - noun: The noun.
+    ///   - tool: The name of the tool: the name of the package, for example `notes`.
+    /// - Returns: The operation.
+    static func operation(_ verb: String, _ noun: String, tool: String) -> GraphQLFieldOperation {
+        GraphQLFieldOperation(
+            tool: tool,
+            descriptor: OperationDescriptor(
+                verb: verb, noun: noun, opString: "\(verb) \(noun)", description: "\(verb) a \(noun).", parameters: [],
+                facts: [.change]))
+    }
+
+    /// The operation `add note` of `Mutation.addNote`.
+    static let addNote = operation("add", "note", tool: notesTool)
+
+    /// The operation `trash note` of `Mutation.trashNote`.
+    static let trashNote = operation("trash", "note", tool: notesTool)
+
+    /// The operation `pin note` of `Mutation.pinNote`.
+    static let pinNote = operation("pin", "note", tool: notesTool)
+
+    /// The read operation `watch note` of the feed `Subscription.changes` of the `notes` package, for the cases
+    /// that give the feed an operation.
+    static let watchNotes = GraphQLFieldOperation(
+        tool: notesTool,
+        descriptor: OperationDescriptor(
+            verb: "watch", noun: "note", opString: "watch note", description: "Watch the notes.", parameters: [],
+            isReadOnly: true))
+
+    /// The marks of the `notes` package: each mutation runs its operation.
+    static let notes = GraphQLFieldMarks([
+        "Mutation.addNote": GraphQLFieldMark(operations: [addNote]),
+        "Mutation.trashNote": GraphQLFieldMark(operations: [trashNote]),
+        "Mutation.pinNote": GraphQLFieldMark(operations: [pinNote]),
+    ])
+
+    /// The marks of the `tags` package: `addTag` runs `add tag`.
+    static let tags = GraphQLFieldMarks([
+        "Mutation.addTag": GraphQLFieldMark(operations: [operation("add", "tag", tool: tagsTool)])
+    ])
 }
