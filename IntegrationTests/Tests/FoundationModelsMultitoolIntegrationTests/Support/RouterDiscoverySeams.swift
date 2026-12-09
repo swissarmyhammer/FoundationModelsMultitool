@@ -19,7 +19,7 @@ import FoundationModelsRouter
 /// let embedder = RouterDiscoverySeams.acquireEmbedder(for: profile.embedding)
 /// let seams = RouterDiscoverySeams(librarian: profile.flash, embedder: embedder)
 /// let mounted = try registry.makeSessionToolsAndStaging(
-///     selection: seams.selection, embedder: seams.embedder, sampleModel: seams.sampleModel)
+///     selection: seams.selection, embedder: seams.embedder, sample: seams.sample)
 /// ```
 ///
 /// Each seam is a pooled handle of the model that a Router slot chose, from
@@ -41,6 +41,20 @@ struct RouterDiscoverySeams: Sendable {
     /// The model the sample snippet is written on, or `nil` when no
     /// generator was given and `searchTools` answers with signatures alone.
     let sampleModel: (any LanguageModel)?
+
+    /// The count of attempts of one sample that this suite gives as the host.
+    ///
+    /// The library has no default count: the host gives it. The source is the
+    /// count that the library had before (`defaultAttemptLimit`, commit
+    /// e0d7f78c), with which the runs of this suite were measured, so a new
+    /// run stays comparable with them.
+    static let sampleAttemptLimit = 3
+
+    /// How `searchTools` writes its sample snippet: ``sampleModel`` with
+    /// ``sampleAttemptLimit`` attempts, or `nil` when no generator was given.
+    var sample: SampleSnippetConfig? {
+        sampleModel.map { SampleSnippetConfig(model: $0, attemptLimit: Self.sampleAttemptLimit) }
+    }
 
     /// Makes the seams over the Router handles of a resolved profile.
     ///

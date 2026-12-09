@@ -24,10 +24,16 @@ extension MCPServersGraph {
 
     /// The operations of the fields of the group, by the name of the field in
     /// the group. The catalog contract writes the noun as `mcpServer`, and
-    /// the tool writes it as `mcp server` (``MCPServerNames/server``), so the
-    /// op strings of the contract name no operation of the tool. `update`
+    /// the tool writes it as `mcp server` (``MCPServerNames/server``). `update`
     /// does the work of `edit`, `enable`, `disable`, `tag` and `untag mcp
-    /// server`: its input changes the fields, the switch and the tags.
+    /// server`: its input changes the fields, the switch and the tags. Extras
+    /// gives the standard selections of `update` with these op strings. With
+    /// `id` (the name of the server, an identity key), `update` with only
+    /// `addTags` is `tag mcp server`, with only `removeTags` it is `untag mcp
+    /// server`, and with only `enabled` it is `enable mcp server` or `disable
+    /// mcp server` by the value. Each other input, for example a new url,
+    /// command, env or headers, or a mix of these fields, gets the whole set
+    /// (fail closed).
     static let markOperations: [String: [String]] = [
         GraphQLCatalogGroup.Standard.list: [ListMCPServers.opString],
         GraphQLCatalogGroup.Standard.show: [ShowMCPServer.opString],
@@ -67,8 +73,9 @@ extension MCPServersGraph {
 
     /// The marks of the endpoint and of its group: the marks that the group
     /// derives from the operations of the `mcpServers` tool
-    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:)`, with
-    /// ``markOperations``), and the marks of ``readFields``.
+    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)`,
+    /// with ``markOperations`` and the standard selections of Extras), and the
+    /// marks of ``readFields``.
     ///
     /// - Parameters:
     ///   - group: The group of the endpoint with no marks.

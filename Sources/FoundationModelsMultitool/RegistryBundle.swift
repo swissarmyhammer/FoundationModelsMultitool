@@ -39,7 +39,7 @@ extension MultiTool {
 
         /// The embedder both searchers of the bundle rank with, or `nil` for
         /// keyword-only ranking. The host's resolved profile carries one, and
-        /// `makeSessionToolsAndStaging(selection:embedder:sampleModel:)`
+        /// `makeSessionToolsAndStaging(selection:embedder:sample:)`
         /// is where the host hands it over.
         let embedder: (any PooledEmbedding)?
     }

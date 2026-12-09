@@ -345,7 +345,7 @@ public actor MCPServer {
 
     /// Incremented by every inbound `tools/list_changed` notification, and
     /// read back by the coalescing re-list to learn whether more arrived
-    /// while it ran — see `coalesceAndRelist()` in
+    /// while it ran — see `coalesceAndRelist(as:)` in
     /// `MCPServer+LiveCatalog.swift`.
     var toolListChangedGeneration = 0
 
@@ -357,18 +357,26 @@ public actor MCPServer {
     /// hook: no product code waits here.
     var toolListChangedGenerationWaiters = TestHookWaiters<ConnectionHookWaitEnd, Int>()
 
-    /// Whether a `coalesceAndRelist()` watcher is running, so a burst of
+    /// Whether a `coalesceAndRelist(as:)` watcher is running, so a burst of
     /// notifications starts one watcher and not one per notification.
     var isCoalescingToolListChanged = false
 
     /// The task `handleToolListChangedNotification()` started to run
-    /// `coalesceAndRelist()`, or `nil` when no watcher is running.
+    /// `coalesceAndRelist(as:)`, or `nil` when no watcher is running.
     ///
-    /// Stored, so that `disconnect()` cancels a watcher still waiting out its
-    /// coalesce window instead of letting it re-list against a client the
-    /// host just disconnected; cleared back to `nil` by the watcher itself
-    /// once it finishes.
+    /// Stored, so that `disconnect()` cancels the watcher instead of letting
+    /// it re-list against a client the host just disconnected, and clears it
+    /// back to `nil`; cleared back to `nil` by the watcher itself once it
+    /// finishes, too. A round trip that was open at the disconnect gets the
+    /// error of the disconnected client, and the cancelled watcher emits
+    /// nothing.
     var coalescingTask: Task<Void, Never>?
+
+    /// The number of the last watcher that
+    /// `handleToolListChangedNotification()` started — read by the watcher
+    /// when it ends, so that it clears only its own state, and not the state
+    /// of a watcher of a newer connection.
+    var coalescingWatcherNumber = 0
 
     /// Every `tools/call` in flight, keyed by its request id — see
     /// `MCPServer+Call.swift`. An entry is added when a call starts, and

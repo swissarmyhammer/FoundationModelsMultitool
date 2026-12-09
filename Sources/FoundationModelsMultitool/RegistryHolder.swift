@@ -16,7 +16,7 @@ import Synchronization
 
 /// The half of a mounted `runCode` a refresher stages a rebuilt registry on.
 ///
-/// `MultiTool.Registry.makeSessionToolsAndStaging(selection:embedder:sampleModel:)`
+/// `MultiTool.Registry.makeSessionToolsAndStaging(selection:embedder:sample:)`
 /// vends one beside the tools it mounts. A staged registry is applied at the
 /// next submission boundary, by `MultiTool.submissionWillBegin()`.
 public protocol RegistryStaging: Sendable {

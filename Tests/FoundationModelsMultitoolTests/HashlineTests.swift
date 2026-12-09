@@ -12,7 +12,9 @@ import Testing
 /// `md5`-based whole-file freshness token from `swissarmyhammer-tools`'
 /// `shared_utils::whole_file_hash`. Assertion of the Swift port against them
 /// pins the cross-tool anchor dialect: an anchor that the Rust `files` tool
-/// emits must resolve identically here, and the reverse also holds.
+/// emits must parse identically here, and the reverse also holds. The
+/// resolution differs on purpose: the vectors of a line that moved with no
+/// text expect no line here (card ^442p8ys).
 @Suite struct HashlineTests {
     // MARK: Golden fixture model
 
@@ -115,58 +117,77 @@ import Testing
         }
     }
 
-    // MARK: Behavioral tests (drift, proximity window, staleness, |text)
+    // MARK: Behavioral tests (drift, staleness, |text)
 
-    @Test func resolvesDriftedAnchorAtPlusOne() {
+    /// An 8-bit hash cannot confirm a line: a match on the hash alone away
+    /// from the exact line is never used (card ^442p8ys).
+    @Test func aMovedAnchorWithNoTextIsStale() {
         // The anchor points at line 2 ("b"); an inserted line moved "b" to
-        // line 3. The proximity search finds it again (delta +1).
+        // line 3. With no text, nothing confirms line 3.
         let content = "a\nx\nb\nc"
-        #expect(Hashline.resolveAnchorIn(content, line: 2, hash: Hashline.hashLine("b"), text: nil) == 3)
+        #expect(Hashline.resolveAnchorIn(content, line: 2, hash: Hashline.hashLine("b"), text: nil) == nil)
     }
 
-    /// The count of filler-line candidates the window-boundary test examines
-    /// to find a filler whose hash differs from the needle's hash.
+    @Test func aMovedAnchorWithTextResolves() {
+        let content = "a\nx\nb\nc"
+        #expect(Hashline.resolveAnchorIn(content, line: 2, hash: Hashline.hashLine("b"), text: "b") == 3)
+    }
+
+    /// The count of filler-line candidates the far-move tests examine to find
+    /// a filler whose hash differs from the needle's hash.
     ///
     /// Each candidate is a run of `"z"` of a different length, so at most one
     /// candidate can collide with the needle's single-byte hash per length;
     /// this many candidates make a full miss impossible in practice.
     private static let fillerCandidateCount = 40
 
-    @Test func resolvesAtWindowEdgeButFailsOneBeyond() throws {
-        // Build content whose only in-window hash match is the NEEDLE line, so
-        // the window boundary gets a clean test: the needle is reachable at
-        // delta `proximityWindow`, not one line farther.
-        let window = Hashline.proximityWindow
+    /// The lines between the anchor and the moved line in the far-move tests:
+    /// more than the 50 lines of the window that is gone.
+    private static let farMove = 1000
+
+    /// A filler line whose hash differs from the hash of `needle`.
+    ///
+    /// - Parameter needle: The line that the tests look for.
+    /// - Returns: The filler line.
+    /// - Throws: When no candidate differs.
+    private static func filler(unlike needle: String) throws -> String {
+        try #require(
+            (1...fillerCandidateCount).map { String(repeating: "z", count: $0) }
+                .first { Hashline.hashLine($0) != Hashline.hashLine(needle) },
+            "a filler line whose hash differs from the needle's must exist")
+    }
+
+    @Test func anAnchorWithTextResolvesFarDownTheFile() throws {
         let needle = "NEEDLE"
-        let needleHash = Hashline.hashLine(needle)
-        let filler = try #require(
-            (1...Self.fillerCandidateCount).map { String(repeating: "z", count: $0) }
-                .first { Hashline.hashLine($0) != needleHash },
-            "a filler line whose hash differs from the needle's must exist"
-        )
+        let content = (Array(repeating: try Self.filler(unlike: needle), count: Self.farMove) + [needle])
+            .joined(separator: "\n")
 
-        let atEdge = (Array(repeating: filler, count: window) + [needle]).joined(separator: "\n")
         #expect(
-            Hashline.resolveAnchorIn(atEdge, line: 1, hash: needleHash, text: nil) == window + 1,
-            "NEEDLE at delta +\(window) must resolve"
-        )
+            Hashline.resolveAnchorIn(content, line: 1, hash: Hashline.hashLine(needle), text: needle)
+                == Self.farMove + 1)
+    }
 
-        let beyondEdge = (Array(repeating: filler, count: window + 1) + [needle]).joined(separator: "\n")
-        #expect(
-            Hashline.resolveAnchorIn(beyondEdge, line: 1, hash: needleHash, text: nil) == nil,
-            "NEEDLE at delta +\(window + 1) is outside the window and must not resolve"
-        )
+    @Test func anAnchorWithTextResolvesFarUpTheFile() throws {
+        let needle = "NEEDLE"
+        let content = ([needle] + Array(repeating: try Self.filler(unlike: needle), count: Self.farMove))
+            .joined(separator: "\n")
 
-        // And symmetrically upward: NEEDLE a full window above the anchor.
-        let aboveEdge = ([needle] + Array(repeating: filler, count: window)).joined(separator: "\n")
         #expect(
-            Hashline.resolveAnchorIn(aboveEdge, line: window + 1, hash: needleHash, text: nil) == 1,
-            "NEEDLE at delta -\(window) must resolve"
-        )
+            Hashline.resolveAnchorIn(content, line: Self.farMove + 1, hash: Hashline.hashLine(needle), text: needle)
+                == 1)
+    }
+
+    @Test func aNearbyMatchOnTheHashAloneIsStale() throws {
+        // Line 2 has the hash of the anchor, but the anchor names line 1 and
+        // carries no text.
+        let needle = "NEEDLE"
+        let content = [try Self.filler(unlike: needle), needle].joined(separator: "\n")
+
+        #expect(Hashline.resolveAnchorIn(content, line: 1, hash: Hashline.hashLine(needle), text: nil) == nil)
     }
 
     @Test func staleAnchorFallsThroughToNil() {
-        // Nothing in the window hashes to the expected value -> nil, so the
+        // Nothing in the content hashes to the expected value -> nil, so the
         // caller can fall through to literal interpretation and not misapply.
         let content = "a\nb\nc"
         #expect(
@@ -175,7 +196,7 @@ import Testing
     }
 
     @Test func textSuffixRelocatesToSharedHashLine() {
-        // Two in-window lines share the same hash; the symmetric search hits
+        // Two lines share the same hash; the symmetric search hits
         // +delta first, so the below-anchor "match" (line 5) wins.
         let content = "match\nfiller\nanchor_pos\nfiller\nmatch"
         #expect(
@@ -300,9 +321,87 @@ import Testing
         #expect(entries.flatMap { Hashline.resolveBlock($0, in: drifted) } == 3...4)
     }
 
+    @Test func resolveBlockRelocatesTheWholeSpanFarDownTheFile() throws {
+        let original = "one\ntwo\nthree\nfour\n"
+        let entries = Hashline.parseBlock(TestSupport.taggedBlock(forLines: 2...3, in: original))
+        let filler = try Self.filler(unlike: "two")
+        let moved = Array(repeating: filler, count: Self.farMove).joined(separator: "\n") + "\n" + original
+        let start = Self.farMove + 2
+
+        #expect(entries.flatMap { Hashline.resolveBlock($0, in: moved) } == start...(start + 1))
+    }
+
+    /// The candidates the collision helper reads to find a line of other
+    /// text with the hash of a given line. One byte of hash has 256 values,
+    /// so this many candidates make a full miss impossible in practice.
+    private static let collisionCandidateCount = 10_000
+
+    /// A line whose text differs from `line` and whose hash is the hash of
+    /// `line`: the one-byte collision that the text of an anchor guards
+    /// against.
+    ///
+    /// - Parameter line: The line to collide with.
+    /// - Returns: The colliding line.
+    /// - Throws: When no candidate collides.
+    private static func collision(with line: String) throws -> String {
+        try #require(
+            (1...collisionCandidateCount).map { "other \($0)" }
+                .first { Hashline.hashLine($0) == Hashline.hashLine(line) },
+            "a line of other text with the same hash must exist")
+    }
+
+    @Test func anAnchorWithTextPastTheLastLineResolvesByItsText() {
+        #expect(Hashline.resolveAnchorIn("a\nb", line: 100, hash: Hashline.hashLine("b"), text: "b") == 2)
+    }
+
+    @Test func anAnchorOfTheLargestLineNumberResolvesByItsText() {
+        #expect(Hashline.resolveAnchorIn("a\nb", line: Int.max, hash: Hashline.hashLine("b"), text: "b") == 2)
+    }
+
+    @Test func anAnchorOfTheLargestLineNumberWithNoTextIsStale() {
+        #expect(Hashline.resolveAnchorIn("a\nb", line: Int.max, hash: Hashline.hashLine("b"), text: nil) == nil)
+    }
+
+    @Test func anAnchorWithTextInEmptyContentIsStale() {
+        #expect(Hashline.resolveAnchorIn("", line: 1, hash: Hashline.hashLine("b"), text: "b") == nil)
+    }
+
+    @Test func aBlockFallsBackToItsExactPositionWhenOnlyTheHashesMatch() throws {
+        let original = "one\ntwo\nthree\n"
+        let entries = try #require(Hashline.parseBlock(TestSupport.taggedBlock(forLines: 2...3, in: original)))
+        let collided = "one\n\(try Self.collision(with: "two"))\n\(try Self.collision(with: "three"))\n"
+
+        #expect(Hashline.resolveBlock(entries, in: collided) == 2...3)
+    }
+
+    @Test func aBlockConfirmedByItsTextElsewhereWinsOverTheHashesAtItsExactPosition() throws {
+        let original = "one\ntwo\nthree\n"
+        let entries = try #require(Hashline.parseBlock(TestSupport.taggedBlock(forLines: 2...3, in: original)))
+        let collided =
+            "one\n\(try Self.collision(with: "two"))\n\(try Self.collision(with: "three"))\nfour\ntwo\nthree\n"
+
+        #expect(Hashline.resolveBlock(entries, in: collided) == 5...6)
+    }
+
+    @Test func aBlockOnTheLastLinesOfTheContentResolves() throws {
+        let content = "one\ntwo\nthree"
+        let entries = try #require(Hashline.parseBlock(TestSupport.taggedBlock(forLines: 2...3, in: content)))
+
+        #expect(Hashline.resolveBlock(entries, in: "zero\n" + content) == 3...4)
+    }
+
+    @Test func aBlockOfTheLargestLineNumberResolvesByItsText() {
+        let entries = [
+            Hashline.BlockEntry(line: Int.max - 1, hash: Hashline.hashLine("two"), text: "two"),
+            Hashline.BlockEntry(line: Int.max, hash: Hashline.hashLine("three"), text: "three"),
+        ]
+
+        #expect(Hashline.resolveBlock(entries, in: "one\ntwo\nthree\n") == 2...3)
+    }
+
     @Test func resolveBlockReturnsNilWhenALineItNamedChanged() {
         // The second line of the span no longer hashes to its entry, and no
-        // other position in the window carries the whole block.
+        // other position in the content carries the whole block.
         let original = "one\ntwo\nthree\nfour\n"
         let entries = Hashline.parseBlock(TestSupport.taggedBlock(forLines: 2...3, in: original))
         let changed = "one\ntwo\nCHANGED\nfour\n"

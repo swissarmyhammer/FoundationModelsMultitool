@@ -69,8 +69,15 @@ struct SessionsGraphMutation: Sendable {
     /// `restoreSession`: the restore of a session from the Trash.
     static let restore = Self(RestoreSession.self)
 
-    /// `emptyTrash`: the one delete of a session.
-    static let emptyTrash = Self(EmptyTrash.self)
+    /// `emptyTrash`: the one delete of a session. Its input has the name of
+    /// the shared rule (`GraphQLCatalogGroupConformance.emptyTrashInputName(of:)`),
+    /// `EmptyTrashSessionsInput`. The name comes from
+    /// ``SessionNames/trashCatalog``, not from ``SessionNames/session``: the
+    /// table `session` reads ``all``, and a read of it here enters the build
+    /// of this mutation again and stops the process.
+    static let emptyTrash = Self(
+        EmptyTrash.self,
+        inputNamed: GraphQLCatalogGroupConformance.emptyTrashInputName(of: SessionNames.trashCatalog))
 
     /// `forkSession` (D205).
     static let fork = Self(ForkSession.self)
@@ -127,18 +134,28 @@ struct SessionsGraphMutation: Sendable {
     /// for a mutation with the verb of the op.
     let oldVerb: String?
 
+    /// The name of the input object of the mutation, for example
+    /// `AddSessionInput`.
+    let inputName: String
+
     /// Makes a mutation of a tool op.
     ///
     /// - Parameters:
     ///   - operation: The tool op.
     ///   - name: The name of the mutation, or `nil` for the verb and the
     ///     noun of the op in camel case.
-    private init(_ operation: any Operations.OperationDefinition.Type, named name: String? = nil) {
+    ///   - inputName: The name of the input object, or `nil` for the name of
+    ///     the mutation with an upper-case first letter and `Input`.
+    private init(
+        _ operation: any Operations.OperationDefinition.Type, named name: String? = nil,
+        inputNamed inputName: String? = nil
+    ) {
         verb = operation.verb
         noun = operation.noun
         toolOpString = operation.opString
         self.name = name ?? OperationVerbTool.verbName(for: operation.opString)
         oldVerb = nil
+        self.inputName = inputName ?? Self.inputName(of: self.name)
     }
 
     /// Makes a mutation whose work no tool op has.
@@ -153,6 +170,7 @@ struct SessionsGraphMutation: Sendable {
         toolOpString = nil
         self.name = name
         oldVerb = nil
+        inputName = Self.inputName(of: name)
     }
 
     /// Makes a mutation that keeps the old verb of a tool op.
@@ -166,6 +184,7 @@ struct SessionsGraphMutation: Sendable {
         toolOpString = operation.opString
         name = OperationVerbTool.verbName(for: "\(oldVerb) \(operation.noun)")
         self.oldVerb = oldVerb
+        inputName = Self.inputName(of: name)
     }
 
     /// The verb and the noun of the work, as one text: two mutations with the
@@ -174,10 +193,13 @@ struct SessionsGraphMutation: Sendable {
         "\(verb) \(noun)"
     }
 
-    /// The name of the input object of the mutation, for example
-    /// `AddSessionInput`.
-    var inputName: String {
-        name.prefix(1).uppercased() + name.dropFirst() + Self.inputSuffix
+    /// Gives the usual name of the input object of a mutation: the name of
+    /// the mutation with an upper-case first letter and `Input`.
+    ///
+    /// - Parameter name: The name of the mutation, for example `addSession`.
+    /// - Returns: The name of the input object, for example `AddSessionInput`.
+    private static func inputName(of name: String) -> String {
+        name.prefix(1).uppercased() + name.dropFirst() + inputSuffix
     }
 }
 

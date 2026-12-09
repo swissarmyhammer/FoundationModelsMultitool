@@ -28,7 +28,7 @@ public struct SearchToolsArguments: Sendable {
 /// The discovery tool a session searches for its mounted functions.
 ///
 /// A host mounts this tool with
-/// `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)`,
+/// `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)`,
 /// which presents it before `runCode`.
 ///
 /// The selection tier, when one is configured, answers only *what* is
@@ -95,7 +95,7 @@ public struct SearchToolsTool: Tool {
     /// whatever mode that searcher was assembled in.
     ///
     /// The searcher `makeSearcher(over:selection:embedder:)` builds for
-    /// `init(registry:selection:embedder:limit:sampleModel:)` comes
+    /// `init(registry:selection:embedder:limit:sample:)` comes
     /// through here as well, and a test's scripted or keyword-only searcher
     /// comes through here too.
     ///
@@ -213,18 +213,19 @@ public struct SearchToolsTool: Tool {
     ///   - limit: the maximum number of matches to request per call. Defaults
     ///     to `nil`, which resolves to `registry.surface.entries.count` — so
     ///     nothing the searcher legitimately matched is ever truncated.
-    ///   - sampleModel: the model that writes the sample snippet, or `nil`
-    ///     (the default) to leave sample generation unconfigured — this tool
-    ///     then answers with the signatures alone, exactly as it always has.
-    ///     Use a model that is not the model of the session that calls
-    ///     `searchTools` — see ``SampleSnippetConfig/model``.
+    ///   - sample: how to generate and validate the sample snippet — the
+    ///     model that writes it and the count of attempts that the host gives
+    ///     — or `nil` (the default) to leave sample generation unconfigured:
+    ///     this tool then answers with the signatures alone, exactly as it
+    ///     always has. Use a model that is not the model of the session that
+    ///     calls `searchTools` — see ``SampleSnippetConfig/model``.
     /// - Throws: what `selection` throws while it builds the selection tier.
     public init(
         registry: MultiTool.Registry,
         selection: SelectionFactory?,
         embedder: (any PooledEmbedding)? = nil,
         limit: Int? = nil,
-        sampleModel: (any LanguageModel)? = nil
+        sample: SampleSnippetConfig? = nil
     ) throws {
         CatalogEmbedding.reportIfNotShared(embedder)
         self.init(
@@ -233,7 +234,7 @@ public struct SearchToolsTool: Tool {
                 selection: try Self.makeSelection(selection, ids: registry.surface.entries.map(\.path)),
                 embedder: embedder),
             limit: limit ?? registry.surface.entries.count,
-            sample: Self.makeSample(model: sampleModel)
+            sample: sample
         )
     }
 

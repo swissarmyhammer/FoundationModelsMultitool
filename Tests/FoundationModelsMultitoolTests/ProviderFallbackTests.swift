@@ -495,7 +495,7 @@ struct ProviderFallbackTests {
                     notes: [Self.relaxedNoteLead + Self.relaxedQuotedText, "braveHTML: skipped, blocked (HTTP 429)."]))
     }
 
-    @Test("when the relaxed run fails too, the correction is the exact one, and the cooled provider gets no request")
+    @Test("a failed relaxed run gives the exact correction, and a provider that asked for a wait gets no request")
     func relaxedFailureGivesExactCorrection() async throws {
         let stub = WebStub(routes: [
             Self.endpoint("braveHTML", run: Self.exactRun): Self.textReply("slow down", status: Self.rateLimitStatus),

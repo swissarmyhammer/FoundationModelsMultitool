@@ -255,7 +255,9 @@ struct SearchToolsToolTests {
         let registry = try MultiTool.Builder(mode: .open).addTool(CitiesTool()).addTool(TempTool()).buildRegistry()
         let model = ScriptedLanguageModel([Self.sampleReply])
 
-        let tool = try SearchToolsTool(registry: registry, selection: nil, sampleModel: model)
+        let tool = try SearchToolsTool(
+            registry: registry, selection: nil,
+            sample: SampleSnippetConfig(model: model, attemptLimit: Self.attemptLimit))
         let feedback = try await tool.call(arguments: SearchToolsArguments(task: Self.sampleTask))
 
         #expect(model.calls.count == 1)
@@ -264,6 +266,9 @@ struct SearchToolsToolTests {
     }
 
     // MARK: - The generated sample leads the output
+
+    /// The count of attempts that these tests give as the host.
+    static let attemptLimit = TestSupport.sampleAttemptLimit
 
     /// A task that shares a word with the description of each of the two tools.
     /// The keyword search gives only an entry that shares a word or a name with
@@ -292,7 +297,8 @@ struct SearchToolsToolTests {
         let surface = try MultiTool.Builder(mode: .open).addTool(CitiesTool()).addTool(TempTool()).build()
         let searcher = MetadataSearcher(items: surface.entries, mode: .auto)
         let sample = replies.map { replies in
-            SampleSnippetConfig(model: ScriptedLanguageModel(replies), interpreter: JSCInterpreter())
+            SampleSnippetConfig(
+                model: ScriptedLanguageModel(replies), interpreter: JSCInterpreter(), attemptLimit: attemptLimit)
         }
         return (surface, SearchToolsTool(searcher: searcher, limit: surface.entries.count, sample: sample))
     }
@@ -321,7 +327,7 @@ struct SearchToolsToolTests {
     @Test("an always-failing generator gives the signatures and the note of the attempts")
     func failingGeneratorGivesTheSignaturesAndTheNoteOfTheAttempts() async throws {
         let unusable = "I will not write that."
-        let attempts = SampleSnippetConfig.defaultAttemptLimit
+        let attempts = Self.attemptLimit
         let (_, withGenerator) = try Self.toolWithScriptedGenerator(
             replies: Array(repeating: unusable, count: attempts))
         let (_, withoutGenerator) = try Self.toolWithScriptedGenerator(replies: nil)
@@ -348,7 +354,8 @@ struct SearchToolsToolTests {
         let tool = SearchToolsTool(
             searcher: searcher,
             limit: surface.entries.count,
-            sample: SampleSnippetConfig(model: sampleModel, interpreter: JSCInterpreter())
+            sample: SampleSnippetConfig(
+                model: sampleModel, interpreter: JSCInterpreter(), attemptLimit: Self.attemptLimit)
         )
 
         let feedback = try await tool.call(arguments: SearchToolsArguments(task: "something no tool does"))
@@ -361,7 +368,7 @@ struct SearchToolsToolTests {
     func productionInitializerLeavesSampleGenerationOff() async throws {
         let registry = try MultiTool.Builder(mode: .open).addTool(CitiesTool()).buildRegistry()
 
-        let tool = try SearchToolsTool(registry: registry, selection: nil, sampleModel: nil)
+        let tool = try SearchToolsTool(registry: registry, selection: nil, sample: nil)
         let feedback = try await tool.call(arguments: SearchToolsArguments(task: "trip cities"))
 
         #expect(feedback.contains(SearchToolsTool.writeSnippetInstruction))
@@ -393,7 +400,9 @@ struct SearchToolsToolTests {
         let registry = try MultiTool.Builder(mode: .open).addTool(CitiesTool()).addTool(TempTool()).buildRegistry()
         let entry = try #require(registry.surface.entries.first { $0.path == "getCities" })
         let failing = ScriptedLanguageModel(answers: [.failure(Self.sessionFailure)])
-        let tool = try SearchToolsTool(registry: registry, selection: nil, sampleModel: failing)
+        let tool = try SearchToolsTool(
+            registry: registry, selection: nil,
+            sample: SampleSnippetConfig(model: failing, attemptLimit: Self.attemptLimit))
         let withoutGenerator = try SearchToolsTool(registry: registry, selection: nil)
         let arguments = SearchToolsArguments(task: Self.sampleTask)
 

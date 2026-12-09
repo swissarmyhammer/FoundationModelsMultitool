@@ -182,9 +182,9 @@ struct UnknownToolHintLiveTests {
                 let resolution = try #require(
                     await UnknownToolHint.hint(
                         message: unknownPathMessage(for: imagined.imaginedPath),
-                        snippet: unknownPathSnippet(for: imagined.imaginedPath),
                         surface: surface.registry.surface,
-                        searcher: surface.hintSearcher
+                        searcher: surface.hintSearcher,
+                        hasDiscovery: true
                     )
                 )
                 let namedInText = catalogPaths(in: resolution.text)
@@ -205,19 +205,6 @@ struct UnknownToolHintLiveTests {
 /// - Returns: the message text `UnknownToolHint` scans.
 private func unknownPathMessage(for imaginedPath: String) -> String {
     "TypeError: tools.\(imaginedPath) is not a function"
-}
-
-/// The `runCode` snippet that called a wrong `tools.*` path and nothing else.
-///
-/// It names no real path on purpose. `UnknownToolHint` reads the snippet to
-/// decide the closing directive, and a snippet that also reached for a real
-/// entry proves the model already holds real names — a different case, and one
-/// this suite does not drive.
-///
-/// - Parameter imaginedPath: the path the snippet called.
-/// - Returns: the snippet source, without the `tools.*` glue preamble.
-private func unknownPathSnippet(for imaginedPath: String) -> String {
-    "const answer = await tools.\(imaginedPath)();"
 }
 
 /// Holds one resolved hint to naming only tools the surface really defines,

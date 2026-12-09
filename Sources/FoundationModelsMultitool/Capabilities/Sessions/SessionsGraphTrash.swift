@@ -29,7 +29,7 @@ struct SessionsGraphRestoreInput: Codable, Sendable {
     let id: ToolkitID
 }
 
-/// The `EmptyTrashInput` input object of `Mutation.emptyTrash`.
+/// The `EmptyTrashSessionsInput` input object of `Mutation.emptyTrash`.
 struct SessionsGraphEmptyTrashInput: Codable, Sendable {
     /// The sessions in the Trash to delete, or `nil` for each one.
     let ids: [ToolkitID]?
@@ -144,7 +144,7 @@ extension SessionsGraphAPI {
         .description("The session in the Trash to restore.")
     }
 
-    /// The `EmptyTrashInput` input object.
+    /// The `EmptyTrashSessionsInput` input object.
     ///
     /// - Returns: The input object.
     static func emptyTrashInput() -> SchemaType {

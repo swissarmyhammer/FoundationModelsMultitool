@@ -127,14 +127,14 @@ extension MultiTool {
         /// `isDirectMode`'s exact semantics.
         ///
         /// It names every tool that
-        /// `makeSessionTools(selection:embedder:sampleModel:)` mounts, so
+        /// `makeSessionTools(selection:embedder:sample:)` mounts, so
         /// the list agrees with the array a host actually receives, in every
         /// mode. No `wait` tool is in either list: a settled background run
         /// comes back to the session as mail.
         ///
         /// The order is not the mount order, and this property is not the
         /// place to learn one — see
-        /// `makeSessionTools(selection:embedder:sampleModel:)`, which owns it.
+        /// `makeSessionTools(selection:embedder:sample:)`, which owns it.
         public var affordances: [String] {
             isDirectMode
                 ? [MultiTool.runCodePath, MultiTool.graphQLPath]
@@ -214,31 +214,29 @@ extension MultiTool {
         ///     session embeds the catalog again (the two searchers of one
         ///     session share one embed), and this call writes one
         ///     `catalog embedding not shared` log record.
-        ///   - sampleModel: the model that writes the runnable sample snippet
-        ///     of `searchTools`, or `nil` (the default) to leave sample
-        ///     generation unconfigured, so `searchTools` answers with
-        ///     signatures alone exactly as it always has. It must also be a
-        ///     model that is not the model of the session that mounts these
-        ///     tools — see ``SampleSnippetConfig/model``. Unused in direct
-        ///     mode.
+        ///   - sample: how `searchTools` writes its runnable sample snippet —
+        ///     the model and the count of attempts that the host gives — or
+        ///     `nil` (the default) to leave sample generation unconfigured, so
+        ///     `searchTools` answers with signatures alone exactly as it
+        ///     always has. Its model must also be a model that is not the
+        ///     model of the session that mounts these tools — see
+        ///     ``SampleSnippetConfig/model``. Unused in direct mode.
         /// - Returns: `searchTools`, `runCode` and `graphql` — or `runCode` and
         ///   `graphql` in direct mode, which takes discovery away but not the
         ///   background.
         /// - Throws: whatever
-        ///   `SearchToolsTool.init(registry:selection:embedder:limit:sampleModel:)`
+        ///   `SearchToolsTool.init(registry:selection:embedder:limit:sample:)`
         ///   throws.
         public func makeSessionTools(
             selection: SearchToolsTool.SelectionFactory?,
             embedder: (any PooledEmbedding)? = nil,
-            sampleModel: (any LanguageModel)? = nil
+            sample: SampleSnippetConfig? = nil
         ) throws -> [any Tool] {
-            try makeSessionToolsAndStaging(
-                selection: selection, embedder: embedder, sampleModel: sampleModel
-            ).tools
+            try makeSessionToolsAndStaging(selection: selection, embedder: embedder, sample: sample).tools
         }
 
         /// Builds the tools a host mounts on its session, exactly as
-        /// ``makeSessionTools(selection:embedder:sampleModel:)`` does, and
+        /// ``makeSessionTools(selection:embedder:sample:)`` does, and
         /// vends beside them the `RegistryStaging` a refresher stages a rebuilt
         /// registry on.
         ///
@@ -258,18 +256,17 @@ extension MultiTool {
         /// ambiguous, and every caller of the old method writes exactly that.
         ///
         /// - Parameters:
-        ///   - selection: see ``makeSessionTools(selection:embedder:sampleModel:)``.
-        ///   - embedder: see ``makeSessionTools(selection:embedder:sampleModel:)``.
-        ///   - sampleModel: see
-        ///     ``makeSessionTools(selection:embedder:sampleModel:)``.
+        ///   - selection: see ``makeSessionTools(selection:embedder:sample:)``.
+        ///   - embedder: see ``makeSessionTools(selection:embedder:sample:)``.
+        ///   - sample: see ``makeSessionTools(selection:embedder:sample:)``.
         /// - Returns: the tools in mount order, and the staging half of the
         ///   holder they share.
-        /// - Throws: what ``makeSessionTools(selection:embedder:sampleModel:)``
+        /// - Throws: what ``makeSessionTools(selection:embedder:sample:)``
         ///   throws.
         public func makeSessionToolsAndStaging(
             selection: SearchToolsTool.SelectionFactory?,
             embedder: (any PooledEmbedding)? = nil,
-            sampleModel: (any LanguageModel)? = nil
+            sample: SampleSnippetConfig? = nil
         ) throws -> (tools: [any Tool], staging: any RegistryStaging) {
             CatalogEmbedding.reportIfNotShared(embedder)
             // No `wait` tool in either mode. A wait inside a submission holds
@@ -293,10 +290,7 @@ extension MultiTool {
                             selection: try SearchToolsTool.makeSelection(
                                 selection, ids: surface.entries.map(\.path))),
                         embedder: embedder)))
-            let searchTools = SearchToolsTool(
-                holder: holder,
-                sample: SearchToolsTool.makeSample(model: sampleModel)
-            )
+            let searchTools = SearchToolsTool(holder: holder, sample: sample)
             // The same instance both ways in: mounted for the model to call
             // directly, and bound as `tools.searchTools` for a snippet that
             // reaches for it mid-run. One instance means one selection tier and
@@ -366,7 +360,7 @@ public struct RunCodeArguments {
 /// `Tool` that wraps other, in-process `Tool`s and exposes them to the model
 /// as a callable code API.
 ///
-/// Mount through `Registry.makeSessionTools(selection:embedder:sampleModel:)`
+/// Mount through `Registry.makeSessionTools(selection:embedder:sample:)`
 /// rather than assembling the array by hand. That call puts `searchTools`
 /// ahead of `runCode`, which is the order this package's whole
 /// search-then-call premise depends on, and it drops `searchTools` under
@@ -415,7 +409,7 @@ public struct MultiTool: GraphQLEndpointTool {
     /// applied.
     ///
     /// A host builds the tools of a sub-agent run, fresh or restored, with
-    /// `currentRegistry.makeSessionTools(selection:embedder:sampleModel:)`.
+    /// `currentRegistry.makeSessionTools(selection:embedder:sample:)`.
     /// Then the sub-agent sees the catalog that the root session has now. A
     /// registry that the host kept from build time does not have the MCP
     /// catalog changes. A staged registry that no boundary has applied is not
@@ -451,28 +445,23 @@ public struct MultiTool: GraphQLEndpointTool {
     ///
     /// A tool made here swaps alone: `stage(_:)` and `submissionWillBegin()` reach
     /// its holder, and no `searchTools` shares it. A host that mounts both
-    /// uses `Registry.makeSessionToolsAndStaging(selection:embedder:sampleModel:)`,
+    /// uses `Registry.makeSessionToolsAndStaging(selection:embedder:sample:)`,
     /// which gives the two one holder.
     ///
     /// - Parameters:
     ///   - registry: the catalog + live tool instances to expose as
     ///     `tools.*`.
-    ///   - configuration: see ``init(holder:configuration:interpreter:searchTools:depth:enclosingRun:)``.
-    ///   - interpreter: see ``init(holder:configuration:interpreter:searchTools:depth:)``.
-    ///     This interpreter runs the outer snippet and also each nested
-    ///     `tools.runCode` snippet. Thus it can get two runs at the same time:
-    ///     a nested run starts while the outer run waits for it. Each run must
-    ///     get a new sandbox. `JSCInterpreter` keeps no state between runs,
-    ///     and it runs each run on its own job queue.
+    ///   - configuration: see ``init(holder:configuration:interpreter:searchTools:)``.
+    ///   - interpreter: see ``init(holder:configuration:interpreter:searchTools:)``.
+    ///     Each run must get a new sandbox. `JSCInterpreter` keeps no state
+    ///     between runs, and it runs each run on its own job queue.
     ///   - searchTools: the mounted discovery tool a snippet reaches as
     ///     `tools.searchTools`. Defaults to `nil`, which binds no such path.
-    ///   - depth: see ``init(holder:configuration:interpreter:searchTools:depth:)``.
     public init(
         registry: Registry,
         configuration: MultiToolConfiguration = .default,
         interpreter: (any Interpreter)? = nil,
-        searchTools: (any Tool)? = nil,
-        depth: Int = 0
+        searchTools: (any Tool)? = nil
     ) {
         self.init(
             holder: RegistryHolder(
@@ -482,8 +471,7 @@ public struct MultiTool: GraphQLEndpointTool {
                         bindsSearchTools: searchTools != nil, discovery: .none, embedder: nil))),
             configuration: configuration,
             interpreter: interpreter,
-            searchTools: searchTools,
-            depth: depth
+            searchTools: searchTools
         )
     }
 
@@ -503,31 +491,19 @@ public struct MultiTool: GraphQLEndpointTool {
     ///     tool-level timeout (``timeout(from:)``), and it cancels the run.
     ///   - searchTools: the mounted discovery tool a snippet reaches as
     ///     `tools.searchTools`. Defaults to `nil`, which binds no such path —
-    ///     `Registry.makeSessionTools(selection:embedder:sampleModel:)` passes the
+    ///     `Registry.makeSessionTools(selection:embedder:sample:)` passes the
     ///     instance it mounts so both doors share one configuration.
-    ///   - depth: how many enclosing `tools.runCode` calls this run sits
-    ///     inside. Defaults to `0`, the depth of a run the model started;
-    ///     ``maxRunCodeDepth`` is where nesting stops.
-    ///   - enclosingRun: the run whose `tools.runCode` call this tool serves,
-    ///     or `nil` for a tool the model calls. Defaults to `nil`.
-    ///   - fullTexts: the store of the full texts. Defaults to a new store. A
-    ///     nested run gets the store of the outer run.
     init(
         holder: RegistryHolder,
         configuration: MultiToolConfiguration = .default,
         interpreter: (any Interpreter)? = nil,
-        searchTools: (any Tool)? = nil,
-        depth: Int = 0,
-        enclosingRun: EnclosingRun? = nil,
-        fullTexts: FullTextStore = FullTextStore()
+        searchTools: (any Tool)? = nil
     ) {
         self.holder = holder
-        self.fullTexts = fullTexts
+        self.fullTexts = FullTextStore()
         self.configuration = configuration
         self.interpreter = interpreter ?? JSCInterpreter()
         self.searchTools = searchTools
-        self.depth = depth
-        self.enclosingRun = enclosingRun
     }
 
     /// The full text of each result that the budget of the model cut. Each copy
@@ -546,53 +522,6 @@ public struct MultiTool: GraphQLEndpointTool {
     /// The same instance the session mounts as its own tool, so a snippet and
     /// the model's direct call share one selection tier and one sample generator.
     private let searchTools: (any Tool)?
-
-    /// How many enclosing `tools.runCode` calls this run sits inside.
-    ///
-    /// `0` for a run the model started. Each nested call runs at one deeper,
-    /// and ``maxRunCodeDepth`` is where nesting stops. Internal, because
-    /// `timeout(from:)` in `MultiTool+Background.swift` reads it: a nested run
-    /// states no clock of its own.
-    let depth: Int
-
-    /// How deeply `tools.runCode` may nest before a call is refused.
-    ///
-    /// A snippet composing a nested run needs one level; a nested run that
-    /// itself composes needs two. Three leaves room for that and still bounds
-    /// a snippet that recurses without a base case, which would otherwise
-    /// spend the whole time limit of the run before returning anything.
-    static let maxRunCodeDepth = 3
-
-    /// What a nested `tools.runCode` run gets from the run that called it.
-    ///
-    /// The host function of `tools.runCode` runs in a `Task` that the promise
-    /// pump of the interpreter starts outside each task tree, thus the nested
-    /// run cannot read the ambient `ToolContext` (see `RunBinding`). Without
-    /// the binding of the outer run, an inner call of the nested snippet runs
-    /// with no session: the engine does not mount it, and its events do not
-    /// reach the session.
-    ///
-    /// A snippet reads the nested result as a value, thus the nested result
-    /// carries no notice. The nested run records its unawaited inner calls
-    /// into the record of the outer run, and the result of the run the model
-    /// started names them (see ``PendingInnerCalls``).
-    struct EnclosingRun: Sendable {
-        /// The captured session binding of the outer run, or `nil` when that
-        /// run has no session.
-        let binding: RunBinding?
-
-        /// The record of the outer run that names each inner call that ended
-        /// after the code of its snippet ended.
-        let pendingCalls: PendingInnerCalls
-
-        /// The record of the outer run that tells the missing output of the
-        /// commands.
-        let outputLosses: OutputLossRecord
-    }
-
-    /// The run whose `tools.runCode` call this tool serves, or `nil` for a
-    /// tool the model calls.
-    private let enclosingRun: EnclosingRun?
 
     /// Runs `arguments.code` against `tools.*` and renders the outcome.
     ///
@@ -636,8 +565,7 @@ public struct MultiTool: GraphQLEndpointTool {
                 in: context?.modelTextBudget, keepingFullTextsIn: fullTexts)
             // The model still gets the text as the output of the call. The
             // report only changes the outcome of the terminal event of the
-            // run. A nested run does not come here: the snippet that started
-            // it gets its failure as an exception that it can catch.
+            // run.
             if answer.isFailure { context?.reportFailure(value: .string(rendered)) }
             return rendered
         }
@@ -646,11 +574,9 @@ public struct MultiTool: GraphQLEndpointTool {
     /// Runs `arguments.code` inside the span of one `runCode` call, and gives
     /// the answer to its reader.
     ///
-    /// The reader decides the form of the answer. The model reads a text that
-    /// fits in the budget of the host (``call(arguments:)``). A snippet that
-    /// called `tools.runCode` reads the value itself, with no limit (see
-    /// ``makeNestedRunCodeHostFunction(over:enclosedBy:)``). The span has the
-    /// size of the full text of the answer, for each reader.
+    /// The reader decides the form of the answer: the model reads a text that
+    /// fits in the budget of the host (``call(arguments:)``). The span has the
+    /// size of the full text of the answer.
     ///
     /// - Parameters:
     ///   - arguments: the snippet to run.
@@ -664,7 +590,7 @@ public struct MultiTool: GraphQLEndpointTool {
         // ambient `ToolContext`, thus no completion token.
         let completionToken = ToolContext.current?.completionToken
         return try await MultitoolTelemetry.traced(
-            .runCode, attributes: [.toolName: name, .depth: depth, .completionToken: completionToken]
+            .runCode, attributes: [.toolName: name, .completionToken: completionToken]
         ) { span in
             // A snippet that binds its own `tools` hides the namespace; its
             // namespace calls run on `globalThis.tools` (see `ShadowedTools`).
@@ -677,18 +603,14 @@ public struct MultiTool: GraphQLEndpointTool {
         }
     }
 
-    /// Adds a note about the snippet text to the answer of a run that the
-    /// model started.
-    ///
-    /// A nested run gets no note: its reader is a snippet, and not the model
-    /// that can write its next snippet in a better form.
+    /// Adds a note about the snippet text to the answer of a run.
     ///
     /// - Parameters:
     ///   - note: the note.
     ///   - answer: the answer of the run.
-    /// - Returns: the answer, with the note when the model reads it.
+    /// - Returns: the answer, with the note.
     private func noting(_ note: String, in answer: SnippetAnswer) -> SnippetAnswer {
-        enclosingRun == nil ? answer.adding(note: note) : answer
+        answer.adding(note: note)
     }
 
     /// Runs one `runCode` call, inside the span that
@@ -711,20 +633,18 @@ public struct MultiTool: GraphQLEndpointTool {
         // where the session's ambient `ToolContext` is still reachable. Every
         // `tools.*` call below runs in a `Task` the interpreter's promise pump
         // starts from a JSC callback, outside every task tree, where
-        // `ToolContext.current` is `nil` — see `RunBinding`. A nested run
-        // takes the binding of the outer run for that reason (see
-        // ``EnclosingRun``).
-        let binding = runBinding
-        // Read from the binding, thus a nested run gets the user presence of
-        // the outer run. A headless session gets no `elicit` global, and its
-        // `docs()` does not declare one (see `MultiTool+SandboxGlobals.swift`).
+        // `ToolContext.current` is `nil` — see `RunBinding`.
+        let binding = RunBinding.ambient(settlingWithin: configuration.inlineSettleGrace)
+        // Read from the binding. A headless session gets no `elicit` global,
+        // and its `docs()` does not declare one (see
+        // `MultiTool+SandboxGlobals.swift`).
         let asksUser = Self.asksUser(binding)
         // A snippet that only stands by while other background work of the
         // session is still going is the model's way of waiting: answer it
         // with what still runs and a request for a status, not with a value
         // that invites the next call (SWE-bench run bench24-1023b — see
         // `standbyAnswer(for:)`).
-        if let binding, enclosingRun == nil, Self.isStandbySnippet(arguments.code) {
+        if let binding, Self.isStandbySnippet(arguments.code) {
             let open = await Self.otherBackgroundCalls(in: binding.context)
             if !open.isEmpty { return SnippetAnswer(.text(Self.standbyAnswer(for: open))) }
         }
@@ -746,17 +666,15 @@ public struct MultiTool: GraphQLEndpointTool {
         // One record per invocation, once more: it names the inner `tools.*`
         // calls of *this* run that ended after the snippet code ended, so the
         // result of this run tells the model not to run them again (see
-        // ``PendingInnerCalls``). A nested run uses the record of the outer
-        // run, because only the outer result reaches the model (see
-        // ``EnclosingRun``).
-        let pendingCalls = enclosingRun?.pendingCalls ?? PendingInnerCalls()
+        // ``PendingInnerCalls``).
+        let pendingCalls = PendingInnerCalls()
         // One record per invocation, for the reason of `pendingCalls`: it keeps
         // the commands whose output *this* run read, thus the result tells the
         // missing output also when the snippet returned only a text (see
         // ``OutputLossRecord``).
-        let outputLosses = enclosingRun?.outputLosses ?? OutputLossRecord(endedRuns: endedRuns)
-        // One mark per invocation, also for a nested run: it records when the
-        // code of *this* snippet ended (see ``SnippetEndMark``).
+        let outputLosses = OutputLossRecord(endedRuns: endedRuns)
+        // One mark per invocation: it records when the code of *this* snippet
+        // ended (see ``SnippetEndMark``).
         let snippetEnd = SnippetEndMark()
         // One record per invocation, once more: it holds the inner `tools.*`
         // calls of *this* run that are in flight, so the cancellation of this
@@ -790,7 +708,7 @@ public struct MultiTool: GraphQLEndpointTool {
         // snippet went on to do.
         await notices?.flush()
         // A later snippet can read the answer of this run with `status(token)`.
-        if enclosingRun == nil, let token = binding?.context.completionToken { outputLosses.keep(asRun: token) }
+        if let token = binding?.context.completionToken { outputLosses.keep(asRun: token) }
         let outputLossNotice = await outputLosses.notice()
         // A lost inner call makes the outcome of this whole run unknowable,
         // whatever the snippet returned or threw, so it is thrown ahead of
@@ -813,8 +731,7 @@ public struct MultiTool: GraphQLEndpointTool {
             // A snippet that does not parse never ran, thus one small repair
             // that makes it parse can run with nothing counted twice (see
             // `SnippetRepair`). The repaired code parses, thus it is never
-            // repaired again. A snippet reads the value of a nested run, thus
-            // only a run the model started carries the note.
+            // repaired again.
             if (try? interpreter.checkSyntax(of: arguments.code)) == nil,
                 let repaired = SnippetRepair.repair(
                     arguments.code,
@@ -865,7 +782,7 @@ public struct MultiTool: GraphQLEndpointTool {
             // not await, and the run waited for that call to end. The notice
             // comes last, after the repair directive, so the model repairs the
             // snippet and does not run that call again.
-            let closing = [repair, modelNotice(outputLossNotice), modelNotice(pendingCalls.notice)]
+            let closing = [repair, outputLossNotice, pendingCalls.notice]
                 .compactMap { $0 }.joined(separator: "\n\n")
             // The errors the tool calls returned come before the hint: they
             // are most often the cause of the JS error (planner24
@@ -876,27 +793,8 @@ public struct MultiTool: GraphQLEndpointTool {
         }
     }
 
-    /// The captured session binding of this run, or `nil` when it has none.
-    ///
-    /// A run the model started reads the ambient context; a nested run takes
-    /// the binding of the outer run (see ``EnclosingRun``). Read this only at
-    /// the top of ``call(arguments:)``, for the reason
-    /// `RunBinding.ambient(settlingWithin:)` gives.
-    private var runBinding: RunBinding? {
-        guard let enclosingRun else {
-            return RunBinding.ambient(settlingWithin: configuration.inlineSettleGrace)
-        }
-        return enclosingRun.binding
-    }
-
     /// The in-band notice this run's rendered result closes with, or `nil`
     /// when it closes with the value alone.
-    ///
-    /// Only a run the model started carries one. A nested `tools.runCode`
-    /// result is read by a *snippet*, as a value, thus a sentence beside it has
-    /// no reader. A nested run
-    /// records its unawaited inner calls into `pendingCalls` of the outer
-    /// run, thus the outer result names them (see ``EnclosingRun``).
     ///
     /// The notice of `pendingCalls` comes last: it tells the model what not to
     /// do next, and the model reads the last line just before it acts.
@@ -914,19 +812,8 @@ public struct MultiTool: GraphQLEndpointTool {
         from ledger: ToolReturnLedger, telling outputLossNotice: String?, naming pendingCalls: PendingInnerCalls,
         for returnValue: InterpreterValue
     ) -> String? {
-        guard depth == 0 else { return nil }
         let notices = [ledger.notice(forReturnValue: returnValue), outputLossNotice, pendingCalls.notice].compactMap { $0 }
         return notices.isEmpty ? nil : notices.joined(separator: "\n\n")
-    }
-
-    /// The notice of a record of this run, or `nil` when there is none or this
-    /// run is nested — for the reason
-    /// ``runNotice(from:telling:naming:for:)`` gives.
-    ///
-    /// - Parameter notice: the notice of the record.
-    /// - Returns: the notice, or `nil`.
-    private func modelNotice(_ notice: String?) -> String? {
-        depth == 0 ? notice : nil
     }
 
     // MARK: - Running the snippet
@@ -1094,9 +981,10 @@ public struct MultiTool: GraphQLEndpointTool {
     ///
     /// Each live tool's binding carries that tool's own `journalOp`, so a verb
     /// registered under a noun journals the `"verb noun"` pair. `searchTools`
-    /// and the nested `runCode` are session-level operations that no noun was
-    /// registered under, so each keeps the engine's own default of stamping
-    /// `op` with the tool's name.
+    /// is a session-level operation that no noun was registered under, so it
+    /// keeps the engine's own default of stamping `op` with the tool's name.
+    /// `tools.runCode` is no inner call: its binding refuses each call, and
+    /// goes into no record (see ``makeRunCodeRefusal()``).
     ///
     /// - Parameters:
     ///   - bundle: the bundle this run read at its start, whose `liveTools`
@@ -1115,7 +1003,8 @@ public struct MultiTool: GraphQLEndpointTool {
         let scope = MultitoolTelemetry.Scope.current
         let logger = scope.logger
         // The check of the host (card ^drzap7y). A tool checks its final arguments in `ToolInvoker`, just before it
-        // runs; the nested `runCode` checks its code here. `InnerCallCheckTests` calls each path of the registry.
+        // runs. `tools.runCode` runs nothing, so no check sees it. `InnerCallCheckTests` calls each path of the
+        // registry.
         let check = bundle.registry.innerCallCheck
         let gate: @Sendable (InnerCallName) -> InnerCallGate? = { callName in
             check.map { InnerCallGate(check: $0, callName: callName, logger: logger) }
@@ -1156,19 +1045,9 @@ public struct MultiTool: GraphQLEndpointTool {
         }
         functions.append(
             Self.makeGraphQLHostFunction(over: bundle, binding: binding, gate: gate, logger: logger))
-        let runCodeCallName = InnerCallName(path: Self.runCodePath, tool: name, op: name, identifierField: nil)
-        functions.append(
-            (
-                runCodeCallName,
-                InnerCallGate.checking(
-                    makeNestedRunCodeHostFunction(
-                        over: bundle, enclosedBy: EnclosingRun(
-                            binding: binding, pendingCalls: records.pendingCalls, outputLosses: records.outputLosses)),
-                    with: gate(runCodeCallName))
-            ))
         return functions.map { callName, function in
             scope.bind(Self.recording(function, named: callName, into: records))
-        }
+        } + [Self.makeRunCodeRefusal()]
     }
 
     /// The binding of `tools.graphql`: the model tool `graphql` over the
@@ -1349,28 +1228,38 @@ public struct MultiTool: GraphQLEndpointTool {
         return (1...codeLines).contains(mapped) ? mapped : nil
     }
 
-    /// The error `tools.runCode` throws when a snippet nests past
-    /// ``maxRunCodeDepth``.
+    /// The corrective that a snippet gets for a call of `tools.runCode`: the
+    /// decision of the user (2026-12-07), "No nesting". A snippet does the
+    /// whole work itself, thus no depth of a nesting needs a limit.
+    static let nestedRunCodeRefusal =
+        "A snippet cannot call tools.runCode. Write the whole work in this one snippet, "
+        + "and call the tools.* functions directly."
+
+    /// The error of a call of `tools.runCode` in a snippet.
     ///
     /// `JSCInterpreter.install` turns a thrown Swift error into a JS exception
     /// the renderer then hands back as a repairable error, so its text is
     /// written as the repair instruction the model reads.
-    struct NestedRunCodeDepthExceeded: Error, CustomStringConvertible {
-        /// The nesting depth that was exceeded.
-        let limit: Int
-
+    struct NestedRunCodeRefused: Error, CustomStringConvertible {
         /// The repair instruction handed back to the model.
-        var description: String {
-            "tools.runCode nests at most \(limit) deep, and this call is deeper. Write the "
-                + "remaining work inline in this snippet instead of nesting another runCode."
+        var description: String { MultiTool.nestedRunCodeRefusal }
+    }
+
+    /// The binding of `tools.runCode` in a snippet: it refuses each call, runs
+    /// nothing, and goes into no record of the run.
+    ///
+    /// The path stays bound, thus the model gets the corrective, and not the
+    /// hint of a path that does not exist.
+    ///
+    /// - Returns: The binding.
+    private static func makeRunCodeRefusal() -> AsyncHostFunction {
+        AsyncHostFunction(name: runCodeHostName) { _ in
+            throw NestedRunCodeRefused()
         }
     }
 
     /// The field ``searchToolsPath`` reads its query from.
     static let searchToolsTaskField = "task"
-
-    /// The field ``runCodePath`` reads its snippet from.
-    static let runCodeSnippetField = "code"
 
     /// Wraps a bare scalar argument into the single-field object a `Tool`'s
     /// `@Generable` arguments decode from.
@@ -1390,112 +1279,6 @@ public struct MultiTool: GraphQLEndpointTool {
             return arguments
         default:
             return [.object([field: first])] + arguments.dropFirst()
-        }
-    }
-
-    /// Reads the snippet out of a `tools.runCode` argument list.
-    ///
-    /// Accepts the bare string a model writes first, and the object form the
-    /// generated signatures otherwise teach, under either `code` or `snippet`.
-    /// Answers `nil` when no argument carries one.
-    private static func snippetArgument(_ arguments: [InterpreterValue]) -> String? {
-        switch arguments.first {
-        case .string(let snippet):
-            return snippet
-        case .object(let fields):
-            for key in [runCodeSnippetField, "snippet"] {
-                if case .string(let snippet)? = fields[key] { return snippet }
-            }
-            return nil
-        default:
-            return nil
-        }
-    }
-
-    /// The error `tools.runCode` throws when a nested run did not settle on a
-    /// plain value.
-    ///
-    /// Carries the nested run's own rendered text, so whatever it says — a
-    /// repairable error, console output — reaches the snippet that asked
-    /// for it rather than being flattened into "something went wrong".
-    ///
-    /// The text is complete. When the outer snippet does not catch this error,
-    /// its text is the error text of the outer run, and the answer of the outer
-    /// run fits in the budget of the model.
-    struct NestedRunCodeFailed: Error, CustomStringConvertible {
-        /// The nested run's rendered output.
-        let rendered: String
-
-        /// The nested output, handed to the snippet unchanged.
-        var description: String { rendered }
-    }
-
-    /// Builds the host function behind `tools.runCode` — one nested snippet
-    /// run, one level deeper than this one.
-    ///
-    /// Refuses past ``maxRunCodeDepth`` rather than recursing further, so a
-    /// snippet with no base case ends with a repairable error naming the
-    /// limit instead of spending the run's whole time budget.
-    ///
-    /// The nested run gets a holder of its own over `bundle`, the bundle
-    /// this run read at its start, so a nested snippet resolves the same
-    /// surface as the snippet that started it: a swap at the submission boundary
-    /// reaches neither of them.
-    ///
-    /// The nested run also gets `enclosingRun`, so its inner calls reach the
-    /// session of this run, and its pending inner calls are named in the
-    /// result of the run the model started (see ``EnclosingRun``).
-    ///
-    /// The nested run also gets the interpreter of this run. An interpreter
-    /// keeps no state from one run to the next (each run gets a fresh
-    /// sandbox), thus the nested snippet runs as it did on a new
-    /// `JSCInterpreter`. A test that gives this tool an interpreter of its
-    /// own thus also sees the nested snippets.
-    ///
-    /// The outer snippet gets the value that the nested snippet returned, with
-    /// no text between them and no limit. Only the result of the outermost
-    /// run goes to the model, thus only that result has a limit (task
-    /// `^f06gyk4`).
-    ///
-    /// - Parameters:
-    ///   - bundle: the bundle this run read at its start.
-    ///   - enclosingRun: what the nested run gets from this run.
-    private func makeNestedRunCodeHostFunction(
-        over bundle: RegistryBundle, enclosedBy enclosingRun: EnclosingRun
-    ) -> AsyncHostFunction {
-        let depth = depth
-        let nested = MultiTool(
-            holder: RegistryHolder(current: bundle),
-            configuration: configuration,
-            interpreter: interpreter,
-            searchTools: searchTools,
-            depth: depth + 1,
-            enclosingRun: enclosingRun,
-            fullTexts: fullTexts
-        )
-        return AsyncHostFunction(name: Self.runCodeHostName) { arguments in
-            guard depth + 1 < Self.maxRunCodeDepth else {
-                throw NestedRunCodeDepthExceeded(limit: Self.maxRunCodeDepth)
-            }
-            guard let snippet = Self.snippetArgument(arguments) else {
-                throw ToolInvokerError(
-                    kind: .missingRequiredField,
-                    field: Self.runCodeSnippetField,
-                    message: "tools.runCode takes the JavaScript snippet to run — either as a string, "
-                        + "`tools.runCode(\"return 1;\")`, or as `tools.runCode({ code: \"return 1;\" })`."
-                )
-            }
-            // A nested run hands back a *value*, not the text an outer caller
-            // would read: `await tools.runCode("return 1 + 1;")` is 2, not
-            // "2". An answer with no bare value — a repairable error, or a
-            // result with console output — is thrown instead, so the snippet
-            // sees a catchable exception carrying the nested run's own
-            // diagnostics rather than a string it has to parse.
-            let answer = try await nested.run(RunCodeArguments(code: snippet)) { $0 }
-            guard let value = answer.bareValue else {
-                throw NestedRunCodeFailed(rendered: answer.wholeText)
-            }
-            return value
         }
     }
 
@@ -1608,10 +1391,8 @@ public struct MultiTool: GraphQLEndpointTool {
     /// enumerates that set and pins it against README).
     static let searchToolsHostName = "__searchTools"
 
-    /// The `tools.*` path — and the host-function name behind it — a snippet
-    /// reaches a nested `runCode` by.
-    ///
-    /// Recursion, bounded by ``maxRunCodeDepth``.
+    /// The `tools.*` path of `runCode` in a snippet. Its binding refuses each
+    /// call (see ``makeRunCodeRefusal()``).
     static let runCodePath = "runCode"
 
     /// The flat global ``runCodePath``'s binding installs under.
@@ -1984,7 +1765,10 @@ public struct MultiTool: GraphQLEndpointTool {
         guard !suggestions.isEmpty else {
             return "Unknown tool \"\(name)\". \(UnknownToolHint.generalAnswer(hasDiscovery: hasDiscovery))"
         }
+        let rest = UnknownToolHint.restLine(
+            hiding: knownPaths.count - suggestions.count, inGroup: nil, hasDiscovery: hasDiscovery)
         return "Unknown tool \"\(name)\". Did you mean: \(suggestions.joined(separator: ", "))?"
+            + (rest.map { " \($0)" } ?? "")
     }
 
     /// The entry that `name` calls through a bound row of ``VerbSynonyms``:
@@ -2012,16 +1796,16 @@ public struct MultiTool: GraphQLEndpointTool {
     /// - Parameters:
     ///   - name: the (unknown) name `docs()` was called with.
     ///   - candidates: every known tool path to compare against.
-    ///   - limitingTo: the maximum number of suggestions to return. Defaults
-    ///     to `3`.
-    /// - Returns: up to `limitingTo` candidates, nearest first; `sorted`'s
-    ///   guaranteed stability keeps ties in `candidates`' original
-    ///   (catalog) order.
-    private static func nearestMatches(to name: String, among candidates: [String], limitingTo: Int = 3) -> [String] {
+    /// - Returns: one page of Extras `ListPaging.defaultSize` candidates at
+    ///   most, nearest first: the rule of the user that each list gives pages
+    ///   of that size (card 01M988B2M8R3ZCWRV2Z9W21DQJ). The caller says how
+    ///   many it does not show. `sorted`'s guaranteed stability keeps ties in
+    ///   `candidates`' original (catalog) order.
+    private static func nearestMatches(to name: String, among candidates: [String]) -> [String] {
         candidates
             .map { ($0, levenshteinDistance($0, name)) }
             .sorted { $0.1 < $1.1 }
-            .prefix(limitingTo)
+            .prefix(ListPaging.defaultSize)
             .map(\.0)
     }
 
@@ -2029,7 +1813,7 @@ public struct MultiTool: GraphQLEndpointTool {
     /// number of single-character insertions, deletions, or substitutions
     /// to turn one into the other. Used only to rank `docs(name)`'s
     /// near-match suggestions — not exposed beyond
-    /// `nearestMatches(to:among:limitingTo:)`.
+    /// `nearestMatches(to:among:)`.
     ///
     /// A standard two-row dynamic-programming implementation. It operates
     /// over `Character`s — extended grapheme clusters — rather than raw

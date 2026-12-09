@@ -12,74 +12,82 @@
 // **Why one watcher, and why it re-checks.** A server that changes several
 // tools at once sends several notifications back to back. The first one
 // starts one watcher; every later one advances a generation counter the
-// watcher reads back. The watcher sleeps out the coalesce window one time on
-// the injected clock, then re-lists until a whole round trip completes with
-// no new notification during it, and emits exactly one snapshot for the whole
-// burst.
+// watcher reads back. The watcher re-lists at once, and again until a whole
+// round trip completes with no new notification during it. It emits one
+// snapshot when it ends.
 //
-// **What cancellation does.** `disconnect()` cancels the watcher. A watcher
-// that finds itself cancelled after its window re-lists nothing and emits
-// nothing: there is no client to ask, and the next connect discovers afresh.
+// **The burst ends on an event, not on a time.** The source slept a
+// coalesce window of 50 ms before its first re-list, a number with no
+// source. A notification that arrives during a round trip joins the next
+// round trip, thus the end of a round trip is the event that coalesces the
+// notifications. A burst that ends after a round trip ended can start one
+// more watcher, and one more snapshot. That costs one more `tools/list`,
+// and each snapshot is whole, never a delta, thus a consumer reads the last
+// one alone.
+//
+// **What cancellation does.** `disconnect()` cancels the watcher and clears
+// its state, thus a notification on the next connection starts a watcher of
+// its own. A cancelled watcher reads the cancel before each round trip and
+// before its snapshot: it starts no more round trips and emits nothing. A
+// round trip that was open at the disconnect gets the error of the
+// disconnected client. The next connect discovers afresh.
 
 import MCP
 
 extension MCPServer {
-    /// How many milliseconds ``toolListChangedCoalesceWindow`` lasts.
-    private static let toolListChangedCoalesceWindowMilliseconds = 50
-
-    /// How long a burst of `tools/list_changed` notifications must go quiet
-    /// before `coalesceAndRelist()` re-lists — measured on `clock`, so a
-    /// virtual clock in a test exercises the whole window with no real delay.
-    private static let toolListChangedCoalesceWindow = Duration.milliseconds(
-        toolListChangedCoalesceWindowMilliseconds)
-
     /// What one inbound `notifications/tools/list_changed` reaches: advances
     /// ``toolListChangedGeneration`` and, when no watcher is running, starts
     /// one.
     ///
     /// A burst that arrives back to back starts one watcher; every further
     /// notification only advances the generation, which the running watcher
-    /// observes on its next check — so a burst of any size produces exactly
-    /// one re-list once it goes quiet.
+    /// observes at the end of its round trip — so the notifications of a
+    /// burst that arrive during a round trip produce one more round trip, and
+    /// not one each.
     func handleToolListChangedNotification() {
         toolListChangedGeneration += 1
         resumeToolListChangedGenerationWaiters()
         record(.mcpToolListChanged, level: .debug)
         guard !isCoalescingToolListChanged else { return }
         isCoalescingToolListChanged = true
-        coalescingTask = Task { await self.coalesceAndRelist() }
+        coalescingWatcherNumber += 1
+        let watcher = coalescingWatcherNumber
+        coalescingTask = Task { await self.coalesceAndRelist(as: watcher) }
     }
 
-    /// Waits out ``toolListChangedCoalesceWindow`` one time, then re-lists
-    /// until a whole round trip completes with no further notification during
-    /// it, and emits one snapshot when the last round trip succeeded.
+    /// Re-lists until a whole round trip completes with no further
+    /// notification during it, and emits one snapshot when the last round
+    /// trip succeeded. It waits on no clock.
     ///
-    /// The initial sleep catches a burst that arrives before this task even
-    /// runs; the repeat-until-stable loop catches stragglers that arrive
+    /// The repeat-until-stable loop catches the notifications that arrive
     /// DURING a round trip — a real cross-actor exchange, never zero-latency,
     /// so a concurrently arriving notification has genuine room to reach
     /// ``handleToolListChangedNotification()`` before the loop re-checks the
-    /// generation.
-    private func coalesceAndRelist() async {
-        try? await clock.sleep(for: Self.toolListChangedCoalesceWindow)
-        guard !Task.isCancelled else {
-            finishCoalescing()
-            return
-        }
-        var observedGeneration: Int
+    /// generation. A notification that arrived before this task ran is in the
+    /// generation already, thus the first round trip reads its change.
+    ///
+    /// The task reads the cancel of a `disconnect()` before each round trip
+    /// and before its snapshot: a cancelled task starts no more round trips
+    /// and emits nothing.
+    ///
+    /// - Parameter watcher: The number of this watcher —
+    ///   ``coalescingWatcherNumber`` when it started.
+    private func coalesceAndRelist(as watcher: Int) async {
+        var observedGeneration = toolListChangedGeneration
         var lastRelistSucceeded = false
         repeat {
+            guard !Task.isCancelled else { break }
             observedGeneration = toolListChangedGeneration
             lastRelistSucceeded = await relistOnce()
         } while observedGeneration != toolListChangedGeneration
-        finishCoalescing()
-        if lastRelistSucceeded {
+        finishCoalescing(of: watcher)
+        if lastRelistSucceeded, !Task.isCancelled {
             emitCatalogSnapshot()
         }
     }
 
     /// Waits until ``toolListChangedGeneration`` reached `generation` — the
-    /// event a test of the coalesce window waits on in place of a poll of
+    /// event a test of the coalescing waits on in place of a poll of
     /// the count. Returns at once when the count already reached it.
     ///
     /// A transport drop or a `disconnect()` ends the stream of notifications
@@ -120,8 +128,29 @@ extension MCPServer {
 
     /// Clears the watcher state ``handleToolListChangedNotification()`` set,
     /// so the next notification starts a new watcher — the one exit every
-    /// path of `coalesceAndRelist()` goes through.
-    private func finishCoalescing() {
+    /// path of `coalesceAndRelist(as:)` goes through.
+    ///
+    /// A watcher clears only its own state. After a `disconnect()` cleared
+    /// it, a notification on the next connection can start a new watcher
+    /// before the old one ends; the old one then leaves the state of the new
+    /// one as it is.
+    ///
+    /// - Parameter watcher: The number of the watcher that ends.
+    private func finishCoalescing(of watcher: Int) {
+        guard watcher == coalescingWatcherNumber else { return }
+        clearCoalescing()
+    }
+
+    /// Cancels the running watcher, when one runs, and clears its state: the
+    /// step of a `disconnect()` and of a cancelled connect. A notification on
+    /// the next connection then starts a watcher of its own.
+    func endCoalescing() {
+        coalescingTask?.cancel()
+        clearCoalescing()
+    }
+
+    /// Clears the watcher state: no watcher runs.
+    private func clearCoalescing() {
         isCoalescingToolListChanged = false
         coalescingTask = nil
     }

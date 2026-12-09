@@ -70,8 +70,8 @@ extension FilesGraph {
 
     /// The marks of the endpoint and of its group: the marks that the group
     /// derives from the operations of the `files` tool
-    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:)`), the marks
-    /// of ``readFields``, and the mark `read file` of each field of
+    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)`),
+    /// the marks of ``readFields``, and the mark `read file` of each field of
     /// ``contentFields``.
     ///
     /// - Parameter group: The group of the endpoint with no marks.

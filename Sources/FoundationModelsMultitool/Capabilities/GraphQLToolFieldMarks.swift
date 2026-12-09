@@ -2,8 +2,8 @@
 // `GraphQLFieldMarks`): the marks of a field whose operations a table names,
 // and the marks of a read that runs no operation of a tool.
 //
-// `GraphQLCatalogGroup.derivedFieldMarks(tool:operations:)` gives the marks of
-// the root fields of a group. This type gives the other marks: a root field
+// `GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)` gives
+// the marks of the root fields of a group. This type gives the other marks: a root field
 // that is not a field of the group (for example the old root field
 // `rollbackTimeline`), an endpoint that has no group yet, a nested field that
 // gives content, and a read with no operation. Each operation comes from the
@@ -63,10 +63,14 @@ enum GraphQLToolFieldMarks {
     ///     endpoint, of each parameter with another name, by the coordinate
     ///     of the field. Each operation of the field gets them. The default
     ///     has none.
+    ///   - selections: How the input of a field selects one operation of its
+    ///     set (`GraphQLFieldMark.selections`), by the coordinate of the
+    ///     field. A field keeps only the selections of the operations of its
+    ///     set, as `derivedFieldMarks` does. The default has none.
     /// - Returns: The mark of each field, by its coordinate.
     static func marks(
         _ operations: [String: [String]], tool: any OperationDescribing,
-        renamedParameters: [String: [String: String]] = [:]
+        renamedParameters: [String: [String: String]] = [:], selections: [String: [GraphQLInputSelection]] = [:]
     ) -> [String: GraphQLFieldMark] {
         Dictionary(
             uniqueKeysWithValues: operations.map { coordinate, opStrings in
@@ -76,6 +80,9 @@ enum GraphQLToolFieldMarks {
                     GraphQLFieldMark(
                         operations: opStrings.map { opString in
                             operation(opString, of: tool, renamedParameters: renamed)
+                        },
+                        selections: (selections[coordinate] ?? []).filter { selection in
+                            opStrings.contains(selection.op)
                         })
                 )
             })

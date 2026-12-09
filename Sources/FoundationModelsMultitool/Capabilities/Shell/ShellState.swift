@@ -397,7 +397,7 @@ actor ShellState {
     /// temporary folder of the user. All processes of the user share it, and
     /// each state has its own output folder in it.
     static var defaultDirectory: URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent(".shell", isDirectory: true)
+        UserFolder.inTemporaryFolder(named: ".shell")
     }
 
     /// Makes a `ShellState` in `preferredDirectory`, or in `defaultDirectory`
@@ -968,10 +968,6 @@ actor ShellState {
     /// of each state.
     private static let outputDirectoryName = "output"
 
-    /// The permissions of a store directory that this type makes: only the user
-    /// can use it.
-    private static let directoryMode = 0o700
-
     /// The name of the self-ignoring file the store seeds.
     private static let gitignoreFilename = ".gitignore"
 
@@ -1025,8 +1021,7 @@ actor ShellState {
     private static func prepareDirectory(_ directory: URL) throws {
         let fileManager = FileManager.default
         let existedBeforehand = fileManager.fileExists(atPath: directory.path)
-        try fileManager.createDirectory(
-            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: directoryMode])
+        try UserFolder.makePrivate(directory)
 
         do {
             let gitignore = directory.appendingPathComponent(Self.gitignoreFilename)

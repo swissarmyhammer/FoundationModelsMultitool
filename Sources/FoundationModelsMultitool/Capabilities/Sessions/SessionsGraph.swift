@@ -100,8 +100,9 @@ import Synchronization
 /// of its share is `changed` too: each share, update and stop that a tool op
 /// or a mutation makes through the sharer of the endpoint, and each id that
 /// the `shareChanges()` stream of that sharer gives. A
-/// subscription gives each change, and ends with `RESYNC_REQUIRED` when a
-/// change after its cursor is lost. The endpoint keeps the newest ``changeLogCapacity`` changes.
+/// subscription gives each change, and ends with `RESYNC_REQUIRED` when the
+/// endpoint cannot resume after its cursor. The endpoint keeps the newest
+/// change of each session, and no count (Extras `KeyedChangeLog`).
 ///
 /// Two more subscriptions follow the external sessions (D212):
 /// `Subscription.externalSessionChanges(folder:)` gives each change of the
@@ -131,12 +132,6 @@ import Synchronization
 public final class SessionsGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "sessions"
-
-    /// The number of the newest changes that the endpoint keeps: a
-    /// subscription resumes after a cursor at most this many changes old,
-    /// and a subscriber that falls this many changes behind gets
-    /// `RESYNC_REQUIRED`.
-    static let changeLogCapacity = 1024
 
     /// The other names that a call can write for the names of the schema
     /// (D86).
@@ -263,7 +258,7 @@ public final class SessionsGraph: GraphQLEndpoint {
     ///   reads.
     private init(directory: any SessionDirectory) {
         self.directory = directory
-        changes = SessionsGraphChangeFeed(directory: directory, capacity: Self.changeLogCapacity)
+        changes = SessionsGraphChangeFeed(directory: directory)
     }
 
     /// Gives the one endpoint of `directory` (EXTRAS-9 rule 1), and keeps

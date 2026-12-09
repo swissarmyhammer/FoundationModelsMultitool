@@ -505,7 +505,9 @@ struct FilesGraphAPI: API {
             Field("diff", at: \.diff)
                 .description(
                     "The unified diff from HEAD to the work tree, as git diff gives it. A side that is not UTF-8 "
-                        + "text, or a work-tree file that cannot be read, gives a 'Binary files ... differ' line.")
+                        + "text, or a work-tree file that cannot be read, gives a 'Binary files ... differ' line. "
+                        + "A region too large to align line by line shows as a whole replacement, with a 'Note:' "
+                        + "line before the file's 'diff --git' line.")
         }
         .description("One file of the work tree that differs from HEAD.")
     }

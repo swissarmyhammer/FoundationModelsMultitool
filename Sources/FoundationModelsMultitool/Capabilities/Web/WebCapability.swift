@@ -7,8 +7,8 @@
 //
 // **The capability makes the two verbs one session.** The initializer makes
 // one `WebContext` and gives it to each verb. Thus the two verbs send each
-// request through one session and one address guard, and they share one page
-// cache.
+// request through one session and one address guard, and they share the page
+// files of the session.
 //
 // **The capability is off by default.** A host that never calls
 // `MultiTool.Builder.withWeb(configuration:sessionConfiguration:)` renders no
@@ -95,7 +95,7 @@ public struct WebCapability: Capability {
         resolver: any HostResolver
     ) {
         // The one context of the session. Each verb holds it, thus the two
-        // verbs share one session, one guard and one page cache.
+        // verbs share one session, one guard and the page files of the session.
         let context = WebContext(
             configuration: configuration, sessionConfiguration: sessionConfiguration, resolver: resolver)
 

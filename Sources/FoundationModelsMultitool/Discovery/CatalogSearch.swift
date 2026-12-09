@@ -25,9 +25,29 @@ extension MetadataSearcher where Item == APISurface.Entry {
     func entries(
         forPlainText text: String, limit: Int, visible: (@Sendable (String) -> Bool)? = nil
     ) async throws -> [APISurface.Entry] {
-        guard text.contains(where: { !$0.isWhitespace }) else { return [] }
+        try await page(forPlainText: text, limit: limit, visible: visible).entries
+    }
+
+    /// Searches the catalog with a plain text, as
+    /// ``entries(forPlainText:limit:visible:)`` does, and also gives the count
+    /// of each match, so a caller that shows one page can say how many it
+    /// does not show.
+    ///
+    /// - Parameters:
+    ///   - text: the plain text.
+    ///   - limit: the maximum number of entries.
+    ///   - visible: whether an entry with a path can be in the answer, or
+    ///     `nil` for each entry. The registry applies it before the limit.
+    /// - Returns: the entries, the best one first, and the count of each
+    ///   match of the search.
+    /// - Throws: the error of the selection tier.
+    func page(
+        forPlainText text: String, limit: Int, visible: (@Sendable (String) -> Bool)? = nil
+    ) async throws -> (entries: [APISurface.Entry], total: Int) {
+        guard text.contains(where: { !$0.isWhitespace }) else { return ([], 0) }
         let query = SearchQuery(expression: .term(.init(text: text, test: .word)), timeZone: .current)
-        return try await search(query: query, limit: limit, snippetLength: nil, visible: visible).hits.map(\.item)
+        let page = try await search(query: query, limit: limit, snippetLength: nil, visible: visible)
+        return (page.hits.map(\.item), page.total)
     }
 }
 

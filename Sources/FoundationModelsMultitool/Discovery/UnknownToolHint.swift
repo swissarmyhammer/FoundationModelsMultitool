@@ -154,32 +154,36 @@ enum UnknownToolHint {
     }
 
     /// The greatest number of entries a hint names for a guess in a real group,
-    /// such as `files.raed`.
+    /// such as `files.raed`: one page of Extras `ListPaging.defaultSize`.
     ///
-    /// The guess has the right group and an almost correct verb, so the entries
-    /// that follow the best one are also near paths, and one wrong name would
-    /// send the model to a wrong tool. The number is the one this hint had when
-    /// it compared the names itself: each name brings its whole block, so the
-    /// complete order would flood the error.
-    private static let nearPathLimit = 3
+    /// The source is the rule of the user that each list gives pages of
+    /// `ListPaging.defaultSize` (card 01M988B2M8R3ZCWRV2Z9W21DQJ). The guess
+    /// has the right group and an almost correct verb, so the entries that
+    /// follow the best one are also near paths. Past the page the hint says
+    /// how many entries it does not show, and where they are
+    /// (``restLine(hiding:inGroup:hasDiscovery:)``), so the cut is never
+    /// silent.
+    private static let nearPathLimit = ListPaging.defaultSize
 
     /// The number of entries a hint names for a guess with no real group, such
     /// as `getItinerary`: only the best one.
     ///
-    /// Such a guess is a synonym, and only the best entry has its meaning. An
-    /// order has no absolute floor, so the entry after it is whatever ranked at
-    /// all: for `getItinerary` in a travel catalog, the second entry is
-    /// `getWeather`. `catalogRelevanceHintNamesOnlyItsBestMatch` holds this.
+    /// The source is a rule of structure, and not a count: such a guess is a
+    /// synonym, and only the best entry has its meaning. An order has no
+    /// absolute floor, so the entry after it is whatever ranked at all: for
+    /// `getItinerary` in a travel catalog, the second entry is `getWeather`.
+    /// `catalogRelevanceHintNamesOnlyItsBestMatch` holds this. The hint says
+    /// where the rest is (``restLine(hiding:inGroup:hasDiscovery:)``).
     private static let synonymLimit = 1
 
-    /// The greatest number of verbs a group-call hint names.
+    /// The greatest number of verbs a group-call hint names: one page of
+    /// Extras `ListPaging.defaultSize`, for the source of ``nearPathLimit``.
     ///
-    /// A group lists paths and no blocks, so it can afford more names than a
-    /// guess gets, and a model that called the group holds the right group
-    /// already; what it lacks is the verb. Past this count the hint names
-    /// how many verbs it does not show and points at `searchTools`, so a
-    /// wide group never floods the error and the cut is never silent.
-    private static let groupVerbLimit = 8
+    /// A model that called the group holds the right group already; what it
+    /// lacks is the verb. Past this count the hint names how many verbs it
+    /// does not show and points at `searchTools`, so a wide group never
+    /// floods the error and the cut is never silent.
+    private static let groupVerbLimit = ListPaging.defaultSize
 
     /// The character between the group and the verb of a `tools.*` path.
     private static let pathSeparator: Character = "."
@@ -237,10 +241,44 @@ enum UnknownToolHint {
             return alias
         }
 
-        let entries = await closestEntries(to: failedPath, in: surface, using: searcher)
+        let closest = await closestEntries(to: failedPath, in: surface, using: searcher)
         return resolution(
-            of: failedPath, tier: entries.isEmpty ? .noMatch : .catalogRelevance, suggesting: entries,
+            of: failedPath, tier: closest.entries.isEmpty ? .noMatch : .catalogRelevance,
+            suggesting: closest.entries,
+            rest: Rest(count: closest.total - closest.entries.count, group: closest.group),
             hasDiscovery: hasDiscovery)
+    }
+
+    /// The entries that a hint does not show, and the group where they are.
+    struct Rest {
+        /// The count of the entries that the hint does not show.
+        let count: Int
+
+        /// The real group of the guess, or `nil` for a guess with no real
+        /// group.
+        let group: String?
+
+        /// No entry that the hint does not show.
+        static let none = Rest(count: 0, group: nil)
+    }
+
+    /// The line that says how many entries a hint does not show, and where
+    /// they are, or `nil` when it shows each entry.
+    ///
+    /// - Parameters:
+    ///   - count: the count of the entries that the hint does not show.
+    ///   - group: the real group of the guess, or `nil`.
+    ///   - hasDiscovery: tells if the session has `searchTools`.
+    /// - Returns: the line, or `nil` for a count below 1.
+    static func restLine(hiding count: Int, inGroup group: String?, hasDiscovery: Bool) -> String? {
+        guard count > 0 else { return nil }
+        if hasDiscovery {
+            return "\(count) more; searchTools gives the rest."
+        }
+        guard let group else {
+            return "\(count) more; help() lists every tool."
+        }
+        return "\(count) more; docs(\"\(group)\") gives the rest."
     }
 
     /// The resolution of a guess that some entries answer, or that nothing
@@ -251,11 +289,13 @@ enum UnknownToolHint {
     ///   - tier: what answered the guess.
     ///   - entries: the entries to name, best match first, or empty when
     ///     nothing answered.
+    ///   - rest: the entries that the hint does not show.
     ///   - hasDiscovery: tells if the session has `searchTools`. With no discovery, the answer
     ///     names no `searchTools`.
     /// - Returns: the resolution.
     private static func resolution(
-        of failedPath: String, tier: SuggestionTier, suggesting entries: [APISurface.Entry], hasDiscovery: Bool
+        of failedPath: String, tier: SuggestionTier, suggesting entries: [APISurface.Entry], rest: Rest,
+        hasDiscovery: Bool
     ) -> Resolution {
         // The text of each tier names what to do, also `searchTools` in the general answer, so the
         // closing line only says to repair the snippet: `searchTools` is said one time (Multitool,
@@ -266,7 +306,7 @@ enum UnknownToolHint {
             tier: tier,
             suggestedPaths: entries.map(\.path),
             directive: directive,
-            text: text(forFailed: failedPath, suggesting: entries, hasDiscovery: hasDiscovery)
+            text: text(forFailed: failedPath, suggesting: entries, rest: rest, hasDiscovery: hasDiscovery)
         )
     }
 
@@ -400,7 +440,7 @@ enum UnknownToolHint {
     ) -> Resolution? {
         meaningMatch(for: failedPath, in: surface).map { entry in
             resolution(
-                of: failedPath, tier: .verbAlias, suggesting: [entry], hasDiscovery: hasDiscovery)
+                of: failedPath, tier: .verbAlias, suggesting: [entry], rest: .none, hasDiscovery: hasDiscovery)
         }
     }
 
@@ -481,12 +521,15 @@ enum UnknownToolHint {
     ///   - failedPath: the unknown dotted path the snippet called.
     ///   - suggestions: the entries to name, best match first, or empty when
     ///     nothing answered the guess.
+    ///   - rest: the entries that the hint does not show. A count above zero
+    ///     adds a closing line that states it and where the rest is.
     ///   - hasDiscovery: tells if the session has `searchTools`, for the general answer of a guess
-    ///     that nothing answers.
+    ///     that nothing answers, and for the closing line of the rest.
     /// - Returns: the hint text.
     private static func text(
         forFailed failedPath: String,
         suggesting suggestions: [APISurface.Entry],
+        rest: Rest,
         hasDiscovery: Bool
     ) -> String {
         guard let best = suggestions.first else {
@@ -499,8 +542,9 @@ enum UnknownToolHint {
         let instruction = suggestions.count == 1
             ? "Call tools.\(best.path) instead."
             : "Call tools.\(best.path) instead, or one of the others listed."
+        let closing = restLine(hiding: rest.count, inGroup: rest.group, hasDiscovery: hasDiscovery).map { [$0] } ?? []
         return "tools.\(failedPath) \(missingPathPhrase). \(instruction)\n\n"
-            + blocks.joined(separator: "\n\n")
+            + (blocks + closing).joined(separator: "\n\n")
     }
 
     /// Extracts the first `tools.<path>` reference in `message` whose path
@@ -566,12 +610,14 @@ enum UnknownToolHint {
     ///   - failedPath: the unknown dotted path the snippet called.
     ///   - surface: the catalog whose groups are read.
     ///   - searcher: the searcher over `surface.entries`.
-    /// - Returns: the entries, or none when the search found none.
+    /// - Returns: the entries, or none when the search found none; the count
+    ///   of each match of the search; and the real group of the guess, or
+    ///   `nil`.
     private static func closestEntries(
         to failedPath: String,
         in surface: APISurface,
         using searcher: MetadataSearcher<APISurface.Entry>
-    ) async -> [APISurface.Entry] {
+    ) async -> (entries: [APISurface.Entry], total: Int, group: String?) {
         let words = failedPath.split(separator: pathSeparator)
         let group = words.dropLast().joined(separator: String(pathSeparator))
         let hasRealGroup = isGroup(group, in: surface)
@@ -585,15 +631,16 @@ enum UnknownToolHint {
         // rank and the limit.
         let groupPrefix = group + String(pathSeparator)
         do {
-            return try await searcher.entries(forPlainText: text, limit: limit) { path in
+            let page = try await searcher.page(forPlainText: text, limit: limit) { path in
                 (!hasRealGroup || path.hasPrefix(groupPrefix)) && (!asks || !writes(path))
             }
+            return (page.entries, page.total, hasRealGroup ? group : nil)
         } catch {
             MultitoolTelemetry.logger.log(
                 .hintSearchFailed, level: .notice,
                 metadata: MultitoolTelemetry.errorMetadata(of: error)
                     .merging([MultitoolTelemetry.LogMetadataKey.imaginedPath.rawValue: "\(failedPath)"]) { $1 })
-            return []
+            return ([], 0, nil)
         }
     }
 

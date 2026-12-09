@@ -303,17 +303,18 @@ extension BraveHTMLProviderTests {
         #expect(hits.map(\.url) == ["https://example.com/page"])
     }
 
-    @Test("test_description_fallback_to_paragraph: the snippet is the first paragraph of more than 20 characters")
-    func snippetFallsBackToLongParagraph() throws {
+    @Test("test_description_fallback_to_paragraph: the snippet is each paragraph of the container, in order")
+    func snippetFallsBackToEachParagraph() throws {
         let hits = try Self.parse(
             page: """
                 <div data-pos="1">
                     <a href="https://example.com"><span class="title">Example</span></a>
-                    <p>Too short</p>
-                    <p>This is a longer paragraph that should be used as the description fallback.</p>
+                    <p>Short</p>
+                    <p></p>
+                    <p>This is a longer paragraph of the description fallback.</p>
                 </div>
                 """)
-        #expect(hits.map(\.snippet) == ["This is a longer paragraph that should be used as the description fallback."])
+        #expect(hits.map(\.snippet) == ["Short This is a longer paragraph of the description fallback."])
     }
 
     @Test("test_max_results_limiting: the parse stops at the count")

@@ -41,7 +41,7 @@ struct FetchLiveTests {
     private static let windowSize = 2000
 
     /// The number of downloads that two windows of one page make: the second
-    /// window comes from the page cache.
+    /// window comes from the page file that the page handle names.
     private static let singleDownload = 1
 
     /// The GitHub API path that gives one line of plain text.
@@ -74,15 +74,16 @@ struct FetchLiveTests {
         #expect(result.url.hasPrefix(Self.secureGitHubPrefix), "the final URL was: \(result.url)")
     }
 
-    @Test("a second window of a long page gives the next text, from the cache and with no second download")
-    func secondWindowComesFromTheCache() async throws {
+    @Test("a second window of a long page gives the next text, from the page file and with no second download")
+    func secondWindowComesFromThePageFile() async throws {
         let context = LiveFetch.makeContext()
         let first = try await WebVerbCall.fetch(Self.longPageURL, maxCharacters: Self.windowSize, context: context)
         try LiveFetch.requireNoCorrection(first)
         let nextOffset = try #require(first.nextOffset, "the first window is the whole page")
+        let page = try #require(first.page, "the first window has no page handle")
 
         let second = try await WebVerbCall.fetch(
-            Self.longPageURL, offset: nextOffset, maxCharacters: Self.windowSize, context: context)
+            Self.longPageURL, offset: nextOffset, maxCharacters: Self.windowSize, page: page, context: context)
 
         try LiveFetch.requireNoCorrection(second)
         #expect(!second.content.isEmpty)

@@ -43,17 +43,19 @@ enum BlockedProviderRule {
     /// Tells if a reason of the correction is a block.
     ///
     /// A block is one of ``blockReasons``, or the skip of a provider in its
-    /// cooldown after HTTP 429: `rate limited for 42 more seconds.`, or
-    /// `rate limited for 1 more second.` in the last second. The text is the
-    /// text of `ProviderSkip.coolingDownReason(remaining:)` in
-    /// `WebSearchChain.swift`, with the end period of the correction. The
+    /// cooldown after HTTP 429 or 503: `the service asked for a wait of 42
+    /// more seconds.`, or `the service asked for a wait of 1 more second.` in
+    /// the last second. The text is the text of
+    /// `ProviderSkip.coolingDownReason(remaining:)` in `WebSearchChain.swift`,
+    /// with the end period of the correction. The
     /// cooldown lives as long as the `WebContext`, thus a test that sends two
     /// searches in one context can get this reason for its second search.
     ///
     /// - Parameter reason: The reason, with its end period.
     /// - Returns: `true` when the reason is a block.
     private static func isBlock(_ reason: String) -> Bool {
-        blockReasons.contains(reason) || reason.wholeMatch(of: /rate limited for \d+ more seconds?\./) != nil
+        blockReasons.contains(reason)
+            || reason.wholeMatch(of: /the service asked for a wait of \d+ more seconds?\./) != nil
     }
 
     /// The text between the name of a provider and its reason in the

@@ -41,15 +41,17 @@ enum WebVerbCall {
     ///   - format: The format name, or `nil` for the default.
     ///   - offset: The character offset of the window, or `nil` for 0.
     ///   - maxCharacters: The window size, or `nil` for the default.
-    ///   - context: The web context that the verb uses. Two calls that share
-    ///     one context share one page cache.
+    ///   - page: The page handle of an earlier result of the same context,
+    ///     or `nil` to download the page.
+    ///   - context: The web context that the verb uses. A page handle of one
+    ///     context reads only in that context.
     /// - Returns: The result of the verb.
     /// - Throws: When the verb throws. The verb must not throw.
     static func fetch(
-        _ url: String, format: String? = nil, offset: Int? = nil, maxCharacters: Int? = nil,
+        _ url: String, format: String? = nil, offset: Int? = nil, maxCharacters: Int? = nil, page: String? = nil,
         context: WebContext
     ) async throws -> FetchResult {
         try await Fetch(context: context).call(
-            arguments: .init(url: url, format: format, offset: offset, maxCharacters: maxCharacters))
+            arguments: .init(url: url, format: format, offset: offset, maxCharacters: maxCharacters, page: page))
     }
 }

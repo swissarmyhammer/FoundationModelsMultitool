@@ -408,4 +408,29 @@ import Testing
     @Test func anEmptyChangeSetRendersAnEmptyPatch() {
         #expect(FileChangeSet(root: Self.root, changes: []).patch.isEmpty)
     }
+
+    // MARK: A region too large to align
+
+    @Test func aRegionTooLargeToAlignHasTheNoteBeforeItsSection() {
+        let sides = TestSupport.coarseDiffSides
+        let patch = Self.patch(
+            FileChange(
+                kind: .modify,
+                path: Self.path("big.txt"),
+                oldContent: sides.old.joined(separator: "\n") + "\n",
+                newContent: sides.new.joined(separator: "\n") + "\n"
+            )
+        )
+
+        #expect(patch.hasPrefix(LineDiff.wholeReplacementNote + "\ndiff --git a/big.txt b/big.txt\n"))
+    }
+
+    @Test func aSmallModificationHasNoNote() {
+        let patch = Self.patch(
+            FileChange(
+                kind: .modify, path: Self.path("code.txt"), oldContent: "one\n", newContent: "two\n"))
+
+        #expect(!patch.contains(LineDiff.wholeReplacementNote))
+    }
 }
+

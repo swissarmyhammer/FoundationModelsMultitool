@@ -18,7 +18,7 @@ import FoundationModelsExtras
 
 /// The model tool `graphql`: one GraphQL document goes in, and one `{data, errors}` response comes out.
 ///
-/// `MultiTool.Registry.makeSessionToolsAndStaging(selection:embedder:sampleModel:)` mounts it after `searchTools` and
+/// `MultiTool.Registry.makeSessionToolsAndStaging(selection:embedder:sample:)` mounts it after `searchTools` and
 /// `runCode`, on the same `RegistryHolder`. Thus a registry that a refresher stages changes the groups of this tool,
 /// its description, `tools.*` and the search at the same submission boundary.
 ///

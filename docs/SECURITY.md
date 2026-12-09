@@ -143,9 +143,12 @@ as it gets file access from the files capability. The web verbs are such tools.
   address. One address in a blocked range (for example a loopback, private,
   link-local, or multicast address) is sufficient for a refusal. The
   link-local range includes the cloud metadata address `169.254.169.254`. The
-  guard also checks each redirect hop, and it stops a request after
-  `WebFetchPolicy.maxRedirects` hops (default 10, the default argument of
-  `WebFetchPolicy.init`). A refusal is a `correction`
+  guard also checks each redirect hop. It refuses a hop back to a URL of the
+  chain at once, as a loop (RFC 9110, section 15.4). It stops a request after
+  `WebFetchPolicy.maxRedirects` hops (default 20, the limit of the Fetch
+  standard, section 4.5 "HTTP-redirect fetch"). A value above 20 has no
+  effect: `URLSession` itself stops a chain after 20 hops (a test measures
+  this; Apple does not document it). A refusal is a `correction`
   value that the snippet reads, not a thrown error.
 - **Known limit: DNS rebinding.** The guard resolves the host, and then
   `URLSession` resolves it again to connect. A DNS server that gives a
@@ -228,10 +231,9 @@ has no guard. A host that mounts the shell must accept these rights, or use
   ends, or when its task is cancelled.
 - **Inner-call time** — each `tools.*` call inside a snippet runs to
   completion under `RunBinding.innerCallMount`, and that mount states no
-  timeout. A nested `tools.runCode` call has no timeout of its own either:
-  `MultiTool.timeout(from:)` gives `nil` for a run at a depth more than 0.
-  The tool-level timeout of the outer `runCode` call, when the host sets
-  one, bounds each inner call.
+  timeout. A snippet cannot call `tools.runCode`: that call gives a
+  corrective and runs nothing. The tool-level timeout of the outer `runCode`
+  call, when the host sets one, bounds each inner call.
   When that timeout cancels the outer run, the cancellation goes to each
   inner call in flight.
 - **Web time** — the web verbs have no clock of their own.
@@ -276,9 +278,15 @@ has no guard. A host that mounts the shell must accept these rights, or use
     there was no such diff.
 - **Values in a snippet** — a value that a `tools.*` call gives to a snippet
   has no character limit, because it uses no tokens of the model. This is true
-  for the result of an MCP server tool, the texts of `tools.git.diff`, the page
-  of `tools.web.fetch` with no `maxCharacters`, and the value of a nested
-  `tools.runCode`. `WebFetchPolicy.maxBytes` bounds the download of a page.
+  for the result of an MCP server tool, the texts of `tools.git.diff`, and the
+  page of `tools.web.fetch` with no `maxCharacters`.
+- **Disk of the web pages** — the body of a page has no size limit (the
+  decision of the user, 2026-12-07: "No limit, to a file"). It goes to a file
+  in `WebFetchPolicy.pageDirectory`, and nothing removes the file. A body with
+  no end fills the disk until the run is cancelled: the download loop reads
+  the cancel at each byte. A body that ends is also read into memory whole,
+  for the decode and the conversion, and again for each window of its page
+  file. A host can set `WebFetchPolicy.maxBytes`.
 - **Memory of `fullText`** — the session keeps the full form of each cut
   `runCode` result until it releases its tools. There is no limit on the count
   or on the size. A text is in memory only, thus it is gone when the process

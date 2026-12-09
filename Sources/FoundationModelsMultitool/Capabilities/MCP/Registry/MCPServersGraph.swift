@@ -18,9 +18,6 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "mcpServers"
 
-    /// The most changes that the change log keeps.
-    static let changeLogCapacity = 256
-
     /// The name rules: the aliases of ``MCPServerNames``, which the
     /// `mcpServers` tool reads too.
     static let rules = GraphQLNameRules(nouns: MCPServerNames.tables)
@@ -38,8 +35,10 @@ public final class MCPServersGraph: GraphQLEndpoint {
     let registry: MCPServerRegistry
 
     /// The change log, which the changes of the registry and of the
-    /// connections feed. A change names the ids to read again.
-    private let log: ChangeLog<ChangedIDs>
+    /// connections feed. A change names the ids to read again. Its key is the
+    /// name of a server (``IDChangeLog``): it keeps the newest change of each
+    /// server, and no count.
+    private let log: IDChangeLog
 
     /// The tasks that feed the change log.
     private let feeds: [Task<Void, Never>]
@@ -59,17 +58,17 @@ public final class MCPServersGraph: GraphQLEndpoint {
         self.registry = registry
         let changes = registry.changes()
         let connectionChanges = registry.connections.changes()
-        let log = ChangeLog<ChangedIDs>(capacity: Self.changeLogCapacity)
+        let log = IDChangeLog()
         self.log = log
         feeds = [
             Task {
                 for await change in changes {
-                    _ = await log.append(Self.ids(of: change))
+                    await log.append(Self.ids(of: change))
                 }
             },
             Task {
                 for await name in connectionChanges {
-                    _ = await log.append(ChangedIDs(changed: [name]))
+                    await log.append(ChangedIDs(changed: [name]))
                 }
             },
         ]
@@ -201,7 +200,7 @@ struct MCPServersGraphContext: GraphQLRunContext {
     let registry: MCPServerRegistry
 
     /// The change log of the endpoint.
-    let log: ChangeLog<ChangedIDs>
+    let log: IDChangeLog
 
     /// Runs work, with each refusal of the registry as a coded error.
     ///
@@ -307,8 +306,9 @@ struct MCPServersGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    func cursor(context: MCPServersGraphContext, arguments _: NoArguments) async -> String {
-        await context.log.cursor
+    /// - Throws: The error of the cursor of the log.
+    func cursor(context: MCPServersGraphContext, arguments _: NoArguments) async throws -> String {
+        try await context.log.cursor(for: .trusted)
     }
 
     /// Resolves `Mutation.addMCPServer`.
@@ -414,7 +414,7 @@ struct MCPServersGraphResolver: Sendable {
     /// - Returns: The changes after the cursor.
     func changes(
         context: MCPServersGraphContext, arguments: MCPServersGraphChangesArguments
-    ) async -> ChangeLog<ChangedIDs>.Changes {
-        await context.log.changes(after: arguments.after)
+    ) async -> IDChangeLog.Changes {
+        await context.log.changes(after: arguments.after, for: .trusted)
     }
 }

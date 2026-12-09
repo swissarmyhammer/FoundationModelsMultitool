@@ -134,6 +134,12 @@ same path guard and the same change journal:
   `changes(after:)` with that cursor. One request with both is not safe, because
   the fields of one query are resolved at the same time. A change can come that
   the state already has, thus the client reads the file of each change again.
+- The change log is `KeyedChangeLog` of Extras, keyed by path. It keeps the
+  newest change of each path, with no count, so a client that is far behind
+  gets the newest change of each path and no `RESYNC_REQUIRED`. The memory is
+  one change for each path that the session folder held, also a deleted one,
+  until the endpoint goes away: a client that is behind must still get a
+  delete.
 - The feed watches the session folder with the one folder watcher of the
   process (FolderWatch). At each batch of the watch, the feed reads the tree
   again and records the difference as one change. The stream is "not proved"
@@ -349,8 +355,24 @@ capability adds two verbs:
 - `tools.web.fetch` fetches one URL. It gives the page as markdown, text, or
   raw content. A snippet that omits `maxCharacters` gets the full page. A
   snippet that gives it (1 or more, with no maximum) gets one window, and
-  `nextOffset` tells where the next window starts. `WebFetchPolicy.maxBytes`
-  bounds the download, and `notes` tells when the download stopped there.
+  `nextOffset` tells where the next window starts. Each fetch by URL downloads
+  the page: there is no cache. The result names its page file in `page`. A
+  fetch that gives `page` back with `nextOffset` reads the next window from
+  that file, with no new download. A page that no fetch of the session gave is
+  a correction. The download has no size limit: the body goes to a file, and a
+  stop of the run ends the download. A host that wants a limit sets
+  `WebFetchPolicy.maxBytes`, and `notes` tells when the download stopped
+  there.
+
+The page files stay, as the output of the shell does. No code removes them:
+not at the end of a session, and not after a crash. The user removes them by
+hand. Each response body and each converted page is one file in
+`<pages>/<fetcher>/`. `<pages>` is `WebFetchPolicy.pageDirectory`. Its
+default is `.web` in the temporary folder of the user. `<fetcher>` is a new
+UUID for the fetcher of each session. A host can show their size from that
+folder. The `page` handle of a result is valid only in its session, while
+that session lives. A handle of another session, or of a session that ended,
+gives a correction.
 
 A snippet searches, and then fetches the pages that it selects, in parallel:
 
@@ -377,8 +399,13 @@ in this order. The two keyless providers, `duckDuckGoHTML` and then
 
 The capability tries the providers in list order. When a provider fails, the
 capability tries the next provider and adds a line to `notes`. A provider that
-sends HTTP 429 gets no request until its cooldown ends: the `Retry-After` time
-of the response, else 60 seconds, and never more than 10 minutes. Use
+sends HTTP 429 or 503 with a `Retry-After` time gets no request until its
+cooldown ends. The cooldown is the time that the service gives, with no
+maximum (RFC 9110, section 10.2.3): a number of seconds, or an HTTP date in
+each of its three forms (RFC 9110, section 5.6.7). A response with no time
+that the capability can read starts no cooldown. The provider is then skipped
+only in that one search, also in its relaxed run. The next search asks it
+again. Use
 `withWeb(configuration: .keyless)` to read no environment, or give a
 `WebConfiguration` with your own provider list. A second `withWeb` call
 replaces the first: the last call wins. A key stays in Swift. The sandbox, the
@@ -643,6 +670,11 @@ contract, and the two read one table of names (`MCPServerNames`):
   id in `changed`. A trash gives the id in `removed`, and a restore gives it in
   `added`; an empty of the Trash changes no live server, so it gives no change
   (Extras `docs/SHARED-SURFACES.md`, "The Trash", form 2).
+- The change log is `KeyedChangeLog` of Extras, keyed by the name of a server.
+  It keeps the newest change of each server, with no count, so a client that is
+  far behind gets the newest change of each server and no `RESYNC_REQUIRED`.
+  The memory is one change for each server name that the log saw, until the
+  endpoint goes away.
 
 There is one kind of connection: a client with a valid token has full access.
 Each client reads and changes the servers. An error of the endpoint has one of
@@ -722,6 +754,11 @@ These are the operations that a session has as each catalog noun has them:
   `changes(after:)` with that cursor. One request with both is not safe, because
   the fields of one query are resolved at the same time. A change can come that
   the state already has, thus the client reads the session of each change again.
+- The change log is `KeyedChangeLog` of Extras, keyed by session. It keeps the
+  newest change of each session, with no count, so a client that is far behind
+  gets the newest change of each session and no `RESYNC_REQUIRED`. The memory
+  is one change for each session that the log saw, until the endpoint goes
+  away.
 - A session has the Trash (Extras SHARED-SURFACES, Form 3). `trash session`
   moves the session to the Trash: it stops all its work, also its background
   runs, and hides it from the lists. It deletes nothing. `restore session` puts
@@ -973,21 +1010,20 @@ whole snippet. With no check, each call runs as before.
 
 - Each path that a snippet can reach passes the check: each verb of a
   capability, each verb of an operation tool, each tool of an MCP server,
-  `searchTools` and the nested `runCode`. A test calls each path of the
-  registry, so a new capability cannot go round it.
+  and `searchTools`. A test calls each path of the registry, so a new
+  capability cannot go round it. A snippet cannot call `tools.runCode`: that
+  call gives a corrective, runs nothing, and no check sees it.
 - The check gets an `InnerCall`: the `path` (for example `shell.execute`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
   Extras), `isReadOnly`, and `operation` (`OperationDescriptor` of Extras).
   `operation` is the operation that the call runs: `edit file` for
   `tools.files.edit`. A check that classifies a call compares
   `operation.opString`, not `op`: `op` is the op of the binding,
-  `"<verb> <noun>"` (`edit files`). `operation` is `nil` for the nested
-  `runCode` and for a tool that tells no operation, for example a built-in
-  verb. For a tool, the arguments are the object that the tool runs with:
-  after the merge of positional values, the renames (`cmd` is `command`) and
-  the joins, and after the validation. A call with arguments that are not
-  valid stops before the check and does not run. For the nested `runCode`,
-  the arguments are the code.
+  `"<verb> <noun>"` (`edit files`). `operation` is `nil` for a tool that
+  tells no operation, for example a built-in verb. The arguments are the
+  object that the tool runs with: after the merge of positional values, the
+  renames (`cmd` is `command`) and the joins, and after the validation. A call
+  with arguments that are not valid stops before the check and does not run.
 - The facts: a built-in verb has its own (`files.delete` has `delete`,
   `web.fetch` has `network`, and `shell.execute` has each fact); an operation
   verb has the facts of its `@Operation` (`send message` has `send` and
@@ -1216,7 +1252,7 @@ a watcher, a reconnect of an MCP server) takes no lease.
 
 ## Discovery and the librarian model
 
-`registry.makeSessionTools(selection:embedder:sampleModel:)` mounts
+`registry.makeSessionTools(selection:embedder:sample:)` mounts
 `searchTools` before `runCode`. `searchTools` asks a second model, the
 librarian, which tool-functions fit the task. It can also ask a model to
 write a sample snippet.
@@ -1226,7 +1262,10 @@ The seams are plain FoundationModels and FoundationModelsExtras types:
 - `selection` makes a `SelectionConfig` for the catalog ids. Its `model` is
   the librarian, an `any LanguageModel`.
 - `embedder` is an `any PooledEmbedding`, for example a `PooledEmbedder`.
-- `sampleModel` is an `any LanguageModel` that writes the sample snippet.
+- `sample` is a `SampleSnippetConfig`: the `any LanguageModel` that writes the
+  sample snippet, and `attemptLimit`, the count of attempts of one sample. The
+  host gives the count. It has no default, because a loop with a model has no
+  natural end and the library has no source for a count.
 
 ```swift
 let librarian = PooledModel(ref: profile.flash.chosen)
@@ -1256,7 +1295,7 @@ queue. Use a different flash model.
 
 ### A new registry in a live session
 
-`registry.makeSessionToolsAndStaging(selection:embedder:sampleModel:)` gives
+`registry.makeSessionToolsAndStaging(selection:embedder:sample:)` gives
 the tools and a `RegistryStaging`. A refresher, for example the
 `SurfaceRefresher` of the MCP servers, stages a rebuilt registry on it. The
 session applies the staged registry before its next submission

@@ -6,7 +6,8 @@
 // FolderWatch). The feed reads no path and no flag of its batches: at each
 // batch, it reads the tree again and compares it with the tree that it read
 // before. One change holds the paths that the read added, changed and
-// removed. A read that finds no difference, for example after a change in an
+// removed. The log keeps the newest change of each path, and no count
+// (`IDChangeLog`). A read that finds no difference, for example after a change in an
 // ignored folder, records no change. The reads run one after the other, so
 // each read compares with the read before it. A batch that comes while a
 // read of a batch waits for its turn starts no read of its own: the read that
@@ -52,8 +53,9 @@ import Logging
 /// of the batches of the watch holds the tree state only weakly, so the last
 /// release of the feed stops the watch.
 final class FilesGraphChangeFeed: Sendable {
-    /// The change log: the cursor and the changes of the tree.
-    private let log: ChangeLog<ChangedIDs>
+    /// The change log: the cursor and the changes of the tree. Its key is the
+    /// path of an item (``IDChangeLog``).
+    private let log = IDChangeLog()
 
     /// The tree that the last read gave, and the reads.
     private let tree: FilesGraphTreeState
@@ -67,16 +69,14 @@ final class FilesGraphChangeFeed: Sendable {
     ///     `nil` for no watch of the disk.
     ///   - batchLogger: The logger of the reads that the batches of the watch
     ///     start, or `nil` for the logger of the library.
-    ///   - capacity: The number of the newest changes that the log keeps.
-    init(context: FileContext, watcher: FolderWatcher?, batchLogger: Logger?, capacity: Int) {
-        log = ChangeLog<ChangedIDs>(capacity: capacity)
+    init(context: FileContext, watcher: FolderWatcher?, batchLogger: Logger?) {
         tree = FilesGraphTreeState(
             root: context.root, excludePatterns: context.excludePatterns, log: log, watcher: watcher,
             batchLogger: batchLogger)
     }
 
     /// The change log, once the watch runs and the first tree is read.
-    var readyLog: ChangeLog<ChangedIDs> {
+    var readyLog: IDChangeLog {
         get async {
             await tree.start()
             return log
@@ -90,12 +90,12 @@ final class FilesGraphChangeFeed: Sendable {
     ///   changes from now on.
     /// - Returns: The stream of the entries. When the watch could not start,
     ///   the stream ends at once with ``FilesGraphError/watchNotStarted``.
-    func changes(after cursor: String?) async -> ChangeLog<ChangedIDs>.Changes {
+    func changes(after cursor: String?) async -> IDChangeLog.Changes {
         let log = await readyLog
         if let failure = await tree.watchFailure {
             return AsyncThrowingStream { continuation in continuation.finish(throwing: failure) }
         }
-        return await log.changes(after: cursor)
+        return await log.changes(after: cursor, for: .trusted)
     }
 
     /// The number of the reads that the batches of the watch started. A test
@@ -136,7 +136,7 @@ actor FilesGraphTreeState {
     private let excludePatterns: ExcludePatterns
 
     /// The change log that each read appends to.
-    private let log: ChangeLog<ChangedIDs>
+    private let log: IDChangeLog
 
     /// The state of the watch of the disk.
     private enum WatchState {
@@ -208,7 +208,7 @@ actor FilesGraphTreeState {
     ///   - batchLogger: The logger of the reads that the batches of the watch
     ///     start, or `nil` for the logger of the library.
     init(
-        root: URL, excludePatterns: ExcludePatterns, log: ChangeLog<ChangedIDs>, watcher: FolderWatcher?,
+        root: URL, excludePatterns: ExcludePatterns, log: IDChangeLog, watcher: FolderWatcher?,
         batchLogger: Logger?
     ) {
         self.root = root
@@ -366,7 +366,7 @@ actor FilesGraphTreeState {
         guard !(change.added.isEmpty && change.changed.isEmpty && change.removed.isEmpty) else {
             return
         }
-        _ = await log.append(change)
+        await log.append(change)
     }
 
     /// Reads the items of the tree.
@@ -410,8 +410,9 @@ extension FilesGraphResolver {
     ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    func cursor(context: FilesGraphContext, arguments _: NoArguments) async -> String {
-        await context.changes.readyLog.cursor
+    /// - Throws: The error of the cursor of the log.
+    func cursor(context: FilesGraphContext, arguments _: NoArguments) async throws -> String {
+        try await context.changes.readyLog.cursor(for: .trusted)
     }
 
     /// Resolves the source stream of `Subscription.changes`: the changes
@@ -421,12 +422,12 @@ extension FilesGraphResolver {
     ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: The cursor to resume after.
     /// - Returns: The stream of the entries. It ends with `RESYNC_REQUIRED`
-    ///   when the log cannot give each change after the cursor, and with
+    ///   when the log cannot resume after the cursor, and with
     ///   `WATCH_NOT_STARTED` when the watch of the session folder could not
     ///   start.
     func changes(
         context: FilesGraphContext, arguments: FilesGraphChangesArguments
-    ) async -> ChangeLog<ChangedIDs>.Changes {
+    ) async -> IDChangeLog.Changes {
         await context.changes.changes(after: arguments.after)
     }
 }
@@ -464,7 +465,7 @@ extension FilesGraphAPI {
     static func changesField() -> SchemaField {
         SubscriptionField(
             "changes",
-            at: { (entry: ChangeLogEntry<ChangedIDs>) in
+            at: { (entry: KeyedChangeLogEntry<ChangedIDs, String>) in
                 { (_: FilesGraphContext, _: FilesGraphChangesArguments) async throws -> IDChange in
                     IDChange(entry)
                 }
@@ -476,8 +477,10 @@ extension FilesGraphAPI {
         }
         .description(
             "The changes of the file tree after a cursor. You can get a change that your state "
-                + "already has: read the file of each change again. RESYNC_REQUIRED ends it when a change after the "
-                + "cursor is lost: forget your cursor and your state. WATCH_NOT_STARTED ends it when the watch of the "
-                + "session folder cannot start: query the files to see the changes. \(GraphQLChangeFeedText.order)")
+                + "already has: read the file of each change again. After a long time you get only the newest "
+                + "change of each path. RESYNC_REQUIRED ends it when the endpoint cannot resume after the cursor, "
+                + "for example a cursor of an earlier run: forget your cursor and your state. WATCH_NOT_STARTED ends "
+                + "it when the watch of the session folder cannot start: query the files to see the changes. "
+                + "\(GraphQLChangeFeedText.order)")
     }
 }

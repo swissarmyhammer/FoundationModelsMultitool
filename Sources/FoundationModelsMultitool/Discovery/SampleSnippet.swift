@@ -10,16 +10,6 @@ import FoundationModelsMetadataRegistry
 /// `searchTools` has always returned, byte for byte, and a test supplies a
 /// scripted model instead of a real one.
 public struct SampleSnippetConfig: Sendable {
-    /// How many turns the generation session gets in total, the first attempt
-    /// included — two retries after the opening try.
-    ///
-    /// Bounded because the gate feeds every failure back into the same session
-    /// as its next turn. Without a ceiling, a generator that cannot satisfy
-    /// the gate would keep being asked; with one, discovery gives the
-    /// signatures and the note of the attempts
-    /// (``SampleSnippet/exhaustedNote(attempts:lastFailure:)``).
-    public static let defaultAttemptLimit = 3
-
     /// The model that writes the snippet.
     ///
     /// For each generation, the library makes one new `LanguageModelSession`
@@ -43,6 +33,14 @@ public struct SampleSnippetConfig: Sendable {
 
     /// How many turns one generation gets in total, the first attempt
     /// included.
+    ///
+    /// The host gives the count, and the library has no default: a loop with a
+    /// model has no natural end, and the library has no source for a count
+    /// (card ^442p8ys). The gate feeds every failure back into the same
+    /// session as its next turn, so the count is what ends a generator that
+    /// cannot satisfy the gate. Then discovery gives the signatures and the
+    /// note of the attempts
+    /// (``SampleSnippet/exhaustedNote(attempts:lastFailure:)``).
     public let attemptLimit: Int
 
     /// Creates a sample-generation config.
@@ -52,12 +50,13 @@ public struct SampleSnippetConfig: Sendable {
     ///   - interpreter: the sandbox a candidate is parsed and dry-run in.
     ///     Defaults to a `JSCInterpreter`. The check has no timeout: it is
     ///     simple and runs in process.
-    ///   - attemptLimit: how many turns one generation gets in total.
-    ///     Defaults to ``defaultAttemptLimit``.
+    ///   - attemptLimit: how many turns one generation gets in total, the
+    ///     first attempt included. The host gives it: it has no default. A
+    ///     count below 1 gives one attempt.
     public init(
         model: any LanguageModel,
         interpreter: any Interpreter = JSCInterpreter(),
-        attemptLimit: Int = SampleSnippetConfig.defaultAttemptLimit
+        attemptLimit: Int
     ) {
         self.model = model
         self.interpreter = interpreter
