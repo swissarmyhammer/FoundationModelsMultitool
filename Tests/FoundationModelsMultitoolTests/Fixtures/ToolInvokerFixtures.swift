@@ -166,6 +166,7 @@ struct CountedTool: Tool {
 /// `OpChoiceTool`'s arguments: one required `op` with two allowed values.
 @Generable
 struct OpChoiceArguments {
+    /// The thing to do: `start` or `stop`.
     @Guide(description: "The thing to do.", .anyOf(["start", "stop"]))
     var op: String
 }
@@ -173,9 +174,16 @@ struct OpChoiceArguments {
 /// A `Tool` that is not `OperationDescribing` and has an `op` enum. It echoes
 /// the `op` that it received.
 struct OpChoiceTool: Tool {
+    /// The name of the tool.
     let name = "opChoiceTool"
+
+    /// The description of the tool.
     let description = "Echoes the op it receives."
 
+    /// Gives back the `op` of the call.
+    ///
+    /// - Parameter arguments: The arguments of the call.
+    /// - Returns: The `op`.
     func call(arguments: OpChoiceArguments) async throws -> EchoOutput {
         EchoOutput(value: arguments.op)
     }
@@ -193,9 +201,18 @@ struct NestedInvokerErrorTool: Tool {
     /// The error that each call throws.
     static let thrown = ToolInvokerError(kind: .invalidArguments, message: "nested: the inner call failed")
 
+    /// The name of the tool.
     let name = "nestedInvokerErrorTool"
+
+    /// The description of the tool.
     let description = "Always throws a ToolInvokerError from its own call."
 
+    /// Throws ``thrown``.
+    ///
+    /// - Parameter arguments: The arguments of the call, which it does not
+    ///   read.
+    /// - Returns: Nothing; it always throws.
+    /// - Throws: ``thrown``.
     func call(arguments: RecordingToolArguments) async throws -> RecordingToolOutput {
         throw Self.thrown
     }

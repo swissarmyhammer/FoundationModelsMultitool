@@ -306,15 +306,17 @@ public enum ToolInvoker {
     ) throws -> (normalized: GeneratedContent, notes: [String]) {
         let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
         let renamed = try renamingArguments(content, against: schema, for: tool)
+        let resolved = resolvedField(of: tool)
         let (normalized, notes) = mappingEnumValueSynonyms(
             encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
-            against: schema)
-        try validate(normalized, against: schema, toolName: tool.name, resolvedField: resolvedField(of: tool))
+            against: schema, except: resolved)
+        try validate(normalized, against: schema, toolName: tool.name, resolvedField: resolved)
         return (normalized, notes)
     }
 
     /// The property of `tool` whose value the resolver of the tool reads,
-    /// thus layer 1 does not check it against the `enum` of its schema.
+    /// thus layer 1 does not check it against the `enum` of its schema, and
+    /// `mappingEnumValueSynonyms` does not change it to a value of the enum.
     ///
     /// For a tool that describes its operations (`OperationLookup.describing`
     /// of Extras finds one down its decorator chain), it is `op`. The `enum`
@@ -611,17 +613,21 @@ public enum ToolInvoker {
     /// - Parameters:
     ///   - content: the marshaled call arguments.
     ///   - schema: the decoded argument schema of the tool.
+    ///   - resolvedField: the property that the resolver of the tool reads
+    ///     (see `resolvedField(of:)`), or `nil`. Its value stays as the call
+    ///     gave it.
     /// - Returns: `content` with each such string replaced, and one note for
     ///   each, such as `kind "class" was read as "type".`
     private static func mappingEnumValueSynonyms(
         _ content: GeneratedContent,
-        against schema: ArgumentsSchema
+        against schema: ArgumentsSchema,
+        except resolvedField: String?
     ) -> (GeneratedContent, [String]) {
         guard let properties = schema.properties,
             case .structure(var contentProperties, let orderedKeys) = content.kind
         else { return (content, []) }
         var notes: [String] = []
-        for field in orderedKeys {
+        for field in orderedKeys where field != resolvedField {
             guard let enumValues = properties[field]?.enumValues, !enumValues.isEmpty,
                 let value = contentProperties[field], case .string(let string) = value.kind,
                 !enumValues.contains(string)
@@ -988,4 +994,3 @@ public enum ToolInvoker {
         values.map { "\"\($0)\"" }.joined(separator: ", ")
     }
 }
-

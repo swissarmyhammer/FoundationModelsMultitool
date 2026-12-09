@@ -26,7 +26,7 @@ import Testing
 @testable import MultitoolTestSupport
 
 /// A tool whose table gives `dir` to two of its parameters.
-private struct TwoFolderTool: NounAliasedTool {
+struct TwoFolderTool: NounAliasedTool {
     /// The arguments of the tool.
     @Generable
     struct Arguments {

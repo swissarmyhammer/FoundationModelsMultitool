@@ -101,6 +101,9 @@ import Testing
     /// The precondition of the three resolver tests below: the `enum` of `op`
     /// holds none of their op forms, thus each of them fails while the enum
     /// check of `op` stays.
+    ///
+    /// A production change that fails this test: the schema of the `files`
+    /// tool puts `read file`, `delete` or `fetch` into the `enum` of `op`.
     @Test("the op enum of the files tool holds only short forms, not the forms that the resolver reads")
     func opEnumOfTheFilesToolHoldsNoResolverForm() throws {
         let schema = try JSONDecoder().decode(
@@ -185,6 +188,19 @@ import Testing
         }
     }
 
+    /// A production change that fails this test: the normalization before
+    /// layer 1 changes the letter case of the `op` of a tool that describes
+    /// its operations to a value of the enum, and notes it, though the
+    /// resolver decides what an `op` is.
+    @Test("the op of a tool that describes operations is not changed to a value of its enum")
+    func opOfAnOperationToolIsNotChangedToAnEnumValue() async throws {
+        let content = SessionsToolFixtures.payload("READ", [("path", Self.fileName)])
+
+        let (_, notes) = try await ToolInvoker.invokeNoting(try Self.makeFilesTool(), content: content, binding: nil)
+
+        #expect(notes.isEmpty)
+    }
+
     // MARK: - A model's call gets the refusal as its answer
 
     /// A production change that fails this test: the model door throws the
@@ -210,6 +226,28 @@ import Testing
         let answer = try await ToolInvoker.answer(RecordingTool(), content: content)
 
         #expect(try Self.refusal(in: answer).code == ToolInvokerRefusal.missingRequiredCode)
+    }
+
+    /// A production change that fails this test: the model door throws the
+    /// failure of the decoder of `T.Arguments`, or gives it another code.
+    @Test("arguments that the decoder of the tool refuses on a model's call answer with the invalid arguments code")
+    func decoderRefusalOnAModelCallAnswersWithTheInvalidArgumentsCode() async throws {
+        let content = try ArgumentMarshaler.marshalArguments(.object(["ratings": .array([.string("not-a-number")])]))
+
+        let answer = try await ToolInvoker.answer(CountedTool(), content: content)
+
+        #expect(try Self.refusal(in: answer).code == ToolInvokerRefusal.invalidArgumentsCode)
+    }
+
+    /// A production change that fails this test: the model door throws the
+    /// failure of the renames, where one name is an alias of two parameters.
+    @Test("a name that is an alias of two parameters on a model's call answers with the invalid arguments code")
+    func ambiguousAliasOnAModelCallAnswersWithTheInvalidArgumentsCode() async throws {
+        let content = try ArgumentMarshaler.marshalArguments(.object(["dir": .string("src")]))
+
+        let answer = try await ToolInvoker.answer(TwoFolderTool(), content: content)
+
+        #expect(try Self.refusal(in: answer).code == ToolInvokerRefusal.invalidArgumentsCode)
     }
 
     /// A production change that fails this test: the model door throws the
