@@ -133,6 +133,14 @@ import Testing
 
     // MARK: Never less strict than main
 
+    /// A negated line puts a file back. It uses only the comparison of main,
+    /// thus a spelling does not put back a file that main excludes.
+    @Test func aNegatedLineDoesNotPutBackASpelling() {
+        #expect(ExcludePatterns(["stra*", "!strasse"]).excludes(relativePath: "stra\u{DF}e"))
+        #expect(ExcludePatterns(["*.txt", "![\u{2100}-\u{214F}]x.txt"]).excludes(relativePath: "kx.txt"))
+        #expect(!ExcludePatterns(["*.txt", "!kx.txt"]).excludes(relativePath: "KX.txt"))
+    }
+
     /// Each scalar that the canonical caseless form changes, in each class
     /// shape, with the scalar and each spelling of it as the name: the result
     /// is true each time that the result of main is true.

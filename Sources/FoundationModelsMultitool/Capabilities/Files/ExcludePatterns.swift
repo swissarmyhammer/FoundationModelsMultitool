@@ -55,9 +55,12 @@ import Foundation
 ///   `ſx`, `sx` and `Sx`. `[℀-⅏]x` holds the Kelvin sign, thus it excludes
 ///   `kx`. `*` consumes the scalars of the caseless form, thus `*` before the
 ///   mark U+09C7 matches কে. A range compares the raw scalars of its two ends.
-/// - A pattern is never less strict than the comparison of the characters as
-///   written. A negated class matches a character that that comparison finds
-///   outside the class, or a unit with no spelling in the class.
+/// - The patterns are never less strict than the comparison of the
+///   characters as written. A negated class matches a character that that
+///   comparison finds outside the class, or a unit with no spelling in the
+///   class. A negated line (`!`) puts a file back, thus it uses only the
+///   comparison of the characters as written: the spelling rule never puts
+///   back a file.
 ///
 /// A backslash at a position other than the start of a pattern is a literal
 /// backslash here, and a backslash does not keep a space at the end of a line.
@@ -186,6 +189,9 @@ extension ExcludePatterns {
         /// - Returns: `true` when the pattern matches and the kind of path agrees.
         func matches(_ path: GlobPattern.CaselessPath, isFolder: Bool) -> Bool {
             guard isFolder || !matchesFoldersOnly else { return false }
+            // A negated line puts a file back. A wider match of a negated
+            // line excludes fewer files, thus it keeps the comparison of main.
+            guard !isNegated else { return pattern.matches(relativePath: path.text, caseSensitive: false) }
             return pattern.matches(path)
         }
 
