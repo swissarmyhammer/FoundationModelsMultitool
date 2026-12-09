@@ -144,15 +144,11 @@ extension SessionsGraphAPI {
         .description("The session in the Trash to restore.")
     }
 
-    /// The `EmptyTrashSessionsInput` input object: the name of the shared
-    /// rule (`GraphQLCatalogGroupConformance.emptyTrashInputName(of:)`).
+    /// The `EmptyTrashSessionsInput` input object.
     ///
     /// - Returns: The input object.
     static func emptyTrashInput() -> SchemaType {
-        Input(
-            SessionsGraphEmptyTrashInput.self,
-            as: GraphQLCatalogGroupConformance.emptyTrashInputName(of: SessionNames.session)
-        ) {
+        Input(SessionsGraphEmptyTrashInput.self, as: SessionsGraphMutation.emptyTrash.inputName) {
             InputField("ids", at: \.ids)
                 .description(
                     "The sessions in the Trash to delete. A short id or a slug names only a session in the Trash. "
