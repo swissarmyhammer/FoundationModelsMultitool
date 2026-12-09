@@ -114,6 +114,17 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
         ComposedGraphQLEndpoint(composed: composed, version: version, schema: schema, session: session, gate: gate)
     }
 
+    /// Closes the endpoint: it releases each group, and so the graph of each group
+    /// (``ComposedGraphQLSchema/close()``). Each copy that ``with(session:gate:)`` gives shares the close. A call
+    /// after the close gives ``ComposedGraphQLEndpointClosed``.
+    ///
+    /// A host does not have to call it: the release of the last copy of the endpoint also releases each group. A
+    /// host calls it to release the groups at the end of a session while a copy of the endpoint stays. A feed that
+    /// started before the close keeps the event stream of its package until that stream ends.
+    public func close() {
+        composed.close()
+    }
+
     /// Runs one query or mutation document through the composer, with the session and the gate of the endpoint.
     ///
     /// - Parameters:

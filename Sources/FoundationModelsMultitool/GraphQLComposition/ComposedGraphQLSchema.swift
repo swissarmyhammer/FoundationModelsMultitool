@@ -26,8 +26,14 @@ public struct ComposedGraphQLSchema: Sendable {
     /// The composed schema. Introspection runs on it.
     public let schema: GraphQLSchema
 
-    /// The groups of the schema, in the order of their names.
-    public let groups: [GraphQLCatalogGroup]
+    /// The groups of the schema, in the order of their names, or no group after ``close()``.
+    public var groups: [GraphQLCatalogGroup] {
+        owner.groups
+    }
+
+    /// The one owner of the groups and of the resolvers of their root fields. Each resolver on a type of ``schema``
+    /// holds it weakly, so the release of the last copy of this schema releases each group.
+    let owner: ComposedGraphQLOwner
 
     /// Composes the one schema from the static SDL of each group.
     ///
@@ -63,8 +69,34 @@ public struct ComposedGraphQLSchema: Sendable {
         } catch {
             throw .invalidComposedSchema(reason: GraphQLCompositionError.reason(of: error))
         }
-        ComposedGraphQLResolvers.install(on: schema, packages: packages)
-        self.groups = sortedGroups
+        owner = ComposedGraphQLOwner(
+            groups: sortedGroups, delegations: ComposedGraphQLResolvers.delegations(of: packages))
+        ComposedGraphQLResolvers.install(on: schema, groupNames: Set(sortedGroups.map(\.name)), owner: owner)
+    }
+
+    /// Closes the schema: it releases each group, and so the graph of each group. Each copy of the schema shares
+    /// the close. A run after the close gives ``ComposedGraphQLEndpointClosed``, and a run that the close stops
+    /// gives it for each group that did not run.
+    ///
+    /// The GraphQL library keeps the object types of ``schema`` for the life of the process, but they hold no group.
+    /// A feed that started before the close keeps the event stream of its package until that stream ends.
+    public func close() {
+        owner.close()
+    }
+
+    /// Gives the response of a run after ``close()``: one error with the code
+    /// ``ComposedGraphQLEndpointClosed/closedCode``.
+    ///
+    /// - Parameters:
+    ///   - closed: The error of the close.
+    ///   - formatting: The formatting of the JSON text.
+    /// - Returns: The response as JSON text.
+    /// - Throws: An error from the JSON encoder.
+    static func closedResponse(
+        of closed: ComposedGraphQLEndpointClosed, formattedWith formatting: GraphQLJSONEncoder.OutputFormatting
+    ) throws -> String {
+        try GraphQLResponse(result: GraphQLResult(errors: [GroupPrePass.responseError(of: closed)]))
+            .json(formattedWith: formatting)
     }
 
     /// The composed schema in SDL.
