@@ -12,7 +12,6 @@
 // document and in a fragment. The facts of a session (its id, its title, its
 // state and its dates) run no read.
 
-import Foundation
 import FoundationModelsExtras
 
 extension SessionsGraph {
@@ -112,7 +111,10 @@ extension SessionsGraph {
     /// ``contentFieldOperations`` and of ``readFields``. The marks read only
     /// the static declarations of the operations of the `sessions` tool, so
     /// they are the same for each directory, and the process builds them one
-    /// time, as it builds the schema.
+    /// time, as it builds the schema. The build makes one `SessionsTool` over
+    /// an empty directory in memory, with its endpoint, and then releases
+    /// them. `SessionsTool.init` must never read ``fieldMarks``: a read during
+    /// this build enters the build again and stops the process.
     static let endpointFieldMarks = marks(
         tool: GraphQLToolFieldMarks.describingTool { try SessionsTool(directory: InMemorySessionDirectory()) })
 

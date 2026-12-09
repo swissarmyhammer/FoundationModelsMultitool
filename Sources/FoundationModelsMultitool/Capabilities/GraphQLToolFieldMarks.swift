@@ -27,7 +27,7 @@ enum GraphQLToolFieldMarks {
         } catch {
             // The operations of a tool are a static list, and the tests of the
             // tool build it: a schema that does not fuse is an error of the code.
-            preconditionFailure("The operations of a tool do not fuse into one schema: \(error)")
+            preconditionFailure("The operations of the tool \(Described.self) do not fuse into one schema: \(error)")
         }
     }
 

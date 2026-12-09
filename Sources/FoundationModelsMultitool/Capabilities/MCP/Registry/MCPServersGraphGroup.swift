@@ -52,8 +52,11 @@ extension MCPServersGraph {
     /// marks read only the static declarations of the operations of the
     /// `mcpServers` tool and the static shape of the group, so they are the
     /// same for each registry, and the process builds them one time, over an
-    /// empty registry in memory. The marks approve no change: they run no
-    /// operation.
+    /// empty registry in memory. The build makes one endpoint and one tool
+    /// over that registry, and then releases them. `MCPServersTool.init` and
+    /// `MCPServersGraph.init` must never read ``fieldMarks``: a read during
+    /// this build enters the build again and stops the process. The marks
+    /// approve no change: they run no operation.
     static let endpointFieldMarks: GraphQLFieldMarks = {
         let registry = MCPServerRegistry(storage: InMemoryMCPServerStorage())
         let tool = GraphQLToolFieldMarks.describingTool {

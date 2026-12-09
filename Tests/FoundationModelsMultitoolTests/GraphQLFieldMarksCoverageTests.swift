@@ -95,15 +95,8 @@ struct GraphQLFieldMarksCoverageTests {
         }.sorted()
     }
 
-    @Test("each query and each mutation of each group has a mark", arguments: Group.allCases)
-    func eachQueryAndMutationHasAMark(_ group: Group) throws {
-        let (endpoint, marks) = Self.endpoint(group)
-
-        let unmarked = try Self.rootFields(of: endpoint, roots: ["Query", "Mutation"]).filter { marks[$0] == nil }
-
-        #expect(unmarked == [])
-    }
-
+    /// The separate check of the feeds that the coordinator asked for. The
+    /// table of the marks (``rootFieldMarks``) checks each root field too.
     @Test("each feed of each group has a mark", arguments: Group.allCases)
     func eachFeedHasAMark(_ group: Group) throws {
         let (endpoint, marks) = Self.endpoint(group)
@@ -326,6 +319,27 @@ struct GraphQLFieldMarksCoverageTests {
         let facts = await Self.work(of: document, in: .mcpServers)?.code.split(separator: ",")
 
         #expect(facts?.contains(Substring(OperationFact.network.rawValue)) == true)
+    }
+
+    @Test(
+        "a search and a page give limit and cursor with their names in the tool",
+        arguments: [
+            #"{ searchSessions(query: "a", first: 2, after: "c") { nextCursor } }"#,
+            #"{ externalSessions(first: 2, after: "c") { nextCursor } }"#,
+        ])
+    func aSearchGivesTheNamesOfTheTool(_ document: String) async throws {
+        let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
+
+        #expect(arguments.contains(#""limit":2"#) && arguments.contains(#""cursor":"c""#))
+    }
+
+    @Test("sessionPage gives after as the cursor of list sessions")
+    func aSessionPageGivesTheCursorOfTheTool() async throws {
+        let document = #"{ sessionPage(after: "c") { nextCursor } }"#
+
+        let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
+
+        #expect(arguments.contains(#""cursor":"c""#))
     }
 
     @Test("startSession gives the agent and the folder of add session with their names in the tool")
