@@ -30,10 +30,16 @@ struct SessionsGroupCompositionTests {
     /// The noun of the `sessions` tool in a registry.
     private static let toolNoun = SessionsGraph.endpointName
 
-    /// A directory with one session, and its endpoint.
+    /// The first message of the add case.
+    private static let firstMessage = "Review the parser."
+
+    /// The client of the add case: a client starts a root session.
+    private static let clientViewer = GraphQLViewer(clientId: "client-test")
+
+    /// A directory with one session and a launcher, and its endpoint.
     private struct Setup {
-        /// The directory.
-        let directory = InMemorySessionDirectory()
+        /// The directory, whose launcher knows the default agent.
+        let directory = SessionsToolFixtures.directoryWithLauncher()
 
         /// The one session of ``directory``.
         let summary = SessionsToolFixtures.summary()
@@ -125,6 +131,24 @@ struct SessionsGroupCompositionTests {
             on: try setup.composed())
 
         #expect(Self.group(of: response)?.dictionary?["update"]?.dictionary?["title"]?.string == Self.title)
+    }
+
+    @Test("sessions { add } starts a session")
+    func addStartsASession() async throws {
+        let response = try await ComposedGraphQLReleaseTests.run(
+            #"mutation { sessions { add(input: {message: "\#(Self.firstMessage)"}) { id } } }"#,
+            on: try Setup().composed(), viewer: Self.clientViewer)
+
+        #expect(Self.group(of: response)?.dictionary?["add"]?.dictionary?["id"]?.string != nil)
+    }
+
+    @Test("sessions { start }, the old name of add, gets the ordinary unknown-field answer")
+    func startIsNotAField() async throws {
+        let response = try await ComposedGraphQLReleaseTests.run(
+            #"mutation { sessions { start(input: {message: "\#(Self.firstMessage)"}) { id } } }"#,
+            on: try Setup().composed(), viewer: Self.clientViewer)
+
+        #expect(response.firstCode == GraphQLToolkitError.graphQLValidationFailed(detail: "").code)
     }
 
     // MARK: - The gate

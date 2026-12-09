@@ -73,10 +73,13 @@ struct ComposedGraphQLReleaseTests {
     /// - Parameters:
     ///   - query: The document.
     ///   - endpoint: The endpoint.
+    ///   - viewer: The client of the call, or `nil` for the agent. The default is `nil`.
     /// - Returns: The response.
     /// - Throws: A fault of the run, or a response that does not decode.
-    static func run(_ query: String, on endpoint: ComposedGraphQLEndpoint) async throws -> Response {
-        let json = try await endpoint.execute(query: query, variables: [:], operationName: nil, viewer: nil)
+    static func run(_ query: String, on endpoint: ComposedGraphQLEndpoint, viewer: GraphQLViewer? = nil) async throws
+        -> Response
+    {
+        let json = try await endpoint.execute(query: query, variables: [:], operationName: nil, viewer: viewer)
         return try JSONDecoder().decode(Response.self, from: Data(json.utf8))
     }
 
