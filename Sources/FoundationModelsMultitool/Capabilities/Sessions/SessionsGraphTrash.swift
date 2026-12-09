@@ -29,7 +29,7 @@ struct SessionsGraphRestoreInput: Codable, Sendable {
     let id: ToolkitID
 }
 
-/// The `EmptyTrashInput` input object of `Mutation.emptyTrash`.
+/// The `EmptyTrashSessionsInput` input object of `Mutation.emptyTrash`.
 struct SessionsGraphEmptyTrashInput: Codable, Sendable {
     /// The sessions in the Trash to delete, or `nil` for each one.
     let ids: [ToolkitID]?
@@ -144,11 +144,15 @@ extension SessionsGraphAPI {
         .description("The session in the Trash to restore.")
     }
 
-    /// The `EmptyTrashInput` input object.
+    /// The `EmptyTrashSessionsInput` input object: the name of the shared
+    /// rule (`GraphQLCatalogGroupConformance.emptyTrashInputName(of:)`).
     ///
     /// - Returns: The input object.
     static func emptyTrashInput() -> SchemaType {
-        Input(SessionsGraphEmptyTrashInput.self, as: SessionsGraphMutation.emptyTrash.inputName) {
+        Input(
+            SessionsGraphEmptyTrashInput.self,
+            as: GraphQLCatalogGroupConformance.emptyTrashInputName(of: SessionNames.session)
+        ) {
             InputField("ids", at: \.ids)
                 .description(
                     "The sessions in the Trash to delete. A short id or a slug names only a session in the Trash. "

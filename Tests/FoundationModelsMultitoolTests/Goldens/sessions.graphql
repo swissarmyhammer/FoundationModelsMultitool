@@ -669,7 +669,7 @@ input RestoreSessionInput {
 """
 The sessions in the Trash to delete for good. An empty input deletes each one.
 """
-input EmptyTrashInput {
+input EmptyTrashSessionsInput {
   """
   The sessions in the Trash to delete. A short id or a slug names only a session in the Trash. Absent or null: each session in the Trash. An empty list is INVALID_SESSION.
   """
@@ -1347,7 +1347,7 @@ type Mutation {
   """
   emptyTrash(
     """The sessions to delete, or none for each."""
-    input: EmptyTrashInput!
+    input: EmptyTrashSessionsInput!
   ): EmptyTrashPayload!
 
   """
