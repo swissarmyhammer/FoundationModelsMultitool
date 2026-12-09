@@ -1,6 +1,8 @@
 import FoundationModels
 import os
 
+@testable import FoundationModelsMultitool
+
 // MARK: - `RecordingTool` — records the arguments `ToolInvoker.invoke` decoded
 //
 // `ToolInvoker.invoke` hands a real, statically-typed `T.Arguments` value to
@@ -151,5 +153,67 @@ struct CountedTool: Tool {
 
     func call(arguments: CountedArrayArgument) async throws -> EchoOutput {
         EchoOutput(value: String(arguments.ratings.count))
+    }
+}
+
+// MARK: - `OpChoiceTool` — an `op` enum on a tool that does not describe operations
+//
+// `ToolInvoker` skips the enum check of `op` only for a tool that describes
+// its operations, because the resolver of such a tool reads more forms than
+// the enum lists. This tool has an `op` property with an enum and no
+// resolver, thus the enum check of `op` stays.
+
+/// `OpChoiceTool`'s arguments: one required `op` with two allowed values.
+@Generable
+struct OpChoiceArguments {
+    /// The thing to do: `start` or `stop`.
+    @Guide(description: "The thing to do.", .anyOf(["start", "stop"]))
+    var op: String
+}
+
+/// A `Tool` that is not `OperationDescribing` and has an `op` enum. It echoes
+/// the `op` that it received.
+struct OpChoiceTool: Tool {
+    /// The name of the tool.
+    let name = "opChoiceTool"
+
+    /// The description of the tool.
+    let description = "Echoes the op it receives."
+
+    /// Gives back the `op` of the call.
+    ///
+    /// - Parameter arguments: The arguments of the call.
+    /// - Returns: The `op`.
+    func call(arguments: OpChoiceArguments) async throws -> EchoOutput {
+        EchoOutput(value: arguments.op)
+    }
+}
+
+// MARK: - `NestedInvokerErrorTool` — a tool whose own `call` throws a `ToolInvokerError`
+//
+// A tool can call `ToolInvoker` itself (the `files` tool normalizes its
+// payload with it). Such an error comes from the tool, after the call ran, and
+// the model door must not turn it into a refusal.
+
+/// A `Tool` whose `call` always throws a `ToolInvokerError`, as a tool that
+/// calls `ToolInvoker` itself can.
+struct NestedInvokerErrorTool: Tool {
+    /// The error that each call throws.
+    static let thrown = ToolInvokerError(kind: .invalidArguments, message: "nested: the inner call failed")
+
+    /// The name of the tool.
+    let name = "nestedInvokerErrorTool"
+
+    /// The description of the tool.
+    let description = "Always throws a ToolInvokerError from its own call."
+
+    /// Throws ``thrown``.
+    ///
+    /// - Parameter arguments: The arguments of the call, which it does not
+    ///   read.
+    /// - Returns: Nothing; it always throws.
+    /// - Throws: ``thrown``.
+    func call(arguments: RecordingToolArguments) async throws -> RecordingToolOutput {
+        throw Self.thrown
     }
 }
