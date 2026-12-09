@@ -54,8 +54,8 @@ import ULID
 ///   folder, a list is one group.
 /// - One cursor has the place in the two lists: the group and the place in the
 ///   group. On a later page, a list that is at its end is empty.
-/// - A cursor of a different query or of a different preferred folder gives
-///   ``SessionSearchError/invalidCursor(_:)``.
+/// - A cursor of a different query, of a different filter or of a different
+///   preferred folder gives ``SessionSearchError/invalidCursor(_:)``.
 /// - The same request gives the same page while the index does not change.
 /// - ``SessionQueryRequest/canSeeTarget`` goes to each search and each test of
 ///   the registry (`canSeeTarget:`). It is the one protection of a session that

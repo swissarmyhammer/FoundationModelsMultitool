@@ -1,6 +1,7 @@
 // `SessionQueryRequestTests` — the session search with the query of the
-// metadata registry (^3szpszn): which port a search uses, how the values that
-// depend on the caller get into the expression, and the access rule.
+// metadata registry (^3szpszn): the request that the one port gets, how the
+// values that depend on the caller get into the expression and the filter, and
+// the access rule.
 //
 // Each case has its own `InMemorySessionDirectory`. A case that reads which
 // sessions a query gives searches with the `MetadataSearcher` of the registry
@@ -214,10 +215,10 @@ struct SessionQueryRequestTests {
         }
     }
 
-    // MARK: - The two ports
+    // MARK: - The port
 
-    @Test("the tool calls only the query port of a searcher that has it")
-    func theToolUsesTheQueryPort() async throws {
+    @Test("the tool gives the searcher the query of the registry")
+    func theToolGivesTheRegistryQuery() async throws {
         let directory = InMemorySessionDirectory()
         let searcher = RecordingQuerySearcher()
         let tool = try SessionsTool(directory: directory, searcher: searcher)
@@ -237,8 +238,8 @@ struct SessionQueryRequestTests {
         #expect(request.limit == Self.callLimit)
     }
 
-    @Test("the endpoint calls only the query port of a searcher that has it")
-    func theEndpointUsesTheQueryPort() async throws {
+    @Test("the endpoint gives the searcher the query of the registry")
+    func theEndpointGivesTheRegistryQuery() async throws {
         let searcher = RecordingQuerySearcher()
         let graph = SessionsGraph.endpoint(of: InMemorySessionDirectory(), searcher: searcher)
 
@@ -424,6 +425,16 @@ struct SessionQueryRequestTests {
         let request = try await Self.request(of: Self.word) { $0.filter = "folder:\(Self.otherFolder.path)" }
 
         #expect(try await Self.found(by: request, among: items) == [inFolder.id])
+    }
+
+    @Test("a filter is:trashed gives only the sessions in the Trash in a search of the registry")
+    func theTrashFilterGivesOnlyTheTrash() async throws {
+        let trashed = SessionItem(session: ULID(), isTrashed: true)
+        let items = [SessionItem(session: ULID()), trashed]
+
+        let request = try await Self.request(of: Self.word) { $0.filter = "is:trashed" }
+
+        #expect(try await Self.found(by: request, among: items) == [trashed.id])
     }
 
     @Test("a key of the filter that no session has stays an unknown key of the page")

@@ -56,10 +56,9 @@ struct SessionsGraphSearchArguments: Codable, Sendable {
     ///   for a folder that is not absolute, or for a session that is not a
     ///   session id.
     func searchArguments() throws -> SessionSearchArguments {
-        let size = first ?? ListPaging.defaultSize
-        guard size >= 1 else {
-            throw PageError.pageSizeBelowOne
-        }
+        // The cursor of a search is the text of the host, not a cursor of the
+        // page standard, so only the size goes through the page request.
+        let size = try PageRequest(size: first, cursor: nil).size
         return SessionSearchArguments(
             text: query, filter: filter, includeTrashed: trashed ?? false, limit: size,
             callerFolder: try SessionsToolInput.folder(folder, parameter: SessionsToolText.folderParameter),
@@ -311,7 +310,7 @@ extension SessionsGraphAPI {
                 .defaultValue(ListPaging.defaultSize)
                 .description(
                     "The most sessions to give, or with session the most hits. The default is "
-                        + "\(ListPaging.defaultSize). INVALID_PAGE_SIZE below 1.")
+                        + "\(ListPaging.defaultSize). \(PageError.pageSizeBelowOne.code) below 1.")
             Argument(GraphQLPage.afterArgument, at: \.after).description(ListPaging.afterText)
         }
         .description(
