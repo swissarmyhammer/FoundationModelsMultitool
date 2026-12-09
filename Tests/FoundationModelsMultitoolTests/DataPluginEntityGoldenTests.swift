@@ -19,13 +19,13 @@ import Testing
 ///
 /// The fallback expected file is not Rust output. A Python program wrote the
 /// entities of each fallback case from the paragraph rule of
-/// ``FallbackParserPlugin``: a new chunk starts at each non-blank line that
-/// follows a blank line. The content hash is the XXH3 64-bit hash of the
-/// content, from the `xxhash` Python package. Ten cases were in the old
-/// Rust file. For each of them, the rule gives the same entities as the old
-/// Rust file. The `no-blank-line` case has 45 lines: it is the old Rust case
-/// `forty-five`, which has more lines than two of the old Rust chunks of 20
-/// lines (`CHUNK_SIZE`).
+/// ``FallbackParserPlugin``. In that rule, a new chunk starts at each
+/// non-blank line that follows a blank line. The content hash is the XXH3
+/// 64-bit hash of the content, from the `xxhash` Python package. Ten cases
+/// were in the old Rust file. For each of them, the rule gives the same
+/// entities as the old Rust file. The `no-blank-line` case has the 45 lines
+/// of the old Rust case `forty-five`. These lines are more than two of the
+/// old Rust chunks of 20 lines (`CHUNK_SIZE`).
 @Suite("DataPluginEntityGoldenTests")
 struct DataPluginEntityGoldenTests {
 

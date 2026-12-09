@@ -3,12 +3,15 @@ import Testing
 
 @testable import FoundationModelsMultitool
 
-/// Golden tests for ``CodeParserPlugin`` — the port of the code plugin of
-/// `../swissarmyhammer/crates/swissarmyhammer-sem/src/parser/plugins/code/` —
-/// for ``VueParserPlugin``, the port of `parser/plugins/vue.rs`, for the
-/// data plugins (JSON, YAML, TOML, CSV, Markdown), the ports of the other
-/// files in `parser/plugins/`, and for ``FallbackParserPlugin``, which cuts a
-/// file into paragraphs. All cases run the differ with the default registry.
+/// Golden tests for the plugins of the semantic diff. All cases run the
+/// differ with the default registry.
+///
+/// ``CodeParserPlugin`` is the port of the code plugin of
+/// `../swissarmyhammer/crates/swissarmyhammer-sem/src/parser/plugins/code/`.
+/// ``VueParserPlugin`` is the port of `parser/plugins/vue.rs`. The data
+/// plugins (JSON, YAML, TOML, CSV, Markdown) are the ports of the other files
+/// in `parser/plugins/`. ``FallbackParserPlugin`` cuts a file into
+/// paragraphs.
 ///
 /// Each case in `GitSemanticGoldens/<language>/<case>/` has a before file, an
 /// after file, and the expected JSON. A throwaway Rust program wrote each

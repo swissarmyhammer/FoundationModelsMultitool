@@ -42,9 +42,9 @@ struct FallbackParserPluginTests {
     /// tests use it to show that no count of lines cuts a chunk.
     private static let oldRustChunkLineCount = 20
 
-    /// A file with no blank line is one chunk, at each length: one line, the
-    /// old Rust chunk, one line more than the old Rust chunk, and more than
-    /// two old Rust chunks.
+    /// A file with no blank line is one chunk, at each length. The lengths
+    /// are one line, the old Rust chunk, and one line more than it. The last
+    /// length is more than two old Rust chunks.
     @Test(
         "a file with no blank line is one chunk",
         arguments: [1, oldRustChunkLineCount, oldRustChunkLineCount + 1, 2 * oldRustChunkLineCount + 1])
