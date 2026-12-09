@@ -32,7 +32,8 @@ struct UnknownToolHintTests {
     /// (Multitool, snazafa). The tests check that it is absent.
     ///
     /// Read off `RepairDirective` for the same reason as `repairClosing`.
-    private static let discoveryClosing = RepairDirective.discoverFunctions.closingLine
+    /// The closing line of the removed discovery directive, which no error may give now.
+    private static let discoveryClosing = "Call searchTools to get the real function names"
 
     /// How a hint says a `tools.*` path is not in the catalog.
     ///
