@@ -42,6 +42,19 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// Where a failed new connect is reported.
     private let logger: Logger
 
+    /// What each task of a new connect awaits at its start and at its end.
+    /// A test holds a task there; the default does nothing.
+    struct ReconnectTaskHooks: Sendable {
+        /// Awaited as the first step of each task.
+        var start: @Sendable () async -> Void = {}
+
+        /// Awaited as the last step of each task, also of a cancelled task.
+        var end: @Sendable () async -> Void = {}
+    }
+
+    /// The hooks of each task of a new connect.
+    private let hooks: ReconnectTaskHooks
+
     /// The logger ``init(logger:)`` takes when the host supplies none: a new
     /// swift-log logger with the label of the library, read each time, as
     /// `SurfaceRefresher.defaultLogger` is.
@@ -53,8 +66,19 @@ public final class MCPSessionConnections: MCPServerConnections {
     ///
     /// - Parameter logger: Where a failed new connect after an enable is
     ///   reported. Defaults to ``defaultLogger``.
-    public init(logger: Logger = MCPSessionConnections.defaultLogger) {
+    public convenience init(logger: Logger = MCPSessionConnections.defaultLogger) {
+        self.init(logger: logger, hooks: ReconnectTaskHooks())
+    }
+
+    /// Makes a port with no session, with the hooks of a test.
+    ///
+    /// - Parameters:
+    ///   - logger: Where a failed new connect after an enable is reported.
+    ///   - hooks: What each task of a new connect awaits at its start and at
+    ///     its end.
+    init(logger: Logger, hooks: ReconnectTaskHooks) {
         self.logger = logger
+        self.hooks = hooks
     }
 
     /// Attaches the connected servers of one session. The servers replace
@@ -162,25 +186,42 @@ public final class MCPSessionConnections: MCPServerConnections {
     ///   - connected: The server.
     ///   - name: The name of the server, for ``changes()`` and the log.
     private func startReconnect(of connected: MCPServer, named name: String) {
-        let logger = logger
+        let hooks = hooks
         reconnects.withLock { tasks in
             let earlier = tasks[ObjectIdentifier(connected)]
             earlier?.cancel()
             tasks[ObjectIdentifier(connected)] = Task {
-                await earlier?.value
-                guard !Task.isCancelled else { return }
-                do {
-                    try await connected.reconnect()
-                } catch where Task.isCancelled {
-                    // A disable or a detach ended the connect: no failure to report.
-                } catch {
-                    logger.log(
-                        .mcpReconnectAfterEnableFailed, level: .warning,
-                        metadata: MultitoolTelemetry.serverNameMetadata(name)
-                            .merging(MultitoolTelemetry.errorMetadata(of: error)) { $1 })
-                }
-                self.publish(names: [name])
+                await hooks.start()
+                await self.connectAgain(connected, named: name, after: earlier)
+                await hooks.end()
             }
+        }
+        publish(names: [name])
+    }
+
+    /// The work of one task of a new connect: waits for the end of the task
+    /// of an earlier enable, and then connects the server again, unless the
+    /// task is cancelled.
+    ///
+    /// - Parameters:
+    ///   - connected: The server.
+    ///   - name: The name of the server, for ``changes()`` and the log.
+    ///   - earlier: The task of an earlier enable, which is cancelled, or
+    ///     `nil`.
+    private func connectAgain(_ connected: MCPServer, named name: String, after earlier: Task<Void, Never>?) async {
+        await earlier?.value
+        guard !Task.isCancelled else { return }
+        do {
+            try await connected.reconnect()
+        } catch is CancellationError {
+            // A disable, a detach or the host ended the connect: no failure to report.
+        } catch where Task.isCancelled {
+            // A disable or a detach ended the connect: no failure to report.
+        } catch {
+            logger.log(
+                .mcpReconnectAfterEnableFailed, level: .warning,
+                metadata: MultitoolTelemetry.serverNameMetadata(name)
+                    .merging(MultitoolTelemetry.errorMetadata(of: error)) { $1 })
         }
         publish(names: [name])
     }
