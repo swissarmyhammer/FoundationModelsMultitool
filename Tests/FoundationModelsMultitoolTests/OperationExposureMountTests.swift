@@ -80,13 +80,14 @@ struct OperationExposureMountTests {
         registry.surface.entries.map(\.path)
     }
 
-    /// One verb path for each operation of `tool`, under the name of `tool`,
-    /// in descriptor order.
+    /// One verb path for each operation of `tool` that a model sees, under
+    /// the name of `tool`, in descriptor order.
     ///
     /// - Parameter tool: The operation tool.
-    /// - Returns: The `<name>.<verb>` paths of the full list of operations.
-    private static func verbPaths(ofEachOperationOf tool: any OperationDescribing) -> [String] {
-        tool.operationDescriptors.map { "\(tool.name).\(OperationVerbTool.modelName(of: $0, in: tool).snippet)" }
+    /// - Returns: The `<name>.<verb>` paths of the operations that a model
+    ///   sees.
+    private static func verbPaths(ofEachModelOperationOf tool: any OperationDescribing) -> [String] {
+        tool.modelOperationDescriptors.map { "\(tool.name).\(OperationVerbTool.modelName(of: $0, in: tool).snippet)" }
     }
 
     // MARK: - The fixture on each mount path
@@ -157,25 +158,25 @@ struct OperationExposureMountTests {
         #expect(Self.indexPaths(of: registry).isEmpty)
     }
 
-    // MARK: - The tools of this package, which state no exposure yet
+    // MARK: - The tools of this package
 
-    @Test("withSessions(_:) mounts each operation of SessionsTool, because no operation states an exposure")
+    @Test("withSessions(_:) mounts each operation of SessionsTool that a model sees, and not read message")
     func sessionsToolMountsEachOperation() throws {
         let tool = try SessionsTool(directory: SessionsToolFixtures.directoryWithLauncher())
         let registry = try MultiTool.Builder(mode: .open).withSessions(tool).buildRegistry()
 
         #expect(
             Self.indexPaths(of: registry)
-                == Self.verbPaths(ofEachOperationOf: tool))
+                == Self.verbPaths(ofEachModelOperationOf: tool))
     }
 
-    @Test("withOperationTool(noun:tool:) mounts each operation of MCPServersTool, because no operation states an exposure")
+    @Test("withOperationTool(noun:tool:) mounts each operation of MCPServersTool that a model sees")
     func mcpServersToolMountsEachOperation() throws {
         let tool = try MCPServersTool(registry: MCPServerRegistry(storage: InMemoryMCPServerStorage([]))) { _ in true }
         let registry = try MultiTool.Builder(mode: .open).withOperationTool(noun: tool.name, tool: tool).buildRegistry()
 
         #expect(
             Self.indexPaths(of: registry)
-                == Self.verbPaths(ofEachOperationOf: tool))
+                == Self.verbPaths(ofEachModelOperationOf: tool))
     }
 }

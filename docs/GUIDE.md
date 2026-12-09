@@ -751,8 +751,8 @@ These are the operations that only a session has:
 | `remove share` | `delete`, `rm`, `del` | `Mutation.removeShare` | `deleteShare`, `rmShare`, `delShare`, `unshareSession` |
 | `send message` | none | `Mutation.sendMessage` | `send` |
 | `reply message` | none | `Mutation.replyMessage` | `reply` |
-| `read inbox` | none | `Query.inbox` | none |
-| none | none | `Mutation.updateMessage` | `editMessage` |
+| `read inbox` | none | `Mutation.updateMessage` | `editMessage` |
+| none | none | `Query.inbox` | none |
 | `read message` (GraphQL only) | none | `Message.text` | none |
 | none | none | `Query.message` | none |
 | none | none | `Query.sessionPage` | `sessionsPage`, `pagedSessions` |
@@ -784,7 +784,7 @@ These are the operations that only a session has:
   not see it in the tool. It is the identity of `Message.text` for the rules,
   with `read session`, because a read of the text of a message marks nothing
   read. `read inbox` marks the messages read, so it is the identity of
-  `updateMessage` only.
+  `updateMessage` only. `Query.inbox` runs no operation.
 - `Query.message(id:sessionId:)` gives one message to a session, read or not
   read, and marks nothing. It is null when no message to that session has the id,
   or when you cannot see the session.

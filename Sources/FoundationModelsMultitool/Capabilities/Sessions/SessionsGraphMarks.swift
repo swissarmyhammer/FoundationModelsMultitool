@@ -8,10 +8,9 @@
 // gives the text of the transcript) runs `read session`, the text of a message
 // to a session runs `read message` and `read session`, and the content of the
 // session of another agent runs `read external session`. Thus a rule on one
-// of these operations
-// stops a read of that content through the endpoint, at each depth of a
-// document and in a fragment. The facts of a session (its id, its title, its
-// state and its dates) run no read.
+// of these operations stops a read of that content through the endpoint, at
+// each depth of a document and in a fragment. The facts of a session (its id,
+// its title, its state and its dates) run no read.
 
 import FoundationModelsExtras
 

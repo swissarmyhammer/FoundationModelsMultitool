@@ -4,9 +4,9 @@
 // content of a transcript runs `read session`, a field that gives the text of
 // a message to a session runs `read message` and `read session`, and a field
 // that gives the content of the session of another agent runs `read external
-// session`. Each
-// such field runs its operation at each depth and in a fragment. A selection
-// with no content, for example `session(id:) { id }`, runs no read.
+// session`. Each such field runs its operation at each depth and in a
+// fragment. A selection with no content, for example `session(id:) { id }`,
+// runs no read.
 //
 // The gate reads the schema and the marks of the endpoint and runs no field,
 // so no case needs a session.
@@ -164,7 +164,7 @@ struct SessionContentMarksTests {
         #expect(readMessage?.exposure == .graphQL && readMessage?.isReadOnly == true)
     }
 
-    @Test("perform of read message gives the text of a message and marks it not read")
+    @Test("perform of read message gives the text of a message and keeps it unread")
     func performOfReadMessageGivesTheTextAndMarksNothing() async throws {
         let directory = InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) })
         let sender = SessionsToolFixtures.summary()
@@ -184,6 +184,41 @@ struct SessionContentMarksTests {
         #expect(output.contains(text), "output was: \(output)")
         #expect(try await directory.inbox(of: target.id, markRead: false).count == 1)
     }
+
+    @Test("perform of read message with a message id that no message to the session has gives noMessage")
+    func performOfReadMessageWithAnUnknownIdGivesNoMessage() async throws {
+        let directory = InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) })
+        let target = SessionsToolFixtures.summary()
+        directory.register(target)
+        let sender = SessionsToolFixtures.summary()
+        directory.register(sender)
+        _ = try await directory.send(
+            OutgoingSessionMessage(from: .session(sender.id), to: .session(target.id), text: "A message."))
+        let other = try #require(try await directory.inbox(of: target.id, markRead: false).first)
+        let tool = try SessionsTool(directory: directory)
+
+        let output = try await tool.perform(
+            SessionsToolFixtures.payload(
+                Self.readMessage, [("id", other.id.description), ("sessionId", sender.id.ulidString)]))
+
+        #expect(output == SessionsToolText.noMessage)
+    }
+
+    @Test("perform of read message with a session id that is not valid gives the corrective of the id")
+    func performOfReadMessageWithABadSessionIdGivesTheCorrective() async throws {
+        let tool = try SessionsTool(directory: InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) }))
+        let refusal = try #require(throws: SessionsRefusal.self) {
+            try SessionsToolInput.requiredSessionID(Self.invalidID, parameter: SessionsToolText.sessionIDParameter)
+        }
+
+        let output = try await tool.perform(
+            SessionsToolFixtures.payload(Self.readMessage, [("id", Self.invalidID), ("sessionId", Self.invalidID)]))
+
+        #expect(output == SessionsToolText.corrective(for: refusal))
+    }
+
+    /// A text that is no session id and no message id.
+    private static let invalidID = "x"
 
     @Test("session(id:) { id } runs no read session")
     func theFactsOfASessionAreNoRead() async throws {
