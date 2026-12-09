@@ -410,8 +410,7 @@ struct FilesGraphAPI: API {
                 .description(
                     "Optional. Only the items that match this query; none gives each item of the level. Keys: name, "
                         + "path, kind (file, folder or package), and under: under:<folder> gives each item at each "
-                        + "level below that folder, and not one level. INVALID_QUERY for a filter that does not "
-                        + "parse, INVALID_CURSOR for a cursor of another filter. "
+                        + "level below that folder, and not one level. " + CatalogListFilter.refusalText
                         + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
         }
         .description(

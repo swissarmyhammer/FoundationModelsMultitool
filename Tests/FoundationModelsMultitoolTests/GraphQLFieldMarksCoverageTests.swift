@@ -182,7 +182,7 @@ struct GraphQLFieldMarksCoverageTests {
     static let sessionsMarks = marks(
         of: .sessions,
         [
-            "Query.sessions": read("list sessions"), "Query.sessionPage": read("list sessions"),
+            "Query.sessions": read("list sessions"),
             "Query.pinnedSessions": read("list sessions"), "Query.recentSessions": read("list sessions"),
             "Query.unreadableFolders": read("list sessions"), "Query.searchSessions": read("search sessions"),
             "Query.session": read("show session"), "Query.share": read("show share"),
@@ -415,6 +415,8 @@ struct GraphQLFieldMarksCoverageTests {
         arguments: [
             #"{ searchSessions(query: "a", first: 2, after: "c") { nextCursor } }"#,
             #"{ externalSessions(first: 2, after: "c") { nextCursor } }"#,
+            #"{ sessions(first: 2, after: "c") { nextCursor } }"#,
+            #"{ recentSessions(first: 2, after: "c") { nextCursor } }"#,
         ])
     func aSearchGivesTheNamesOfTheTool(_ document: String) async throws {
         let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
@@ -432,15 +434,6 @@ struct GraphQLFieldMarksCoverageTests {
         let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
 
         #expect(arguments.contains(#""id":"s1""#))
-    }
-
-    @Test("sessionPage gives after as the cursor of list sessions")
-    func aSessionPageGivesTheCursorOfTheTool() async throws {
-        let document = #"{ sessionPage(after: "c") { nextCursor } }"#
-
-        let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
-
-        #expect(arguments.contains(#""cursor":"c""#))
     }
 
     @Test("messages gives its sessionId as the id of read session")

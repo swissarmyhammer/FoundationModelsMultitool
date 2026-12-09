@@ -82,7 +82,7 @@ struct ShellVerbs: Sendable {
         and an environment value with a null byte, a carriage return or a line feed each come back as a \
         correction: read it, correct the call, and ask again.
         """,
-    mount: Execute.backgroundMount, facts: InnerCallFacts.shellFacts)
+    mount: Execute.backgroundMount, facts: InnerCallFacts.shellFacts, exposure: .tool)
 struct RunShell {
     /// The command line that goes to `sh -c`.
     @Guide(description: ShellParameterText.command)
@@ -128,7 +128,7 @@ extension RunShell {
         nothing, and an output that cannot be read each come back as a correction: read it, correct the call, and \
         ask again.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .tool)
 struct ReadShell {
     /// The completion token of the command whose output to read.
     @Guide(description: ShellParameterText.readCommandID)
@@ -175,7 +175,7 @@ extension ReadShell {
         ran under, and a search where no output \
         could be read each come back as a correction: read it, correct the call, and ask again.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .tool)
 struct SearchShell {
     /// The regular expression, or the exact text when `literal` is `true`.
     @Guide(description: ShellParameterText.pattern)

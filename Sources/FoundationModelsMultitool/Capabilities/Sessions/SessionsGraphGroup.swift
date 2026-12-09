@@ -28,7 +28,6 @@ extension SessionsGraph {
     /// its work. Each other field is not a verb and a noun, and keeps its
     /// name: `inbox`, `message` and `messages` read messages and mark none read.
     static let extraQueryFields: [GraphQLCatalogGroup.ExtraField] = [
-        GraphQLCatalogGroup.ExtraField(root: .query, packageField: "sessionPage"),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "share", verb: ShowShare.verb, noun: ShowShare.noun),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "inbox"),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "message"),

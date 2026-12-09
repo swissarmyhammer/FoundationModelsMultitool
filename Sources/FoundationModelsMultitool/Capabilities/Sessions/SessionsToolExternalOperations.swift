@@ -221,7 +221,7 @@ struct ExternalSessionReading: Sendable {
         first. Gives for each session its source, its id, its date, its folder and its text. It never reads a \
         session file. To read a session, use read external session. To continue one, use continue external session.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct ListExternalSessions {
     /// The source agent.
     @Guide(description: SessionsToolText.optionalSource)
@@ -291,7 +291,7 @@ extension ListExternalSessions {
         that a person typed and the sessions that a program started. It gives no list. When the index is not \
         complete, it tells the progress, and a later call can give larger counts.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct CountExternalSessions {
     /// The source agent.
     @Guide(description: SessionsToolText.optionalSource)
@@ -332,7 +332,7 @@ extension CountExternalSessions {
         counts messages in place of turns, as read session does. It does not give the thoughts. It does not change \
         the session.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct ReadExternalSession {
     /// The source agent.
     @Guide(description: SessionsToolText.requiredSource)
@@ -495,7 +495,7 @@ extension ReadExternalSession {
         Make a new session of this server from a copy of a session of another agent, which does not change. The \
         other agent is for example Claude Code or Codex. The new session gets the full history. Each call makes a \
         new session, also when the session was continued before.
-        """, facts: [.change, .delegate])
+        """, facts: [.change, .delegate], exposure: .both)
 struct ContinueExternalSession {
     /// The source agent.
     @Guide(description: SessionsToolText.requiredSource)
@@ -549,7 +549,7 @@ extension ContinueExternalSession {
         Delete the index of the sessions of one other agent and build it again, so that lists and searches miss \
         sessions until it is complete. No session file changes. The call returns when the new find starts, not when \
         the read ends. Use it when the user asks, or when the index gives sessions that are wrong or old.
-        """, facts: [.change, .delete])
+        """, facts: [.change, .delete], exposure: .both)
 struct RebuildExternalSessionIndex {
     /// The source agent.
     @Guide(description: SessionsToolText.requiredSource)

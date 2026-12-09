@@ -24,7 +24,7 @@ import Operations
         files already takes a snapshot, thus take a snapshot only to mark a point, for example before a risky \
         change. When no file changed after the last snapshot, no checkpoint is made and isUnchanged is true. A \
         session with no snapshots gives a correction, not an error: read it and act on it.
-        """, facts: [.change])
+        """, facts: [.change], exposure: .both)
 struct TakeSnapshotOperation {
 
     /// The label of the snapshot, or `nil` for no label.

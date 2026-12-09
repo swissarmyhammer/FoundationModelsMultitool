@@ -77,7 +77,7 @@ extension SessionQueryPage {
         To read more, use read session with the entry id of a snippet. Then gives the sessions of other agents, such \
         as Claude Code or Codex, whose title, prompts, folder or branch match.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct SearchSessions {
     /// The text of the query.
     @Guide(

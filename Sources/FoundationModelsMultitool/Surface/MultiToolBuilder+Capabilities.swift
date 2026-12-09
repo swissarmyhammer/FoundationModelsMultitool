@@ -319,8 +319,9 @@ extension MultiTool.Builder {
     ///
     /// Only the model view of `tool` (`modelOperationDescriptors`) becomes
     /// verbs. An operation that states `.graphQL` is in the GraphQL group of
-    /// the noun only, so it is not a verb and not in the searchTools index. An
-    /// operation that states no exposure is `.both`, so it is a verb.
+    /// the noun only, so it is not a verb and not in the searchTools index. A
+    /// hand-written `OperationDescriptor` that states no exposure is `.both`,
+    /// so it is a verb. An `@Operation` always states its exposure.
     ///
     /// Multitool does not know the type of `tool`. The host keeps its own
     /// type; for example ACPAgent gives its `settings` tool under the noun

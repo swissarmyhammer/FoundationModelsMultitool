@@ -36,20 +36,17 @@ struct SessionsGraphQueryTests {
     private static let ownedSlug = "review-the-parser"
 
     /// The `sessions` query with the short id and the slug of each session.
-    private static let namesQuery = "{ sessions { id shortId slug } }"
+    private static let namesQuery = "{ sessions { items { id shortId slug } } }"
 
     /// The last summary of the owned session of the tree.
     private static let lastSummary = "The parser handles empty input now."
-
-    /// A limit that the `sessions` cases name.
-    private static let smallLimit = 2
 
     /// The selection of each session that a case reads.
     private static let sessionSelection =
         "{ id agentId agentName cwd title tags kind state origin createdAt updatedAt lastSummary isLive }"
 
     /// The `sessions` query with a filter.
-    private static let sessionsQuery = "query($filter: SessionFilter) { sessions(filter: $filter) { id } }"
+    private static let sessionsQuery = "query($filter: String) { sessions(filter: $filter) { items { id } } }"
 
     /// The `session` query of one id.
     private static let sessionQuery = "query($id: ID!) { session(id: $id) \(sessionSelection) }"
@@ -185,24 +182,34 @@ struct SessionsGraphQueryTests {
     /// Runs the `sessions` query with `filter`.
     ///
     /// - Parameters:
-    ///   - filter: The filter, or no filter.
+    ///   - filter: The query text of the filter, or `nil` for no filter.
     ///   - viewer: The client of the call, or `nil` for the agent.
     ///   - graph: The endpoint.
     /// - Returns: The response.
     /// - Throws: What ``GraphQLReply/run(_:variables:viewer:on:)`` throws.
     private static func sessions(
-        filter: Map = .null, viewer: GraphQLViewer? = nil, on graph: SessionsGraph
+        filter: String? = nil, viewer: GraphQLViewer? = nil, on graph: SessionsGraph
     ) async throws -> GraphQLReply {
-        try await GraphQLReply.run(sessionsQuery, variables: ["filter": filter], viewer: viewer, on: graph)
+        try await GraphQLReply.run(
+            sessionsQuery, variables: ["filter": filter.map(Map.string) ?? .null], viewer: viewer, on: graph)
+    }
+
+    /// The items of the page of a `sessions` response.
+    ///
+    /// - Parameter reply: The response.
+    /// - Returns: The items, in order.
+    /// - Throws: An error when the response has no page.
+    private static func items(of reply: GraphQLReply) throws -> [[String: Any]] {
+        try #require(try reply.object("sessions")["items"] as? [[String: Any]])
     }
 
     /// The id of each session of a `sessions` response.
     ///
     /// - Parameter reply: The response.
     /// - Returns: The ids, in order.
-    /// - Throws: An error when the response has no `sessions` list.
+    /// - Throws: An error when the response has no `sessions` page.
     private static func ids(of reply: GraphQLReply) throws -> [String] {
-        try reply.list("sessions").compactMap { $0["id"] as? String }
+        try items(of: reply).compactMap { $0["id"] as? String }
     }
 
     /// The `ownedByViewer` and `hasOwner` fields of one session.
@@ -298,14 +305,14 @@ struct SessionsGraphQueryTests {
 
     // MARK: - The endpoint contract
 
-    /// The endpoint has the name `sessions`, the version `4` and the server
+    /// The endpoint has the name `sessions`, the version `5` and the server
     /// scope.
-    @Test("the endpoint is sessions, version 4, with the server scope")
+    @Test("the endpoint is sessions, version 5, with the server scope")
     func theEndpointFacts() {
         let graph = SessionsGraph.endpoint(of: InMemorySessionDirectory())
 
         #expect(graph.name == "sessions")
-        #expect(graph.version == "4")
+        #expect(graph.version == "5")
         #expect(graph.scope == .server)
     }
 
@@ -361,7 +368,7 @@ struct SessionsGraphQueryTests {
     func theEndpointConforms() async throws {
         let setup = try await RegisteredAfterCursor()
         let probes = [
-            GraphQLAliasProbe(query: "{ listSessions { id } }", from: "listSessions", to: "sessions"),
+            GraphQLAliasProbe(query: "{ listSessions { total } }", from: "listSessions", to: "sessions"),
             GraphQLAliasProbe(
                 query: Self.sessionChangesSubscription, variables: setup.variables, from: "sessionChanges",
                 to: "changes", kind: .subscription),
@@ -633,7 +640,7 @@ struct SessionsGraphQueryTests {
     /// - Returns: The row.
     /// - Throws: An error when the response has no row of the session.
     private static func namesRow(of session: SessionSummary, in tree: Tree) async throws -> [String: Any] {
-        let rows = try await GraphQLReply.run(namesQuery, on: tree.graph).list("sessions")
+        let rows = try Self.items(of: await GraphQLReply.run(namesQuery, on: tree.graph))
         return try #require(rows.first { $0["id"] as? String == session.id.ulidString })
     }
 
@@ -666,73 +673,39 @@ struct SessionsGraphQueryTests {
 
     // MARK: - The filter
 
-    /// The `limit` of the filter cuts the list.
-    @Test("the limit of the filter cuts the list")
-    func theLimitCutsTheList() async throws {
-        let tree = Tree()
-
-        let filter: Map = ["limit": .number(Number(Self.smallLimit))]
-
-        let ids = try Self.ids(of: await Self.sessions(filter: filter, on: tree.graph))
-
-        #expect(ids.count == Self.smallLimit)
-    }
-
-    /// The `kind` and `parentId` of the filter match, and `parentId` reads an
-    /// id in lower case.
-    @Test("kind and parentId filter the sessions")
+    /// The keys `kind` and `parentID` of the query text match the kind and
+    /// the parent of a session.
+    @Test("kind and parentID of the filter find the subagents of a session")
     func kindAndParentFilterTheSessions() async throws {
         let tree = Tree()
-        let filter: Map = ["kind": "SUBAGENT", "parentId": .string(tree.owned.id.ulidString.lowercased())]
+        let filter = "kind:subagent parentID:\(tree.owned.id.ulidString)"
 
         let ids = try Self.ids(of: await Self.sessions(filter: filter, on: tree.graph))
 
         #expect(ids == [tree.subagent.id.ulidString])
     }
 
-    /// The `startedById` of the filter finds the sessions that one session
-    /// started.
-    @Test("startedById finds the sessions that one session started")
+    /// The key `startedBy` of the query text finds the sessions that one
+    /// session started.
+    @Test("startedBy of the filter finds the sessions that one session started")
     func startedByFiltersTheSessions() async throws {
         let tree = Tree()
 
         let ids = try Self.ids(
-            of: await Self.sessions(filter: ["startedById": .string(tree.started.id.ulidString)], on: tree.graph))
+            of: await Self.sessions(filter: "startedBy:\(tree.started.id.ulidString)", on: tree.graph))
 
         #expect(ids == [tree.startedByStarted.id.ulidString])
     }
 
-    /// A `state` of `TRASHED` also finds the sessions that are not live,
-    /// as `list sessions` does.
-    @Test("state TRASHED finds the sessions in the Trash, which are not live")
-    func trashedStateFindsRecordedSessions() async throws {
+    /// `is:trashed` finds the sessions in the Trash, which are not live.
+    @Test("is:trashed finds the sessions in the Trash")
+    func trashedFilterFindsTheTrash() async throws {
         let tree = Tree()
         _ = try await tree.directory.trash(tree.stranger.id, by: .user(clientID: Self.clientId))
 
-        let ids = try Self.ids(of: await Self.sessions(filter: ["state": "TRASHED"], on: tree.graph))
+        let ids = try Self.ids(of: await Self.sessions(filter: "is:trashed", on: tree.graph))
 
         #expect(ids == [tree.stranger.id.ulidString])
-    }
-
-    /// A relative `cwd` gives `INVALID_SESSION`, with the corrective of the
-    /// tool.
-    @Test("a relative cwd gives INVALID_SESSION")
-    func aRelativeFolderGivesInvalidSession() async throws {
-        let tree = Tree()
-
-        let reply = try await Self.sessions(filter: ["cwd": "project"], on: tree.graph)
-
-        #expect(reply.codes == ["INVALID_SESSION"])
-    }
-
-    /// A `parentId` that is not a session id gives `INVALID_SESSION`.
-    @Test("a parentId that is not a session id gives INVALID_SESSION")
-    func aMalformedParentGivesInvalidSession() async throws {
-        let tree = Tree()
-
-        let reply = try await Self.sessions(filter: ["parentId": "not-a-session"], on: tree.graph)
-
-        #expect(reply.codes == ["INVALID_SESSION"])
     }
 
     // MARK: - inbox(sessionId:)

@@ -471,8 +471,9 @@ extension MultiTool {
         /// itself.
         ///
         /// The model view is `modelOperationDescriptors`: each operation whose
-        /// exposure includes the tool. An operation that states no exposure is
-        /// `.both`, so it is in the model view. A `.graphQL` operation is not a
+        /// exposure includes the tool. A hand-written `OperationDescriptor` that
+        /// states no exposure is `.both`, so it is in the model view. An
+        /// `@Operation` always states its exposure. A `.graphQL` operation is not a
         /// verb, thus it is not in `tools.*` and not in the searchTools index.
         /// The GraphQL group of the noun reads the field view, and this
         /// function does not change it. `operationDescriptors` stays the full

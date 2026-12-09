@@ -705,6 +705,10 @@ struct SessionsPageSizeTests {
         /// no cursor.
         var cursor: String?
 
+        /// True when a call with no count gives each item. A list of the page
+        /// standard gives `ListPaging.defaultSize` items.
+        var givesEachItemWithNoCount = true
+
         /// The name of the case.
         var testDescription: String {
             path.joined(separator: ".")
@@ -713,13 +717,14 @@ struct SessionsPageSizeTests {
 
     /// Each list of the endpoint.
     static let endpointLists = [
-        EndpointList(document: { _, count in "{ sessions(filter: {\(count)}) { id } }" }, path: ["sessions"]),
         EndpointList(
-            document: { _, count in "{ sessionPage(filter: {\(count)}) { sessions { id } nextCursor } }" },
-            path: ["sessionPage", "sessions"], cursor: "nextCursor"),
+            document: { _, count in "{ sessions\(count.isEmpty ? "" : "(\(count))") { items { id } nextCursor } }" },
+            count: "first", path: ["sessions", "items"], cursor: "nextCursor", givesEachItemWithNoCount: false),
         EndpointList(
-            document: { _, count in "{ recentSessions\(count.isEmpty ? "" : "(\(count))") { id } }" },
-            path: ["recentSessions"]),
+            document: { _, count in
+                "{ recentSessions\(count.isEmpty ? "" : "(\(count))") { items { id } nextCursor } }"
+            },
+            count: "first", path: ["recentSessions", "items"], cursor: "nextCursor", givesEachItemWithNoCount: false),
         EndpointList(document: { id, count in "{ inbox(sessionId: \"\(id)\" \(count)) { id } }" }, path: ["inbox"]),
         EndpointList(
             document: { _, count in
@@ -761,7 +766,9 @@ struct SessionsPageSizeTests {
         return (items.count, cursor != nil && !(cursor is NSNull))
     }
 
-    @Test("a list of the endpoint with no count gives each item", arguments: endpointLists)
+    @Test(
+        "a list of the endpoint with no count gives each item",
+        arguments: endpointLists.filter(\.givesEachItemWithNoCount))
     func theEndpointWithNoCountGivesEachItem(_ list: EndpointList) async throws {
         let result = try await Self.read(list, count: nil)
 

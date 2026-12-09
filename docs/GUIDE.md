@@ -805,8 +805,8 @@ These are the operations that a session has as each catalog noun has them:
   sessions in the Trash for a short id and a slug.
 - The state of a session in the Trash is `trashed` in the tool and `TRASHED` in
   the endpoint, and `Session.trashedAt` gives the time of the trash. `list
-  sessions` with the state `trashed` and `sessionPage` with the state `TRASHED`
-  give the sessions in the Trash. The change feed gives a trash and a restore in
+  sessions` with the state `trashed` and `Query.sessions` with the filter
+  `is:trashed` give the sessions in the Trash. The change feed gives a trash and a restore in
   `changed`, and each session that `emptyTrash` deleted in `removed`.
 - The names of the Trash are those of the shared Trash table of Extras
   (`NounAliasTable.makeCatalog(..., trash: true, trashIdentity: .itemID)`).
@@ -852,7 +852,6 @@ These are the operations that only a session has:
 | `read message` (GraphQL only) | none | `Message.text` | none |
 | none | none | `Query.message` | none |
 | `read session` | none | `Query.messages` | none |
-| none | none | `Query.sessionPage` | `sessionsPage`, `pagedSessions` |
 | none | none | `Query.pinnedSessions` | none |
 | none | none | `Query.recentSessions` | none |
 | none | none | `Query.unreadableFolders` | none |
@@ -958,8 +957,19 @@ The parameters have these aliases, in the tool and in the endpoint:
 | `Subscription.changes` | `after` | `since` |
 
 - The `id` of a session accepts the id, the short id, or `@` and the slug.
-- The filters of `list sessions` are parameters of the tool. The endpoint has them
-  in the `filter` object of `Query.sessions`.
+- The filters of `list sessions` are parameters of the tool. The `filter` of
+  `Query.sessions` is the one query text of the metadata registry, with the keys
+  of `SearchableSession` of the registry: for example `kind:subagent`,
+  `parentID:<id>`, `startedBy:<id>`, `tags:<tag>` and `is:trashed`.
+- `Query.sessions(first:after:filter:)` gives one `SessionPage` (`items`,
+  `nextCursor`, `unknownKeys`, `total`): the sessions, live and recorded, the
+  newest first. With no `first`, a page has 10 sessions. A `first` below 1 gives
+  `INVALID_PAGE_SIZE`. A filter that does not parse gives `INVALID_QUERY`, and a
+  cursor of another filter gives `INVALID_CURSOR`. A page has no session in the
+  Trash unless the filter names `trashed` (`is:trashed`). The cursor holds the id
+  of the last session of the page, so a session that starts during a read comes
+  before it and does not move the next pages. `limit` and `cursor` are the
+  aliases of `first` and `after`.
 - `list sessions`, `list external sessions`, `search sessions`, `read session` and
   `read external session` of the tool give pages of 10 when the call gives no
   `limit`. When more items follow, the answer gives the next call with its

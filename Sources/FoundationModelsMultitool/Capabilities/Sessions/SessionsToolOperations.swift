@@ -23,7 +23,7 @@ import ULID
 @Operation(
     verb: "list", noun: "sessions",
     description: "List the sessions on this server, the newest first. Each filter that you give must match.",
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct ListSessions {
     /// The working folder of the sessions.
     @Guide(description: "Optional. The absolute path of the working folder of the sessions. ~ expands.")
@@ -91,9 +91,9 @@ extension ListSessions {
             let after = try SessionsToolInput.nonBlank(cursor).map { text throws(SessionsRefusal) in
                 try SessionListCursor(text)
             }
-            let (summaries, nextID, _) = try await context.sessions.page(
-                matching: query, after: after?.lastID, size: query.limit, newestFirst: true
-            ) { _ in true }
+            let (summaries, nextID) = try await context.sessions.page(
+                matching: query, after: after?.lastID,
+                size: SessionsToolInput.listLimit(limit) ?? SessionsToolInput.defaultPageSize)
             let page = { (count: Int) in
                 let lastID = count < summaries.count ? summaries[count - 1].id : nextID
                 return SessionsToolText.listing(
@@ -120,8 +120,7 @@ extension ListSessions {
             state: try SessionsToolInput.state(state),
             parentID: try SessionsToolInput.sessionID(parent, parameter: SessionsToolText.parentParameter),
             startedBy: try SessionsToolInput.sessionID(startedBy, parameter: SessionsToolText.startedByParameter))
-        return SessionsToolInput.listQuery(
-            filter, includeRecorded: includeRecorded, limit: limit ?? SessionsToolInput.defaultPageSize)
+        return SessionsToolInput.listQuery(filter, includeRecorded: includeRecorded)
     }
 }
 
@@ -133,7 +132,7 @@ extension ListSessions {
         Give the state, the agent, the folder, the tags, the recap and the last summary of a session. It never waits. \
         With no id, it gives the list of the sessions, as `list sessions` does.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct ShowSession {
     /// The session to show: its id, its short id or its slug, or `nil` for
     /// the list of the sessions.
@@ -196,7 +195,7 @@ extension ShowSession {
 @Operation(
     verb: "read", noun: "inbox",
     description: "Read the unread messages to your session and mark them read, after which they never start a turn.",
-    facts: [.change])
+    facts: [.change], exposure: .both)
 struct ReadInbox {}
 
 extension ReadInbox {
