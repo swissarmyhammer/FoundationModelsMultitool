@@ -391,6 +391,32 @@ struct MCPServersCatalogTests {
         #expect(tool.contains("- github") && tool.contains("- gitlab") && !tool.contains("- linear"), "tool: \(tool)")
     }
 
+    /// A production change that fails this test: the searcher has no `nouns:`,
+    /// so a search of the Trash gives an empty page with no reason. The Trash
+    /// term is in the query or in the filter.
+    @Test(
+        "a search that asks for the Trash gives the Trash corrective of Extras, in the tool and the endpoint",
+        arguments: [
+            (query: "is:trashed", filter: nil), (query: "trashed:true", filter: nil),
+            (query: MCPServersCatalogTests.everyServerQuery, filter: "is:trashed"),
+            (query: MCPServersCatalogTests.everyServerQuery, filter: "trashed:true"),
+        ] as [(query: String, filter: String?)])
+    func aSearchOfTheTrashGivesTheCorrective(query: String, filter: String?) async throws {
+        let setup = try Setup(Self.taggedServers)
+        let corrective = Trash.searchCorrective(nouns: ListMCPServers.noun)
+        let filterArgument = filter.map { #", filter: "\#($0)""# } ?? ""
+
+        let reply = try await setup.run(
+            #"{ searchMCPServers(query: "\#(query)"\#(filterArgument)) { nextCursor } }"#)
+        var fields: [(String, any ConvertibleToGeneratedContent)] = [("query", query)]
+        if let filter { fields.append(("filter", filter)) }
+        let tool = try await setup.call("search mcp servers", fields)
+
+        #expect(reply.codes == [SearchQueryError.code])
+        #expect(reply.messages.contains(corrective), "messages: \(reply.messages)")
+        #expect(tool == "\(SearchQueryError.code): \(corrective)", "tool: \(tool)")
+    }
+
     @Test("a search with a filter that does not parse is INVALID_QUERY, in the tool and in the endpoint")
     func aSearchFilterThatDoesNotParseIsInvalid() async throws {
         let setup = try Setup(Self.taggedServers)
