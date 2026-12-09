@@ -20,9 +20,9 @@ extension SessionsGraph {
     ///
     /// `updateSession` does the work of `edit session`, `tag session` and
     /// `untag session` (its `addTags` and `removeTags`); its input selects
-    /// one of them (``marks(of:tool:)``). `updateMessage`
-    /// marks messages read, which is the change of `read inbox`: no other
-    /// operation of the tool marks a message read. `unreadableFolders` is a
+    /// one of them (``marks(of:tool:)``). `updateMessage` marks messages
+    /// read, which is the change of `read inbox`: no other operation of the
+    /// tool marks a message read. `unreadableFolders` is a
     /// part of the answer of `list sessions`. `messages` reads the content of
     /// the messages to a session, and its filter reads their text, so it runs
     /// `read session`, with its `sessionId` as the `id` of that operation.
@@ -137,8 +137,8 @@ extension SessionsGraph {
     /// ``rootFieldOperations``, of ``contentFieldOperations`` and of
     /// ``readFields``, and the marks that the group derives from the
     /// operations of the tool
-    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)`) for each
-    /// field that the table does not mark. Now the table marks each root
+    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)`)
+    /// for each field that the table does not mark. Now the table marks each root
     /// field and each feed, so a derived mark goes only to a field of the
     /// group that comes later. The table wins: it names the renamed
     /// parameters of each field, for example `first` for the `limit` of

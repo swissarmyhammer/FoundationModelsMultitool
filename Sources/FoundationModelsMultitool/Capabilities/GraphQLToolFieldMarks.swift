@@ -2,8 +2,8 @@
 // `GraphQLFieldMarks`): the marks of a field whose operations a table names,
 // and the marks of a read that runs no operation of a tool.
 //
-// `GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)` gives the marks of
-// the root fields of a group. This type gives the other marks: a root field
+// `GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)` gives
+// the marks of the root fields of a group. This type gives the other marks: a root field
 // that is not a field of the group (for example the old root field
 // `rollbackTimeline`), an endpoint that has no group yet, a nested field that
 // gives content, and a read with no operation. Each operation comes from the

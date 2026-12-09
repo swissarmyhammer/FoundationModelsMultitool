@@ -43,6 +43,7 @@ struct SessionsUpdateMarksTests {
     @Test(
         "each other input carries the whole set of the field",
         arguments: [
+            "",
             #"title: "other""#,
             "pinned: true",
             #"addTags: ["a"], title: "other""#,

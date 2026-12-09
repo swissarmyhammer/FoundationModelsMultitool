@@ -65,9 +65,9 @@ struct MCPServersUpdateMarksTests {
         #expect(try await Self.operations(of: "enabled: true").map(\.op) == [EnableMCPServer.opString])
     }
 
-    @Test("enabled true carries network")
-    func enabledTrueCarriesNetwork() async throws {
-        #expect(try await Self.operations(of: "enabled: true").flatMap(\.facts).contains(.network))
+    @Test("enabled true carries change and network")
+    func enabledTrueCarriesChangeAndNetwork() async throws {
+        #expect(Set(try await Self.operations(of: "enabled: true").flatMap(\.facts)) == [.change, .network])
     }
 
     @Test("enabled false is disable mcp server")
@@ -78,6 +78,8 @@ struct MCPServersUpdateMarksTests {
     @Test(
         "each other input carries the whole set of the field",
         arguments: [
+            "",
+            "enabled: null",
             #"url: "https://example.com/mcp""#,
             #"command: "/bin/other""#,
             #"env: [{name: "A", value: "1"}]"#,
