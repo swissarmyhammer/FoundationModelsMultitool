@@ -26,13 +26,22 @@ struct VerbsOfBuildCountTests {
         try MultiTool.RegistrySource.verbs(of: tool).map(\.name)
     }
 
-    /// The model name of each operation of the model view of `tool`, as
-    /// `OperationVerbTool.modelName(of:in:)` gives it for one operation.
+    /// The model name of each operation of the model view of `tool`, made
+    /// from `ModelOperationName.of(descriptors:inTool:)` of Extras for each
+    /// operation, as the registry made it before it built the table one time.
+    ///
+    /// The test does not use `OperationVerbTool.modelNames(of:in:)` here, so a
+    /// change of that table changes the verbs and not the expected names.
     ///
     /// - Parameter tool: The tool.
     /// - Returns: The names, in the order of the model view.
-    private static func modelNames(of tool: any OperationDescribing) -> [String] {
-        tool.modelOperationDescriptors.map { OperationVerbTool.modelName(of: $0, in: tool).snippet }
+    private static func expectedNames(of tool: any OperationDescribing) -> [String] {
+        let view = tool.modelOperationDescriptors
+        return view.map { descriptor in
+            let names = ModelOperationName.of(descriptors: view, inTool: tool.name)
+            let match = zip(view, names).first { operation, _ in operation.opString == descriptor.opString }
+            return (match?.1 ?? descriptor.modelName(inTool: tool.name)).snippet
+        }
     }
 
     /// An operation with the op string of `add note` and another verb, so
@@ -58,14 +67,18 @@ struct VerbsOfBuildCountTests {
     @Test("verbs(of:) gives each verb of each operation tool the name of its operation")
     func verbsOfGivesTheModelNames() throws {
         let tools = try ToolParameterDescriptionTests.tools().compactMap { $0 as? any OperationDescribing }
-        let changed = try tools.filter { try Self.verbNames(of: $0) != Self.modelNames(of: $0) }.map(\.name)
+        let changed = try tools.filter { try Self.verbNames(of: $0) != Self.expectedNames(of: $0) }.map(\.name)
         #expect(changed == [])
     }
 
     @Test("verbs(of:) gives two operations with one op string the name of the first")
     func verbsOfGivesADuplicateOpTheFirstName() throws {
-        let tool = RenamedNotesOperationTool(name: NotesOperationTool().name, addedDescriptors: [Self.duplicateAddNote])
+        let toolName = NotesOperationTool().name
+        let tool = RenamedNotesOperationTool(name: toolName, addedDescriptors: [Self.duplicateAddNote])
+        let view = tool.modelOperationDescriptors
+        let firstIndex = try #require(view.firstIndex { $0.opString == NotesOperationTool.addNoteOp })
+        let duplicateIndex = try #require(view.lastIndex { $0.opString == NotesOperationTool.addNoteOp })
         let names = try Self.verbNames(of: tool)
-        #expect(names == Self.modelNames(of: tool))
+        #expect(names[duplicateIndex] == view[firstIndex].modelName(inTool: toolName).snippet)
     }
 }
