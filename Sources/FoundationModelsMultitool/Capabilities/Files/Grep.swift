@@ -23,7 +23,6 @@
 // error would end the answer instead.
 
 import FoundationModels
-import FoundationModelsExtras
 
 /// The arguments of `tools.files.grep`: the pattern to search for, where to
 /// search, and how to shape the answer.
@@ -115,34 +114,31 @@ struct GrepSkippedFile: Codable, Equatable {
     var reason: String
 }
 
-/// The files that `tools.files.grep` did not search: the count of all of
-/// them, and the first page of them.
+/// The files that `tools.files.grep` did not search: their count, and each
+/// one with its reason.
 ///
-/// A cut of the search is never silent. The page has
-/// `ListPaging.defaultSize` files, and ``count`` tells how many there are in
-/// all.
-@Generable(description: "the files that grep did not search: the count of all of them, and the first page of them.")
+/// A cut of the search is never silent, and this list has no cut: the names
+/// are in memory already, and a cut would need a named source and a way to
+/// the rest.
+@Generable(description: "the files that grep did not search: their count, and each one with its reason.")
 struct GrepSkipped: Codable, Equatable {
 
     /// The number of files that grep did not search.
     var count: Int
 
-    /// The first files that grep did not search, in the order of the search:
-    /// at most `ListPaging.defaultSize` of them.
+    /// Each file that grep did not search, in the order of the search.
     var files: [GrepSkippedFile]
 
     /// The skipped files of a search, or `nil` when the search skipped no
     /// file.
     ///
     /// - Parameter skips: Each file that the search did not search.
-    /// - Returns: The count of the files and their first page, or `nil`.
+    /// - Returns: The count of the files and each file, or `nil`.
     static func of(_ skips: [GrepSkip]) -> GrepSkipped? {
         guard !skips.isEmpty else { return nil }
         return GrepSkipped(
             count: skips.count,
-            files: skips.prefix(ListPaging.defaultSize).map {
-                GrepSkippedFile(file: $0.file, reason: $0.reason.rawValue)
-            })
+            files: skips.map { GrepSkippedFile(file: $0.file, reason: $0.reason.rawValue) })
     }
 }
 
@@ -296,8 +292,8 @@ struct Grep: Tool {
         names a \
         file searches that file; a path that names a directory walks it git-aware, thus \
         gitignored directories are never searched. A file that grep cannot search is not \
-        searched: skipped.count counts those files, and skipped.files gives the first \
-        \(ListPaging.defaultSize) of them, each with its reason: \(GrepSkipReason.describedList). \
+        searched: skipped.count counts those files, and skipped.files gives each of them with \
+        its reason: \(GrepSkipReason.describedList). \
         A path that names one such file comes back as a correction. The path of a \
         file is relative to the session root, or absolute for a file in another folder of the \
         session. glob filters \

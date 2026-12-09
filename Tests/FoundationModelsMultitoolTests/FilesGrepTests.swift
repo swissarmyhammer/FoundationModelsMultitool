@@ -521,8 +521,9 @@ import Testing
         #expect(skipped.files.map { "\($0.file) \($0.reason)" } == ["bin.dat binary", "latin.txt notUTF8"])
     }
 
-    /// `skipped` counts each skipped file, and names the first page of them.
-    @Test func skippedCountsEachFileAndNamesOnePage() async throws {
+    /// `skipped` names each skipped file, with no cut: one more file than a
+    /// page of `ListPaging` gives each name.
+    @Test func skippedNamesEachSkippedFileWithNoCut() async throws {
         let root = Self.makeDirectory()
         let fileCount = ListPaging.defaultSize + 1
         for index in 1...fileCount {
@@ -532,8 +533,7 @@ import Testing
         let result = try await Self.makeVerb(root: root)
             .call(arguments: GrepArguments(pattern: "match"))
 
-        let skipped = try #require(result.skipped)
-        #expect("\(skipped.count) \(skipped.files.count)" == "\(fileCount) \(ListPaging.defaultSize)")
+        #expect(Set(result.skipped?.files.map(\.file) ?? []) == Set((1...fileCount).map { "bin\($0).dat" }))
     }
 
     /// A file that grep cannot read is named in `skipped`, with the reason

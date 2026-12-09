@@ -447,15 +447,13 @@ type GrepSkippedFile {
 }
 
 """
-The files that grep did not search: the count of all of them, and the first page of them.
+The files that grep did not search: their count, and each one with its reason.
 """
 type GrepSkipped {
   """The number of files that grep did not search."""
   count: Int!
 
-  """
-  The first files that grep did not search, in the order of the search: at most 10.
-  """
+  """Each file that grep did not search, in the order of the search."""
   files: [GrepSkippedFile!]!
 }
 

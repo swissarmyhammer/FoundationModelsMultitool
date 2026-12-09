@@ -213,11 +213,9 @@ extension FilesGraphAPI {
         Type(GrepSkipped.self, as: "GrepSkipped") {
             Field("count", at: \.count).description("The number of files that grep did not search.")
             Field("files", at: \.files)
-                .description(
-                    "The first files that grep did not search, in the order of the search: at most "
-                        + "\(ListPaging.defaultSize).")
+                .description("Each file that grep did not search, in the order of the search.")
         }
-        .description("The files that grep did not search: the count of all of them, and the first page of them.")
+        .description("The files that grep did not search: their count, and each one with its reason.")
     }
 
     /// The `Query.glob` field.
