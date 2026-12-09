@@ -58,8 +58,10 @@ extension SessionsGraph {
     /// reads that content, by the coordinate of the field.
     ///
     /// - The transcript of a session: its messages, its export, its last
-    ///   final message, its recap, and the title and the text of a message of
-    ///   the transcript, `read session`.
+    ///   final message, its recap, the title and the text of a message of the
+    ///   transcript, and the text and the matched words of a hit of
+    ///   `searchSessions`, `read session`. The `ranges` of a hit are places in
+    ///   the snippet, not text, so they run no read.
     /// - The text of a message to a session, from `inbox`, `message` and
     ///   `updateMessage`: the GraphQL-only, read-only `read message`, because
     ///   a read of the text marks no message read, and `read session`, so that
@@ -67,10 +69,6 @@ extension SessionsGraph {
     ///   marks the messages read, so its `change` fact is not true here.
     /// - The prompts and the entries of the session of another agent: `read
     ///   external session`.
-    ///
-    /// The `snippet` of a hit of `searchSessions` is the text of a message
-    /// too. The search fields are not in this table: the search of the
-    /// sessions marks them.
     static let contentFieldOperations: [String: [String]] = [
         "Session.messages": [ReadSession.opString],
         "Session.export": [ReadSession.opString],
@@ -78,6 +76,8 @@ extension SessionsGraph {
         "Session.recap": [ReadSession.opString],
         "TranscriptMessage.title": [ReadSession.opString],
         "TranscriptMessage.text": [ReadSession.opString],
+        "SessionSearchHit.snippet": [ReadSession.opString],
+        "SessionSearchHit.terms": [ReadSession.opString],
         "Message.text": [ReadMessage.opString, ReadSession.opString],
         "ExternalSession.firstPrompt": [ReadExternalSession.opString],
         "ExternalSession.lastPrompt": [ReadExternalSession.opString],

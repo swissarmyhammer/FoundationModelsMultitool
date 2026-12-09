@@ -83,6 +83,8 @@ struct SessionContentMarksTests {
         #"{ session(id: "s") { children { lastSummary } } }"#,
         #"{ session(id: "s") { uncovered { recap } } }"#,
         #"{ searchSessions(query: "a") { results { session { messages { total } } } } }"#,
+        #"{ searchSessions(query: "a") { results { hits { snippet } } } }"#,
+        #"{ searchSessions(query: "a") { results { hits { terms } } } }"#,
         #"{ inbox(sessionId: "s") { to { recap } } }"#,
         #"{ message(id: "m", sessionId: "s") { from { session { lastSummary } } } }"#,
         #"mutation { addSession(input: { agent: "a", message: "m" }) { recap } }"#,
@@ -218,6 +220,28 @@ struct SessionContentMarksTests {
             SessionsToolFixtures.payload(Self.readMessage, [("id", Self.invalidID), ("sessionId", Self.invalidID)]))
 
         #expect(output == SessionsToolText.corrective(for: refusal))
+    }
+
+    @Test("a fragment that selects the snippet of a search hit runs read session")
+    func aFragmentWithTheSnippetIsARead() async {
+        let document = #"""
+            { searchSessions(query: "a") { results { hits { ...Hit } } } }
+            fragment Hit on SessionSearchHit { snippet }
+            """#
+
+        #expect(await Self.denialCode(of: document, denying: Self.readSession) == Self.denied)
+    }
+
+    @Test("a search that selects only ids and places runs no read session")
+    func aSearchOfIdsIsNoRead() async throws {
+        let document = #"""
+            { searchSessions(query: "a") {
+                results { session { id } hitCount hits { entryId messageNumber ranges { start end } } }
+            } }
+            """#
+        try FileContentMarksTests.requireValid(document, on: Self.sessions)
+
+        #expect(await Self.denialCode(of: document, denying: Self.readSession) == nil)
     }
 
     @Test("session(id:) { id } runs no read session")
