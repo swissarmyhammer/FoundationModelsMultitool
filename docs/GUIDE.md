@@ -712,13 +712,13 @@ endpoint takes the name of each field alone:
   `trashed`), and a call in flight ends as `MCPServerError.lost` with the
   reason "The MCP server “name” is in the Trash.". A restore connects the
   server again only when it is on; a server that is off stays disconnected,
-  and a call of one of its tools gets `MCP_SERVER_DISABLED`. The port marks
-  each server that a trash disconnected, and no new connect connects it again:
-  a new server with the name and its enable change no running session. Only a
-  restore of the same server (the server that the first trash of the name
-  disconnected) takes the mark off; a restore of another server with the name
-  applies to the sessions that start after it. An empty of the Trash changes
-  no running session.
+  and a call of one of its tools gets `MCP_SERVER_DISABLED`. The port keeps
+  the servers that each trash disconnected, by the `trashID` of its record,
+  and no new connect connects them again: a new server with the name, its
+  enable, and a restore of another record of the name change no server that a
+  trash disconnected. Only a restore of the same record puts its servers back.
+  A detach of a session, or an attach that replaces its servers, drops the
+  servers that leave it. An empty of the Trash changes no running session.
 - The MCP servers of a host are one list that the user can write, so the tags
   and `enabled` of a server stay in its entry, and the storage has no
   `isReadOnly` and the registry no facts file (Extras `docs/SHARED-SURFACES.md`,

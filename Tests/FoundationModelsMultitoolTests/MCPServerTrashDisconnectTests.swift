@@ -301,14 +301,15 @@ struct MCPServerTrashDisconnectTests {
         }
     }
 
-    @Test("a restore of an enabled server starts a new connect in the running sessions")
-    func aRestoreOfAnEnabledServerStartsANewConnect() async throws {
+    @Test("a restore of an enabled server puts back the servers that its trash disconnected, on")
+    func aRestoreOfAnEnabledServerPutsItBackOn() async throws {
         let (registry, port) = Self.recordingRegistry(enabled: true)
-        _ = try await registry.trash(named: Self.serverName, at: Self.trashTime)
+        let record = try await registry.trash(named: Self.serverName, at: Self.trashTime)
 
         let restored = try await registry.restore(named: Self.serverName)
         try #require(restored.enabled)
 
+        #expect(port.restoredIDs == [record.trashID])
         #expect(port.restoredSwitches == [true])
     }
 
@@ -324,21 +325,17 @@ struct MCPServerTrashDisconnectTests {
         #expect(port.restoredSwitches == [false])
     }
 
-    @Test("a restore of another server with the name does not put back the server of the running sessions")
-    func aRestoreOfAnotherServerPutsNothingBack() async throws {
+    @Test("a trash gives the port the trash id of its record")
+    func aTrashGivesTheTrashID() async throws {
         let (registry, port) = Self.recordingRegistry(enabled: true)
-        _ = try await registry.trash(named: Self.serverName, at: Self.trashTime)
-        try await registry.add(Self.newServer)
-        let second = try await registry.trash(named: Self.serverName, at: Self.trashTime)
 
-        let restored = try await registry.restore(named: Self.serverName, trashID: second.trashID)
-        try #require(restored == Self.newServer)
+        let record = try await registry.trash(named: Self.serverName, at: Self.trashTime)
 
-        #expect(port.restoredSwitches.isEmpty)
+        #expect(port.trashedIDs == [record.trashID])
     }
 
-    @Test("a restore of the first trashed server after the trash of a new server with the name puts it back")
-    func aRestoreOfTheFirstTrashedServerPutsItBack() async throws {
+    @Test("a restore of the first record after the trash of a new server with the name gives the first trash id")
+    func aRestoreOfTheFirstRecordGivesItsTrashID() async throws {
         let (registry, port) = Self.recordingRegistry(enabled: true)
         let first = try await registry.trash(named: Self.serverName, at: Self.trashTime)
         try await registry.add(Self.newServer)
@@ -347,22 +344,37 @@ struct MCPServerTrashDisconnectTests {
         let restored = try await registry.restore(named: Self.serverName, trashID: first.trashID)
         try #require(restored == first.item)
 
-        #expect(port.restoredSwitches == [true])
+        #expect(port.restoredIDs == [first.trashID])
     }
 
-    @Test("the answer of a restore of another server with the name says that it applies to later sessions")
-    func theAnswerOfARestoreOfAnotherServer() async throws {
-        let (registry, _) = Self.recordingRegistry(enabled: true)
-        let tool = try MCPServersTool(registry: registry) { _ in true }
-        _ = try await registry.trash(named: Self.serverName, at: Self.trashTime)
-        try await registry.add(Self.newServer)
-        let second = try await registry.trash(named: Self.serverName, at: Self.trashTime)
+    @Test("a restore starts a new connect only of the servers that its own trash disconnected")
+    func aRestoreConnectsOnlyTheServersOfItsTrash() async throws {
+        let held = MCPServerDisableTests.HeldReconnects()
+        let factory = MCPServerDisableTests.CountingFactory()
+        let first = try await factory.connectedServer()
+        let ground = MCPServerDisableTests.Ground(attaching: first, to: held.port)
+        let second = try await factory.connectedServer()
+        let secondSession = ULID()
+        try await MCPTestSupport.withConnection(of: first) {
+            try await MCPTestSupport.withConnection(of: second) {
+                let record = try await ground.registry.trash(named: Self.serverName, at: Self.trashTime)
+                try await ground.registry.add(Self.newServer)
+                ground.sessions.attach([second], to: secondSession)
+                _ = try await ground.registry.trash(named: Self.serverName, at: Self.trashTime)
+                var changes = ground.sessions.changes().makeAsyncIterator()
 
-        let answer = try await tool.call(
-            arguments: SessionsToolFixtures.payload(
-                "restore mcp server", [("id", Self.serverName), ("trashID", second.trashID)]))
+                _ = try await ground.registry.restore(named: Self.serverName, trashID: record.trashID)
+                ground.sessions.attach([MCPTestSupport.makeServer(name: Self.sentinelName)], to: ULID())
 
-        #expect(answer.hasSuffix(MCPServersToolText.nextSession), "answer: \(answer)")
+                // One new connect gives one name before the sentinel: the
+                // server of the first trash, and not the server of the second.
+                #expect(await changes.next() == Self.serverName)
+                #expect(await changes.next() == Self.sentinelName)
+                #expect(await second.isTurnedOff)
+                await ground.sessions.detach(session: ground.session)
+                await ground.sessions.detach(session: secondSession)
+            }
+        }
     }
 
     @Test("a restore of a disabled server keeps it off, and a later call is refused with MCP_SERVER_DISABLED")
@@ -443,6 +455,47 @@ struct MCPServerTrashDisconnectTests {
             ground.sessions.attach([MCPTestSupport.makeServer(name: Self.sentinelName)], to: ULID())
 
             #expect(await changes.next() == Self.sentinelName)
+        }
+    }
+
+    @Test("a detach takes the marks of the trash off the servers of the session")
+    func aDetachTakesTheMarksOff() async throws {
+        let held = MCPServerDisableTests.HeldReconnects()
+        let factory = MCPServerDisableTests.CountingFactory()
+        let server = try await factory.connectedServer()
+        let ground = MCPServerDisableTests.Ground(attaching: server, to: held.port)
+        try await MCPTestSupport.withConnection(of: server) {
+            try await ground.trash()
+            await ground.sessions.detach(session: ground.session)
+            ground.sessions.attach([server], to: ground.session)
+            var changes = ground.sessions.changes().makeAsyncIterator()
+
+            await ground.sessions.reconnect(Self.serverName)
+            ground.sessions.attach([MCPTestSupport.makeServer(name: Self.sentinelName)], to: ULID())
+
+            #expect(await changes.next() == Self.serverName)
+            await ground.sessions.detach(session: ground.session)
+        }
+    }
+
+    @Test("an attach that replaces the servers of a session takes the marks of the trash off the old servers")
+    func anAttachTakesTheMarksOffTheReplacedServers() async throws {
+        let held = MCPServerDisableTests.HeldReconnects()
+        let factory = MCPServerDisableTests.CountingFactory()
+        let server = try await factory.connectedServer()
+        let ground = MCPServerDisableTests.Ground(attaching: server, to: held.port)
+        let otherSession = ULID()
+        try await MCPTestSupport.withConnection(of: server) {
+            try await ground.trash()
+            ground.sessions.attach([], to: ground.session)
+            ground.sessions.attach([server], to: otherSession)
+            var changes = ground.sessions.changes().makeAsyncIterator()
+
+            await ground.sessions.reconnect(Self.serverName)
+            ground.sessions.attach([MCPTestSupport.makeServer(name: Self.sentinelName)], to: ULID())
+
+            #expect(await changes.next() == Self.serverName)
+            await ground.sessions.detach(session: otherSession)
         }
     }
 

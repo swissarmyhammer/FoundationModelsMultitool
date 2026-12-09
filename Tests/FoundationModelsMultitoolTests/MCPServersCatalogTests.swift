@@ -67,21 +67,46 @@ struct MCPServersCatalogTests {
             disconnects.withLock { $0.map(\.refusal.server) }
         }
 
-        /// The switch of the server of each restore, in order.
-        private let restores = Mutex<[(server: String, enabled: Bool)]>([])
+        /// The trash id of each trash, in order.
+        private let trashes = Mutex<[String]>([])
+
+        /// The trash id and the switch of each restore, in order.
+        private let restores = Mutex<[(trashID: String, enabled: Bool)]>([])
+
+        /// The trash id of each trash.
+        var trashedIDs: [String] {
+            trashes.withLock { $0 }
+        }
 
         /// The switch of the server of each restore.
         var restoredSwitches: [Bool] {
             restores.withLock { $0.map(\.enabled) }
         }
 
+        /// The trash id of each restore.
+        var restoredIDs: [String] {
+            restores.withLock { $0.map(\.trashID) }
+        }
+
+        /// Records the trash as a disconnect with its trash id.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server.
+        ///   - trashID: The trash id of the record.
+        ///   - refusal: The refusal of a later call.
+        func trash(_ server: String, trashID: String, refusing refusal: MCPServerDisabledRefusal) async {
+            trashes.withLock { $0.append(trashID) }
+            await disconnect(server, refusing: refusal)
+        }
+
         /// Records the restore.
         ///
         /// - Parameters:
         ///   - server: The name of the server.
+        ///   - trashID: The trash id of the restored record.
         ///   - enabled: The switch of the server.
-        func restore(_ server: String, enabled: Bool) async {
-            restores.withLock { $0.append((server, enabled)) }
+        func restore(_ server: String, trashID: String, enabled: Bool) async {
+            restores.withLock { $0.append((trashID, enabled)) }
         }
 
         /// The code of the refusal of each disconnect.

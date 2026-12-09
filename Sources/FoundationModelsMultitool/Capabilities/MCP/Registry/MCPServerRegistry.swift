@@ -205,15 +205,6 @@ public actor MCPServerRegistry {
     /// gives a fixed time.
     nonisolated let now: @Sendable () -> Date
 
-    /// The server that the first trash of each name disconnected in the live
-    /// sessions, until a restore puts it back. A restore puts the server of
-    /// the sessions back only when it restores this same server: the server
-    /// of a session keeps the program, the url and the secrets of the server
-    /// that it connected, so a restore of another record of the name applies
-    /// to later sessions only. A later trash of a new server with the name
-    /// does not replace it: the sessions still hold the first server.
-    private var trashedInSessions: [String: MCPServerEntry] = [:]
-
     /// The subscribers of ``changes()``.
     private let subscribers = Mutex<[UUID: AsyncStream<MCPServerChange>.Continuation]>([:])
 
@@ -599,9 +590,10 @@ public actor MCPServerRegistry {
     ///
     /// Then the server is disconnected in each live session that has it, as
     /// for a disable, and the call returns when each connection is closed
-    /// (``MCPServerConnections/disconnect(_:refusing:)``). A later call of one
-    /// of its tools is refused with
-    /// ``MCPServerDisabledRefusal/trashedCode``.
+    /// (``MCPServerConnections/trash(_:trashID:refusing:)``). A later call of
+    /// one of its tools is refused with
+    /// ``MCPServerDisabledRefusal/trashedCode``, and no new connect connects
+    /// it again until a restore of this record.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
@@ -625,9 +617,9 @@ public actor MCPServerRegistry {
             }
             try await trashStorage.save(live: list.live, trash: list.records)
             await self.publish(.removed(record.item))
-            await self.recordTrash(of: record.item)
-            await self.connections.disconnect(
-                record.item.name, refusing: MCPServerDisabledRefusal(server: record.item.name, cause: .trashed))
+            await self.connections.trash(
+                record.item.name, trashID: record.trashID,
+                refusing: MCPServerDisabledRefusal(server: record.item.name, cause: .trashed))
             return record
         }
     }
@@ -635,13 +627,12 @@ public actor MCPServerRegistry {
     /// Puts one server back from the Trash, at its old index, clamped to the
     /// end of the live list.
     ///
-    /// Then, when the restore puts back the server that the first trash of
-    /// the name disconnected, the live sessions get it back
-    /// (``MCPServerConnections/restore(_:enabled:)``): a server that is on
-    /// starts a new connect, and a server that is off stays disconnected, and
-    /// a later call of one of its tools is refused with
-    /// ``MCPServerDisabledRefusal/disabledCode``. A restore of another record
-    /// of the name applies to later sessions only.
+    /// Then the live sessions get back the servers that the trash of this
+    /// record disconnected (``MCPServerConnections/restore(_:trashID:enabled:)``):
+    /// a server that is on starts a new connect, and a server that is off
+    /// stays disconnected, and a later call of one of its tools is refused
+    /// with ``MCPServerDisabledRefusal/disabledCode``. A server that the
+    /// trash of another record disconnected does not change.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
@@ -657,25 +648,10 @@ public actor MCPServerRegistry {
     ///   throws.
     @discardableResult
     public func restore(named name: String, trashID: String? = nil) async throws -> MCPServerEntry {
-        try await restoreForSessions(named: name, trashID: trashID).entry
-    }
-
-    /// The work of ``restore(named:trashID:)``, which also tells if the live
-    /// sessions got the server back.
-    ///
-    /// - Parameters:
-    ///   - name: The name of the server.
-    ///   - trashID: The record to put back, or `nil` for the newest record of
-    ///     the name.
-    /// - Returns: The server in the live list, and true when the restore put
-    ///   back the server of the live sessions.
-    /// - Throws: What ``restore(named:trashID:)`` throws.
-    func restoreForSessions(
-        named name: String, trashID: String? = nil
-    ) async throws -> (entry: MCPServerEntry, putBack: Bool) {
         let trashStorage = try requireTrash()
         return try await oneAtATime {
             var list = try await self.trashList(in: trashStorage)
+            let records = list.records
             let entry: MCPServerEntry
             do throws(TrashError) {
                 entry = try list.restore(id: name, trashID: trashID)
@@ -686,30 +662,25 @@ public actor MCPServerRegistry {
             try await self.check(entry)
             try await trashStorage.save(live: list.live, trash: list.records)
             await self.publish(.added(entry))
-            return (entry, await self.putBackInSessions(entry))
+            if let restored = Self.removedRecord(from: records, in: list) {
+                await self.connections.restore(entry.name, trashID: restored.trashID, enabled: entry.enabled)
+            }
+            return entry
         }
     }
 
-    /// Keeps the server that a trash disconnected in the live sessions,
-    /// when no earlier trash of the name is kept.
+    /// The record that a restore took out of the Trash: the one record of
+    /// the Trash before the restore that the Trash after it does not have.
     ///
-    /// - Parameter entry: The server, as it was before the trash.
-    private func recordTrash(of entry: MCPServerEntry) {
-        trashedInSessions[entry.name] = trashedInSessions[entry.name] ?? entry
-    }
-
-    /// Puts a restored server back in the live sessions, when it is the
-    /// server that the last trash of the name disconnected there.
-    ///
-    /// - Parameter entry: The server in the live list.
-    /// - Returns: True when the live sessions got the server back.
-    private func putBackInSessions(_ entry: MCPServerEntry) async -> Bool {
-        guard trashedInSessions[entry.name] == entry else {
-            return false
-        }
-        trashedInSessions[entry.name] = nil
-        await connections.restore(entry.name, enabled: entry.enabled)
-        return true
+    /// - Parameters:
+    ///   - records: The records of the Trash before the restore.
+    ///   - list: The lists after the restore.
+    /// - Returns: The record, or `nil` when no record left.
+    private static func removedRecord(
+        from records: [TrashedItem<MCPServerEntry>], in list: TrashList<MCPServerEntry>
+    ) -> TrashedItem<MCPServerEntry>? {
+        let kept = Set(list.records.map(\.trashID))
+        return records.first { !kept.contains($0.trashID) }
     }
 
     /// Deletes records of the Trash for good. It is the only call that
