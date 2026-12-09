@@ -1,4 +1,5 @@
 import FoundationModelsExtras
+import Operations
 
 /// The two-part refusal of a `ToolInvokerError`: the answer that a model's
 /// direct call gets when its arguments do not validate.
@@ -17,9 +18,10 @@ import FoundationModelsExtras
 /// A snippet's call does not use this type. It still throws the
 /// `ToolInvokerError`, thus the snippet can catch it.
 public struct ToolInvokerRefusal: CodedError, Equatable {
-    /// The code of a missing required argument. It is the code that the
-    /// resolver of Extras gives for the same failure.
-    public static let missingRequiredCode = "MISSING_REQUIRED"
+    /// The code of a missing required argument: the code of
+    /// `OperationError.missingRequired` of Extras, which the resolver gives
+    /// for the same failure.
+    public static let missingRequiredCode = OperationError.missingRequired([]).code
 
     /// The code of an argument whose type is not the type of its schema.
     public static let typeMismatchCode = "TYPE_MISMATCH"

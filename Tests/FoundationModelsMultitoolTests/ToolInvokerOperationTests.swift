@@ -30,7 +30,7 @@ import Testing
     private static let missingFileName = "missing.txt"
 
     /// The two-part refusal that a model's call gets as its answer.
-    private struct Refusal: Decodable, Equatable {
+    private struct Refusal: Decodable {
         /// The code of the refusal.
         let code: String
 
@@ -64,6 +64,28 @@ import Testing
             makeFilesTool(), content: SessionsToolFixtures.payload(op, [("path", path)]))
     }
 
+    /// The fields of the answer of `trash file` that the synonym test reads.
+    private struct TrashAnswer: Decodable {
+        /// Whether the call moved the item to the Trash.
+        let trashed: Bool
+
+        /// Why nothing went to the Trash.
+        let correction: String?
+    }
+
+    /// The `enum` of the `op` property in the encoded schema of the `files`
+    /// tool: the model forms that a constrained model is shown.
+    private struct OpEnumSchema: Decodable {
+        /// One property.
+        struct Property: Decodable {
+            /// The allowed values, or `nil` for a property with no enum.
+            let `enum`: [String]?
+        }
+
+        /// The properties of the schema, by name.
+        let properties: [String: Property]
+    }
+
     /// Decodes the two-part refusal of a model door answer.
     ///
     /// - Parameter answer: The answer of ``ToolInvoker/answer(_:content:)``.
@@ -75,6 +97,19 @@ import Testing
     }
 
     // MARK: - The resolver decides `op`
+
+    /// The precondition of the three resolver tests below: the `enum` of `op`
+    /// holds none of their op forms, thus each of them fails while the enum
+    /// check of `op` stays.
+    @Test("the op enum of the files tool holds only short forms, not the forms that the resolver reads")
+    func opEnumOfTheFilesToolHoldsNoResolverForm() throws {
+        let schema = try JSONDecoder().decode(
+            OpEnumSchema.self, from: JSONEncoder().encode(try Self.makeFilesTool().parameters))
+
+        let allowed = Set(try #require(schema.properties["op"]?.enum))
+
+        #expect(allowed.isDisjoint(with: ["read file", "delete", "fetch"]))
+    }
 
     /// A production change that fails this test: `ToolInvoker` checks the
     /// `op` of a tool that describes its operations against the enum, which
@@ -92,7 +127,8 @@ import Testing
     func verbSynonymOpReachesTheResolver() async throws {
         let answer = try await Self.invokeFiles(op: "delete", path: Self.missingFileName)
 
-        #expect(answer.contains("\"trashed\""))
+        let trash = try JSONDecoder().decode(TrashAnswer.self, from: Data(answer.utf8))
+        #expect(!trash.trashed && trash.correction != nil)
     }
 
     /// A production change that fails this test: `ToolInvoker` refuses the
@@ -130,6 +166,22 @@ import Testing
             try await ToolInvoker.invoke(OpChoiceTool(), content: content)
         } throws: { error in
             (error as? ToolInvokerError).map { $0.kind == .guideViolation && $0.field == "op" } ?? false
+        }
+    }
+
+    /// A production change that fails this test: `ToolInvoker` skips each
+    /// check of `op` of a tool that describes its operations, not only its
+    /// enum check.
+    @Test("the op of a tool that describes operations stays checked by its type")
+    func opOfAnOperationToolStaysCheckedByItsType() async throws {
+        let content = GeneratedContent(
+            properties: [("op", 42), ("path", Self.fileName)] as [(String, any ConvertibleToGeneratedContent)],
+            uniquingKeysWith: { _, new in new })
+
+        await #expect {
+            try await ToolInvoker.invoke(try Self.makeFilesTool(), content: content)
+        } throws: { error in
+            (error as? ToolInvokerError).map { $0.kind == .typeMismatch && $0.field == "op" } ?? false
         }
     }
 
@@ -180,6 +232,29 @@ import Testing
         let answer = try await ToolInvoker.answer(try Self.makeFilesTool(), content: content)
 
         #expect(try #require(answer as? String).contains(Self.fileContent))
+    }
+
+    /// A production change that fails this test: the model door turns the
+    /// error of the tool itself into a refusal.
+    @Test("an error that the tool itself throws on a model's call stays a throw")
+    func errorOfTheToolOnAModelCallStaysAThrow() async throws {
+        let content = try ArgumentMarshaler.marshalArguments(.object(["city": .string("ATX")]))
+
+        await #expect(throws: ThrowingToolError(message: "boom: ATX")) {
+            try await ToolInvoker.answer(ThrowingTool(), content: content)
+        }
+    }
+
+    /// A production change that fails this test: the model door catches each
+    /// `ToolInvokerError`, also one that the tool's own call throws after the
+    /// validation passed.
+    @Test("a ToolInvokerError that the tool's own call throws on a model's call stays a throw")
+    func invokerErrorOfTheToolOnAModelCallStaysAThrow() async throws {
+        let content = try ArgumentMarshaler.marshalArguments(.object(["city": .string("ATX")]))
+
+        await #expect(throws: NestedInvokerErrorTool.thrown) {
+            try await ToolInvoker.answer(NestedInvokerErrorTool(), content: content)
+        }
     }
 
     // MARK: - A snippet's call still throws

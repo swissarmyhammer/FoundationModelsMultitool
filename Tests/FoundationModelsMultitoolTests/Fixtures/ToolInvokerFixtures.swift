@@ -1,6 +1,8 @@
 import FoundationModels
 import os
 
+@testable import FoundationModelsMultitool
+
 // MARK: - `RecordingTool` — records the arguments `ToolInvoker.invoke` decoded
 //
 // `ToolInvoker.invoke` hands a real, statically-typed `T.Arguments` value to
@@ -176,5 +178,25 @@ struct OpChoiceTool: Tool {
 
     func call(arguments: OpChoiceArguments) async throws -> EchoOutput {
         EchoOutput(value: arguments.op)
+    }
+}
+
+// MARK: - `NestedInvokerErrorTool` — a tool whose own `call` throws a `ToolInvokerError`
+//
+// A tool can call `ToolInvoker` itself (the `files` tool normalizes its
+// payload with it). Such an error comes from the tool, after the call ran, and
+// the model door must not turn it into a refusal.
+
+/// A `Tool` whose `call` always throws a `ToolInvokerError`, as a tool that
+/// calls `ToolInvoker` itself can.
+struct NestedInvokerErrorTool: Tool {
+    /// The error that each call throws.
+    static let thrown = ToolInvokerError(kind: .invalidArguments, message: "nested: the inner call failed")
+
+    let name = "nestedInvokerErrorTool"
+    let description = "Always throws a ToolInvokerError from its own call."
+
+    func call(arguments: RecordingToolArguments) async throws -> RecordingToolOutput {
+        throw Self.thrown
     }
 }

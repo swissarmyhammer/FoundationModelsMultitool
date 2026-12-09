@@ -200,6 +200,16 @@ public enum ToolInvoker {
     /// that the call did not run. A snippet's `tools.*` call uses neither
     /// door: it throws the `ToolInvokerError`, which the snippet can catch.
     ///
+    /// No code in this package calls this door. Its caller is a host that
+    /// plays a model's tool call itself, for example the scripted stub model
+    /// of FoundationModelsACPAgent (`ScriptedSessionBackend`). A model on a
+    /// Router session calls a mounted tool's `call(arguments:)` directly, and
+    /// does not reach `ToolInvoker`.
+    ///
+    /// Only a failure of the validation is an answer. An error that the tool
+    /// itself throws, also a `ToolInvokerError` of a call that the tool makes,
+    /// stays a throw.
+    ///
     /// - Parameters:
     ///   - tool: The tool that the model called, opened as
     ///     ``invoke(_:content:)`` opens it.
