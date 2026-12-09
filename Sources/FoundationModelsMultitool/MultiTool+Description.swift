@@ -16,9 +16,10 @@ extension MultiTool {
     ///
     /// Together with `SearchToolsTool.description` this carries the **whole**
     /// behavioral contract a session needs. Mounting the two tools is the
-    /// entire integration: a `Tool` conformance's description goes into the
-    /// prompt of each submission, but a session instruction is optional and a host
-    /// can supply none. So nothing load-bearing can live outside these two
+    /// entire integration: the SDK makes the tool definitions of each request
+    /// from the live tools, so a `Tool` conformance's description goes into
+    /// the prompt of each submission, but a session instruction is optional
+    /// and a host can supply none. So nothing load-bearing can live outside these two
     /// strings. `searchTools` owns the discovery mandate; this side owns the
     /// snippet, the provenance rule, and the error-recovery contract.
     ///
@@ -41,13 +42,42 @@ extension MultiTool {
     /// (`Registry.directMode()`) mounts no `searchTools`, so it gives
     /// ``directDescription(declaring:)``, which names no `searchTools` and
     /// declares the signature of each catalog entry. The model then reads
-    /// each signature before its first snippet. The text is computed from
-    /// the holder at each read, so a registry swapped in at a submission
-    /// boundary changes the text too.
+    /// each signature before its first snippet.
+    ///
+    /// **The text changes only at a registry swap.** The bundle of the holder
+    /// makes the text one time, when it is built
+    /// (``runCodeDescription(for:)``), and this property reads it. A registry
+    /// swapped in at a submission boundary gives a new bundle, and thus a new
+    /// text. The `graphql` map changes in the same way.
+    ///
+    /// - The changed text reaches the model at the next request, because the
+    ///   SDK makes the tool definitions of each request from the live tool.
+    ///   The host does no step for it. The recording of the session keeps the
+    ///   old text until a `replaceTools(_:)` call of the Router's
+    ///   `RoutedSession` records a new tool block.
+    /// - The tool definitions are at the start of the prompt, so each changed
+    ///   text costs one full prefill of the history. Thus the text is never
+    ///   made at each turn.
+    /// - A swap does not add, remove or reorder the mounted tools, and the
+    ///   new bundle keeps the shape of the old bundle. So a staged registry
+    ///   must be in the mode of the first registry: a swap from direct mode
+    ///   to discovery mode gives a text that names a `searchTools` that is
+    ///   not mounted. To add, remove or reorder tools, a host makes new tools
+    ///   with `Registry.makeSessionToolsAndStaging(selection:embedder:sampleModel:)`
+    ///   and calls `replaceTools(_:)` of the Router's `RoutedSession`.
     public var description: String {
-        let registry = holder.current.registry
-        guard registry.isDirectMode else { return Self.discoveryDescription }
-        return Self.directDescription(declaring: registry.surface)
+        holder.current.runCodeDescription
+    }
+
+    /// The description of `runCode` over `registry`: ``directDescription(declaring:)``
+    /// of its surface in direct mode, and ``discoveryDescription`` in each
+    /// other mode.
+    ///
+    /// - Parameter registry: The registry that `runCode` reads.
+    /// - Returns: The description of `runCode`.
+    static func runCodeDescription(for registry: Registry) -> String {
+        guard registry.isDirectMode else { return discoveryDescription }
+        return directDescription(declaring: registry.surface)
     }
 
     /// The description of a `runCode` that a `searchTools` is mounted beside:
