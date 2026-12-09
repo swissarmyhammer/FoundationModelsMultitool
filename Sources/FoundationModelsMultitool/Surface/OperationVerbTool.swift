@@ -83,9 +83,27 @@ struct OperationVerbTool: Tool, Sendable {
     /// - Throws: What `GenerationSchema.init(root:dependencies:)` throws when
     ///   the parameters of `descriptor` do not make a valid schema.
     init(parent: any OperationDescribing, descriptor: OperationDescriptor) throws {
+        try self.init(parent: parent, descriptor: descriptor, name: Self.modelName(of: descriptor, in: parent).snippet)
+    }
+
+    /// Creates the verb for one operation of `parent`, with a model name that
+    /// the caller found.
+    ///
+    /// `MultiTool.RegistrySource.verbs(of:)` uses this init: it builds the
+    /// short-name table of `parent` one time for all the verbs of `parent`,
+    /// and does not build it again for each verb.
+    ///
+    /// - Parameters:
+    ///   - parent: The tool every call goes to.
+    ///   - descriptor: The operation of `parent` this verb presents.
+    ///   - name: The model name of `descriptor` in `parent`, as
+    ///     ``modelName(of:in:)`` gives its snippet.
+    /// - Throws: What `GenerationSchema.init(root:dependencies:)` throws when
+    ///   the parameters of `descriptor` do not make a valid schema.
+    init(parent: any OperationDescribing, descriptor: OperationDescriptor, name: String) throws {
         self.parent = parent
         self.descriptor = descriptor
-        self.name = Self.modelName(of: descriptor, in: parent).snippet
+        self.name = name
         self.parameters = try Self.schema(for: descriptor, named: name)
     }
 

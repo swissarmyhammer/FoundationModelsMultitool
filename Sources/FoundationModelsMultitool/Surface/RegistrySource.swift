@@ -480,7 +480,16 @@ extension MultiTool {
         ///
         /// A tool whose operations all state `.graphQL` has no model
         /// operation (`hasModelOperations` is `false`). That is legal, and
-        /// means that the noun has no model tool: the tool gives no verb.
+        /// means that the noun has no model tool: the tool gives no verb. The
+        /// check reads the same model view as the verbs, so that an empty view
+        /// is the same answer as `hasModelOperations`.
+        ///
+        /// The function reads the model view one time and builds the
+        /// short-name table of the tool (`ModelOperationName.of`) one time,
+        /// and gives each verb its descriptor and its model name. It does not
+        /// build the view and the table again for each verb, because that
+        /// made N verbs read N views. The function keeps nothing after it
+        /// returns: each build of the surface reads the tool again.
         ///
         /// Internal, not `private`: `OperationResolutionTests` makes the verbs
         /// of each operation tool with it, as the registry makes them.
@@ -491,9 +500,11 @@ extension MultiTool {
         ///   of an operation do not make a valid schema.
         static func verbs(of tool: any Tool) throws -> [any Tool] {
             guard let operationTool = tool as? any OperationDescribing else { return [tool] }
-            guard operationTool.hasModelOperations else { return [] }
-            return try operationTool.modelOperationDescriptors.map { descriptor in
-                try OperationVerbTool(parent: operationTool, descriptor: descriptor)
+            let view = operationTool.modelOperationDescriptors
+            guard !view.isEmpty else { return [] }
+            let names = ModelOperationName.of(descriptors: view, inTool: operationTool.name)
+            return try zip(view, names).map { descriptor, name in
+                try OperationVerbTool(parent: operationTool, descriptor: descriptor, name: name.snippet)
             }
         }
 

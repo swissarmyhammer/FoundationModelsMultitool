@@ -1,0 +1,51 @@
+import FoundationModelsExtras
+import Testing
+
+@testable import FoundationModelsMultitool
+
+/// Coverage for the number of builds that `MultiTool.RegistrySource.verbs(of:)`
+/// does for one tool.
+///
+/// `verbs(of:)` reads the model view of the tool and builds its short-name
+/// table one time, and gives each verb its descriptor and its model name. It
+/// does not build them again for each verb. It keeps nothing after it
+/// returns: the next build of the surface reads the tool again.
+@Suite("VerbsOfBuildCountTests", .ownsTemporaryDirectories)
+struct VerbsOfBuildCountTests {
+    /// The number of reads of the descriptors of one tool in one call of
+    /// `verbs(of:)`: one, for each number of verbs.
+    private static let readsForOneTool = 1
+
+    /// The model names of the verbs that `verbs(of:)` gives for `tool`, in
+    /// order.
+    ///
+    /// - Parameter tool: The tool.
+    /// - Returns: The names.
+    /// - Throws: What `verbs(of:)` throws.
+    private static func verbNames(of tool: any OperationDescribing) throws -> [String] {
+        try MultiTool.RegistrySource.verbs(of: tool).map(\.name)
+    }
+
+    /// The model name of each operation of the model view of `tool`, as
+    /// `OperationVerbTool.modelName(of:in:)` gives it for one operation.
+    ///
+    /// - Parameter tool: The tool.
+    /// - Returns: The names, in the order of the model view.
+    private static func modelNames(of tool: any OperationDescribing) -> [String] {
+        tool.modelOperationDescriptors.map { OperationVerbTool.modelName(of: $0, in: tool).snippet }
+    }
+
+    @Test("verbs(of:) reads the descriptors of a tool of many verbs one time")
+    func verbsOfReadsTheDescriptorsOneTime() throws {
+        let tool = CountingNotesOperationTool()
+        _ = try MultiTool.RegistrySource.verbs(of: tool)
+        #expect(tool.descriptorReads == Self.readsForOneTool)
+    }
+
+    @Test("verbs(of:) gives each verb of each operation tool the name of its operation")
+    func verbsOfGivesTheModelNames() throws {
+        let tools = try ToolParameterDescriptionTests.tools().compactMap { $0 as? any OperationDescribing }
+        let changed = try tools.filter { try Self.verbNames(of: $0) != Self.modelNames(of: $0) }.map(\.name)
+        #expect(changed == [])
+    }
+}
