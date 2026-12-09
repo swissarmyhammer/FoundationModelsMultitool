@@ -284,9 +284,10 @@ has no guard. A host that mounts the shell must accept these rights, or use
   `tools.runCode`.
 - **Disk of the web pages** — the body of a page has no size limit (the
   decision of the user, 2026-12-07: "No limit, to a file"). It goes to a file
-  in `WebFetchPolicy.pageDirectory`, and nothing removes the file. A body with
-  no end fills the disk until the run is cancelled: the download loop reads
-  the cancel at each byte. A body that ends is also read into memory whole,
+  in `WebFetchPolicy.pageDirectory`. A body with no end fills the disk until
+  the run is cancelled: the download loop reads the cancel at each byte, and
+  the cancel removes the file. The other page files of a session go away when
+  the session ends. A body that ends is also read into memory whole,
   for the decode and the conversion, and again for each window of its page
   file. A host can set `WebFetchPolicy.maxBytes`.
 - **Memory of `fullText`** — the session keeps the full form of each cut

@@ -12,9 +12,8 @@
 // reads the next window from that file with no request. This is a stored
 // result that the caller names. No read by URL finds it. Nothing is used
 // again unless the caller asks for it. The handles live as long as the
-// reader, thus as long as the session. The files stay after it ("Keep
-// everything", as the output of the shell): nothing of this package removes
-// them.
+// reader, thus as long as the session. The files end with the session too:
+// the end of the fetcher removes its page folder.
 //
 // Each offset, each window size, and each length counts `Character` values,
 // the same unit as `String.count`. Thus a window never cuts a character in

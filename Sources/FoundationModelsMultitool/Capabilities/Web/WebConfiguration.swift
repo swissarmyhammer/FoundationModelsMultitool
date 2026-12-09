@@ -172,10 +172,9 @@ public struct WebFetchPolicy: Sendable, Equatable {
     /// converted text of each page that `tools.web.fetch` reads. Each fetcher
     /// writes in its own folder in it, with a new UUID as its name.
     ///
-    /// The files follow "Keep everything", as the output of the shell does.
-    /// This is the decision of the user (2026-12-07). Nothing of this package
-    /// removes a file of this folder. A host can count the size of the
-    /// folder, and a person removes the files.
+    /// The page files of a session end with the session: the end of its web
+    /// capability removes its folder. A fetch that fails or is cancelled
+    /// removes the file that it made.
     public var pageDirectory: URL
 
     /// The folder of the page files when the host gives none: `.web` in the

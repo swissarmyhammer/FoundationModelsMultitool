@@ -12,9 +12,9 @@
 // **The body goes to a file, with no size limit.** This is the decision of
 // the user (2026-12-07): "No limit, to a file". The download loop reads the
 // cancel of its task at each byte. Thus a stop of the run ends a body that
-// never ends. The file stays ("Keep everything", as the output of the shell).
-// Nothing of this package removes it. A host can set
-// `WebFetchPolicy.maxBytes`, and the fetch then stops there.
+// never ends. A fetch that fails or is cancelled removes its file. The other
+// files end with the session: the end of the fetcher removes its page folder.
+// A host can set `WebFetchPolicy.maxBytes`, and the fetch then stops there.
 //
 // The fetcher has no clock. The one time limit of a request is the tool-level
 // timeout of the `runCode` call (`MultiTool.timeout(from:)`): when it fires,
@@ -224,6 +224,29 @@ final class WebFetcher: Sendable {
         pageFolder = policy.pageDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
+    /// Ends the session: it stops each request, and removes the page folder
+    /// of this fetcher. The page files of a session thus end with the
+    /// session, as the answer to question 2 of the design says.
+    deinit {
+        session.invalidateAndCancel()
+        guard FileManager.default.fileExists(atPath: pageFolder.path) else { return }
+        Self.remove(pageFolder)
+    }
+
+    /// Removes a page file of a fetch that failed or was cancelled, or the
+    /// page folder of a session that ended. A file that does not go away
+    /// gets a record in the log.
+    ///
+    /// - Parameter item: The page file or the page folder.
+    private static func remove(_ item: URL) {
+        do {
+            try FileManager.default.removeItem(at: item)
+        } catch {
+            MultitoolTelemetry.logger.log(
+                .webPageFilesNotRemoved, level: .error, metadata: MultitoolTelemetry.errorMetadata(of: error))
+        }
+    }
+
     /// Writes a new file in ``pageFolder``, and makes the folder when it is
     /// not there.
     ///
@@ -319,6 +342,29 @@ final class WebFetcher: Sendable {
         if guarded, let refusal = await checkURL(of: request) {
             return .failure(.refused(refusal))
         }
+        let file: URL
+        do throws(PageFileFailure) {
+            file = try makePageFile(suffix: Self.bodyFileSuffix)
+        } catch {
+            return .failure(error.failure(of: target))
+        }
+        let result = await transfer(request, to: file)
+        if case .failure = result {
+            Self.remove(file)
+        }
+        return result
+    }
+
+    /// Sends the request, and writes the body to its file.
+    ///
+    /// - Parameters:
+    ///   - request: The request to send. Its URL passed the guard.
+    ///   - file: The empty body file, which the caller made before the
+    ///     request.
+    /// - Returns: The body, or the failure. The caller removes the file of a
+    ///   failure, also of a cancel.
+    private func transfer(_ request: URLRequest, to file: URL) async -> Result<FetchedBody, WebFetchFailure> {
+        let target = request.url?.absoluteString ?? ""
         let redirects = RedirectCheck(addressGuard: addressGuard, limit: policy.maxRedirects, origin: target)
         do {
             let (bytes, response) = try await session.bytes(for: request, delegate: redirects)
@@ -326,7 +372,7 @@ final class WebFetcher: Sendable {
                 bytes.task.cancel()
                 return .failure(failure)
             }
-            return try .success(await read(bytes, response: response))
+            return try .success(await read(bytes, response: response, to: file))
         } catch let error as PageFileFailure {
             return .failure(error.failure(of: target))
         } catch let error as URLError where error.code == .httpTooManyRedirects {
@@ -348,18 +394,21 @@ final class WebFetcher: Sendable {
         return await addressGuard.check(url)
     }
 
-    /// Writes the body to a new file, at most `maxBytes` of it when the host
+    /// Writes the body to its file, at most `maxBytes` of it when the host
     /// set a limit, and reads the facts of the response.
     ///
     /// - Parameters:
     ///   - bytes: The body stream of the response.
     ///   - response: The final response.
+    ///   - file: The empty body file.
     /// - Returns: The body.
     /// - Throws: The error of the body stream, or `CancellationError`. Also
     ///   ``PageFileFailure`` for a file that does not write or read. Also
     ///   `URLError(.badServerResponse)` for a response that is not an HTTP
     ///   response with a URL.
-    private func read(_ bytes: URLSession.AsyncBytes, response: URLResponse) async throws -> FetchedBody {
+    private func read(
+        _ bytes: URLSession.AsyncBytes, response: URLResponse, to file: URL
+    ) async throws -> FetchedBody {
         guard let http = response as? HTTPURLResponse, let url = http.url else {
             bytes.task.cancel()
             throw URLError(.badServerResponse)
@@ -367,7 +416,6 @@ final class WebFetcher: Sendable {
         let stoppedAtByteLimit: Int?
         let body: Data
         do {
-            let file = try makePageFile(suffix: Self.bodyFileSuffix)
             stoppedAtByteLimit = try await write(bytes, to: file)
             body = try PageFileFailure.wrapping { try Data(contentsOf: file) }
         } catch {
