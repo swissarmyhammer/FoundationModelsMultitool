@@ -262,15 +262,21 @@ struct GitGraphTests {
     }
 
     /// The files of a commit give the number of files of the commit as
-    /// `total`, as `tools.git.commit` does.
+    /// `total`, as `tools.git.commit` does: also the files after a page that
+    /// is smaller than the commit.
     @Test("the files of a commit give the total of the files")
     func theFilesOfACommitGiveTheTotalOfTheFiles() async throws {
-        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        let repository = try TemporaryGitRepository()
+        let paths = ["a.txt", "b.txt", "c.txt"]
+        for path in paths {
+            try repository.write("\(path)\n", to: path)
+        }
+        try repository.commit(message: "three files")
 
         let commit = try await Self.object(
             "{ commit(ref: \"HEAD\") { files(first: 1) { total } } }", key: "commit", in: repository)
 
-        #expect((commit["files"] as? [String: Any])?["total"] as? Int == 1)
+        #expect((commit["files"] as? [String: Any])?["total"] as? Int == paths.count)
     }
 
     /// The diff of a commit is the unified diff against its first parent.
