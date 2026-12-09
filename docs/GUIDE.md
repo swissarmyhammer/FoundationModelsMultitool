@@ -82,7 +82,18 @@ These are the rules of the option:
   exclude when they walk a folder tree, the same as a file that `.gitignore`
   ignores. A folder pattern (`dir/`), a negated pattern (`!`), an anchored
   pattern (`/name`), and the wildcards `*`, `?`, `[...]`, and `**` work as in
-  gitignore. The match is not sensitive to case.
+  gitignore. The match is not sensitive to case, and it obeys the rule of a
+  macOS volume with no letter case: a file is excluded when ONE spelling of its
+  path matches. A spelling is each name with the same canonical caseless form
+  of Unicode (the canonical decomposition, the full case folding, and the
+  canonical decomposition again). Thus `[ž-ƀ]x` (U+017E to U+0180) holds
+  U+017F (`ſ`) and excludes `ſx`, `sx` and `Sx`, and `[℀-⅏]x` holds the Kelvin
+  sign and excludes `kx`. A range compares the raw scalars of its two ends. `*`
+  and `?` work on the caseless form, thus `*` before a mark such as U+09C7 is
+  a wildcard. A pattern is never less strict than the comparison of the
+  characters as written: a negated class matches a character that this
+  comparison finds outside the class, or a part of a name with no spelling in
+  the class.
 - A call with an explicit path does not change: a read, a write, an edit, a
   patch, or a grep of one file can still get to an excluded file.
 - The patterns stay on when a call sets `respectGitIgnore` to `false`. The

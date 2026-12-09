@@ -14,8 +14,10 @@
 // The matcher follows the gitignore rules of one `.gitignore` file at the
 // session root, and it reuses `GlobPattern` for the wildcards (`*`, `?`,
 // `[...]`, `**`). Git on a macOS volume sets `core.ignorecase`, thus the
-// matcher compares without regard to case, the same as git does there for
-// `.gitignore`.
+// matcher compares without regard to case. A macOS volume with no letter case
+// opens a file by each spelling of its name, thus the matcher obeys the rule of
+// the volume: a file is excluded when ONE spelling of its path matches (see
+// `GlobPatternCaseless.swift`).
 
 import Foundation
 
@@ -45,6 +47,17 @@ import Foundation
 ///   matches nothing, the same as in git.
 /// - The match is not sensitive to case, the same as git with
 ///   `core.ignorecase`, which git sets on a macOS volume.
+/// - A file is excluded when ONE spelling of its path matches. A spelling is
+///   each name with the same canonical caseless form (the canonical
+///   decomposition, the full case folding, and the canonical decomposition
+///   again), thus each name that a volume with no letter case opens as the same
+///   file. Examples: `[ž-ƀ]x` (U+017E to U+0180) holds U+017F, thus it excludes
+///   `ſx`, `sx` and `Sx`. `[℀-⅏]x` holds the Kelvin sign, thus it excludes
+///   `kx`. `*` consumes the scalars of the caseless form, thus `*` before the
+///   mark U+09C7 matches কে. A range compares the raw scalars of its two ends.
+/// - A pattern is never less strict than the comparison of the characters as
+///   written. A negated class matches a character that that comparison finds
+///   outside the class, or a unit with no spelling in the class.
 ///
 /// A backslash at a position other than the start of a pattern is a literal
 /// backslash here, and a backslash does not keep a space at the end of a line.
@@ -73,10 +86,8 @@ struct ExcludePatterns: Sendable {
     func excludes(relativePath: String) -> Bool {
         // With no pattern, a walk does no more work than before.
         guard !rules.isEmpty else { return false }
-        let components = relativePath.split(separator: "/", omittingEmptySubsequences: true)
-        let folderPaths = components.indices.dropFirst().map { components[..<$0].joined(separator: "/") }
-        return folderPaths.contains { isExcluded($0, isFolder: true) }
-            || isExcluded(relativePath, isFolder: false)
+        let path = GlobPattern.CaselessPath(relativePath)
+        return path.parents.contains { isExcluded($0, isFolder: true) } || isExcluded(path, isFolder: false)
     }
 
     /// Whether the patterns exclude a folder.
@@ -90,9 +101,9 @@ struct ExcludePatterns: Sendable {
     /// - Returns: `true` when a listing must skip the folder.
     func excludes(folderPath relativePath: String) -> Bool {
         guard !rules.isEmpty else { return false }
-        let components = relativePath.split(separator: "/", omittingEmptySubsequences: true)
-        return components.indices.map { components[...$0].joined(separator: "/") }
-            .contains { isExcluded($0, isFolder: true) }
+        let path = GlobPattern.CaselessPath(relativePath)
+        guard !path.isEmpty else { return false }
+        return (path.parents + [path]).contains { isExcluded($0, isFolder: true) }
     }
 
     /// Whether the last pattern that matches a path excludes it.
@@ -102,7 +113,7 @@ struct ExcludePatterns: Sendable {
     ///   - isFolder: whether the path names a folder.
     /// - Returns: `true` when the last matching pattern is not negated;
     ///   `false` when it is negated or when no pattern matches.
-    private func isExcluded(_ path: String, isFolder: Bool) -> Bool {
+    private func isExcluded(_ path: GlobPattern.CaselessPath, isFolder: Bool) -> Bool {
         guard let decidingRule = rules.last(where: { $0.matches(path, isFolder: isFolder) }) else { return false }
         return !decidingRule.isNegated
     }
@@ -137,9 +148,6 @@ extension ExcludePatterns {
 
         /// The prefix that makes an unanchored pattern match at each depth.
         private static let anyDepthPrefix = GlobPattern.recursiveComponent + separator
-
-        /// The pattern matches are not sensitive to case (see the type).
-        private static let caseSensitive = false
 
         /// The compiled wildcard pattern, matched against the whole path.
         let pattern: GlobPattern
@@ -176,9 +184,9 @@ extension ExcludePatterns {
         ///   - path: the path relative to the session root.
         ///   - isFolder: whether the path names a folder.
         /// - Returns: `true` when the pattern matches and the kind of path agrees.
-        func matches(_ path: String, isFolder: Bool) -> Bool {
+        func matches(_ path: GlobPattern.CaselessPath, isFolder: Bool) -> Bool {
             guard isFolder || !matchesFoldersOnly else { return false }
-            return pattern.matches(relativePath: path, caseSensitive: Self.caseSensitive)
+            return pattern.matches(path)
         }
 
         /// The glob text that matches the whole path, for a pattern body

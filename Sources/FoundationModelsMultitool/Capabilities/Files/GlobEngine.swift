@@ -537,16 +537,19 @@ struct GlobPattern {
     static let recursiveComponent = "**"
 
     /// One path-separated component of a compiled pattern.
-    private enum Component {
+    ///
+    /// The `Segment` is the compiled form of one component: the tokens of
+    /// main, or the tokens of the caseless match of the host patterns.
+    enum Component<Segment: Sendable>: Sendable {
         /// A `**` component, matching any number of path components including zero.
         case recursive
 
         /// A single-component pattern, matching exactly one path component.
-        case segment([Token])
+        case segment(Segment)
     }
 
     /// One token within a single-component pattern.
-    private enum Token {
+    private enum Token: Sendable {
         /// The `*` wildcard, matching any run of characters within the component.
         case anyRun
 
@@ -561,7 +564,7 @@ struct GlobPattern {
     }
 
     /// A parsed `[...]` character class: its members, ranges, and negation.
-    private struct CharacterClass {
+    struct CharacterClass: Sendable {
         /// Whether the class is negated (`[!...]` or `[^...]`).
         let negated: Bool
 
@@ -589,7 +592,15 @@ struct GlobPattern {
     }
 
     /// The compiled path components of the pattern.
-    private let components: [Component]
+    private let components: [Component<[Token]>]
+
+    /// The compiled path components for the caseless match of the host
+    /// patterns (see ``CaselessPath``). They split the pattern at each `/`
+    /// scalar, and a `*`, `?` or `[` scalar is syntax also when a mark follows it.
+    /// `nil` when they do not compile and the components of main do (a `[`
+    /// that a mark follows is a literal for main): then only the comparison
+    /// of main matches, and the pattern is not less strict than main.
+    let caselessComponents: [Component<[CaselessToken]>]?
 
     /// Whether the pattern targets the filename alone (no `/`, no `**`, and
     /// not compiled to match the whole path).
@@ -609,7 +620,7 @@ struct GlobPattern {
     init(_ pattern: String, matchesWholePath: Bool = false) throws {
         isFilenameOnly =
             !matchesWholePath && !pattern.contains("/") && !pattern.contains(Self.recursiveComponent)
-        var compiled: [Component] = []
+        var compiled: [Component<[Token]>] = []
         for part in pattern.split(separator: "/", omittingEmptySubsequences: false) {
             if String(part) == Self.recursiveComponent {
                 compiled.append(.recursive)
@@ -618,6 +629,7 @@ struct GlobPattern {
             }
         }
         components = compiled.isEmpty ? [.segment([])] : compiled
+        caselessComponents = try? Self.compileCaseless(pattern)
     }
 
     /// Whether a relative path matches this pattern under the requested case sensitivity.
@@ -652,7 +664,11 @@ struct GlobPattern {
             guard case .segment(let tokens) = components[0], let filename = pathComponents.last else { return false }
             return Self.segmentMatches(tokens, Array(filename), caseSensitive: caseSensitive, steps: &steps)
         }
-        return Self.componentsMatch(components, pathComponents, caseSensitive: caseSensitive, steps: &steps)
+        // The lazy map makes the characters of each component one time.
+        return Self.componentsMatch(components, pathComponents.lazy.map { [Character]($0) }, steps: &steps) {
+            tokens, characters, steps in
+            Self.segmentMatches(tokens, characters, caseSensitive: caseSensitive, steps: &steps)
+        }
     }
 
     // MARK: Component matching
@@ -669,26 +685,26 @@ struct GlobPattern {
     /// - Parameters:
     ///   - patternComponents: the compiled pattern components.
     ///   - pathComponents: the path components.
-    ///   - caseSensitive: whether matching is case-sensitive.
     ///   - steps: the counter that each step of the match increments.
+    ///   - segmentMatches: whether one compiled segment matches one path
+    ///     component; it increments the steps of its own match.
     /// - Returns: `true` when the components match.
-    private static func componentsMatch(
-        _ patternComponents: [Component],
-        _ pathComponents: [Substring],
-        caseSensitive: Bool,
-        steps: inout Int
+    static func componentsMatch<Segment: Sendable, Name>(
+        _ patternComponents: [Component<Segment>],
+        _ pathComponents: some Sequence<Name>,
+        steps: inout Int,
+        segmentMatches: (Segment, Name, inout Int) -> Bool
     ) -> Bool {
         var states = recursiveClosure(of: [0], in: patternComponents)
         for pathComponent in pathComponents {
-            let characters = Array(pathComponent)
             var nextStates: [Int] = []
             for state in states where state < patternComponents.count {
                 switch patternComponents[state] {
                 case .recursive:
                     steps += 1
                     nextStates.append(state)
-                case .segment(let tokens):
-                    if segmentMatches(tokens, characters, caseSensitive: caseSensitive, steps: &steps) {
+                case .segment(let segment):
+                    if segmentMatches(segment, pathComponent, &steps) {
                         nextStates.append(state + 1)
                     }
                 }
@@ -708,7 +724,9 @@ struct GlobPattern {
     ///   - states: the states before the closure.
     ///   - patternComponents: the compiled pattern components.
     /// - Returns: each state of `states` and each state after a `**` run from one of them, one time each.
-    private static func recursiveClosure(of states: [Int], in patternComponents: [Component]) -> [Int] {
+    private static func recursiveClosure<Segment: Sendable>(
+        of states: [Int], in patternComponents: [Component<Segment>]
+    ) -> [Int] {
         var isMember = [Bool](repeating: false, count: patternComponents.count + 1)
         for state in states {
             var next = state
@@ -838,34 +856,55 @@ struct GlobPattern {
         _ characters: [Character],
         from start: Int
     ) throws -> (CharacterClass, Int) {
+        let parts = try parseClassParts(characters, from: start)
+        return (CharacterClass(negated: parts.negated, characters: parts.members, ranges: parts.ranges), parts.next)
+    }
+
+    /// Parses the parts of a `[...]` character class starting at the opening
+    /// bracket. The elements are characters for main, and scalars for the
+    /// caseless match of the host patterns.
+    ///
+    /// Honors a leading `!` or `^` negation, treats a `]` immediately after the
+    /// opening (or negation) as a literal member, and reads `a-z` ranges.
+    ///
+    /// - Parameters:
+    ///   - elements: the component's characters or scalars.
+    ///   - start: the index of the opening `[`.
+    /// - Returns: the negation, the members, the ranges, and the index just
+    ///   past the closing `]`.
+    /// - Throws: ``GlobPatternError`` when no closing `]` is found.
+    static func parseClassParts<Element: Equatable & ExpressibleByUnicodeScalarLiteral>(
+        _ elements: [Element],
+        from start: Int
+    ) throws -> (negated: Bool, members: [Element], ranges: [(Element, Element)], next: Int) {
         var index = start + 1
         var negated = false
-        if index < characters.count, characters[index] == "!" || characters[index] == "^" {
+        if index < elements.count, elements[index] == "!" || elements[index] == "^" {
             negated = true
             index += 1
         }
 
-        var members: [Character] = []
-        var ranges: [(Character, Character)] = []
-        if index < characters.count, characters[index] == "]" {
+        var members: [Element] = []
+        var ranges: [(Element, Element)] = []
+        if index < elements.count, elements[index] == "]" {
             members.append("]")
             index += 1
         }
 
-        while index < characters.count, characters[index] != "]" {
+        while index < elements.count, elements[index] != "]" {
             let dashIndex = index + 1
             let highIndex = dashIndex + 1
-            if highIndex < characters.count, characters[dashIndex] == "-", characters[highIndex] != "]" {
-                ranges.append((characters[index], characters[highIndex]))
+            if highIndex < elements.count, elements[dashIndex] == "-", elements[highIndex] != "]" {
+                ranges.append((elements[index], elements[highIndex]))
                 index = highIndex + 1
             } else {
-                members.append(characters[index])
+                members.append(elements[index])
                 index += 1
             }
         }
 
-        guard index < characters.count, characters[index] == "]" else { throw GlobPatternError() }
-        return (CharacterClass(negated: negated, characters: members, ranges: ranges), index + 1)
+        guard index < elements.count, elements[index] == "]" else { throw GlobPatternError() }
+        return (negated, members, ranges, index + 1)
     }
 
     // MARK: Case-aware comparison
