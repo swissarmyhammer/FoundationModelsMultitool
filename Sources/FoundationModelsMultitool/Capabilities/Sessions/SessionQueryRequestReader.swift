@@ -72,7 +72,7 @@ extension SessionsVisibility {
         do {
             return try SearchQuery(parsing: text, timeZone: timeZone)
         } catch {
-            throw SessionsRefusal(.invalidQuery, SessionsToolText.wrongQuery(error))
+            throw SessionsRefusal(query: error)
         }
     }
 

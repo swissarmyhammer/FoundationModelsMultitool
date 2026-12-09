@@ -7,7 +7,6 @@
 
 import Foundation
 import FoundationModelsExtras
-import FoundationModelsMetadataRegistry
 
 extension SessionsToolText {
     /// The name of the `query` argument of a session search.
@@ -56,25 +55,6 @@ extension SessionsToolText {
     /// - Returns: The corrective, which names the token.
     static func searchTokenWithNoValue(_ token: String) -> String {
         singleLine("The token \(token) has no value. Give a value after the colon, or remove the token.")
-    }
-
-    /// The corrective of a query that the metadata registry cannot parse.
-    ///
-    /// - Parameter error: The error of the registry.
-    /// - Returns: The corrective, with the problem, the part of the query and
-    ///   its place.
-    static func wrongQuery(_ error: SearchQueryError) -> String {
-        guard error.problem != .empty else {
-            return blankText(queryParameter)
-        }
-        // The range is half-open, and the text names the last character. Each
-        // problem but `empty` has a part with one character or more.
-        let last = error.position.upperBound - 1
-        return singleLine(
-            """
-            The query is not correct: \(error.localizedDescription) The wrong part is \(error.term), from character \
-            \(error.position.lowerBound) to character \(last), where the first character of the query is 0.
-            """)
     }
 
     /// The sentence that gives the query form that excludes a text which is not
