@@ -90,6 +90,11 @@ public struct FilesGraph: GraphQLEndpoint {
     /// (``marks(of:)``). The gate reads them, and the group gives the same.
     public private(set) var fieldMarks: GraphQLFieldMarks
 
+    /// The name hints of the group `files` and of this endpoint alone, from
+    /// the noun table of a file (``GroupNameHints``). The initializer makes
+    /// them one time, after the marks.
+    private(set) var nameHints: GroupNameHints
+
     /// Makes the endpoint over the file context of a files capability.
     ///
     /// - Parameters:
@@ -104,7 +109,11 @@ public struct FilesGraph: GraphQLEndpoint {
         changes = FilesGraphChangeFeed(
             context: context, folderWatch: folderWatch, batchLogger: batchLogger)
         fieldMarks = .none
+        nameHints = .none
         fieldMarks = Self.marks(of: group(marks: .none))
+        nameHints = GroupNameHints(
+            of: group(marks: fieldMarks), operationVerbs: FileNames.toolOperationVerbs,
+            fieldVerbs: FileNames.namedFieldVerbNames)
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

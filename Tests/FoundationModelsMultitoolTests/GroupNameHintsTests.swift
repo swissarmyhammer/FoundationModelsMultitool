@@ -62,23 +62,36 @@ struct GroupNameHintsTests {
         ///
         /// - Returns: The group.
         func catalogGroup() -> GraphQLCatalogGroup {
+            endpoint().group
+        }
+
+        /// Gives the catalog group and the name hints of the endpoint alone, over a new directory or temporary
+        /// folder.
+        ///
+        /// - Returns: The group and the hints of the endpoint.
+        func endpoint() -> (group: GraphQLCatalogGroup, packageHints: [String: String]) {
             switch self {
             case .sessions:
-                SessionsGraph.endpoint(of: InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) }))
-                    .catalogGroup
+                let sessions = SessionsGraph.endpoint(
+                    of: InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) }))
+                return (sessions.catalogGroup, sessions.nameHints.package)
             case .mcpServers:
-                MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage())).catalogGroup
+                let servers = MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage()))
+                return (servers.catalogGroup, servers.nameHints.package)
             case .files:
-                FilesGraphTests.Setup().graph.catalogGroup
+                let files = FilesGraphTests.Setup().graph
+                return (files.catalogGroup, files.nameHints.package)
             case .snapshots:
-                SnapshotsGraph(
+                let snapshots = SnapshotsGraph(
                     store: SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: testDirectoryName)),
-                    sessionKey: { _ in nil }
-                ).catalogGroup
+                    sessionKey: { _ in nil })
+                return (snapshots.catalogGroup, snapshots.nameHints.package)
             case .git:
-                GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName)).catalogGroup
+                let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName))
+                return (git.catalogGroup, git.nameHints.package)
             case .environment:
-                EnvironmentGraph().catalogGroup
+                let environment = EnvironmentGraph()
+                return (environment.catalogGroup, environment.nameHints.package)
             }
         }
     }
@@ -102,11 +115,17 @@ struct GroupNameHintsTests {
     static let hintCases = [
         HintCase(group: .sessions, key: "Mutation.delete", name: GraphQLCatalogGroup.Standard.trash),
         HintCase(group: .sessions, key: "Mutation.putBack", name: GraphQLCatalogGroup.Standard.restore),
+        HintCase(group: .sessions, key: "Mutation.putBackSession", name: GraphQLCatalogGroup.Standard.restore),
         HintCase(group: .sessions, key: "Query.listSessions", name: GraphQLCatalogGroup.Standard.list),
         HintCase(group: .mcpServers, key: "Mutation.rm", name: GraphQLCatalogGroup.Standard.trash),
         HintCase(group: .mcpServers, key: "Mutation.untrash", name: GraphQLCatalogGroup.Standard.restore),
         HintCase(group: .files, key: "Mutation.delete", name: GraphQLCatalogGroup.Standard.trash),
         HintCase(group: .files, key: "Query.cat", name: GraphQLCatalogGroup.Standard.show),
+        HintCase(group: .files, key: "Query.readTextFile", name: GraphQLCatalogGroup.Standard.show),
+        HintCase(group: .files, key: "Query.searchFiles", name: GraphQLCatalogGroup.Standard.search),
+        HintCase(group: .files, key: "Mutation.mkdir", name: "addFolder"),
+        HintCase(group: .files, key: "Mutation.makeDirectory", name: "addFolder"),
+        HintCase(group: .files, key: "Mutation.rmdir", name: "removeFolder"),
         HintCase(group: .snapshots, key: "Mutation.rewind", name: SnapshotsGraph.rollbackSnapshotField),
         HintCase(group: .snapshots, key: "Query.listSnapshots", name: GraphQLCatalogGroup.Standard.list),
         HintCase(group: .git, key: "Query.getCommit", name: "commit"),
@@ -131,6 +150,19 @@ struct GroupNameHintsTests {
                 + fields("Mutation", catalogGroup.standardFields.mutation, catalogGroup.extraFields.mutation))
 
         #expect(catalogGroup.nameHints.keys.filter(realNames.contains) == [])
+    }
+
+    @Test(
+        "no hint of an endpoint alone has a real root field of the endpoint as its wrong name",
+        arguments: Group.allCases)
+    func noPackageHintNamesARealRootField(_ group: Group) throws {
+        let (catalogGroup, packageHints) = group.endpoint()
+        let schema = try buildSchema(source: catalogGroup.sdl)
+        let roots = try [schema.queryType, schema.mutationType].compactMap { $0 }.flatMap { root in
+            try root.fields().keys.map { name in "\(root.name).\(name)" }
+        }
+
+        #expect(packageHints.keys.filter(Set(roots).contains) == [])
     }
 
     // MARK: - The correction of a wrong name
@@ -196,12 +228,13 @@ struct GroupNameHintsTests {
 
     @Test("the gate on the composed endpoint refuses a document that does not parse with GATE_CANNOT_CHECK")
     func aDocumentThatDoesNotParseCannotBeChecked() async throws {
-        let composed = try SessionsSetup().composed()
+        let setup = SessionsSetup()
+        let composed = try setup.composed()
 
         let denial = await GraphQLGate.check(
             query: "mutation { sessions { trash(", variables: [:], operationName: nil, endpoint: composed,
             viewer: Self.clientViewer, checks: [], refusesUnknownCaller: true,
-            nameHints: GraphQLCatalogGroup.composedNameHints(of: [SessionsSetup().package.catalogGroup]))
+            nameHints: GraphQLCatalogGroup.composedNameHints(of: [setup.package.catalogGroup]))
 
         #expect(denial?.code == GraphQLFieldDenial.cannotCheckCode)
     }

@@ -67,14 +67,22 @@ extension SessionsGraph {
     /// The group of this endpoint, with the marks of the endpoint
     /// (``fieldMarks``) and the name hints of ``nameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
-        nameHints.hintedGroup
+        nameHints.applied(to: group(marks: fieldMarks))
     }
 
-    /// The name hints of the group and of this endpoint alone, from the
-    /// noun tables of the group (``GroupNameHints``).
+    /// The name hints of the group and of this endpoint alone
+    /// (``endpointNameHints``).
     var nameHints: GroupNameHints {
-        GroupNameHints(of: group(marks: fieldMarks), tables: SessionNames.tables)
+        Self.endpointNameHints
     }
+
+    /// The name hints of the group and of each endpoint, from the noun
+    /// tables of the `sessions` tool (``GroupNameHints``). They read only the
+    /// static SDL, marks and tables, so they are the same for each directory,
+    /// and the process makes them one time, over an empty directory in
+    /// memory, as ``endpointFieldMarks``.
+    static let endpointNameHints = GroupNameHints(
+        of: endpoint(of: InMemorySessionDirectory()).group(marks: endpointFieldMarks), tables: SessionNames.tables)
 
     /// The group of this endpoint, of the form `catalog`, with some marks.
     ///

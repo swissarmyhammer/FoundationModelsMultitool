@@ -92,6 +92,11 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// same.
     public private(set) var fieldMarks: GraphQLFieldMarks
 
+    /// The name hints of the group `snapshots` and of this endpoint alone,
+    /// from the noun table of a snapshot (``GroupNameHints``). The
+    /// initializer makes them one time, after the marks.
+    private(set) var nameHints: GroupNameHints
+
     /// The session of the call: the session that the group `snapshots` gives
     /// to this endpoint (``serving(session:)``), or `nil` for a call with no
     /// session. `Query.snapshots` with no `sessionId` reads its timeline.
@@ -166,7 +171,9 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         changes = SnapshotsGraphChangeFeed.feed(of: store, sessionKey: sessionKey, hostSession: hostSession)
         self.diff = diff ?? { key, index, path in try await store.diff(sessionKey: key, index: index, path: path) }
         fieldMarks = .none
+        nameHints = .none
         fieldMarks = Self.marks(of: group(marks: .none), store: store)
+        nameHints = GroupNameHints(of: group(marks: fieldMarks))
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

@@ -93,8 +93,12 @@ struct GroupPrePass {
     /// The gate reads the marks of the endpoint (``GraphQLEndpoint/fieldMarks``), not the `fieldMarks` of the group.
     /// A group must give the same marks as the endpoint of its package.
     ///
-    /// The gate fails closed for what it cannot examine: a package document that does not validate gets a denial,
-    /// with the name hints of the groups of the call in the correction of a wrong name.
+    /// The gate fails closed for what it cannot examine: a package document that does not validate gets a denial.
+    /// Each caller of the gate states its name hints, so the pre-pass gives the hints of the groups of the call
+    /// (`GraphQLCatalogGroup.composedNameHints(of:)`). Their keys are the types of the composed schema, for example
+    /// `SessionsMutation.delete`, and the composer writes each package document from a composed document that
+    /// passed validation, so a correction here does not use them in practice: the correction of a wrong name comes
+    /// from the validation of the composed document (`ComposedGraphQLSchema.coded(_:groups:)`).
     ///
     /// - Parameters:
     ///   - document: The package document.

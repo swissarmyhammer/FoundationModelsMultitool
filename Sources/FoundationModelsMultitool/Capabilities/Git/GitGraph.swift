@@ -72,6 +72,11 @@ public struct GitGraph: GraphQLEndpoint {
     /// The scope of the endpoint: the session folder.
     public let scope = GraphQLEndpointScope.sessionFolder
 
+    /// The name hints of the group `git` and of this endpoint alone: the
+    /// long names of the read of each field (``GroupNameHints``). The
+    /// initializer makes them one time.
+    private(set) var nameHints: GroupNameHints
+
     /// The root resolver over the git context of the session folder.
     private let resolver: GitGraphResolver
 
@@ -113,6 +118,8 @@ public struct GitGraph: GraphQLEndpoint {
     /// - Parameter context: The git context of the session folder.
     init(context: GitContext) {
         resolver = GitGraphResolver(git: context)
+        nameHints = .none
+        nameHints = GroupNameHints(of: .readOnlyGraph(of: self, queryFields: Self.queryFields))
     }
 
     /// The root query fields of the endpoint. Each one is a field of the group
@@ -122,13 +129,7 @@ public struct GitGraph: GraphQLEndpoint {
     /// The group `git` of the namespace: a graph with no changes. The endpoint
     /// has no change feed (card 01M9AX34RMMMEDS0S7HDC0CPE0).
     public var catalogGroup: GraphQLCatalogGroup {
-        nameHints.hintedGroup
-    }
-
-    /// The name hints of the group and of this endpoint alone: the long
-    /// names of the read of each field (``GroupNameHints``).
-    var nameHints: GroupNameHints {
-        GroupNameHints(of: .readOnlyGraph(of: self, queryFields: Self.queryFields))
+        nameHints.applied(to: .readOnlyGraph(of: self, queryFields: Self.queryFields))
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

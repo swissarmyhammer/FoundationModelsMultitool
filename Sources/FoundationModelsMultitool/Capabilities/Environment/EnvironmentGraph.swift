@@ -63,6 +63,11 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     /// The scope of the endpoint: the server.
     public let scope = GraphQLEndpointScope.server
 
+    /// The name hints of the group `environment` and of this endpoint alone: the
+    /// long names of the read of each field (``GroupNameHints``). The
+    /// initializer makes them one time.
+    private(set) var nameHints: GroupNameHints
+
     /// The root resolver over the context.
     private let resolver: EnvironmentGraphResolver
 
@@ -79,6 +84,8 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     /// - Parameter context: The inputs that each query reads.
     init(context: EnvironmentContext) {
         resolver = EnvironmentGraphResolver(environment: context)
+        nameHints = .none
+        nameHints = GroupNameHints(of: .readOnlyGraph(of: self, queryFields: Self.queryFields))
     }
 
     /// The root query fields of the endpoint. Each one is a field of the group
@@ -94,13 +101,7 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     /// The group `environment` of the namespace: a graph with no changes,
     /// because the endpoint keeps no state and has no change feed.
     public var catalogGroup: GraphQLCatalogGroup {
-        nameHints.hintedGroup
-    }
-
-    /// The name hints of the group and of this endpoint alone: the long
-    /// names of the read of each field (``GroupNameHints``).
-    var nameHints: GroupNameHints {
-        GroupNameHints(of: .readOnlyGraph(of: self, queryFields: Self.queryFields))
+        nameHints.applied(to: .readOnlyGraph(of: self, queryFields: Self.queryFields))
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

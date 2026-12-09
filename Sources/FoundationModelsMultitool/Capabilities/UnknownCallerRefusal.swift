@@ -24,8 +24,10 @@ extension GraphQLEndpoint {
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - viewer: The client of the call, or `nil`.
-    ///   - nameHints: The name hints of the endpoint (``GroupNameHints/package``), for the correction of a wrong
-    ///     name. The refusal gives only `UNKNOWN_CALLER`, so the correction is the correction of the run.
+    ///   - nameHints: The name hints of the endpoint (``GroupNameHints/package``). Each caller of the gate states its
+    ///     hints. The gate puts them in the correction of a wrong name, but this refusal gives only `UNKNOWN_CALLER`
+    ///     and drops each other denial. So the hints do not go into the response here: the run of the endpoint gives
+    ///     the correction of a wrong name, with the same hints.
     /// - Returns: The JSON response of the denial, or `nil`.
     /// - Throws: An error of the JSON encoder.
     func unknownCallerRefusal(

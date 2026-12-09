@@ -89,14 +89,22 @@ extension MCPServersGraph {
     /// The group of this endpoint, with the marks of the endpoint
     /// (``fieldMarks``) and the name hints of ``nameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
-        nameHints.hintedGroup
+        nameHints.applied(to: group(marks: fieldMarks))
     }
 
-    /// The name hints of the group and of this endpoint alone, from the
-    /// noun tables of the group (``GroupNameHints``).
+    /// The name hints of the group and of this endpoint alone
+    /// (``endpointNameHints``).
     var nameHints: GroupNameHints {
-        GroupNameHints(of: group(marks: fieldMarks))
+        Self.endpointNameHints
     }
+
+    /// The name hints of the group and of each endpoint, from the noun
+    /// table of the `mcpServers` tool (``GroupNameHints``). They read only
+    /// the static SDL, marks and table, so they are the same for each
+    /// registry, and the process makes them one time, over an empty registry
+    /// in memory, as ``endpointFieldMarks``.
+    static let endpointNameHints = GroupNameHints(
+        of: endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage())).group(marks: endpointFieldMarks))
 
     /// The group of this endpoint, of the form `catalog`, with some marks.
     ///

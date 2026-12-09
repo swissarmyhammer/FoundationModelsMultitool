@@ -8,69 +8,144 @@
 // hint never rewrites a name: the wrong name still fails.
 //
 // The hints come from the noun tables of the group, and no list is written by
-// hand:
-// 1. each verb of a table, and each of its synonyms, gives the field of that
+// hand. The steps, in this order:
+// 1. the verb of the operation of each field, with its noun, gives the field:
+//    the old long name (`listSessions` → `list`, `forkSession` → `fork`,
+//    `searchFiles` → `search`);
+// 2. each verb of a table, and each of its synonyms, gives the field of that
 //    verb: the bare word (`delete` → `trash`) and the word with the noun
-//    (`deleteSession` → `trash`);
-// 2. the verb of the operation of each field, with its noun, gives the field:
-//    the old long name (`listSessions` → `list`, `forkSession` → `fork`);
+//    (`deleteSession` → `trash`); the tool names of a field name it
+//    (`makeDirectory` → `addFolder`);
 // 3. a read field with no operation, for example `commit` of `git`, gives
 //    the long names of the catalog read of its noun (`getCommit` → `commit`).
 // A wrong name that is a real name, or that an earlier step gave, gets no
-// hint.
+// hint. The hints depend only on the static SDL, marks and tables of an
+// endpoint, so an endpoint makes them one time and keeps them.
 
 import FoundationModelsExtras
 import GraphQL
 
 /// The name hints of one group (``group``) and of the endpoint of its package alone (``package``), from the noun
 /// tables of the group.
-struct GroupNameHints {
-    /// The group, with its hints in `nameHints`. The composer gives them to the correction of a composed document.
-    let hintedGroup: GraphQLCatalogGroup
-
+struct GroupNameHints: Sendable {
     /// The hints of the group, by the key `Query.<wrong name>` or `Mutation.<wrong name>`, with the name of a field
-    /// of the group, for example `Mutation.delete` → `trash`.
-    var group: [String: String] {
-        hintedGroup.nameHints
-    }
+    /// of the group, for example `Mutation.delete` → `trash`. The composer gives them to the correction of a composed
+    /// document (`GraphQLCatalogGroup.composedNameHints(of:)`).
+    let group: [String: String]
 
     /// The hints of the endpoint of the package alone, by the key `Query.<wrong name>` or `Mutation.<wrong name>`,
     /// with the name of a root field of the endpoint, for example `Mutation.delete` → `trashSession`. The endpoint
-    /// gives them to `API.respond(nameHints:)`.
+    /// gives them to `API.respond(nameHints:)` and `API.subscribe(nameHints:)`.
     let package: [String: String]
+
+    /// No hint: the value of an endpoint before its initializer makes its hints.
+    static let none = GroupNameHints(group: [:], package: [:])
+
+    /// Makes hints from their two maps.
+    ///
+    /// - Parameters:
+    ///   - group: The hints of the group.
+    ///   - package: The hints of the endpoint of the package.
+    private init(group: [String: String], package: [String: String]) {
+        self.group = group
+        self.package = package
+    }
 
     /// Makes the hints of a group.
     ///
     /// - Parameters:
     ///   - group: The group, with the marks of the endpoint of its package.
-    ///   - tables: The noun tables of the tool of the group after the noun table of the group, for example the table
-    ///     of `share` of the `sessions` tool. The default has none.
+    ///   - tables: The other noun tables of the tool of the group, for example the table of `share` of the `sessions`
+    ///     tool. The table of the group can be among them: the hints read it one time, first. The default has none.
     ///   - operationVerbs: The verb of the operation that does the work of a verb of a table, by the verb of the
     ///     table, when the two are not the same, for example `remove` → `trash` of the `files` tool. The default has
     ///     none.
-    init(of group: GraphQLCatalogGroup, tables: [NounAliasTable] = [], operationVerbs: [String: String] = [:]) {
-        let schema = try? buildSchema(source: group.sdl)
-        let allTables = (group.noun.map { noun in [noun] } ?? []) + tables
+    ///   - fieldVerbs: The verbs of the tool that name a field, by the name of the field, when the field does not
+    ///     have the verb in its name, for example `addFolder` → `makeDirectory` of the `files` tool. The default has
+    ///     none.
+    init(
+        of group: GraphQLCatalogGroup, tables: [NounAliasTable] = [], operationVerbs: [String: String] = [:],
+        fieldVerbs: [String: [String]] = [:]
+    ) {
+        let schema: GraphQLSchema
+        do {
+            schema = try buildSchema(source: group.sdl)
+        } catch {
+            Self.reportFault("the SDL of the group \(group.name) does not build, so the group has no name hint")
+            self = .none
+            return
+        }
+        let groupTables = group.noun.map { noun in [noun] + tables.filter { table in table != noun } } ?? tables
+        let naming = HintNaming(tables: groupTables, operationVerbs: operationVerbs, fieldVerbs: fieldVerbs)
+        var hints = Self.none
+        for (root, isQuery) in [(schema.queryType, true), (schema.mutationType, false)] {
+            guard let root else {
+                continue
+            }
+            hints = hints.adding(Self.hints(of: group, root: root, isQuery: isQuery, naming: naming))
+        }
+        self = hints
+    }
+
+    /// Gives the hints of the fields of one root type of a group.
+    ///
+    /// - Parameters:
+    ///   - group: The group.
+    ///   - root: The root type of the endpoint of the package, `Query` or `Mutation`.
+    ///   - isQuery: `true` for the root type `Query`.
+    ///   - naming: The tables and the maps of the verbs of the group.
+    /// - Returns: The hints of the root type.
+    private static func hints(
+        of group: GraphQLCatalogGroup, root: GraphQLObjectType, isQuery: Bool, naming: HintNaming
+    ) -> GroupNameHints {
+        let packageFields: GraphQLFieldMap
+        do {
+            packageFields = try root.fields()
+        } catch {
+            reportFault("the root type \(root.name) of the group \(group.name) has no fields: \(error)")
+            return .none
+        }
+        let fields = HintField.fields(of: group, rootName: root.name, isQuery: isQuery, packageFields: packageFields)
         var groupHints: [String: String] = [:]
         var packageHints: [String: String] = [:]
-        let roots = [(schema?.queryType, true), (schema?.mutationType, false)]
-        for case (let root?, let isQuery) in roots {
-            let fields = HintField.fields(of: group, root: root, isQuery: isQuery)
-            let packageNames = Set((try? root.fields().keys).map(Array.init) ?? [])
-            let words = HintWords(fields: fields, tables: allTables, operationVerbs: operationVerbs)
-            for (word, field) in words.all {
-                if !fields.contains(where: { $0.name == word }) {
-                    groupHints["\(root.name).\(word)"] = groupHints["\(root.name).\(word)"] ?? field.name
-                }
-                for name in [word, field.name] where !packageNames.contains(name) {
-                    packageHints["\(root.name).\(name)"] = packageHints["\(root.name).\(name)"] ?? field.packageField
-                }
+        for (word, field) in naming.words(of: fields) {
+            if !fields.contains(where: { $0.name == word }) {
+                groupHints["\(root.name).\(word)"] = groupHints["\(root.name).\(word)"] ?? field.name
+            }
+            for name in [word, field.name] where packageFields[name] == nil {
+                packageHints["\(root.name).\(name)"] = packageHints["\(root.name).\(name)"] ?? field.packageField
             }
         }
-        var hinted = group
-        hinted.nameHints = groupHints
-        hintedGroup = hinted
-        package = packageHints
+        return GroupNameHints(group: groupHints, package: packageHints)
+    }
+
+    /// Gives these hints with the hints of another root type. A key of both keeps the hint of these hints.
+    ///
+    /// - Parameter other: The hints of another root type.
+    /// - Returns: The hints of both.
+    private func adding(_ other: GroupNameHints) -> GroupNameHints {
+        GroupNameHints(
+            group: group.merging(other.group) { own, _ in own },
+            package: package.merging(other.package) { own, _ in own })
+    }
+
+    /// Logs a fault of the static data of a group and stops a debug build: the SDL and the root types of a group are
+    /// fixed, so a fault is a fault of the code.
+    ///
+    /// - Parameter message: The fault.
+    private static func reportFault(_ message: String) {
+        MultitoolTelemetry.logger.error("\(message)")
+        assertionFailure(message)
+    }
+
+    /// Gives a group with these hints of the group as its name hints.
+    ///
+    /// - Parameter catalogGroup: The group.
+    /// - Returns: The group, with each other value the same.
+    func applied(to catalogGroup: GraphQLCatalogGroup) -> GraphQLCatalogGroup {
+        var hinted = catalogGroup
+        hinted.nameHints = group
+        return hinted
     }
 }
 
@@ -87,10 +162,11 @@ private struct HintField {
     /// The verb of the operation of the mark of the field, or `nil` for a field with no operation.
     let verb: String?
 
-    /// The noun of the operation of the mark of the field, or `nil` for a field with no operation.
+    /// The noun of the operation of the mark of the field, in words, for example `mcp server`, or `nil` for a field
+    /// with no operation.
     let noun: String?
 
-    /// `true` when the field is a standard field of a group (``GraphQLCatalogGroup/Standard``).
+    /// `true` when the field is a standard field of a group with a verb (``standardNames``).
     let isStandard: Bool
 
     /// `true` when the field is a field of the `<Group>Query` type.
@@ -103,15 +179,21 @@ private struct HintField {
     /// of them: it is a read of the cursor, with no verb of the noun.
     private static let standardNames = GraphQLCatalogGroup.Standard.queries + GraphQLCatalogGroup.Standard.mutations
 
+    /// The standard fields whose noun is in the plural, for example `listSessions`.
+    private static let pluralStandardNames = [GraphQLCatalogGroup.Standard.list, GraphQLCatalogGroup.Standard.search]
+
     /// Gives the fields of one root type of a group: the standard fields in the order of the contract, then the other
     /// fields in name order.
     ///
     /// - Parameters:
     ///   - group: The group.
-    ///   - root: The root type of the endpoint of the package, `Query` or `Mutation`.
+    ///   - rootName: The name of the root type of the endpoint of the package, `Query` or `Mutation`.
     ///   - isQuery: `true` for the root type `Query`.
+    ///   - packageFields: The root fields of the root type of the endpoint of the package.
     /// - Returns: The fields.
-    static func fields(of group: GraphQLCatalogGroup, root: GraphQLObjectType, isQuery: Bool) -> [HintField] {
+    static func fields(
+        of group: GraphQLCatalogGroup, rootName: String, isQuery: Bool, packageFields: GraphQLFieldMap
+    ) -> [HintField] {
         let standard = isQuery ? group.standardFields.query : group.standardFields.mutation
         let extra = isQuery ? group.extraFields.query : group.extraFields.mutation
         let order = isQuery
@@ -119,12 +201,11 @@ private struct HintField {
             : GraphQLCatalogGroup.Standard.mutations
         let names = order.filter { name in standard[name] != nil }
             + extra.keys.filter { name in standard[name] == nil }.sorted()
-        let packageFields = (try? root.fields()) ?? [:]
         return names.compactMap { name -> HintField? in
             guard let packageField = standard[name] ?? extra[name] else {
                 return nil
             }
-            let words = group.fieldMarks["\(root.name).\(packageField)"]?.operation?.op
+            let words = group.fieldMarks["\(rootName).\(packageField)"]?.operation?.op
                 .split(separator: " ", maxSplits: 1).map(String.init)
             return HintField(
                 name: name, packageField: packageField, verb: words?.first, noun: words?.dropFirst().first,
@@ -166,97 +247,104 @@ private struct HintField {
         if let noun {
             return noun
         }
-        let isPlural = [GraphQLCatalogGroup.Standard.list, GraphQLCatalogGroup.Standard.search].contains(name)
-        return isPlural ? table.plural : table.singular
+        return Self.pluralStandardNames.contains(name) ? table.plural : table.singular
     }
 }
 
 // MARK: - The words
 
-/// The wrong names that give the fields of one root type, each with its field, in the order of the steps: first the
-/// verbs of the tables, then the long name of the operation of each field, then the long names of each read field
-/// with no operation. A word that two steps give keeps the field of the first.
-private struct HintWords {
-    /// The words, each with its field, in order.
-    let all: [(word: String, field: HintField)]
+/// The tables and the maps of the verbs of a group, which give the wrong names of its fields.
+private struct HintNaming {
+    /// The noun tables: the table of the group first.
+    let tables: [NounAliasTable]
 
-    /// Makes the words of the fields of one root type.
-    ///
-    /// - Parameters:
-    ///   - fields: The fields, in order.
-    ///   - tables: The noun tables: the table of the group first.
-    ///   - operationVerbs: The verb of the operation of a verb of a table, when the two are not the same.
-    init(fields: [HintField], tables: [NounAliasTable], operationVerbs: [String: String]) {
-        all = Self.tableWords(fields: fields, tables: tables, operationVerbs: operationVerbs)
-            + fields.flatMap { field in Self.operationWords(of: field, tables: tables) }
-            + fields.flatMap(Self.readWords(of:))
-    }
+    /// The verb of the operation of a verb of a table, when the two are not the same.
+    let operationVerbs: [String: String]
 
-    /// Gives the words of the verbs of the tables. Each verb of a table gives the field of its noun with the verb as
-    /// its name, else the field whose operation has the verb: the verb, each synonym of the verb, and each of them
-    /// with the noun, for example `delete` and `deleteSession` for `trash`.
-    ///
-    /// - Parameters:
-    ///   - fields: The fields, in order.
-    ///   - tables: The noun tables: the table of the group first.
-    ///   - operationVerbs: The verb of the operation of a verb of a table, when the two are not the same.
-    /// - Returns: The words.
-    private static func tableWords(
-        fields: [HintField], tables: [NounAliasTable], operationVerbs: [String: String]
-    ) -> [(word: String, field: HintField)] {
-        tables.enumerated().flatMap { index, table in
-            let tableFields = fields.filter { field in field.has(table, isGroupTable: index == 0) }
-            return table.verbs.keys.filter(isOneWord).sorted().flatMap { verb -> [(word: String, field: HintField)] in
-                let operationVerb = operationVerbs[verb] ?? verb
-                guard
-                    let field = tableFields.first(where: { field in field.name == verb })
-                        ?? tableFields.first(where: { field in field.verb == operationVerb })
-                else {
-                    return []
-                }
-                let synonyms = table.verbs[verb] ?? []
-                var oneWordTable = table
-                oneWordTable.verbs[verb] = synonyms.filter(isOneWord)
-                let words = [verb] + synonyms
-                    + oneWordTable.fieldAliases(of: field.name, verb: verb, nouns: [field.nounName(in: table)])
-                return words.map { word in (word, field) }
-            }
-        }
-    }
+    /// The verbs of the tool that name a field, by the name of the field.
+    let fieldVerbs: [String: [String]]
 
-    /// Tells if a verb of a table is one word, for example `delete`, and not a verb with a noun in it, for example
-    /// `removeDirectory`. A verb with a noun in it names no field of a table noun, and it takes no noun of its own.
+    /// Gives the wrong names of the fields of one root type, each with its field, in the order of the steps: first the
+    /// long name of the operation of each field, then the verbs of the tables, then the long names of each read field
+    /// with no operation. A word that two steps give keeps the field of the first.
     ///
-    /// - Parameter verb: The verb.
-    /// - Returns: `true` for one word.
-    private static func isOneWord(_ verb: String) -> Bool {
-        verb == verb.lowercased()
+    /// - Parameter fields: The fields, in order.
+    /// - Returns: The words, each with its field, in order.
+    func words(of fields: [HintField]) -> [(word: String, field: HintField)] {
+        fields.flatMap(operationWords(of:)) + tableWords(of: fields) + fields.flatMap(Self.readWords(of:))
     }
 
     /// Gives the long names of the work of one field: the verb of its operation, or the name of a standard field,
     /// with the noun, for example `listSessions` for `list` and `forkSession` for `fork`.
     ///
-    /// - Parameters:
-    ///   - field: The field.
-    ///   - tables: The noun tables: the table of the group first.
+    /// - Parameter field: The field.
     /// - Returns: The words.
-    private static func operationWords(
-        of field: HintField, tables: [NounAliasTable]
-    ) -> [(word: String, field: HintField)] {
-        let work: (verb: String, table: NounAliasTable)?
+    private func operationWords(of field: HintField) -> [(word: String, field: HintField)] {
+        let work: (verb: String, table: NounAliasTable)
         if let verb = field.verb, let noun = field.noun {
             let table = NounAliasTable.table(ofNoun: noun, among: tables)
             work = (verb, table ?? NounAliasTable(singular: noun, plural: noun))
         } else if field.isStandard, let table = tables.first {
             work = (field.name, table)
         } else {
-            work = nil
-        }
-        guard let work else {
             return []
         }
         return work.table.fieldAliases(of: field.name, verb: work.verb, nouns: [field.nounName(in: work.table)])
             .map { word in (word, field) }
+    }
+
+    /// Gives the words of the verbs of the tables. Each verb of a table names the field of its noun that has the verb
+    /// as its name or as a tool name (``fieldVerbs``), else the field whose operation has the verb.
+    ///
+    /// - Parameter fields: The fields, in order.
+    /// - Returns: The words.
+    private func tableWords(of fields: [HintField]) -> [(word: String, field: HintField)] {
+        tables.enumerated().flatMap { index, table in
+            let tableFields = fields.filter { field in field.has(table, isGroupTable: index == 0) }
+            return table.verbs.keys.sorted().flatMap { verb -> [(word: String, field: HintField)] in
+                field(of: verb, among: tableFields).map { field in verbWords(of: verb, in: table, for: field) } ?? []
+            }
+        }
+    }
+
+    /// Gives the field that a verb of a table names.
+    ///
+    /// - Parameters:
+    ///   - verb: The verb of the table.
+    ///   - fields: The fields of the noun of the table, in order.
+    /// - Returns: The field, or `nil` when no field does the work of the verb.
+    private func field(of verb: String, among fields: [HintField]) -> HintField? {
+        let operationVerb = operationVerbs[verb] ?? verb
+        return fields.first { field in field.name == verb || fieldVerbs[field.name]?.contains(verb) == true }
+            ?? fields.first { field in field.verb == operationVerb }
+    }
+
+    /// Gives the words of one verb of a table for its field: the verb, each synonym of the verb, each tool name of
+    /// the field, and each of the verb and its synonyms with the noun of the field, for example `delete` and
+    /// `deleteSession` for `trash`. A verb with its own noun in it, for example `removeDirectory`, gets no second
+    /// noun: only its bare words.
+    ///
+    /// - Parameters:
+    ///   - verb: The verb of the table.
+    ///   - table: The table.
+    ///   - field: The field of the verb.
+    /// - Returns: The words.
+    private func verbWords(
+        of verb: String, in table: NounAliasTable, for field: HintField
+    ) -> [(word: String, field: HintField)] {
+        let bare = [verb] + (table.verbs[verb] ?? []) + (fieldVerbs[field.name] ?? [])
+        let nouns = [field.nounName(in: table)]
+        let long = Self.holdsNoun(verb) ? [] : table.fieldAliases(of: field.name, verb: verb, nouns: nouns)
+        return (bare + long).map { word in (word, field) }
+    }
+
+    /// Tells if a verb of a table holds a noun of its own: a verb of more than one word, for example
+    /// `removeDirectory`. A verb of the tables is one word, for example `delete`, or a verb and its noun.
+    ///
+    /// - Parameter verb: The verb of the table.
+    /// - Returns: `true` for a verb with a noun in it.
+    private static func holdsNoun(_ verb: String) -> Bool {
+        verb != verb.lowercased()
     }
 
     /// Gives the long names of a read field of the query type with no operation, for example `commit` of `git`: the

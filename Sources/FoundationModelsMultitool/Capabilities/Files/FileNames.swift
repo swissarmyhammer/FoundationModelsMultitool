@@ -92,8 +92,10 @@ enum FileNames {
     /// The other names of the tool verbs whose endpoint field is not a field
     /// of the catalog contract, by the name of the field: for example
     /// `matchFiles` for the field `glob` of `files.glob`. A document of the
-    /// endpoint takes none of them: GraphQL is strict.
-    private static let namedFieldVerbNames = [
+    /// endpoint takes none of them: GraphQL is strict. The name hints of the
+    /// group give each one as a "Did you mean" of its field
+    /// (``GroupNameHints``).
+    static let namedFieldVerbNames = [
         "glob": ["globFiles", "matchFiles"], "grep": ["grepFiles"], "patchFiles": ["patch"],
         "addFolder": ["makeDirectory"], "removeFolder": ["removeDirectory"],
     ]
