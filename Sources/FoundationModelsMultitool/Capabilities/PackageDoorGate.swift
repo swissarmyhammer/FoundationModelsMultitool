@@ -4,11 +4,11 @@
 // 01M9EG7APNDA2ADK17W0DVABQS).
 //
 // The composed endpoint runs the gate in its pre-pass. A host can also run a
-// package endpoint alone, so each endpoint whose mutations change a store
-// (`mcpServers`, `snapshots`, `files` and `sessions`) runs the gate of Extras
-// at its own door, for each call. A denial is final: the door gives the
-// response of the gate for each code, and the document never goes on to the
-// engine.
+// package endpoint alone, so each GraphQL endpoint of this package
+// (`mcpServers`, `snapshots`, `files`, `sessions`, `git` and `environment`)
+// runs the gate of Extras at each of its doors (`execute` and `subscribe`),
+// for each call. A denial is final: the door gives the response of the gate
+// for each code, and the document never goes on to the engine.
 
 import FoundationModelsExtras
 import GraphQL
@@ -41,5 +41,54 @@ extension GraphQLEndpoint {
             query: query, variables: variables, operationName: operationName, endpoint: self, viewer: viewer,
             checks: [], refusesUnknownCaller: true, nameHints: nameHints
         )?.responseJSON()
+    }
+
+    /// Runs a document through the gate at the door, then through the engine when the gate lets it run
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:)``).
+    ///
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    ///   - viewer: The client of the call, or `nil`.
+    ///   - nameHints: The name hints of the endpoint.
+    ///   - run: Runs the document on the engine of the endpoint.
+    /// - Returns: The response of the gate for a denied document, else the response of `run`.
+    /// - Throws: An error of the JSON encoder, or the error of `run`.
+    func gatedRun(
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?,
+        nameHints: [String: String], run: () async throws -> String
+    ) async throws -> String {
+        if let refusal = try await gateRefusal(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: nameHints)
+        {
+            return refusal
+        }
+        return try await run()
+    }
+
+    /// Starts a subscription through the gate at the door, then through the engine when the gate lets it run
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:)``). A denied document gives a stream with the
+    /// one response of the gate, which then ends.
+    ///
+    /// - Parameters:
+    ///   - query: The subscription document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    ///   - viewer: The client of the call, or `nil`.
+    ///   - nameHints: The name hints of the endpoint.
+    ///   - run: Starts the subscription on the engine of the endpoint.
+    /// - Returns: The stream of the gate for a denied document, else the stream of `run`.
+    /// - Throws: An error of the JSON encoder, or the error of `run`.
+    func gatedFeed(
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?,
+        nameHints: [String: String], run: () async throws -> AsyncThrowingStream<String, Error>
+    ) async throws -> AsyncThrowingStream<String, Error> {
+        if let refusal = try await gateRefusal(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: nameHints)
+        {
+            return .single(refusal)
+        }
+        return try await run()
     }
 }

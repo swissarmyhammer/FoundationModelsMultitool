@@ -1,10 +1,21 @@
 // `PackageDoorGateTests` — a denial of the gate is final at the door of a
 // package endpoint (/tmp/sah-shared/direct-endpoint-gate.md, point 4; card
 // 01M9EG7APNDA2ADK17W0DVABQS). The endpoints `mcpServers`, `snapshots`,
-// `files` and `sessions` run the gate at their own door, for each caller, and
-// give the response of the gate for each code that it gives. A denied document
-// never goes on to the engine: its mutation applies nothing, and the response
-// is the response of the gate, not an error of the engine.
+// `files`, `sessions`, `git` and `environment` run the gate at each of their
+// doors (`execute` and `subscribe`), for each caller, and give the response of
+// the gate for each code that it gives. A denied document never goes on to the
+// engine: the response is the response of the gate, not an error of the
+// engine, and a denied mutation applies nothing.
+//
+// What a case can count: only `UNKNOWN_CALLER` denies a document that the
+// engine would run, so only its case shows a resolver that does not run (the
+// store does not change). The engine also refuses a document that does not
+// parse, does not validate or cannot run, with no resolver; for these codes the
+// door gate is a second defense, and a case shows that the door gives the
+// response of the gate. `PERSON_ONLY`, `CHILD_RUN` and `UNMARKED_MUTATION`
+// cannot occur at these doors: no mark sets `personOnly` or `parentOnly`, the
+// door states no child run, and `GraphQLFieldMarksCoverageTests` shows that
+// each mutation has a mark.
 //
 // No case reads a clock or waits for a time.
 
@@ -195,5 +206,122 @@ struct PackageDoorGateTests {
         let outcome = try await Self.send(denial, to: probe)
 
         #expect(outcome == Outcome(json: gate, applied: false))
+    }
+
+    // MARK: - Each door of each endpoint
+
+    /// An endpoint of the package, for the cases of each door.
+    enum Endpoint: String, CaseIterable, Sendable {
+        /// The `mcpServers` endpoint.
+        case mcpServers
+
+        /// The `snapshots` endpoint.
+        case snapshots
+
+        /// The `files` endpoint.
+        case files
+
+        /// The `sessions` endpoint.
+        case sessions
+
+        /// The `git` endpoint.
+        case git
+
+        /// The `environment` endpoint.
+        case environment
+
+        /// Gives the endpoint, over a new store.
+        ///
+        /// - Returns: The endpoint.
+        /// - Throws: An error of the store.
+        func make() async throws -> any GraphQLEndpoint {
+            switch self {
+            case .mcpServers: try await PackageDoorGateTests.probe(of: .mcpServers).endpoint
+            case .snapshots: try await PackageDoorGateTests.probe(of: .snapshots).endpoint
+            case .files: try await PackageDoorGateTests.probe(of: .files).endpoint
+            case .sessions: try await PackageDoorGateTests.probe(of: .sessions).endpoint
+            case .git:
+                GitGraph(root: TestSupport.makeTemporaryDirectory(named: PackageDoorGateTests.testDirectoryName))
+            case .environment:
+                EnvironmentGraph()
+            }
+        }
+    }
+
+    /// The name of each temporary folder of a case.
+    static let testDirectoryName = "PackageDoorGateTests"
+
+    /// A document that the gate denies at each door, and the code of the denial.
+    struct DoorDocument: Sendable, CustomTestStringConvertible {
+        /// The name of the case.
+        let name: String
+
+        /// The document.
+        let query: String
+
+        /// The operation to run, or `nil`.
+        let operationName: String?
+
+        /// The name of the case in the test report.
+        var testDescription: String { name }
+    }
+
+    /// The documents of a query that the gate denies: one that does not parse, one that does not validate, and one
+    /// that cannot run.
+    static let queryDocuments = [
+        DoorDocument(name: "a query that does not parse", query: "{ __typename", operationName: nil),
+        DoorDocument(name: "a query that does not validate", query: "{ zzzNoField }", operationName: nil),
+        DoorDocument(
+            name: "a query that cannot run", query: "query Read { __typename }",
+            operationName: Denial.missingOperation),
+    ]
+
+    /// The documents of a subscription that the gate denies: one that does not parse, and one that does not
+    /// validate.
+    static let subscriptionDocuments = [
+        DoorDocument(name: "a subscription that does not parse", query: "subscription { changes", operationName: nil),
+        DoorDocument(
+            name: "a subscription that does not validate", query: "subscription { zzzNoFeed }", operationName: nil),
+    ]
+
+    /// Gives the response of the gate for a document at an endpoint, for a person.
+    ///
+    /// - Parameters:
+    ///   - document: The document.
+    ///   - endpoint: The endpoint.
+    /// - Returns: The response of the gate, or `nil` when the gate lets the document run.
+    /// - Throws: An error of the JSON encoder.
+    private static func gateResponse(of document: DoorDocument, at endpoint: any GraphQLEndpoint) async throws
+        -> String?
+    {
+        try await GraphQLGate.check(
+            query: document.query, variables: [:], operationName: document.operationName, endpoint: endpoint,
+            viewer: .testClient, checks: [], refusesUnknownCaller: true, nameHints: [:]
+        )?.responseJSON()
+    }
+
+    @Test("execute gives the response of the gate for a denied query", arguments: Endpoint.allCases, queryDocuments)
+    func executeGivesTheDenial(_ kind: Endpoint, _ document: DoorDocument) async throws {
+        let endpoint = try await kind.make()
+        let gate = try #require(try await Self.gateResponse(of: document, at: endpoint))
+
+        let json = try await endpoint.execute(
+            query: document.query, variables: [:], operationName: document.operationName, viewer: .testClient)
+
+        #expect(json == gate)
+    }
+
+    @Test(
+        "subscribe gives the response of the gate for a denied subscription, and then ends",
+        arguments: Endpoint.allCases, subscriptionDocuments)
+    func subscribeGivesTheDenial(_ kind: Endpoint, _ document: DoorDocument) async throws {
+        let endpoint = try await kind.make()
+        let gate = try #require(try await Self.gateResponse(of: document, at: endpoint))
+
+        let stream = try await endpoint.subscribe(
+            query: document.query, variables: [:], operationName: document.operationName, viewer: .testClient)
+        let responses = try await stream.reduce(into: [String]()) { responses, response in responses.append(response) }
+
+        #expect(responses == [gate])
     }
 }

@@ -420,34 +420,44 @@ public final class SessionsGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         let hints = nameHints.package
-        if let refusal = try await gateRefusal(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints)
-        {
-            return refusal
+        return try await gatedRun(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints
+        ) {
+            try await api().respond(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: context(of: viewer))
         }
-        return try await api().respond(
-            to: query, variables: variables, operationName: operationName, nameHints: hints,
-            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
     /// Starts one GraphQL subscription: `changes(after:)`. The stream gives
     /// one response for each change, and ends with one `RESYNC_REQUIRED`
     /// response when a change after the cursor is lost.
     ///
+    /// The gate runs at the door first, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:)``):
+    /// a denied document gives one response with the denial, and the stream
+    /// ends with no run of the engine.
+    ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent.
+    ///   - viewer: The client that makes the call, or `nil` for the agent. The
+    ///     gate at the door reads it.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func subscribe(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, nameHints: nameHints.package,
-            formattedWith: .sortedKeys, context: context(of: viewer))
+        let hints = nameHints.package
+        return try await gatedFeed(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints
+        ) {
+            try await api().subscribe(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: context(of: viewer))
+        }
     }
 
     /// The context of one call: the directory with the viewer, the change
