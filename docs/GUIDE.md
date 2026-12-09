@@ -341,8 +341,22 @@ capability adds two verbs:
 - `tools.web.fetch` fetches one URL. It gives the page as markdown, text, or
   raw content. A snippet that omits `maxCharacters` gets the full page. A
   snippet that gives it (1 or more, with no maximum) gets one window, and
-  `nextOffset` tells where the next window starts. `WebFetchPolicy.maxBytes`
-  bounds the download, and `notes` tells when the download stopped there.
+  `nextOffset` tells where the next window starts. Each fetch by URL downloads
+  the page: there is no cache. The result names its page file in `page`. A
+  fetch that gives `page` back with `nextOffset` reads the next window from
+  that file, with no new download. A page that no fetch of the session gave is
+  a correction. The download has no size limit: the body goes to a file, and a
+  stop of the run ends the download. A host that wants a limit sets
+  `WebFetchPolicy.maxBytes`, and `notes` tells when the download stopped
+  there.
+
+The page files stay, as the output of the shell does: no code removes them,
+not at the end of a session and not after a crash. The user removes them by
+hand. Each response body and each converted page is one file in
+`<pages>/<fetcher>/`, where `<pages>` is `WebFetchPolicy.pageDirectory` (the
+default is `.web` in the temporary folder of the user) and `<fetcher>` is a
+new UUID for the fetcher of each session. A host can show their size from
+that folder. The `page` handle of a result lives as long as the session.
 
 A snippet searches, and then fetches the pages that it selects, in parallel:
 
@@ -369,8 +383,13 @@ in this order. The two keyless providers, `duckDuckGoHTML` and then
 
 The capability tries the providers in list order. When a provider fails, the
 capability tries the next provider and adds a line to `notes`. A provider that
-sends HTTP 429 gets no request until its cooldown ends: the `Retry-After` time
-of the response, else 60 seconds, and never more than 10 minutes. Use
+sends HTTP 429 or 503 with a `Retry-After` time gets no request until its
+cooldown ends. The cooldown is the time that the service gives, with no
+maximum (RFC 9110, section 10.2.3): a number of seconds, or an HTTP date in
+each of its three forms (RFC 9110, section 5.6.7). A response with no time
+that the capability can read starts no cooldown: the provider is skipped only
+in that one search, also in its relaxed run, and the next search asks it
+again. Use
 `withWeb(configuration: .keyless)` to read no environment, or give a
 `WebConfiguration` with your own provider list. A second `withWeb` call
 replaces the first: the last call wins. A key stays in Swift. The sandbox, the

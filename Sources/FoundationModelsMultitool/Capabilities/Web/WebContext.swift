@@ -6,7 +6,8 @@
 // `URLSessionConfiguration`. The reader and the chain use the same fetcher,
 // thus each request of the capability goes through one session and one
 // guard. The web capability gives the same context to `search` and to
-// `fetch`, thus the page cache of the reader is one cache for the session.
+// `fetch`, thus the page files of the reader are the page files of the
+// session.
 //
 // The context also maps each `WebSearchProvider` case to its adapter.
 
@@ -16,12 +17,13 @@ import Foundation
 /// search chain.
 ///
 /// The context is a class because the verbs share it: each verb holds the
-/// same context, thus they share one page cache and one session.
+/// same context, thus they share the page files and one session.
 final class WebContext: Sendable {
     /// The fetcher that sends each request of the capability.
     let fetcher: WebFetcher
 
-    /// The reader that loads, converts, and caches the pages of `fetch`.
+    /// The reader that loads and converts the pages of `fetch`, and keeps the
+    /// handle of each page file.
     let reader: WebPageReader
 
     /// The chain that tries the search providers of `search` in order.

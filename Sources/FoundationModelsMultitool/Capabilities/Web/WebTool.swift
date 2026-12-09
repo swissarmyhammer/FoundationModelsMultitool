@@ -26,7 +26,7 @@ import Operations
 /// a thrown error.
 ///
 /// **The tool is a value type.** Each copy shares the one `WebContext` of the
-/// tool: one session, one address guard and one page cache.
+/// tool: one session, one address guard and the page files of the session.
 public struct WebTool: Tool, OperationDescribing {
     /// The raw payload: an `op` and the fields of one operation.
     public typealias Arguments = GeneratedContent

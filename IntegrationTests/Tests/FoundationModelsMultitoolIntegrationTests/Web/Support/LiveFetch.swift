@@ -24,7 +24,8 @@ enum LiveFetch {
     /// The configuration is `.keyless`, which reads no environment. The fetch
     /// verb uses no search provider, thus the provider list has no effect on
     /// a fetch. A test that reads two windows of one page makes one context
-    /// and gives it to both calls, thus both calls share one page cache.
+    /// and gives it to both calls, thus the page handle of the first call
+    /// reads in the second call.
     ///
     /// - Returns: The context.
     static func makeContext() -> WebContext {

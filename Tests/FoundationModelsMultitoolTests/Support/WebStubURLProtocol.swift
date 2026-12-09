@@ -29,6 +29,12 @@ enum WebStubReply: Sendable {
 
     /// Send nothing. The request stays open until the session cancels it.
     case hang
+
+    /// Send a response with this status and these headers, and the first
+    /// part of a body that never ends. The request stays open until the
+    /// session cancels it. The stub opens ``WebStub/bodyStarted`` after it
+    /// sent the first part.
+    case endless(status: Int, headers: [String: String])
 }
 
 /// One request that the stub got.
@@ -83,6 +89,20 @@ final class WebStub: Sendable {
     /// ``waitForStop()``, and not with a poll.
     private let loadStopped = TestGate()
 
+    /// The gate that an ``WebStubReply/endless(status:headers:)`` reply
+    /// opens after it sent the first part of its body.
+    let bodyStarted = TestGate()
+
+    /// The first part of the body of an ``WebStubReply/endless(status:headers:)``
+    /// reply.
+    static let endlessBodyStart = Data("the start of a body that never ends".utf8)
+
+    /// The folder of the page files of each fetcher of this stub. The stub
+    /// removes it when it goes away: the folder belongs to the test, and
+    /// not to a host.
+    let pageDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("WebStub-\(UUID().uuidString)", isDirectory: true)
+
     /// Makes a stub and registers it.
     ///
     /// - Parameter routes: The reply for each URL, keyed by the absolute URL
@@ -97,6 +117,7 @@ final class WebStub: Sendable {
     deinit {
         let identifier = identifier
         _ = Self.registry.withLock { $0.removeValue(forKey: identifier) }
+        try? FileManager.default.removeItem(at: pageDirectory)
     }
 
     /// A new ephemeral session configuration that sends each request to this
@@ -130,14 +151,39 @@ final class WebStub: Sendable {
     /// Makes a fetcher whose session sends each request to this stub, and
     /// whose guard resolves each host name to a public address.
     ///
+    /// The folder of the page files is ``pageDirectory``, also when `policy`
+    /// names another folder.
+    ///
     /// - Parameter policy: The limits and the user agent of the fetcher.
     /// - Returns: The fetcher.
     func makeFetcher(policy: WebFetchPolicy = WebFetchPolicy()) -> WebFetcher {
         WebFetcher(
             sessionConfiguration: sessionConfiguration,
-            policy: policy,
+            policy: inPageDirectory(policy),
             addressGuard: WebAddressGuard(resolver: PublicHostResolver())
         )
+    }
+
+    /// A policy whose page files go to ``pageDirectory``.
+    ///
+    /// - Parameter policy: The policy of a test.
+    /// - Returns: The same policy, with ``pageDirectory`` as its folder of
+    ///   the page files.
+    func inPageDirectory(_ policy: WebFetchPolicy) -> WebFetchPolicy {
+        var policy = policy
+        policy.pageDirectory = pageDirectory
+        return policy
+    }
+
+    /// A configuration whose page files go to ``pageDirectory``.
+    ///
+    /// - Parameter configuration: The configuration of a test.
+    /// - Returns: The same configuration, with ``pageDirectory`` as the
+    ///   folder of the page files of its fetch policy.
+    func inPageDirectory(_ configuration: WebConfiguration) -> WebConfiguration {
+        var configuration = configuration
+        configuration.fetch = inPageDirectory(configuration.fetch)
+        return configuration
     }
 
     /// Records a request and gives its reply.
@@ -237,6 +283,8 @@ final class WebStubURLProtocol: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(code))
         case .hang:
             break
+        case .endless(let status, let headers):
+            startEndlessBody(url: url, status: status, headers: headers, stub: stub)
         }
     }
 
@@ -253,17 +301,44 @@ final class WebStubURLProtocol: URLProtocol {
     ///   - headers: The header fields.
     ///   - body: The body.
     private func respond(url: URL, status: Int, headers: [String: String], body: Data) {
+        guard sendHead(url: url, status: status, headers: headers) else { return }
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    /// Sends the status and the header fields of a response to the client.
+    ///
+    /// - Parameters:
+    ///   - url: The URL of the request.
+    ///   - status: The HTTP status.
+    ///   - headers: The header fields.
+    /// - Returns: `true` when the client got the response. `false` when the
+    ///   response did not make, and the client got a failure in its place.
+    private func sendHead(url: URL, status: Int, headers: [String: String]) -> Bool {
         guard
             let response = HTTPURLResponse(
                 url: url, statusCode: status, httpVersion: Self.httpVersion, headerFields: headers
             )
         else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-            return
+            return false
         }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: body)
-        client?.urlProtocolDidFinishLoading(self)
+        return true
+    }
+
+    /// Sends a response and the first part of its body, and never finishes
+    /// the load. Then it opens the ``WebStub/bodyStarted`` gate of `stub`.
+    ///
+    /// - Parameters:
+    ///   - url: The URL of the request.
+    ///   - status: The HTTP status.
+    ///   - headers: The header fields.
+    ///   - stub: The stub whose gate opens.
+    private func startEndlessBody(url: URL, status: Int, headers: [String: String], stub: WebStub) {
+        guard sendHead(url: url, status: status, headers: headers) else { return }
+        client?.urlProtocol(self, didLoad: WebStub.endlessBodyStart)
+        stub.bodyStarted.open()
     }
 
     /// Sends a `302 Found` redirect to the client. The new request keeps the

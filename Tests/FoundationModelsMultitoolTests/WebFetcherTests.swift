@@ -38,6 +38,10 @@ struct WebFetcherTests {
     /// A byte limit that is small, so a test body can go past it.
     private static let smallLimit = 16
 
+    /// A body size that is larger than 5 MiB (5 × 1024 × 1024 bytes), the
+    /// old default limit of the policy.
+    private static let largerThanOldLimit = 5 * 1024 * 1024 + 1
+
     /// A body size that is larger than ``smallLimit``.
     private static let oversizeCount = 64
 
@@ -83,7 +87,106 @@ struct WebFetcherTests {
 
     // MARK: - Body
 
-    @Test("a body larger than maxBytes stops at the limit and is truncated")
+    /// The decision of the user (2026-12-07): "No limit, to a file". No
+    /// standard and no service gives the size of a page.
+    @Test("the default policy has no byte limit")
+    func theDefaultPolicyHasNoByteLimit() {
+        #expect(WebFetchPolicy().maxBytes == nil)
+    }
+
+    /// The old default limit was 5 MiB (5 × 1024 × 1024 bytes).
+    @Test("a body larger than 5 MiB arrives whole with the default policy")
+    func aLargeBodyArrivesWhole() async throws {
+        let body = Data(repeating: UInt8(ascii: "w"), count: Self.largerThanOldLimit)
+        let (_, result) = try await Self.loadPage(.respond(status: WebStub.okStatus, headers: [:], body: body))
+        let fetched = try result.get()
+        #expect(fetched.bytes == body)
+        #expect(fetched.stoppedAtByteLimit == nil)
+    }
+
+    @Test("the body of a load is in a file in the page folder of the policy")
+    func theBodyIsInAFile() async throws {
+        let body = Data(repeating: UInt8(ascii: "c"), count: Self.oversizeCount)
+        let (stub, result) = try await Self.loadPage(.respond(status: WebStub.okStatus, headers: [:], body: body))
+        _ = try result.get()
+        let files = try #require(FileManager.default.subpaths(atPath: stub.pageDirectory.path))
+        let bodyFiles = files.filter { $0.hasSuffix(".body") }
+        #expect(try bodyFiles.map { try Data(contentsOf: stub.pageDirectory.appendingPathComponent($0)) } == [body])
+    }
+
+    /// A regular file stands where the page folder must be, thus the system
+    /// cannot make the folder of the body file.
+    @Test("a page folder that cannot be made gives the page-not-stored failure, not a network failure")
+    func unwritablePageFolderFails() async throws {
+        let stub = WebStub(routes: [Self.pageURL: .respond(status: WebStub.okStatus, headers: [:], body: Data())])
+        try Data().write(to: stub.pageDirectory)
+
+        let result = try await stub.makeFetcher().load(WebStub.request(to: Self.pageURL))
+
+        let failure = try #require(throws: WebFetchFailure.self) { try result.get() }
+        #expect(failure.correctiveMessage.hasPrefix("The page at \(Self.pageURL) could not be stored in a file: "))
+    }
+
+    /// The body never ends, thus only a cancel of the data task stops the
+    /// load at the stub. The response is `application/json`, thus the
+    /// session does not hold the bytes to sniff the type. No other event exists: the load already returned,
+    /// and an endless route never completes.
+    @Test("a page folder that cannot be made stops the download of the body")
+    func unwritablePageFolderStopsTheDownload() async throws {
+        let stub = WebStub(routes: [
+            Self.pageURL: .endless(status: WebStub.okStatus, headers: [Self.contentType: "application/json"])
+        ])
+        try Data().write(to: stub.pageDirectory)
+
+        let result = try await stub.makeFetcher().load(WebStub.request(to: Self.pageURL))
+        try await stub.waitForStop()
+
+        #expect(throws: WebFetchFailure.self) { try result.get() }
+        #expect(stub.stoppedURLs == [Self.pageURL])
+    }
+
+    @Test("the page-not-stored failure names the page, the reason, and the next step")
+    func pageNotStoredMessage() {
+        let failure = PageFileFailure(reason: "the disk is full").failure(of: Self.pageURL)
+        #expect(
+            failure.correctiveMessage
+                == "The page at \(Self.pageURL) could not be stored in a file: the disk is full. Correct this "
+                + "cause on the computer, and read the url again.")
+    }
+
+    /// The stub sends the response and the first part of a body that never
+    /// ends. A load that does not end on the cancel waits for the next byte
+    /// with no end.
+    ///
+    /// The wait for the first part also ends when the load ended, and the
+    /// test then fails at once — see
+    /// ``EventRace/watch(_:untilOpen:orFail:sourceLocation:)``. The response
+    /// is `application/json`: the session holds the first bytes of a
+    /// `text/plain` body, or of a body with no type, to sniff its type, and a
+    /// body that never ends then never reaches the fetcher.
+    @Test("a cancel ends the download of a body that never ends")
+    func aCancelEndsTheDownload() async throws {
+        let stub = WebStub(routes: [
+            Self.pageURL: .endless(status: WebStub.okStatus, headers: [Self.contentType: "application/json"])
+        ])
+        let fetcher = stub.makeFetcher()
+        let request = try WebStub.request(to: Self.pageURL)
+        let loading = try await EventRace.watch(
+            { await fetcher.load(request) }, untilOpen: stub.bodyStarted,
+            orFail: "the load ended before the body started")
+        loading.task.cancel()
+        // The event of the stub: the session stopped the load. The cancel of
+        // the task of the load stops the session task, thus this event comes
+        // also when the loop of the fetcher does not read the cancel.
+        try await stub.waitForStop()
+        let result = try await loading.task.value
+
+        let failure = #expect(throws: WebFetchFailure.self) { try result.get() }
+        #expect(failure?.correctiveMessage.hasPrefix("The request to \(Self.pageURL) failed: ") == true)
+        #expect(stub.stoppedURLs == [Self.pageURL])
+    }
+
+    @Test("a body larger than maxBytes stops at the limit and names the limit")
     func bodyPastLimitIsTruncated() async throws {
         let body = Data(repeating: UInt8(ascii: "a"), count: Self.oversizeCount)
         let (_, result) = try await Self.loadPage(
@@ -92,10 +195,10 @@ struct WebFetcherTests {
         )
         let fetched = try result.get()
         #expect(fetched.bytes == body.prefix(Self.smallLimit))
-        #expect(fetched.truncated)
+        #expect(fetched.stoppedAtByteLimit == Self.smallLimit)
     }
 
-    @Test("a body of exactly maxBytes is complete and not truncated")
+    @Test("a body of exactly maxBytes is complete and names no limit")
     func bodyAtLimitIsComplete() async throws {
         let body = Data(repeating: UInt8(ascii: "b"), count: Self.smallLimit)
         let (_, result) = try await Self.loadPage(
@@ -104,7 +207,7 @@ struct WebFetcherTests {
         )
         let fetched = try result.get()
         #expect(fetched.bytes == body)
-        #expect(!fetched.truncated)
+        #expect(fetched.stoppedAtByteLimit == nil)
     }
 
     @Test("a non-2xx status is a normal result with its body")

@@ -55,7 +55,7 @@ struct WebContextTests {
             status: WebStub.okStatus, headers: ["Content-Type": "application/json"], body: body)
         let stub = WebStub(routes: [Self.searxngSearchURL: reply])
         let context = WebContext(
-            configuration: WebConfiguration(providers: [.searxng(base)]),
+            configuration: stub.inPageDirectory(WebConfiguration(providers: [.searxng(base)])),
             sessionConfiguration: stub.sessionConfiguration, resolver: PublicHostResolver())
         let outcome = await context.searchChain.search(WebSearchQuery(text: "swift"))
         let expectedHits = try KeyedProviderCase.searxng.parse(body)

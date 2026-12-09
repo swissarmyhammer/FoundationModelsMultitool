@@ -4,9 +4,17 @@
 // Each network request of the capability goes through one `WebFetcher`. The
 // fetcher checks the URL with `WebAddressGuard`, sends the request on one
 // `URLSession` that keeps no cookies and no cache, checks each redirect hop
-// with the guard, stops after `WebFetchPolicy.maxRedirects` hops, and reads at
-// most `WebFetchPolicy.maxBytes` of the body. `decodeText(_:)` then decodes a
-// text body with its charset.
+// with the guard, stops a redirect loop and stops after
+// `WebFetchPolicy.maxRedirects` hops, and writes the body to a file of
+// `WebFetchPolicy.pageDirectory`. `decodeText(_:)` then decodes a text body
+// with its charset.
+//
+// **The body goes to a file, with no size limit** — the decision of the user
+// (2026-12-07): "No limit, to a file". The download loop reads the cancel of
+// its task at each byte, thus a stop of the run ends a body that never ends.
+// The file stays ("Keep everything", as the output of the shell): nothing of
+// this package removes it. A host can set `WebFetchPolicy.maxBytes`, and the
+// fetch then stops there.
 //
 // The fetcher has no clock. The one time limit of a request is the tool-level
 // timeout of the `runCode` call (`MultiTool.timeout(from:)`): when it fires,
@@ -39,12 +47,13 @@ struct FetchedBody: Sendable, Equatable {
     /// when the response gives none.
     let charset: String?
 
-    /// The body bytes that the fetcher read.
+    /// The body bytes that the fetcher read, from the body file in its page
+    /// folder. The file stays after the fetch.
     let bytes: Data
 
-    /// `true` when the body is longer than the byte limit, and the fetcher
-    /// stopped at the limit.
-    let truncated: Bool
+    /// The byte limit of the host where the fetcher stopped the body, or
+    /// `nil` when the body is whole.
+    let stoppedAtByteLimit: Int?
 
     /// The `Retry-After` header of the final response, as the response gives
     /// it, or `nil` when the response has none. The fetcher has no clock,
@@ -64,6 +73,10 @@ enum WebFetchFailure: CorrectiveFailure, Equatable, Sendable {
     /// The request made more redirect hops than the limit.
     case tooManyRedirects(url: String, limit: Int)
 
+    /// A redirect hop went back to a URL of the chain: a loop (RFC 9110,
+    /// section 15.4).
+    case redirectLoop(url: String, repeated: String)
+
     /// The request failed before a response came, for example because the
     /// host did not accept the connection, or because the task of the call
     /// was cancelled.
@@ -75,6 +88,20 @@ enum WebFetchFailure: CorrectiveFailure, Equatable, Sendable {
     /// The HTML converter could not read the page.
     case unconvertible(url: String, reason: String)
 
+    /// The page file of a response could not be written.
+    case pageNotStored(url: String, reason: String)
+
+    /// No read of this session gave this page handle.
+    case unknownPage(page: String)
+
+    /// The page handle names the page of another URL or of another format.
+    /// The failure names the URL and the format of that page.
+    case otherPage(page: String, url: String, format: String)
+
+    /// The page file of a page handle does not read, for example because a
+    /// person removed it.
+    case unreadablePage(page: String, reason: String)
+
     /// The correction that tells the model what went wrong.
     var correctiveMessage: String {
         switch self {
@@ -82,12 +109,25 @@ enum WebFetchFailure: CorrectiveFailure, Equatable, Sendable {
             refusal.correctiveMessage
         case .tooManyRedirects(let url, let limit):
             "The request made more than \(limit) redirects: \(url)"
+        case .redirectLoop(let url, let repeated):
+            "The request redirects in a loop back to \(repeated): \(url)"
         case .network(let url, let reason):
             "The request to \(url) failed: \(reason)"
         case .notText(let contentType):
             "The content type is not text: \(contentType). fetch reads text, HTML, JSON, and XML."
         case .unconvertible(let url, let reason):
             "The page at \(url) could not be converted: \(reason)"
+        case .pageNotStored(let url, let reason):
+            "The page at \(url) could not be stored in a file: \(reason). Correct this cause on the computer, "
+                + "and read the url again."
+        case .unknownPage(let page):
+            "No read of this session gave the page \(page). Use the page, or the cursor, of the result whose next "
+                + "part you read, or read the url again with no page and no cursor."
+        case .otherPage(let page, let url, let format):
+            "The page \(page) holds \(url) in the \(format) format. Use that url and that format with it, or read "
+                + "the url again with no page and no cursor."
+        case .unreadablePage(let page, let reason):
+            "The file of the page \(page) does not read: \(reason). Read the url again with no page and no cursor."
         }
     }
 }
@@ -146,6 +186,20 @@ final class WebFetcher: Sendable {
     /// The guard that checks each URL and each redirect hop.
     private let addressGuard: WebAddressGuard
 
+    /// The folder of the page files of this fetcher, in the page folder of
+    /// the policy. The first write makes it, with
+    /// ``UserFolder/privateMode``.
+    let pageFolder: URL
+
+    /// The redirect limit of `URLSession` itself: it stops a chain after the
+    /// 20 hops of the Fetch standard, before it asks the redirect check about
+    /// hop 21. Apple does not document it; the test
+    /// `WebRedirectGuardTests.sessionLimitIsMeasured` measures it.
+    static let sessionRedirectLimit = WebFetchPolicy.fetchStandardRedirectLimit
+
+    /// The extension of the file of a body.
+    private static let bodyFileSuffix = "body"
+
     /// Makes a fetcher.
     ///
     /// - Parameters:
@@ -167,6 +221,28 @@ final class WebFetcher: Sendable {
         session = URLSession(configuration: configuration)
         self.policy = policy
         self.addressGuard = addressGuard
+        pageFolder = policy.pageDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    }
+
+    /// Writes a new file in ``pageFolder``, and makes the folder when it is
+    /// not there.
+    ///
+    /// - Parameters:
+    ///   - contents: The bytes of the file.
+    ///   - name: The name of the file, with no extension.
+    ///   - suffix: The extension of the file name.
+    /// - Returns: The URL of the file.
+    /// - Throws: ``PageFileFailure`` when the system cannot make the folder
+    ///   or the file.
+    func makePageFile(
+        _ contents: Data = Data(), named name: String = UUID().uuidString, suffix: String
+    ) throws(PageFileFailure) -> URL {
+        let file = pageFolder.appendingPathComponent(name).appendingPathExtension(suffix)
+        try PageFileFailure.wrapping {
+            try UserFolder.makePrivate(pageFolder)
+            try contents.write(to: file, options: .withoutOverwriting)
+        }
+        return file
     }
 
     /// Sends `request` and reads its body.
@@ -251,6 +327,11 @@ final class WebFetcher: Sendable {
                 return .failure(failure)
             }
             return try .success(await read(bytes, response: response))
+        } catch let error as PageFileFailure {
+            return .failure(error.failure(of: target))
+        } catch let error as URLError where error.code == .httpTooManyRedirects {
+            let limit = min(policy.maxRedirects, Self.sessionRedirectLimit)
+            return .failure(redirects.failure ?? .tooManyRedirects(url: target, limit: limit))
         } catch {
             return .failure(redirects.failure ?? .network(url: target, reason: error.localizedDescription))
         }
@@ -267,34 +348,91 @@ final class WebFetcher: Sendable {
         return await addressGuard.check(url)
     }
 
-    /// Reads at most `maxBytes` of the body, and the facts of the response.
+    /// Writes the body to a new file, at most `maxBytes` of it when the host
+    /// set a limit, and reads the facts of the response.
     ///
     /// - Parameters:
     ///   - bytes: The body stream of the response.
     ///   - response: The final response.
     /// - Returns: The body.
-    /// - Throws: The error of the body stream, or `URLError(.badServerResponse)`
-    ///   when the response is not an HTTP response with a URL.
+    /// - Throws: The error of the body stream, `CancellationError`,
+    ///   ``PageFileFailure`` for a file that does not write or read, or
+    ///   `URLError(.badServerResponse)` when the response is not an HTTP
+    ///   response with a URL.
     private func read(_ bytes: URLSession.AsyncBytes, response: URLResponse) async throws -> FetchedBody {
         guard let http = response as? HTTPURLResponse, let url = http.url else {
             bytes.task.cancel()
             throw URLError(.badServerResponse)
         }
-        var data = Data()
-        var truncated = false
-        for try await byte in bytes {
-            guard data.count < policy.maxBytes else {
-                truncated = true
-                bytes.task.cancel()
-                break
-            }
-            data.append(byte)
+        let stoppedAtByteLimit: Int?
+        let body: Data
+        do {
+            let file = try makePageFile(suffix: Self.bodyFileSuffix)
+            stoppedAtByteLimit = try await write(bytes, to: file)
+            body = try PageFileFailure.wrapping { try Data(contentsOf: file) }
+        } catch {
+            // Each exit stops the data task, as the other exits do: a body
+            // with no size limit must not download on after the fetch ended.
+            bytes.task.cancel()
+            throw error
         }
         let (contentType, charset) = Self.mediaType(of: http.value(forHTTPHeaderField: Self.contentTypeHeader))
         return FetchedBody(
-            url: url, status: http.statusCode, contentType: contentType, charset: charset, bytes: data,
-            truncated: truncated, retryAfter: http.value(forHTTPHeaderField: Self.retryAfterHeader)
+            url: url, status: http.statusCode, contentType: contentType, charset: charset, bytes: body,
+            stoppedAtByteLimit: stoppedAtByteLimit, retryAfter: http.value(forHTTPHeaderField: Self.retryAfterHeader)
         )
+    }
+
+    /// Writes a body stream to a file, and stops at the byte limit of the
+    /// host when the policy has one.
+    ///
+    /// The loop reads the cancel of its task at each byte, thus a cancel ends
+    /// a body that never ends.
+    ///
+    /// - Parameters:
+    ///   - bytes: The body stream of the response.
+    ///   - file: The empty file that gets the body.
+    /// - Returns: The byte limit when the body stopped there, else `nil`.
+    /// - Throws: The error of the body stream, `CancellationError`, or
+    ///   ``PageFileFailure`` for a write that fails.
+    private func write(_ bytes: URLSession.AsyncBytes, to file: URL) async throws -> Int? {
+        let handle = try PageFileFailure.wrapping { try FileHandle(forWritingTo: file) }
+        defer { try? handle.close() }
+        let writeSize = try Self.preferredWriteSize(of: handle)
+        var pending = Data()
+        var count = 0
+        var stoppedAtByteLimit: Int?
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            if let maxBytes = policy.maxBytes, count >= maxBytes {
+                stoppedAtByteLimit = maxBytes
+                bytes.task.cancel()
+                break
+            }
+            pending.append(byte)
+            count += 1
+            if pending.count >= writeSize {
+                try PageFileFailure.wrapping { try handle.write(contentsOf: pending) }
+                pending.removeAll(keepingCapacity: true)
+            }
+        }
+        try PageFileFailure.wrapping { try handle.write(contentsOf: pending) }
+        return stoppedAtByteLimit
+    }
+
+    /// The count of bytes that the download loop writes to a file at one
+    /// time: the preferred I/O block size of that file, as the file system
+    /// gives it (`st_blksize` of `fstat`).
+    ///
+    /// - Parameter handle: The handle of the open file.
+    /// - Returns: The block size, one byte or more.
+    /// - Throws: ``PageFileFailure`` when `fstat` fails.
+    private static func preferredWriteSize(of handle: FileHandle) throws(PageFileFailure) -> Int {
+        var status = stat()
+        guard fstat(handle.fileDescriptor, &status) == 0 else {
+            throw PageFileFailure(reason: String(cString: strerror(errno)))
+        }
+        return max(Int(status.st_blksize), 1)
     }
 
     /// Reads the media type and the charset of a `Content-Type` header.
@@ -337,5 +475,33 @@ final class WebFetcher: Sendable {
         let encoding = CFStringConvertIANACharSetNameToEncoding(charset as CFString)
         guard encoding != kCFStringEncodingInvalidId else { return nil }
         return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))
+    }
+}
+
+/// A page file that does not write or read. The fetcher and the page reader
+/// give it to the caller as ``WebFetchFailure/pageNotStored(url:reason:)``.
+struct PageFileFailure: Error {
+    /// Why the file operation failed, as the system tells it.
+    let reason: String
+
+    /// The failure of the fetch of a page, for its caller.
+    ///
+    /// - Parameter url: The URL text of the page.
+    /// - Returns: ``WebFetchFailure/pageNotStored(url:reason:)``.
+    func failure(of url: String) -> WebFetchFailure {
+        .pageNotStored(url: url, reason: reason)
+    }
+
+    /// Runs one file operation, and gives its error as a page file failure.
+    ///
+    /// - Parameter operation: The file operation.
+    /// - Returns: The value of the operation.
+    /// - Throws: ``PageFileFailure`` with the text of the error.
+    static func wrapping<Value>(_ operation: () throws -> Value) throws(PageFileFailure) -> Value {
+        do {
+            return try operation()
+        } catch {
+            throw PageFileFailure(reason: error.localizedDescription)
+        }
     }
 }

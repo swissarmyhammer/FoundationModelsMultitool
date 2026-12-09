@@ -1,7 +1,7 @@
 // `WebToolReadTests` — the `read web` operation of the `web` operation tool:
 // the verb aliases `fetch` and `open`, the `limit` in characters, the opaque
-// cursor that names the next part of the page, and the cut of a page that
-// does not fit the budget of the host.
+// cursor that names the page file and the next part of it, and the cut of a
+// page that does not fit the budget of the host.
 //
 // A `WebStub` answers each request, thus no test uses the network.
 
@@ -142,5 +142,26 @@ struct WebToolReadTests {
 
         #expect(cut.content.contains("cursor \(cursor)"))
         #expect(!rest.content.isEmpty)
+    }
+
+    /// The cursor holds the page handle, thus the next part comes from the
+    /// page file of the first read.
+    @Test("the next cursor reads the rest of the page with no second request")
+    func cursorMakesNoRequest() async throws {
+        let fixture = try Self.fixture()
+        let first = try await fixture.readWeb(Self.fields(limit: Self.partLength))
+        let cursor = try #require(first.nextCursor)
+
+        _ = try await fixture.readWeb(Self.fields(cursor: cursor))
+
+        #expect(fixture.stub.requestedURLs == [WebVerbFixture.pageURL])
+    }
+
+    @Test("a cursor whose page this session does not hold gives the unknown page correction")
+    func cursorOfAnUnknownPageIsCorrected() async throws {
+        let list = ReadWeb(url: WebVerbFixture.pageURL).pageList
+        let cursor = PageCursor(id: "no-such-page", orderValue: .integer(1), list: list.key).text
+        let page = try await Self.fixture().readWeb(Self.fields(cursor: cursor))
+        #expect(page.correction == WebFetchFailure.unknownPage(page: "no-such-page").correctiveMessage)
     }
 }
