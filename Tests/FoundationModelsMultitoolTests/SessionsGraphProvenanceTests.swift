@@ -50,22 +50,22 @@ struct SessionsGraphProvenanceTests {
         importedFrom { agent sourceId sourcePath sourceLastDate importedAt skippedRecordCount }
         """
 
-    /// The `sessions` query of each session, live or not, with the id and
+    /// The `sessions` query of each session, live or recorded, with the id and
     /// the `importedFrom` of each session.
     private static let sessionsWithProvenanceQuery = """
-        { sessions(filter: {includeRecorded: true}) { id \(provenanceSelection) } }
+        { sessions { items { id \(provenanceSelection) } } }
         """
 
-    /// The `sessions` query of each session, live or not, with the id and
+    /// The `sessions` query of each session, live or recorded, with the id and
     /// the `sourceTitle` of the `importedFrom` of each session.
     private static let sessionsWithSourceTitleQuery = """
-        { sessions(filter: {includeRecorded: true}) { id importedFrom { sourceTitle } } }
+        { sessions { items { id importedFrom { sourceTitle } } } }
         """
 
     /// ``sessionsWithSourceTitleQuery`` with the alias `source_title` for
     /// `sourceTitle`.
     private static let sessionsWithSourceTitleAliasQuery = """
-        { sessions(filter: {includeRecorded: true}) { id importedFrom { source_title } } }
+        { sessions { items { id importedFrom { source_title } } } }
         """
 
     /// Each field of ``titledProvenance``, in the order of
@@ -148,7 +148,8 @@ struct SessionsGraphProvenanceTests {
     /// - Returns: The session.
     /// - Throws: An error when the response has no session with that id.
     private static func session(_ id: ULID, in reply: GraphQLReply) throws -> [String: Any] {
-        try #require(try reply.list("sessions").first { $0["id"] as? String == id.ulidString })
+        let items = try #require(try reply.object("sessions")["items"] as? [[String: Any]])
+        return try #require(items.first { $0["id"] as? String == id.ulidString })
     }
 
     // MARK: - importedFrom
@@ -187,7 +188,7 @@ struct SessionsGraphProvenanceTests {
         let copy = try await setup.importSession(with: Self.titledProvenance)
 
         let reply = try await setup.run(
-            "{ sessions(filter: {includeRecorded: true}) { id imported_from { source_id source_path } } }")
+            "{ sessions { items { id imported_from { source_id source_path } } } }")
         let provenance = try #require(try Self.session(copy, in: reply)["imported_from"] as? [String: Any])
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")

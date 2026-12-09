@@ -63,7 +63,6 @@ struct SessionNamesTests {
                 "sessions": ["listSessions", "allSessions"],
                 "session": ["showSession", "getSession", "checkSession"],
                 "searchSessions": ["grepSessions", "findSessions"],
-                "sessionPage": ["sessionsPage", "pagedSessions"],
             ],
             "Mutation": [
                 "addSession": ["add", "create", "new", "createSession", "newSession"],
@@ -80,7 +79,7 @@ struct SessionNamesTests {
             "Subscription": ["changes": ["sessionChanges", "sessionsChanges"]],
         ],
         arguments: [
-            "Query.sessionPage": ["after": ["cursor"]],
+            "Query.sessions": ["after": ["cursor"], "first": ["limit"]],
             "Query.searchSessions": [
                 "after": ["cursor"], "session": ["sessionId", "sessionID"], "archived": ["includeArchived"],
                 "first": ["limit"],

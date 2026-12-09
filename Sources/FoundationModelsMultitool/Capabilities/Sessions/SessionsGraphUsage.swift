@@ -7,23 +7,50 @@
 // `SessionSummary.lastUsedAt` and the `pinned` filter and the `order` of
 // `SessionQuery`. A client that opens a session marks it as used through the
 // host (ACP `session/new` and `session/load`), not through this endpoint.
+//
+// `recentSessions` gives one `SessionPage` of the page standard of Extras
+// (`first` with the default of `ListPaging`, `after`, and the four page
+// fields), card 01M9DQFT8WXE5C8NKPH5Z90JYF. Its order is the recent order:
+// the last use, the newest first, and then the session id, the newest first.
+// The cursor is a keyset on that order: it holds the last-use time and the id
+// of the last session of its page. A session that a client uses between two
+// pages moves to the front, before the cursor, and no other session moves:
+// - A session of an earlier page, or the session of the cursor, does not come
+//   again on the next pages.
+// - A session of a later page does not come on the next pages of this read,
+//   because it is now before the cursor. A new read, from the first page,
+//   gives it first.
+// The next pages give each session that did not move one time.
 
 import Foundation
 import FoundationModelsExtras
 import Graphiti
 import GraphQL
 
-// MARK: - Arguments
-
-/// The arguments of `Query.recentSessions`.
-struct SessionsGraphRecentArguments: Codable, Sendable {
-    /// The most sessions to give, or `nil` for each session.
-    let limit: Int?
-}
-
 // MARK: - Resolvers
 
 extension SessionsGraphResolver {
+    /// The name of the Recent list in the identity of its cursors: the root
+    /// field.
+    static let recentListName = "recentSessions"
+
+    /// The recent order: the last use, the newest first. Two sessions with the
+    /// same last use come in the descending order of their ids. Each session
+    /// of the Recent list has a last use.
+    private static let lastUsedFirst = PageOrder<SessionsGraphSession>(descending: true) { session in
+        .integer(lastUse(of: session))
+    }
+
+    /// The last use of a session, in milliseconds since 1970: the value of
+    /// the session in the recent order.
+    ///
+    /// - Parameter session: The session.
+    /// - Returns: The milliseconds, or 0 for a session with no last use,
+    ///   which the Recent list does not hold.
+    private static func lastUse(of session: SessionsGraphSession) -> Int64 {
+        session.lastUsedAt?.millisecondsSince1970 ?? 0
+    }
+
     /// Resolves `Query.pinnedSessions`: each pinned session that the viewer
     /// can see, in pin order, the first pin first.
     ///
@@ -58,28 +85,42 @@ extension SessionsGraphResolver {
         return await context.sessions.directory.unreadableRecordingRoots().map(\.path)
     }
 
-    /// Resolves `Query.recentSessions`: the sessions that a client opened on
-    /// this server, the last one first, with no pinned session.
+    /// Resolves `Query.recentSessions`: one page of the sessions that a
+    /// client opened on this server, with no pinned session, in the recent
+    /// order (``lastUsedFirst``).
     ///
-    /// The directory puts the sessions with no last-use time after the
-    /// others, thus the resolver removes them from the end, and a used
-    /// session is never lost behind them.
+    /// A session that a client uses between two pages moves to the front,
+    /// before the cursor, and no other session moves. A session of an
+    /// earlier page, or the session of the cursor, does not come again on the
+    /// next pages. A session of a later page does not come on the next pages
+    /// of this read; a new read gives it first. The next pages give each
+    /// session that did not move one time.
+    ///
+    /// The resolver reads each session of the list, because the page gives
+    /// the `total` of the list. It removes each session with no last-use time,
+    /// and sorts the rest by the last use and then the id, the largest first,
+    /// so that the keyset of the cursor and the order of the list are one
+    /// order.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the visibility.
-    ///   - arguments: The limit.
-    /// - Returns: The sessions, at most the limit of them, or each session for
-    ///   no limit.
-    /// - Throws: An error of the directory.
+    ///   - arguments: The page.
+    /// - Returns: The page.
+    /// - Throws: `INVALID_PAGE_SIZE` for a size below 1, `INVALID_CURSOR` for
+    ///   a cursor of another list or a text that is not a cursor, or an error
+    ///   of the directory.
     func recentSessions(
-        context: SessionsGraphContext, arguments: SessionsGraphRecentArguments
-    ) async throws -> [SessionsGraphSession] {
-        let query = SessionQuery(
-            pinned: false, trashed: nil, includesRecorded: true, order: .lastUsedFirst,
-            limit: SessionsToolInput.listLimit(arguments.limit))
-        return try await context.sessions.sessions(matching: query)
+        context: SessionsGraphContext, arguments: PageArguments
+    ) async throws -> Page<SessionsGraphSession> {
+        let request = try arguments.request()
+        let query = SessionQuery(pinned: false, trashed: nil, includesRecorded: true, order: .lastUsedFirst)
+        let items = try await context.sessions.sessions(matching: query)
             .filter { $0.lastUsedAt != nil }
             .map(SessionsGraphSession.init)
+            .sorted { (Self.lastUse(of: $0), $0.id.text) > (Self.lastUse(of: $1), $1.id.text) }
+        return try ListPaging.page(
+            of: items, id: \.id.text, order: Self.lastUsedFirst, request: request,
+            list: PageList(Self.recentListName))
     }
 }
 
@@ -111,12 +152,16 @@ extension SessionsGraphAPI {
     ///
     /// - Returns: The field.
     static func recentSessionsField() -> SchemaField {
-        Field("recentSessions", at: SessionsGraphResolver.recentSessions) {
-            Argument("limit", at: \.limit)
-                .description("The most sessions to give, 1 or more. None: each session.")
+        Field(SessionsGraphResolver.recentListName, at: SessionsGraphResolver.recentSessions) {
+            Argument(GraphQLPage.firstArgument, at: \.first).defaultValue(ListPaging.defaultSize)
+                .description(ListPaging.firstText)
+            Argument(GraphQLPage.afterArgument, at: \.after).description(ListPaging.afterText)
         }
         .description(
-            "The Recent list of this server: the sessions that a client opened, the last one first. "
-                + "A pinned session is not in it.")
+            "One page of the Recent list of this server: the sessions that a client opened, the last use first. "
+                + "A pinned session is not in it. A session that a client opens during the read moves to the "
+                + "front, before the cursor, and no other session moves. If it was on a page that you read, the "
+                + "next pages do not give it again. If it was on a later page, the next pages of this read do not "
+                + "give it: read again from the first page to see it first.")
     }
 }

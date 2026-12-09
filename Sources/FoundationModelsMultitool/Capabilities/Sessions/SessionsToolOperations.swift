@@ -91,9 +91,9 @@ extension ListSessions {
             let after = try SessionsToolInput.nonBlank(cursor).map { text throws(SessionsRefusal) in
                 try SessionListCursor(text)
             }
-            let (summaries, nextID, _) = try await context.sessions.page(
-                matching: query, after: after?.lastID, size: query.limit, newestFirst: true
-            ) { _ in true }
+            let (summaries, nextID) = try await context.sessions.page(
+                matching: query, after: after?.lastID,
+                size: SessionsToolInput.listLimit(limit) ?? SessionsToolInput.defaultPageSize)
             let page = { (count: Int) in
                 let lastID = count < summaries.count ? summaries[count - 1].id : nextID
                 return SessionsToolText.listing(
@@ -120,8 +120,7 @@ extension ListSessions {
             state: try SessionsToolInput.state(state),
             parentID: try SessionsToolInput.sessionID(parent, parameter: SessionsToolText.parentParameter),
             startedBy: try SessionsToolInput.sessionID(startedBy, parameter: SessionsToolText.startedByParameter))
-        return SessionsToolInput.listQuery(
-            filter, includeRecorded: includeRecorded, limit: limit ?? SessionsToolInput.defaultPageSize)
+        return SessionsToolInput.listQuery(filter, includeRecorded: includeRecorded)
     }
 }
 

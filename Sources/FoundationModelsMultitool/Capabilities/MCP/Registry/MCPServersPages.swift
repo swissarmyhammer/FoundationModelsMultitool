@@ -39,8 +39,7 @@ enum MCPServerList {
     /// The one text of the argument `filter`, in the tool and in the endpoint.
     static let filterText =
         "Optional. Only the MCP servers that match this query; none gives each live server, and is:trashed gives "
-        + "the Trash, the newest first. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor "
-        + "of another filter. "
+        + "the Trash, the newest first. " + CatalogListFilter.refusalText
         + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary
 
     /// One page of the servers that match `filter`, with

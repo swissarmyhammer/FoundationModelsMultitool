@@ -4,7 +4,6 @@
 
 import Foundation
 import FoundationModelsExtras
-import GraphQL
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -12,16 +11,6 @@ import Testing
 /// The conformance test of the noun `session`.
 @Suite("SessionsConformanceTests")
 struct SessionsConformanceTests {
-    /// The parameter of `list sessions` that names a page, and not a filter.
-    private static let cursorName = "cursor"
-
-    /// Each filter of `list sessions`, with its name in the `SessionFilter`
-    /// of the endpoint.
-    private static let listFilterNames = [
-        "cwd": "cwd", "agent": "agentId", "tag": "tag", "kind": "kind", "state": "state", "parent": "parentId",
-        "startedBy": "startedById", "includeRecorded": "includeRecorded", "limit": "limit",
-    ]
-
     @Test("the group sessions and the tool conform to the group check")
     func theGroupConforms() async throws {
         let tool = try SessionsTool(directory: SessionsToolFixtures.directoryWithLauncher())
@@ -31,25 +20,11 @@ struct SessionsConformanceTests {
             group: group, tool: tool, noun: SessionNames.session, columns: SessionsGraph.catalogColumns,
             hostMakesKey: true)
 
-        let known = Self.groupListProblems.union(Self.groupSearchProblems)
-        #expect(problems.filter { !known.contains($0) } == [])
-        withKnownIssue("Query.sessions gives no page yet: card 01M98A8HVE0Z6WPPV6E1FF5WEC") {
-            #expect(problems.filter(Self.groupListProblems.contains) == [])
-        }
+        #expect(problems.filter { !Self.groupSearchProblems.contains($0) } == [])
         withKnownIssue("searchSessions has the old search arguments: card ^tkp74wr Part B") {
             #expect(problems.filter(Self.groupSearchProblems.contains) == [])
         }
     }
-
-    /// The problems of the group check on the standard field `list` that stay
-    /// until `Query.sessions` gives a `SessionPage` with `first` and `after`
-    /// (card 01M98A8HVE0Z6WPPV6E1FF5WEC). The change breaks TestudoApp, which
-    /// reads `sessions`. Only these exact texts are known.
-    private static let groupListProblems: Set = [
-        "The field list of the group sessions (Query.sessions) has no argument first.",
-        "The field list of the group sessions (Query.sessions) has no argument after.",
-        "The field Query.sessions does not give a non-null SessionPage.",
-    ]
 
     /// The problems of the group check on the standard field `search` that
     /// stay until `searchSessions` takes the standard arguments and gives the
@@ -75,17 +50,5 @@ struct SessionsConformanceTests {
         withKnownIssue("read inbox stays until card 01M98NHYXFFSG17Z78911DP6EW") {
             #expect(!opStrings.contains("read inbox"))
         }
-    }
-
-    @Test("the filter of the endpoint has each filter of list sessions, and no more")
-    func theFilterHasEachParameter() throws {
-        let directory = InMemorySessionDirectory()
-        let list = try #require(
-            SessionsTool(directory: directory).operationDescriptors.first { $0.opString == ListSessions.opString })
-        let schema = try buildSchema(source: SessionsGraph.endpoint(of: directory).schema)
-        let filter = try #require(schema.getType(name: "SessionFilter") as? GraphQLInputObjectType)
-
-        #expect(Set(list.parameters.map(\.name)) == Set(Self.listFilterNames.keys).union([Self.cursorName]))
-        #expect(try Set(filter.fields().keys) == Set(Self.listFilterNames.values))
     }
 }

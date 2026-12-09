@@ -116,8 +116,8 @@ struct SessionsGroupCompositionTests {
         let setup = Setup()
 
         let response = try await ComposedGraphQLReleaseTests.run(
-            "{ sessions { list { id } } }", on: try setup.composed())
-        let items = Self.group(of: response)?.dictionary?["list"]?.array
+            "{ sessions { list { items { id } } } }", on: try setup.composed())
+        let items = Self.group(of: response)?.dictionary?["list"]?.dictionary?["items"]?.array
 
         #expect(items?.compactMap { item in item.dictionary?["id"]?.string } == [setup.id])
     }

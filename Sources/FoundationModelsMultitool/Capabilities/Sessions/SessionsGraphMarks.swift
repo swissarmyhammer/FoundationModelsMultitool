@@ -28,7 +28,6 @@ extension SessionsGraph {
     /// `read session`, with its `sessionId` as the `id` of that operation.
     static let rootFieldOperations: [String: [String]] = [
         "Query.sessions": [ListSessions.opString],
-        "Query.sessionPage": [ListSessions.opString],
         "Query.pinnedSessions": [ListSessions.opString],
         "Query.recentSessions": [ListSessions.opString],
         "Query.unreadableFolders": [ListSessions.opString],
@@ -92,16 +91,16 @@ extension SessionsGraph {
     /// The name in the tool, then the name in the endpoint, of each
     /// parameter with another name, by the coordinate of the field.
     /// `startSession` writes the agent and the folder of `add session` as
-    /// `agentId` and `cwd`, and the pages of the searches write `limit` and
-    /// `cursor` as `first` and `after`. A hit of `searchSessions` gets the
-    /// session of the search, its argument `session`, as the `id` of `read
-    /// session`. The filter of `sessions` and of `sessionPage` is one object,
-    /// so its fields keep their names in it.
+    /// `agentId` and `cwd`, and the pages of the lists and of the searches
+    /// write `limit` and `cursor` as `first` and `after`. A hit of
+    /// `searchSessions` gets the session of the search, its argument
+    /// `session`, as the `id` of `read session`.
     static let renamedParameters: [String: [String: String]] = [
         "Mutation.startSession": ["agent": "agentId", "folder": "cwd"],
-        "Query.searchSessions": ["limit": "first", "cursor": "after"],
-        "Query.externalSessions": ["limit": "first", "cursor": "after"],
-        "Query.sessionPage": ["cursor": "after"],
+        "Query.sessions": SessionNames.pageParameters,
+        "Query.recentSessions": SessionNames.pageParameters,
+        "Query.searchSessions": SessionNames.pageParameters,
+        "Query.externalSessions": SessionNames.pageParameters,
         "Query.\(SessionNames.messagesField)": ["id": "sessionId"],
         "SessionSearchHit.snippet": ["id": "session"],
         "SessionSearchHit.terms": ["id": "session"],

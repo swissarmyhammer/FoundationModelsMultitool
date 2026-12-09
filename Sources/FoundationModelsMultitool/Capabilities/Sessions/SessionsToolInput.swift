@@ -355,27 +355,21 @@ enum SessionsToolInput {
         requested.map { max($0, 1) }
     }
 
-    /// The directory query of one listing, with the rules that `list
-    /// sessions` and the `sessions` query of the endpoint share: a `state` of
-    /// `trashed` also finds the sessions that are not live, because a session
-    /// in the Trash is never live, and the limit is that of
-    /// ``listLimit(_:)``.
+    /// The directory query of `list sessions`: a `state` of `trashed` also
+    /// finds the sessions that are not live, because a session in the Trash
+    /// is never live. The query has no limit: the page of the tool cuts the
+    /// matches.
     ///
     /// - Parameters:
-    ///   - filter: The filter of the call; its `includesRecorded` and its
-    ///     `limit` are not read.
+    ///   - filter: The filter of the call; its `includesRecorded` is not read.
     ///   - includeRecorded: True to also find the sessions that are not live,
     ///     or `nil` for the default, `false`.
-    ///   - limit: The limit of the call, or `nil`.
     /// - Returns: The query.
-    static func listQuery(
-        _ filter: SessionQuery, includeRecorded: Bool?, limit: Int?
-    ) -> SessionQuery {
+    static func listQuery(_ filter: SessionQuery, includeRecorded: Bool?) -> SessionQuery {
         var query = filter
         query.includesRecorded = (includeRecorded ?? false) || filter.state == .trashed
         // A query with the recorded sessions also reads the Trash, as it did before the Trash.
         query.trashed = query.includesRecorded ? nil : false
-        query.limit = listLimit(limit)
         return query
     }
 

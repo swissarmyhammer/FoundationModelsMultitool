@@ -26,14 +26,12 @@ import Synchronization
 /// The endpoint has the server scope. Its queries are flat root fields
 /// (EXTRAS-9 rule 5):
 ///
-/// - `Query.sessions(filter:)` gives the sessions that match a filter, the
-///   newest first, and each of them when the filter names no limit. The filter
-///   has the rules of the `list sessions` op of the tool.
-/// - `Query.sessionPage(filter:after:)` gives the sessions that match a filter
-///   in pages, in the order of their ids, with no limit on the count of the
-///   pages (D199). Each page gives `nextCursor`, which is `null` on the last
-///   page. A page has no session in the Trash unless the filter has the state
-///   `TRASHED`.
+/// - `Query.sessions(first:after:filter:)` gives one `SessionPage` of the
+///   page standard of Extras: the sessions, live and recorded, that match the
+///   filter, the newest first, `ListPaging.defaultSize` of them when the call
+///   gives no `first`. The filter
+///   is the one query text of the metadata registry. A page has no session in
+///   the Trash unless the filter names `trashed` (`is:trashed`).
 /// - `Query.session(id:)` gives one session, or `null`. A `Session` gives its
 ///   `parent`, its `startedBy`, its `children` (the subagent tree of a client)
 ///   and its `unreadCount`. Its `export(format:thoughts:)` gives the text
@@ -157,7 +155,7 @@ public final class SessionsGraph: GraphQLEndpoint {
                 "sourceLastDate": ["source_last_date"], "importedAt": ["imported_at"],
                 "skippedRecordCount": ["skipped_record_count", "skipped"],
             ],
-            "SessionPage": ["sessions": ["items", "nodes"], "nextCursor": ["endCursor"]],
+            "SessionPage": ["items": ["nodes"], "nextCursor": ["endCursor"]],
             "SessionSearchConnection": ["results": ["items", "nodes", "sessions"], "nextCursor": ["endCursor"]],
             "SessionSearchHit": ["at": ["date"]],
             "TranscriptMessagePage": ["messages": ["items", "nodes"]],
@@ -214,7 +212,16 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// `NOT_IN_TRASH` in place of `ARCHIVED_SESSION` and `NOT_ARCHIVED`; the
     /// receipt note `trashed` in place of `archived`; and `removed` in the
     /// change feed for a deleted session.
-    public let version = "4"
+    ///
+    /// Version 5 has the page standard of Extras for the two lists of
+    /// sessions: `sessions` gives a `SessionPage` (`items`, `nextCursor`,
+    /// `unknownKeys` and `total`) in place of a list, and takes `first`,
+    /// `after` and `filter`; `recentSessions` gives a `SessionPage` and takes
+    /// `first` and `after` in place of `limit`. The query `sessionPage`, its
+    /// aliases `sessionsPage` and `pagedSessions`, and the input object
+    /// `SessionFilter` are gone, and `SessionPage.sessions` is
+    /// `SessionPage.items`.
+    public let version = "5"
 
     /// The scope of the endpoint: the server.
     public let scope = GraphQLEndpointScope.server
