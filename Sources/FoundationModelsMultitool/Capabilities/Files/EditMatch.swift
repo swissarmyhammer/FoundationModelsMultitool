@@ -19,6 +19,7 @@
 // (`Tests/FoundationModelsMultitoolTests/FilesGoldens/edit-match-golden.json`).
 
 import Foundation
+import FoundationModelsExtras
 
 /// Pure, IO-free literal-find recovery ladder for the `edit files` tool.
 ///
@@ -109,8 +110,11 @@ enum EditMatch {
         /// No candidate cleared the bar for its rung.
         ///
         /// - `near`: best-effort near-miss spans, surfaced for diagnostics
-        ///   (a later near-miss diff). May be empty.
-        case noMatch(near: [Span])
+        ///   (a later near-miss diff): at most one page of `ListPaging`, the
+        ///   strongest first. May be empty.
+        /// - `notShown`: the number of near-miss spans after that page. A cut
+        ///   is never silent.
+        case noMatch(near: [Span], notShown: Int)
     }
 
     // MARK: Fuzzy constants
@@ -156,7 +160,7 @@ enum EditMatch {
     ///     range indexes this string's UTF-8 bytes.
     /// - Returns: ``MatchResult/unique(range:rung:confidence:)`` for a single
     ///   confident match, ``MatchResult/ambiguous(candidates:)`` when candidates
-    ///   tie with no confident winner, or ``MatchResult/noMatch(near:)`` (with
+    ///   tie with no confident winner, or ``MatchResult/noMatch(near:notShown:)`` (with
     ///   best-effort near-miss spans) when nothing clears the bar.
     static func findMatch(find: String, in content: String) -> MatchResult {
         let contentBytes = Array(content.utf8)
@@ -167,7 +171,7 @@ enum EditMatch {
         }
         // The fuzzy rung always yields a verdict, so the loop always returns; this
         // is an unreachable total-function fallback.
-        return .noMatch(near: [])
+        return .noMatch(near: [], notShown: 0)
     }
 
     /// The normalized similarity between two strings in `[0.0, 1.0]`.
@@ -462,8 +466,9 @@ enum EditMatch {
     /// threshold and runner-up margin: the best candidate wins only if it clears
     /// ``fuzzyAcceptThreshold`` and beats the runner-up by at least
     /// ``fuzzyRunnerUpMargin``. Multiple above-threshold candidates within the
-    /// margin are ambiguous; nothing above threshold is a no-match with the
-    /// strongest near-misses retained. This rung always returns a verdict.
+    /// margin are ambiguous; nothing above threshold is a no-match with one
+    /// page of the strongest near-misses (`ListPaging.defaultSize`) and the
+    /// count of the rest. This rung always returns a verdict.
     ///
     /// - Parameters:
     ///   - contentBytes: the original content's UTF-8 bytes.
@@ -487,10 +492,9 @@ enum EditMatch {
         let above = scored.filter { $0.score >= acceptFloor }
         switch above.count {
         case 0:
-            let near = scored.prefix(maxNearMisses)
-                .filter { $0.score > 0 }
-                .map { span(of: contentBytes, range: $0.range) }
-            return .noMatch(near: near)
+            let positive = scored.filter { $0.score > 0 }
+            let near = positive.prefix(ListPaging.defaultSize).map { span(of: contentBytes, range: $0.range) }
+            return .noMatch(near: near, notShown: positive.count - near.count)
         case 1:
             return .unique(range: above[0].range, rung: rung, confidence: above[0].score)
         default:
@@ -788,12 +792,6 @@ enum EditMatch {
     /// The minimum count of normalized `find` lines the anchor rung requires:
     /// a first line and a last line, so the two anchors are distinct lines.
     private static let minimumAnchorLineCount = 2
-
-    /// The number of fuzzy near-miss candidates retained in a no-match verdict.
-    ///
-    /// Keeping only the strongest few avoids returning every line. Mirrors the
-    /// Rust crate's `MAX_NEAR_MISSES`.
-    private static let maxNearMisses = 3
 
     /// The UTF-8 byte for a line feed (`\n`).
     private static let newlineByte: UInt8 = 0x0A

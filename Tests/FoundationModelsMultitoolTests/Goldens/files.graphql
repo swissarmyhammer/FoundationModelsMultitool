@@ -179,6 +179,11 @@ type FileSearchPage {
   The rows of the unified search: one row for each hit of the page, in the same order.
   """
   rows: [SearchRow!]!
+
+  """
+  The files that the search did not search, or null when it searched each file. The search is never cut silently.
+  """
+  skipped: GrepSkipped
 }
 
 """
@@ -428,6 +433,32 @@ type GrepLine {
   isMatch: Boolean!
 }
 
+"""One file that grep did not search, and why."""
+type GrepSkippedFile {
+  """
+  The path of the file, relative to the session folder; absolute for a file of another folder of the session.
+  """
+  file: String!
+
+  """
+  Why grep did not search the file: binary (it has a NUL byte), notUTF8, or unreadable.
+  """
+  reason: String!
+}
+
+"""
+The files that grep did not search: the count of all of them, and the first page of them.
+"""
+type GrepSkipped {
+  """The number of files that grep did not search."""
+  count: Int!
+
+  """
+  The first files that grep did not search, in the order of the search: at most 10.
+  """
+  files: [GrepSkippedFile!]!
+}
+
 """The result of grep: the result of tools.files.grep."""
 type GrepResult {
   """The matched lines and the context lines: content mode only."""
@@ -446,6 +477,11 @@ type GrepResult {
 
   """The time of the search, in milliseconds."""
   elapsedMs: Float!
+
+  """
+  The files that the search did not search, or null when it searched each file. The search is never cut silently.
+  """
+  skipped: GrepSkipped
 }
 
 type Query {

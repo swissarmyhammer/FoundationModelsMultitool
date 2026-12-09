@@ -263,7 +263,7 @@ enum EditEngine {
 
     /// A near-miss: a span the recovery ladder scored highly but could not confidently accept, with a line diff.
     ///
-    /// Built from an ``EditMatch/Span`` in ``EditMatch/MatchResult/noMatch(near:)``.
+    /// Built from an ``EditMatch/Span`` in ``EditMatch/MatchResult/noMatch(near:notShown:)``.
     /// The ``lines`` are a line-level diff of the pair's `find` against the span's
     /// current text, so the model can see exactly how what it asked for differs
     /// from what is present.
@@ -305,7 +305,7 @@ enum EditEngine {
     /// Where and how a single ``Pair`` resolves against a working copy.
     ///
     /// ``resolve(_:in:)`` returns one of the first five cases; the last two are
-    /// **reclassifications** of a bare ``noMatch(_:)`` that only ``apply(_:to:)``
+    /// **reclassifications** of a bare ``noMatch(_:notShown:)`` that only ``apply(_:to:)``
     /// produces, using batch and idempotency context. The three *definite* cases
     /// — ``anchor(line:)``, ``literal(range:)``, ``recovered(range:)`` — point at
     /// an edit site; the rest leave the working copy untouched.
@@ -325,8 +325,10 @@ enum EditEngine {
         /// Several plausible sites tied; the caller must disambiguate rather than the engine guess.
         case ambiguous([Candidate])
 
-        /// Nothing matched; the best-effort near-misses carry a line diff for diagnostics.
-        case noMatch([NearMiss])
+        /// Nothing matched; the best-effort near-misses carry a line diff for
+        /// diagnostics. `notShown` is the number of weaker near-misses after
+        /// them, which the resolution does not carry.
+        case noMatch([NearMiss], notShown: Int)
 
         /// The edit appears to have been applied already: the `find` is absent and the `replace` is present.
         case alreadyApplied
@@ -474,7 +476,7 @@ enum EditEngine {
     ///    ``Resolution/ambiguous(_:)``.
     /// 3. **Ladder** — ``EditMatch/findMatch(find:in:)`` yields
     ///    ``Resolution/recovered(range:)``, ``Resolution/ambiguous(_:)``, or
-    ///    ``Resolution/noMatch(_:)`` with a line diff.
+    ///    ``Resolution/noMatch(_:notShown:)`` with a line diff.
     ///
     /// This never returns ``Resolution/alreadyApplied`` or
     /// ``Resolution/consumedTarget`` — those are batch reclassifications produced
@@ -677,7 +679,7 @@ enum EditEngine {
     ///   - working: the working copy.
     /// - Returns: ``Resolution/recovered(range:)`` for a unique ladder match,
     ///   ``Resolution/ambiguous(_:)`` for a ladder tie, or
-    ///   ``Resolution/noMatch(_:)`` with per-span line diffs.
+    ///   ``Resolution/noMatch(_:notShown:)`` with per-span line diffs.
     private static func ladderResolution(_ pair: Pair, in working: String) -> Resolution {
         let workingLines = lineTexts(of: working)
         switch EditMatch.findMatch(find: pair.find, in: working) {
@@ -689,8 +691,8 @@ enum EditEngine {
                     candidate(occurrence: offset + firstOccurrence, span: span, in: workingLines)
                 }
             )
-        case .noMatch(let spans):
-            return .noMatch(spans.map { nearMiss(for: pair.find, span: $0) })
+        case .noMatch(let spans, let notShown):
+            return .noMatch(spans.map { nearMiss(for: pair.find, span: $0) }, notShown: notShown)
         }
     }
 
@@ -700,7 +702,7 @@ enum EditEngine {
     ///
     /// Each pair is resolved against the working copy as mutated by the pairs
     /// before it, so a later pair sees earlier edits. A bare
-    /// ``Resolution/noMatch(_:)`` is reclassified into
+    /// ``Resolution/noMatch(_:notShown:)`` is reclassified into
     /// ``Resolution/consumedTarget`` or ``Resolution/alreadyApplied`` using the
     /// pre-batch original as context. The first pair whose resolution is not a
     /// definite anchor/literal/recovered short-circuits the batch: no content is
@@ -742,7 +744,7 @@ enum EditEngine {
     ///   - pair: the pair being resolved.
     ///   - working: the working copy as mutated by earlier pairs.
     ///   - original: the pre-batch content.
-    /// - Returns: the resolution, with ``Resolution/noMatch(_:)`` possibly
+    /// - Returns: the resolution, with ``Resolution/noMatch(_:notShown:)`` possibly
     ///   reclassified to ``Resolution/consumedTarget`` or ``Resolution/alreadyApplied``.
     private static func batchResolution(for pair: Pair, working: String, original: String) -> Resolution {
         let resolution = resolve(pair, in: working)

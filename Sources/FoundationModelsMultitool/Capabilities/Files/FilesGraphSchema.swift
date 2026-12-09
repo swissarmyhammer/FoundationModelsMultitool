@@ -364,6 +364,8 @@ struct FilesGraphAPI: API {
                 removeFolderPayloadType()
                 globResultType()
                 grepLineType()
+                grepSkippedFileType()
+                grepSkippedType()
                 grepResultType()
             }
             .addQuery {

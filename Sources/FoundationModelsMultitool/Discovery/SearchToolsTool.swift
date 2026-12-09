@@ -289,12 +289,14 @@ public struct SearchToolsTool: Tool {
         /// A validated runnable snippet, which the result leads with.
         case snippet(String)
 
-        /// No snippet: no generator is configured, nothing matched, or the
-        /// gate rejected every candidate. The result is the signatures alone.
+        /// No snippet: no generator is configured, or nothing matched. The
+        /// result is the signatures alone.
         case absent
 
-        /// The generation session threw. The payload is the note the result
-        /// shows beside the signatures, with the error of the session in it.
+        /// No snippet, and a note that says why: the generation session
+        /// threw (the note has its error), or the gate rejected the candidate
+        /// of each attempt (the note has the count of the attempts and the
+        /// last failure). The result shows the note beside the signatures.
         case failed(note: String)
     }
 
@@ -321,13 +323,13 @@ public struct SearchToolsTool: Tool {
     ///   - task: the plain-language goal passed to `searchTools`.
     ///   - entries: the matched catalog entries the snippet may call.
     /// - Returns: the snippet; ``SampleOutcome/absent`` when this tool has no
-    ///   generator or the gate rejected every candidate; or
-    ///   ``SampleOutcome/failed(note:)`` when the generation session threw.
+    ///   generator or nothing matched; or ``SampleOutcome/failed(note:)`` when
+    ///   the generation session threw or the gate rejected the candidate of
+    ///   each attempt.
     private func generateSample(forTask task: String, over entries: [APISurface.Entry]) async -> SampleOutcome {
         guard let sample else { return .absent }
         do {
-            let snippet = try await SampleSnippet.generate(forTask: task, over: entries, using: sample)
-            return snippet.map(SampleOutcome.snippet) ?? .absent
+            return try await SampleSnippet.generate(forTask: task, over: entries, using: sample)
         } catch {
             return .failed(note: Self.sampleFailureNote(describing: error))
         }
@@ -421,11 +423,11 @@ public struct SearchToolsTool: Tool {
     /// signature blocks follow it as supporting material: the deliverable is
     /// code to run, not documentation to read, so the code is what the model
     /// reads first. When it is absent the result is exactly what it has always
-    /// been, down to the byte — a candidate that failed the gate, or a
-    /// generator that was never configured, must never cost discovery
-    /// anything. When the sample session threw, the result is the
-    /// signatures-only result with the note of that error before the footer:
-    /// the model still gets the signatures, and the fault stays visible.
+    /// been, down to the byte — a generator that was never configured must
+    /// never cost discovery anything. When the sample session threw, or the
+    /// gate rejected the candidate of each attempt, the result is the
+    /// signatures-only result with the note before the footer: the model
+    /// still gets the signatures, and the reason stays visible.
     ///
     /// - Parameters:
     ///   - task: the plain-language goal passed to `searchTools`, echoed in the

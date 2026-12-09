@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -405,7 +406,7 @@ import Testing
     @Test func noMatchCarriesLineDiff() {
         let content = "the quick brown fox\n"
         let pair = EditEngine.Pair(find: "the quick red fox", replace: "X")
-        guard case .noMatch(let nearMisses) = EditEngine.resolve(pair, in: content) else {
+        guard case .noMatch(let nearMisses, _) = EditEngine.resolve(pair, in: content) else {
             Issue.record("expected noMatch")
             return
         }
@@ -419,9 +420,29 @@ import Testing
         )
     }
 
+    /// A line that is near the find of ``elevenNearMissPair`` and is not a
+    /// match: 15 of its 20 characters are the same.
+    private static let nearMissLine = "bbbbbaaaaaaaaaaaaaaa"
+
+    /// A find that each ``nearMissLine`` is near.
+    private static let elevenNearMissPair = EditEngine.Pair(find: String(repeating: "a", count: 20), replace: "X")
+
+    @Test func elevenNearMissesGiveOnePageAndTheCountOfTheRest() {
+        let lineCount = ListPaging.defaultSize + 1
+        let content = String(repeating: Self.nearMissLine + "\n", count: lineCount)
+
+        let resolution = EditEngine.resolve(Self.elevenNearMissPair, in: content)
+
+        guard case .noMatch(let nearMisses, let notShown) = resolution else {
+            Issue.record("expected noMatch, got \(resolution)")
+            return
+        }
+        #expect("\(nearMisses.count) \(notShown)" == "\(ListPaging.defaultSize) 1")
+    }
+
     @Test func emptyFindResolvesToNoMatch() {
         let pair = EditEngine.Pair(find: "", replace: "x")
-        #expect(EditEngine.resolve(pair, in: "abc\n") == .noMatch([]))
+        #expect(EditEngine.resolve(pair, in: "abc\n") == .noMatch([], notShown: 0))
     }
 
     @Test func confusableEqualNearMissCarriesAConfusablePunctuationNote() throws {
@@ -430,7 +451,7 @@ import Testing
         // expected/actual pair is confusable-equal and must be named.
         let content = "don\u{2019}t stop\n"
         let pair = EditEngine.Pair(find: "don't stop\nEXTRA_LINE_NOT_PRESENT", replace: "X")
-        guard case .noMatch(let nearMisses) = EditEngine.resolve(pair, in: content) else {
+        guard case .noMatch(let nearMisses, _) = EditEngine.resolve(pair, in: content) else {
             Issue.record("expected noMatch")
             return
         }
@@ -444,7 +465,7 @@ import Testing
     @Test func genuinelyDifferentNearMissHasNoConfusableNote() {
         let content = "the quick brown fox\n"
         let pair = EditEngine.Pair(find: "the quick red fox", replace: "X")
-        guard case .noMatch(let nearMisses) = EditEngine.resolve(pair, in: content) else {
+        guard case .noMatch(let nearMisses, _) = EditEngine.resolve(pair, in: content) else {
             Issue.record("expected noMatch")
             return
         }
@@ -457,7 +478,7 @@ import Testing
         // not load-bearing and no confusable note may be emitted.
         let content = "alpha\nbeta\n"
         let pair = EditEngine.Pair(find: "  alpha\nZZZ_UNIQUE", replace: "X")
-        guard case .noMatch(let nearMisses) = EditEngine.resolve(pair, in: content) else {
+        guard case .noMatch(let nearMisses, _) = EditEngine.resolve(pair, in: content) else {
             Issue.record("expected noMatch")
             return
         }
@@ -469,7 +490,7 @@ import Testing
         // line must name the real confusable scalar, not the leading-whitespace shift.
         let content = "don\u{2019}t stop\n"
         let pair = EditEngine.Pair(find: "    don't stop\nZZZ_UNIQUE", replace: "X")
-        guard case .noMatch(let nearMisses) = EditEngine.resolve(pair, in: content) else {
+        guard case .noMatch(let nearMisses, _) = EditEngine.resolve(pair, in: content) else {
             Issue.record("expected noMatch")
             return
         }
@@ -741,7 +762,7 @@ extension EditEngine.BatchOutcome {
 extension EditEngine.Resolution {
     /// The near misses a no-match resolution carries, and `nil` in each other case.
     fileprivate var nearMisses: [EditEngine.NearMiss]? {
-        if case .noMatch(let nearMisses) = self { nearMisses } else { nil }
+        if case .noMatch(let nearMisses, _) = self { nearMisses } else { nil }
     }
 }
 

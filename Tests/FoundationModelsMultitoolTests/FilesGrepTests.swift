@@ -12,6 +12,7 @@
 // boundary and `verbInvertsCaseInsensitiveOntoTheEngineFlag` pins it.
 
 import Foundation
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -476,6 +477,111 @@ import Testing
             .call(arguments: GrepArguments(pattern: "match", path: root.path, contextLines: 0))
 
         #expect(result.matchCount == 0)
+    }
+
+    /// The size of the binary sniff window that grep had before: 8 KiB. A
+    /// file with a NUL after it was searched as text.
+    private static let formerSniffWindowByteCount = 8 * 1024
+
+    /// The bytes of a file whose first NUL is after the first 8 KiB.
+    ///
+    /// - Returns: lines of text that match `match`, then a NUL.
+    private static func lateNulBytes() -> [UInt8] {
+        let line = Array("match\n".utf8)
+        let lineCount = formerSniffWindowByteCount / line.count + 1
+        return Array(repeating: line, count: lineCount).flatMap { $0 } + [0x00]
+    }
+
+    /// A byte that is never valid in UTF-8 text.
+    private static let notUTF8Byte: UInt8 = 0xFF
+
+    /// A NUL anywhere in the file makes it binary, also after the first
+    /// 8 KiB.
+    @Test func nulAfterTheFirstEightKibibytesIsBinary() async throws {
+        let root = Self.makeDirectory()
+        try Self.writeBytes("late.dat", in: root, bytes: Self.lateNulBytes())
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GrepArguments(pattern: "match", contextLines: 0))
+
+        #expect(result.matchCount == 0)
+    }
+
+    /// `skipped` names each file that grep did not search, with its reason.
+    @Test func skippedNamesEachFileAndItsReason() async throws {
+        let root = Self.makeDirectory()
+        try Self.writeBytes("bin.dat", in: root, bytes: Array("match".utf8) + [0x00])
+        try Self.writeBytes("latin.txt", in: root, bytes: Array("match ".utf8) + [Self.notUTF8Byte])
+        try Self.write("text.txt", in: root, contents: "match\n")
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GrepArguments(pattern: "match", contextLines: 0))
+
+        let skipped = try #require(result.skipped)
+        #expect(skipped.files.map { "\($0.file) \($0.reason)" } == ["bin.dat binary", "latin.txt notUTF8"])
+    }
+
+    /// `skipped` counts each skipped file, and names the first page of them.
+    @Test func skippedCountsEachFileAndNamesOnePage() async throws {
+        let root = Self.makeDirectory()
+        let fileCount = ListPaging.defaultSize + 1
+        for index in 1...fileCount {
+            try Self.writeBytes("bin\(index).dat", in: root, bytes: [0x00])
+        }
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GrepArguments(pattern: "match"))
+
+        let skipped = try #require(result.skipped)
+        #expect("\(skipped.count) \(skipped.files.count)" == "\(fileCount) \(ListPaging.defaultSize)")
+    }
+
+    /// A file that grep cannot read is named in `skipped`, with the reason
+    /// `unreadable`.
+    @Test func anUnreadableFileIsSkippedAsUnreadable() async throws {
+        let root = Self.makeDirectory()
+        let file = try Self.write("closed.txt", in: root, contents: "match\n")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GrepArguments(pattern: "match"))
+
+        #expect(result.skipped?.files.map { "\($0.file) \($0.reason)" } == ["closed.txt unreadable"])
+    }
+
+    /// A search that skips no file has no `skipped`.
+    @Test func aSearchThatSkipsNothingHasNoSkipped() async throws {
+        let root = Self.makeDirectory()
+        try Self.write("text.txt", in: root, contents: "match\n")
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GrepArguments(pattern: "match"))
+
+        #expect(result.skipped == nil)
+    }
+
+    /// A path that names a binary file gives a correction that names it.
+    @Test func aBinaryFileNamedDirectlyGivesACorrection() async throws {
+        let root = Self.makeDirectory()
+        try Self.writeBytes("bin.dat", in: root, bytes: Array("match".utf8) + [0x00])
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GrepArguments(pattern: "match", path: "bin.dat"))
+
+        #expect(result.correction?.contains("bin.dat") == true)
+    }
+
+    /// A path that names a file that is not UTF-8 gives a correction that
+    /// names it.
+    @Test func aFileThatIsNotUTF8NamedDirectlyGivesACorrection() async throws {
+        let root = Self.makeDirectory()
+        try Self.writeBytes("latin.txt", in: root, bytes: Array("match ".utf8) + [Self.notUTF8Byte])
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GrepArguments(pattern: "match", path: "latin.txt"))
+
+        #expect(result.correction?.contains("latin.txt") == true)
     }
 
     // MARK: Single-file short-circuit

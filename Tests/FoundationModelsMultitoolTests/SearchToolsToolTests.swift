@@ -318,18 +318,21 @@ struct SearchToolsToolTests {
         #expect(snippetRange.upperBound <= blockRange.lowerBound)
     }
 
-    @Test("an always-failing generator returns exactly the result no generator at all would return")
-    func failingGeneratorFallsBackToTheSignaturesOnlyResult() async throws {
+    @Test("an always-failing generator gives the signatures and the note of the attempts")
+    func failingGeneratorGivesTheSignaturesAndTheNoteOfTheAttempts() async throws {
         let unusable = "I will not write that."
-        let (_, withGenerator) = try Self.toolWithScriptedGenerator(replies: [unusable, unusable, unusable])
+        let attempts = SampleSnippetConfig.defaultAttemptLimit
+        let (_, withGenerator) = try Self.toolWithScriptedGenerator(
+            replies: Array(repeating: unusable, count: attempts))
         let (_, withoutGenerator) = try Self.toolWithScriptedGenerator(replies: nil)
         let arguments = SearchToolsArguments(task: Self.sampleTask)
 
         let fallback = try await withGenerator.call(arguments: arguments)
         let today = try await withoutGenerator.call(arguments: arguments)
 
-        #expect(fallback == today)
-        #expect(fallback.contains(SearchToolsTool.writeSnippetInstruction))
+        let note = SampleSnippet.exhaustedNote(attempts: attempts, lastFailure: SampleSnippet.missingFenceFailure)
+        #expect(fallback == today.replacingOccurrences(
+            of: SearchToolsTool.writeSnippetInstruction, with: "\(note)\n\n\(SearchToolsTool.writeSnippetInstruction)"))
     }
 
     @Test("a generator is never asked for a sample when nothing matched")

@@ -52,23 +52,25 @@ struct SampleSnippetTests {
     /// Runs the loop over a model scripted with `replies`.
     ///
     /// - Parameter replies: one canned generator reply per expected turn.
-    /// - Returns: the accepted snippet (or `nil`) and the calls the model
-    ///   received, in turn order.
-    static func generate(replies: [String]) async throws -> (sample: String?, calls: [ScriptedModelCall]) {
+    /// - Returns: the accepted snippet (or `nil`), the outcome of the loop,
+    ///   and the calls the model received, in turn order.
+    static func generate(
+        replies: [String]
+    ) async throws -> (sample: String?, outcome: SearchToolsTool.SampleOutcome, calls: [ScriptedModelCall]) {
         let model = ScriptedLanguageModel(replies)
-        let sample = try await SampleSnippet.generate(
+        let outcome = try await SampleSnippet.generate(
             forTask: "the current temperature where the trip goes",
             over: try entries(),
             using: config(over: model)
         )
-        return (sample, model.calls)
+        return (outcome.snippet, outcome, model.calls)
     }
 
     // MARK: - The accepting path
 
     @Test("a snippet that clears every gate is returned as written, on the first turn")
     func validatedSampleIsReturnedOnTheFirstTurn() async throws {
-        let (sample, calls) = try await Self.generate(replies: [Self.goodSnippet])
+        let (sample, _, calls) = try await Self.generate(replies: [Self.goodSnippet])
 
         #expect(calls.count == 1)
         #expect(sample?.contains("await tools.getCities({})") == true)
@@ -108,7 +110,7 @@ struct SampleSnippetTests {
 
     @Test("a reply with no fenced code block feeds back a fence demand and retries in the same session")
     func missingFenceFeedsBackAndRetries() async throws {
-        let (sample, calls) = try await Self.generate(
+        let (sample, _, calls) = try await Self.generate(
             replies: ["Sure! I will call getCities and then getTemperature.", Self.goodSnippet]
         )
 
@@ -123,7 +125,7 @@ struct SampleSnippetTests {
 
     @Test("a snippet that does not parse feeds back the engine's own message and retries")
     func syntaxErrorFeedsBackTheEngineMessage() async throws {
-        let (sample, calls) = try await Self.generate(
+        let (sample, _, calls) = try await Self.generate(
             replies: ["```js\nconst x = await tools.getCities({});\nreturn x +;\n```", Self.goodSnippet]
         )
 
@@ -137,7 +139,7 @@ struct SampleSnippetTests {
 
     @Test("a snippet naming an invented path feeds back the paths that do exist and retries")
     func unknownPathFeedsBackTheRealPaths() async throws {
-        let (sample, calls) = try await Self.generate(
+        let (sample, _, calls) = try await Self.generate(
             replies: ["```js\nreturn await tools.getItinerary({});\n```", Self.goodSnippet]
         )
 
@@ -160,10 +162,10 @@ struct SampleSnippetTests {
         let model = ScriptedLanguageModel(Self.everyAttempt(
             "```js\nreturn await tools.getTemperature({ city: \"PDX\" });\n```"))
 
-        let sample = try await SampleSnippet.generate(
+        let outcome = try await SampleSnippet.generate(
             forTask: "a temperature", over: [matched], using: Self.config(over: model))
 
-        #expect(sample == nil)
+        #expect(outcome.snippet == nil)
         let feedback = try #require(model.calls.last?.prompt)
         #expect(feedback.contains("tools.getTemperature"))
         #expect(feedback.contains("tools.getCities"))
@@ -171,7 +173,7 @@ struct SampleSnippetTests {
 
     @Test("a snippet that throws against the typed mocks feeds back the thrown message and retries")
     func dryRunFailureFeedsBackTheThrownMessage() async throws {
-        let (sample, calls) = try await Self.generate(
+        let (sample, _, calls) = try await Self.generate(
             replies: ["```js\nconst trip = await tools.getCities({});\nreturn trip.itinerary;\n```", Self.goodSnippet]
         )
 
@@ -193,7 +195,7 @@ struct SampleSnippetTests {
         ]
         var leads: Set<String> = []
         for reply in failing {
-            let (_, calls) = try await Self.generate(replies: Self.everyAttempt(reply))
+            let (_, _, calls) = try await Self.generate(replies: Self.everyAttempt(reply))
             let feedback = try #require(calls.last?.prompt)
             leads.insert(String(feedback.prefix(while: { $0 != "." })))
         }
@@ -205,10 +207,25 @@ struct SampleSnippetTests {
     @Test("an always-failing generator gives up at the attempt limit instead of looping")
     func alwaysFailingGeneratorGivesUpAtTheAttemptLimit() async throws {
         let noFence = "I cannot write that."
-        let (sample, calls) = try await Self.generate(replies: [noFence, noFence, noFence, noFence, noFence])
+        let (sample, _, calls) = try await Self.generate(replies: [noFence, noFence, noFence, noFence, noFence])
 
         #expect(sample == nil)
         #expect(calls.count == 3)
+    }
+
+    @Test("running out of attempts gives a note with the count of attempts and the last failure")
+    func runningOutOfAttemptsGivesTheNote() async throws {
+        let attempts = SampleSnippetConfig.defaultAttemptLimit
+        let (_, outcome, _) = try await Self.generate(replies: Self.everyAttempt("I cannot write that."))
+
+        #expect(outcome == .failed(note: SampleSnippet.exhaustedNote(attempts: attempts, lastFailure: SampleSnippet.missingFenceFailure)))
+    }
+
+    @Test("the note of the attempts names the count and the last failure")
+    func theNoteOfTheAttemptsNamesTheCountAndTheFailure() {
+        let note = SampleSnippet.exhaustedNote(attempts: 3, lastFailure: "the failure text")
+
+        #expect(note.contains("no sample passed the check in 3 attempts; the last failure: the failure text"))
     }
 
     @Test("a generator that throws propagates its error, so the caller can show it")
@@ -234,9 +251,18 @@ struct SampleSnippetTests {
     func noMatchedEntriesPromptsNoModel() async throws {
         let model = ScriptedLanguageModel([Self.goodSnippet])
 
-        let sample = try await SampleSnippet.generate(forTask: "anything", over: [], using: Self.config(over: model))
+        let outcome = try await SampleSnippet.generate(forTask: "anything", over: [], using: Self.config(over: model))
 
-        #expect(sample == nil)
+        #expect(outcome == .absent)
         #expect(model.calls.isEmpty)
+    }
+}
+
+/// The snippet of an outcome, read the one way each test above reads it.
+extension SearchToolsTool.SampleOutcome {
+    /// The snippet of a ``snippet(_:)`` outcome, and `nil` for each other
+    /// outcome.
+    fileprivate var snippet: String? {
+        if case .snippet(let snippet) = self { snippet } else { nil }
     }
 }

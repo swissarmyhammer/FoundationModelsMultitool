@@ -143,7 +143,8 @@ struct EditNearMiss: Encodable, Sendable {
 ///   carries the resolved 1-based line for an `anchor` match.
 /// - `ambiguous` — several plausible sites tied; ``candidates`` lists them.
 /// - `nearMiss` — nothing matched confidently; ``nearMisses`` carries the line
-///   diffs of the best near-misses.
+///   diffs of the best near-misses (one page of `ListPaging`), and ``note``
+///   the count of the near-misses after them.
 /// - `alreadyApplied` / `consumedTarget` — an idempotency or batch-order
 ///   reclassification; ``note`` explains it.
 struct EditOutcome: Encodable, Sendable {
@@ -162,7 +163,9 @@ struct EditOutcome: Encodable, Sendable {
     /// The best near-misses for a `nearMiss` outcome; `nil` otherwise.
     let nearMisses: [EditNearMiss]?
 
-    /// A human-readable note for an `alreadyApplied` or `consumedTarget` outcome; `nil` otherwise.
+    /// A human-readable note for an `alreadyApplied` or `consumedTarget`
+    /// outcome, or the count of the near-misses that a `nearMiss` outcome does
+    /// not show; `nil` otherwise.
     let note: String?
 
     /// Creates a per-pair outcome.
@@ -285,12 +288,28 @@ enum EditOutcomeProjection {
             return EditOutcome(matchedBy: matchedBy, find: find)
         case .ambiguous(let candidates):
             return EditOutcome(matchedBy: matchedBy, find: find, candidates: candidates.map(candidateOutput))
-        case .noMatch(let nearMisses):
-            return EditOutcome(matchedBy: matchedBy, find: find, nearMisses: nearMisses.map(nearMissOutput))
+        case .noMatch(let nearMisses, let notShown):
+            return EditOutcome(
+                matchedBy: matchedBy, find: find, nearMisses: nearMisses.map(nearMissOutput),
+                note: notShownNearMissesNote(count: notShown))
         case .alreadyApplied:
             return EditOutcome(matchedBy: matchedBy, find: find, note: alreadyAppliedNote)
         case .consumedTarget:
             return EditOutcome(matchedBy: matchedBy, find: find, note: consumedTargetNote)
+        }
+    }
+
+    /// The note of a near-miss outcome that does not show each near-miss, or
+    /// `nil` when it shows each one. A cut is never silent.
+    ///
+    /// - Parameter count: the number of near-misses that the outcome does not
+    ///   show.
+    /// - Returns: the note, or `nil` for a count of zero.
+    static func notShownNearMissesNote(count: Int) -> String? {
+        switch count {
+        case ...0: nil
+        case 1: "1 more near miss is not shown: it is less similar to the `find` than these."
+        default: "\(count) more near misses are not shown: they are less similar to the `find` than these."
         }
     }
 
