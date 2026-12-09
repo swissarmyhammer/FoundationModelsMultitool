@@ -33,6 +33,9 @@ extension ComposedGraphQLSchema {
     /// `subscription.notesChanged`, and runs the folder hook of the host for a `sessionFolder` group. A denial gives a
     /// stream of one response with the error, and no package feed starts.
     ///
+    /// A subscription after ``close()`` gives a stream of one response with an error with the code
+    /// ``ComposedGraphQLEndpointClosed/closedCode``, and no package feed starts.
+    ///
     /// A `CodedError` that ends the package feed, for example the `RESYNC_REQUIRED` of a `ChangeLog`, gives one last
     /// response with that error and its code, and the stream then ends with no error. Each other error of the package
     /// feed ends the stream with that error (`AsyncThrowingStream.encoding(_:with:errorResponse:)` of Extras).
@@ -54,10 +57,16 @@ extension ComposedGraphQLSchema {
         session: String?, gate: ComposedGraphQLGate = ComposedGraphQLGate(),
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> AsyncThrowingStream<String, Error> {
+        let groups: [GraphQLCatalogGroup]
+        do {
+            groups = try owner.openGroups()
+        } catch {
+            return .single(try Self.closedResponse(of: error, formattedWith: formatting))
+        }
         let rewritten: RewrittenDocument
         let document: Document
         do {
-            rewritten = try DocumentRewriter(for: schema, rules: nameRules)
+            rewritten = try DocumentRewriter(for: schema, rules: Self.nameRules(of: groups))
                 .rewrittenDocument(from: query, variables: variables, operationName: operationName)
             document = try parse(source: rewritten.text)
         } catch let error as GraphQLError {
@@ -78,7 +87,10 @@ extension ComposedGraphQLSchema {
         guard errors.isEmpty else {
             return try refusal(errors)
         }
-        guard let feed = feed(of: document, operationName: operationName, variables: rewritten.variables) else {
+        guard
+            let feed = Self.feed(
+                of: document, operationName: operationName, variables: rewritten.variables, groups: groups)
+        else {
             return try refusal([GraphQLError(message: Self.notAFeedMessage)])
         }
         let packageDocument = try PackageDocumentWriter(
@@ -103,6 +115,8 @@ extension ComposedGraphQLSchema {
             query: checkedDocument.text, variables: checkedDocument.variables, operationName: nil, viewer: viewer)
         // The labels and no trailing closure: with a trailing closure, Swift 6.4.2 picks the form of Extras that
         // takes a stream of `GraphQLResult`, and the stream here is a stream of package JSON text.
+        let groupName = feed.group.name
+        let responseKey = feed.responseKey
         return .encoding(
             events,
             with: { json in
@@ -110,8 +124,8 @@ extension ComposedGraphQLSchema {
                 return try GraphQLResponse(
                     result: GraphQLResult(data: response.data, errors: response.errors(under: [])),
                     rewrites: rewritten.rewrites + response.rewrites,
-                    warnings: rewritten.warnings + response.warnings(inGroup: feed.group.name),
-                    extensions: PackageResponse.groupsExtension(of: [(feed.responseKey, response.extensions)])
+                    warnings: rewritten.warnings + response.warnings(inGroup: groupName),
+                    extensions: PackageResponse.groupsExtension(of: [(responseKey, response.extensions)])
                 ).json(formattedWith: formatting)
             },
             errorResponse: { codedError in
@@ -162,8 +176,11 @@ extension ComposedGraphQLSchema {
     ///   - document: The parsed document, valid for the composed schema.
     ///   - operationName: The operation to run, or `nil` when the document has one operation.
     ///   - variables: The values of the variables of the document, for `@skip` and `@include`.
+    ///   - groups: The groups of the call.
     /// - Returns: The feed, or `nil` when the operation is not a subscription of exactly one feed of a group.
-    private func feed(of document: Document, operationName: String?, variables: [String: Map]) -> Feed? {
+    private static func feed(
+        of document: Document, operationName: String?, variables: [String: Map], groups: [GraphQLCatalogGroup]
+    ) -> Feed? {
         let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
         let operation =
             operationName.map { name in operations.first { operation in operation.name?.value == name } }
@@ -172,7 +189,7 @@ extension ComposedGraphQLSchema {
             return nil
         }
         let condition = Condition(variables: variables, definitions: operation.variableDefinitions)
-        let fields = Self.rootFields(
+        let fields = rootFields(
             of: operation.selectionSet, fragments: document.fragmentsByName, including: condition)
         guard fields.count == 1, let field = fields.first,
             let route = groups.lazy.compactMap({ group in group.feeds[field.name.value].map { (group, $0) } }).first

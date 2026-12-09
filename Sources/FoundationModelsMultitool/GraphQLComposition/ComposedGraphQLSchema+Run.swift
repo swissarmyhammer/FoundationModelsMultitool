@@ -29,6 +29,14 @@ extension ComposedGraphQLSchema {
     /// `trash`. An exact name wins over an alias, and an alias of two fields is a tie. The long form of a field
     /// (`forkSession` for `fork`) is another spelling of its name and no alias: it gets the unknown-name answer.
     public var nameRules: GraphQLNameRules {
+        Self.nameRules(of: groups)
+    }
+
+    /// Gives the rules of the forgiving name rewrite of some groups (``nameRules``).
+    ///
+    /// - Parameter groups: The groups of the schema.
+    /// - Returns: The rules.
+    static func nameRules(of groups: [GraphQLCatalogGroup]) -> GraphQLNameRules {
         let groupTypes = groups.flatMap { group in
             [OperationType.query, .mutation].compactMap { operation in
                 group.typeName(of: operation).map { typeName in
@@ -50,6 +58,9 @@ extension ComposedGraphQLSchema {
     /// start of each path. The warnings of the name rewrite come first in `extensions.warnings`, then the warnings of
     /// each package, each message after "In the group `<group>`: ". Each other `extensions` key of a package is
     /// under `extensions.groups.<response key>.<key>`, with the response key of its group selection.
+    ///
+    /// A run after ``close()`` gives one error with the code ``ComposedGraphQLEndpointClosed/closedCode``, and no
+    /// group runs.
     ///
     /// All or nothing: before any group runs, the gate pre-pass checks the scope of each group selection, runs
     /// `GraphQLGate.check` on each package document, and runs the folder hook of the host for each `sessionFolder`
@@ -76,13 +87,19 @@ extension ComposedGraphQLSchema {
         session: String?, gate: ComposedGraphQLGate = ComposedGraphQLGate(),
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> String {
+        let groups: [GraphQLCatalogGroup]
+        do {
+            groups = try owner.openGroups()
+        } catch {
+            return try Self.closedResponse(of: error, formattedWith: formatting)
+        }
         let refusal = { (errors: [GraphQLError], rewrites: [NameRewrite], warnings: [ResponseWarning]) in
             try GraphQLResponse(result: GraphQLResult(errors: errors), rewrites: rewrites, warnings: warnings)
                 .json(formattedWith: formatting)
         }
         let rewritten: RewrittenDocument
         do {
-            rewritten = try DocumentRewriter(for: schema, rules: nameRules)
+            rewritten = try DocumentRewriter(for: schema, rules: Self.nameRules(of: groups))
                 .rewrittenDocument(from: query, variables: variables, operationName: operationName)
         } catch let error as GraphQLError {
             return try refusal([error.codedAsParseFailure()], [], [])
