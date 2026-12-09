@@ -486,6 +486,21 @@ import Testing
 
     // MARK: - search files
 
+    /// A page of a text search: only its skipped files.
+    private struct SkippedPage: Decodable {
+        /// The files that the search did not search.
+        let skipped: GrepSkipped?
+    }
+
+    @Test("search files by text names a binary file in skipped, with its reason")
+    func searchByTextNamesASkippedFile() async throws {
+        let setup = try Setup(["bin.dat": "needle\u{0}\n", "a.txt": "needle\n"])
+
+        let page = try await setup.decoded(SkippedPage.self, "search files", [("pattern", "needle"), ("path", ".")])
+
+        #expect(page.skipped?.files == [GrepSkippedFile(file: "bin.dat", reason: GrepSkipReason.binary.rawValue)])
+    }
+
     @Test("search files with a glob gives the paths that match the name")
     func searchByName() async throws {
         let setup = try Setup(["a.swift": "x\n", "b.txt": "x\n"])

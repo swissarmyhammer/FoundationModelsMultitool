@@ -80,6 +80,7 @@ extension SearchFiles {
         }
         var page = FilesPage.cut(hits.items, id: \.pageID, item: { $0 }, list: pageList, limit: limit, cursor: cursor)
         page.counts(matches: hits.matchCount, files: hits.fileCount)
+        page.skipped = hits.skipped
         return page
     }
 
@@ -106,7 +107,8 @@ extension SearchFiles {
         let items =
             result.matches.map { lines in lines.map(FileSearchItem.init(line:)) }
             ?? (result.files ?? []).map(FileSearchItem.path)
-        return FileSearchHits(items: items, matchCount: result.matchCount, fileCount: result.fileCount)
+        return FileSearchHits(
+            items: items, matchCount: result.matchCount, fileCount: result.fileCount, skipped: result.skipped)
     }
 
     /// Searches by name with the `glob` verb: the paths of the files whose
@@ -159,6 +161,10 @@ struct FileSearchHits: Sendable {
 
     /// The number of files with a matched line.
     var fileCount = 0
+
+    /// The files that the search did not search, or `nil` when it searched
+    /// each file.
+    var skipped: GrepSkipped?
 
     /// Why the search gave no hit, or `nil` when the hits stand.
     var correction: String?

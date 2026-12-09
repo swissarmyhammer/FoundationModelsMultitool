@@ -222,8 +222,8 @@ enum FilesToolAnswer {
 ///
 /// The JSON form has `items` and, while more items follow, `nextCursor`, as
 /// each page of `ListPaging`. A text search adds `matchCount` and
-/// `fileCount`, the counts of the whole search. A refused call gives no item
-/// and its `correction`.
+/// `fileCount`, the counts of the whole search, and `skipped`, the files that
+/// it did not search. A refused call gives no item and its `correction`.
 struct FilesPage<Item: Encodable & Sendable>: Encodable, Sendable {
     /// The items of the page.
     var items: [Item]
@@ -238,6 +238,10 @@ struct FilesPage<Item: Encodable & Sendable>: Encodable, Sendable {
     /// The number of files with a matched line of the whole text search, or
     /// `nil` for another page.
     var fileCount: Int?
+
+    /// The files that the whole text search did not search, or `nil` when it
+    /// searched each file, and for another page.
+    var skipped: GrepSkipped?
 
     /// Why the call gave no item, or `nil` when the items stand.
     var correction: String?

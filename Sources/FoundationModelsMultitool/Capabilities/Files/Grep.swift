@@ -99,6 +99,49 @@ struct GrepLine {
     var isMatch: Bool
 }
 
+/// One file that `tools.files.grep` did not search, and why.
+///
+/// `Codable`, thus a page of `search files` and the `files` endpoint can
+/// carry it as it is.
+@Generable(description: "one file that grep did not search, and why.")
+struct GrepSkippedFile: Codable, Equatable {
+
+    /// The path of the file, in the form of ``GrepLine/file``.
+    var file: String
+
+    /// Why grep did not search the file: the raw value of a
+    /// ``GrepSkipReason``.
+    var reason: String
+}
+
+/// The files that `tools.files.grep` did not search: their count, and each
+/// one with its reason.
+///
+/// A cut of the search is never silent, and this list has no cut: the names
+/// are in memory already, and a cut would need a named source and a way to
+/// the rest.
+@Generable(description: "the files that grep did not search: their count, and each one with its reason.")
+struct GrepSkipped: Codable, Equatable {
+
+    /// The number of files that grep did not search.
+    var count: Int
+
+    /// Each file that grep did not search, in the order of the search.
+    var files: [GrepSkippedFile]
+
+    /// The skipped files of a search, or `nil` when the search skipped no
+    /// file.
+    ///
+    /// - Parameter skips: Each file that the search did not search.
+    /// - Returns: The count of the files and each file, or `nil`.
+    static func of(_ skips: [GrepSkip]) -> GrepSkipped? {
+        guard !skips.isEmpty else { return nil }
+        return GrepSkipped(
+            count: skips.count,
+            files: skips.map { GrepSkippedFile(file: $0.file, reason: $0.reason.rawValue) })
+    }
+}
+
 /// The result of `tools.files.grep`: the mode-shaped matches, or the
 /// correction that says why there are none.
 ///
@@ -127,6 +170,10 @@ struct GrepResult {
 
     /// The wall-clock duration of the search, in milliseconds.
     var elapsedMs: Double
+
+    /// The files that the search did not search, or `nil` when it searched
+    /// each file.
+    var skipped: GrepSkipped?
 
     /// Why the search answered no result, or `nil` when the result stands.
     var correction: String?
@@ -185,6 +232,7 @@ extension Grep {
                 matchCount: matches.matchCount,
                 fileCount: matches.fileCount,
                 elapsedMs: matches.elapsedMilliseconds,
+                skipped: GrepSkipped.of(matches.skipped),
                 correction: nil
             )
         case .corrective(let message):
@@ -199,7 +247,7 @@ extension Grep {
     /// - Returns: The corrective result.
     private static func corrected(_ message: String) -> GrepResult {
         GrepResult(
-            matches: nil, files: nil, matchCount: 0, fileCount: 0, elapsedMs: 0, correction: message)
+            matches: nil, files: nil, matchCount: 0, fileCount: 0, elapsedMs: 0, skipped: nil, correction: message)
     }
 }
 
@@ -214,8 +262,10 @@ extension Grep {
 /// The contract: the search target resolves through the session's
 /// ``PathGuard`` — a single file short-circuits the walk, and a directory is
 /// enumerated through the git-aware ``FileWalker``, thus a gitignored
-/// directory such as `build/` is never descended into. A file whose first
-/// bytes hold a NUL is binary and is skipped. Each line is matched with
+/// directory such as `build/` is never descended into. A file with a NUL
+/// byte anywhere is binary and is skipped, as is a file that is not UTF-8 or
+/// cannot be read; `skipped` names each such file with its reason, and a
+/// `path` that names one such file gives a correction. Each line is matched with
 /// Swift `Regex`, case-sensitively unless `caseInsensitive` is true.
 /// `contextLines` puts that many lines on each side of a match (default
 /// two; overlapping windows merge into one hunk), and only matched lines
@@ -241,7 +291,10 @@ struct Grep: Tool {
         you have changed: run git status through tools.shell.execute for that. A path that \
         names a \
         file searches that file; a path that names a directory walks it git-aware, thus \
-        gitignored directories are never searched, and binary files are skipped. The path of a \
+        gitignored directories are never searched. A file that grep cannot search is not \
+        searched: skipped.count counts those files, and skipped.files gives each of them with \
+        its reason: \(GrepSkipReason.describedList). \
+        A path that names one such file comes back as a correction. The path of a \
         file is relative to the session root, or absolute for a file in another folder of the \
         session. glob filters \
         the walked files by name and type filters them by a known file type. Matching is \

@@ -155,10 +155,7 @@ extension FilesGraphAPI {
     /// - Returns: The type.
     static func grepLineType() -> SchemaType {
         Type(GrepLine.self, as: "GrepLine") {
-            Field("file", at: \.file)
-                .description(
-                    "The path of the file, relative to the session folder; absolute for a file of another folder of "
-                        + "the session.")
+            Field("file", at: \.file).description(clientPathDescription)
             Field("line", at: \.line).description("The 1-based line number of the line in its file.")
             Field("text", at: \.text).description("The text of the line, with no line terminator.")
             Field("isMatch", at: \.isMatch).description("Whether the line matched, and is not a context line.")
@@ -180,8 +177,45 @@ extension FilesGraphAPI {
                 .description("The number of matched lines; context lines do not count.")
             Field("fileCount", at: \.fileCount).description("The number of files with a matched line.")
             Field("elapsedMs", at: \.elapsedMs).description("The time of the search, in milliseconds.")
+            Field("skipped", at: \.skipped).description(skippedDescription)
         }
         .description("The result of grep: the result of tools.files.grep.")
+    }
+
+    /// The text of the description of the path of a file in a result: the
+    /// form of ``FilesGraphResolver/clientPath(of:)``.
+    static let clientPathDescription =
+        "The path of the file, relative to the session folder; absolute for a file of another folder of the session."
+
+    /// The text of the description of a `skipped` field.
+    static let skippedDescription =
+        "The files that the search did not search, or null when it searched each file. The search is never cut "
+        + "silently."
+
+    /// The `GrepSkippedFile` type: one file that the `grep` verb did not
+    /// search.
+    ///
+    /// - Returns: The type.
+    static func grepSkippedFileType() -> SchemaType {
+        Type(GrepSkippedFile.self, as: "GrepSkippedFile") {
+            Field("file", at: \.file).description(clientPathDescription)
+            Field("reason", at: \.reason)
+                .description("Why grep did not search the file: \(GrepSkipReason.describedList).")
+        }
+        .description("One file that grep did not search, and why.")
+    }
+
+    /// The `GrepSkipped` type: the files that the `grep` verb did not
+    /// search.
+    ///
+    /// - Returns: The type.
+    static func grepSkippedType() -> SchemaType {
+        Type(GrepSkipped.self, as: "GrepSkipped") {
+            Field("count", at: \.count).description("The number of files that grep did not search.")
+            Field("files", at: \.files)
+                .description("Each file that grep did not search, in the order of the search.")
+        }
+        .description("The files that grep did not search: their count, and each one with its reason.")
     }
 
     /// The `Query.glob` field.

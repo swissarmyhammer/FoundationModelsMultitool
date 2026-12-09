@@ -51,7 +51,7 @@ import Testing
         #expect(EditOutcomeProjection.statusName(for: .literal(range: 0..<1)) == "literal")
         #expect(EditOutcomeProjection.statusName(for: .recovered(range: 0..<1)) == "recovered")
         #expect(EditOutcomeProjection.statusName(for: .ambiguous([])) == "ambiguous")
-        #expect(EditOutcomeProjection.statusName(for: .noMatch([])) == "nearMiss")
+        #expect(EditOutcomeProjection.statusName(for: .noMatch([], notShown: 0)) == "nearMiss")
         #expect(EditOutcomeProjection.statusName(for: .alreadyApplied) == "alreadyApplied")
         #expect(EditOutcomeProjection.statusName(for: .consumedTarget) == "consumedTarget")
     }
@@ -107,7 +107,7 @@ import Testing
 
     @Test func nearMissOutcomeProjectsTheDiffWithWireChangeNames() throws {
         let outcome = EditOutcomeProjection.outcome(
-            for: .noMatch([Self.nearMissFixture]), find: "a-find")
+            for: .noMatch([Self.nearMissFixture], notShown: 0), find: "a-find")
         #expect(outcome.matchedBy == "nearMiss")
         let nearMisses = try #require(outcome.nearMisses)
         #expect(nearMisses.count == 1)
@@ -119,6 +119,20 @@ import Testing
         #expect(nearMiss.note == Self.nearMissFixture.note)
         #expect(outcome.candidates == nil)
         #expect(outcome.note == nil)
+    }
+
+    @Test func nearMissesNotShownAreCountedInTheNote() {
+        let outcome = EditOutcomeProjection.outcome(
+            for: .noMatch([Self.nearMissFixture], notShown: 1), find: "a-find")
+
+        #expect(outcome.note?.hasPrefix("Not shown: 1 more near miss,") == true)
+    }
+
+    @Test func manyNearMissesNotShownAreCountedInTheNote() {
+        let outcome = EditOutcomeProjection.outcome(
+            for: .noMatch([Self.nearMissFixture], notShown: 2), find: "a-find")
+
+        #expect(outcome.note?.hasPrefix("Not shown: 2 more near misses,") == true)
     }
 
     @Test func alreadyAppliedOutcomeCarriesItsExplanatoryNote() {

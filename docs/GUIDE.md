@@ -1215,7 +1215,9 @@ pooled model of `profile.flash` to the librarian.
 
 `searchTools` does not hide a failed session. An error of the librarian is the
 error of the `searchTools` call. An error of the sample session is a note
-beside the signatures. When the librarian and the calling session use the
+beside the signatures. When no sample passes the check in the attempts of
+`SampleSnippetConfig.attemptLimit`, the note says so, with the count of the
+attempts and the last failure. When the librarian and the calling session use the
 same model, the `searchTools` call fails with the refusal of the generation
 queue. Use a different flash model.
 

@@ -87,6 +87,10 @@ struct FilesGraphSearchPage: Codable, Sendable {
     /// The rows of the unified search: one row for each hit of the page, in
     /// the same order.
     let rows: [SearchRow]
+
+    /// The files that the whole search did not search, or `nil` when it
+    /// searched each file.
+    let skipped: GrepSkipped?
 }
 
 // MARK: - Arguments
@@ -290,7 +294,7 @@ extension FilesGraphResolver {
         return FilesGraphSearchPage(
             items: page.items.map(\.hit), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys,
             total: page.total,
-            rows: page.items.map(\.row))
+            rows: page.items.map(\.row), skipped: hits.skipped)
     }
 }
 
@@ -369,10 +373,7 @@ extension FilesGraphAPI {
     /// - Returns: The type.
     static func searchHitType() -> SchemaType {
         Type(FilesGraphSearchHit.self, as: "FileSearchHit") {
-            Field("path", at: \.path)
-                .description(
-                    "The path of the file, relative to the session folder; absolute for a file of another folder of "
-                        + "the session.")
+            Field("path", at: \.path).description(clientPathDescription)
             Field("line", at: \.line).description("The 1-based number of the line, or null for a name search.")
             Field("text", at: \.text).description("The text of the line, with no line end, or null for a name search.")
             Field("isMatch", at: \.isMatch)
@@ -393,6 +394,7 @@ extension FilesGraphAPI {
             Field(GraphQLPage.totalField, at: \.total).description(PageTotal.text)
             Field("rows", at: \.rows)
                 .description("The rows of the unified search: one row for each hit of the page, in the same order.")
+            Field("skipped", at: \.skipped).description(FilesGraphAPI.skippedDescription)
         }
         .description("One page of the hits of a search of the files.")
     }

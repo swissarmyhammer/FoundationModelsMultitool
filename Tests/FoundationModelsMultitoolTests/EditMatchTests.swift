@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -12,6 +13,12 @@ import Testing
 /// recovery ladder rung-for-rung: a `find` that has drifted, been
 /// re-indented, or had its line endings normalized must resolve to the exact
 /// same byte span here as in the Rust `edit files` tool.
+///
+/// One difference from the Rust crate is on purpose: Rust keeps 3 near-misses
+/// (`MAX_NEAR_MISSES`, with no source), and this port keeps one page of
+/// `ListPaging` and counts the rest. The near list of
+/// `anchor_non_unique_first_line` thus has each of its 6 near-misses, in the
+/// order of the ladder.
 ///
 /// Cases are grouped by rung (`exact`, `normalized`, `crlf`, `anchor`,
 /// `fuzzy`, `ambiguous`, `noMatch`, `empty`, `combined`) so each rung is
@@ -95,7 +102,11 @@ import Testing
     }
 
     /// Assert one fixture case reproduces the Rust outcome exactly, and that a
-    /// located span indexes the **original** bytes.
+    /// located span indexes the **original** bytes. The one exception is the
+    /// near list of `anchor_non_unique_first_line`, which has more near-misses
+    /// than the cap of 3 of the Rust crate (see the doc of this suite). The
+    /// count of the near-misses after the page is not in the fixtures:
+    /// `EditEngineTests` tests it.
     private func assertParity(_ testCase: Golden.Case) {
         let result = EditMatch.findMatch(find: testCase.find, in: testCase.content)
         let name = testCase.name
@@ -119,7 +130,7 @@ import Testing
             for (actual, fixture) in zip(candidates, expected) {
                 assertSpan(actual, matches: fixture, in: name)
             }
-        case (.noMatch(let near), "noMatch"):
+        case (.noMatch(let near, _), "noMatch"):
             let expected = testCase.outcome.near ?? []
             #expect(near.count == expected.count, "\(name): near count")
             for (actual, fixture) in zip(near, expected) {
@@ -237,9 +248,9 @@ import Testing
     /// threshold.
     private static let nearMissProbeLength = 20
 
-    /// The cap on retained near-miss candidates in a no-match verdict.
-    /// Mirrors the ladder's own `maxNearMisses`.
-    private static let nearMissCap = 3
+    /// The most near-miss candidates that a no-match verdict shows: one page
+    /// of `ListPaging`.
+    private static let nearMissCap = ListPaging.defaultSize
 
     /// The count of content lines with positive similarity to the probe in
     /// the near-miss test; the zero-similarity third line is dropped.
@@ -253,7 +264,7 @@ import Testing
         let find = String(repeating: "a", count: Self.nearMissProbeLength)
         // Similarities to `find`: line 1 = 0.80, line 2 = 0.70, line 3 = 0.0.
         let content = "bbbbaaaaaaaaaaaaaaaa\nbbbbbbaaaaaaaaaaaaaa\nzzzzzzzzzzzzzzzzzzzz\n"
-        guard case .noMatch(let near) = EditMatch.findMatch(find: find, in: content) else {
+        guard case .noMatch(let near, _) = EditMatch.findMatch(find: find, in: content) else {
             Issue.record("expected NoMatch with near-miss candidates")
             return
         }

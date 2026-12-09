@@ -15,8 +15,9 @@ public struct SampleSnippetConfig: Sendable {
     ///
     /// Bounded because the gate feeds every failure back into the same session
     /// as its next turn. Without a ceiling, a generator that cannot satisfy
-    /// the gate would keep being asked; with one, discovery falls back to the
-    /// signatures alone.
+    /// the gate would keep being asked; with one, discovery gives the
+    /// signatures and the note of the attempts
+    /// (``SampleSnippet/exhaustedNote(attempts:lastFailure:)``).
     public static let defaultAttemptLimit = 3
 
     /// The model that writes the snippet.
@@ -100,9 +101,12 @@ public struct SampleSnippetConfig: Sendable {
 ///
 /// ## Never blocking discovery
 ///
-/// A candidate that fails the gate, exhausted attempts, or no matched entries
-/// all yield `nil`, and `searchTools` then answers with the signatures exactly
-/// as it always has. An unvalidated candidate is never returned.
+/// No matched entries yields ``SearchToolsTool/SampleOutcome/absent``, and
+/// `searchTools` then answers with the signatures exactly as it always has.
+/// When the attempts run out, the outcome is a note
+/// (``exhaustedNote(attempts:lastFailure:)``) beside the signatures: the
+/// caller learns that no sample passed, and why. A cut is never silent. An
+/// unvalidated candidate is never returned.
 ///
 /// ## Never hiding a session error
 ///
@@ -119,28 +123,46 @@ enum SampleSnippet {
     ///   - entries: the matched catalog entries the snippet may use — the only
     ///     `tools.*` paths it is allowed to name.
     ///   - config: the model that writes the snippet, and what to check with.
-    /// - Returns: the validated snippet, or `nil` when no candidate passed the
-    ///   gate.
+    /// - Returns: the validated snippet; ``SearchToolsTool/SampleOutcome/absent``
+    ///   when there is no matched entry; or ``SearchToolsTool/SampleOutcome/failed(note:)``
+    ///   with ``exhaustedNote(attempts:lastFailure:)`` when no candidate passed
+    ///   the gate in the attempts.
     /// - Throws: what the generation session throws. The error is not
     ///   changed.
     static func generate(
         forTask task: String,
         over entries: [APISurface.Entry],
         using config: SampleSnippetConfig
-    ) async throws -> String? {
-        guard !entries.isEmpty else { return nil }
+    ) async throws -> SearchToolsTool.SampleOutcome {
+        guard !entries.isEmpty else { return .absent }
         let session = LanguageModelSession(model: config.model, instructions: instructions(over: entries))
+        let attempts = max(1, config.attemptLimit)
         var prompt = openingPrompt(forTask: task)
-        for _ in 0..<max(1, config.attemptLimit) {
+        var lastFailure = ""
+        for _ in 0..<attempts {
             let reply = try await respond(to: prompt, in: session)
             switch await verdict(on: reply, over: entries, using: config) {
             case .accepted(let snippet):
-                return snippet
-            case .rejected(let feedback):
-                prompt = feedback
+                return .snippet(snippet)
+            case .rejected(let rejection):
+                prompt = rejection.feedback
+                lastFailure = rejection.failure
             }
         }
-        return nil
+        return .failed(note: exhaustedNote(attempts: attempts, lastFailure: lastFailure))
+    }
+
+    /// The note of a generation that used each attempt and wrote no snippet
+    /// that passed the gate.
+    ///
+    /// - Parameters:
+    ///   - attempts: the number of attempts that the generation made.
+    ///   - lastFailure: what the gate found in the last candidate.
+    /// - Returns: the note text.
+    static func exhaustedNote(attempts: Int, lastFailure: String) -> String {
+        let counted = CountedNoun.text(attempts, singular: "attempt", plural: "attempts")
+        return "searchTools did not write a sample snippet: no sample passed the check in \(counted); "
+            + "the last failure: \(lastFailure)"
     }
 
     /// The role that the span of each turn of a generation session carries.
@@ -175,9 +197,19 @@ enum SampleSnippet {
         /// The reply carried a snippet that cleared every check.
         case accepted(String)
 
-        /// The reply failed a check; the payload is the feedback to send back
-        /// as the session's next turn.
-        case rejected(String)
+        /// The reply failed a check.
+        case rejected(Rejection)
+    }
+
+    /// A reply that failed a check: what failed, and the turn that asks the
+    /// session to repair it.
+    private struct Rejection: Sendable {
+        /// What failed, for the note of a generation that runs out of
+        /// attempts.
+        let failure: String
+
+        /// The failure and the repair instruction: the session's next turn.
+        let feedback: String
     }
 
     /// Runs the whole gate over one generator reply.
@@ -198,18 +230,18 @@ enum SampleSnippet {
         using config: SampleSnippetConfig
     ) async -> Verdict {
         guard let snippet = fencedBlock(in: reply) else {
-            return .rejected(missingFenceFeedback)
+            return .rejected(Rejection(failure: missingFenceFailure, feedback: missingFenceFeedback))
         }
         do {
             try config.interpreter.checkSyntax(of: snippet)
         } catch {
-            return .rejected(syntaxFeedback(describing: error))
+            return .rejected(syntaxRejection(describing: error))
         }
         let matchedPaths = entries.map(\.path)
         let known = Set(matchedPaths)
         let invented = UnknownToolHint.referencedToolPaths(in: snippet).first { !known.contains($0) }
         if let invented {
-            return .rejected(unknownPathFeedback(named: invented, matchedPaths: matchedPaths))
+            return .rejected(unknownPathRejection(named: invented, matchedPaths: matchedPaths))
         }
         let usageFailure = await TypedMockDryRun.apiUsageFailure(
             in: snippet,
@@ -217,7 +249,7 @@ enum SampleSnippet {
             using: config.interpreter
         )
         if let usageFailure {
-            return .rejected(apiUsageFeedback(describing: usageFailure))
+            return .rejected(apiUsageRejection(describing: usageFailure))
         }
         return .accepted(snippet)
     }
@@ -322,40 +354,51 @@ enum SampleSnippet {
 
     // MARK: - The four feedback messages
 
+    /// The instruction that closes the feedback of a failure the session
+    /// repairs in place.
+    private static let fixInstruction = "Fix it. \(envelope)"
+
+    /// What failed when a reply carried no fenced code block.
+    static let missingFenceFailure = "The reply had no fenced code block."
+
     /// Feedback for a reply that carried no fenced code block.
     private static let missingFenceFeedback = "Your reply had no fenced code block. \(envelope)"
 
-    /// Feedback for a candidate that does not parse — the engine's own message
-    /// verbatim, including the line it blames, because that is the most
-    /// specific thing anyone knows about the failure.
+    /// The rejection of a candidate that does not parse — the engine's own
+    /// message verbatim, including the line it blames, because that is the
+    /// most specific thing anyone knows about the failure.
     ///
     /// - Parameter error: the error `Interpreter.checkSyntax(of:)` threw.
-    /// - Returns: the feedback text.
-    private static func syntaxFeedback(describing error: any Error) -> String {
+    /// - Returns: the failure and its feedback.
+    private static func syntaxRejection(describing error: any Error) -> Rejection {
         let reported = (error as? InterpreterError)?.description ?? String(describing: error)
-        return "That snippet does not parse. JavaScript reported: \(reported) Fix it. \(envelope)"
+        let failure = "That snippet does not parse. JavaScript reported: \(reported)"
+        return Rejection(failure: failure, feedback: "\(failure) \(fixInstruction)")
     }
 
-    /// Feedback for a candidate naming a `tools.*` path outside the matched
-    /// set, naming every path that does exist.
+    /// The rejection of a candidate naming a `tools.*` path outside the
+    /// matched set; the feedback names every path that does exist.
     ///
     /// - Parameters:
     ///   - invented: the path the candidate named, without its `tools.` prefix.
     ///   - matchedPaths: every matched entry's path, in catalog order.
-    /// - Returns: the feedback text.
-    private static func unknownPathFeedback(named invented: String, matchedPaths: [String]) -> String {
+    /// - Returns: the failure and its feedback.
+    private static func unknownPathRejection(named invented: String, matchedPaths: [String]) -> Rejection {
         let available = matchedPaths.map { "tools.\($0)" }.joined(separator: ", ")
-        return "That snippet calls tools.\(invented), which \(UnknownToolHint.missingPathPhrase). "
-            + "These are the only paths that exist: \(available). Rewrite it using those. \(envelope)"
+        let failure = "That snippet calls tools.\(invented), which \(UnknownToolHint.missingPathPhrase)."
+        return Rejection(
+            failure: failure,
+            feedback: "\(failure) These are the only paths that exist: \(available). Rewrite it using those. "
+                + envelope)
     }
 
-    /// Feedback for a candidate that threw when its calls were checked against
-    /// the declared signatures — the thrown message verbatim.
+    /// The rejection of a candidate that threw when its calls were checked
+    /// against the declared signatures — the thrown message verbatim.
     ///
     /// - Parameter failure: the message `TypedMockDryRun` reported.
-    /// - Returns: the feedback text.
-    private static func apiUsageFeedback(describing failure: String) -> String {
-        "That snippet failed when its calls were checked against the declared signatures: "
-            + "\(failure) Fix it. \(envelope)"
+    /// - Returns: the failure and its feedback.
+    private static func apiUsageRejection(describing failure: String) -> Rejection {
+        let described = "That snippet failed when its calls were checked against the declared signatures: \(failure)"
+        return Rejection(failure: described, feedback: "\(described) \(fixInstruction)")
     }
 }
