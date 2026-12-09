@@ -129,6 +129,14 @@ struct FilesGraphTreeRoot: Sendable {
         shownRootPath = url.path
     }
 
+    /// Whether the root holds the session folder below it. The path that a
+    /// client sees of an item in the session folder is then relative to the
+    /// session folder, and the path of each other item is absolute, so the
+    /// order of these paths is not the order of the paths below the root.
+    var holdsTheSessionFolder: Bool {
+        !(sessionInRoot?.isEmpty ?? true)
+    }
+
     /// The root for a folder of this root, with the same session folder and the
     /// same host patterns.
     ///
