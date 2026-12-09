@@ -14,8 +14,10 @@ import CoreServices
 import FolderWatch
 import FolderWatchTestSupport
 import Foundation
+import FoundationModels
 import FoundationModelsExtras
 import GraphQL
+import Logging
 import TelemetryTestSupport
 import Testing
 
@@ -157,12 +159,15 @@ struct FilesGraphChangesTests {
 
         /// Makes the endpoint.
         ///
-        /// - Parameter service: The fake FSEvents service. The default
-        ///   writes each marker and gives no event.
-        init(service: GivenFolderEvents = GivenFolderEvents()) {
+        /// - Parameters:
+        ///   - service: The fake FSEvents service. The default writes each
+        ///     marker and gives no event.
+        ///   - batchLogger: The logger of the reads that the batches start,
+        ///     or `nil` for the logger of the library.
+        init(service: GivenFolderEvents = GivenFolderEvents(), batchLogger: Logger? = nil) {
             self.service = service
             watcher = FolderWatcher(events: service, clock: GivenClock())
-            graph = FilesGraph(context: setup.context, watcher: watcher)
+            graph = FilesGraph(context: setup.context, watcher: watcher, batchLogger: batchLogger)
         }
 
         /// The URL of a path in the session folder.
@@ -216,10 +221,11 @@ struct FilesGraphChangesTests {
     /// for that stream. Then the case gives a real event of a file.
     @Test("a refused marker goes to the log one time, also at a new stream, and the events of the folder still come")
     func aRefusedMarkerIsLoggedOneTime() async throws {
-        let watch = GivenWatch(service: GivenFolderEvents(refusingMarkersWith: FolderMarkerFailure(code: EPERM)))
+        let service = GivenFolderEvents(refusingMarkersWith: FolderMarkerFailure(code: EPERM))
         let other = FilesGraphTests.Setup().root
 
-        let (records, change) = try await TelemetryCapture.run(forbidding: []) { context in
+        let (root, records, change) = try await TelemetryCapture.run(forbidding: []) { context in
+            let watch = GivenWatch(service: service, batchLogger: context.logger)
             let cursor = try await GraphQLReply.cursor(of: watch.graph)
             var iterator = try await Self.subscribe(to: watch.graph, after: cursor).makeAsyncIterator()
             _ = await watch.service.nextMarker()
@@ -230,12 +236,11 @@ struct FilesGraphChangesTests {
             watch.service.give(changeAt: watch.url("new.txt"))
             let change = try await Self.nextChange(of: &iterator)
             withExtendedLifetime(otherWatch) {}
-            return (LogReadback.records(.filesFolderNotWatched, in: context), change)
+            return (watch.setup.root, LogReadback.records(.filesFolderNotWatched, in: context), change)
         }
 
-        #expect(watch.service.startedPaths.count == 2)
-        #expect(
-            watch.service.markerPaths.filter { $0 == FolderWatcher.eventPath(of: watch.setup.root) }.count == 2)
+        #expect(service.startedPaths.count == 2)
+        #expect(service.markerPaths.filter { $0 == FolderWatcher.eventPath(of: root) }.count == 2)
         #expect(change["added"] as? [String] == ["new.txt"])
         #expect(records.map(\.level) == [.warning])
         #expect(
@@ -291,5 +296,93 @@ struct FilesGraphChangesTests {
         let change = try await Self.nextChange(of: &iterator)
 
         #expect(change["added"] as? [String] == ["b.txt"])
+    }
+
+    // MARK: - The watcher of the host, the logger and the one waiting read
+
+    @Test("withFiles watches the session folder with the folder watcher that the host gives")
+    func theHostWatcherIsUsed() async throws {
+        let root = FilesGraphTests.Setup().root
+        let service = GivenFolderEvents()
+        let registry = try MultiTool.Builder(mode: .open)
+            .withFiles(root: root, folderWatcher: FolderWatcher(events: service, clock: GivenClock()))
+            .buildRegistry()
+        let tool: any Tool = MultiTool(registry: registry)
+        let endpoint = try #require((tool as? any GraphQLEndpointTool)?.graphQLEndpoints.first)
+
+        _ = try await GraphQLReply.cursor(of: endpoint)
+
+        #expect(service.startedPaths == [[FolderWatcher.eventPath(of: root)]])
+    }
+
+    /// The first call binds the logger of its capture, as a `runCode` call
+    /// does. After its end, a new stream refuses the marker, and the read of
+    /// that batch logs.
+    @Test("a read of a batch after the end of the first call does not log to the logger of that call")
+    func aLaterReadDoesNotLogToTheFirstCall() async throws {
+        let watch = GivenWatch()
+        let other = FilesGraphTests.Setup().root
+        let (first, cursor) = try await TelemetryCapture.run(forbidding: []) { context in
+            let cursor = try await MultitoolTelemetry.$boundLogger.withValue(context.logger) {
+                try await GraphQLReply.cursor(of: watch.graph)
+            }
+            _ = await watch.service.nextMarker()
+            return (context, cursor)
+        }
+        var iterator = try await Self.subscribe(to: watch.graph, after: cursor).makeAsyncIterator()
+
+        watch.service.refuseMarkers(with: FolderMarkerFailure(code: EPERM))
+        let otherWatch = try await watch.watcher.watch(other)
+        _ = await watch.service.nextMarker()
+        _ = await watch.service.nextMarker()
+        try watch.setup.write("new.txt")
+        watch.service.give(changeAt: watch.url("new.txt"))
+        let change = try await Self.nextChange(of: &iterator)
+        withExtendedLifetime(otherWatch) {}
+
+        #expect(change["added"] as? [String] == ["new.txt"])
+        #expect(LogReadback.records(.filesFolderNotWatched, in: first).isEmpty)
+    }
+
+    /// A mutation holds the line, so the read of the first batch waits. Five
+    /// more batches come in that time. A refused marker of a new stream comes
+    /// last, and its log record tells that the reader took each batch before
+    /// it. Then the mutation ends.
+    @Test("many batches while a read of a batch waits give exactly one more read")
+    func manyBatchesGiveOneRead() async throws {
+        let service = GivenFolderEvents()
+        let other = FilesGraphTests.Setup().root
+
+        let reads = try await TelemetryCapture.run(forbidding: []) { context in
+            let watch = GivenWatch(service: service, batchLogger: context.logger)
+            _ = try await GraphQLReply.cursor(of: watch.graph)
+            _ = await service.nextMarker()
+            let gate = FolderWatchTestSupport.TestGate()
+            let (held, release) = AsyncStream.makeStream(of: Void.self)
+            let changes = watch.graph.changes
+            let write = Task {
+                try await changes.record {
+                    gate.recordArrival()
+                    for await _ in held {}
+                }
+            }
+            await gate.waitForArrival()
+
+            try watch.setup.write("a.txt")
+            for _ in 0..<5 {
+                service.give(changeAt: watch.url("a.txt"))
+            }
+            service.refuseMarkers(with: FolderMarkerFailure(code: EPERM))
+            let otherWatch = try await watch.watcher.watch(other)
+            await context.wait { LogReadback.records(.filesFolderNotWatched, in: $0).count == 1 }
+            release.finish()
+            try await write.value
+            await watch.graph.changes.rescan()
+            withExtendedLifetime(otherWatch) {}
+            return await watch.graph.changes.batchReadCount
+        }
+
+        #expect(reads == 1)
+        #expect(service.startedPaths.count == 2)
     }
 }

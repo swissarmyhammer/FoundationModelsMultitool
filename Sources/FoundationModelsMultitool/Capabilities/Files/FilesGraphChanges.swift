@@ -8,7 +8,14 @@
 // before. One change holds the paths that the read added, changed and
 // removed. A read that finds no difference, for example after a change in an
 // ignored folder, records no change. The reads run one after the other, so
-// each read compares with the read before it.
+// each read compares with the read before it. A batch that comes while a
+// read of a batch waits for its turn starts no read of its own: the read that
+// waits starts after it, so it finds its change. Thus a long copy or checkout
+// gives at most one read that waits.
+//
+// The reads of the batches run in a task with no task-local value of a
+// caller, and log with their own logger. Thus no later read logs to the call
+// that started the feed.
 //
 // The stream of the session folder is "not proved" until the marker of the
 // folder proves it. Then the batch `.live` comes, and its read finds each
@@ -33,6 +40,7 @@ import Foundation
 import FoundationModelsExtras
 import Graphiti
 import GraphQL
+import Logging
 
 // MARK: - The change feed
 
@@ -57,11 +65,14 @@ final class FilesGraphChangeFeed: Sendable {
     ///   - context: The file context of the files capability.
     ///   - watcher: The folder watcher that watches the session folder, or
     ///     `nil` for no watch of the disk.
+    ///   - batchLogger: The logger of the reads that the batches of the watch
+    ///     start, or `nil` for the logger of the library.
     ///   - capacity: The number of the newest changes that the log keeps.
-    init(context: FileContext, watcher: FolderWatcher?, capacity: Int) {
+    init(context: FileContext, watcher: FolderWatcher?, batchLogger: Logger?, capacity: Int) {
         log = ChangeLog<ChangedIDs>(capacity: capacity)
         tree = FilesGraphTreeState(
-            root: context.root, excludePatterns: context.excludePatterns, log: log, watcher: watcher)
+            root: context.root, excludePatterns: context.excludePatterns, log: log, watcher: watcher,
+            batchLogger: batchLogger)
     }
 
     /// The change log, once the watch runs and the first tree is read.
@@ -85,6 +96,14 @@ final class FilesGraphChangeFeed: Sendable {
             return AsyncThrowingStream { continuation in continuation.finish(throwing: failure) }
         }
         return await log.changes(after: cursor)
+    }
+
+    /// The number of the reads that the batches of the watch started. A test
+    /// reads it to know that many batches gave one read.
+    var batchReadCount: Int {
+        get async {
+            await tree.batchReadCount
+        }
     }
 
     /// Reads the tree again, and records the difference as one change. A
@@ -150,6 +169,18 @@ actor FilesGraphTreeState {
         return failure
     }
 
+    /// The logger of the reads that the batches of the watch start, or `nil`
+    /// for the logger of the library.
+    private let batchLogger: Logger?
+
+    /// `true` while a read that a batch started waits for its turn. A batch
+    /// in that time starts no read of its own.
+    private var isBatchReadWaiting = false
+
+    /// The number of the reads that the batches of the watch started. A test
+    /// reads it to know that many batches gave one read.
+    private(set) var batchReadCount = 0
+
     /// `true` after the log got the record that the session folder is not
     /// watched. The record goes to the log one time for each feed, also when
     /// a new stream of the watcher refuses the marker again.
@@ -174,10 +205,16 @@ actor FilesGraphTreeState {
     ///   - log: The change log.
     ///   - watcher: The folder watcher that watches the session folder, or
     ///     `nil` for no watch of the disk.
-    init(root: URL, excludePatterns: ExcludePatterns, log: ChangeLog<ChangedIDs>, watcher: FolderWatcher?) {
+    ///   - batchLogger: The logger of the reads that the batches of the watch
+    ///     start, or `nil` for the logger of the library.
+    init(
+        root: URL, excludePatterns: ExcludePatterns, log: ChangeLog<ChangedIDs>, watcher: FolderWatcher?,
+        batchLogger: Logger?
+    ) {
         self.root = root
         self.excludePatterns = excludePatterns
         self.log = log
+        self.batchLogger = batchLogger
         watch = watcher.map(WatchState.notStarted) ?? .noWatcher
     }
 
@@ -258,6 +295,10 @@ actor FilesGraphTreeState {
     /// batches. The task holds the state only weakly. The release of the
     /// state cancels the task and releases the watch, which ends its batches.
     ///
+    /// The task is detached, so it has no task-local value of the call that
+    /// started the feed: that call ends, and the task continues for the
+    /// session. The task binds ``batchLogger`` as its logger.
+    ///
     /// - Parameter watcher: The folder watcher.
     /// - Returns: The state of the watch: it runs, or it could not start.
     private func startWatch(with watcher: FolderWatcher) async -> WatchState {
@@ -269,20 +310,27 @@ actor FilesGraphTreeState {
                 .filesWatchNotStarted, level: .error, metadata: MultitoolTelemetry.errorMetadata(of: error))
             return .failed(.watchNotStarted)
         }
-        let reader = Task { [weak self, batches = started.changes] in
-            for await batch in batches {
-                guard let self else {
-                    return
+        let reader = Task.detached { [weak self, batches = started.changes, batchLogger] in
+            await MultitoolTelemetry.$boundLogger.withValue(batchLogger) {
+                for await batch in batches {
+                    guard let self else {
+                        return
+                    }
+                    await self.take(batch)
                 }
-                await self.take(batch)
             }
         }
         return .watching(started, reader: reader)
     }
 
-    /// Takes one batch of the watch: it reads the tree again, and records the
-    /// difference as one change. The feed reads no path of the batch, so each
-    /// reason of a compare gives the same full read.
+    /// Takes one batch of the watch: it puts a read of the tree in the line,
+    /// and the read records the difference as one change. The feed reads no
+    /// path of the batch, so each reason of a compare gives the same full
+    /// read. When a read of a batch waits for its turn already, the batch
+    /// puts no read in the line: that read starts after the batch.
+    ///
+    /// The call does not wait for the read, so the next batch can come while
+    /// the read waits.
     ///
     /// A refused marker goes to the log one time: no proof can come, so the
     /// session folder is "not watched". Its events still come.
@@ -295,7 +343,18 @@ actor FilesGraphTreeState {
                 .filesFolderNotWatched, level: .warning,
                 metadata: [MultitoolTelemetry.LogMetadataKey.posixCode.rawValue: "\(failure.code)"])
         }
-        await rescan()
+        guard !isBatchReadWaiting else {
+            return
+        }
+        isBatchReadWaiting = true
+        _ = await takeTurn { await self.startBatchRead() }
+    }
+
+    /// Records that the read of a batch starts: a later batch puts a new read
+    /// in the line.
+    private func startBatchRead() {
+        isBatchReadWaiting = false
+        batchReadCount += 1
     }
 
     /// Reads the tree, and appends the difference from the last read to the

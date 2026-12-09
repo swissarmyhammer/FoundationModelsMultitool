@@ -17,6 +17,7 @@ import FolderWatch
 import Foundation
 import FoundationModelsExtras
 import GraphQL
+import Logging
 
 /// The `files` GraphQL endpoint: the file tree, one file, the diffs and the
 /// changes of the session folder, over one ``FilesCapability``.
@@ -92,11 +93,13 @@ public struct FilesGraph: GraphQLEndpoint {
     /// The root resolver over the file context.
     private let resolver: FilesGraphResolver
 
-    /// The folder watcher of the `files` endpoints of this package: one for
-    /// the process. Each endpoint watches its session folder with it, so the
-    /// process has one FSEvents stream for all session folders
-    /// (FolderWatch, "One watcher for each process").
-    static let processWatcher = FolderWatcher()
+    /// The folder watcher of the `files` endpoints of this package when the
+    /// host gives none: one for the process. Each such endpoint watches its
+    /// session folder with it, so these endpoints have one FSEvents stream
+    /// for all session folders (FolderWatch, "One watcher for each process").
+    /// It is the default value of the `folderWatcher` parameter of
+    /// ``FilesCapability`` and `withFiles`, so it is `@usableFromInline`.
+    @usableFromInline static let processWatcher = FolderWatcher()
 
     /// The change feed of the session folder, which the watch of the disk
     /// feeds.
@@ -113,9 +116,13 @@ public struct FilesGraph: GraphQLEndpoint {
     ///   - watcher: The folder watcher that watches the session folder, or
     ///     `nil` for no watch of the disk. The default is
     ///     ``processWatcher``.
-    init(context: FileContext, watcher: FolderWatcher? = FilesGraph.processWatcher) {
+    ///   - batchLogger: The logger of the reads that the batches of the watch
+    ///     start, or `nil` for the logger of the library. A test gives the
+    ///     logger of its capture.
+    init(context: FileContext, watcher: FolderWatcher? = FilesGraph.processWatcher, batchLogger: Logger? = nil) {
         resolver = FilesGraphResolver(context: context)
-        changes = FilesGraphChangeFeed(context: context, watcher: watcher, capacity: Self.changeLogCapacity)
+        changes = FilesGraphChangeFeed(
+            context: context, watcher: watcher, batchLogger: batchLogger, capacity: Self.changeLogCapacity)
         fieldMarks = .none
         fieldMarks = Self.marks(of: group(marks: .none))
     }
