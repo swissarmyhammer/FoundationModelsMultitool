@@ -277,7 +277,7 @@ import Testing
 
     /// The visiting walk applies the acceptance predicate against the
     /// walk-relative path and gives each kept file to the visitor, with its
-    /// session-relative path, and keeps no list of its own.
+    /// session-relative path.
     @Test func walkAndVisitGivesEachAcceptedFileToTheVisitor() async throws {
         let (root, _, nestedFile) = try Self.makeTree()
         var visited: [String] = []

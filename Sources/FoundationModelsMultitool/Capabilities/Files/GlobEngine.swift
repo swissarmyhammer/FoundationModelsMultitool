@@ -131,20 +131,40 @@ struct GlobEngine: Sendable {
             pattern: pattern, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore)
         return await Self.prepare(pattern: pattern, path: path, page: page, list: list, in: context)
             .resolveAsync(corrective: GlobOutput.corrective) { prepared in
-                var heap = GlobPageHeap(request: prepared.request)
-                await Self.collectMatches(
-                    into: &heap,
-                    compiled: prepared.compiled,
-                    caseSensitive: caseSensitive,
-                    respectGitIgnore: respectGitIgnore,
-                    excludePatterns: context.excludePatterns,
-                    walkRoot: prepared.walkRoot,
-                    sessionRoot: FileWalker.canonicalDirectory(context.root),
-                    roots: context.pathGuard.allWorkspaceRoots
-                )
-
-                return Self.cut(heap, pattern: pattern, list: list)
+                await Self.page(pattern: pattern, request: prepared.request, list: list) { heap in
+                    await Self.collectMatches(
+                        into: &heap,
+                        compiled: prepared.compiled,
+                        caseSensitive: caseSensitive,
+                        respectGitIgnore: respectGitIgnore,
+                        excludePatterns: context.excludePatterns,
+                        walkRoot: prepared.walkRoot,
+                        sessionRoot: FileWalker.canonicalDirectory(context.root),
+                        roots: context.pathGuard.allWorkspaceRoots
+                    )
+                }
             }
+    }
+
+    /// Gives one page of the matches that a listing offers.
+    ///
+    /// The listing offers each match to a ``GlobPageHeap``, which keeps only
+    /// the best matches past the cursor of the page. The walk of
+    /// ``run(pattern:path:caseSensitive:respectGitIgnore:page:in:)`` is the
+    /// listing of a search; a test can give a fake listing.
+    ///
+    /// - Parameters:
+    ///   - pattern: the glob pattern of the search.
+    ///   - request: the size of the page and the cursor of the page before.
+    ///   - list: the identity of the list, which the cursor must name.
+    ///   - listing: offers each match to the heap that it gets.
+    /// - Returns: the page, or the correction of a cursor that does not fit the list.
+    static func page(
+        pattern: String, request: PageRequest, list: PageList, listing: (inout GlobPageHeap) async -> Void
+    ) async -> GlobOutput {
+        var heap = GlobPageHeap(request: request)
+        await listing(&heap)
+        return cut(heap, pattern: pattern, list: list)
     }
 
     // MARK: Pages

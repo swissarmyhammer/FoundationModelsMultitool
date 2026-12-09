@@ -26,11 +26,11 @@ import FoundationModelsExtras
 /// time.
 struct GlobPageHeap {
     /// The size of the page and the cursor of the page before.
-    let request: PageRequest
+    private let request: PageRequest
 
     /// The most matches that the heap keeps: the page size plus one, or
     /// `Int.max` for a page size of `Int.max`.
-    let capacity: Int
+    private let capacity: Int
 
     /// The number of matches of the whole list, before and after the cursor.
     private(set) var total = 0
@@ -143,9 +143,11 @@ struct GlobPageHeap {
     private mutating func siftDown(from start: Int) {
         var index = start
         while true {
-            let smallest = (1...Self.childCount).map { offset in Self.childCount * index + offset }
-                .filter { child in child < kept.count }
-                .reduce(index) { best, child in kept[child].rank < kept[best].rank ? child : best }
+            var smallest = index
+            for child in Self.childCount * index + 1...Self.childCount * index + Self.childCount
+            where child < kept.count && kept[child].rank < kept[smallest].rank {
+                smallest = child
+            }
             guard smallest != index else { return }
             kept.swapAt(index, smallest)
             index = smallest
@@ -156,6 +158,11 @@ struct GlobPageHeap {
 extension PageOrderValue {
     /// Whether the value is an integer, the kind of the order value of a
     /// glob match.
+    ///
+    /// `ListPaging.page` compares the kinds of two values with
+    /// `hasSameKind(as:)`, but Extras keeps that function internal, thus this
+    /// module cannot call it. The glob list has one kind of value only, so
+    /// this check of the one kind gives the same answer.
     fileprivate var isInteger: Bool {
         if case .integer = self { return true }
         return false

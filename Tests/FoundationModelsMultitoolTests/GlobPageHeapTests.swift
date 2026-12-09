@@ -86,6 +86,10 @@ import Testing
     /// small range gives many matches with one modification time.
     private static let latestMilliseconds: Int64 = 6
 
+    /// A modification time before the earliest time of a random match (0),
+    /// thus a cursor of it comes after each match of the page order.
+    private static let beforeEachMilliseconds: Int64 = -1
+
     /// The largest small page size of the comparison.
     private static let largestSmallPage = 8
 
@@ -233,9 +237,11 @@ import Testing
         let ofMatches = matches.map { match in
             cursorText(id: match.resultPath, value: .integer(match.modificationMilliseconds))
         }
-        return [nil, between, cursorText(id: "", value: .integer(-1)), cursorText(id: "a.txt", value: .text("a")),
-            cursorText(id: "a.txt", value: nil),
-            cursorText(id: "a.txt", value: .integer(0), list: otherList)] + ofMatches
+        let pastEachMatch = cursorText(id: "", value: .integer(beforeEachMilliseconds))
+        let ofText = cursorText(id: "a.txt", value: .text("a"))
+        let ofNoValue = cursorText(id: "a.txt", value: nil)
+        let ofOtherList = cursorText(id: "a.txt", value: .integer(latestMilliseconds), list: otherList)
+        return [nil, between, pastEachMatch, ofText, ofNoValue, ofOtherList] + ofMatches
     }
 
     // MARK: Comparison with the reference
@@ -306,21 +312,24 @@ import Testing
 
     // MARK: The memory of a page
 
-    /// A fake file lister that offers its matches to a page one at a time and
-    /// counts the most matches that the page holds at one time.
+    /// A fake file lister that the glob engine pages through: it offers its
+    /// matches to the page one at a time and counts the most matches that the
+    /// page holds at one time.
     private struct CountingLister {
         /// The matches of the listing, in the walk order.
         let matches: [GlobEngine.Match]
 
-        /// Offers each match to a page and gives the most matches that the
-        /// page held after one offer.
+        /// The most matches that the page held after one offer.
+        private(set) var peakHeld = 0
+
+        /// Offers each match to a page, and counts the matches that the page
+        /// holds after each offer.
         ///
         /// - Parameter heap: the page that keeps the best matches.
-        /// - Returns: the most matches that the page held at one time.
-        func peakHeld(by heap: inout GlobPageHeap) -> Int {
-            matches.reduce(0) { peak, match in
+        mutating func list(into heap: inout GlobPageHeap) {
+            for match in matches {
                 heap.offer(match)
-                return max(peak, heap.heldCount)
+                peakHeld = max(peakHeld, heap.heldCount)
             }
         }
     }
@@ -334,18 +343,20 @@ import Testing
 
     /// One page holds at most `first` + 1 matches at any time, whatever the
     /// number of matches of the walk.
-    @Test func onePageHoldsAtMostFirstPlusOneMatches() throws {
+    @Test func onePageHoldsAtMostFirstPlusOneMatches() async throws {
         var generator = SplitMix64(seed: Self.seed)
-        let lister = CountingLister(
+        var lister = CountingLister(
             matches: (0..<Self.countedMatchCount).map { index in
                 GlobEngine.Match(
                     resultPath: "f\(index).txt",
                     modificationMilliseconds: Int64.random(in: 0...Self.latestMilliseconds, using: &generator))
             })
-        var heap = GlobPageHeap(request: try PageRequest(size: Self.countedPageSize, cursor: nil))
+        let request = try PageRequest(size: Self.countedPageSize, cursor: nil)
 
-        let peak = lister.peakHeld(by: &heap)
+        _ = await GlobEngine.page(pattern: Self.pattern, request: request, list: Self.list) { heap in
+            lister.list(into: &heap)
+        }
 
-        #expect(peak == Self.countedPageSize + 1)
+        #expect(lister.peakHeld == Self.countedPageSize + 1)
     }
 }
