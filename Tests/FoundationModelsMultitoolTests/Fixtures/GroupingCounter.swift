@@ -40,11 +40,20 @@ enum GroupingCounter: Sendable, CustomTestStringConvertible {
         .bytes(usualSize), .characters(usualSize),
     ]
 
-    /// The bytes of the letters and the digits.
-    private static let wordRanges = [
-        UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
-        UInt8(ascii: "a")...UInt8(ascii: "z"),
-    ]
+    /// Tells if a byte is a letter or a digit of ASCII.
+    ///
+    /// The function compares the byte with the bounds. It calls no generic
+    /// function: a debug build looks up the type of each generic call, and a
+    /// count of a long text calls this function for each byte. Many tests at
+    /// the same time then wait on the type lookups of the runtime.
+    ///
+    /// - Parameter unit: The byte.
+    /// - Returns: `true` for a letter or a digit.
+    private static func isWord(_ unit: UInt8) -> Bool {
+        (unit >= UInt8(ascii: "0") && unit <= UInt8(ascii: "9"))
+            || (unit >= UInt8(ascii: "A") && unit <= UInt8(ascii: "Z"))
+            || (unit >= UInt8(ascii: "a") && unit <= UInt8(ascii: "z"))
+    }
 
     var testDescription: String { "\(self)" }
 
@@ -67,7 +76,7 @@ enum GroupingCounter: Sendable, CustomTestStringConvertible {
             var length = 0
             var lastIsWord: Bool?
             for unit in text.utf8 {
-                let isWord = Self.wordRanges.contains { $0.contains(unit) }
+                let isWord = Self.isWord(unit)
                 if isWord != lastIsWord || length == size {
                     (tokens, length) = (tokens + 1, 0)
                 }
