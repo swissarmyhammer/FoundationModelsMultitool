@@ -47,7 +47,7 @@ struct ComposedGraphQLDoctorTests {
         RealGroup(name: FilesGraph.endpointName, scope: .sessionFolder, version: "1"),
         RealGroup(name: GitGraph.endpointName, scope: .sessionFolder, version: "1"),
         RealGroup(name: MCPServersGraph.endpointName, scope: .server, version: "3"),
-        RealGroup(name: SessionsGraph.endpointName, scope: .server, version: "4"),
+        RealGroup(name: SessionsGraph.endpointName, scope: .server, version: "5"),
         RealGroup(name: SnapshotsGraph.endpointName, scope: .server, version: "1"),
     ]
 
@@ -57,7 +57,7 @@ struct ComposedGraphQLDoctorTests {
         + #"{"name":"files","owner":"FoundationModelsMultitool","scope":"sessionFolder","version":"1"},"#
         + #"{"name":"git","owner":"FoundationModelsMultitool","scope":"sessionFolder","version":"1"},"#
         + #"{"name":"mcpServers","owner":"FoundationModelsMultitool","scope":"server","version":"3"},"#
-        + #"{"name":"sessions","owner":"FoundationModelsMultitool","scope":"server","version":"4"},"#
+        + #"{"name":"sessions","owner":"FoundationModelsMultitool","scope":"server","version":"5"},"#
         + #"{"name":"snapshots","owner":"FoundationModelsMultitool","scope":"server","version":"1"}]"#
 
     /// A group that the host left out, with its reason.
