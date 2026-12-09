@@ -26,12 +26,13 @@ extension SessionsGraph {
     /// The root query fields of the endpoint that are not standard. A field
     /// with a verb and a noun declares the operation of the tool that does
     /// its work. Each other field is not a verb and a noun, and keeps its
-    /// name: `inbox` and `message` read messages and mark none read.
+    /// name: `inbox`, `message` and `messages` read messages and mark none read.
     static let extraQueryFields: [GraphQLCatalogGroup.ExtraField] = [
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "sessionPage"),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "share", verb: ShowShare.verb, noun: ShowShare.noun),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "inbox"),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "message"),
+        GraphQLCatalogGroup.ExtraField(root: .query, packageField: "messages"),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "pinnedSessions"),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "recentSessions"),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "unreadableFolders"),

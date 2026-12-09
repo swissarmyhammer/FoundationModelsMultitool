@@ -32,6 +32,7 @@ struct SessionsGroupTests {
     private static let extraFields = GraphQLCatalogGroup.Fields(
         query: [
             "sessionPage": "sessionPage", "share": "share", "inbox": "inbox", "message": "message",
+            "messages": "messages",
             "pinnedSessions": "pinnedSessions", "recentSessions": "recentSessions",
             "unreadableFolders": "unreadableFolders", "externalSessions": "externalSessions",
             "externalSessionCounts": "externalSessionCounts",
