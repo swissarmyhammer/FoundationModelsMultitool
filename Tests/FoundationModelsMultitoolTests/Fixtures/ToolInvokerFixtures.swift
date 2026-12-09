@@ -153,3 +153,28 @@ struct CountedTool: Tool {
         EchoOutput(value: String(arguments.ratings.count))
     }
 }
+
+// MARK: - `OpChoiceTool` — an `op` enum on a tool that does not describe operations
+//
+// `ToolInvoker` skips the enum check of `op` only for a tool that describes
+// its operations, because the resolver of such a tool reads more forms than
+// the enum lists. This tool has an `op` property with an enum and no
+// resolver, thus the enum check of `op` stays.
+
+/// `OpChoiceTool`'s arguments: one required `op` with two allowed values.
+@Generable
+struct OpChoiceArguments {
+    @Guide(description: "The thing to do.", .anyOf(["start", "stop"]))
+    var op: String
+}
+
+/// A `Tool` that is not `OperationDescribing` and has an `op` enum. It echoes
+/// the `op` that it received.
+struct OpChoiceTool: Tool {
+    let name = "opChoiceTool"
+    let description = "Echoes the op it receives."
+
+    func call(arguments: OpChoiceArguments) async throws -> EchoOutput {
+        EchoOutput(value: arguments.op)
+    }
+}
