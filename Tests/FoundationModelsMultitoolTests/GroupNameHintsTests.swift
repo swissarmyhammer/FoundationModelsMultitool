@@ -229,8 +229,22 @@ struct GroupNameHintsTests {
             "errors: \(response.errors ?? [])")
     }
 
-    @Test("the gate on the composed endpoint refuses a document that does not parse with GATE_CANNOT_CHECK")
-    func aDocumentThatDoesNotParseCannotBeChecked() async throws {
+    @Test("the gate on the composed endpoint refuses a document that cannot run with GATE_CANNOT_CHECK")
+    func aDocumentThatCannotRunCannotBeChecked() async throws {
+        let setup = SessionsSetup()
+        let composed = try setup.composed()
+
+        let denial = await GraphQLGate.check(
+            query: #"mutation { sessions { trash(input: {id: "\#(setup.id)"}) { id } } }"#, variables: [:],
+            operationName: "Missing", endpoint: composed, viewer: Self.clientViewer, checks: [],
+            refusesUnknownCaller: true,
+            nameHints: GraphQLCatalogGroup.composedNameHints(of: [setup.package.catalogGroup]))
+
+        #expect(denial?.code == GraphQLFieldDenial.cannotCheckCode)
+    }
+
+    @Test("the gate on the composed endpoint refuses a document that does not parse with GRAPHQL_PARSE_FAILED")
+    func aDocumentThatDoesNotParseIsAParseFailure() async throws {
         let setup = SessionsSetup()
         let composed = try setup.composed()
 
@@ -239,7 +253,7 @@ struct GroupNameHintsTests {
             viewer: Self.clientViewer, checks: [], refusesUnknownCaller: true,
             nameHints: GraphQLCatalogGroup.composedNameHints(of: [setup.package.catalogGroup]))
 
-        #expect(denial?.code == GraphQLFieldDenial.cannotCheckCode)
+        #expect(denial?.code == GraphQLToolkitError.graphQLParseFailed(detail: "").code)
     }
 
     @Test("sah { sessions { trash } }, the exact name, runs with the hints of the group")

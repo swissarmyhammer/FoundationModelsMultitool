@@ -400,11 +400,13 @@ public final class SessionsGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
-    /// A wrong name fails, and its correction gives the real name of a
-    /// name hint of the endpoint (``nameHints``).
-    ///
-    /// A mutation of a call with no viewer and no `ToolContext` has no known
-    /// origin, and gives `UNKNOWN_CALLER` (``unknownCallerRefusal(query:variables:operationName:viewer:nameHints:)``).
+    /// The gate runs at the door for each call, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:)``):
+    /// a mutation of a call with no viewer and no `ToolContext` has no known
+    /// origin, and gives `UNKNOWN_CALLER`; a document that does not parse,
+    /// does not validate or cannot run never reaches the engine. A wrong
+    /// name gets its correction with the real name of a name hint of the
+    /// endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -418,7 +420,7 @@ public final class SessionsGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         let hints = nameHints.package
-        if let refusal = try await unknownCallerRefusal(
+        if let refusal = try await gateRefusal(
             query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints)
         {
             return refusal
