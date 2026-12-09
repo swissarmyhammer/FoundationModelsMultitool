@@ -421,22 +421,21 @@ extension Execute {
     private func report(
         of request: ShellRunner.Request, in context: ToolContext?, note: String? = nil
     ) async throws -> String {
-        // The lease opens before the spawn, and it ends after the terminal
-        // event, on each path. See ``shellCommandLease(of:in:)``.
-        let lease = Self.shellCommandLease(of: request, in: context)
+        // The lease opens before the spawn, and it ends when the call ends,
+        // on each path: after the terminal event, and on a throw or a
+        // correction. See ``ShellCommandLease``.
+        let lease = context.map { ShellCommandLease(of: request.completionToken, in: $0) }
         defer { lease?.end() }
         let stream = ShellOutputChunkStream()
         var running = runner
         running.callerOutputChunkStream = stream
         let clock = runner.clock
         let pump = Task { await Self.reportOutput(of: stream, to: context, on: clock) }
-        let heartbeat = Task { await Self.reportHeartbeat(of: request.command, to: context, on: clock) }
 
         let ended: ShellRunner.Outcome
         do {
             ended = try await running.run(request)
         } catch {
-            heartbeat.cancel()
             stream.finish()
             await pump.value
             if ShellRunner.isArgumentListTooLong(error) {
@@ -444,7 +443,6 @@ extension Execute {
             }
             throw error
         }
-        heartbeat.cancel()
         stream.finish()
         await pump.value
 
@@ -487,35 +485,6 @@ extension Execute {
         return .int(ended.exitCode)
     }
 
-    /// Begins the ``FoundationModelsExtras/WorkKind/shellCommand`` lease of
-    /// one command in the work registry of the session of `context`, under
-    /// the `commandID` of the command.
-    ///
-    /// A command can live past the call that started it: a mounted call goes
-    /// to the background after its settle period, and the model reads the
-    /// output later with `tools.shell.getLines`. The session has work until
-    /// the process exited and the report settled: the caller ends the lease
-    /// after the terminal event. A cancel or a time limit kills the process
-    /// group, and the run body then ends, thus the lease also ends on those
-    /// paths. The run-plane lease of a background run ends at its settle,
-    /// and a cancel settles the run before the process is reaped. This lease
-    /// stays until the reap.
-    ///
-    /// The lease goes into the registry of the session of `context`. In a
-    /// child session, for example a subagent, that is the registry of the
-    /// child.
-    ///
-    /// - Parameters:
-    ///   - request: The command to run.
-    ///   - context: The session context captured at the start of the call,
-    ///     or `nil` on a bare session, which has no registry.
-    /// - Returns: The lease, or `nil` on a bare session.
-    private static func shellCommandLease(
-        of request: ShellRunner.Request, in context: ToolContext?
-    ) -> BackgroundWork? {
-        context?.beginBackgroundWork(.shellCommand, id: request.completionToken)
-    }
-
     /// Drains the live view of one run, and posts its output as `progress`
     /// events: one event for each collection of chunks, and not one event for
     /// each chunk.
@@ -541,45 +510,6 @@ extension Execute {
             await collector.collect(event)
         }
         await collector.finish()
-    }
-
-    /// The time between two heartbeat events of a run: 30 seconds.
-    ///
-    /// A `runCode` call has no clock unless the host sets
-    /// `MultiToolConfiguration.executionTimeLimit`. When the host sets one,
-    /// this interval sits well inside any sensible no-progress window, thus a
-    /// live command keeps the call that awaits it alive. One event in this
-    /// time costs little in a transcript.
-    static let heartbeatInterval = Duration.seconds(30)
-
-    /// Posts one `progress` event each ``heartbeatInterval`` while the run
-    /// lives, until the caller cancels the task after the run.
-    ///
-    /// Each event names the full first line of the command, as the call
-    /// description does (``CallDescription/firstLine(of:)``): no count of
-    /// characters cuts it, and a client shortens it for its display.
-    ///
-    /// dotask24 django__django-13964 seq 4000: `runtests.py 2>&1 | tail -6`
-    /// printed nothing until its end, and the runCode that awaited it ended
-    /// as "timed out after 120.0 seconds with no progress". A command that
-    /// still runs is not a stalled one. Each event resets the no-progress
-    /// window of the run that holds the call.
-    ///
-    /// - Parameters:
-    ///   - command: The command line of the run.
-    ///   - context: The session context captured at the start of the call, or
-    ///     `nil` on a bare session, where nothing is posted.
-    ///   - clock: The clock the interval sleeps on: the clock of the runner.
-    private static func reportHeartbeat(
-        of command: String, to context: ToolContext?, on clock: any Clock<Duration>
-    ) async {
-        guard let context else { return }
-        let shown = CallDescription.firstLine(of: command)
-        var elapsed = Duration.zero
-        while (try? await clock.sleep(for: heartbeatInterval)) != nil, !Task.isCancelled {
-            elapsed += heartbeatInterval
-            await context.progress("still running after \(elapsed.components.seconds) s: \(shown)")
-        }
     }
 
     /// Posts the one terminal event of a run.
