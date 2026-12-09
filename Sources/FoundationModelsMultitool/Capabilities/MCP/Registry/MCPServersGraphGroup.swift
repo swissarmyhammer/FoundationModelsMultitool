@@ -27,12 +27,13 @@ extension MCPServersGraph {
     /// the tool writes it as `mcp server` (``MCPServerNames/server``). `update`
     /// does the work of `edit`, `enable`, `disable`, `tag` and `untag mcp
     /// server`: its input changes the fields, the switch and the tags. Extras
-    /// gives the standard selections of `update` with these op strings: with
-    /// only `addTags` it is `tag mcp server`, with only `removeTags` it is
-    /// `untag mcp server`, and with only `enabled` it is `enable mcp server`
-    /// or `disable mcp server` by the value. Each other input, for example a
-    /// new url, command, env or headers, or a mix of these fields, gets the
-    /// whole set (fail closed).
+    /// gives the standard selections of `update` with these op strings. With
+    /// `id` (the name of the server, an identity key), `update` with only
+    /// `addTags` is `tag mcp server`, with only `removeTags` it is `untag mcp
+    /// server`, and with only `enabled` it is `enable mcp server` or `disable
+    /// mcp server` by the value. Each other input, for example a new url,
+    /// command, env or headers, or a mix of these fields, gets the whole set
+    /// (fail closed).
     static let markOperations: [String: [String]] = [
         GraphQLCatalogGroup.Standard.list: [ListMCPServers.opString],
         GraphQLCatalogGroup.Standard.show: [ShowMCPServer.opString],
