@@ -9,9 +9,9 @@ import Testing
 /// ``CodeParserPlugin`` is the port of the code plugin of
 /// `../swissarmyhammer/crates/swissarmyhammer-sem/src/parser/plugins/code/`.
 /// ``VueParserPlugin`` is the port of `parser/plugins/vue.rs`. The data
-/// plugins (JSON, YAML, TOML, CSV, Markdown) are the ports of the other files
-/// in `parser/plugins/`. ``FallbackParserPlugin`` cuts a file into
-/// paragraphs.
+/// plugins are the ports of `json.rs`, `yaml.rs`, `toml_plugin.rs`,
+/// `csv_plugin.rs` and `markdown.rs` in `parser/plugins/`.
+/// ``FallbackParserPlugin`` cuts a file into paragraphs.
 ///
 /// Each case in `GitSemanticGoldens/<language>/<case>/` has a before file, an
 /// after file, and the expected JSON. A throwaway Rust program wrote each
