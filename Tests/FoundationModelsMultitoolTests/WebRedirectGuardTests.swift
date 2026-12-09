@@ -99,12 +99,14 @@ struct WebRedirectGuardTests {
             Self.hopURL(0): .redirect(location: #require(URL(string: Self.hopURL(1)))),
             Self.hopURL(1): .redirect(location: #require(URL(string: Self.hopURL(0)))),
         ])
-        let result = try await stub.makeFetcher()
-            .load(WebStub.request(to: Self.hopURL(0)))
+        let fetcher = stub.makeFetcher()
+        let result = try await fetcher.load(WebStub.request(to: Self.hopURL(0)))
         #expect(throws: WebFetchFailure.redirectLoop(url: Self.hopURL(0), repeated: Self.hopURL(0))) {
             try result.get()
         }
         #expect(stub.requestedURLs == [Self.hopURL(0), Self.hopURL(1)])
+        // A fetch that fails removes its body file.
+        #expect(FileManager.default.subpaths(atPath: fetcher.pageFolder.path) == [])
     }
 
     /// The measurement of the redirect limit of `URLSession` itself. Apple

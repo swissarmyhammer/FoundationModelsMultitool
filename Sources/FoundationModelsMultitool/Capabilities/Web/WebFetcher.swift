@@ -2,10 +2,10 @@
 // pipeline", steps 2 to 6, and § "Security").
 //
 // Each network request of the capability goes through one `WebFetcher`. The
-// fetcher checks the URL with `WebAddressGuard`, sends the request on one
-// `URLSession` that keeps no cookies and no cache, checks each redirect hop
-// with the guard, stops a redirect loop and stops after
-// `WebFetchPolicy.maxRedirects` hops, and writes the body to a file of
+// fetcher checks the URL with `WebAddressGuard`. It sends the request on one
+// `URLSession` that keeps no cookies and no cache. It checks each redirect hop
+// with the guard. It stops a redirect loop, and it stops after
+// `WebFetchPolicy.maxRedirects` hops. It writes the body to a file of
 // `WebFetchPolicy.pageDirectory`. `decodeText(_:)` then decodes a text body
 // with its charset.
 //
@@ -48,7 +48,8 @@ struct FetchedBody: Sendable, Equatable {
     let charset: String?
 
     /// The body bytes that the fetcher read, from the body file in its page
-    /// folder. The file stays after the fetch.
+    /// folder. The file stays until the session ends. The end of the fetcher
+    /// removes its page folder.
     let bytes: Data
 
     /// The byte limit of the host where the fetcher stopped the body, or

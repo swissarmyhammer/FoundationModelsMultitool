@@ -292,8 +292,7 @@ struct WebPageReaderTests {
         #expect(stub.requestedURLs.isEmpty)
     }
 
-    /// "Keep everything": nothing of the package removes a page file, but a
-    /// person can.
+    /// A person can remove a page file while the session is still open.
     @Test("a handle whose page file a person removed is the unreadable page failure")
     func removedPageFileFails() async throws {
         let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])

@@ -144,7 +144,7 @@ struct WebFetcherTests {
     /// that cannot be made thus stops the fetch before the request.
     @Test("a page folder that cannot be made sends no request")
     func unwritablePageFolderSendsNoRequest() async throws {
-        let stub = WebStub(routes: [Self.pageURL: Self.endlessReply])
+        let stub = WebStub(routes: [Self.pageURL: .respond(status: WebStub.okStatus, headers: [:], body: Data())])
         try Data().write(to: stub.pageDirectory)
 
         _ = try await stub.makeFetcher().load(WebStub.request(to: Self.pageURL))
@@ -186,6 +186,7 @@ struct WebFetcherTests {
         let failure = #expect(throws: WebFetchFailure.self) { try result.get() }
         #expect(failure?.correctiveMessage.hasPrefix("The request to \(Self.pageURL) failed: ") == true)
         #expect(stub.stoppedURLs == [Self.pageURL])
+        #expect(FileManager.default.subpaths(atPath: fetcher.pageFolder.path) == [])
     }
 
     @Test("a body larger than maxBytes stops at the limit and names the limit")

@@ -7,8 +7,9 @@
 // the fetch wrote. The folder of another session stays.
 //
 // A `WebStub` answers each request, thus no test uses the network. The stub
-// lives longer than each context of a test. Its own folder thus stays, and
-// only the end of a context can remove the folder of that context.
+// removes its own folder when it goes away. Thus each test keeps its stub
+// alive to its end with `withExtendedLifetime`. Then only the end of a context
+// can remove the folder of that context.
 
 import Foundation
 @testable import FoundationModelsMultitool
@@ -65,6 +66,7 @@ struct WebPageFileLifetimeTests {
         }
         let ended = try #require(folder)
         #expect(!FileManager.default.fileExists(atPath: ended.path))
+        withExtendedLifetime(stub) {}
     }
 
     @Test("the page files of another session stay, and its page still reads")
@@ -81,6 +83,7 @@ struct WebPageFileLifetimeTests {
             Self.pageURL, offset: first.nextOffset, page: first.page, context: staying)
 
         #expect(next.content == String(Self.pageText.dropFirst(Self.windowSize)))
+        withExtendedLifetime(stub) {}
     }
 
     @Test("a page handle of a session that ended gives the unknown page correction")

@@ -18,7 +18,7 @@ struct ProviderCooldownTests {
     /// The status of a service that is not available.
     private static let unavailableStatus = 503
 
-    /// A `Retry-After` value in seconds, below the maximum.
+    /// A short `Retry-After` value in seconds.
     private static let shortRetrySeconds = 5
 
     /// A `Retry-After` value in seconds of one hour: the store had a maximum

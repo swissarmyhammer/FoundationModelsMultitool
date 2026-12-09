@@ -359,9 +359,9 @@ capability adds two verbs:
   there.
 
 Each response body and each converted page is one file in
-`<pages>/<fetcher>/`, where `<pages>` is `WebFetchPolicy.pageDirectory` (the
-default is `.web` in the temporary folder of the user) and `<fetcher>` is a
-new UUID for the fetcher of each session. The page files of a session end
+`<pages>/<fetcher>/`. `<pages>` is `WebFetchPolicy.pageDirectory`. Its
+default is `.web` in the temporary folder of the user. `<fetcher>` is a new
+UUID for the fetcher of each session. The page files of a session end
 with the session: when the web capability of the session goes away, its
 folder goes away. A fetch that fails or is cancelled removes the file that it
 made. The `page` handle of a result lives as long as the session too.
@@ -395,8 +395,8 @@ sends HTTP 429 or 503 with a `Retry-After` time gets no request until its
 cooldown ends. The cooldown is the time that the service gives, with no
 maximum (RFC 9110, section 10.2.3): a number of seconds, or an HTTP date in
 each of its three forms (RFC 9110, section 5.6.7). A response with no time
-that the capability can read starts no cooldown: the provider is skipped only
-in that one search, also in its relaxed run, and the next search asks it
+that the capability can read starts no cooldown. The provider is then skipped
+only in that one search, also in its relaxed run. The next search asks it
 again. Use
 `withWeb(configuration: .keyless)` to read no environment, or give a
 `WebConfiguration` with your own provider list. A second `withWeb` call

@@ -162,10 +162,9 @@ public struct WebFetchPolicy: Sendable, Equatable {
     public var userAgent: String
 
     /// The maximum number of redirect hops for one request. A value above
-    /// ``fetchStandardRedirectLimit`` has no effect: `URLSession` itself
-    /// stops a chain after 20 hops (measured by the test
-    /// `WebRedirectGuardTests.sessionLimitIsMeasured`; Apple does not
-    /// document it).
+    /// ``fetchStandardRedirectLimit`` has no effect. `URLSession` itself
+    /// stops a chain after 20 hops. Apple does not document this limit. The
+    /// test `WebRedirectGuardTests.sessionLimitIsMeasured` measures it.
     public var maxRedirects: Int
 
     /// The folder of the page files: the body of each response, and the
