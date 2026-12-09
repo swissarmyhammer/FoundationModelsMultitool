@@ -64,7 +64,7 @@ struct ComposedGraphQLReleaseTests {
     /// Gives a new graph of the group `mcpServers`, over a registry with no server.
     ///
     /// - Returns: The graph.
-    private static func makeGraph() -> MCPServersGraph {
+    static func makeGraph() -> MCPServersGraph {
         MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage([])))
     }
 
