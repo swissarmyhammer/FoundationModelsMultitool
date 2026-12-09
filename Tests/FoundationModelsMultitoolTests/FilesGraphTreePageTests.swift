@@ -64,6 +64,10 @@ struct FilesGraphTreePageTests {
     /// The host exclude patterns of each random tree.
     private static let excludePatterns = ["*.tmp", "-a/"]
 
+    /// The name of the untracked file in another repository whose files the
+    /// outer index holds. No random name has its letters.
+    private static let untrackedName = "untracked"
+
     /// The folder of the second part of a random repository. No random name
     /// has its letters.
     private static let laterFolder = "later"
@@ -148,6 +152,10 @@ struct FilesGraphTreePageTests {
         try setup.write(".gitignore", text: ignoreRules)
         if let inner = folders.randomElement(using: &generator) {
             try GitFixture.initRepository(at: setup.root.appendingPathComponent(inner, isDirectory: true))
+            // The outer index holds the files of this repository, so the
+            // status of the outer repository goes into it and lists this
+            // untracked file.
+            try setup.write(inner + "/" + untrackedName)
         }
         let later = try writeRandomItems(below: laterFolder, in: setup, using: &generator)
         if let inner = later.randomElement(using: &generator) {
@@ -237,6 +245,7 @@ struct FilesGraphTreePageTests {
         }
     }
 
+    /// The pages below the session folder, joined, are the full read.
     @Test("the pages of each level below the session folder, joined, are the full read of each random tree")
     func thePagesBelowTheSessionFolderAreTheFullRead() async throws {
         var generator = SplitMix64(seed: Self.seed)
@@ -250,6 +259,7 @@ struct FilesGraphTreePageTests {
         }
     }
 
+    /// The pages below a folder, joined, are the full read.
     @Test("the pages of each level below a folder of each random tree, joined, are the full read")
     func thePagesBelowAFolderAreTheFullRead() async throws {
         var generator = SplitMix64(seed: Self.seed)
@@ -266,6 +276,7 @@ struct FilesGraphTreePageTests {
         }
     }
 
+    /// The pages of one level, joined, are the full read.
     @Test("the pages of one level of a folder of each random tree, joined, are the full read")
     func thePagesOfOneLevelAreTheFullRead() async throws {
         var generator = SplitMix64(seed: Self.seed)
@@ -284,33 +295,53 @@ struct FilesGraphTreePageTests {
 
     // MARK: - The total
 
-    /// Makes a session folder with three files in two levels.
+    /// The files of the small tree: three files in two levels.
+    private static let smallTreeFiles = ["a.txt", "b.txt", "c/d.txt"]
+
+    /// The items directly in the session folder of the small tree: two files
+    /// and the folder `c`.
+    private static let smallTreeTopLevelCount = 3
+
+    /// The items at each level of the small tree: three files and the folder
+    /// `c`.
+    private static let smallTreeItemCount = 4
+
+    /// The size of a page of one item.
+    private static let oneItem = 1
+
+    /// A page size below 1, which is not valid.
+    private static let noItem = 0
+
+    /// Makes a session folder with the files of the small tree.
     ///
     /// - Returns: The setup.
     private static func smallTree() throws -> Setup {
         let setup = Setup()
-        for path in ["a.txt", "b.txt", "c/d.txt"] {
+        for path in smallTreeFiles {
             try setup.write(path)
         }
         return setup
     }
 
+    /// A page of each level below a folder has a null total.
     @Test("each page of each level below a folder has a null total, because a count needs the full read")
     func eachPageBelowAFolderHasANullTotal() async throws {
         let setup = try Self.smallTree()
 
-        let pages = try await Self.pages(of: nil, filter: "under:.", size: 1, in: setup)
+        let pages = try await Self.pages(of: nil, filter: "under:.", size: Self.oneItem, in: setup)
 
-        #expect(pages.totals == [nil, nil, nil, nil])
+        #expect(pages.totals == Array(repeating: nil, count: Self.smallTreeItemCount))
     }
 
+    /// A page of one level has the count of the level as its total.
     @Test("each page of one level has the count of the level as its total")
     func eachPageOfOneLevelHasTheCountAsItsTotal() async throws {
         let setup = try Self.smallTree()
 
-        let pages = try await Self.pages(of: nil, filter: nil, size: 1, in: setup)
+        let pages = try await Self.pages(of: nil, filter: nil, size: Self.oneItem, in: setup)
 
-        #expect(pages.totals == [3, 3, 3])
+        #expect(
+            pages.totals == Array(repeating: Self.smallTreeTopLevelCount, count: Self.smallTreeTopLevelCount))
     }
 
     // MARK: - The codes of a page that is not valid
@@ -327,10 +358,12 @@ struct FilesGraphTreePageTests {
     ///   - setup: The session folder and its endpoint.
     /// - Returns: The cursor.
     private static func firstCursor(filter: String, in setup: Setup) async throws -> String {
-        let reply = try await setup.run(underDocument, variables: ["filter": .string(filter), "first": .number(1)])
+        let reply = try await setup.run(
+            underDocument, variables: ["filter": .string(filter), "first": .number(Number(oneItem))])
         return try #require(try reply.object("files")["nextCursor"] as? String, "errors: \(reply.messages)")
     }
 
+    /// A cursor whose item went away gives INVALID_CURSOR.
     @Test("a cursor whose item went away gives INVALID_CURSOR")
     func aCursorWhoseItemWentAwayIsInvalid() async throws {
         let setup = try Self.smallTree()
@@ -343,6 +376,7 @@ struct FilesGraphTreePageTests {
         #expect(reply.codes == [PageError.invalidCursor.code])
     }
 
+    /// A cursor of the list with another filter gives INVALID_CURSOR.
     @Test("a cursor of the list with another filter gives INVALID_CURSOR")
     func aCursorOfAnotherFilterIsInvalid() async throws {
         let setup = try Self.smallTree()
@@ -354,16 +388,18 @@ struct FilesGraphTreePageTests {
         #expect(reply.codes == [PageError.invalidCursor.code])
     }
 
+    /// A page size below 1 gives INVALID_PAGE_SIZE.
     @Test("a page size below 1 gives INVALID_PAGE_SIZE")
     func aPageSizeBelowOneIsInvalid() async throws {
         let setup = try Self.smallTree()
 
         let reply = try await setup.run(
-            Self.underDocument, variables: ["filter": .string("under:."), "first": .number(0)])
+            Self.underDocument, variables: ["filter": .string("under:."), "first": .number(Number(Self.noItem))])
 
         #expect(reply.codes == [PageError.pageSizeBelowOne.code])
     }
 
+    /// A filter that does not parse gives INVALID_QUERY.
     @Test("a filter that does not parse gives INVALID_QUERY")
     func aFilterThatDoesNotParseIsInvalid() async throws {
         let setup = try Self.smallTree()
@@ -372,4 +408,116 @@ struct FilesGraphTreePageTests {
 
         #expect(reply.codes == [SearchQueryError.code])
     }
+
+    // MARK: - The read of one level at a time and the full read
+
+    /// The filters of the comparison: each level, each level with a term of
+    /// a key that the items have, each level with a key that no item has, and
+    /// one level.
+    private static let comparedFilters: [String?] = ["under:.", "under:. kind:file", "under:. nokey:x", nil]
+
+    /// A filter that does not parse.
+    private static let brokenFilter = "under:. ("
+
+    /// The outcome of one read of a page: a text of the items, the next
+    /// cursor, the unknown keys and the total, or the code of the error; and
+    /// the next cursor.
+    struct Outcome: Equatable {
+        /// The text of the page, or the code of the error.
+        let text: String
+
+        /// The next cursor, or `nil` on the last page and after an error.
+        let nextCursor: String?
+    }
+
+    /// Reads a page and gives its outcome.
+    ///
+    /// - Parameter read: The read.
+    /// - Returns: The outcome.
+    private static func outcome(of read: () async throws -> FilesGraphPage) async -> Outcome {
+        do {
+            let page = try await read()
+            let total = page.total.map(String.init) ?? "null"
+            return Outcome(
+                text: "\(page.items.map(\.path)) \(page.nextCursor ?? "null") \(page.unknownKeys) \(total)",
+                nextCursor: page.nextCursor)
+        } catch {
+            return Outcome(text: (error as? any CodedError)?.code ?? "\(error)", nextCursor: nil)
+        }
+    }
+
+    /// Reads one request with the read of one level at a time and with the
+    /// full read.
+    ///
+    /// - Parameters:
+    ///   - filter: The filter of the list.
+    ///   - cursor: The cursor of the page, or `nil`.
+    ///   - size: The size of the page.
+    ///   - setup: The session folder.
+    /// - Returns: The outcome of each read.
+    private static func outcomes(
+        filter: String?, after cursor: String?, size: Int, in setup: Setup
+    ) async -> (levels: Outcome, full: Outcome) {
+        let page = FilesGraphTreePage(
+            resolver: FilesGraphResolver(context: setup.context), base: setup.root, folder: "",
+            arguments: FilesGraphFilesArguments(path: nil, filter: filter, first: size, after: cursor))
+        let levels = await outcome {
+            try page.levelRead(try PageRequest(size: size, cursor: cursor), in: page.treeRoot)
+        }
+        let full = await outcome {
+            try await page.fullRead(try PageRequest(size: size, cursor: cursor), in: page.treeRoot)
+        }
+        return (levels, full)
+    }
+
+    /// Each page of the read of one level at a time is the page of the full
+    /// read: the same items, next cursor, unknown keys and total, or the same
+    /// code. The requests are the pages of each filter to the last page, a
+    /// cursor of another filter, and a filter that does not parse with that
+    /// cursor.
+    @Test("each page of the read of one level at a time is the page of the full read, or the same code")
+    func eachPageIsThePageOfTheFullRead() async throws {
+        var generator = SplitMix64(seed: Self.seed)
+        for _ in 0..<Self.treeCount {
+            let setup = try Self.randomTree(using: &generator)
+            let size = Int.random(in: 1...Self.largestPage, using: &generator)
+            var foreignCursor: String?
+            for filter in Self.comparedFilters {
+                var cursor: String?
+                repeat {
+                    let pair = await Self.outcomes(filter: filter, after: cursor, size: size, in: setup)
+                    #expect(pair.levels == pair.full, "filter: \(filter ?? "null"), cursor: \(cursor ?? "null")")
+                    cursor = pair.full.nextCursor
+                    foreignCursor = foreignCursor ?? cursor
+                } while cursor != nil
+            }
+            for filter in [nil, Self.brokenFilter] {
+                let pair = await Self.outcomes(filter: filter, after: foreignCursor, size: size, in: setup)
+                #expect(pair.levels == pair.full, "filter: \(filter ?? "null")")
+            }
+        }
+    }
+
+    /// A folder that no process can read, in a repository that also holds
+    /// an ignored file, gives the pages of the full read: libgit2 skips the
+    /// folder and does not fail.
+    @Test("a folder that cannot be read in a repository gives the pages of the full read")
+    func aFolderThatCannotBeReadGivesTheFullRead() async throws {
+        let setup = try Self.smallTree()
+        try GitFixture.initRepository(at: setup.root)
+        try setup.write(".gitignore", text: Self.ignoreRules)
+        try setup.write("kept.log")
+        try setup.writeLocked(Self.lockedFolder, holding: Self.lockedFile)
+        defer { setup.unlock(Self.lockedFolder) }
+
+        let pages = try await Self.pages(of: nil, filter: "under:.", size: Self.oneItem, in: setup)
+
+        #expect(pages.items == (await Self.fullRead(below: "", eachLevel: true, in: setup)))
+    }
+
+    /// The folder that no process can read.
+    private static let lockedFolder = "locked"
+
+    /// The file in the folder that no process can read.
+    private static let lockedFile = "secret.txt"
 }

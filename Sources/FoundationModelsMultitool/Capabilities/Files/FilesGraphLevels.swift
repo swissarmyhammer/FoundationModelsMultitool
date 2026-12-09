@@ -43,6 +43,12 @@ struct FilesGraphLevelItem {
     /// Whether the status of libgit2 goes into the folder, so its files are
     /// in the list of the files. `false` for a file and a package.
     let isEntered: Bool
+
+    /// Whether the folder is in the tree only when it holds a file of the
+    /// list: the walk of the folders does not give it.
+    var needsAFile: Bool {
+        kind != .file && !isWalked
+    }
 }
 
 /// The file tree of a root, read one folder at a time.
@@ -101,7 +107,9 @@ struct FilesGraphLevels: FilesTreeLevels {
         FilesGraphLevelItem(path: "", kind: .folder, isWalked: true, isEntered: try git?.entersRoot() ?? true)
     }
 
-    /// Reads the items directly in a folder.
+    /// Reads the items directly in a folder that can be in the tree. A
+    /// folder that the walk of the folders does not give is in the tree only
+    /// when it holds a file of the list: ``isInTree(_:)`` reads that.
     ///
     /// - Parameter folder: The folder.
     /// - Returns: The items, in no fixed order.
@@ -111,6 +119,22 @@ struct FilesGraphLevels: FilesTreeLevels {
     func items(in folder: FilesGraphLevelItem) throws -> [FilesGraphLevelItem] {
         let level = try FilesGraphLevel.read(folder, of: root, git: git)
         return try level.names.compactMap { name in try item(named: name, in: level) }
+    }
+
+    /// Tells if an item that ``items(in:)`` gave is in the tree: a file, a
+    /// folder of the walk of the folders, or a folder that holds a file of
+    /// the list at some level below it. The read stops at the first such
+    /// file.
+    ///
+    /// - Parameter item: The item.
+    /// - Returns: `true` when the item is in the tree.
+    /// - Throws: ``FilesGraphLevelsMismatch`` from a read below the item.
+    func isInTree(_ item: FilesGraphLevelItem) throws -> Bool {
+        guard item.needsAFile else {
+            return true
+        }
+        let level = try FilesGraphLevel.read(item, of: root, git: git)
+        return try level.names.contains { name in try self.item(named: name, in: level).map(isInTree) ?? false }
     }
 
     /// The item of one name of a folder, or `nil` when the name gives no item
@@ -153,14 +177,15 @@ struct FilesGraphLevels: FilesTreeLevels {
         return try !git.ignores(path, isFolder: false)
     }
 
-    /// The item of a folder, or `nil` when the folder is not in the tree.
+    /// The item of a folder, or `nil` when the folder cannot be in the tree.
     ///
     /// - Parameters:
     ///   - name: The name of the folder.
     ///   - path: The path of the folder, relative to the root.
     ///   - level: The folder that holds it.
     /// - Returns: A folder, or a package, which is one leaf.
-    /// - Throws: ``FilesGraphLevelsMismatch`` from a read below the folder.
+    /// - Throws: ``FilesGraphLevelsMismatch`` when libgit2 cannot read the
+    ///   ignore rules.
     private func folderItem(named name: String, at path: String, in level: FilesGraphLevel) throws
         -> FilesGraphLevelItem?
     {
@@ -173,25 +198,12 @@ struct FilesGraphLevels: FilesTreeLevels {
         let isEntered =
             git == nil || level.indexFolders.contains(name)
             || (level.folder.isEntered && !isIgnored && !FilesGraphLevel.holdsRepositoryEntry(url))
-        let folder = FilesGraphLevelItem(path: path, kind: .folder, isWalked: isWalked, isEntered: isEntered)
-        guard try isWalked || (isEntered && holdsListedFile(folder)) else {
+        guard isWalked || isEntered else {
             return nil
         }
         // A package is one leaf, as the Finder shows it.
         let kind: FilesGraphKind = PackageFinder.isPackage(url) ? .package : .folder
         return FilesGraphLevelItem(path: path, kind: kind, isWalked: isWalked, isEntered: isEntered)
-    }
-
-    /// Tells if a folder that the walk of the folders does not give holds a
-    /// file of the list, at some level below it. The read stops at the first
-    /// such file.
-    ///
-    /// - Parameter folder: The folder.
-    /// - Returns: `true` when the folder holds a file of the list.
-    /// - Throws: ``FilesGraphLevelsMismatch`` from a read below the folder.
-    private func holdsListedFile(_ folder: FilesGraphLevelItem) throws -> Bool {
-        let level = try FilesGraphLevel.read(folder, of: root, git: git)
-        return try level.names.contains { name in try item(named: name, in: level) != nil }
     }
 }
 

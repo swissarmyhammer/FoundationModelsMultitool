@@ -28,6 +28,10 @@ import Testing
 
         /// Whether the item is a folder.
         let isFolder: Bool
+
+        /// Whether the tree must read below the folder to tell that it is in
+        /// the tree, as for an ignored folder that holds a tracked file.
+        var needsARead = false
     }
 
     /// A tree in memory that counts each read of a folder.
@@ -73,6 +77,23 @@ import Testing
         func items(in folder: Item) -> [Item] {
             reads += 1
             return (children[folder.path] ?? []).reversed()
+        }
+
+        /// The paths of the items whose test ``isInTree(_:)`` read below
+        /// them, in the order of the tests.
+        private(set) var testedPaths: [String] = []
+
+        /// Tells if an item is in the tree. The test of an item that needs a
+        /// read counts as a read of a folder.
+        ///
+        /// - Parameter item: The item.
+        /// - Returns: `true`: each item of this tree is in the tree.
+        func isInTree(_ item: Item) -> Bool {
+            if item.needsARead {
+                reads += 1
+                testedPaths.append(item.path)
+            }
+            return true
         }
 
         /// Each item of the tree below the start folder, in the order of the
@@ -178,6 +199,8 @@ import Testing
 
     // MARK: The pages
 
+    /// The pages of the walk, joined, are the reference list of each random
+    /// tree.
     @Test("the pages of the walk, joined, are the sorted list of each random tree")
     func thePagesJoinedAreTheSortedList() throws {
         var generator = SplitMix64(seed: Self.seed)
@@ -191,6 +214,7 @@ import Testing
         }
     }
 
+    /// Each page after the first finds the item of its cursor.
     @Test("each page after the first finds the item of its cursor")
     func eachPageFindsTheItemOfItsCursor() throws {
         var generator = SplitMix64(seed: Self.seed)
@@ -206,6 +230,7 @@ import Testing
         }
     }
 
+    /// A filter keeps the same items in the walk as in the reference list.
     @Test("the pages of the walk with a filter, joined, are the sorted items that the filter keeps")
     func thePagesWithAFilterAreTheKeptItems() throws {
         var generator = SplitMix64(seed: Self.seed)
@@ -220,26 +245,32 @@ import Testing
         }
     }
 
+    /// A cursor whose item is not in the tree gives no cursor item.
     @Test("a cursor whose item is gone gives no cursor item")
     func aGoneCursorGivesNoCursorItem() throws {
         let tree = CountingTree(children: ["": [Item(path: "a", isFolder: false), Item(path: "c", isFolder: false)]])
 
         let page = try FilesTreeWalk(levels: tree)
-            .page(below: CountingTree.start, after: "b", count: 2, keeping: { _ in true })
+            .page(below: CountingTree.start, after: "b", count: Self.smallCount, keeping: { _ in true })
 
         #expect(page.cursorItem == nil)
     }
 
+    /// A first page whose filter keeps no item gives each item of the list.
     @Test("a first page with no kept item gives each item of the list, for the unknown keys")
     func aFirstPageWithNoKeptItemGivesEachItem() throws {
         var generator = SplitMix64(seed: Self.seed)
         let tree = Self.randomTree(using: &generator)
 
         let page = try FilesTreeWalk(levels: tree)
-            .page(below: CountingTree.start, after: nil, count: 2, keeping: { _ in false })
+            .page(below: CountingTree.start, after: nil, count: Self.smallCount, keeping: { _ in false })
 
         #expect(page.unkeptItems == tree.sortedItems)
     }
+
+    /// The count of a page of the tests with a small tree. It is a choice of
+    /// these tests: a count above 1, so a page can hold more than one item.
+    private static let smallCount = 2
 
     // MARK: The reads of a folder
 
@@ -278,6 +309,7 @@ import Testing
         return CountingTree(children: children)
     }
 
+    /// A read of each page of a tree reads each folder about one time.
     @Test("a multi-page read reads each folder about one time: at most the folders plus, for each page, the depth + 1")
     func aMultiPageReadReadsEachFolderAboutOneTime() throws {
         let tree = Self.countedTree()
@@ -293,5 +325,31 @@ import Testing
         #expect(
             tree.reads <= bound,
             "\(tree.reads) reads for \(itemCount) items, \(tree.folderCount) folders and \(pageCount) pages")
+    }
+
+    /// The path of the folder that needs a read in the tree of the test of
+    /// the cursor. Its items all come before the cursor.
+    private static let testedFolder = "a"
+
+    /// The cursor of the test of the folder that needs a read: an item after
+    /// each item of that folder.
+    private static let laterCursor = "b"
+
+    /// A folder whose test needs a read, and whose items all come before
+    /// the cursor, is not read on a page after the cursor.
+    @Test("a folder that needs a read and whose items all come before the cursor is not read")
+    func aFolderBeforeTheCursorIsNotTested() throws {
+        let tree = CountingTree(children: [
+            "": [
+                Item(path: Self.testedFolder, isFolder: true, needsARead: true),
+                Item(path: Self.laterCursor, isFolder: false), Item(path: "c", isFolder: false),
+            ],
+            Self.testedFolder: [Item(path: Self.testedFolder + "/x", isFolder: false)],
+        ])
+
+        _ = try FilesTreeWalk(levels: tree)
+            .page(below: CountingTree.start, after: Self.laterCursor, count: Self.smallCount, keeping: { _ in true })
+
+        #expect(tree.testedPaths.isEmpty)
     }
 }

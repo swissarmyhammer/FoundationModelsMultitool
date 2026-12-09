@@ -39,7 +39,7 @@ struct FilesGraphTreePage {
     let arguments: FilesGraphFilesArguments
 
     /// The root of the tree of the list, with the host exclude patterns.
-    private var treeRoot: FilesGraphTreeRoot {
+    var treeRoot: FilesGraphTreeRoot {
         FilesGraphTreeRoot(base, sessionFolder: resolver.root, excluding: resolver.context.excludePatterns)
     }
 
@@ -78,8 +78,10 @@ struct FilesGraphTreePage {
     /// - Returns: The page.
     /// - Throws: The page codes, and ``FilesGraphLevelsMismatch`` when the
     ///   full read can give a name with another spelling.
-    private func levelRead(_ request: PageRequest, in treeRoot: FilesGraphTreeRoot) throws -> FilesGraphPage {
-        let query = try Self.query(of: arguments.filter)
+    func levelRead(_ request: PageRequest, in treeRoot: FilesGraphTreeRoot) throws -> FilesGraphPage {
+        // An empty first page parses the filter: `INVALID_QUERY` comes before
+        // `INVALID_CURSOR`, as in `SearchQuery.listPage`.
+        _ = try page(of: [], request: Self.firstItem())
         let cursor = try request.after(in: pageList)
         guard let start = try start(in: treeRoot) else {
             return try page(of: [], request: request)
@@ -89,7 +91,7 @@ struct FilesGraphTreePage {
         }
         let walked = try FilesTreeWalk(levels: start.levels)
             .page(below: start.item, after: cursor?.id, count: Self.count(after: request)) { item in
-                query.matches(metadata(of: start.listPath(of: item), in: treeRoot), defaultQuery: nil)
+                try isKept(metadata(of: start.listPath(of: item), in: treeRoot))
             }
         let items =
             cursor == nil
@@ -111,6 +113,7 @@ struct FilesGraphTreePage {
         below start: FilesGraphTreeStart, request: PageRequest, in treeRoot: FilesGraphTreeRoot
     ) throws -> FilesGraphPage {
         let items = try start.levels.items(in: start.item)
+            .filter(start.levels.isInTree)
             .map { item in start.listPath(of: item) }
             .filter { item in isDirectlyInFolder(item.path) }
         try Task.checkCancellation()
@@ -127,17 +130,23 @@ struct FilesGraphTreePage {
         return overflow ? Int.max : sum
     }
 
-    /// The query of a filter, as `SearchQuery.listPage` makes it.
+    /// The request of a first page of one item.
     ///
-    /// - Parameter filter: The filter of the call, or `nil`.
-    /// - Returns: The query; a query with no term for no filter.
-    /// - Throws: `SearchQueryError` (`INVALID_QUERY`) for a filter that does
-    ///   not parse.
-    private static func query(of filter: String?) throws -> FoundationModelsMetadataRegistry.SearchQuery {
-        guard let text = CatalogListFilter.text(of: filter) else {
-            return FoundationModelsMetadataRegistry.SearchQuery(expression: .and([]), timeZone: .current)
-        }
-        return try FoundationModelsMetadataRegistry.SearchQuery(parsing: text, timeZone: .current)
+    /// - Returns: The request.
+    /// - Throws: No error: the size is 1.
+    private static func firstItem() throws -> PageRequest {
+        try PageRequest(size: 1, cursor: nil)
+    }
+
+    /// Tells if the filter of the list keeps an item: the page of `listPage`
+    /// over the item alone holds it. Thus the filter keeps the items that it
+    /// keeps in the full read.
+    ///
+    /// - Parameter item: The metadata of the item.
+    /// - Returns: `true` when the filter keeps the item.
+    /// - Throws: `INVALID_QUERY` for a filter that does not parse.
+    private func isKept(_ item: FilesGraphItemMetadata) throws -> Bool {
+        try !page(of: [item], request: Self.firstItem()).items.isEmpty
     }
 
     /// The identity of the list, for its cursors: the same identity as
@@ -146,35 +155,21 @@ struct FilesGraphTreePage {
         PageList(FilesGraphResolver.listField, filter: arguments.filter, parts: [arguments.path ?? ""])
     }
 
-    /// Finds the folder of the list, with the rules of
-    /// `FilesGraphTree.items(below:under:)`.
-    ///
-    /// The nearest repository that contains the folder gives the levels. When
-    /// its work folder is below the root, the levels start at that work
-    /// folder. A work folder in a hidden folder, in a package or in an
-    /// excluded folder gives no item.
+    /// Finds the folder of the list in the levels of the repository whose
+    /// tree gives its items (``FilesGraphTree/repositoryFolder(of:under:)``).
     ///
     /// - Parameter treeRoot: The root of the tree of the list.
     /// - Returns: The levels and the folder, or `nil` when the folder is not a
     ///   folder of the tree: then the list has no item.
     /// - Throws: ``FilesGraphLevelsMismatch`` from a read of a level.
     private func start(in treeRoot: FilesGraphTreeRoot) throws -> FilesGraphTreeStart? {
-        let key = { (path: String) in shownPath(of: path, in: treeRoot) }
-        let found = folder.isEmpty ? "" : FileWalker.innerRepository(containing: folder, under: treeRoot.url)
-        // A repository that does not open gives the plain read of the folder.
-        let repository = found ?? folder
-        guard !repository.isEmpty else {
-            return try FilesGraphTreeStart.find(folder, of: treeRoot, repository: "", key: key)
-        }
-        var packages = PackageFinder(root: treeRoot.url)
-        guard !FileWalker.isHidden(repository), !treeRoot.excludes(folder: repository),
-            packages.package(at: repository) == nil
-        else {
+        guard let found = FilesGraphTree.repositoryFolder(of: folder, under: treeRoot) else {
             return nil
         }
-        return try FilesGraphTreeStart.find(
-            String(folder.dropFirst(repository.count + 1)), of: treeRoot.root(at: repository),
-            repository: repository, key: key)
+        let levelsRoot = found.repository.isEmpty ? treeRoot : treeRoot.root(at: found.repository)
+        return try FilesGraphTreeStart.find(found.folder, of: levelsRoot, repository: found.repository) { path in
+            shownPath(of: path, in: treeRoot)
+        }
     }
 
     // MARK: - The full read
@@ -187,7 +182,7 @@ struct FilesGraphTreePage {
     /// - Returns: The page.
     /// - Throws: The page codes, and `CancellationError` when the task of the
     ///   call is cancelled, because a cancel stops the listing of the files.
-    private func fullRead(_ request: PageRequest, in treeRoot: FilesGraphTreeRoot) async throws -> FilesGraphPage {
+    func fullRead(_ request: PageRequest, in treeRoot: FilesGraphTreeRoot) async throws -> FilesGraphPage {
         let below = await FilesGraphTree.items(below: folder, under: treeRoot)
         try Task.checkCancellation()
         let eachLevel = eachLevel
@@ -336,7 +331,8 @@ struct FilesGraphTreeStart {
     private static func folder(
         named requested: String, in parent: FilesGraphLevelItem, of levels: FilesGraphLevels
     ) throws -> FilesGraphLevelItem? {
-        let folders = try levels.items(in: parent).filter { $0.kind == .folder }.sorted { $0.path < $1.path }
+        let folders = try levels.items(in: parent).filter { $0.kind == .folder }.filter(levels.isInTree)
+            .sorted { $0.path < $1.path }
         let names = FilesGraphFolderNames(folders.map(\.path))
         let name = names.name(of: requested, expecting: requested) { first, second in
             FilesGraphTree.isSameFolder(first, second, under: levels.root.url)

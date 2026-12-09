@@ -39,12 +39,23 @@ protocol FilesTreeLevels {
     /// - Returns: `true` for a folder.
     func isFolder(_ item: Item) -> Bool
 
-    /// Reads the items directly in a folder.
+    /// Reads the items directly in a folder: each item that can be in the
+    /// tree. ``isInTree(_:)`` tells if one of them is in the tree.
     ///
     /// - Parameter folder: The folder.
     /// - Returns: The items, in no fixed order.
     /// - Throws: An error of the read. The walk stops with it.
     func items(in folder: Item) throws -> [Item]
+
+    /// Tells if an item that ``items(in:)`` gave is in the tree.
+    ///
+    /// The answer can need a read below the item. Thus the walk asks only for
+    /// an item that the page can need: an item that the cursor does not pass.
+    ///
+    /// - Parameter item: The item.
+    /// - Returns: `true` when the item is in the tree.
+    /// - Throws: An error of the read. The walk stops with it.
+    func isInTree(_ item: Item) throws -> Bool
 }
 
 /// One page that ``FilesTreeWalk`` read.
@@ -78,10 +89,10 @@ struct FilesTreeWalk<Levels: FilesTreeLevels> {
     ///   - count: The most items of the page after the cursor.
     ///   - isKept: Tells if the filter of the list keeps an item.
     /// - Returns: The page.
-    /// - Throws: An error of a read of the levels, and `CancellationError`
-    ///   when the task is cancelled.
+    /// - Throws: An error of a read of the levels or of `isKept`, and
+    ///   `CancellationError` when the task is cancelled.
     func page(
-        below start: Levels.Item, after cursor: String?, count: Int, keeping isKept: (Levels.Item) -> Bool
+        below start: Levels.Item, after cursor: String?, count: Int, keeping isKept: (Levels.Item) throws -> Bool
     ) throws -> FilesTreeWalkPage<Levels.Item> {
         let bound = cursor.map(FilesTreeCursor.init)
         var pending = FilesTreePendingItems<Levels.Item>()
@@ -89,7 +100,10 @@ struct FilesTreeWalk<Levels: FilesTreeLevels> {
         var page = FilesTreePageState<Levels.Item>(cursor: cursor, count: count)
         while !page.isDone, let next = pending.next() {
             try Task.checkCancellation()
-            page.take(next.item, key: next.key, isKept: isKept(next.item))
+            guard try levels.isInTree(next.item) else {
+                continue
+            }
+            page.take(next.item, key: next.key, isKept: try isKept(next.item))
             if !page.isDone, levels.isFolder(next.item) {
                 try pending.add(read(next.item, after: bound))
             }

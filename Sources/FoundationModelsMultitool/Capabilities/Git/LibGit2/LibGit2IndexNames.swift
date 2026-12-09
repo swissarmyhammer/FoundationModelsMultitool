@@ -58,6 +58,7 @@ final class LibGit2IndexNames {
         count = git_index_entrycount(index)
     }
 
+    /// Frees the `git_index *` that this instance owns.
     deinit {
         git_index_free(index)
     }

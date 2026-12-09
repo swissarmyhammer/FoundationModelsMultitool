@@ -421,11 +421,11 @@ enum FilesGraphTree {
     ///   - root: The root, with the host exclude patterns.
     /// - Returns: Each item, in path order, with its path relative to the root.
     static func items(below folder: String, under root: FilesGraphTreeRoot) async -> [FilesGraphItem] {
-        let found = folder.isEmpty ? "" : FileWalker.innerRepository(containing: folder, under: root.url)
-        // A repository that does not open gives the plain walk of the folder.
-        let repository = found ?? folder
-        guard repository.isEmpty else {
-            return await items(below: folder, inRepository: repository, under: root)
+        guard let start = repositoryFolder(of: folder, under: root) else {
+            return []
+        }
+        guard start.repository.isEmpty else {
+            return await items(below: start.folder, inRepository: start.repository, under: root)
         }
         let tree = await items(under: root)
         guard !folder.isEmpty else {
@@ -444,25 +444,51 @@ enum FilesGraphTree {
     /// Reads the items below one folder of another repository below the root.
     ///
     /// - Parameters:
-    ///   - folder: The path of the folder, relative to the root.
-    ///   - repository: The path of the work folder that holds the folder, or
-    ///     that is the folder, relative to the root.
+    ///   - folder: The path of the folder, relative to the work folder.
+    ///   - repository: The path of the work folder, relative to the root.
     ///   - root: The root, with the host exclude patterns.
     /// - Returns: Each item, in path order, with its path relative to the root.
     private static func items(
         below folder: String, inRepository repository: String, under root: FilesGraphTreeRoot
     ) async -> [FilesGraphItem] {
+        await items(below: folder, under: root.root(at: repository)).map { item in
+            FilesGraphItem(
+                path: repository + "/" + item.path, kind: item.kind, size: item.size, modifiedAt: item.modifiedAt)
+        }
+    }
+
+    /// Finds the repository whose tree gives the items below a folder.
+    ///
+    /// The nearest repository that contains the folder gives the list of the
+    /// files and the ignore rules, the same as for the search verbs. When its
+    /// work folder is below the root, the tree is that of the work folder. A
+    /// repository that does not open gives the plain walk of the folder. A
+    /// work folder in a hidden folder, in a package or in an excluded folder
+    /// gives no item.
+    ///
+    /// - Parameters:
+    ///   - folder: The path of the folder, relative to the root. An empty path
+    ///     is the root.
+    ///   - root: The root, with the host exclude patterns.
+    /// - Returns: The path of the work folder relative to the root (empty for
+    ///   the tree of the root), and the path of the folder relative to that
+    ///   work folder; or `nil` when the folder gives no item.
+    static func repositoryFolder(
+        of folder: String, under root: FilesGraphTreeRoot
+    ) -> (repository: String, folder: String)? {
+        let found = folder.isEmpty ? "" : FileWalker.innerRepository(containing: folder, under: root.url)
+        // A repository that does not open gives the plain walk of the folder.
+        let repository = found ?? folder
+        guard !repository.isEmpty else {
+            return ("", folder)
+        }
         var packages = PackageFinder(root: root.url)
         guard !FileWalker.isHidden(repository), !root.excludes(folder: repository),
             packages.package(at: repository) == nil
         else {
-            return []
+            return nil
         }
-        let inner = String(folder.dropFirst(repository.count + 1))
-        return await items(below: inner, under: root.root(at: repository)).map { item in
-            FilesGraphItem(
-                path: repository + "/" + item.path, kind: item.kind, size: item.size, modifiedAt: item.modifiedAt)
-        }
+        return (repository, String(folder.dropFirst(repository.count + 1)))
     }
 
     /// Gives each folder of the walk the name that the list of the files gives
