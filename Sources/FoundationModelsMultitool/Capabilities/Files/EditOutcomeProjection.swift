@@ -96,7 +96,7 @@ struct EditDiffLine: Encodable, Sendable {
     }
 }
 
-/// A near-miss: a span the recovery ladder scored highly but could not confidently accept, with a line diff.
+/// A near-miss: a line similar to a `find` that no rung located, with a line diff; a near-miss never applies.
 ///
 /// The `Encodable` projection of ``EditEngine/NearMiss``. The ``lines`` are a
 /// line-level diff of the pair's `find` against the span's current text, so the
@@ -142,9 +142,9 @@ struct EditNearMiss: Encodable, Sendable {
 /// - `anchor` / `literal` / `recovered` — a definite, applied match; ``line``
 ///   carries the resolved 1-based line for an `anchor` match.
 /// - `ambiguous` — several plausible sites tied; ``candidates`` lists them.
-/// - `nearMiss` — nothing matched confidently; ``nearMisses`` carries the line
-///   diffs of the best near-misses (one page of `ListPaging`), and ``note``
-///   the count of the near-misses after them.
+/// - `nearMiss` — no rung located the `find`; ``nearMisses`` carries the line
+///   diffs of the most similar lines (one page of `ListPaging`), and ``note``
+///   the count of the near-misses after them. A near-miss never applies.
 /// - `alreadyApplied` / `consumedTarget` — an idempotency or batch-order
 ///   reclassification; ``note`` explains it.
 struct EditOutcome: Encodable, Sendable {

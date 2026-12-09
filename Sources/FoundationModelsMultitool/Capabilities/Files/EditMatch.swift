@@ -11,18 +11,30 @@
 // `EditEngine` (card ^87tzkdp) consumes this layer as its recovery-ladder
 // rung, and the golden suite (`EditMatchTests`) pins it.
 //
-// Rungs 1, 2, 4, and 5 are an algorithm-exact port of the Rust
-// `swissarmyhammer-edit-match` crate; their rungs, thresholds, and outcomes
-// mirror it rung-for-rung so the Swift and Rust `edit files` tools resolve
-// a drifted `find` to the same byte span. Parity is pinned by golden
-// vectors generated from the Rust crate
-// (`Tests/FoundationModelsMultitoolTests/FilesGoldens/edit-match-golden.json`).
+// Rungs 1 and 2 are an algorithm-exact port of the Rust
+// `swissarmyhammer-edit-match` crate. Golden vectors from the Rust crate
+// (`Tests/FoundationModelsMultitoolTests/FilesGoldens/edit-match-golden.json`)
+// pin them.
 //
-// One difference is on purpose: the Rust crate keeps 3 near-misses
-// (`MAX_NEAR_MISSES`, with no source), and a no-match verdict here keeps one
-// page of `ListPaging` and counts the rest, because a cut is never silent.
-// The near list of the golden case `anchor_non_unique_first_line` is thus
-// not Rust output: it has each of its 6 near-misses.
+// Three differences are on purpose (coordinator decision, card ^hv04ce2:
+// only an exact `find` or a hashline anchor applies):
+// - The Rust crate also applies a fuzzy match: a line whose similarity
+//   passes an accept threshold and a margin over the next line. Those
+//   numbers have no source but the Rust crate, so this port has no fuzzy
+//   match.
+// - The Rust crate also applies an anchor match: the first and last lines of
+//   the `find`, with the lines between them not compared. That match is not
+//   exact, so this port does not have it.
+// - The Rust crate keeps 3 near-misses (`MAX_NEAR_MISSES`, with no source),
+//   and a no-match verdict here keeps one page of `ListPaging` and counts
+//   the rest, because a cut is never silent. The near list of the golden
+//   case `repeated_first_and_last_lines_is_no_match` is thus not Rust
+//   output: it has each of its 6 near-misses.
+//
+// Thus a `find` that no rung locates is a no-match, with the lines ranked by
+// their similarity to the `find` as near-misses. The model then sends an
+// exact `find` or a hashline anchor. The golden vectors of the groups
+// `nearMiss` and `empty` that show this are not Rust output.
 
 import Foundation
 import FoundationModelsExtras
@@ -31,10 +43,11 @@ import FoundationModelsExtras
 ///
 /// When an `edit files` operation supplies a bare-string `find` (not a hashline
 /// anchor), that string is a *description* of a span, not a byte-exact copy: the
-/// model may have dropped indentation, normalized line endings, or paraphrased
-/// an interior line. ``findMatch(find:in:)`` resolves such a description to a
-/// concrete byte span in the original content by climbing a five-rung ladder and
-/// stopping at the first unique, confident match:
+/// model may have dropped indentation, normalized line endings, or typed ASCII
+/// in place of typographic punctuation. ``findMatch(find:in:)`` resolves such a
+/// description to a concrete byte span in the original content by climbing a
+/// three-rung ladder and stopping at the first rung that gives a verdict. Each
+/// rung is an exact match after a fixed normalization:
 ///
 /// 1. ``Rung/exact`` — literal substring match.
 /// 2. ``Rung/normalized`` — match after normalizing line endings and trailing
@@ -44,23 +57,27 @@ import FoundationModelsExtras
 ///    punctuation (smart quotes, en/em dashes, exotic spaces) to their ASCII
 ///    forms, so an ASCII-authored `find` resolves against content that carries
 ///    typographic punctuation. Fires only after ``Rung/normalized`` has descended.
-/// 4. ``Rung/anchor`` — match the unique first and last lines of `find` and span
-///    the region between them, tolerating interior drift.
-/// 5. ``Rung/fuzzy`` — similarity-scored match, accepted only when it clears
-///    ``fuzzyAcceptThreshold`` and beats the runner-up by at least
-///    ``fuzzyRunnerUpMargin``. A fuzzy match is never applied silently.
+///    It is an exact match after a fixed fold, the same kind of rule as
+///    ``Rung/normalized``: each line must be equal after the fold and the trim.
 ///
-/// Rungs 1, 2, 4, and 5 are an algorithm-exact port of the Rust
-/// `swissarmyhammer-edit-match` crate; their rungs, thresholds, and outcomes
-/// mirror it rung-for-rung so the Swift and Rust `edit files` tools resolve a
-/// drifted `find` to the same byte span, and that parity is pinned by golden
-/// vectors generated from the Rust crate
-/// (`Tests/FoundationModelsMultitoolTests/FilesGoldens/edit-match-golden.json`).
-/// The ``Rung/unicode`` rung is a deliberate extension **beyond** the Rust
-/// crate — it ports the grok/codex `apply_patch` pass-4 confusable matcher. It
-/// folds confusables only and leaves the ported rungs untouched, so the golden
-/// vectors remain byte-identical; flagged here for future upstream parity with
-/// the Rust crate.
+/// When no rung gives a verdict, the result is
+/// ``MatchResult/noMatch(near:notShown:)``: each line of the content, ranked by
+/// its ``similarity(_:_:)`` to `find`, is a near-miss. A near-miss never
+/// applies, however similar it is: the caller sends an exact `find` or a
+/// hashline anchor.
+///
+/// Rungs 1 and 2 are an algorithm-exact port of the Rust
+/// `swissarmyhammer-edit-match` crate, and golden vectors generated from the
+/// Rust crate
+/// (`Tests/FoundationModelsMultitoolTests/FilesGoldens/edit-match-golden.json`)
+/// pin them. The Rust crate also has an anchor rung that applies a span whose
+/// middle lines it does not compare, and a fuzzy rung that applies a similar
+/// line; this port has neither, because neither match is exact. The
+/// ``Rung/unicode`` rung is a deliberate extension **beyond** the Rust
+/// crate — it ports the grok/codex `apply_patch` pass-4 confusable matcher.
+/// It folds confusables only and leaves the ported rungs untouched, so the
+/// golden vectors remain byte-identical; flagged here for future upstream
+/// parity with the Rust crate.
 ///
 /// All byte ranges returned index the **original** content's UTF-8 bytes, so a
 /// located span preserves the original indentation and line endings even when
@@ -76,14 +93,10 @@ enum EditMatch {
         case normalized
         /// Match after additionally folding confusable typographic punctuation
         /// (smart quotes, en/em dashes, exotic spaces) to ASCII before the
-        /// whitespace-normalized line comparison. A deliberate extension beyond
-        /// the Rust crate; see the type-level discussion.
+        /// whitespace-normalized line comparison. It is an exact match after
+        /// a fixed fold, like ``normalized``. A deliberate extension beyond the
+        /// Rust crate; see the type-level discussion.
         case unicode
-        /// Match keyed on the unique first and last lines of `find`, spanning the
-        /// (possibly drifted) interior between them.
-        case anchor
-        /// Similarity-scored match accepted under the fuzzy thresholds.
-        case fuzzy
     }
 
     /// A located span in the original content.
@@ -100,74 +113,47 @@ enum EditMatch {
 
     /// The result of running the literal-find ladder.
     enum MatchResult: Equatable, Sendable {
-        /// Exactly one confident match was found.
+        /// Exactly one match was found.
         ///
         /// - `range`: the UTF-8 byte range into the original content the caller
         ///   should edit.
         /// - `rung`: which rung produced the match.
-        /// - `confidence`: confidence in `[0.0, 1.0]` (`1.0` for the exact,
-        ///   normalized, unicode, and anchor rungs; the similarity score for the fuzzy rung).
-        case unique(range: Range<Int>, rung: Rung, confidence: Float)
-        /// Two or more candidates tied with no confident winner; the caller must
-        /// not pick one silently.
+        case unique(range: Range<Int>, rung: Rung)
+        /// One rung matched two or more spans; the caller must not pick one
+        /// silently.
         ///
         /// - `candidates`: the competing candidate spans.
         case ambiguous(candidates: [Span])
-        /// No candidate cleared the bar for its rung.
+        /// No rung located `find`.
         ///
-        /// - `near`: best-effort near-miss spans, surfaced for diagnostics
-        ///   (a later near-miss diff): at most one page of `ListPaging`, the
-        ///   strongest first. May be empty.
+        /// - `near`: the near-miss spans, surfaced for diagnostics (a later
+        ///   near-miss diff) and never applied: at most one page of
+        ///   `ListPaging`, the most similar first. May be empty.
         /// - `notShown`: the number of near-miss spans after that page. A cut
         ///   is never silent.
         case noMatch(near: [Span], notShown: Int)
     }
 
-    // MARK: Fuzzy constants
-
-    /// Minimum similarity (inclusive) for a fuzzy candidate to be accepted as a
-    /// unique match.
-    ///
-    /// Compared with a tolerance of ``fuzzyBoundaryEpsilon`` so a candidate
-    /// sitting exactly on the threshold counts as meeting it. Mirrors the Rust
-    /// crate's `FUZZY_ACCEPT_THRESHOLD`.
-    static let fuzzyAcceptThreshold: Float = 0.85
-
-    /// Minimum similarity gap the best fuzzy candidate must hold over the
-    /// runner-up to be accepted as the winner.
-    ///
-    /// A smaller gap yields ``MatchResult/ambiguous(candidates:)``. Mirrors the
-    /// Rust crate's `FUZZY_RUNNER_UP_MARGIN`.
-    static let fuzzyRunnerUpMargin: Float = 0.10
-
-    /// Tolerance for the floating-point threshold and margin comparisons.
-    ///
-    /// Similarities are derived from integer edit counts (`1 - edits / length`),
-    /// so a value that is mathematically *equal* to a constant can land an ULP
-    /// below it in `Float` — for example `0.95 - 0.85` evaluates to `0.099999964`,
-    /// not exactly `0.10`. Comparing with this epsilon makes a candidate sitting
-    /// exactly on the threshold or margin count as meeting it. Mirrors the Rust
-    /// crate's `FUZZY_BOUNDARY_EPSILON`.
-    static let fuzzyBoundaryEpsilon: Float = 1e-4
-
     // MARK: Entry points
 
-    /// Run the literal-find recovery ladder, returning the first unique confident match.
+    /// Run the literal-find recovery ladder, returning the first unique match.
     ///
-    /// Climbs the ladder (``Rung/exact`` → ``Rung/normalized`` → ``Rung/unicode``
-    /// → ``Rung/anchor`` → ``Rung/fuzzy``) and stops at the first rung that produces a definite
-    /// verdict, so a higher rung is always preferred over a lower one. Pure:
-    /// `(find, content)` in, ``MatchResult`` out, no IO.
+    /// Climbs the ladder (``Rung/exact`` → ``Rung/normalized`` →
+    /// ``Rung/unicode``) and stops at the first rung that produces a definite
+    /// verdict, so a higher rung is always preferred over a lower one. When no
+    /// rung gives a verdict, the lines most similar to `find` are the
+    /// near-misses of a no-match. Pure: `(find, content)` in, ``MatchResult``
+    /// out, no IO.
     ///
     /// - Parameters:
     ///   - find: the drifted / re-indented / line-ending-normalized description
     ///     of the span to locate.
     ///   - content: the original content to locate `find` within; the returned
     ///     range indexes this string's UTF-8 bytes.
-    /// - Returns: ``MatchResult/unique(range:rung:confidence:)`` for a single
-    ///   confident match, ``MatchResult/ambiguous(candidates:)`` when candidates
-    ///   tie with no confident winner, or ``MatchResult/noMatch(near:notShown:)`` (with
-    ///   best-effort near-miss spans) when nothing clears the bar.
+    /// - Returns: ``MatchResult/unique(range:rung:)`` for a single match,
+    ///   ``MatchResult/ambiguous(candidates:)`` when a rung matches several
+    ///   spans, or ``MatchResult/noMatch(near:notShown:)`` (with the ranked
+    ///   near-miss spans) when no rung locates `find`.
     static func findMatch(find: String, in content: String) -> MatchResult {
         let contentBytes = Array(content.utf8)
         for rung in ladder {
@@ -175,9 +161,7 @@ enum EditMatch {
                 return result
             }
         }
-        // The fuzzy rung always yields a verdict, so the loop always returns; this
-        // is an unreachable total-function fallback.
-        return .noMatch(near: [], notShown: 0)
+        return rankedNearMisses(contentBytes: contentBytes, find: find)
     }
 
     /// The normalized similarity between two strings in `[0.0, 1.0]`.
@@ -185,7 +169,7 @@ enum EditMatch {
     /// Computed as `1 - levenshtein(a, b) / max(scalars(a), scalars(b))` over
     /// Unicode scalar values: identical strings (including two empty strings)
     /// score `1.0`, and strings sharing no aligned content score `0.0`. The
-    /// fuzzy rung and its boundary tests build on this scale. Mirrors the Rust
+    /// near-miss ranking of a no-match builds on this scale. Mirrors the Rust
     /// crate's `similarity`.
     ///
     /// - Parameters:
@@ -232,13 +216,11 @@ enum EditMatch {
 
     /// The recovery ladder as an ordered table, driven by the single cascade
     /// loop in ``findMatch(find:in:)``. The order is the contract: earlier rungs
-    /// win, and the trailing ``Rung/fuzzy`` rung always returns a verdict.
+    /// win, and when every rung descends the result is a no-match.
     private static let ladder: [LadderRung] = [
         LadderRung(rung: .exact, locate: locateExact),
         LadderRung(rung: .normalized, locate: locateNormalized),
         LadderRung(rung: .unicode, locate: locateUnicode),
-        LadderRung(rung: .anchor, locate: locateAnchor),
-        LadderRung(rung: .fuzzy, locate: locateFuzzy),
     ]
 
     // MARK: Rung 1 — exact
@@ -424,92 +406,50 @@ enum EditMatch {
         case 0:
             return nil
         case 1:
-            return .unique(range: matchedRanges[0], rung: rung, confidence: confidentMatchScore)
+            return .unique(range: matchedRanges[0], rung: rung)
         default:
             return .ambiguous(candidates: matchedRanges.map { span(of: contentBytes, range: $0) })
         }
     }
 
-    // MARK: Rung 4 — anchor
+    // MARK: Near-misses
 
-    /// Rung 4 — first/last-line anchor match; `nil` to descend.
+    /// The no-match verdict: every content line, ranked by its similarity to `find`.
     ///
-    /// Requires `find` to have at least two non-empty anchor lines. The first
-    /// normalized line of `find` must occur on exactly one content line, the
-    /// last on exactly one content line strictly after it; the span runs from the
-    /// start of the first to the end of the last, covering any interior drift.
+    /// Scores each content line against the normalized `find` with
+    /// ``similarity(_:_:)`` and keeps each line with a positive score, the most
+    /// similar first; lines with the same score keep their source order. A
+    /// near-miss never applies, however similar it is. The verdict shows one
+    /// page of the near-misses (`ListPaging.defaultSize`) and counts the rest.
     ///
     /// - Parameters:
     ///   - contentBytes: the original content's UTF-8 bytes.
-    ///   - find: the description to locate.
-    ///   - rung: the rung tag to stamp onto a match.
-    /// - Returns: a verdict, or `nil` to descend to the next rung.
-    private static func locateAnchor(contentBytes: [UInt8], find: String, rung: Rung) -> MatchResult? {
-        let findNormalized = trimmingTrailingEmpty(lines(of: find).map(normalize))
-        guard findNormalized.count >= minimumAnchorLineCount,
-            let first = findNormalized.first, let last = findNormalized.last,
-            !first.isEmpty, !last.isEmpty
-        else { return nil }
-
-        let contentLines = physicalLines(in: contentBytes)
-        let contentNormalized = contentLines.map { normalize(text(of: contentBytes, in: $0)) }
-        let firstHits = contentNormalized.indices.filter { contentNormalized[$0] == first }
-        let lastHits = contentNormalized.indices.filter { contentNormalized[$0] == last }
-        guard firstHits.count == 1, lastHits.count == 1 else { return nil }
-
-        let startIndex = firstHits[0]
-        let endIndex = lastHits[0]
-        guard endIndex > startIndex else { return nil }
-        let range = contentLines[startIndex].lowerBound..<contentLines[endIndex].upperBound
-        return .unique(range: range, rung: rung, confidence: confidentMatchScore)
+    ///   - find: the description that no rung located.
+    /// - Returns: a ``MatchResult/noMatch(near:notShown:)`` verdict.
+    private static func rankedNearMisses(contentBytes: [UInt8], find: String) -> MatchResult {
+        let findNormalized = normalizeMultiline(find)
+        let scored: [ScoredLine] = physicalLines(in: contentBytes).enumerated().map { index, range in
+            let score = similarity(findNormalized, normalize(text(of: contentBytes, in: range)))
+            return ScoredLine(score: score, index: index, range: range)
+        }
+        let ranked = scored.filter { $0.score > 0 }.sorted(by: ScoredLine.ranksBefore)
+        let near = ranked.prefix(ListPaging.defaultSize).map { span(of: contentBytes, range: $0.range) }
+        return .noMatch(near: near, notShown: ranked.count - near.count)
     }
 
-    // MARK: Rung 5 — fuzzy
+    /// One content line with its similarity to a `find`, for the near-miss ranking.
+    private struct ScoredLine {
+        /// The similarity of the line to the `find`, in `[0.0, 1.0]`.
+        let score: Float
+        /// The 0-based index of the line in the content.
+        let index: Int
+        /// The UTF-8 byte range of the line in the content.
+        let range: Range<Int>
 
-    /// Rung 5 — fuzzy, similarity-scored match over physical lines.
-    ///
-    /// Scores every content line against the normalized `find`, then applies the
-    /// threshold and runner-up margin: the best candidate wins only if it clears
-    /// ``fuzzyAcceptThreshold`` and beats the runner-up by at least
-    /// ``fuzzyRunnerUpMargin``. Multiple above-threshold candidates within the
-    /// margin are ambiguous; nothing above threshold is a no-match with one
-    /// page of the strongest near-misses (`ListPaging.defaultSize`) and the
-    /// count of the rest. This rung always returns a verdict.
-    ///
-    /// - Parameters:
-    ///   - contentBytes: the original content's UTF-8 bytes.
-    ///   - find: the description to locate.
-    ///   - rung: the rung tag to stamp onto a match.
-    /// - Returns: a definite verdict (never `nil`).
-    private static func locateFuzzy(contentBytes: [UInt8], find: String, rung: Rung) -> MatchResult? {
-        let findNormalized = normalizeMultiline(find)
-        let contentLines = physicalLines(in: contentBytes)
-
-        var scored: [(score: Float, index: Int, range: Range<Int>)] = contentLines.enumerated()
-            .map { index, range in
-                (similarity(findNormalized, normalize(text(of: contentBytes, in: range))), index, range)
-            }
-        // Descending by score; ties keep source (line) order for a stable result.
-        scored.sort { lhs, rhs in
+        /// Whether `lhs` ranks before `rhs`: the higher score first, and for
+        /// the same score the earlier line first, so the order is stable.
+        static func ranksBefore(_ lhs: ScoredLine, _ rhs: ScoredLine) -> Bool {
             lhs.score != rhs.score ? lhs.score > rhs.score : lhs.index < rhs.index
-        }
-
-        let acceptFloor = fuzzyAcceptThreshold - fuzzyBoundaryEpsilon
-        let above = scored.filter { $0.score >= acceptFloor }
-        switch above.count {
-        case 0:
-            let positive = scored.filter { $0.score > 0 }
-            let near = positive.prefix(ListPaging.defaultSize).map { span(of: contentBytes, range: $0.range) }
-            return .noMatch(near: near, notShown: positive.count - near.count)
-        case 1:
-            return .unique(range: above[0].range, rung: rung, confidence: above[0].score)
-        default:
-            let best = above[0].score
-            let runnerUp = above[1].score
-            if best - runnerUp >= fuzzyRunnerUpMargin - fuzzyBoundaryEpsilon {
-                return .unique(range: above[0].range, rung: rung, confidence: best)
-            }
-            return .ambiguous(candidates: above.map { span(of: contentBytes, range: $0.range) })
         }
     }
 
@@ -574,7 +514,7 @@ enum EditMatch {
 
     /// Normalize a possibly-multiline `find` into one comparison string.
     ///
-    /// Trims each line and rejoins with a newline, so fuzzy scoring is
+    /// Trims each line and rejoins with a newline, so the near-miss ranking is
     /// insensitive to indentation and line-ending style. Mirrors the Rust
     /// `normalize_multiline`.
     ///
@@ -791,13 +731,6 @@ enum EditMatch {
     }
 
     // MARK: Private constants
-
-    /// The confidence stamped onto a definite (non-fuzzy) match.
-    private static let confidentMatchScore: Float = 1.0
-
-    /// The minimum count of normalized `find` lines the anchor rung requires:
-    /// a first line and a last line, so the two anchors are distinct lines.
-    private static let minimumAnchorLineCount = 2
 
     /// The UTF-8 byte for a line feed (`\n`).
     private static let newlineByte: UInt8 = 0x0A

@@ -208,6 +208,15 @@ same path guard and the same change journal:
   and `replace`, they edit the file. A call with the two, or with none of them,
   and a path that has no file change nothing. The endpoint gives `INVALID_FILE`
   or `NOT_FOUND`, and the verb gives a `correction`.
+- A `find` applies when it is an `N:HH` or `N:HH|text` anchor, or when it is
+  a text of the file. The text can have other line endings, other spaces at
+  the start and end of its lines, or ASCII in place of typographic quotes,
+  dashes and spaces. Each line of the `find` must be equal to its line of the
+  file. A `find` that is only similar to a text of the file never applies,
+  however similar it is, also when its first and last lines are equal to lines
+  of the file. The edit changes nothing, and the status is `nearMiss`: the
+  most similar lines come first, one page of them, and a note counts the
+  rest. Send the exact text or an anchor.
 - `patchFiles` gives one result for each file of the patch. `action` is `added`,
   `modified`, `deleted` or `moved`, `path` is the path of the file, and `movedTo`
   is the new path of a moved file. One patch is one change in the `changes`
@@ -499,7 +508,9 @@ languages: Rust, TypeScript, TSX, JavaScript, JSX, Python, Go, Java, C, C++,
 C#, Ruby, PHP, Swift, Elixir, and Bash. It reads these data formats: JSON,
 YAML, TOML, CSV, and Markdown. A Vue file gives its `<script>` block to the
 TypeScript or JavaScript parser. A file of each other type goes to the
-fallback plugin, which compares chunks of lines. A changed line that no
+fallback plugin, which compares chunks of lines: each paragraph is one
+chunk, and a new chunk starts at each non-blank line that follows a blank
+line. A file with no blank line is one chunk. A changed line that no
 entity holds (a comment, an import, or other text at the top level) is a
 change too, with the `entityType` `lines` and a name such as `lines 12-14`.
 

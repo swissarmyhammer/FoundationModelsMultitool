@@ -265,7 +265,7 @@ enum EditEngine {
         }
     }
 
-    /// A near-miss: a span the recovery ladder scored highly but could not confidently accept, with a line diff.
+    /// A near-miss: a line similar to a `find` that no rung located, with a line diff; a near-miss never applies.
     ///
     /// Built from an ``EditMatch/Span`` in ``EditMatch/MatchResult/noMatch(near:notShown:)``.
     /// The ``lines`` are a line-level diff of the pair's `find` against the span's
@@ -691,7 +691,7 @@ enum EditEngine {
     private static func ladderResolution(_ pair: Pair, in working: String) -> Resolution {
         let workingLines = lineTexts(of: working)
         switch EditMatch.findMatch(find: pair.find, in: working) {
-        case .unique(let range, _, _):
+        case .unique(let range, _):
             return .recovered(range: range)
         case .ambiguous(let spans):
             let candidates = spans.enumerated().map { offset, span in
