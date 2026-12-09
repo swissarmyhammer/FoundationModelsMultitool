@@ -181,8 +181,12 @@ enum GrepOutput: CorrectiveEncodable, Sendable {
 struct GrepEngine: Sendable {
     // MARK: Configuration
 
-    /// The number of context lines rendered on each side of a match when `contextLines` is absent.
-    private static let defaultContextLines = 2
+    /// The number of context lines rendered on each side of a match when `contextLines` is absent: none.
+    ///
+    /// Source: the convention of grep, ripgrep and `git grep`, which give a
+    /// context line only when the caller asks (`-A`, `-B`, `-C`). The caller
+    /// gives `contextLines` for context.
+    private static let defaultContextLines = 0
 
     /// The smallest permitted context-line count: a floor that degrades any
     /// requested negative value to match-lines-only.
@@ -345,7 +349,8 @@ struct GrepEngine: Sendable {
     ///     spelling); the verb's `call(arguments:)` is the single place that
     ///     inverts it.
     ///   - contextLines: the number of context lines on each side of a match, or
-    ///     `nil` for the default of two; `0` returns match lines only.
+    ///     `nil` for none, as in grep, ripgrep and `git grep`; `0` returns
+    ///     match lines only too.
     ///   - outputMode: the output mode name, or `nil` for the default `content` mode.
     ///   - context: the shared session context supplying the path guard and root.
     /// - Returns: the ``GrepOutput/content(_:)`` matches on success, or a

@@ -62,12 +62,12 @@ struct GrepArguments {
     @Guide(description: "Whether matching ignores case. Omit it for case-sensitive matching.")
     var caseInsensitive: Bool?
 
-    /// The number of context lines on each side of a match, or `nil` for the
-    /// default (two).
+    /// The number of context lines on each side of a match, or `nil` for no
+    /// context line, as grep, ripgrep and `git grep` give.
     @Guide(
         description:
-            "The number of context lines on each side of a match. Omit it for the default of "
-            + "two; 0 returns match lines only.")
+            "The number of context lines on each side of a match. Omit it to return match lines "
+            + "only, as grep does.")
     var contextLines: Int?
 
     /// The output mode (`content`, `filesWithMatches`, or `count`), or `nil`
@@ -268,7 +268,8 @@ extension Grep {
 /// `path` that names one such file gives a correction. Each line is matched with
 /// Swift `Regex`, case-sensitively unless `caseInsensitive` is true.
 /// `contextLines` puts that many lines on each side of a match (default
-/// two; overlapping windows merge into one hunk), and only matched lines
+/// none, as in grep, ripgrep and `git grep`; overlapping windows merge into
+/// one hunk), and only matched lines
 /// count toward `matchCount`. The `content` mode (the default) carries the
 /// matched and context lines; `filesWithMatches` carries only the matching
 /// files; `count` carries only the totals. A bad regular expression, a bad
@@ -299,7 +300,7 @@ struct Grep: Tool {
         session. glob filters \
         the walked files by name and type filters them by a known file type. Matching is \
         case-sensitive unless caseInsensitive is true. contextLines puts that many lines around \
-        each match (default two), and only matched lines count toward matchCount. outputMode \
+        each match (none when omitted, as in grep), and only matched lines count toward matchCount. outputMode \
         content (the default) answers the lines, filesWithMatches answers only the files, and \
         count answers only the totals. A bad pattern, a bad glob, an unknown type, an unknown \
         outputMode, and a missing path each come back as a correction rather than as an error — \

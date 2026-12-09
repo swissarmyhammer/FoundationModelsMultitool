@@ -86,7 +86,7 @@ type GitCommit {
     endLine: Int
 
     """
-    The most lines to give. None: each line to endLine, or 1000 lines when endLine is none too. nextStartLine then reads the rest.
+    The most lines to give. None: each line of the range. nextStartLine then reads the rest.
     """
     limit: Int
   ): GitBlame!
@@ -548,7 +548,7 @@ type Query {
     endLine: Int
 
     """
-    The most lines to give. None: each line to endLine, or 1000 lines when endLine is none too. nextStartLine then reads the rest.
+    The most lines to give. None: each line of the range. nextStartLine then reads the rest.
     """
     limit: Int
   ): GitBlame!
