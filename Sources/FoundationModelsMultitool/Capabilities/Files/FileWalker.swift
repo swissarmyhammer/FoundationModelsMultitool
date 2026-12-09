@@ -357,7 +357,7 @@ enum FileWalker {
     /// - Parameter directory: the canonical directory to start the search at.
     /// - Returns: the open repository, or `nil` when the caller must walk the
     ///   directory.
-    private static func openRepository(containing directory: URL) -> LibGit2Repository? {
+    static func openRepository(containing directory: URL) -> LibGit2Repository? {
         do {
             return try LibGit2Repository(discoveringFrom: directory)
         } catch {
@@ -410,7 +410,7 @@ enum FileWalker {
     ///   - repository: the open repository.
     /// - Returns: the relative path (empty for the work folder itself), or
     ///   `nil` when no work folder of `repository` holds `directory`.
-    private static func workFolderPrefix(of directory: URL, in repository: LibGit2Repository) -> String? {
+    static func workFolderPrefix(of directory: URL, in repository: LibGit2Repository) -> String? {
         guard let workDirectory = repository.workDirectory else { return nil }
         let resolvedDirectory = resolvedPath(directory.path)
         let repositoryData = resolvedPath(repository.repositoryDirectory.path)

@@ -69,9 +69,34 @@ extension LibGit2Repository {
     /// - Returns: `true` when the rules exclude the folder.
     /// - Throws: ``LibGit2Error`` when the rules cannot be read.
     func ignores(folder path: String) throws(LibGit2Error) -> Bool {
-        var ignored: Int32 = 0
         // The `/` at the end tells libgit2 that the path is a folder.
-        try LibGit2.check(git_ignore_path_is_ignored(&ignored, handle, path + "/"))
+        try ignores(path: path + "/")
+    }
+
+    /// Tells if the ignore rules exclude a file of the work folder, or a
+    /// folder that holds it: the rule of the status list for an untracked
+    /// file.
+    ///
+    /// The file tree of the `files` endpoint reads one folder at a time
+    /// (`FilesGraphLevels`), thus it asks here for each file of a folder that
+    /// the index does not hold.
+    ///
+    /// - Parameter path: The path of the file, relative to the work folder.
+    /// - Returns: `true` when the rules exclude the file.
+    /// - Throws: ``LibGit2Error`` when the rules cannot be read.
+    func ignores(file path: String) throws(LibGit2Error) -> Bool {
+        try ignores(path: path)
+    }
+
+    /// Asks libgit2 if the ignore rules exclude a path.
+    ///
+    /// - Parameter path: The path, relative to the work folder, with a `/` at
+    ///   its end for a folder.
+    /// - Returns: `true` when the rules exclude the path.
+    /// - Throws: ``LibGit2Error`` when the rules cannot be read.
+    private func ignores(path: String) throws(LibGit2Error) -> Bool {
+        var ignored: Int32 = 0
+        try LibGit2.check(git_ignore_path_is_ignored(&ignored, handle, path))
         return ignored == LibGit2.trueValue
     }
 
