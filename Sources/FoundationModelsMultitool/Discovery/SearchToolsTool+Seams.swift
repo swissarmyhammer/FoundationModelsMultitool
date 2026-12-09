@@ -83,17 +83,4 @@ extension SearchToolsTool {
     static func makeSelection(_ factory: SelectionFactory?, ids: [String]) throws -> SelectionConfig? {
         try factory?(ids)
     }
-
-    /// The sample-snippet configuration over the host's `model`, or `nil`
-    /// when there is no model and discovery answers with the signatures
-    /// alone.
-    ///
-    /// The one place sample generation is wired. `init(registry:...)` and
-    /// `makeSessionToolsAndStaging` both build it here.
-    ///
-    /// - Parameter model: the host's generation model, or `nil`.
-    /// - Returns: the sample configuration, or `nil`.
-    static func makeSample(model: (any LanguageModel)?) -> SampleSnippetConfig? {
-        model.map { SampleSnippetConfig(model: $0) }
-    }
 }

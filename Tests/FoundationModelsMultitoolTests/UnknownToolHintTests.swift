@@ -163,6 +163,34 @@ struct UnknownToolHintTests {
         #expect(!output.contains("tools.getWeather"))
     }
 
+    @Test("with no discovery, the rest of a group is in docs() of the group")
+    func theRestOfAGroupIsInDocsWithNoDiscovery() {
+        #expect(
+            UnknownToolHint.restLine(hiding: 2, inGroup: "files", hasDiscovery: false)
+                == #"2 more; docs("files") gives the rest."#)
+    }
+
+    @Test("with no discovery and no group, the rest is in help()")
+    func theRestIsInHelpWithNoDiscoveryAndNoGroup() {
+        #expect(
+            UnknownToolHint.restLine(hiding: 2, inGroup: nil, hasDiscovery: false)
+                == "2 more; help() lists every tool.")
+    }
+
+    @Test("a list that shows each entry has no line of the rest")
+    func aWholeListHasNoRestLine() {
+        #expect(UnknownToolHint.restLine(hiding: 0, inGroup: "files", hasDiscovery: true) == nil)
+    }
+
+    /// The hint shows only the best match, and the cut is not silent: it
+    /// says how many entries it does not show, and where they are.
+    @Test("a catalog-relevance hint says where the runners-up are")
+    func catalogRelevanceHintNamesTheRest() async throws {
+        let resolution = try #require(await Self.resolve("getItinerary"))
+
+        #expect(resolution.text.contains("more; searchTools gives the rest."), "text was: \(resolution.text)")
+    }
+
     // MARK: - A snippet that named nothing real is steered to discovery
 
     /// The general answer names `searchTools`, and the closing line only says
@@ -500,11 +528,11 @@ struct UnknownToolHintTests {
     /// A path that is neither an entry nor a group of the notes surface.
     private static let noGroupPath = "nothing"
 
-    /// The greatest number of verbs a group-call hint names, written out
-    /// here on purpose. A test that read the limit off `UnknownToolHint`
-    /// would hold whatever that constant said, which is the one thing this
-    /// guard must not do.
-    private static let groupVerbLimit = 8
+    /// The greatest number of names a hint gives, written out here on
+    /// purpose: one page of Extras `ListPaging.defaultSize`, which is 10. A
+    /// test that read the limit off the code would hold whatever that
+    /// constant said, which is the one thing this guard must not do.
+    private static let groupVerbLimit = 10
 
     /// The group name of the catalog the limit test builds, which holds one
     /// verb more than the limit.
@@ -567,13 +595,60 @@ struct UnknownToolHintTests {
         #expect(resolution.tier != .groupCall)
     }
 
-    @Test("a group-call hint names the first eight verbs at most, and says how many it does not show")
-    func groupCallHintNamesAtMostEightVerbs() async throws {
-        let verbCount = Self.groupVerbLimit + 1
-        let tools: [any Tool] = (1...verbCount).map { number in
+    /// Makes a registry with one group of one verb more than a page.
+    ///
+    /// - Returns: The registry.
+    /// - Throws: What the builder throws.
+    private static func wideRegistry() throws -> MultiTool.Registry {
+        let tools: [any Tool] = (1...(groupVerbLimit + 1)).map { number in
             CatalogEntryTool(name: "verb\(number)", description: "Verb \(number) of the wide group.")
         }
-        let registry = try MultiTool.Builder(mode: .open).addGroup(named: Self.wideGroup, tools).buildRegistry()
+        return try MultiTool.Builder(mode: .open).addGroup(named: wideGroup, tools).buildRegistry()
+    }
+
+    @Test("a near-path hint names a page of ten close matches")
+    func nearPathHintNamesAPageOfMatches() async throws {
+        let missing = "\(Self.wideGroup).verb"
+
+        let resolution = try #require(
+            await Self.hint(message: "tools.\(missing) is not a function", over: try Self.wideRegistry()))
+
+        #expect(resolution.suggestedPaths.count == Self.groupVerbLimit, "text was: \(resolution.text)")
+    }
+
+    @Test("a near-path hint that cuts its list says how many it does not show, and where they are")
+    func nearPathHintNamesTheRest() async throws {
+        let missing = "\(Self.wideGroup).verb"
+
+        let resolution = try #require(
+            await Self.hint(message: "tools.\(missing) is not a function", over: try Self.wideRegistry()))
+
+        #expect(resolution.text.contains("1 more; searchTools gives the rest."), "text was: \(resolution.text)")
+    }
+
+    @Test("docs of an unknown name names a page of ten close matches")
+    func docsOfAnUnknownNameNamesAPageOfMatches() async throws {
+        let output = try await MultiTool(registry: try Self.wideRegistry())
+            .call(arguments: RunCodeArguments(code: "return docs('\(Self.wideGroup).verbz');"))
+        let text = try RunOutput.decoded(String.self, from: output)
+
+        let names = try #require(text.firstMatch(of: /Did you mean: ([^?]*)\?/)).1.split(separator: ",")
+        #expect(names.count == Self.groupVerbLimit, "text was: \(text)")
+    }
+
+    @Test("docs of an unknown name says how many close matches it does not show")
+    func docsOfAnUnknownNameNamesTheRest() async throws {
+        let output = try await MultiTool(registry: try Self.wideRegistry())
+            .call(arguments: RunCodeArguments(code: "return docs('\(Self.wideGroup).verbz');"))
+        let text = try RunOutput.decoded(String.self, from: output)
+
+        #expect(text.hasSuffix("? 1 more; searchTools gives the rest."), "text was: \(text)")
+    }
+
+    @Test("a group-call hint names the first ten verbs at most, and says how many it does not show")
+    func groupCallHintNamesAtMostAPageOfVerbs() async throws {
+        let verbCount = Self.groupVerbLimit + 1
+        let registry = try Self.wideRegistry()
         let verbPaths = registry.surface.entries.map(\.path)
         let hiddenPath = try #require(verbPaths.last)
 

@@ -231,10 +231,9 @@ has no guard. A host that mounts the shell must accept these rights, or use
   ends, or when its task is cancelled.
 - **Inner-call time** — each `tools.*` call inside a snippet runs to
   completion under `RunBinding.innerCallMount`, and that mount states no
-  timeout. A nested `tools.runCode` call has no timeout of its own either:
-  `MultiTool.timeout(from:)` gives `nil` for a run at a depth more than 0.
-  The tool-level timeout of the outer `runCode` call, when the host sets
-  one, bounds each inner call.
+  timeout. A snippet cannot call `tools.runCode`: that call gives a
+  corrective and runs nothing. The tool-level timeout of the outer `runCode`
+  call, when the host sets one, bounds each inner call.
   When that timeout cancels the outer run, the cancellation goes to each
   inner call in flight.
 - **Web time** — the web verbs have no clock of their own.
@@ -279,9 +278,8 @@ has no guard. A host that mounts the shell must accept these rights, or use
     there was no such diff.
 - **Values in a snippet** — a value that a `tools.*` call gives to a snippet
   has no character limit, because it uses no tokens of the model. This is true
-  for the result of an MCP server tool, the texts of `tools.git.diff`, the page
-  of `tools.web.fetch` with no `maxCharacters`, and the value of a nested
-  `tools.runCode`.
+  for the result of an MCP server tool, the texts of `tools.git.diff`, and the
+  page of `tools.web.fetch` with no `maxCharacters`.
 - **Disk of the web pages** — the body of a page has no size limit (the
   decision of the user, 2026-12-07: "No limit, to a file"). It goes to a file
   in `WebFetchPolicy.pageDirectory`, and nothing removes the file. A body with

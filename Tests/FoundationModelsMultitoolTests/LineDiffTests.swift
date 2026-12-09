@@ -60,4 +60,36 @@ import Testing
             ]
         )
     }
+
+    // MARK: A region too large to align
+
+    /// Past the table bound the alignment is a whole replacement, and the
+    /// caller learns it: a cut is never silent (card ^442p8ys).
+    @Test func aRegionPastTheTableBoundIsAWholeReplacement() {
+        let sides = TestSupport.coarseDiffSides
+
+        #expect(LineDiff.alignment(from: sides.old, to: sides.new).isWholeReplacement)
+    }
+
+    @Test func aRegionInTheTableBoundIsNoWholeReplacement() {
+        #expect(!LineDiff.alignment(from: ["a", "b", "c"], to: ["a", "B", "c"]).isWholeReplacement)
+    }
+
+    @Test func aWholeReplacementRemovesEachOldLineAndAddsEachNewLine() {
+        let sides = TestSupport.coarseDiffSides
+
+        #expect(
+            LineDiff.alignment(from: sides.old, to: sides.new).changes
+                == sides.old.map { .removed($0) } + sides.new.map { .added($0) })
+    }
+
+    @Test func theSharedLinesDoNotCountInTheTableBound() {
+        let sides = TestSupport.coarseDiffSides
+        let shared = sides.old
+
+        #expect(
+            !LineDiff.alignment(
+                from: shared + ["x"] + shared, to: shared + ["y"] + shared, trimmingCommonSuffix: true
+            ).isWholeReplacement)
+    }
 }

@@ -139,6 +139,29 @@ struct FilesGraphChangesTests {
         #expect(try GraphQLReply(json: response).codes == ["RESYNC_REQUIRED"])
     }
 
+    /// One more change than the 1 024 that the log kept before. The log
+    /// (Extras `KeyedChangeLog`) keeps the newest change of each path and no
+    /// count, so no number of changes makes a cursor too old.
+    private static let changesPastTheOldLog = 1025
+
+    @Test("a cursor before more than 1 024 changes of one file gives its newest change, not RESYNC_REQUIRED")
+    func aCursorFarBehindGivesTheNewestChange() async throws {
+        let setup = FilesGraphTests.Setup()
+        try setup.write("a.txt", text: "x")
+        let old = try await GraphQLReply.cursor(of: setup.graph)
+        // Each write has a new length, so each examination finds a change.
+        for length in 2...(Self.changesPastTheOldLog + 1) {
+            try setup.write("a.txt", text: String(repeating: "x", count: length))
+            await setup.graph.changes.rescan()
+        }
+        let newest = try await GraphQLReply.cursor(of: setup.graph)
+
+        var iterator = try await Self.subscribe(to: setup.graph, after: old).makeAsyncIterator()
+        let change = try await Self.nextChange(of: &iterator)
+
+        #expect(change["cursor"] as? String == newest)
+    }
+
     // MARK: - The watch of the disk
 
     /// An endpoint whose folder watcher has a fake FSEvents service: the case

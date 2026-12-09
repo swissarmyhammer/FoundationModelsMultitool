@@ -130,7 +130,7 @@ struct MCPServersGraphAPI: API {
             .addSubscription {
                 SubscriptionField(
                     "changes",
-                    at: { (entry: ChangeLogEntry<ChangedIDs>) in
+                    at: { (entry: KeyedChangeLogEntry<ChangedIDs, String>) in
                         { (_: MCPServersGraphContext, _: MCPServersGraphChangesArguments) async throws -> IDChange in
                             IDChange(entry)
                         }
@@ -142,9 +142,10 @@ struct MCPServersGraphAPI: API {
                 }
                 .description(
                     "The changes of the MCP servers after a cursor. A change means: read the server of each id "
-                        + "again. You can get a change that your state already has. RESYNC_REQUIRED ends it when a "
-                        + "change after the cursor is lost: forget your cursor and your state. "
-                        + GraphQLChangeFeedText.order)
+                        + "again. You can get a change that your state already has. After a long time you get only "
+                        + "the newest change of each id. RESYNC_REQUIRED ends it when the endpoint cannot resume "
+                        + "after the cursor, for example a cursor of an earlier run: forget your cursor and your "
+                        + "state. " + GraphQLChangeFeedText.order)
             }
             .build()
     }

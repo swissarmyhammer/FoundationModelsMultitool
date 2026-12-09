@@ -172,7 +172,7 @@ extension Execute: BackgroundTool {
     }
 
     /// The description the pending envelope of a background command names
-    /// the call by: `execute` and the first line of the command, cut short.
+    /// the call by: `execute` and the full first line of the command.
     ///
     /// The `next` sentence is the default of FoundationModelsExtras, which
     /// names this description and the commandID — the completion token, the
@@ -552,11 +552,12 @@ extension Execute {
     /// time costs little in a transcript.
     static let heartbeatInterval = Duration.seconds(30)
 
-    /// The most characters of the command line a heartbeat event names.
-    private static let heartbeatCommandLimit = 80
-
     /// Posts one `progress` event each ``heartbeatInterval`` while the run
     /// lives, until the caller cancels the task after the run.
+    ///
+    /// Each event names the full first line of the command, as the call
+    /// description does (``CallDescription/firstLine(of:)``): no count of
+    /// characters cuts it, and a client shortens it for its display.
     ///
     /// dotask24 django__django-13964 seq 4000: `runtests.py 2>&1 | tail -6`
     /// printed nothing until its end, and the runCode that awaited it ended
@@ -573,7 +574,7 @@ extension Execute {
         of command: String, to context: ToolContext?, on clock: any Clock<Duration>
     ) async {
         guard let context else { return }
-        let shown = command.count > heartbeatCommandLimit ? command.prefix(heartbeatCommandLimit) + "…" : command[...]
+        let shown = CallDescription.firstLine(of: command)
         var elapsed = Duration.zero
         while (try? await clock.sleep(for: heartbeatInterval)) != nil, !Task.isCancelled {
             elapsed += heartbeatInterval

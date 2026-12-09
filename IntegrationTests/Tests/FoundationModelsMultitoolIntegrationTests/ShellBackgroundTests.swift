@@ -5,7 +5,7 @@ import Testing
 /// prove the background path end to end."
 ///
 /// One live message and its answer on the shipped configuration: `MultiTool.Builder(mode: .open).withShell()`
-/// vended through `makeSessionTools(selection:embedder:sampleModel:)` and mounted on a
+/// vended through `makeSessionTools(selection:embedder:sample:)` and mounted on a
 /// `RoutedSession`. The model discovers `tools.shell.execute` and starts a
 /// never-ending command from a `runCode` snippet. Under the settle-period rule
 /// (card `^38j4bbn`) the outer `runCode` call goes to the background, and the

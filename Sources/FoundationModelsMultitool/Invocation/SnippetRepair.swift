@@ -11,8 +11,13 @@
 // candidate parses. Two that parse mean the intent is not clear, and the
 // parse error goes back as before. The same slip can be on more than one line
 // (bench24-1023b, django__django-14672): when no edit parses but exactly one
-// moves the parse error to a later line, that edit is kept and the repair
-// goes on from it, up to `mostEdits` edits.
+// moves the parse error to a later line of the code, that edit is kept and
+// the repair goes on from it.
+//
+// No count of edits ends the repair: progress ends it. Each kept edit moves
+// the line that the parser blames to a later line of the code, and no kept
+// edit adds a line. The code has a fixed number of lines, thus the repair
+// ends.
 
 import Foundation
 
@@ -50,10 +55,6 @@ enum SnippetRepair {
         case fails(line: Int?)
     }
 
-    /// The most edits one repair makes. The same slip on two lines took two
-    /// (bench24-1023b, django__django-14672, seq 17753).
-    static let mostEdits = 5
-
     /// The one repair that makes `code` parse, or `nil` when none does or
     /// when more than one does.
     ///
@@ -74,24 +75,28 @@ enum SnippetRepair {
     ///
     /// Each step tries every candidate of the code so far. When exactly one
     /// parses, that is the repair. When none parses but exactly one moves the
-    /// parse error to a later line, that edit is kept and the next step
-    /// starts from it, up to ``mostEdits`` edits. Any other step — two that
-    /// parse, or not exactly one that gets further — answers `nil`.
+    /// parse error to a later line of the code, that edit is kept and the next
+    /// step starts from it. Any other step — two that parse, or not exactly
+    /// one that gets further — answers `nil`.
+    ///
+    /// An edit that adds a line, or a blamed line after the last line of the
+    /// code, is no progress. Thus the blamed line grows at each step, and the
+    /// line count of the code bounds it: the repair ends.
     ///
     /// - Parameters:
     ///   - code: the snippet that does not parse.
     ///   - check: what the interpreter's own parser says of a source.
     ///   - candidates: the repairs to try of a source.
-    ///   - mostEdits: the most edits to make.
     /// - Returns: the repaired snippet and the note of every edit, or `nil`.
     static func repair(
         _ code: String, check: (String) -> ParseCheck,
-        candidates: (String) -> [Candidate] = candidates(for:), mostEdits: Int = mostEdits
+        candidates: (String) -> [Candidate] = candidates(for:)
     ) -> Candidate? {
         var current = code
         var notes: [String] = []
         guard case .fails(var failingLine) = check(code) else { return nil }
-        for _ in 0..<mostEdits {
+        let lineCount = Self.lineCount(of: code)
+        while true {
             var seen: Set<String> = []
             let checked = candidates(current).filter { seen.insert($0.code).inserted }.map { ($0, check($0.code)) }
             let parsing = checked.filter { $0.1 == .parses }
@@ -100,7 +105,9 @@ enum SnippetRepair {
             }
             guard parsing.isEmpty, let line = failingLine else { return nil }
             let further = checked.compactMap { candidate, result -> (Candidate, Int)? in
-                guard case .fails(let next?) = result, next > line else { return nil }
+                guard case .fails(let next?) = result, next > line, next <= lineCount,
+                    Self.lineCount(of: candidate.code) <= lineCount
+                else { return nil }
                 return (candidate, next)
             }
             guard further.count == 1, let (step, next) = further.first else { return nil }
@@ -108,7 +115,15 @@ enum SnippetRepair {
             notes.append(step.note)
             failingLine = next
         }
-        return nil
+    }
+
+    /// The number of lines of `code`.
+    ///
+    /// - Parameter code: the source.
+    /// - Returns: the count of the parts between the line feeds, as the
+    ///   candidates split the code.
+    private static func lineCount(of code: String) -> Int {
+        code.components(separatedBy: "\n").count
     }
 
     /// The notes of several edits as one: the same edit on several lines is

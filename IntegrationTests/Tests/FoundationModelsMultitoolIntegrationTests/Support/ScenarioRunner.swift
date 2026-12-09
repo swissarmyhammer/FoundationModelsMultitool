@@ -711,7 +711,7 @@ struct ScenarioSurface {
 }
 
 /// Builds the model-facing tool surface every scenario drives, by asking the
-/// registry for it — `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)`,
+/// registry for it — `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)`,
 /// with the seams of `LiveRouterFixture.discoverySeams`: the same call a
 /// Router host makes, with the selection tier on the resolved `.flash` slot
 /// (the "librarian on flash" split).
@@ -722,7 +722,7 @@ struct ScenarioSurface {
 /// would let the suite measure an order the product does not recommend.
 ///
 /// **No sample-snippet generator, because the product ships without one.**
-/// `makeSessionTools`'s `sampleModel:` defaults to `nil`, and
+/// `makeSessionTools`'s `sample:` defaults to `nil`, and
 /// `LiveRouterFixture.discoverySeams` carries none, so an arm that wires one
 /// measures a configuration no host runs.
 ///
@@ -752,7 +752,7 @@ struct ScenarioSurface {
 /// - Returns: the tools to register with the session, and the catalog paths
 ///   behind them.
 /// - Throws: whatever `MultiTool.Builder.buildRegistry()` or
-///   `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)`
+///   `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)`
 ///   throws.
 func makeScenarioSurface(
     over tools: [any Tool],
@@ -765,7 +765,7 @@ func makeScenarioSurface(
     }
     return ScenarioSurface(
         // The selection and embedder seams, exactly as a Router host
-        // mounts them. No `sampleModel:` — the seams carry none, so the
+        // mounts them. No `sample:` — the seams carry none, so the
         // product ships without one and this harness must too.
         tools: try makeSessionTools(of: registry, on: fixture),
         // Unioned with the sibling paths the sandbox binds itself, so a
@@ -1084,7 +1084,7 @@ private let nestedGenerationReplyPreviewCharacters = 200
 ///
 /// **`searchTools` is deliberately absent.** The tool list is
 /// `[IntegrationNestedGenerationTool]` and not what
-/// `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)` vends, so no discovery
+/// `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)` vends, so no discovery
 /// call, no selection tier and no `MetadataSearcher` is in the picture — every
 /// one of them generates under a grammar on a slot of its own, and none of
 /// them is the question.

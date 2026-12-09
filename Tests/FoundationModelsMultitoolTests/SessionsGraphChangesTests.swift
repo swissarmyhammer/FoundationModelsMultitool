@@ -599,19 +599,8 @@ struct SessionsGraphChangesTests {
         var testDescription: String { name }
     }
 
-    /// A too-old cursor, a cursor of another epoch, and a future cursor.
+    /// A cursor of another epoch, and a future cursor.
     static let resyncCases: [ResyncCase] = [
-        ResyncCase(name: "too old") { graph, directory, session in
-            let old = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
-            var subscription = try await subscribe(to: graph, after: old)
-            // One change more than the log holds. Each change is read before
-            // the next is made, so the feed of the directory loses none.
-            for index in 0...SessionsGraph.changeLogCapacity {
-                _ = try await directory.setTitle("\(markerTitle) \(index)", of: session.id)
-                _ = try await subscription.nextChange()
-            }
-            return old
-        },
         ResyncCase(name: "another epoch") { _, _, _ in
             try await GraphQLReply.cursor(
                 of: SessionsGraph.endpoint(of: InMemorySessionDirectory()), viewer: .testClient)
@@ -622,6 +611,36 @@ struct SessionsGraphChangesTests {
             return "\(epoch)\(cursorSeparator)\(try sequence(of: current) + 1)"
         },
     ]
+
+    /// One more change than the 1 024 that the log kept before. The log
+    /// (Extras `KeyedChangeLog`) keeps the newest change of each session and
+    /// no count, so no number of changes makes a cursor too old.
+    static let changesPastTheOldLog = 1025
+
+    /// A client far behind gets the newest change of the session, and no
+    /// `RESYNC_REQUIRED`: a change means "read the session again", so the
+    /// older changes of the session carry nothing more.
+    @Test("a cursor before more than 1 024 changes of one session gives its newest change, not RESYNC_REQUIRED")
+    func aCursorFarBehindGivesTheNewestChange() async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let session = Fixtures.summary()
+        directory.register(session)
+        let graph = SessionsGraph.endpoint(of: directory)
+        let old = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
+        var live = try await Self.subscribe(to: graph, after: old)
+        var newest: Change?
+        // Each change is read before the next is made, so the feed of the
+        // directory loses none.
+        for index in 0..<Self.changesPastTheOldLog {
+            _ = try await directory.setTitle("\(Self.markerTitle) \(index)", of: session.id)
+            newest = try await live.nextChange()
+        }
+
+        var behind = try await Self.subscribe(to: graph, after: old)
+        let first = try await behind.nextChange()
+
+        #expect(first == newest)
+    }
 
     /// A subscription after a cursor that the log cannot resume after gives
     /// one response with `RESYNC_REQUIRED`, and then ends.

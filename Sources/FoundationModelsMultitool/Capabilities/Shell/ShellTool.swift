@@ -201,7 +201,7 @@ extension ShellTool: BackgroundTool {
     }
 
     /// The description that the pending envelope names the call by:
-    /// `run shell` and the first line of the command, cut short.
+    /// `run shell` and the full first line of the command.
     ///
     /// - Parameter arguments: The arguments of the call.
     /// - Returns: The description, or `nil` when the call holds no command.

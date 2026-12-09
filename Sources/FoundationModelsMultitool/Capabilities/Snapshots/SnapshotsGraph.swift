@@ -43,8 +43,9 @@ import GraphQL
 /// store: a take, a pending or rollback snapshot of a rollback, or a change
 /// made while the session key was closed. The new snapshot is `added`, with
 /// the id that `checkpoint(sessionId:index:)` gives. A subscription ends with
-/// `RESYNC_REQUIRED` when a change after its cursor is lost. The endpoint
-/// keeps the newest ``changeLogCapacity`` changes.
+/// `RESYNC_REQUIRED` when the endpoint cannot resume after its cursor. The
+/// endpoint keeps the change of each snapshot, and no count (Extras
+/// `KeyedChangeLog`, keyed by checkpoint).
 ///
 /// One store has one change log (EXTRAS-9 rule 1): each endpoint over the
 /// same store, of each ``SnapshotsCapability`` value, gives the same cursor.
@@ -66,12 +67,6 @@ import GraphQL
 public struct SnapshotsGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "snapshots"
-
-    /// The number of the newest changes that the change log of a store
-    /// keeps: a subscription resumes after a cursor at most this many changes
-    /// old, and a subscriber that falls this many changes behind gets
-    /// `RESYNC_REQUIRED`.
-    static let changeLogCapacity = 1024
 
     /// The other names that a call can write for the names of the schema,
     /// from the one alias table of the noun `snapshot` (``SnapshotNames``):
@@ -151,12 +146,10 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         accessSource _: (any SessionAccessSource)? = nil, directory _: (any SessionDirectory)? = nil
     ) {
         self.init(
-            store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner,
-            changeLogCapacity: Self.changeLogCapacity)
+            store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner, diff: nil)
     }
 
-    /// Makes the endpoint over a store, with a change log of a given
-    /// capacity when the store has no change log yet.
+    /// Makes the endpoint over a store, with a reader of the diffs.
     ///
     /// - Parameters:
     ///   - store: The store.
@@ -165,8 +158,6 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///     `nil` to keep the owner.
     ///   - storeOwner: Gives the live owner of the store of a host session,
     ///     or `nil` to use the host session.
-    ///   - changeLogCapacity: The number of the newest changes that a new
-    ///     change log of the store keeps.
     ///   - diff: Reads the diff of one file of one snapshot for
     ///     `Snapshot.changes`, or `nil` for
     ///     `SnapshotStore.diff(sessionKey:index:path:)` of `store`.
@@ -174,12 +165,11 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
         hostSession: @escaping @Sendable (String) async -> String? = { _ in nil },
         storeOwner: @escaping @Sendable (String) async -> String? = { _ in nil },
-        changeLogCapacity: Int, diff: SnapshotsGraphDiffProvider? = nil
+        diff: SnapshotsGraphDiffProvider?
     ) {
         resolver = SnapshotsGraphResolver(
             store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner)
-        changes = SnapshotsGraphChangeFeed.feed(
-            of: store, sessionKey: sessionKey, hostSession: hostSession, capacity: changeLogCapacity)
+        changes = SnapshotsGraphChangeFeed.feed(of: store, sessionKey: sessionKey, hostSession: hostSession)
         self.diff = diff ?? { key, index, path in try await store.diff(sessionKey: key, index: index, path: path) }
         fieldMarks = .none
         fieldMarks = Self.marks(of: group(marks: .none), store: store)

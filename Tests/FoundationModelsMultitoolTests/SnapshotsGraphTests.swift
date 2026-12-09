@@ -263,9 +263,7 @@ struct SnapshotsGraphTests {
     ///   - diff: The diff provider of the endpoint.
     /// - Returns: The endpoint.
     private static func graph(over fixture: Fixture, diff: @escaping SnapshotsGraphDiffProvider) -> SnapshotsGraph {
-        SnapshotsGraph(
-            store: fixture.store, sessionKey: stubSessionKey, changeLogCapacity: SnapshotsGraph.changeLogCapacity,
-            diff: diff)
+        SnapshotsGraph(store: fixture.store, sessionKey: stubSessionKey, diff: diff)
     }
 
     /// Makes the endpoint over the store of `fixture`, with a resolver that

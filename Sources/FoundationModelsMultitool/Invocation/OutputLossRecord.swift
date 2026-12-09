@@ -17,9 +17,6 @@ import Synchronization
 /// also when a snippet reads it many times. No part of the record comes from the
 /// text or the JSON of a result, thus a cut of that text changes nothing.
 ///
-/// A nested `tools.runCode` run uses the record of the outer run, because only
-/// the outer result reaches the model (see `MultiTool.EnclosingRun`).
-///
 /// A reference type guarded by a `Mutex`, for the reason of
 /// ``PendingInnerCalls``.
 final class OutputLossRecord: Sendable {

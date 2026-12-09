@@ -366,11 +366,9 @@ struct ShellOutputReadFailureTests {
         let commands = await setup.state.listCommands().map(\.id)
         try #require(commands.count == 2)
 
-        for reader in [code, "return await tools.runCode(`const ID = '\(token)'; \(code)`);"] {
-            let answer = try await withModelTextBudget(nil, on: runPlane) { try await setup.run(reader, id: token) }
+        let answer = try await withModelTextBudget(nil, on: runPlane) { try await setup.run(code, id: token) }
 
-            #expect(commands.allSatisfy { answer.contains($0) }, "the answer was: \(answer)")
-            #expect(answer.ranges(of: Self.limitText).count == 2, "the answer was: \(answer)")
-        }
+        #expect(commands.allSatisfy { answer.contains($0) }, "the answer was: \(answer)")
+        #expect(answer.ranges(of: Self.limitText).count == 2, "the answer was: \(answer)")
     }
 }

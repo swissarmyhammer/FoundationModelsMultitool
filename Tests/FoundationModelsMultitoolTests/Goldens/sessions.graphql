@@ -1425,7 +1425,7 @@ type Mutation {
 
 type Subscription {
   """
-  The changes of the sessions, after a cursor. You can get a change that your state already has: read the session of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
+  The changes of the sessions, after a cursor. You can get a change that your state already has: read the session of each change again. After a long time you get only the newest change of each session. RESYNC_REQUIRED ends it when the endpoint cannot resume after the cursor, for example a cursor of an earlier run: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
   """
   changes(
     """

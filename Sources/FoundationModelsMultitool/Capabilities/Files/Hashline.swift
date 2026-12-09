@@ -2,26 +2,35 @@
 // and drift-tolerant resolution.
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
-// Hashline.swift`. The sibling declares the type `public` for its own
-// module surface; this package keeps it internal, the same way `PathGuard`
-// and `PathCorrective` beside it do.
+// Hashline.swift`, except the resolution of an anchor: the sibling follows a
+// moved line in a window on its hash alone, and here the text decides (see
+// below). The sibling declares the type `public` for its own module surface;
+// this package keeps it internal, the same way `PathGuard` and
+// `PathCorrective` beside it do.
 //
 // eventplan.md § "Consolidation of the siblings": the files capability's
 // read and edit verbs consume these primitives. `read file` tags content so
 // the model can reference specific lines; `edit file` resolves those
-// anchors back to lines, tolerates small drift (a few lines moved), and
-// rejects stale edits (the referenced line's content changed). The verbs
+// anchors back to lines, follows a line that moved when the `|text` of the
+// anchor confirms it, and rejects stale edits (the referenced line's content
+// changed, or it moved with no text to confirm it). The verbs
 // arrive on the file-verb cards this card blocks; until then the golden
 // suite (`HashlineTests`) is the one caller.
 //
-// The module is an algorithm-exact port of the Rust
-// `swissarmyhammer-hashline` crate (plus the `md5`-based whole-file
-// freshness token from `swissarmyhammer-tools`'
-// `shared_utils::whole_file_hash`). The hash algorithm is ported
-// byte-for-byte so anchors emitted by the Rust `files` tool resolve here,
-// and the reverse also holds — one anchor dialect across the ecosystem.
-// Parity is pinned by golden vectors generated from the Rust crate
+// The hash, the tags and the parse of an anchor are an algorithm-exact port
+// of the Rust `swissarmyhammer-hashline` crate (plus the `md5`-based
+// whole-file freshness token from `swissarmyhammer-tools`'
+// `shared_utils::whole_file_hash`). They are ported byte-for-byte so anchors
+// emitted by the Rust `files` tool parse here, and the reverse also holds —
+// one anchor dialect across the ecosystem. Golden vectors generated from the
+// Rust crate pin that parity
 // (`Tests/FoundationModelsMultitoolTests/FilesGoldens/hashline-golden.json`).
+//
+// The resolution of an anchor differs from Rust on purpose (card ^442p8ys):
+// Rust follows a line that moved up to 50 lines on its hash alone, and here
+// the text of the anchor decides, in the whole content. A one-byte hash
+// cannot confirm a line. Thus the golden vectors of a line that moved with
+// no text expect no line here.
 
 import CryptoKit
 import Foundation
@@ -32,12 +41,6 @@ import Foundation
 /// short content hash, rendered as `N:HH` (for example `42:a3`). See the file
 /// header for the port provenance and the cross-tool dialect contract.
 enum Hashline {
-    /// The maximum distance, in lines, that proximity search looks from the exact line for a drifted anchor.
-    ///
-    /// The search expands symmetrically outward (`+1, -1, +2, -2, …`) up to this
-    /// many lines on each side. Matches the Rust `PROXIMITY_WINDOW`.
-    static let proximityWindow = 50
-
     // MARK: Per-line hash
 
     /// Compute the staleness hash of a single line.
@@ -184,13 +187,13 @@ enum Hashline {
 
     // MARK: Anchor resolution
 
-    /// Resolve a hashline anchor string against `content`, tolerating small drift.
+    /// Resolve a hashline anchor string against `content`, tolerating drift that its text confirms.
     ///
     /// Returns the **1-based** line number whose content hashes to the anchor's
     /// hash, or `nil` when the anchor is stale/unresolvable.
     ///
     /// The `anchor` carries the dialect `N:HH` with an optional `|text` suffix;
-    /// the suffix (when present) is used to verify/relocate — see
+    /// the suffix (when present) confirms a line that moved — see
     /// ``resolveAnchorIn(_:line:hash:text:)`` for the exact rule. A caller that
     /// gets `nil` should fall through to literal interpretation rather than
     /// misapply.
@@ -209,22 +212,23 @@ enum Hashline {
         return resolveAnchorIn(content, line: line, hash: hash, text: text)
     }
 
-    /// Resolve a hashline anchor to a **1-based** line number, tolerating small drift.
+    /// Resolve a hashline anchor to a **1-based** line number, tolerating drift that its text confirms.
     ///
     /// Returns the line number whose content hashes to `hash`.
     ///
-    /// Resolution order:
-    /// 1. The exact 1-based `line`, if its content hashes to `hash`.
-    /// 2. A proximity search expanding symmetrically outward from `line` (deltas
-    ///    `+1, -1, +2, -2, …` up to ``proximityWindow`` lines on each side),
-    ///    taking the first line that hashes to `hash`.
+    /// The text decides, and no window of lines does (card ^442p8ys). The hash
+    /// is one byte, so it cannot confirm a line by itself: near the exact
+    /// line, a line of other text has the same hash about one time in 256 for
+    /// each line that a search reads. Thus:
     ///
-    /// The optional `text` is a verification/tie-breaker: when present, a
-    /// candidate (exact or in-window) whose trimmed line text equals the trimmed
-    /// `text` is preferred over a merely-hash-matching candidate, scanning
-    /// outward from `line`. If `text` matches no in-window candidate, resolution
-    /// falls back to the nearest hash-matching line (text is a fallback, not a
-    /// hard gate). When **nothing** in the window hashes to `hash`, returns `nil`.
+    /// 1. When `text` is present, the nearest line of the whole content whose
+    ///    hash is `hash` and whose trimmed text equals the trimmed `text`
+    ///    resolves. The search expands symmetrically outward from `line`
+    ///    (`0, +1, -1, +2, -2, …`), so the exact line comes first.
+    /// 2. Else the exact 1-based `line`, when its content hashes to `hash`.
+    /// 3. Else the anchor is stale, and the answer is `nil`: the caller reads
+    ///    the content again. A match on the hash alone away from the exact
+    ///    line is never used, so an anchor with no text that moved is stale.
     ///
     /// `line == 0` (or any non-positive line) is treated as "no exact candidate"
     /// and the search proceeds from the first line. Performs no IO.
@@ -234,10 +238,10 @@ enum Hashline {
     ///   - line: the anchor's 1-based line number; `0` or negative means "no
     ///     exact candidate".
     ///   - hash: the content hash a candidate line must match.
-    ///   - text: the optional `|text` suffix used to verify/relocate a candidate;
+    ///   - text: the optional `|text` suffix that confirms a line that moved;
     ///     `nil` when the anchor carried no text.
     /// - Returns: the **1-based** line number the anchor resolves to, or `nil`
-    ///   when nothing in the proximity window hashes to `hash`.
+    ///   when it is stale.
     static func resolveAnchorIn(_ content: String, line: Int, hash: UInt8, text: String?) -> Int? {
         let lines = splitLines(content).map(\.text)
         return resolveIndex(lines, line: line, hash: hash, text: text).map { $0 + 1 }
@@ -246,39 +250,48 @@ enum Hashline {
     /// Resolve a hashline anchor to a **0-based** index into `lines`.
     ///
     /// `lines` holds the per-line texts of the content (terminators excluded).
-    /// Shared core for the resolution entry points; mirrors the Rust
-    /// `resolve_index`.
+    /// Shared core for the resolution entry points; the rule is the one of
+    /// ``resolveAnchorIn(_:line:hash:text:)``.
     private static func resolveIndex(_ lines: [String], line: Int, hash: UInt8, text: String?) -> Int? {
-        func hashMatches(_ index: Int) -> Bool {
-            index >= 0 && index < lines.count && hashLine(lines[index]) == hash
-        }
-        func textMatches(_ index: Int) -> Bool {
-            guard let wanted = text, index >= 0, index < lines.count else { return false }
-            return trimHorizontal(lines[index]) == trimHorizontal(wanted)
-        }
-
         // The exact line as a 0-based index; `line <= 0` -> no exact candidate.
-        let exact: Int? = line >= 1 ? line - 1 : nil
-        let center = exact ?? 0
-
-        // Visit candidates in proximity order, recording the nearest hash match
-        // and the nearest text-confirmed hash match. The exact line is delta 0.
-        var nearestHash: Int?
-        var nearestText: Int?
-        func consider(_ candidate: Int) {
-            guard candidate >= 0, hashMatches(candidate) else { return }
-            if nearestHash == nil { nearestHash = candidate }
-            if nearestText == nil, textMatches(candidate) { nearestText = candidate }
+        let exact: Int? = line >= 1 && line <= lines.count ? line - 1 : nil
+        if let text {
+            let wanted = trimHorizontal(text)
+            let confirmed = nearestIndex(from: line >= 1 ? line - 1 : 0, count: lines.count) { index in
+                hashLine(lines[index]) == hash && trimHorizontal(lines[index]) == wanted
+            }
+            if let confirmed { return confirmed }
         }
+        return exact.flatMap { hashLine(lines[$0]) == hash ? $0 : nil }
+    }
 
-        if exact != nil { consider(center) }
-        for delta in 1...proximityWindow {
-            consider(center + delta)
-            consider(center - delta)
+    /// The first index of a range of lines that `matches`, nearest to `center` first.
+    ///
+    /// The order is `center, center + 1, center - 1, center + 2, …`, and it
+    /// reads each index in `0..<count` at most one time. The search reads the
+    /// indices one at a time, and it stops at the first match.
+    ///
+    /// A `center` past the last index starts from the last index, and a
+    /// negative `center` starts from the first: the nearest-first order of
+    /// the range is the same. Thus a line number of a model, which can be any
+    /// number up to `Int.max`, never makes the search allocate or overflow.
+    ///
+    /// - Parameters:
+    ///   - center: the 0-based index to start from.
+    ///   - count: the number of lines.
+    ///   - matches: tells if an index is the one to find.
+    /// - Returns: the nearest index that matches, or `nil` when none does.
+    private static func nearestIndex(from center: Int, count: Int, where matches: (Int) -> Bool) -> Int? {
+        guard count > 0 else { return nil }
+        let start = min(max(center, 0), count - 1)
+        let farthest = max(start, count - 1 - start)
+        for delta in 0...farthest {
+            for index in delta == 0 ? [start] : [start + delta, start - delta]
+            where (0..<count).contains(index) && matches(index) {
+                return index
+            }
         }
-
-        // Prefer a text-confirmed candidate; otherwise the nearest hash match.
-        return nearestText ?? nearestHash
+        return nil
     }
 
     // MARK: Tagged blocks
@@ -363,48 +376,51 @@ enum Hashline {
         entries.map(\.text).joined(separator: "\n")
     }
 
-    /// Resolve a tagged block to the **1-based** line range it covers, tolerating small drift.
+    /// Resolve a tagged block to the **1-based** line range it covers, tolerating drift that its text confirms.
     ///
-    /// The search expands symmetrically outward from the first entry's line
-    /// (`+1, -1, +2, -2, …` up to ``proximityWindow`` lines on each side), the same
-    /// way ``resolveAnchorIn(_:line:hash:text:)`` searches for a lone anchor, and
-    /// takes the first position where **every** entry hashes to the consecutive
-    /// line that sits under it. Requiring the whole block to agree, rather than
-    /// only its first line, keeps a block whose first line is common (an empty
-    /// line, a closing brace) from landing on the wrong span.
+    /// The rule is the one of ``resolveAnchorIn(_:line:hash:text:)``, for the
+    /// whole block. Each entry of a block carries its text, so:
     ///
-    /// A block that resolves nowhere in the window is stale: the result is `nil`
-    /// and the caller falls back to interpreting the block's
-    /// ``untaggedText(of:)``. Performs no IO.
+    /// 1. The nearest position of the whole content where **every** entry
+    ///    has its hash and its trimmed text on the consecutive line under it
+    ///    resolves. The search expands symmetrically outward from the first
+    ///    entry's line (`0, +1, -1, +2, -2, …`).
+    /// 2. Else the exact position, when every entry hashes to the line under
+    ///    it.
+    /// 3. Else the block is stale: the result is `nil`, and the caller falls
+    ///    back to interpreting the block's ``untaggedText(of:)``.
+    ///
+    /// Requiring the whole block to agree, rather than only its first line,
+    /// keeps a block whose first line is common (an empty line, a closing
+    /// brace) from landing on the wrong span. Performs no IO.
     ///
     /// - Parameters:
     ///   - entries: the block entries, in order.
     ///   - content: the text to resolve the block against.
     /// - Returns: the **1-based** closed line range the block covers, or `nil` when
-    ///   nothing in the proximity window matches it.
+    ///   it is stale.
     static func resolveBlock(_ entries: [BlockEntry], in content: String) -> ClosedRange<Int>? {
         guard let first = entries.first else { return nil }
         let lines = splitLines(content).map(\.text)
 
-        func blockMatches(_ start: Int) -> Bool {
-            guard start >= 0, start + entries.count <= lines.count else { return false }
+        func blockMatches(_ start: Int, confirmingText: Bool) -> Bool {
+            // `start` can be the line number of a model, up to `Int.max`: the
+            // compare subtracts, so it cannot overflow.
+            guard start >= 0, start < lines.count, entries.count <= lines.count - start else { return false }
             return entries.enumerated().allSatisfy { offset, entry in
-                hashLine(lines[start + offset]) == entry.hash
+                let line = lines[start + offset]
+                return hashLine(line) == entry.hash
+                    && (!confirmingText || trimHorizontal(line) == trimHorizontal(entry.text))
             }
         }
 
         // The first entry's line as a 0-based index; a non-positive line number
         // has no exact candidate and the search starts from the first line.
         let center = first.line >= 1 ? first.line - 1 : 0
-        if blockMatches(center) {
-            return (center + 1)...(center + entries.count)
-        }
-        for delta in 1...proximityWindow {
-            for candidate in [center + delta, center - delta] where blockMatches(candidate) {
-                return (candidate + 1)...(candidate + entries.count)
-            }
-        }
-        return nil
+        let start =
+            nearestIndex(from: center, count: lines.count) { blockMatches($0, confirmingText: true) }
+            ?? (first.line >= 1 && blockMatches(center, confirmingText: false) ? center : nil)
+        return start.map { ($0 + 1)...($0 + entries.count) }
     }
 
     // MARK: Line splitting

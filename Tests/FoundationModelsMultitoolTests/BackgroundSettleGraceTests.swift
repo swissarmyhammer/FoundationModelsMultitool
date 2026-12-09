@@ -528,25 +528,6 @@ struct BackgroundSettleGraceTests {
         Self.expectNamesUnawaitedExecute(commandID, in: run.result)
     }
 
-    /// The command of the nested snippet must end after the code of the
-    /// nested snippet ended. A nested `tools.runCode` runs on the interpreter
-    /// of the outer `MultiTool`, thus ``SnippetEndSignalingInterpreter`` also
-    /// sees the end of the nested snippet code. The nested snippet ends before
-    /// the outer one, thus it opens the gate first, and the test releases the
-    /// held command only then. The settle period waits on a stopped
-    /// `ManualRunClock`, thus no settle period can end by time.
-    @Test("a nested tools.runCode that starts an execute without await gets an outer result that names that call")
-    func nestedUnawaitedExecuteIsNamedInTheOuterResult() async throws {
-        let run = try await Self.inlineResultOfFloatingCall { command in
-            let nestedSnippet = "tools.shell.execute({command: \"\(command)\"}); return { remaining: 1 };"
-            return "const nested = await tools.runCode({code: `\(nestedSnippet)`}); return nested.remaining;"
-        }
-
-        #expect(try Self.returnedValue(of: run.result) == .number(1), "result: \(run.result)")
-        let commandID = try await Self.onlyCommandID(in: run.state)
-        Self.expectNamesUnawaitedExecute(commandID, in: run.result)
-    }
-
     @Test("a snippet that starts an execute without await and then throws gets an error that names that call")
     func failedSnippetNamesTheUnawaitedCall() async throws {
         let run = try await Self.inlineResultOfFloatingCall { command in

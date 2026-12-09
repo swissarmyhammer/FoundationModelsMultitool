@@ -43,8 +43,8 @@ import Foundation
 ///    written without those prefixes.
 ///
 /// The anchor rung and the recovery ladder are **not** reimplemented here: the
-/// engine composes ``Hashline/resolveAnchor(_:in:)`` (with its ±``Hashline/proximityWindow``
-/// drift and `|text` verification) and ``EditMatch/findMatch(find:in:)`` (with
+/// engine composes ``Hashline/resolveAnchor(_:in:)`` (with its drift that the
+/// `|text` confirms) and ``EditMatch/findMatch(find:in:)`` (with
 /// its ladder rungs and near-miss spans). Byte ranges index the working
 /// copy's UTF-8 bytes, consistent with ``EditMatch``.
 enum EditEngine {
@@ -277,14 +277,18 @@ enum EditEngine {
         /// The line-level diff of the pair's `find` against the span's current text.
         let lines: [DiffLine]
 
-        /// A diagnostic naming the first confusable-punctuation difference in the diff, or `nil` when there is none.
+        /// The diagnostics of the diff, or `nil` when there is none.
         ///
-        /// Populated when an expected line and an actual line differ only by
-        /// Unicode confusable punctuation (equal after ``EditMatch/foldConfusables(_:)``
-        /// and a whitespace trim): the note points at the first differing scalar
-        /// with its code point, so a model reading an opaque smart-quote-versus-ASCII
-        /// diff can see the punctuation is the cause. `nil` for a near-miss with no
-        /// confusable-equal line pair.
+        /// Two diagnostics can be here, in this order:
+        ///
+        /// - When an expected line and an actual line differ only by Unicode
+        ///   confusable punctuation (equal after ``EditMatch/foldConfusables(_:)``
+        ///   and a whitespace trim), the note points at the first differing
+        ///   scalar with its code point, so a model reading an opaque
+        ///   smart-quote-versus-ASCII diff can see the punctuation is the cause.
+        /// - When the diff is too large to align line by line, the note is
+        ///   ``LineDiff/wholeReplacementNote``: the diff shows the region as a
+        ///   whole replacement, and the reader learns it.
         let note: String?
 
         /// Creates a near-miss.
@@ -293,7 +297,7 @@ enum EditEngine {
         ///   - startLine: the 1-based first line of the span.
         ///   - endLine: the 1-based last line of the span.
         ///   - lines: the line-level diff of `find` against the span's current text.
-        ///   - note: a confusable-punctuation diagnostic, or `nil`; defaults to `nil`.
+        ///   - note: the diagnostics of the diff, or `nil`; defaults to `nil`.
         init(startLine: Int, endLine: Int, lines: [DiffLine], note: String? = nil) {
             self.startLine = startLine
             self.endLine = endLine
@@ -464,8 +468,8 @@ enum EditEngine {
     ///    untagged text, so a block the line numbers no longer locate still
     ///    resolves by its text.
     /// 1. **Anchor** — when `find` is one line that parses as a hashline anchor, it is resolved via
-    ///    ``Hashline/resolveAnchor(_:in:)`` (±``Hashline/proximityWindow`` drift,
-    ///    optional `|text` verification). If it resolves *and* the anchor's
+    ///    ``Hashline/resolveAnchor(_:in:)`` (a line that moved resolves only
+    ///    when the optional `|text` confirms it). If it resolves *and* the anchor's
     ///    `|text` payload also matches literally on a **different** line, the two
     ///    compete and ``Resolution/ambiguous(_:)`` is returned rather than a guess;
     ///    otherwise ``Resolution/anchor(line:)``.
@@ -566,8 +570,8 @@ enum EditEngine {
     ///
     /// Every rung below the block rung compares the `find` against the file's own
     /// text, where the `N:HH|` prefixes are not present. Stripping them lets a
-    /// block the line numbers no longer locate — the file drifted further than
-    /// the proximity window, or its lines changed — still resolve literally or
+    /// block the line numbers no longer locate — its lines changed — still
+    /// resolve literally or
     /// through the recovery ladder, and it makes the near-miss diff of a
     /// no-match read as the file reads.
     ///
@@ -995,15 +999,19 @@ enum EditEngine {
     /// - Parameters:
     ///   - find: the pair's find text.
     ///   - span: the near-miss span the ladder retained.
-    /// - Returns: the near-miss with the span's line range and the line diff.
+    /// - Returns: the near-miss with the span's line range, the line diff, and
+    ///   its notes (see ``NearMiss/note``).
     private static func nearMiss(for find: String, span: EditMatch.Span) -> NearMiss {
         let expected = lineTexts(of: find)
         let actual = lineTexts(of: span.text)
+        let alignment = LineDiff.alignment(from: expected, to: actual)
+        let wholeReplacement = alignment.isWholeReplacement ? LineDiff.wholeReplacementNote : nil
+        let notes = [confusableNote(expected: expected, actual: actual), wholeReplacement].compactMap { $0 }
         return NearMiss(
             startLine: span.startLine,
             endLine: span.endLine,
-            lines: diff(expected: expected, actual: actual),
-            note: confusableNote(expected: expected, actual: actual)
+            lines: diffLines(of: alignment),
+            note: notes.isEmpty ? nil : notes.joined(separator: " ")
         )
     }
 
@@ -1115,18 +1123,18 @@ enum EditEngine {
     /// `expected` are ``DiffLine/Change/expected``; lines only in `actual` are
     /// ``DiffLine/Change/actual``.
     ///
-    /// The alignment itself is ``LineDiff/changes(from:to:trimmingCommonSuffix:)``,
+    /// The alignment itself is ``LineDiff/alignment(from:to:trimmingCommonSuffix:)``,
     /// shared with the git-patch renderer so the package has exactly one line
     /// diff; this only names each aligned line in the near-miss vocabulary. The
     /// suffix trim stays off here, so the near-miss alignment matches the
     /// sibling's exactly.
     ///
-    /// - Parameters:
-    ///   - expected: the `find`'s lines (what the edit expected to be present).
-    ///   - actual: the current text's lines (what is actually present).
+    /// - Parameter alignment: the alignment of the `find`'s lines (what the
+    ///   edit expected to be present) against the current text's lines (what
+    ///   is actually present).
     /// - Returns: the ordered diff lines.
-    private static func diff(expected: [String], actual: [String]) -> [DiffLine] {
-        LineDiff.changes(from: expected, to: actual).map { change in
+    private static func diffLines(of alignment: LineDiff.Alignment<String>) -> [DiffLine] {
+        alignment.changes.map { change in
             switch change {
             case .unchanged(let text): return DiffLine(change: .unchanged, text: text)
             case .removed(let text): return DiffLine(change: .expected, text: text)

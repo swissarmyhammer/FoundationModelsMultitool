@@ -11,9 +11,10 @@
 //
 // Each binding of a snippet passes the check: a tool checks the arguments that
 // it runs with, in `ToolInvoker.invokeNoting`, after the merge of positional
-// values, the renames and the joins, and just before the call; the nested
-// `runCode` checks its code at its binding. `InnerCallCheckTests` calls each
-// path of a registry, so a new capability cannot go round the check.
+// values, the renames and the joins, and just before the call.
+// `tools.runCode` runs nothing in a snippet (the decision of the user,
+// 2026-12-07: no nesting), so no check sees it. `InnerCallCheckTests` calls
+// each path of a registry, so a new capability cannot go round the check.
 
 import Foundation
 import FoundationModels
@@ -31,10 +32,9 @@ public struct InnerCall: Sendable, Equatable {
     /// else the name of the tool.
     public let op: String
 
-    /// The arguments of the call as JSON: for a tool, the object that the tool
-    /// runs with, after the merge of positional values, the renames of other
-    /// names (for example `cmd` is `command`) and the joins; for the nested
-    /// `runCode`, the code.
+    /// The arguments of the call as JSON: the object that the tool runs with,
+    /// after the merge of positional values, the renames of other names (for
+    /// example `cmd` is `command`) and the joins.
     public let argumentsJSON: String
 
     /// `true` when the call changes nothing that the user, another session or
@@ -50,8 +50,8 @@ public struct InnerCall: Sendable, Equatable {
     /// The operation that the call runs, as `OperationLookup` of Extras gives
     /// it for the tool of the call: the operation of a verb
     /// (`tools.files.edit` is `edit file`), the operation that an operation
-    /// tool resolves for the arguments, or `nil` when the tool is neither, the
-    /// tool refuses the arguments, or the call is the nested `runCode`.
+    /// tool resolves for the arguments, or `nil` when the tool is neither or
+    /// the tool refuses the arguments.
     ///
     /// A check that classifies the call compares the `opString` of this value
     /// (the declared name), not ``op``: ``op`` is the op of the binding,
@@ -130,16 +130,15 @@ struct InnerCallGate: Sendable {
     /// allows it and the run is not cancelled.
     ///
     /// - Parameters:
-    ///   - tool: The tool of the call, for its facts and its operation, or
-    ///     `nil` for the nested `runCode`.
+    ///   - tool: The tool of the call, for its facts and its operation.
     ///   - arguments: The arguments of the call, from which an operation tool
-    ///     resolves its operation, or `nil` for the nested `runCode`.
+    ///     resolves its operation.
     ///   - argumentsJSON: The arguments of the call as JSON.
     /// - Throws: ``InnerCallDenied`` for a denied call, and `CancellationError`
     ///   when the run was cancelled during the check.
-    func pass(_ tool: (any Tool)?, arguments: GeneratedContent?, argumentsJSON: String) async throws {
-        let facts = tool.map { InnerCallFacts.facts(of: $0, argumentsJSON: argumentsJSON) } ?? InnerCallFacts.unknown
-        let operation = tool.flatMap { OperationLookup.operation(of: $0, arguments: arguments) }
+    func pass(_ tool: any Tool, arguments: GeneratedContent, argumentsJSON: String) async throws {
+        let facts = InnerCallFacts.facts(of: tool, argumentsJSON: argumentsJSON)
+        let operation = OperationLookup.operation(of: tool, arguments: arguments)
         let call = InnerCall(
             path: callName.path, op: callName.op, argumentsJSON: argumentsJSON, facts: facts, operation: operation)
         if case .deny(let code, let message) = await check(call) {
@@ -151,23 +150,6 @@ struct InnerCallGate: Sendable {
         }
         // A cancel that comes while the host asks the user ends the call before the tool starts.
         try Task.checkCancellation()
-    }
-
-    /// Wraps the binding of the nested `runCode` in the check: its argument is
-    /// the code, which the check gets as it is.
-    ///
-    /// - Parameters:
-    ///   - function: The binding.
-    ///   - gate: The gate, or `nil` for no check.
-    /// - Returns: The binding with the check, or `function` with no check.
-    static func checking(_ function: AsyncHostFunction, with gate: InnerCallGate?) -> AsyncHostFunction {
-        guard let gate else {
-            return function
-        }
-        return AsyncHostFunction(name: function.name) { arguments in
-            try await gate.pass(nil, arguments: nil, argumentsJSON: try InnerCallFacts.json(of: arguments))
-            return try await function.call(arguments)
-        }
     }
 }
 
@@ -280,29 +262,4 @@ enum InnerCallFacts {
         let onlyQueries = !operations.isEmpty && operations.allSatisfy { $0.operation == .query }
         return onlyQueries ? [.read] : unknown
     }
-
-    /// The arguments of a call as JSON: one value for one argument, else an
-    /// array of the values, with sorted keys.
-    ///
-    /// - Parameter arguments: The arguments that the snippet gave.
-    /// - Returns: The JSON text.
-    /// - Throws: ``InnerCallDenied`` with the code ``notEncodableCode`` when
-    ///   the arguments do not encode: the check cannot see them, so the call
-    ///   does not run. Today each `InterpreterValue` encodes (a number that is
-    ///   not finite is `null`), so no test reaches this; it keeps the check
-    ///   from a call with no arguments to read if the encoding changes.
-    static func json(of arguments: [InterpreterValue]) throws -> String {
-        let value: InterpreterValue = arguments.count == 1 ? arguments[0] : .array(arguments)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(value) else {
-            throw InnerCallDenied(
-                code: notEncodableCode, message: "The arguments of the call do not encode as JSON, so the check cannot "
-                    + "read them.")
-        }
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    /// The code of a call whose arguments the check cannot read.
-    static let notEncodableCode = "ARGUMENTS_NOT_ENCODABLE"
 }
