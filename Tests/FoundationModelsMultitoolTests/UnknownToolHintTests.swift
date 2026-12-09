@@ -5,6 +5,7 @@ import TelemetryTestSupport
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Coverage for the did-you-mean repair hint: when a snippet calls a
 /// `tools.*` path (or bare function) that does not exist, the rendered
@@ -25,14 +26,14 @@ struct UnknownToolHintTests {
     /// them for the wrong reason.
     private static let repairClosing = RepairDirective.repairSnippet.closingLine
 
-    /// The closing line a repairable error carries instead when the snippet
-    /// named nothing the catalog defines.
+    /// The closing line that sends a model to `searchTools`. No hint carries it
+    /// now: the general answer names `searchTools`, so the closing line only
+    /// says to repair the snippet, and a model reads `searchTools` one time
+    /// (Multitool, snazafa). The tests check that it is absent.
     ///
-    /// Read off `RepairDirective` for the same reason as `repairClosing`, and
-    /// for one more: the tests below grade the two lines against each other,
-    /// which holds only while both come from the enum that chooses between
-    /// them.
-    private static let discoveryClosing = RepairDirective.discoverFunctions.closingLine
+    /// Read off `RepairDirective` for the same reason as `repairClosing`.
+    /// The closing line of the removed discovery directive, which no error may give now.
+    private static let discoveryClosing = "Call searchTools to get the real function names"
 
     /// How a hint says a `tools.*` path is not in the catalog.
     ///
@@ -164,12 +165,10 @@ struct UnknownToolHintTests {
 
     // MARK: - A snippet that named nothing real is steered to discovery
 
-    /// Replaces `unknownNameWithNoCloseMatchSteersToSearchTools`, which drove
-    /// this exact call against this exact catalog and asserted only that the
-    /// word `searchTools` appeared somewhere. Its two expectations are both kept
-    /// below — `discoveryClosing` opens with `Call searchTools`, so it subsumes
-    /// the loose one — and the third is new.
-    @Test("a snippet whose every tools.* path is unknown is steered to searchTools, not back to runCode")
+    /// The general answer names `searchTools`, and the closing line only says
+    /// to repair the snippet, so the error names `searchTools` exactly one time
+    /// (Multitool, snazafa).
+    @Test("a snippet whose every tools.* path is unknown is sent to searchTools one time")
     func snippetNamingNothingRealIsSteeredToDiscovery() async throws {
         let registry = try MultiTool.Builder(mode: .open)
             .addTool(CitiesTool())
@@ -181,8 +180,10 @@ struct UnknownToolHintTests {
         )
 
         #expect(output.contains("tools.sendEmail \(Self.missingPathPhrase)"))
-        #expect(output.contains(Self.discoveryClosing))
-        #expect(!output.contains(Self.repairClosing))
+        #expect(output.contains(UnknownToolHint.generalAnswer(hasDiscovery: true)))
+        #expect(output.components(separatedBy: "searchTools").count - 1 == 1, "\(output)")
+        #expect(output.contains(Self.repairClosing))
+        #expect(!output.contains(Self.discoveryClosing))
     }
 
     @Test("a snippet that already reached a real tool keeps the repair-and-retry closing")
@@ -244,7 +245,7 @@ struct UnknownToolHintTests {
     /// Resolves `message` against `registry` the way `MultiTool` does, with
     /// no `runCode` round trip.
     ///
-    /// `hint(message:snippet:surface:searcher:)` documents that its searcher
+    /// `hint(message:surface:searcher:hasDiscovery:)` documents that its searcher
     /// must be indexing exactly `surface.entries`, which is the pairing
     /// `MultiTool.init` builds. Every direct call in this file comes through
     /// here, thus the pairing is spelled one time, and a test can name a tier
@@ -252,18 +253,17 @@ struct UnknownToolHintTests {
     ///
     /// - Parameters:
     ///   - message: the thrown JS exception's message text.
-    ///   - snippet: the snippet the message came from.
     ///   - registry: the catalog to rank against.
     /// - Returns: the resolution, or nil when the message names no unknown
     ///   path.
     private static func hint(
-        message: String, snippet: String, over registry: MultiTool.Registry
+        message: String, over registry: MultiTool.Registry
     ) async -> UnknownToolHint.Resolution? {
         await UnknownToolHint.hint(
             message: message,
-            snippet: snippet,
             surface: registry.surface,
-            searcher: MetadataSearcher(items: registry.surface.entries, mode: .retrieval)
+            searcher: MetadataSearcher(items: registry.surface.entries, mode: .retrieval),
+            hasDiscovery: registry.supportsSearchTools
         )
     }
 
@@ -277,7 +277,6 @@ struct UnknownToolHintTests {
         let registry = try MultiTool.Builder(mode: .open).addTools(travelCatalog()).buildRegistry()
         return await hint(
             message: "tools.\(failedPath) is not a function",
-            snippet: "return tools.\(failedPath)();",
             over: registry
         )
     }
@@ -319,7 +318,6 @@ struct UnknownToolHintTests {
         let resolution = try #require(
             await Self.hint(
                 message: "tools.sendEmail is not a function",
-                snippet: "return tools.sendEmail({ to: 'a@b.c' });",
                 over: registry
             )
         )
@@ -330,6 +328,94 @@ struct UnknownToolHintTests {
             ImaginedToolLogRecord(metadata: resolution.logMetadata)
                 == ImaginedToolLogRecord(imagined: "sendEmail", tier: "none", suggested: [])
         )
+    }
+
+    // MARK: - The general answer of a name that is no tool
+
+    /// The answer of a snippet that calls `tools.<path>` on a one-tool catalog that has nothing
+    /// near the path.
+    ///
+    /// - Parameters:
+    ///   - path: the unknown path.
+    ///   - registry: the catalog, with discovery or with no discovery.
+    /// - Returns: the output of the run.
+    /// - Throws: what the run throws.
+    private static func output(calling path: String, on registry: MultiTool.Registry) async throws -> String {
+        try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: "return tools.\(path)({});"))
+    }
+
+    @Test(
+        "a name that nothing answers gets the general answer, which names searchTools and graphql",
+        arguments: ["sendEmail", "rules.add", "marketplaces.list"])
+    func nothingAnswersGivesTheGeneralAnswer(path: String) async throws {
+        let registry = try MultiTool.Builder(mode: .open).addTool(CitiesTool()).buildRegistry()
+
+        let output = try await Self.output(calling: path, on: registry)
+
+        // An old noun (`rules`, `marketplaces`) gets the same answer as each other name: no table.
+        #expect(output.contains("tools.\(path) \(Self.missingPathPhrase). \(UnknownToolHint.generalAnswer(hasDiscovery: true))"))
+        #expect(output.contains("searchTools"))
+    }
+
+    @Test("the general answer has the words that the owner decided")
+    func theGeneralAnswerHasTheDecidedWords() {
+        #expect(
+            UnknownToolHint.generalAnswer(hasDiscovery: true)
+                == "No tool of that name. Search the tools with searchTools, or use graphql.")
+        #expect(UnknownToolHint.generalAnswer(hasDiscovery: false) == "No tool of that name. Use graphql.")
+    }
+
+    @Test("docs() of a dotted name under a tool that is no group gives the general answer")
+    func docsOfAPathUnderAToolThatIsNoGroup() async throws {
+        let registry = try MultiTool.Builder(mode: .open).addTool(CitiesTool()).buildRegistry()
+
+        let output = try await MultiTool(registry: registry)
+            .call(arguments: RunCodeArguments(code: #"return docs("getCities.foo");"#))
+        let text = try RunOutput.decoded(String.self, from: output)
+
+        #expect(text == "Unknown tool \"getCities.foo\". \(UnknownToolHint.generalAnswer(hasDiscovery: true))")
+    }
+
+    @Test("with no discovery, the general answer names graphql and no searchTools")
+    func directModeGivesNoSearchTools() async throws {
+        let registry = try MultiTool.Builder(mode: .open).addTool(CitiesTool()).buildRegistry().directMode()
+
+        let output = try await Self.output(calling: "rules.add", on: registry)
+
+        #expect(output.contains(UnknownToolHint.generalAnswer(hasDiscovery: false)), "\(output)")
+        #expect(!output.contains("searchTools"), "\(output)")
+    }
+
+    @Test("a near name keeps its did-you-mean, not the general answer")
+    func nearNameKeepsTheSuggestion() async throws {
+        let resolution = try #require(await Self.resolve("getWeatherOutlook"))
+
+        #expect(resolution.suggestedPaths == ["getWeather"])
+        #expect(!resolution.text.contains(UnknownToolHint.generalAnswer(hasDiscovery: true)))
+    }
+
+    @Test("docs() of a name that is no tool gives the general answer, with and with no discovery")
+    func docsOfAnUnknownNameGivesTheGeneralAnswer() async throws {
+        let registry = try MultiTool.Builder(mode: .open).addTool(CitiesTool()).buildRegistry()
+
+        for (registry, hasDiscovery) in [(registry, true), (registry.directMode(), false)] {
+            let output = try await MultiTool(registry: registry)
+                .call(arguments: RunCodeArguments(code: #"return docs("rules.add");"#))
+            let text = try RunOutput.decoded(String.self, from: output)
+
+            #expect(text == "Unknown tool \"rules.add\". \(UnknownToolHint.generalAnswer(hasDiscovery: hasDiscovery))")
+        }
+    }
+
+    @Test("docs() of a wrong spelling of a tool keeps its near names")
+    func docsOfAWrongSpellingKeepsTheNearNames() async throws {
+        let registry = try MultiTool.Builder(mode: .open).addTool(CitiesTool()).buildRegistry()
+
+        let output = try await MultiTool(registry: registry)
+            .call(arguments: RunCodeArguments(code: #"return docs("getCitys");"#))
+        let text = try RunOutput.decoded(String.self, from: output)
+
+        #expect(text.hasPrefix(#"Unknown tool "getCitys". Did you mean: getCities"#), "\(text)")
     }
 
     /// The guess the emission test drives.
@@ -433,7 +519,6 @@ struct UnknownToolHintTests {
         let resolution = try #require(
             await Self.hint(
                 message: NotesOperationTool.namespaceCallTypeErrorMessage,
-                snippet: Self.uncaughtNamespaceCall,
                 over: registry
             )
         )
@@ -473,7 +558,6 @@ struct UnknownToolHintTests {
         let resolution = try #require(
             await Self.hint(
                 message: "tools.\(Self.noGroupPath) is not a function. (In 'tools.\(Self.noGroupPath)({})', 'tools.\(Self.noGroupPath)' is undefined)",
-                snippet: "return await tools.\(Self.noGroupPath)({});",
                 over: registry
             )
         )
@@ -496,7 +580,6 @@ struct UnknownToolHintTests {
         let resolution = try #require(
             await Self.hint(
                 message: "tools.\(Self.wideGroup) is not a function",
-                snippet: "return tools.\(Self.wideGroup)();",
                 over: registry
             )
         )
@@ -504,5 +587,15 @@ struct UnknownToolHintTests {
         #expect(resolution.suggestedPaths == Array(verbPaths.prefix(Self.groupVerbLimit)))
         #expect(!resolution.text.contains("tools.\(hiddenPath)"), "text was: \(resolution.text)")
         #expect(resolution.text.contains("\(verbCount - Self.groupVerbLimit) more"), "text was: \(resolution.text)")
+
+        // With no discovery, the closing line of the cut names docs(), not searchTools.
+        let direct = try #require(
+            await Self.hint(
+                message: "tools.\(Self.wideGroup) is not a function",
+                over: registry.directMode()
+            )
+        )
+        #expect(!direct.text.contains("searchTools"), "text was: \(direct.text)")
+        #expect(direct.text.contains(#"docs("\#(Self.wideGroup)")"#), "text was: \(direct.text)")
     }
 }

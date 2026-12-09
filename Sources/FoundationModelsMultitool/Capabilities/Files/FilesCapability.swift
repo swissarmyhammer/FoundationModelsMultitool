@@ -29,6 +29,7 @@
 // decisions. Multitool gives no default exclude pattern: the host knows
 // which folders are its own (the ACP agent gives `.acp-agent/`).
 
+import FolderWatch
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
@@ -129,13 +130,20 @@ public struct FilesCapability: Capability {
     ///     rule of the host, and the model must not turn them off. Otherwise
     ///     one search with `respectGitIgnore: false` finds the hidden files
     ///     again. The default, empty, excludes nothing.
+    ///   - folderWatcher: The folder watcher that watches the session folder
+    ///     for the change feed of the `files` GraphQL endpoint. Give the one
+    ///     `FolderWatcher` of the host process: each watcher has its own
+    ///     FSEvents stream, and the system can refuse a stream when there are
+    ///     too many. The default is one watcher of this package for the
+    ///     process.
     public init(
         root: URL,
         additionalRoots: Set<URL> = [],
         readOnly: Bool = false,
         allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
-        excludePatterns: [String] = []
+        excludePatterns: [String] = [],
+        folderWatcher: FolderWatcher = FilesGraph.processWatcher
     ) {
         // The one context of the session. Every verb holds it, which is why
         // a read sees a write and the journal is one journal.
@@ -159,6 +167,6 @@ public struct FilesCapability: Capability {
             Glob(context: context),
             Grep(context: context),
         ]
-        self.graph = FilesGraph(context: context)
+        self.graph = FilesGraph(context: context, watcher: folderWatcher)
     }
 }

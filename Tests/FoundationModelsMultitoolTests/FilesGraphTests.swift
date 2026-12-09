@@ -6,6 +6,7 @@
 // Each case uses its own temporary session folder. The endpoint of a case
 // starts no watch of the disk, so no case waits for an event of the system.
 
+import FolderWatch
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
@@ -69,7 +70,7 @@ struct FilesGraphTests {
             context = FileContext(
                 root: root, additionalRoots: additionalRoots, readOnly: readOnly, allowSymlinks: allowSymlinks,
                 recordsChanges: recordsChanges, excludePatterns: excludePatterns)
-            graph = FilesGraph(context: context, watch: FilesGraph.noWatch)
+            graph = FilesGraph(context: context, watcher: FilesGraph.noWatch)
         }
 
         /// Writes a text file, and makes each parent folder that is missing.
@@ -754,5 +755,5 @@ struct FilesGraphTests {
 extension FilesGraph {
     /// The watch of a case: none. A case reads the tree again with
     /// `changes.rescan()`, so it knows when each change is in the log.
-    static let noWatch: FolderTreeWatch.Starter = { _, _ in nil }
+    static let noWatch: FolderWatcher? = nil
 }

@@ -121,6 +121,16 @@ same path guard and the same change journal:
   `changes(after:)` with that cursor. One request with both is not safe, because
   the fields of one query are resolved at the same time. A change can come that
   the state already has, thus the client reads the file of each change again.
+- The feed watches the session folder with the one folder watcher of the
+  process (FolderWatch). At each batch of the watch, the feed reads the tree
+  again and records the difference as one change. The stream is "not proved"
+  until a marker proves it: then the feed reads the tree one time, and that
+  read finds each change that the stream lost before the proof. A batch of
+  lost events also gives one full read. `cursor`, `changes` and the mutations
+  do not wait for the proof, and the feed gives no error before it. The marker
+  is a `chmod` of the session folder to the mode that it has: it makes no
+  file, but it changes the status change time (`ctime`) of the folder. Only
+  `WATCH_NOT_STARTED` ends a subscription, when the watch cannot start.
 - The verbs and the endpoint read one table of names (`FileNames`). Each field
   takes the parameter names of its verb, with the same aliases:
 
@@ -163,6 +173,7 @@ same path guard and the same change journal:
   | `FILE_UNREADABLE` | The file is there, but it cannot be read. |
   | `GIT_FAILED` | The git repository of the session folder cannot be read. |
   | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the files again. |
+  | `WATCH_NOT_STARTED` | The watch of the session folder cannot start, so no change of the disk comes, and each `changes` subscription ends with this code. Query the files to see the changes. |
 - `addFile` makes a new file. A path that has a file or a folder gives
   `FILE_EXISTS`, and the call changes nothing, also when another program makes
   the file at the same moment. The `write` verb of the model still replaces a
