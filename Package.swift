@@ -80,10 +80,25 @@ private let codeContextDependencyName = "FoundationModelsCodeContext"
 /// library target and the unit test target below both link the product.
 private let hooksDependencyName = "FoundationModelsHooks"
 
+/// The name of the FolderWatch dependency package.
+///
+/// It is wired as a remote dependency (`main` branch) the same way
+/// `routerDependencyName` is. It is the one watcher of folder trees of the
+/// package family: one FSEvents stream for all the folders of a watcher, a
+/// marker that proves the stream, and the state "not watched" with its
+/// reason. The change feed
+/// of the `files` GraphQL endpoint reads its batches. It depends only on
+/// swift-log, which `telemetryProducts` already links. The library target
+/// links its `FolderWatch` product, and the unit test target links its
+/// `FolderWatchTestSupport` product, which gives events with no stream of
+/// the system.
+private let folderWatchDependencyName = "FolderWatch"
+
 /// Base URL for packages published under the swissarmyhammer GitHub
 /// organization — `routerDependencyName`, `metadataRegistryDependencyName`,
-/// `extrasDependencyName`, `codeContextDependencyName` and
-/// `hooksDependencyName` are fetched from here.
+/// `extrasDependencyName`, `codeContextDependencyName`,
+/// `hooksDependencyName` and `folderWatchDependencyName` are fetched from
+/// here.
 private let swissArmyHammerPackageOrgURL = "git@github.com:swissarmyhammer/"
 
 /// Builds a `.package(url:branch:)` dependency for a package hosted under
@@ -91,7 +106,8 @@ private let swissArmyHammerPackageOrgURL = "git@github.com:swissarmyhammer/"
 ///
 /// This is used for `routerDependencyName`,
 /// `metadataRegistryDependencyName`, `extrasDependencyName`,
-/// `codeContextDependencyName` and `hooksDependencyName`.
+/// `codeContextDependencyName`, `hooksDependencyName` and
+/// `folderWatchDependencyName`.
 private func swissArmyHammerPackage(name: String) -> Package.Dependency {
     .package(url: "\(swissArmyHammerPackageOrgURL)\(name).git", branch: mainBranch)
 }
@@ -558,6 +574,7 @@ let package = Package(
         swissArmyHammerPackage(name: extrasDependencyName),
         swissArmyHammerPackage(name: codeContextDependencyName),
         swissArmyHammerPackage(name: hooksDependencyName),
+        swissArmyHammerPackage(name: folderWatchDependencyName),
         // The package of `shellProducts`. It stands under an organization of
         // its own, so the helper above does not fit it.
         //
@@ -648,6 +665,7 @@ let package = Package(
                 .product(name: extrasDependencyName, package: extrasDependencyName),
                 .product(name: "Operations", package: extrasDependencyName),
                 .product(name: hooksDependencyName, package: hooksDependencyName),
+                .product(name: folderWatchDependencyName, package: folderWatchDependencyName),
             ] + shellProducts + mcpProducts + webProducts + ulidProducts + telemetryProducts + gitProducts
                 + codeContextProducts + dataFormatProducts + graphQLProducts,
             path: "\(sourcesPath)\(packageName)",
@@ -759,6 +777,8 @@ let package = Package(
                 .product(name: metadataRegistryDependencyName, package: metadataRegistryDependencyName),
                 .product(name: extrasDependencyName, package: extrasDependencyName),
                 .product(name: hooksDependencyName, package: hooksDependencyName),
+                .product(name: folderWatchDependencyName, package: folderWatchDependencyName),
+                .product(name: "FolderWatchTestSupport", package: folderWatchDependencyName),
             ] + shellProducts + mcpProducts + telemetryTestProducts + codeContextProducts,
             path: "\(testsPath)\(packageName)Tests",
             resources: [

@@ -41,11 +41,11 @@ import Operations
 /// registry mounts the verbs under, and the hint must not say that it does not
 /// exist. So `hint(...)` reads the group off the surface first and lists its
 /// verbs as `tools.<group>.<verb>`, the first ``groupVerbLimit`` at most — see
-/// ``groupCallResolution(forGroup:in:snippet:knownPaths:)``.
+/// ``groupCallResolution(forGroup:in:hasDiscovery:)``.
 ///
 /// A second failure also stands before the search: a name that
 /// ``VerbSynonyms`` knows, such as `tools.files.find`. It is a lookup and not
-/// a ranking — see ``verbAliasResolution(for:in:snippet:knownPaths:)``. The
+/// a ranking — see ``verbAliasResolution(for:in:hasDiscovery:)``. The
 /// other names are also metadata of their entries, so the search finds them,
 /// but the search alone does not give the same hints. Measured on 2026-12-07
 /// with registry ad82d0a over the files, shell, git and environment verbs
@@ -61,15 +61,15 @@ import Operations
 /// (`files.deleteFiles`), or a host whose snippet reached a name another way.
 ///
 /// Alongside the suggestions, a resolution carries a ``RepairDirective`` —
-/// what the error's closing line should tell the model to do next. The
-/// suggestions answer "which function did you mean"; the directive answers
-/// the prior question, "is guessing again worth anything here at all". See
-/// `repairDirective(tier:snippet:knownPaths:)`.
+/// what the error's closing line should tell the model to do next. It is
+/// always ``RepairDirective/repairSnippet``: the text of each tier already
+/// names what to do, also `searchTools` in the general answer, so a model
+/// reads `searchTools` one time (Multitool, snazafa).
 enum UnknownToolHint {
     /// How every hint says a `tools.*` path is not in the catalog.
     ///
     /// The only place the phrase is written. Both branches of
-    /// ``text(forFailed:suggesting:directive:)`` build their opening from it,
+    /// ``text(forFailed:suggesting:hasDiscovery:)`` build their opening from it,
     /// and `SampleSnippet`'s unknown-path feedback uses it too, so a reword
     /// moves all three together. `UnknownToolHintTests` negates against it
     /// rather than restating it: a copy in the test would go on satisfying
@@ -91,7 +91,8 @@ enum UnknownToolHint {
         /// The search of the catalog answered it.
         case catalogRelevance = "relevance"
 
-        /// The search found nothing, so the hint steers back to `searchTools`.
+        /// The search found nothing, so the hint gives the general answer (see
+        /// ``generalAnswer(hasDiscovery:)``).
         case noMatch = "none"
 
         /// No search ran: the path is a group of the surface, and the snippet
@@ -124,7 +125,7 @@ enum UnknownToolHint {
         let suggestedPaths: [String]
 
         /// What the repairable error's closing line should tell the model to
-        /// do next — see `repairDirective(tier:snippet:knownPaths:)`.
+        /// do next: always ``RepairDirective/repairSnippet``.
         let directive: RepairDirective
 
         /// The hint text appended to the model's repairable error.
@@ -198,19 +199,20 @@ enum UnknownToolHint {
     ///
     /// - Parameters:
     ///   - message: the thrown JS exception's message text.
-    ///   - snippet: the model's own `runCode` source, without the `tools.*`
-    ///     glue preamble — read to decide the directive, never to rank.
     ///   - surface: the catalog to rank suggestions from.
     ///   - searcher: the searcher of the catalog, which must be indexing
     ///     exactly `surface.entries` — otherwise it can suggest a path the
     ///     snippet's own `tools.*` glue does not define.
+    ///   - hasDiscovery: tells if the session has `searchTools`
+    ///     (`registry.supportsSearchTools`). With no discovery, no text and no
+    ///     closing line names `searchTools`.
     /// - Returns: the resolution, or nil when no unknown path was
     ///   referenced.
     static func hint(
         message: String,
-        snippet: String,
         surface: APISurface,
-        searcher: MetadataSearcher<APISurface.Entry>
+        searcher: MetadataSearcher<APISurface.Entry>,
+        hasDiscovery: Bool
     ) async -> Resolution? {
         // The two sibling paths are real bindings the preamble installs, not
         // catalog entries, so the surface alone does not know them. Without
@@ -224,17 +226,21 @@ enum UnknownToolHint {
         if let topLevel = topLevelToolResolution(for: failedPath, in: surface) {
             return topLevel
         }
-        if let groupCall = groupCallResolution(forGroup: failedPath, in: surface, snippet: snippet, knownPaths: knownPaths) {
+        if let groupCall = groupCallResolution(
+            forGroup: failedPath, in: surface, hasDiscovery: hasDiscovery)
+        {
             return groupCall
         }
-        if let alias = verbAliasResolution(for: failedPath, in: surface, snippet: snippet, knownPaths: knownPaths) {
+        if let alias = verbAliasResolution(
+            for: failedPath, in: surface, hasDiscovery: hasDiscovery)
+        {
             return alias
         }
 
         let entries = await closestEntries(to: failedPath, in: surface, using: searcher)
         return resolution(
             of: failedPath, tier: entries.isEmpty ? .noMatch : .catalogRelevance, suggesting: entries,
-            snippet: snippet, knownPaths: knownPaths)
+            hasDiscovery: hasDiscovery)
     }
 
     /// The resolution of a guess that some entries answer, or that nothing
@@ -245,22 +251,35 @@ enum UnknownToolHint {
     ///   - tier: what answered the guess.
     ///   - entries: the entries to name, best match first, or empty when
     ///     nothing answered.
-    ///   - snippet: the model's own `runCode` source, read to decide the
-    ///     directive.
-    ///   - knownPaths: every valid `APISurface.Entry.path`.
+    ///   - hasDiscovery: tells if the session has `searchTools`. With no discovery, the answer
+    ///     names no `searchTools`.
     /// - Returns: the resolution.
     private static func resolution(
-        of failedPath: String, tier: SuggestionTier, suggesting entries: [APISurface.Entry], snippet: String,
-        knownPaths: Set<String>
+        of failedPath: String, tier: SuggestionTier, suggesting entries: [APISurface.Entry], hasDiscovery: Bool
     ) -> Resolution {
-        let directive = repairDirective(tier: tier, snippet: snippet, knownPaths: knownPaths)
+        // The text of each tier names what to do, also `searchTools` in the general answer, so the
+        // closing line only says to repair the snippet: `searchTools` is said one time (Multitool,
+        // snazafa).
+        let directive = RepairDirective.repairSnippet
         return Resolution(
             imaginedPath: failedPath,
             tier: tier,
             suggestedPaths: entries.map(\.path),
             directive: directive,
-            text: text(forFailed: failedPath, suggesting: entries, directive: directive)
+            text: text(forFailed: failedPath, suggesting: entries, hasDiscovery: hasDiscovery)
         )
+    }
+
+    /// The general answer for a name that is no tool of the session (Multitool snazafa): it names
+    /// `searchTools` when the session has discovery, and `graphql` always. It has no table of old
+    /// names: an old noun gets the same answer as each other unknown name.
+    ///
+    /// - Parameter hasDiscovery: tells if the session has `searchTools`.
+    /// - Returns: the answer.
+    static func generalAnswer(hasDiscovery: Bool) -> String {
+        hasDiscovery
+            ? "No tool of that name. Search the tools with searchTools, or use graphql."
+            : "No tool of that name. Use graphql."
     }
 
     /// Resolves a call on a group object, or nil when `group` is no group of
@@ -275,15 +294,12 @@ enum UnknownToolHint {
     /// - Parameters:
     ///   - group: the unknown dotted path the snippet called.
     ///   - surface: the catalog whose entries may stand under `group`.
-    ///   - snippet: the model's own `runCode` source, read to decide the
-    ///     directive.
-    ///   - knownPaths: every valid `APISurface.Entry.path`.
+    ///   - hasDiscovery: tells if the session has `searchTools`.
     /// - Returns: the resolution, or nil when no entry stands under `group`.
     private static func groupCallResolution(
         forGroup group: String,
         in surface: APISurface,
-        snippet: String,
-        knownPaths: Set<String>
+        hasDiscovery: Bool
     ) -> Resolution? {
         let verbPaths = surface.entries.filter { $0.group == group }.map(\.path)
         guard !verbPaths.isEmpty else { return nil }
@@ -292,8 +308,9 @@ enum UnknownToolHint {
             imaginedPath: group,
             tier: .groupCall,
             suggestedPaths: shown,
-            directive: repairDirective(tier: .groupCall, snippet: snippet, knownPaths: knownPaths),
-            text: groupCallText(forGroup: group, showing: shown, leavingOut: verbPaths.count - shown.count)
+            directive: .repairSnippet,
+            text: groupCallText(
+                forGroup: group, showing: shown, leavingOut: verbPaths.count - shown.count, hasDiscovery: hasDiscovery)
         )
     }
 
@@ -334,13 +351,21 @@ enum UnknownToolHint {
     ///   - hiddenCount: the number of verbs of the group the hint does not
     ///     name. A count above zero adds a closing line that states it, so
     ///     the cut is visible and the model knows where the rest stands.
+    ///   - hasDiscovery: tells if the session has `searchTools`. With no discovery, the closing
+    ///     line names `docs("<group>")`, which lists each function of a group.
     /// - Returns: the hint text.
-    private static func groupCallText(forGroup group: String, showing shown: [String], leavingOut hiddenCount: Int) -> String {
+    private static func groupCallText(
+        forGroup group: String, showing shown: [String], leavingOut hiddenCount: Int, hasDiscovery: Bool
+    ) -> String {
         let opening = "tools.\(group) \(groupCallPhrase). Call one of its functions instead:"
         let lines = shown.map { "tools.\($0)" }
         let closing =
             hiddenCount > 0
-            ? ["and \(hiddenCount) more. Call searchTools to see every function of tools.\(group)."]
+            ? [
+                hasDiscovery
+                    ? "and \(hiddenCount) more. Call searchTools to see every function of tools.\(group)."
+                    : "and \(hiddenCount) more. Call docs(\"\(group)\") to see every function of tools.\(group)."
+            ]
             : []
         return ([opening] + lines + closing).joined(separator: "\n")
     }
@@ -366,23 +391,21 @@ enum UnknownToolHint {
     /// - Parameters:
     ///   - failedPath: the unknown dotted path the snippet called.
     ///   - surface: the catalog whose groups and entries are read.
-    ///   - snippet: the model's own `runCode` source, read to decide the
-    ///     directive.
-    ///   - knownPaths: every valid `APISurface.Entry.path`.
+    ///   - hasDiscovery: tells if the session has `searchTools`.
     /// - Returns: the resolution, or nil when nothing answers `failedPath`.
     private static func verbAliasResolution(
         for failedPath: String,
         in surface: APISurface,
-        snippet: String,
-        knownPaths: Set<String>
+        hasDiscovery: Bool
     ) -> Resolution? {
         meaningMatch(for: failedPath, in: surface).map { entry in
-            resolution(of: failedPath, tier: .verbAlias, suggesting: [entry], snippet: snippet, knownPaths: knownPaths)
+            resolution(
+                of: failedPath, tier: .verbAlias, suggesting: [entry], hasDiscovery: hasDiscovery)
         }
     }
 
     /// The entry that the meaning of `failedPath` names, or nil — see
-    /// ``verbAliasResolution(for:in:snippet:knownPaths:)``.
+    /// ``verbAliasResolution(for:in:hasDiscovery:)``.
     ///
     /// - Parameters:
     ///   - failedPath: the unknown dotted path the snippet called.
@@ -452,62 +475,22 @@ enum UnknownToolHint {
             .max { $0.name.count < $1.name.count }?.entry
     }
 
-    /// Decides what the repairable error should tell the model to do next.
-    ///
-    /// Discovery is named only where repairing cannot work: a guess nothing
-    /// could answer, written in a snippet that reached for nothing the
-    /// catalog defines. Both halves are load-bearing. A guess that resolved
-    /// to a near match already has its repair material in hand, and a snippet
-    /// that also names a real path proves the model is holding real names
-    /// already — in both cases the snippet is the thing to fix, and steering
-    /// to `searchTools` would send a working session backwards.
-    ///
-    /// Note what this does *not* read: whether `searchTools` was actually called
-    /// this session. `SearchToolsTool` is a separate `Tool` a host mounts (or
-    /// does not mount) independently, holding no session state and touching
-    /// no `ToolContext`, so that fact is not reachable here without new
-    /// cross-tool coupling. The snippet's own paths are the observable
-    /// proxy — weaker, because a model can hold a real name without having
-    /// searched, and that is exactly the case this leaves alone.
-    ///
-    /// - Parameters:
-    ///   - tier: what answered the failed guess.
-    ///   - snippet: the model's own `runCode` source.
-    ///   - knownPaths: every valid `APISurface.Entry.path`.
-    /// - Returns: the directive the error's closing line renders.
-    private static func repairDirective(
-        tier: SuggestionTier,
-        snippet: String,
-        knownPaths: Set<String>
-    ) -> RepairDirective {
-        guard tier == .noMatch else { return .repairSnippet }
-        let reached = referencedToolPaths(in: snippet).contains { knownPaths.contains($0) }
-        return reached ? .repairSnippet : .discoverFunctions
-    }
-
     /// Renders the hint text handed back to the model.
     ///
     /// - Parameters:
     ///   - failedPath: the unknown dotted path the snippet called.
     ///   - suggestions: the entries to name, best match first, or empty when
     ///     nothing answered the guess.
-    ///   - directive: what the error's closing line will already tell the
-    ///     model to do, so the no-suggestion branches lead into that closing
-    ///     line instead of competing with it.
+    ///   - hasDiscovery: tells if the session has `searchTools`, for the general answer of a guess
+    ///     that nothing answers.
     /// - Returns: the hint text.
     private static func text(
         forFailed failedPath: String,
         suggesting suggestions: [APISurface.Entry],
-        directive: RepairDirective
+        hasDiscovery: Bool
     ) -> String {
         guard let best = suggestions.first else {
-            let opening = "tools.\(failedPath) \(missingPathPhrase), and nothing close matches. "
-            switch directive {
-            case .repairSnippet:
-                return opening + "Call searchTools for the real path, then rewrite that call."
-            case .discoverFunctions:
-                return opening + "No function name this snippet used is in the catalog."
-            }
+            return "tools.\(failedPath) \(missingPathPhrase). \(generalAnswer(hasDiscovery: hasDiscovery))"
         }
 
         let blocks = suggestions.map { entry in
@@ -621,7 +604,7 @@ enum UnknownToolHint {
     ///   - name: The name.
     ///   - surface: The catalog.
     /// - Returns: `true` when an entry has the group `name`.
-    private static func isGroup(_ name: String, in surface: APISurface) -> Bool {
+    static func isGroup(_ name: String, in surface: APISurface) -> Bool {
         surface.entries.contains { $0.group == name }
     }
 

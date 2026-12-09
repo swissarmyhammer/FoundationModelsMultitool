@@ -10,14 +10,11 @@ import Foundation
 /// got wrong. A snippet that named nothing the catalog defines is not. The
 /// model has no real path to repair toward, so an instruction to fix and re-run
 /// invites another guess — the recorded `invented-path` → `thrash` loop (task
-/// `tkrdwb8`). That case gets discovery named as the next action instead.
+/// `tkrdwb8`). That case gets the general answer of `UnknownToolHint`, which names
+/// searchTools (when discovery is mounted) or graphql as the next action.
 public enum RepairDirective: Sendable, Equatable {
     /// The snippet is worth fixing where it stands.
     case repairSnippet
-
-    /// The snippet named nothing real, so the next move is discovery rather
-    /// than another guess.
-    case discoverFunctions
 
     /// The closing line this directive renders as.
     ///
@@ -31,9 +28,6 @@ public enum RepairDirective: Sendable, Equatable {
         switch self {
         case .repairSnippet:
             "Fix the snippet and call runCode again."
-        case .discoverFunctions:
-            "Call searchTools to get the real function names and signatures for this task, "
-                + "then write the snippet against those paths."
         }
     }
 }
