@@ -10,9 +10,10 @@ import Testing
 ///
 /// The GraphQL library keeps the object types of each schema that it builds for the life of the process, because the
 /// `fields` thunk of each type holds the type map that holds the type. So the resolvers on those types must not hold a
-/// group. Each case watches the object of a group with a weak reference: the probe of the test group `notes`, and the
-/// graph of the real group `mcpServers`. A weak reference that is `nil` after the close, or after the release of the
-/// last holder, shows that nothing keeps the object. No case reads a clock.
+/// group. Each case watches the object of a group with a weak reference: the probe of the test group `notes`, the
+/// graph of the real group `mcpServers`, and the endpoint of the real group `sessions`. A weak reference that is `nil`
+/// after the close, or after the release of the last holder, shows that nothing keeps the object. No case reads a
+/// clock.
 @Suite("ComposedGraphQLReleaseTests")
 struct ComposedGraphQLReleaseTests {
     /// The decoded response of a call.
@@ -31,19 +32,33 @@ struct ComposedGraphQLReleaseTests {
 
         /// The graph of the group `mcpServers`, which its endpoint resolver holds.
         weak var graph: MCPServersGraph?
+
+        /// The endpoint of the group `sessions`, which its endpoint resolver holds.
+        weak var sessions: SessionsGraph?
     }
 
     // MARK: - Helpers
 
-    /// Gives the test group `notes` over a probe, and the group `mcpServers` over a graph, in that order.
+    /// Gives the test group `notes` over a probe, the group `mcpServers` over a graph, and the group `sessions` over
+    /// an endpoint, in that order.
     ///
     /// - Parameters:
     ///   - probe: The probe of the `notes` group.
     ///   - graph: The graph of the `mcpServers` group.
+    ///   - sessions: The endpoint of the `sessions` group.
     /// - Returns: The groups.
     /// - Throws: An error of the schema builder of the test package.
-    private static func groups(probe: CompositionProbe, graph: MCPServersGraph) throws -> [GraphQLCatalogGroup] {
-        [try CompositionGroups.notes(probe: probe), graph.catalogGroup]
+    private static func groups(probe: CompositionProbe, graph: MCPServersGraph, sessions: SessionsGraph) throws
+        -> [GraphQLCatalogGroup]
+    {
+        [try CompositionGroups.notes(probe: probe), graph.catalogGroup, sessions.catalogGroup]
+    }
+
+    /// Gives a new endpoint of the group `sessions`, over a directory with no session.
+    ///
+    /// - Returns: The endpoint.
+    private static func makeSessions() -> SessionsGraph {
+        SessionsGraph.endpoint(of: InMemorySessionDirectory())
     }
 
     /// Gives a new graph of the group `mcpServers`, over a registry with no server.
@@ -58,10 +73,13 @@ struct ComposedGraphQLReleaseTests {
     /// - Parameters:
     ///   - query: The document.
     ///   - endpoint: The endpoint.
+    ///   - viewer: The client of the call, or `nil` for the agent. The default is `nil`.
     /// - Returns: The response.
     /// - Throws: A fault of the run, or a response that does not decode.
-    private static func run(_ query: String, on endpoint: ComposedGraphQLEndpoint) async throws -> Response {
-        let json = try await endpoint.execute(query: query, variables: [:], operationName: nil, viewer: nil)
+    static func run(_ query: String, on endpoint: ComposedGraphQLEndpoint, viewer: GraphQLViewer? = nil) async throws
+        -> Response
+    {
+        let json = try await endpoint.execute(query: query, variables: [:], operationName: nil, viewer: viewer)
         return try JSONDecoder().decode(Response.self, from: Data(json.utf8))
     }
 
@@ -90,9 +108,11 @@ struct ComposedGraphQLReleaseTests {
         do {
             let probe = CompositionProbe()
             let graph = makeGraph()
+            let sessions = makeSessions()
             watches.probe = probe
             watches.graph = graph
-            endpoint = try ComposedGraphQLEndpoint(groups: try groups(probe: probe, graph: graph))
+            watches.sessions = sessions
+            endpoint = try ComposedGraphQLEndpoint(groups: try groups(probe: probe, graph: graph, sessions: sessions))
         }
         _ = try await run(listQuery, on: endpoint)
         endpoint.close()
@@ -109,9 +129,12 @@ struct ComposedGraphQLReleaseTests {
         do {
             let probe = CompositionProbe()
             let graph = makeGraph()
+            let sessions = makeSessions()
             watches.probe = probe
             watches.graph = graph
-            let endpoint = try ComposedGraphQLEndpoint(groups: try groups(probe: probe, graph: graph))
+            watches.sessions = sessions
+            let endpoint = try ComposedGraphQLEndpoint(
+                groups: try groups(probe: probe, graph: graph, sessions: sessions))
             _ = try await run(listQuery, on: endpoint)
         }
         return watches
@@ -127,10 +150,13 @@ struct ComposedGraphQLReleaseTests {
         do {
             let probe = CompositionProbe()
             let graph = makeGraph()
+            let sessions = makeSessions()
             watches.probe = probe
             watches.graph = graph
+            watches.sessions = sessions
             let registry = MultiTool.Registry(
-                surface: APISurface(entries: []), tools: [:], graphQLGroups: try groups(probe: probe, graph: graph))
+                surface: APISurface(entries: []), tools: [:],
+                graphQLGroups: try groups(probe: probe, graph: graph, sessions: sessions))
             let mounted = try registry.makeSessionToolsAndStaging(selection: nil)
             let tool = try #require(mounted.tools.compactMap { tool in tool as? UnifiedGraphQLTool }.first)
             _ = try await tool.call(arguments: GraphQLArguments(query: listQuery))
@@ -202,6 +228,13 @@ struct ComposedGraphQLReleaseTests {
         #expect(closed.watches.graph == nil)
     }
 
+    @Test("the close of an endpoint releases the endpoint of the group sessions")
+    func closeReleasesTheSessionsEndpoint() async throws {
+        let closed = try await Self.closedEndpoint()
+
+        #expect(closed.watches.sessions == nil)
+    }
+
     @Test("the close of an endpoint leaves it with no group")
     func closeLeavesNoGroup() async throws {
         let closed = try await Self.closedEndpoint()
@@ -212,7 +245,7 @@ struct ComposedGraphQLReleaseTests {
     @Test("a query before the close gives its data")
     func queryBeforeTheCloseGivesItsData() async throws {
         let endpoint = try ComposedGraphQLEndpoint(
-            groups: Self.groups(probe: CompositionProbe(), graph: Self.makeGraph()))
+            groups: Self.groups(probe: CompositionProbe(), graph: Self.makeGraph(), sessions: Self.makeSessions()))
 
         let response = try await Self.run(Self.listQuery, on: endpoint)
 
@@ -263,6 +296,13 @@ struct ComposedGraphQLReleaseTests {
         #expect(watches.graph == nil)
     }
 
+    @Test("the release of an endpoint with no close releases the endpoint of the group sessions")
+    func releaseReleasesTheSessionsEndpoint() async throws {
+        let watches = try await Self.releasedEndpoint()
+
+        #expect(watches.sessions == nil)
+    }
+
     // MARK: - The end of a mounted session
 
     @Test("the end of a mounted session releases the object of the test group")
@@ -277,6 +317,13 @@ struct ComposedGraphQLReleaseTests {
         let watches = try await Self.endedSession()
 
         #expect(watches.graph == nil)
+    }
+
+    @Test("the end of a mounted session releases the endpoint of the group sessions")
+    func sessionEndReleasesTheSessionsEndpoint() async throws {
+        let watches = try await Self.endedSession()
+
+        #expect(watches.sessions == nil)
     }
 }
 

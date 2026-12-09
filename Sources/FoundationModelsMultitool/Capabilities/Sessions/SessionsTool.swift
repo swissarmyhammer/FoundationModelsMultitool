@@ -252,3 +252,10 @@ extension SessionsTool: GraphQLEndpointTool {
         [endpoint]
     }
 }
+
+extension SessionsTool: GraphQLCatalogGroupProviding {
+    /// The group of the endpoint of the tool (``SessionsGraph/catalogGroup``).
+    public var graphQLGroups: [GraphQLCatalogGroup] {
+        [endpoint.catalogGroup]
+    }
+}

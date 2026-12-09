@@ -226,7 +226,7 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// The marks of the fields (``endpointFieldMarks``): the operation of the
     /// `sessions` tool of each root field, and the read of each nested field
     /// that gives the content of a transcript or of a message. The gate reads
-    /// them.
+    /// them, and the group `sessions` (``catalogGroup``) gives the same marks.
     public var fieldMarks: GraphQLFieldMarks {
         Self.endpointFieldMarks
     }

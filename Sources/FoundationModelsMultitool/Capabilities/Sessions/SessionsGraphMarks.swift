@@ -1,8 +1,8 @@
 // The field marks of the `sessions` endpoint (Extras `GraphQLFieldMarks`; card
 // 01M9BVKJY9BVE9ERWD154QHXKX): the operation of the `sessions` tool that does
 // the work of each root field, and the read of each nested field that gives
-// content. The endpoint has no group yet, so the table names each root field
-// by its coordinate.
+// content. The table names each root field by its coordinate in the endpoint.
+// The group `sessions` (`SessionsGraphGroup.swift`) gives the same marks.
 //
 // The content of a transcript (`Session.messages` and each other field that
 // gives the text of the transcript) runs `read session`, the text of a message
@@ -117,26 +117,40 @@ extension SessionsGraph {
         "Subscription.externalSessionChanges",
     ]
 
-    /// The marks of each endpoint: the marks of ``rootFieldOperations``, of
-    /// ``contentFieldOperations`` and of ``readFields``. The marks read only
-    /// the static declarations of the operations of the `sessions` tool, so
-    /// they are the same for each directory, and the process builds them one
-    /// time, as it builds the schema. The build makes one `SessionsTool` over
-    /// an empty directory in memory, with its endpoint, and then releases
-    /// them. `SessionsTool.init` must never read ``fieldMarks``: a read during
-    /// this build enters the build again and stops the process.
-    static let endpointFieldMarks = marks(
-        tool: GraphQLToolFieldMarks.describingTool { try SessionsTool(directory: InMemorySessionDirectory()) })
+    /// The marks of each endpoint and of its group (``marks(of:tool:)``).
+    /// The marks read only the static declarations of the operations of the
+    /// `sessions` tool and the static shape of the group, so they are the
+    /// same for each directory, and the process builds them one time, as it
+    /// builds the schema. The build makes one `SessionsTool` over an empty
+    /// directory in memory, with its endpoint, and then releases them.
+    /// `SessionsTool.init` and `SessionsGraph.init` must never read
+    /// ``fieldMarks``: a read during this build enters the build again and
+    /// stops the process.
+    static let endpointFieldMarks: GraphQLFieldMarks = {
+        let directory = InMemorySessionDirectory()
+        let tool = GraphQLToolFieldMarks.describingTool { try SessionsTool(directory: directory) }
+        return marks(of: endpoint(of: directory).group(marks: .none), tool: tool)
+    }()
 
-    /// The marks of the endpoint: the marks of ``rootFieldOperations``, of
-    /// ``contentFieldOperations`` and of ``readFields``.
+    /// The marks of the endpoint and of its group: the marks of
+    /// ``rootFieldOperations``, of ``contentFieldOperations`` and of
+    /// ``readFields``, and the marks that the group derives from the
+    /// operations of the tool
+    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:)`) for each
+    /// field that the table does not mark. Now the table marks each root
+    /// field and each feed, so a derived mark goes only to a field of the
+    /// group that comes later. The table wins: it names the renamed
+    /// parameters of each field, for example `first` for the `limit` of
+    /// `externalSessions`, and a derived mark of a declared field has none.
     ///
-    /// - Parameter tool: The `sessions` tool.
+    /// - Parameters:
+    ///   - group: The group of the endpoint with no marks.
+    ///   - tool: The `sessions` tool.
     /// - Returns: The marks.
-    static func marks(tool: any OperationDescribing) -> GraphQLFieldMarks {
+    static func marks(of group: GraphQLCatalogGroup, tool: any OperationDescribing) -> GraphQLFieldMarks {
         let operations = rootFieldOperations.merging(contentFieldOperations) { root, _ in root }
-        return GraphQLFieldMarks(
-            GraphQLToolFieldMarks.marks(operations, tool: tool, renamedParameters: renamedParameters)
-                .merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { operation, _ in operation })
+        let table = GraphQLToolFieldMarks.marks(operations, tool: tool, renamedParameters: renamedParameters)
+            .merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { operation, _ in operation }
+        return GraphQLFieldMarks(table.merging(group.derivedFieldMarks(tool: tool)) { table, _ in table })
     }
 }
