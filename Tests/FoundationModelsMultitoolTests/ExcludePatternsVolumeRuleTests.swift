@@ -97,7 +97,8 @@ import Testing
 
     /// The negated range of the small letters: main does not exclude the
     /// Kelvin sign (its lower case k is in the range), and k is a candidate of
-    /// each spelling, thus no spelling of kx is excluded.
+    /// each spelling, thus no spelling of kx is excluded. An earlier example of
+    /// the design said that main excludes the Kelvin sign here; that is wrong.
     @Test func theNegatedSmallLettersKeepEachSpellingOfK() {
         for name in ["\u{212A}x", "kx", "Kx"] {
             #expect(!Self.mainMatches("[!a-z]x", name))

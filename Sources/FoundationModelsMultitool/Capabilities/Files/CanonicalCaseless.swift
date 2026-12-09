@@ -56,6 +56,9 @@ enum CanonicalCaseless {
 
     /// The tables, made one time for each process from the Unicode data of the
     /// runtime. Only a host pattern with `?` or a class reads them.
+    ///
+    /// The tables are fixed constants, not a cache of results: they depend only
+    /// on the Unicode version of the runtime.
     static let tables = Tables()
 
     /// The inverse of the caseless form, for each scalar whose form is not
