@@ -80,6 +80,13 @@
 //   `tools/list_changed` starts during the connect.
 // - An error with no id, with which a server can refuse a notification.
 //
+// **This wrapper finds a closed instance.** Before the `connect()` of the wrapped
+// transport, this wrapper reads if that instance connected over the same server
+// before. Such an instance whose `connect()` throws `MCPError.connectionClosed`
+// is closed for good, and this wrapper throws a `ClosedTransportRefusal` in place
+// of that error. When the `connect()` returns, this wrapper records the instance
+// — see `ClosedTransportRefusal.swift`.
+//
 // **`import Logging` names ONE type, and logs nothing.** The sdk's `Transport`
 // protocol requires `var logger: Logging.Logger`, so this actor names the
 // type to conform, as `StdioServerProcess.swift` does. It writes nothing
@@ -138,6 +145,12 @@ actor DropObservingTransport: Transport {
     /// hook still reads the notification before the loop, so that the
     /// completion is in order with the other frames of the connection.
     private let onElicitationComplete: @Sendable (String) async -> Void
+
+    /// Each instance that connected over the server of this wrapper. The
+    /// wrapper reads it before the `connect()` of the wrapped transport, and
+    /// writes it when that `connect()` returned — see
+    /// `ClosedTransportRefusal.swift`.
+    private let connectedTransports: ConnectedTransportRecord
 
     /// The mirror of the wrapped receive stream, built by ``connect()``.
     ///
@@ -232,16 +245,20 @@ actor DropObservingTransport: Transport {
     ///   - onElicitationComplete: Awaited with the wire `elicitationId` of
     ///     each `notifications/elicitation/complete` frame, before the relay
     ///     yields that frame. Defaults to no relay.
+    ///   - connectedTransports: The record of the server: each instance that
+    ///     connected over it. Defaults to a record of this wrapper only.
     init(
         wrapping wrapped: any Transport,
         onDrop: @escaping @Sendable () async -> Void,
         onClose: @escaping @Sendable () async -> Void = {},
-        onElicitationComplete: @escaping @Sendable (String) async -> Void = { _ in }
+        onElicitationComplete: @escaping @Sendable (String) async -> Void = { _ in },
+        connectedTransports: ConnectedTransportRecord = ConnectedTransportRecord()
     ) {
         self.wrapped = wrapped
         self.onDrop = onDrop
         self.onClose = onClose
         self.onElicitationComplete = onElicitationComplete
+        self.connectedTransports = connectedTransports
     }
 
     /// The one close of this wrapper: the `disconnect()` of the wrapped
@@ -258,13 +275,28 @@ actor DropObservingTransport: Transport {
     /// `connect()` then succeeds, this method closes the wrapped transport
     /// again and throws. Thus no transport stays open after its close.
     ///
-    /// - Throws: `MCPError.connectionClosed` when this wrapper was closed;
-    ///   otherwise what the `connect()` of the wrapped transport throws.
+    /// A wrapped instance that connected before, and whose `connect()` now
+    /// throws `MCPError.connectionClosed`, is closed for good: this method then
+    /// throws a ``ClosedTransportRefusal``.
+    ///
+    /// - Throws: `MCPError.connectionClosed` when this wrapper was closed; a
+    ///   ``ClosedTransportRefusal`` for a closed instance; otherwise what the
+    ///   `connect()` of the wrapped transport throws.
     func connect() async throws {
         guard !wasDisconnected else {
             throw Self.dropError
         }
-        try await wrapped.connect()
+        let connectedBefore = await connectedTransports.hasConnected(wrapped)
+        // A `disconnect()` can come during the read of the record.
+        guard !wasDisconnected else {
+            throw Self.dropError
+        }
+        do {
+            try await wrapped.connect()
+        } catch MCPError.connectionClosed where connectedBefore {
+            throw ClosedTransportRefusal()
+        }
+        await connectedTransports.recordConnect(of: wrapped)
         guard !wasDisconnected else {
             await wrapped.disconnect()
             throw Self.dropError

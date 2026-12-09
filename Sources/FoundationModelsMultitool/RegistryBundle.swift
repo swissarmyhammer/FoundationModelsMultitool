@@ -89,6 +89,12 @@ extension MultiTool {
         /// registry changes.
         let graphQL: GraphQLSurface
 
+        /// The description of `runCode` over ``registry``
+        /// (``MultiTool/runCodeDescription(for:)``). Built here, so it is made
+        /// again only when the registry changes, and never at each turn: each
+        /// changed description costs one full prefill of the history.
+        let runCodeDescription: String
+
         /// Builds every value a run needs from `registry`, in `shape`.
         ///
         /// The registry keeps the built index, and the vectors of an embedder
@@ -109,6 +115,7 @@ extension MultiTool {
             self.liveTools = MultiTool.makeLiveTools(for: registry)
             self.preamble = MultiTool.makePreamble(for: registry, bindsSearchTools: shape.bindsSearchTools)
             self.graphQL = GraphQLSurface(registry: registry)
+            self.runCodeDescription = MultiTool.runCodeDescription(for: registry)
             let entries = registry.surface.entries
             let embedder = shape.embedder.map(BundleEmbedding.init)
             self.hintSearcher = MetadataSearcher(items: entries, mode: .retrieval, embedder: embedder)
