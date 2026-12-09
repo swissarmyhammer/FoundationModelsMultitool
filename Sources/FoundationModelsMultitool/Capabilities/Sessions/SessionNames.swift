@@ -87,7 +87,8 @@ enum SessionNames {
                 ]), uniquingKeysWith: +)
             .merging(
                 [
-                    "title": ["name"], "query": ["text", "q"], "folder": ["cwd"], pageCursor.tool: pageCursorAliases,
+                    "title": ["name"], "query": ["text", "q"], "folder": ["cwd"],
+                    pageCursorParameter.tool: pageCursorAliases,
                     "path": ["file", "fileName"], "replace": ["overwrite"],
                 ], uniquingKeysWith: +)
         var table = NounAliasTable(
@@ -246,7 +247,7 @@ enum SessionNames {
                     [
                         "id": ["sourceId", "sourceID"], "folder": ["cwd"], "automated": ["includeAutomated"],
                         "name": ["title"], "fromTurn": ["from_turn", "start"], "turns": ["count"],
-                        pageCursor.tool: pageCursorAliases,
+                        pageCursorParameter.tool: pageCursorAliases,
                     ], uniquingKeysWith: +),
             arguments: ["Query.externalSessions": pageArguments])
         table.rootFields = [
@@ -345,31 +346,33 @@ enum SessionNames {
 
     /// The name in the tool and the name in the endpoint of the size of a
     /// page.
-    private static let pageSize = (tool: "limit", endpoint: GraphQLPage.firstArgument)
+    private static let pageSizeParameter = (tool: "limit", endpoint: GraphQLPage.firstArgument)
 
     /// The name in the tool and the name in the endpoint of the cursor of a
     /// page.
-    private static let pageCursor = (tool: "cursor", endpoint: GraphQLPage.afterArgument)
+    private static let pageCursorParameter = (tool: "cursor", endpoint: GraphQLPage.afterArgument)
 
     /// The name in the tool, then the name in the endpoint, of the size and
     /// the cursor of a page. The field marks read it too.
-    static let pageParameters = [pageSize.tool: pageSize.endpoint, pageCursor.tool: pageCursor.endpoint]
+    static let pageParameters = [
+        pageSizeParameter.tool: pageSizeParameter.endpoint, pageCursorParameter.tool: pageCursorParameter.endpoint,
+    ]
 
     /// The cursor of a page of the endpoint, with the name of the tool as its
     /// alias.
-    private static let pageArguments = [pageCursor.endpoint: [pageCursor.tool]]
+    private static let pageArguments = [pageCursorParameter.endpoint: [pageCursorParameter.tool]]
 
     /// The name in the tool, then the name in the endpoint, of the size of a
     /// page.
-    private static let pageSizeNames = [pageSize.tool: pageSize.endpoint]
+    private static let pageSizeNames = [pageSizeParameter.tool: pageSizeParameter.endpoint]
 
     /// The size of a page of the endpoint, with the name of the tool as its
     /// alias.
-    private static let pageSizeArguments = [pageSize.endpoint: [pageSize.tool]]
+    private static let pageSizeArguments = [pageSizeParameter.endpoint: [pageSizeParameter.tool]]
 
     /// The aliases of the `cursor` of a list of the tool: its name in the
     /// endpoint.
-    private static let pageCursorAliases = [pageCursor.endpoint]
+    private static let pageCursorAliases = [pageCursorParameter.endpoint]
 
     /// The aliases of parameters that have one name in the tool and another
     /// name in the endpoint: each name is an alias of the other one.
