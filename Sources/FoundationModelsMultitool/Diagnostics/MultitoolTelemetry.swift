@@ -395,11 +395,6 @@ enum MultitoolTelemetry {
         /// model then reads the full result. Level: `error`.
         case modelTokenCountFailed = "model token count failed"
 
-        /// A page file of the web capability, or the page folder of a session
-        /// that ended, did not go away. The file stays on the disk. Level:
-        /// `error`. The record has the type and code of the error.
-        case webPageFilesNotRemoved = "web page files not removed"
-
         /// The interpreter started one snippet. Level: `debug`.
         case snippetStarted = "runCode snippet started"
 

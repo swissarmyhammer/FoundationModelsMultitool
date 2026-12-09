@@ -105,8 +105,6 @@ struct WebRedirectGuardTests {
             try result.get()
         }
         #expect(stub.requestedURLs == [Self.hopURL(0), Self.hopURL(1)])
-        // A fetch that fails removes its body file.
-        #expect(FileManager.default.subpaths(atPath: fetcher.pageFolder.path) == [])
     }
 
     /// The measurement of the redirect limit of `URLSession` itself. Apple

@@ -358,13 +358,15 @@ capability adds two verbs:
   `WebFetchPolicy.maxBytes`, and `notes` tells when the download stopped
   there.
 
-Each response body and each converted page is one file in
+The page files stay, as the output of the shell does. No code removes them:
+not at the end of a session, and not after a crash. The user removes them by
+hand. Each response body and each converted page is one file in
 `<pages>/<fetcher>/`. `<pages>` is `WebFetchPolicy.pageDirectory`. Its
 default is `.web` in the temporary folder of the user. `<fetcher>` is a new
-UUID for the fetcher of each session. The page files of a session end
-with the session: when the web capability of the session goes away, its
-folder goes away. A fetch that fails or is cancelled removes the file that it
-made. The `page` handle of a result lives as long as the session too.
+UUID for the fetcher of each session. A host can show their size from that
+folder. The `page` handle of a result is valid only in its session, while
+that session lives. A handle of another session, or of a session that ended,
+gives a correction.
 
 A snippet searches, and then fetches the pages that it selects, in parallel:
 

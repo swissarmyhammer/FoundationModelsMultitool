@@ -118,13 +118,11 @@ struct WebFetcherTests {
     @Test("the body of a load is in a file in the page folder of the policy")
     func theBodyIsInAFile() async throws {
         let body = Data(repeating: UInt8(ascii: "c"), count: Self.oversizeCount)
-        let stub = WebStub(routes: [Self.pageURL: .respond(status: WebStub.okStatus, headers: [:], body: body)])
-        // The fetcher is the session: its page folder lives as long as it.
-        let fetcher = stub.makeFetcher()
-        _ = try await fetcher.load(WebStub.request(to: Self.pageURL)).get()
-        let files = try #require(FileManager.default.subpaths(atPath: fetcher.pageFolder.path))
+        let (stub, result) = try await Self.loadPage(.respond(status: WebStub.okStatus, headers: [:], body: body))
+        _ = try result.get()
+        let files = try #require(FileManager.default.subpaths(atPath: stub.pageDirectory.path))
         let bodyFiles = files.filter { $0.hasSuffix(".body") }
-        #expect(try bodyFiles.map { try Data(contentsOf: fetcher.pageFolder.appendingPathComponent($0)) } == [body])
+        #expect(try bodyFiles.map { try Data(contentsOf: stub.pageDirectory.appendingPathComponent($0)) } == [body])
     }
 
     /// A regular file stands where the page folder must be, thus the system
@@ -140,16 +138,22 @@ struct WebFetcherTests {
         #expect(failure.correctiveMessage.hasPrefix("The page at \(Self.pageURL) could not be stored in a file: "))
     }
 
-    /// The fetcher makes the body file before it sends the request. A file
-    /// that cannot be made thus stops the fetch before the request.
-    @Test("a page folder that cannot be made sends no request")
-    func unwritablePageFolderSendsNoRequest() async throws {
-        let stub = WebStub(routes: [Self.pageURL: .respond(status: WebStub.okStatus, headers: [:], body: Data())])
+    /// The body never ends. Thus only a cancel of the data task stops it.
+    /// The check of the task state comes before each wait. A lost cancel
+    /// thus fails the test at once and does not hang it.
+    @Test("a page folder that cannot be made stops the download of the body")
+    func unwritablePageFolderStopsTheDownload() async throws {
+        let stub = WebStub(routes: [Self.pageURL: Self.endlessReply])
         try Data().write(to: stub.pageDirectory)
+        let fetcher = stub.makeFetcher()
 
-        _ = try await stub.makeFetcher().load(WebStub.request(to: Self.pageURL))
+        let result = try await fetcher.load(WebStub.request(to: Self.pageURL))
 
-        #expect(stub.requests.isEmpty)
+        try #require(await fetcher.session.allTasks.allSatisfy { $0.state != .running })
+        let failure = try #require(throws: WebFetchFailure.self) { try result.get() }
+        #expect(failure.correctiveMessage.hasPrefix("The page at \(Self.pageURL) could not be stored in a file: "))
+        try await stub.waitForStop()
+        #expect(stub.stoppedURLs == [Self.pageURL])
     }
 
     @Test("the page-not-stored failure names the page, the reason, and the next step")
@@ -186,7 +190,6 @@ struct WebFetcherTests {
         let failure = #expect(throws: WebFetchFailure.self) { try result.get() }
         #expect(failure?.correctiveMessage.hasPrefix("The request to \(Self.pageURL) failed: ") == true)
         #expect(stub.stoppedURLs == [Self.pageURL])
-        #expect(FileManager.default.subpaths(atPath: fetcher.pageFolder.path) == [])
     }
 
     @Test("a body larger than maxBytes stops at the limit and names the limit")

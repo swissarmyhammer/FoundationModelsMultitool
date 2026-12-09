@@ -2,8 +2,8 @@
 //
 // The shell keeps the output of each command in `.shell`, and the web
 // capability keeps each page file in `.web`. Both are in the temporary folder
-// of the user. Only the user can use a folder that a capability makes for
-// them.
+// of the user, and both follow "Keep everything": no code removes their
+// files. Only the user can use a folder that a capability makes for them.
 
 import Foundation
 
