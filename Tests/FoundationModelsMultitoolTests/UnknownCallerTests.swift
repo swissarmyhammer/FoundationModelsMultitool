@@ -234,8 +234,9 @@ struct UnknownCallerTests {
     }
 
     /// The two codes of `sessions`: a call whose origin is not known gets `UNKNOWN_CALLER` from the mutation, and a
-    /// call of the tool that has no caller session gets the corrective of `MISSING_CALLER`. A person (a viewer) trashes
-    /// a session as the user, so on the endpoint `MISSING_CALLER` has no caller to refuse after the unknown-caller rule.
+    /// call of the tool that has no caller session gets the corrective of `MISSING_CALLER`. A person (a viewer)
+    /// trashes a session as the user, so on the endpoint `MISSING_CALLER` has no caller to refuse after the
+    /// unknown-caller rule.
     @Test("sessions: an unknown caller gets UNKNOWN_CALLER, and the tool with no caller session gets MISSING_CALLER")
     func theTwoCodesOfSessions() async throws {
         let directory = SessionsToolFixtures.directoryWithLauncher()
@@ -287,7 +288,8 @@ struct UnknownCallerTests {
         Shape(
             name: "a document with a query and a mutation that names the mutation",
             package: "query Q { cursor } mutation M { addMCPServer(input: \(shapeInput)) { id } }",
-            composed: "query Q { mcpServers { cursor } } mutation M { mcpServers { add(input: \(shapeInput)) { id } } }",
+            composed:
+                "query Q { mcpServers { cursor } } mutation M { mcpServers { add(input: \(shapeInput)) { id } } }",
             operationName: "M", variables: [:], codes: [unknownCaller]),
         Shape(
             name: "a mutation in a fragment",
@@ -323,28 +325,44 @@ struct UnknownCallerTests {
         }
     }
 
-    @Test("a document with a query and a mutation that names the query runs the query and adds nothing")
-    func theQueryOfADocumentWithAMutationRuns() async throws {
-        let probe = try Self.mcpServersProbe()
-
-        let json = try await probe.package.execute(
-            query: "query Q { cursor } mutation M { addMCPServer(input: \(Self.shapeInput)) { id } }", variables: [:],
-            operationName: "Q", viewer: nil)
-
-        #expect(try GraphQLReply(json: json).codes.isEmpty)
-        #expect(try await !probe.applied())
+    /// Runs the document of a query `Q` and a mutation `M` that adds the server `probe`, as an unknown caller.
+    ///
+    /// - Parameters:
+    ///   - operationName: The operation to run, or `nil`.
+    ///   - path: The endpoint that the call goes through.
+    /// - Returns: The codes of the call, and whether the server was added.
+    /// - Throws: A fault of the run.
+    private static func runQueryAndMutation(named operationName: String?, through path: Path) async throws -> Outcome {
+        let probe = try mcpServersProbe()
+        let json =
+            switch path {
+            case .package:
+                try await probe.package.execute(
+                    query: "query Q { cursor } mutation M { addMCPServer(input: \(shapeInput)) { id } }",
+                    variables: [:], operationName: operationName, viewer: nil)
+            case .composed:
+                try await ComposedGraphQLEndpoint(groups: [probe.group]).execute(
+                    query: "query Q { mcpServers { cursor } } "
+                        + "mutation M { mcpServers { add(input: \(shapeInput)) { id } } }",
+                    variables: [:], operationName: operationName, viewer: nil)
+            }
+        return Outcome(codes: try GraphQLReply(json: json).codes, applied: try await probe.applied())
     }
 
-    @Test("a document with two operations and no operation name changes nothing")
-    func aDocumentWithNoOperationNameChangesNothing() async throws {
-        let probe = try Self.mcpServersProbe()
+    @Test(
+        "a document with a query and a mutation that names the query runs the query and adds nothing",
+        arguments: Path.allCases)
+    func theQueryOfADocumentWithAMutationRuns(_ path: Path) async throws {
+        let outcome = try await Self.runQueryAndMutation(named: "Q", through: path)
 
-        let json = try await probe.package.execute(
-            query: "query Q { cursor } mutation M { addMCPServer(input: \(Self.shapeInput)) { id } }", variables: [:],
-            operationName: nil, viewer: nil)
+        #expect(outcome == Outcome(codes: [], applied: false))
+    }
 
-        #expect(try !GraphQLReply(json: json).codes.isEmpty)
-        #expect(try await !probe.applied())
+    @Test("a document with two operations and no operation name changes nothing", arguments: Path.allCases)
+    func aDocumentWithNoOperationNameChangesNothing(_ path: Path) async throws {
+        let outcome = try await Self.runQueryAndMutation(named: nil, through: path)
+
+        #expect(!outcome.codes.isEmpty && !outcome.applied)
     }
 
     /// A gate that says child run lets the call through the rule of the composer, but the package endpoint reads only
