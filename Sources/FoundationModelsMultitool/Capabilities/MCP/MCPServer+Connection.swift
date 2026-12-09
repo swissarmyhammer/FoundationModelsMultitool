@@ -109,15 +109,27 @@ extension MCPServer {
     /// factory that always returns this same instance — is what is stored for
     /// a later ``reconnect()``.
     ///
-    /// - Important: This overload does not support a stdio reconnect. A later
-    ///   ``reconnect()`` retries `transport` itself, never a fresh one — safe
-    ///   for a transport that re-establishes itself when reused, and useless
-    ///   for a `StdioTransport` over a dead subprocess. Use the factory-taking
-    ///   overload for a transport that must be freshly constructed.
+    /// - Important: This overload gives one connect only, for each transport
+    ///   of swift-sdk. A later ``reconnect()``, and a later connect of the
+    ///   same instance, connect `transport` itself again, never a fresh one.
+    ///   `HTTPClientTransport`, `StdioTransport` and `InMemoryTransport`
+    ///   refuse a `connect()` after their `disconnect()`, thus that second
+    ///   connect throws
+    ///   ``MCPServerError/transportClosed(serverName:underlying:)``. Only a
+    ///   transport of your own that connects again after its disconnect can
+    ///   reconnect this way. When such a transport cannot connect again for a
+    ///   short time, its `connect()` must throw an error that is not
+    ///   `MCPError.connectionClosed`, for example `MCPError.transportError`:
+    ///   the server reads `MCPError.connectionClosed` from an instance that
+    ///   connected before as a closed instance. To reconnect, use the
+    ///   factory-taking overload, with a factory that makes a new transport
+    ///   for each attempt.
     ///
     /// - Parameter transport: The transport to connect over, constructed and
     ///   owned by the host.
-    /// - Throws: What `MCP.Client.connect(transport:)` throws, or
+    /// - Throws: ``MCPServerError/transportClosed(serverName:underlying:)``
+    ///   when `transport` connected over this server before and a disconnect
+    ///   closed it, what `MCP.Client.connect(transport:)` throws, or
     ///   `CancellationError` as ``connect(via:)-(TransportFactory)`` states.
     public func connect(via transport: any Transport) async throws {
         try await connect(via: { transport })
@@ -138,9 +150,12 @@ extension MCPServer {
     ///
     /// - Parameter factory: Builds (and, for a subprocess-backed transport,
     ///   spawns) a fresh `Transport` on demand.
-    /// - Throws: What `factory` throws, what `MCP.Client.connect(transport:)`
-    ///   throws, or `CancellationError` when the calling task is cancelled, or
-    ///   when a `disconnect()` or a newer connect replaced this one.
+    /// - Throws: ``MCPServerError/transportClosed(serverName:underlying:)``
+    ///   when `factory` gave a transport instance that connected over this
+    ///   server before and that a disconnect closed, what `factory` throws, what
+    ///   `MCP.Client.connect(transport:)` throws, or `CancellationError` when
+    ///   the calling task is cancelled, or when a `disconnect()` or a newer
+    ///   connect replaced this one.
     public func connect(via factory: @escaping TransportFactory) async throws {
         try Task.checkCancellation()
         transportFactory = factory
@@ -149,7 +164,7 @@ extension MCPServer {
         let failure = await attemptFailure(factory: factory, generation: generation, timeout: nil)
         try await requireOwnership(owner, generation: generation)
         if let failure {
-            throw failure.error
+            throw transportClosedError(of: failure) ?? failure.error
         }
     }
 
@@ -158,8 +173,12 @@ extension MCPServer {
     /// A convenience over the factory-taking
     /// ``connect(via:backoffPolicy:)-(TransportFactory,_)`` for a transport
     /// the host already constructed: `{ transport }` is what is retried on
-    /// every attempt, and stored for a later ``reconnect()`` — with the stdio
-    /// limitation ``connect(via:)-(any Transport)`` states.
+    /// every attempt, and stored for a later ``reconnect()``. Each transport of
+    /// swift-sdk connects one time only, as ``connect(via:)-(any Transport)``
+    /// states: after an attempt that connected `transport`, the next attempt
+    /// (after its backoff delay) throws
+    /// ``MCPServerError/transportClosed(serverName:underlying:)``. The connect
+    /// then makes no other attempt and waits for no further backoff delay.
     ///
     /// - Parameters:
     ///   - transport: The transport to connect over, retried on every attempt.
@@ -167,7 +186,9 @@ extension MCPServer {
     ///     maximum number of attempts.
     /// - Throws: ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:reason:)``
     ///   once every attempt failed — never the raw error of the last attempt —
-    ///   or `CancellationError` as
+    ///   ``MCPServerError/transportClosed(serverName:underlying:)`` when
+    ///   `transport` connected over this server before and a disconnect
+    ///   closed it, or `CancellationError` as
     ///   ``connect(via:backoffPolicy:)-(TransportFactory,_)`` states.
     public func connect(via transport: any Transport, backoffPolicy: BackoffPolicy) async throws {
         try await connect(via: { transport }, backoffPolicy: backoffPolicy)
@@ -185,6 +206,11 @@ extension MCPServer {
     /// which case this fails at once after that one attempt, with no backoff
     /// delay, and throws
     /// ``MCPServerError/connectConfigurationFailed(serverName:underlying:stdioError:)``.
+    /// A transport instance that connected over this server before, that a
+    /// disconnect closed, and whose `connect()` then throws
+    /// `MCPError.connectionClosed` is closed for good: this fails at once the
+    /// same way, and throws
+    /// ``MCPServerError/transportClosed(serverName:underlying:)``.
     ///
     /// An attempt that passes its time limit is over: a late success of the
     /// server is discarded, and its transport closes before the next attempt.
@@ -223,8 +249,10 @@ extension MCPServer {
     /// - Throws: ``MCPServerError/backoffExhausted(serverName:attempts:lastError:stdioError:reason:)``
     ///   once every attempt failed, or
     ///   ``MCPServerError/connectConfigurationFailed(serverName:underlying:stdioError:)``
-    ///   after one non-retryable failure — never the raw error of an attempt —
-    ///   or `CancellationError` when the calling task is cancelled, or when a
+    ///   after one non-retryable failure,
+    ///   ``MCPServerError/transportClosed(serverName:underlying:)`` for a
+    ///   closed transport instance — never the raw error of an attempt — or
+    ///   `CancellationError` when the calling task is cancelled, or when a
     ///   `disconnect()` or a newer connect replaced this one.
     public func connect(
         via factory: @escaping TransportFactory, backoffPolicy: BackoffPolicy
@@ -258,9 +286,7 @@ extension MCPServer {
                 throw backoffExhausted(failure, policy: backoffPolicy)
             case .permanentFailure:
                 try await endFailedConnect(failure, owner: owner, generation: generation)
-                throw MCPServerError.connectConfigurationFailed(
-                    serverName: identityNameForDiagnostics, underlying: String(describing: failure.error),
-                    stdioError: failure.error as? StdioServerProcess.StdioServerProcessError)
+                throw permanentFailureError(of: failure)
             }
         }
     }
@@ -270,7 +296,11 @@ extension MCPServer {
     ///
     /// Calls the retained ``transportFactory`` again for a fresh transport,
     /// which is what heals a dead stdio subprocess for real, and retries it
-    /// under ``activeBackoffPolicy``. A server that only ever called the
+    /// under ``activeBackoffPolicy``. After a connect over one transport
+    /// instance, the retained factory gives that instance again: a transport
+    /// of swift-sdk then throws
+    /// ``MCPServerError/transportClosed(serverName:underlying:)``, as
+    /// ``connect(via:)-(any Transport)`` states. A server that only ever called the
     /// single-attempt `connect(via:)` reconnects under
     /// ``BackoffPolicy/default``.
     ///
@@ -386,6 +416,29 @@ extension MCPServer {
         }
         await waitAsConnect { await self.waitForEnding(ofGeneration: generation) }
         try await requireOwnership(owner, generation: generation)
+    }
+
+    /// The error of a connect whose attempt failed with a permanent failure.
+    ///
+    /// - Parameter failure: The failure of the attempt.
+    /// - Returns: ``MCPServerError/transportClosed(serverName:underlying:)``
+    ///   for a closed transport instance, otherwise
+    ///   ``MCPServerError/connectConfigurationFailed(serverName:underlying:stdioError:)``.
+    private func permanentFailureError(of failure: ConnectAttemptFailure) -> MCPServerError {
+        transportClosedError(of: failure)
+            ?? .connectConfigurationFailed(
+                serverName: identityNameForDiagnostics, underlying: String(describing: failure.error),
+                stdioError: failure.error as? StdioServerProcess.StdioServerProcessError)
+    }
+
+    /// The error of a connect whose attempt met a closed transport instance.
+    ///
+    /// - Parameter failure: The failure of the attempt.
+    /// - Returns: ``MCPServerError/transportClosed(serverName:underlying:)``
+    ///   when the failure is a ``ClosedTransportRefusal``, otherwise `nil`.
+    private func transportClosedError(of failure: ConnectAttemptFailure) -> MCPServerError? {
+        guard let refusal = failure.error as? ClosedTransportRefusal else { return nil }
+        return .transportClosed(serverName: identityNameForDiagnostics, underlying: refusal.description)
     }
 
     /// Records that no attempt remains, and makes the error of the connect.

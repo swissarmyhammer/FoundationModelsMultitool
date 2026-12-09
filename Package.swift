@@ -143,7 +143,8 @@ private let shellProducts: [Target.Dependency] = [
 /// Upstream writes the module and each type above. The fork adds no module and
 /// changes no name, thus each ported file stays the same.
 ///
-/// The fork exists for corrections that upstream does not carry. Two examples:
+/// The fork exists for corrections that upstream does not carry. Three
+/// examples:
 ///
 /// - Card `^qba8j6x`: the upstream `HTTPClientTransport` keeps one
 ///   `lastEventID` for all of its SSE streams together. Thus a stream that
@@ -155,6 +156,14 @@ private let shellProducts: [Target.Dependency] = [
 ///   fail with that transport:
 ///   `LoopbackHTTPServerTests.aMessageBeforeTheEventStreamReachesTheClient`
 ///   and `MCPElicitationTests.aQuestionBeforeTheEventStreamReachesTheClient`.
+/// - Card `^t939ret` (fork commit 7a21046): in upstream, a `disconnect()` of an
+///   `HTTPClientTransport` during a send stops the process with an exception
+///   of Foundation. The fork closes the session only after the last send, and
+///   `HTTPClientTransport`, `StdioTransport` and `InMemoryTransport` refuse a
+///   `connect()` after their `disconnect()` with `MCPError.connectionClosed`.
+///   `MCPServer` gives that refusal to a host as
+///   `MCPServerError.transportClosed`. The tests of `SecondConnectTests` fail
+///   with upstream.
 ///
 /// The log of the fork is the full list. Before the dependency goes back to
 /// `modelcontextprotocol`, compare the fork with upstream: run

@@ -248,13 +248,19 @@ public actor MCPServer {
     ///
     /// - Important: The single-transport-instance `connect(via:)` overloads
     ///   store `{ transport }` here — a factory that always returns that same
-    ///   instance. A reconnect through it retries that exact instance: safe
-    ///   for a transport that re-establishes itself when reused (an HTTP
-    ///   transport that redials on `connect()`), and useless for one that
-    ///   wraps an already-severed connection, above all a stdio transport
-    ///   over a dead subprocess. Pass a factory to `connect(via:)` for a
+    ///   instance. A reconnect through it connects that exact instance again.
+    ///   No transport of swift-sdk connects again after its disconnect, thus
+    ///   that reconnect throws
+    ///   ``MCPServerError/transportClosed(serverName:underlying:)``. Only a
+    ///   transport of the host's own that connects again after its disconnect
+    ///   reconnects this way. Pass a factory to `connect(via:)` for a
     ///   transport that must be freshly constructed on every attempt.
     var transportFactory: TransportFactory?
+
+    /// Each transport instance that connected over this server. The wrapper of
+    /// each attempt reads it to find a closed instance — see
+    /// `ClosedTransportRefusal.swift`.
+    let connectedTransports = ConnectedTransportRecord()
 
     /// The number of the connect or the `disconnect()` that owns ``state``: the
     /// last one that started. A connect reads it after each wait, and stops
