@@ -713,10 +713,6 @@ struct SessionsPageSizeTests {
 
     /// Each list of the endpoint.
     static let endpointLists = [
-        EndpointList(document: { _, count in "{ sessions(filter: {\(count)}) { id } }" }, path: ["sessions"]),
-        EndpointList(
-            document: { _, count in "{ sessionPage(filter: {\(count)}) { sessions { id } nextCursor } }" },
-            path: ["sessionPage", "sessions"], cursor: "nextCursor"),
         EndpointList(
             document: { _, count in "{ recentSessions\(count.isEmpty ? "" : "(\(count))") { id } }" },
             path: ["recentSessions"]),

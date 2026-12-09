@@ -94,7 +94,7 @@ enum SessionNames {
             singular: "session", plural: "sessions", verbs: sessionVerbs,
             parameters: parameters,
             arguments: [
-                "Query.sessionPage": pageArguments,
+                "Query.sessions": pageArguments.merging(["first": ["limit"]], uniquingKeysWith: +),
                 "Query.searchSessions": pageArguments
                     .merging(["session": ["sessionId", "sessionID"]], uniquingKeysWith: +)
                     .merging(
@@ -122,7 +122,6 @@ enum SessionNames {
                 "sessions": table.fieldAliases(of: "sessions", for: ListSessions.self),
                 "session": table.fieldAliases(of: "session", for: ShowSession.self),
                 "searchSessions": table.fieldAliases(of: "searchSessions", for: SearchSessions.self),
-                "sessionPage": ["sessionsPage", "pagedSessions"],
             ],
             "Mutation": mutationFields(of: table),
             "Subscription": ["changes": ["sessionChanges", "sessionsChanges"]],

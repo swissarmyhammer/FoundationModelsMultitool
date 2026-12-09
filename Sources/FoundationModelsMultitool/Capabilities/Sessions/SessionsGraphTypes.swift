@@ -33,15 +33,6 @@ enum SessionsGraphKind: String, Codable, CaseIterable, Sendable {
         case .fork: self = .fork
         }
     }
-
-    /// The kind of the directory.
-    var kind: SessionKind {
-        switch self {
-        case .root: .root
-        case .subagent: .subagent
-        case .fork: .fork
-        }
-    }
 }
 
 /// The `SessionState` enum: the work state of a session.
@@ -68,16 +59,6 @@ enum SessionsGraphState: String, Codable, CaseIterable, Sendable {
         case .needsInput: self = .needsInput
         case .idle: self = .idle
         case .trashed: self = .trashed
-        }
-    }
-
-    /// The state of the directory.
-    var state: SessionState {
-        switch self {
-        case .working: .working
-        case .needsInput: .needsInput
-        case .idle: .idle
-        case .trashed: .trashed
         }
     }
 }
@@ -135,6 +116,10 @@ enum SessionsGraphExportFormat: String, Codable, CaseIterable, Sendable {
 
 /// The `Session` object: the facts of one session that the viewer can see.
 struct SessionsGraphSession: Sendable {
+    /// The name of the type in the schema. Its page type, `SessionPage`,
+    /// comes from it.
+    static let typeName = "Session"
+
     /// The session id, canonical: a ULID in upper case.
     let id: ToolkitID
 
@@ -377,42 +362,17 @@ struct SessionsGraphMessage: Sendable {
 
 // MARK: - Input objects and arguments
 
-/// The `SessionFilter` input object of `Query.sessions`: each field that is
-/// set must match. The value with no field set is the filter of a call that
-/// gives no filter.
-struct SessionsGraphFilter: Codable, Sendable {
-    /// The absolute path of the working folder; `~` expands.
-    var cwd: String?
-
-    /// The agent id.
-    var agentId: String?
-
-    /// A tag that each session has.
-    var tag: String?
-
-    /// The kind.
-    var kind: SessionsGraphKind?
-
-    /// The work state.
-    var state: SessionsGraphState?
-
-    /// The parent of a subagent, or the original of a fork.
-    var parentId: ToolkitID?
-
-    /// The session that started the sessions.
-    var startedById: ToolkitID?
-
-    /// True to also find the sessions that are not live.
-    var includeRecorded: Bool?
-
-    /// The most sessions to give.
-    var limit: Int?
-}
-
 /// The arguments of `Query.sessions`.
 struct SessionsGraphSessionsArguments: Codable, Sendable {
-    /// The filter, or `nil` for each live session.
-    let filter: SessionsGraphFilter?
+    /// The query that each session must match, or `nil` for each session
+    /// that is not in the Trash.
+    let filter: String?
+
+    /// The most sessions of the page, or `nil` for the size of `ListPaging`.
+    let first: Int?
+
+    /// The cursor of the page before, or `nil` for the first page.
+    let after: String?
 }
 
 /// The arguments of `Query.session`.

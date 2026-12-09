@@ -182,7 +182,7 @@ struct GraphQLFieldMarksCoverageTests {
     static let sessionsMarks = marks(
         of: .sessions,
         [
-            "Query.sessions": read("list sessions"), "Query.sessionPage": read("list sessions"),
+            "Query.sessions": read("list sessions"),
             "Query.pinnedSessions": read("list sessions"), "Query.recentSessions": read("list sessions"),
             "Query.unreadableFolders": read("list sessions"), "Query.searchSessions": read("search sessions"),
             "Query.session": read("show session"), "Query.share": read("show share"),
@@ -434,9 +434,9 @@ struct GraphQLFieldMarksCoverageTests {
         #expect(arguments.contains(#""id":"s1""#))
     }
 
-    @Test("sessionPage gives after as the cursor of list sessions")
-    func aSessionPageGivesTheCursorOfTheTool() async throws {
-        let document = #"{ sessionPage(after: "c") { nextCursor } }"#
+    @Test("sessions gives after as the cursor of list sessions")
+    func theSessionsPageGivesTheCursorOfTheTool() async throws {
+        let document = #"{ sessions(after: "c") { nextCursor } }"#
 
         let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
 

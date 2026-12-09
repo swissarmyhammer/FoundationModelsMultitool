@@ -98,18 +98,25 @@ struct SessionsAliasTests {
         var testDescription: String { "\(op) and \(scope)" }
     }
 
-    /// The endpoint names of the filters of `list sessions`.
-    private static let filterNames = ["agent": "agentId", "parent": "parentId", "startedBy": "startedById"]
+    /// The flat filters of `list sessions` that `Query.sessions` does not
+    /// have: its `filter` is the one query text (^5aq3yh1 removes them from
+    /// the tool).
+    private static let flatFilters: Set = [
+        "cwd", "agent", "tag", "kind", "state", "parent", "startedBy", "includeRecorded",
+    ]
+
+    /// The page size of `list sessions`. Its name in `Query.sessions` is
+    /// `first`, and the tool does not take `first`: a call with no `op` and
+    /// only `first` runs `list external sessions` (``inferenceCases``). The
+    /// endpoint takes `limit` (``endpointParameterCases``).
+    private static let pageSize = "limit"
 
     /// The operations that a query, a subscription or a field of a session
     /// does, each with its position.
     private static let queryCases = [
         ParameterCase(
-            op: "list sessions", scope: .inputField(type: "SessionFilter", coordinate: "Query.sessions"),
-            renamed: filterNames, absent: ["cursor"]),
-        ParameterCase(
-            op: "list sessions", scope: .inputField(type: "SessionFilter", coordinate: "Query.sessionPage"),
-            renamed: filterNames, absent: ["cursor"]),
+            op: "list sessions", scope: .argument(coordinate: "Query.sessions"),
+            renamed: ["cursor": "after"], absent: flatFilters.union([pageSize])),
         ParameterCase(op: "show session", scope: .argument(coordinate: "Query.session")),
         ParameterCase(
             op: "search sessions", scope: .argument(coordinate: "Query.searchSessions"),
@@ -246,7 +253,8 @@ struct SessionsAliasTests {
     }
 
     /// The arguments and the input fields at the positions that no operation
-    /// of the tool has, each with its aliases.
+    /// of the tool has, and `first` of `Query.sessions`, which `list sessions`
+    /// does not take (``pageSize``), each with its aliases.
     static let endpointParameterCases = [
         EndpointParameterCase(
             name: "fromSession", scope: .inputField(type: "SendMessageInput", coordinate: "Mutation.sendMessage"),
@@ -261,10 +269,10 @@ struct SessionsAliasTests {
             aliases: ["sessionId", "sessionID"]),
         EndpointParameterCase(
             name: "after", scope: .argument(coordinate: "Query.searchSessions"), aliases: ["cursor"]),
-        EndpointParameterCase(name: "after", scope: .argument(coordinate: "Query.sessionPage"), aliases: ["cursor"]),
         EndpointParameterCase(name: "after", scope: .argument(coordinate: "Subscription.changes"), aliases: ["since"]),
         EndpointParameterCase(
             name: "after", scope: .argument(coordinate: "Query.externalSessions"), aliases: ["cursor"]),
+        EndpointParameterCase(name: "first", scope: .argument(coordinate: "Query.sessions"), aliases: ["limit"]),
         EndpointParameterCase(
             name: "folder", scope: .argument(coordinate: "Subscription.externalSessionChanges"), aliases: ["cwd"]),
     ]
@@ -303,16 +311,6 @@ struct SessionsAliasTests {
 
         #expect(match == expected)
         #expect(noMatch != expected, "answer: \(noMatch)")
-    }
-
-    @Test("the filter of the sessions takes the names of the tool in the endpoint")
-    func theEndpointFilterTakesTheNamesOfTheTool() async throws {
-        let setup = try Setup()
-
-        let reply = try await setup.run("{ sessions(filter: {agent: \"\(Fixtures.agentID)\"}) { id } }")
-
-        #expect(try reply.list("sessions").map { $0["id"] as? String } == [setup.id])
-        #expect(reply.rewrote("agent", to: "agentId"), "rewrites: \(reply.rewrites)")
     }
 
     // MARK: - A call with no op
@@ -451,7 +449,7 @@ struct SessionsAliasTests {
     /// the verb `show` is not in the name of its field. A mutation takes a
     /// verb alias alone, and with the noun. `find` has its own test.
     static let fieldCases = [
-        FieldCase(alias: "allSessions", field: "sessions", document: "{ allSessions { id } }"),
+        FieldCase(alias: "allSessions", field: "sessions", document: "{ allSessions { items { id } } }"),
         FieldCase(
             alias: "checkSession", field: "session", document: "{ checkSession(id: \(idPlaceholder)) { id } }"),
         FieldCase(alias: "showSession", field: "session", document: "{ showSession(id: \(idPlaceholder)) { id } }"),
@@ -491,17 +489,6 @@ struct SessionsAliasTests {
 
         #expect(reply.codes == fieldCase.codes, "errors: \(reply.messages)")
         #expect(reply.rewrote(fieldCase.alias, to: fieldCase.field), "rewrites: \(reply.rewrites)")
-    }
-
-    @Test("pagedSessions and sessionsPage are aliases of sessionPage", arguments: ["pagedSessions", "sessionsPage"])
-    func theNamesOfTheSessionPage(_ name: String) async throws {
-        let setup = try Setup()
-
-        let reply = try await setup.run("{ \(name) { sessions { id } } }")
-        let page = try reply.object(name)
-
-        #expect((page["sessions"] as? [[String: Any]])?.map { $0["id"] as? String } == [setup.id])
-        #expect(reply.rewrote(name, to: "sessionPage"), "rewrites: \(reply.rewrites)")
     }
 
     /// `find` is the universal alias of a search (catalog contract): the tool

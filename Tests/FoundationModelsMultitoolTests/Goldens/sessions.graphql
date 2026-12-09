@@ -386,47 +386,24 @@ type SendReceipt {
   reason: String
 }
 
-"""A filter of sessions. Each field that is set must match."""
-input SessionFilter {
-  """The absolute path of the working folder. ~ expands."""
-  cwd: String
-
-  """The id of the agent."""
-  agentId: String
-
-  """A tag that each session has."""
-  tag: String
-
-  """The kind of the sessions."""
-  kind: SessionKind
-
-  """
-  The work state of the sessions. TRASHED also finds the sessions that are not live.
-  """
-  state: SessionState
-
-  """Finds the subagents and the forks of this session."""
-  parentId: ID
-
-  """Finds the sessions that this session started."""
-  startedById: ID
-
-  """True to also find the sessions that are not live."""
-  includeRecorded: Boolean = false
-
-  """The most sessions to give, 1 or more. None: each session."""
-  limit: Int
-}
-
-"""One page of sessions, and the cursor of the next page."""
+"""One page of the sessions on this server."""
 type SessionPage {
-  """The sessions of the page, in the order of their ids."""
-  sessions: [Session!]!
+  """The items of the page, in the order of the list."""
+  items: [Session!]!
 
-  """The cursor of the next page, or null when this page is the last."""
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
   nextCursor: String
 
-  """The count of the sessions that match the filter, on each page."""
+  """
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
   total: Int
 }
 
@@ -1119,23 +1096,20 @@ input RebuildExternalSessionIndexInput {
 }
 
 type Query {
-  """The sessions on this server that match the filter, the newest first."""
+  """
+  One page of the sessions on this server, live and recorded, the newest first. A session that starts during the read comes before the cursor, thus the next pages do not move.
+  """
   sessions(
-    """The filter. With no filter, each live session."""
-    filter: SessionFilter
-  ): [Session!]!
+    """The most items of the page. The default is 10."""
+    first: Int = 10
 
-  """
-  One page of the sessions on this server that match the filter, in the order of their ids. A session that starts during the read comes on a later page, thus each session shows one time. A page has no session in the Trash unless the filter has the state TRASHED.
-  """
-  sessionPage(
-    """
-    The filter. Its limit is the page size. Set includeRecorded to get each session that is not in the Trash.
-    """
-    filter: SessionFilter
-
-    """The nextCursor of the page before, or no cursor for the first page."""
+    """The nextCursor of the page before. Leave it out for the first page."""
     after: String
+
+    """
+    Optional. Only the sessions that match this query; none gives each session that is not in the Trash, and is:trashed gives the Trash. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
+    """
+    filter: String
   ): SessionPage!
 
   """
