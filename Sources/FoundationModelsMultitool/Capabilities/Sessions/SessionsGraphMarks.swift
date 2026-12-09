@@ -19,7 +19,8 @@ extension SessionsGraph {
     /// does, the main operation first, by the coordinate of the field.
     ///
     /// `updateSession` does the work of `edit session`, `tag session` and
-    /// `untag session` (its `addTags` and `removeTags`). `updateMessage`
+    /// `untag session` (its `addTags` and `removeTags`); its input selects
+    /// one of them (``marks(of:tool:)``). `updateMessage`
     /// marks messages read, which is the change of `read inbox`: no other
     /// operation of the tool marks a message read. `unreadableFolders` is a
     /// part of the answer of `list sessions`. `messages` reads the content of
@@ -142,6 +143,11 @@ extension SessionsGraph {
     /// group that comes later. The table wins: it names the renamed
     /// parameters of each field, for example `first` for the `limit` of
     /// `externalSessions`, and a derived mark of a declared field has none.
+    /// The table takes the selections of the input of each derived mark
+    /// (`GraphQLFieldMark.selections`): one input object of `updateSession`
+    /// renames, pins and tags a session, so with only `addTags` it is `tag
+    /// session`, with only `removeTags` it is `untag session`, and each other
+    /// input gets the whole set (fail closed).
     ///
     /// - Parameters:
     ///   - group: The group of the endpoint with no marks.
@@ -149,8 +155,12 @@ extension SessionsGraph {
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup, tool: any OperationDescribing) -> GraphQLFieldMarks {
         let operations = rootFieldOperations.merging(contentFieldOperations) { root, _ in root }
-        let table = GraphQLToolFieldMarks.marks(operations, tool: tool, renamedParameters: renamedParameters)
-            .merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { operation, _ in operation }
-        return GraphQLFieldMarks(table.merging(group.derivedFieldMarks(tool: tool)) { table, _ in table })
+        let derived = group.derivedFieldMarks(tool: tool)
+        let selections = derived.compactMapValues { mark in mark.selections.isEmpty ? nil : mark.selections }
+        let table = GraphQLToolFieldMarks.marks(
+            operations, tool: tool, renamedParameters: renamedParameters, selections: selections
+        )
+        .merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { operation, _ in operation }
+        return GraphQLFieldMarks(table.merging(derived) { table, _ in table })
     }
 }

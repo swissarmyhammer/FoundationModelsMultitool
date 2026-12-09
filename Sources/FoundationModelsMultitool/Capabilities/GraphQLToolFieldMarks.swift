@@ -63,10 +63,13 @@ enum GraphQLToolFieldMarks {
     ///     endpoint, of each parameter with another name, by the coordinate
     ///     of the field. Each operation of the field gets them. The default
     ///     has none.
+    ///   - selections: How the input of a field selects one operation of its
+    ///     set (`GraphQLFieldMark.selections`), by the coordinate of the
+    ///     field. The default has none.
     /// - Returns: The mark of each field, by its coordinate.
     static func marks(
         _ operations: [String: [String]], tool: any OperationDescribing,
-        renamedParameters: [String: [String: String]] = [:]
+        renamedParameters: [String: [String: String]] = [:], selections: [String: [GraphQLInputSelection]] = [:]
     ) -> [String: GraphQLFieldMark] {
         Dictionary(
             uniqueKeysWithValues: operations.map { coordinate, opStrings in
@@ -76,7 +79,8 @@ enum GraphQLToolFieldMarks {
                     GraphQLFieldMark(
                         operations: opStrings.map { opString in
                             operation(opString, of: tool, renamedParameters: renamed)
-                        })
+                        },
+                        selections: selections[coordinate] ?? [])
                 )
             })
     }
