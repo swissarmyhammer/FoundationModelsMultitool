@@ -390,8 +390,9 @@ extension MultiTool {
 
         /// Gives the check of the host that runs before each call inside a
         /// `runCode` snippet (card ^drzap7y): each verb of a capability, each
-        /// verb of an operation tool, each tool of an MCP server,
-        /// `searchTools` and the nested `runCode`. The check gets the path,
+        /// verb of an operation tool, each tool of an MCP server, and
+        /// `searchTools`. A call of `tools.runCode` runs nothing, so the check
+        /// does not see it. The check gets the path,
         /// the op, the arguments as JSON and the facts of the call. A denied
         /// call does not run, and the snippet gets ``InnerCallDenied`` with the
         /// code and the message. With no check, each call runs as before.

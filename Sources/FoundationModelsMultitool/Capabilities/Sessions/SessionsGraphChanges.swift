@@ -9,6 +9,15 @@
 // change: there is one kind of connection, and a client with a valid token
 // has full access.
 //
+// The log is Extras `KeyedChangeLog`, keyed by session: it keeps the newest
+// change of each session, and no count (card ^442p8ys). The source is the feed
+// contract: a change means "read the session again", so only the newest change
+// of a session carries information. A client far behind gets the newest change
+// of each session, and no `RESYNC_REQUIRED`. A delete is the newest change of
+// its session, so a client that is behind still gets it; each client sees each
+// session, so the feed never drops the change of a session. Thus the log keeps
+// one change for each session that it saw, until the endpoint goes away.
+//
 // A message changes the inbox of its target two times. When the target
 // cannot take the message at the send, the message waits in the queue of a
 // working target or in the inbox of a recorded target, and the feed records a
@@ -91,8 +100,9 @@ extension SessionDirectoryEvent {
 /// sends, and each share change that a share operation or a share mutation
 /// makes.
 struct SessionsGraphChangeRecorder: Sendable {
-    /// The change log: the cursor and the changes of the endpoint.
-    let log: ChangeLog<SessionsGraphChangeEvent>
+    /// The change log: the cursor and the changes of the endpoint. Its key is
+    /// the session of a change.
+    let log: KeyedChangeLog<SessionsGraphChangeEvent, ULID>
 
     /// Records one change of a session as one entry of the log.
     ///
@@ -100,7 +110,7 @@ struct SessionsGraphChangeRecorder: Sendable {
     ///   - kind: How the change touched the session.
     ///   - sessionID: The session that changed.
     func record(_ kind: SessionsGraphChangeEvent.Kind, of sessionID: ULID) async {
-        await log.append(SessionsGraphChangeEvent(sessionID: sessionID, kind: kind))
+        await log.append(SessionsGraphChangeEvent(sessionID: sessionID, kind: kind), key: sessionID)
     }
 
     /// Records each id of a stream as one `changed` entry, until the stream
@@ -120,9 +130,9 @@ struct SessionsGraphChangeRecorder: Sendable {
 ///
 /// The feed reads each event that the directory sends after the feed is
 /// made: it asks the directory for its events before it returns. Each event
-/// is one change in the log, in the order of the events. The log has a random
-/// epoch, so a cursor of another feed, for example of an earlier run, gives
-/// `RESYNC_REQUIRED`.
+/// is one change in the log, in the order of the events, and the log keeps
+/// the newest change of each session. The log has a random epoch, so a cursor
+/// of another feed, for example of an earlier run, gives `RESYNC_REQUIRED`.
 ///
 /// The endpoint holds its feed, and the context of each call holds it too, so
 /// a running subscription keeps its feed. Each task holds the recorder, which
@@ -141,13 +151,9 @@ final class SessionsGraphChangeFeed: Sendable {
 
     /// Makes the feed of a directory, and starts to read its events.
     ///
-    /// - Parameters:
-    ///   - directory: The session directory.
-    ///   - capacity: The number of the newest changes that the log holds,
-    ///     so that a subscription resumes after a cursor at most this many
-    ///     changes old.
-    init(directory: any SessionDirectory, capacity: Int) {
-        let recorder = SessionsGraphChangeRecorder(log: ChangeLog<SessionsGraphChangeEvent>(capacity: capacity))
+    /// - Parameter directory: The session directory.
+    init(directory: any SessionDirectory) {
+        let recorder = SessionsGraphChangeRecorder(log: KeyedChangeLog<SessionsGraphChangeEvent, ULID>())
         let events = directory.events()
         self.recorder = recorder
         task = Task { await Self.record(events, with: recorder) }
@@ -160,7 +166,7 @@ final class SessionsGraphChangeFeed: Sendable {
     }
 
     /// The change log: the cursor and the changes of the endpoint.
-    var log: ChangeLog<SessionsGraphChangeEvent> {
+    var log: KeyedChangeLog<SessionsGraphChangeEvent, ULID> {
         recorder.log
     }
 
@@ -206,7 +212,7 @@ extension IDChange {
     ///
     /// - Parameter entry: The entry, which gives the cursor, the time and the
     ///   session.
-    init(_ entry: ChangeLogEntry<SessionsGraphChangeEvent>) {
+    init(_ entry: KeyedChangeLogEntry<SessionsGraphChangeEvent, ULID>) {
         let session = [entry.event.sessionID.ulidString]
         let ids =
             switch entry.event.kind {
@@ -233,8 +239,9 @@ extension SessionsGraphResolver {
     ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    func cursor(context: SessionsGraphContext, arguments _: NoArguments) async -> String {
-        await context.changes.log.cursor
+    /// - Throws: The error of the cursor of the log.
+    func cursor(context: SessionsGraphContext, arguments _: NoArguments) async throws -> String {
+        try await context.changes.log.cursor(for: .trusted)
     }
 
     /// Resolves the source stream of `Subscription.changes`: the changes
@@ -244,11 +251,11 @@ extension SessionsGraphResolver {
     ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: The cursor to resume after.
     /// - Returns: The stream of the entries. It ends with `RESYNC_REQUIRED`
-    ///   when the log cannot give each change after the cursor.
+    ///   when the log cannot resume after the cursor.
     func changes(
         context: SessionsGraphContext, arguments: SessionsGraphChangesArguments
-    ) async -> ChangeLog<SessionsGraphChangeEvent>.Changes {
-        await context.changes.log.changes(after: arguments.after)
+    ) async -> KeyedChangeLog<SessionsGraphChangeEvent, ULID>.Changes {
+        await context.changes.log.changes(after: arguments.after, for: .trusted)
     }
 }
 
@@ -286,7 +293,7 @@ extension SessionsGraphAPI {
     static func changesField() -> SchemaField {
         SubscriptionField(
             "changes",
-            at: { (entry: ChangeLogEntry<SessionsGraphChangeEvent>) in
+            at: { (entry: KeyedChangeLogEntry<SessionsGraphChangeEvent, ULID>) in
                 { (_: SessionsGraphContext, _: SessionsGraphChangesArguments) async throws -> IDChange in
                     IDChange(entry)
                 }
@@ -299,7 +306,9 @@ extension SessionsGraphAPI {
         }
         .description(
             "The changes of the sessions, after a cursor. You can get a change that your state "
-                + "already has: read the session of each change again. RESYNC_REQUIRED ends it when a change after the "
-                + "cursor is lost: forget your cursor and your state. \(GraphQLChangeFeedText.order)")
+                + "already has: read the session of each change again. After a long time you get only the newest "
+                + "change of each session. RESYNC_REQUIRED ends it when the endpoint cannot resume after the cursor, "
+                + "for example a cursor of an earlier run: forget your cursor and your state. "
+                + "\(GraphQLChangeFeedText.order)")
     }
 }

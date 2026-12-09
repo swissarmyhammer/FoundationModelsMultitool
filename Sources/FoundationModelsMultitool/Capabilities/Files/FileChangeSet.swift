@@ -161,6 +161,12 @@ public struct FileChangeSet: Equatable, Sendable {
     ///   patch as appliable — the structured ``changes`` still describe every
     ///   affected file faithfully, thus nothing is lost when the diff renders
     ///   from those instead.
+    ///
+    /// - Note: A region too large to align line by line renders as a whole
+    ///   replacement, and the section of its file starts with one line,
+    ///   ``LineDiff/wholeReplacementNote``, before its `diff --git` line. `git
+    ///   apply` reads a line outside a file section as commentary, so the
+    ///   note does not stop the patch from applying.
     public var patch: String { GitPatch.render(changes, relativeTo: root) }
 }
 

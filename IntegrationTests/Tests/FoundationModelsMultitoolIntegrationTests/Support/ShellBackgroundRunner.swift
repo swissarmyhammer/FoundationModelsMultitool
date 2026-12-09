@@ -145,7 +145,7 @@ private let runCodeToolName = "runCode"
 ///
 /// The surface is the shell capability `withShell(...)` registers, with a run
 /// observer on its runner (see ``ShellRunContextObserver``), vended through
-/// `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)`,
+/// `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)`,
 /// with the seams of `LiveRouterFixture.discoverySeams`, and mounted on a
 /// `RoutedSession` the resolved `.standard` slot vends — the same wiring a
 /// Router host makes, with `searchTools` backed by the resolved `.flash`

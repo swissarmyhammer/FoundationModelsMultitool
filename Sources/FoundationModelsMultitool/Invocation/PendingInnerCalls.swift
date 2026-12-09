@@ -37,10 +37,7 @@ struct InnerCallName: Sendable {
 /// So each inner call that ends after the snippet code ended is recorded
 /// here, and the result of the run names each one (task `^6nnykct`). A call
 /// that the snippet awaited always ends before the snippet code ends, so it
-/// is never named. A nested `tools.runCode` run records its inner calls into
-/// the record of the run the model started, because a snippet reads the
-/// nested result as a value, and only the outer result reaches the model
-/// (see `MultiTool.EnclosingRun`).
+/// is never named.
 ///
 /// The notice does not tell the model that a call continues in the
 /// background: the result waited for each call to end. The rendered result

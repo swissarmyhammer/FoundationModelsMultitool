@@ -258,4 +258,34 @@ struct MCPServersGraphTests {
         #expect(changes.map { $0["removed"] as? [String] } == [["github"], [], ["linear"]])
         #expect(changes.allSatisfy { ($0["added"] as? [String])?.isEmpty == true })
     }
+
+    /// One more change than the 256 that the log kept before. The log (Extras
+    /// `KeyedChangeLog`) keeps the newest change of each server and no count,
+    /// so no number of changes makes a cursor too old.
+    private static let changesPastTheOldLog = 257
+
+    @Test("a cursor before more than 256 changes of one server gives its newest change, not RESYNC_REQUIRED")
+    func aCursorFarBehindGivesTheNewestChange() async throws {
+        let setup = Setup()
+        let old = try await GraphQLReply.cursor(of: setup.graph)
+        let document = "subscription($after: String) { changes(after: $after) { cursor added changed removed } }"
+        var live = try await setup.graph.subscribe(
+            query: document, variables: ["after": .string(old)], operationName: nil, viewer: nil
+        ).makeAsyncIterator()
+        var newest: String?
+        // Each change is read before the next is made, so the feed of the
+        // registry loses none.
+        for index in 0..<Self.changesPastTheOldLog {
+            _ = try await setup.registry.setEnabled(!index.isMultiple(of: 2), named: Self.github.name)
+            newest = try GraphQLReply(json: try #require(try await live.next())).object("changes")["cursor"] as? String
+        }
+
+        var behind = try await setup.graph.subscribe(
+            query: document, variables: ["after": .string(old)], operationName: nil, viewer: nil
+        ).makeAsyncIterator()
+        let first = try GraphQLReply(json: try #require(try await behind.next())).object("changes")
+
+        #expect(first["cursor"] as? String == newest)
+    }
 }
+

@@ -631,8 +631,8 @@ import Testing
     }
 
     @Test func staleTaggedBlockStillResolvesByItsUntaggedText() throws {
-        // The line numbers are far out of the proximity window, so the block
-        // rung declines; the untagged text still locates the span literally.
+        // The line numbers are far from the span; the text of each entry
+        // still locates it.
         let content = "alpha\nbeta\ngamma\n"
         let staleNumbers = Hashline.taggedLines(of: content)[0...1]
             .map { "9\($0)" }
@@ -802,5 +802,32 @@ extension EditEngine.Normalization {
     /// The correction, and `nil` when normalization shaped pairs.
     fileprivate var correctiveMessage: String? {
         if case .corrective(let message) = self { message } else { nil }
+    }
+}
+
+// MARK: - A near-miss too large to align
+
+extension EditEngineTests {
+    /// The lines of a `find` whose near-miss diff passes the table bound of
+    /// `LineDiff`: the fuzzy rung compares each line of the content with the
+    /// whole `find`, so a near miss is one line, and the table has one cell
+    /// for each line of the `find`. One line more than the one million cells
+    /// of the bound.
+    private static let coarseFindLineCount = 1_000_001
+
+    @Test func aNearMissTooLargeToAlignHasTheNote() throws {
+        let find = Array(repeating: "x", count: Self.coarseFindLineCount).joined(separator: "\n")
+
+        let resolution = EditEngine.resolve(EditEngine.Pair(find: find, replace: "y"), in: "z x\n")
+
+        let nearMisses = try #require(resolution.nearMisses, "expected a no-match, got \(resolution)")
+        #expect(nearMisses.first?.note == LineDiff.wholeReplacementNote)
+    }
+}
+
+extension EditEngine.Resolution {
+    /// The near misses of a no-match, and `nil` for each other resolution.
+    fileprivate var nearMisses: [EditEngine.NearMiss]? {
+        if case .noMatch(let nearMisses, _) = self { nearMisses } else { nil }
     }
 }

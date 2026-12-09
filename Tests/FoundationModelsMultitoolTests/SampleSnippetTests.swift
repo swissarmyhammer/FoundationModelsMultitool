@@ -31,22 +31,27 @@ struct SampleSnippetTests {
             .entries
     }
 
+    /// The count of attempts that these tests give as the host. The host
+    /// gives the count, and the library has no default, so it is not 3 here:
+    /// a loop that used another count would fail the tests.
+    static let attemptLimit = 4
+
     /// Builds a config over `model`.
     ///
     /// - Parameter model: the scripted model every turn goes to.
     /// - Returns: the config to hand `SampleSnippet.generate`.
     static func config(over model: ScriptedLanguageModel) -> SampleSnippetConfig {
-        SampleSnippetConfig(model: model, interpreter: JSCInterpreter())
+        SampleSnippetConfig(model: model, interpreter: JSCInterpreter(), attemptLimit: attemptLimit)
     }
 
-    /// `reply` once for each attempt the loop makes by default, so a reply the
-    /// gate rejects is answered again on each retry and the script does not
-    /// run out.
+    /// `reply` once for each attempt the loop makes, so a reply the gate
+    /// rejects is answered again on each retry and the script does not run
+    /// out.
     ///
     /// - Parameter reply: the canned generator reply.
-    /// - Returns: `reply`, ``SampleSnippetConfig/defaultAttemptLimit`` times.
+    /// - Returns: `reply`, ``attemptLimit`` times.
     static func everyAttempt(_ reply: String) -> [String] {
-        Array(repeating: reply, count: SampleSnippetConfig.defaultAttemptLimit)
+        Array(repeating: reply, count: attemptLimit)
     }
 
     /// Runs the loop over a model scripted with `replies`.
@@ -274,16 +279,16 @@ struct SampleSnippetTests {
     func alwaysFailingGeneratorGivesUpAtTheAttemptLimit() async throws {
         let noFence = "I cannot write that."
         let replies = Array(
-            repeating: noFence, count: SampleSnippetConfig.defaultAttemptLimit + Self.repliesPastTheLimit)
+            repeating: noFence, count: Self.attemptLimit + Self.repliesPastTheLimit)
         let (sample, _, calls) = try await Self.generate(replies: replies)
 
         #expect(sample == nil)
-        #expect(calls.count == SampleSnippetConfig.defaultAttemptLimit)
+        #expect(calls.count == Self.attemptLimit)
     }
 
     @Test("running out of attempts gives a note with the count of attempts and the last failure")
     func runningOutOfAttemptsGivesTheNote() async throws {
-        let attempts = SampleSnippetConfig.defaultAttemptLimit
+        let attempts = Self.attemptLimit
         let (_, outcome, _) = try await Self.generate(replies: Self.everyAttempt("I cannot write that."))
 
         let note = SampleSnippet.exhaustedNote(attempts: attempts, lastFailure: SampleSnippet.missingFenceFailure)
@@ -292,7 +297,7 @@ struct SampleSnippetTests {
 
     @Test("the note of the attempts names the count and the failure")
     func theNoteOfTheAttemptsNamesTheCountAndTheFailure() {
-        let attempts = SampleSnippetConfig.defaultAttemptLimit
+        let attempts = Self.attemptLimit
         let note = SampleSnippet.exhaustedNote(attempts: attempts, lastFailure: "the failure text")
 
         #expect(note.contains("no sample passed the check in \(attempts) attempts; the last failure: the failure text"))

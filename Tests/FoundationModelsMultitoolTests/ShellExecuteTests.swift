@@ -680,17 +680,68 @@ struct ShellExecuteTests {
     /// resets the no-progress window of the run that holds the call.
     @Test("a silent command posts a heartbeat progress event when its interval ends")
     func aSilentCommandPostsAHeartbeat() async throws {
+        let heartbeat = try await firstHeartbeat()
+
+        #expect(heartbeat.isWaiting, "the heartbeat never waited on its interval")
+        #expect(heartbeat.before.isEmpty, "progress before the interval: \(heartbeat.before)")
+        #expect(
+            heartbeat.after.count == 1 && heartbeat.after.first?.contains("still running") == true,
+            "progress was: \(heartbeat.after)")
+    }
+
+    /// A heartbeat names the full command line: no count of characters cuts
+    /// it (card ^442p8ys).
+    @Test("a heartbeat names a command line of 200 characters whole")
+    func aHeartbeatNamesALongCommandWhole() async throws {
+        let heartbeat = try await firstHeartbeat(appending: " # " + String(repeating: "x", count: 200))
+
+        #expect(
+            heartbeat.after.first?.hasSuffix(CallDescription.firstLine(of: heartbeat.command)) == true,
+            "progress was: \(heartbeat.after)")
+    }
+
+    /// A heartbeat names the first line of a command of several lines, as
+    /// the call description does, and not the whole script.
+    @Test("a heartbeat names the first line of a command of several lines")
+    func aHeartbeatNamesTheFirstLineOfAScript() async throws {
+        let heartbeat = try await firstHeartbeat(appending: "\necho second-line")
+
+        #expect(heartbeat.after.first?.contains("second-line") == false, "progress was: \(heartbeat.after)")
+    }
+
+    /// What a held command posted until its first heartbeat event.
+    private struct Heartbeat {
+        /// The command line of the run.
+        let command: String
+
+        /// Tells if the heartbeat waited on its interval.
+        let isWaiting: Bool
+
+        /// The progress events before the interval ended.
+        let before: [OperationEvent]
+
+        /// The details of the progress events after the interval ended.
+        let after: [String]
+    }
+
+    /// Runs a held command until its first heartbeat event, then stops it.
+    ///
+    /// - Parameter suffix: The text after the wait command of the gate, for
+    ///   example a shell comment that makes the command line long.
+    /// - Returns: The command line and what it posted.
+    private func firstHeartbeat(appending suffix: String = "") async throws -> Heartbeat {
         let state = try makeState()
         let clock = GatedClock()
         let verb = makeVerb(over: state, pacedBy: clock)
-        try await withStubRun { run in
+        return try await withStubRun { run in
             let context = run.context
             let stop = ShellRunner(state: state).canceler(completionToken: context.completionToken)
             let interval = Execute.heartbeatInterval
             let gate = try ShellCommandGate()
+            let command = gate.waitCommand + suffix
 
-            let (isWaiting, before, after) = try await Self.callStopped(by: { _ = await stop() }) {
-                try await Self.call(verb, ExecuteArguments(command: gate.waitCommand), under: context)
+            return try await Self.callStopped(by: { _ = await stop() }) {
+                try await Self.call(verb, ExecuteArguments(command: command), under: context)
             } during: { call in
                 try await EventRace.firstOf(
                     { try? await clock.waitForRecordedSleeps(atLeast: 1) }, or: { await call.waitForEnd() })
@@ -701,12 +752,8 @@ struct ShellExecuteTests {
                     { _ = await recordedOperationEvents(of: run, ofKind: .progress, awaiting: 1) },
                     or: { await call.waitForEnd() })
                 let after = await recordedOperationEvents(of: run, ofKind: .progress).map(\.detail)
-                return (isWaiting, before, after)
+                return Heartbeat(command: command, isWaiting: isWaiting, before: before, after: after)
             }
-
-            #expect(isWaiting, "the heartbeat never waited on its interval")
-            #expect(before.isEmpty, "progress before the interval: \(before)")
-            #expect(after.count == 1 && after.first?.contains("still running") == true, "progress was: \(after)")
         }
     }
 
@@ -805,16 +852,24 @@ struct ShellExecuteTests {
     }
 
     /// A background command is named by `execute` and the first line of its
-    /// command, cut short, thus the pending sentence says what runs.
-    @Test("the call description of a command is execute and its first line, cut short")
+    /// command, thus the pending sentence says what runs.
+    @Test("the call description of a command is execute and its first line")
     func theCallDescriptionNamesTheCommand() throws {
         let verb = makeVerb(over: try makeState())
-        let long = "python -m pytest tests/forms_tests/tests/test_forms.py -x -q --maxfail=1 --tb=short"
 
         #expect(verb.callDescription(for: ExecuteArguments(command: "ls -la\necho done").generatedContent)
             == "execute ls -la")
-        #expect(verb.callDescription(for: ExecuteArguments(command: long).generatedContent)
-            == "execute " + long.prefix(CallDescription.maximumTextLength) + "…")
+    }
+
+    /// No count of characters cuts the first line of a call description: a
+    /// cut with no source can hide the part that tells two calls apart (the
+    /// design of the numbers with no source, 2.28).
+    @Test("the call description keeps a first line of 200 characters whole")
+    func theCallDescriptionKeepsALongLineWhole() throws {
+        let verb = makeVerb(over: try makeState())
+        let long = "python -m pytest " + String(repeating: "t", count: 183)
+
+        #expect(verb.callDescription(for: ExecuteArguments(command: long).generatedContent) == "execute " + long)
     }
 
     /// A standby snippet while a background command runs names the command

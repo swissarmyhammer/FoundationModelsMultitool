@@ -241,7 +241,7 @@ struct SurfaceRefresherTests {
     private static func makeGround(over server: MCPServer) async throws -> Ground {
         let builder = try await MultiTool.Builder(mode: .open).withMCP(servers: [server])
         let (tools, staging) = try builder.buildRegistry()
-            .makeSessionToolsAndStaging(selection: nil, embedder: nil, sampleModel: nil)
+            .makeSessionToolsAndStaging(selection: nil, embedder: nil, sample: nil)
         let recording = RecordingStaging(passingTo: staging)
         return Ground(
             server: server,

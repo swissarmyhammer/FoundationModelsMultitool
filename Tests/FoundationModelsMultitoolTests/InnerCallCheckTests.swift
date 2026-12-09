@@ -287,23 +287,28 @@ struct InnerCallCheckTests {
         #expect(recorder.seen.map { $0.operation?.opString } == [call.operation])
     }
 
-    /// One call of a snippet that runs no operation, with its path.
-    static let callsWithNoOperation: [(call: String, path: String)] = [
-        (#"tools.files.read({ path: "a.txt" })"#, "files.read"),
-        (#"tools.runCode("return 1;")"#, MultiTool.runCodePath),
-    ]
-
-    @Test(
-        "a built-in verb and the nested runCode run no operation, so the check sees none",
-        arguments: callsWithNoOperation)
-    func theCheckSeesNoOperation(call: String, path: String) async throws {
+    @Test("a built-in verb runs no operation, so the check sees none")
+    func theCheckSeesNoOperation() async throws {
         let recorder = Recorder(denying: nil)
         let setup = try await Setup(recorder: recorder)
 
-        _ = try await setup.run("try { await \(call); } catch (error) {} return 1;")
+        _ = try await setup.run(#"try { await tools.files.read({ path: "a.txt" }); } catch (error) {} return 1;"#)
 
-        let seen = try #require(recorder.seen.first { $0.path == path }, "seen: \(recorder.seen.map(\.path))")
+        let seen = try #require(
+            recorder.seen.first { $0.path == "files.read" }, "seen: \(recorder.seen.map(\.path))")
         #expect(seen.operation == nil)
+    }
+
+    /// A call of `tools.runCode` in a snippet runs nothing: the decision of
+    /// the user (2026-12-07), "No nesting". Thus no check of the host sees it.
+    @Test("a call of tools.runCode in a snippet runs nothing, so the check does not see it")
+    func theCheckDoesNotSeeARefusedRunCode() async throws {
+        let recorder = Recorder(denying: nil)
+        let setup = try await Setup(recorder: recorder)
+
+        _ = try await setup.run(#"try { await tools.runCode("return 1;"); } catch (error) {} return 1;"#)
+
+        #expect(recorder.seen.map(\.path) == [])
     }
 
     @Test("a tool of one operation that a host adds has the facts and the operation of that operation")
@@ -412,16 +417,13 @@ struct InnerCallCheckTests {
             let arguments = try Self.sampleArguments(of: try #require(setup.registry.tools[path]))
             return "try { await tools\(access)(\(arguments)); } catch (error) {}"
         }
-        let extra = [
-            #"try { await tools.searchTools({ task: "x" }); } catch (error) {}"#,
-            #"try { await tools.runCode("return 1;"); } catch (error) {}"#,
-        ]
+        let extra = [#"try { await tools.searchTools({ task: "x" }); } catch (error) {}"#]
 
         _ = try await setup.run((calls + extra).joined(separator: "\n") + "\nreturn 1;")
 
         let seen = Set(recorder.seen.map(\.path))
         #expect(paths.subtracting(seen).sorted() == [])
-        #expect(seen.isSuperset(of: [MultiTool.searchToolsPath, MultiTool.runCodePath]))
+        #expect(seen.contains(MultiTool.searchToolsPath))
         let kinds = paths.compactMap { setup.registry.tools[$0] }
         #expect(kinds.contains { $0 is OperationVerbTool })
         #expect(kinds.contains { $0 is MCPTool })

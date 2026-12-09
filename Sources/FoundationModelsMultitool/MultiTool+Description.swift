@@ -63,7 +63,7 @@ extension MultiTool {
     ///   must be in the mode of the first registry: a swap from direct mode
     ///   to discovery mode gives a text that names a `searchTools` that is
     ///   not mounted. To add, remove or reorder tools, a host makes new tools
-    ///   with `Registry.makeSessionToolsAndStaging(selection:embedder:sampleModel:)`
+    ///   with `Registry.makeSessionToolsAndStaging(selection:embedder:sample:)`
     ///   and calls `replaceTools(_:)` of the Router's `RoutedSession`.
     public var description: String {
         holder.current.runCodeDescription

@@ -73,10 +73,6 @@ public struct FilesGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "files"
 
-    /// The number of the newest changes that the change log keeps: a
-    /// subscription resumes after a cursor at most this many changes old.
-    static let changeLogCapacity = 1024
-
     /// The other names that a call can write for the names of the schema: the
     /// table of the noun `file`, which the verbs of `tools.files` read too.
     static let rules = GraphQLNameRules(nouns: [FileNames.file])
@@ -122,7 +118,7 @@ public struct FilesGraph: GraphQLEndpoint {
     init(context: FileContext, watcher: FolderWatcher? = FilesGraph.processWatcher, batchLogger: Logger? = nil) {
         resolver = FilesGraphResolver(context: context)
         changes = FilesGraphChangeFeed(
-            context: context, watcher: watcher, batchLogger: batchLogger, capacity: Self.changeLogCapacity)
+            context: context, watcher: watcher, batchLogger: batchLogger)
         fieldMarks = .none
         fieldMarks = Self.marks(of: group(marks: .none))
     }
@@ -160,8 +156,9 @@ public struct FilesGraph: GraphQLEndpoint {
 
     /// Starts one GraphQL subscription: `changes(after:)`, or its alias
     /// `fileChanges`. The stream gives one response for each change of the
-    /// tree, and ends with one `RESYNC_REQUIRED` response when a change after
-    /// the cursor is lost.
+    /// tree, and ends with one `RESYNC_REQUIRED` response when the change log
+    /// cannot resume after the cursor. The log keeps the newest change of
+    /// each path, and no count (``IDChangeLog``).
     ///
     /// - Parameters:
     ///   - query: The subscription document.

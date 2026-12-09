@@ -225,7 +225,6 @@ struct ShellOutputLossTests {
         "const r = await tools.bash({ command: C }); return r.stdout;",
         "const r = await tools.console.exec({ command: C }); return r.stdout;",
         "tools.shell.execute({ command: C }); return 1;",
-        "return await tools.runCode('const r = await tools.shell.execute({ command: ' + JSON.stringify(C) + ' }); return r.text;');",
         "const r = await tools.shell.execute({ command: C }); "
             + "return (await tools.shell.getLines({ commandID: r.commandID })).lines.join();",
         "await tools.shell.execute({ command: C }); return (await tools.shell.grepHistory({ pattern: 'line3' })).total;",
