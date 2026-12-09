@@ -190,6 +190,9 @@ struct WebFetcherTests {
         let failure = #expect(throws: WebFetchFailure.self) { try result.get() }
         #expect(failure?.correctiveMessage.hasPrefix("The request to \(Self.pageURL) failed: ") == true)
         #expect(stub.stoppedURLs == [Self.pageURL])
+        // "Keep everything": the body file of the cancelled fetch stays.
+        let files = FileManager.default.subpaths(atPath: fetcher.pageFolder.path) ?? []
+        #expect(files.filter { $0.hasSuffix(".body") }.count == 1)
     }
 
     @Test("a body larger than maxBytes stops at the limit and names the limit")

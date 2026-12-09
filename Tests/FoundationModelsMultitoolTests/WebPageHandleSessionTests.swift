@@ -87,6 +87,10 @@ struct WebPageHandleSessionTests {
         let result = try await Self.nextWindow(of: page, in: Self.session(over: stub))
 
         #expect(result.correction == WebFetchFailure.unknownPage(page: page).correctiveMessage)
+        // "Keep everything": the page files of the ended session stay.
+        let files = FileManager.default.subpaths(atPath: stub.pageDirectory.path) ?? []
+        #expect(files.contains { $0.hasSuffix("\(page).\(WebPageFormat.markdown.rawValue)") })
+        #expect(files.contains { $0.hasSuffix(".body") })
     }
 
     @Test("the page handle reads the next window in its own session")
