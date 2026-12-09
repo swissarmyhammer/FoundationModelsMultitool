@@ -67,6 +67,53 @@ struct MCPServersCatalogTests {
             disconnects.withLock { $0.map(\.refusal.server) }
         }
 
+        /// The trash id of each trash, in order.
+        private let trashes = Mutex<[String]>([])
+
+        /// The trash id and the switch of each restore, in order.
+        private let restores = Mutex<[(trashID: String, enabled: Bool)]>([])
+
+        /// The trash id of each trash.
+        var trashedIDs: [String] {
+            trashes.withLock { $0 }
+        }
+
+        /// The switch of the server of each restore.
+        var restoredSwitches: [Bool] {
+            restores.withLock { $0.map(\.enabled) }
+        }
+
+        /// The trash id of each restore.
+        var restoredIDs: [String] {
+            restores.withLock { $0.map(\.trashID) }
+        }
+
+        /// Records the trash as a disconnect with its trash id.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server.
+        ///   - trashID: The trash id of the record.
+        ///   - refusal: The refusal of a later call.
+        func trash(_ server: String, trashID: String, refusing refusal: MCPServerDisabledRefusal) async {
+            trashes.withLock { $0.append(trashID) }
+            await disconnect(server, refusing: refusal)
+        }
+
+        /// Records the restore.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server.
+        ///   - trashID: The trash id of the restored record.
+        ///   - enabled: The switch of the server.
+        func restore(_ server: String, trashID: String, enabled: Bool) async {
+            restores.withLock { $0.append((trashID, enabled)) }
+        }
+
+        /// The code of the refusal of each disconnect.
+        var refusalCodes: [String] {
+            disconnects.withLock { $0.map(\.refusal.code) }
+        }
+
         /// Records the disconnect.
         ///
         /// - Parameters:
@@ -687,7 +734,7 @@ struct MCPServersCatalogTests {
         let editedEnabled = try #require(edit.parameters.first { $0.name == "enabled" }).description
         #expect(editedEnabled.contains("start after the change"), "text: \(editedEnabled)")
         #expect(editedEnabled.contains("disconnects it from each session that runs now"), "text: \(editedEnabled)")
-        #expect(trash.description.contains("Sessions that run now do not change."))
+        #expect(trash.description.contains("each session that runs now disconnects the server at once."))
     }
 
     @Test("edit mcp server and updateMCPServer add and remove only the named tags")

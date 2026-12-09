@@ -360,7 +360,7 @@ struct MCPServersGraphResolver: Sendable {
     }
 
     /// Resolves `Mutation.trashMCPServer`, at the time of the clock of the
-    /// registry.
+    /// registry. The server is disconnected in each live session that has it.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -379,7 +379,8 @@ struct MCPServersGraphResolver: Sendable {
         }
     }
 
-    /// Resolves `Mutation.restoreMCPServer`.
+    /// Resolves `Mutation.restoreMCPServer`. A server that is on starts a
+    /// new connect in each live session where it is disconnected.
     ///
     /// - Parameters:
     ///   - context: The context of the call.

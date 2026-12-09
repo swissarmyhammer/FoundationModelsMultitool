@@ -52,7 +52,7 @@ public protocol MCPServerConnections: Sendable {
     func reconnect(_ server: String) async
 
     /// Ends the connection of one server in each live session that has it,
-    /// because the user turned the server off.
+    /// because the user turned the server off or moved it to the Trash.
     ///
     /// The call returns when each connection is closed: the program of a
     /// stdio server ended, and the connection of an http server is closed.
@@ -66,6 +66,58 @@ public protocol MCPServerConnections: Sendable {
     ///   - refusal: The refusal of a later call, which names the server by
     ///     its name after the change.
     func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async
+
+    /// Ends the connection of one server in each live session that has it,
+    /// because the user moved the server to the Trash, as
+    /// ``disconnect(_:refusing:)`` does. A port that keeps the servers of
+    /// each trash connects none of them again until a restore of the same
+    /// record (``restore(_:trashID:enabled:)``).
+    ///
+    /// - Parameters:
+    ///   - server: The name of the server in the live sessions.
+    ///   - trashID: The trash id of the record of the trash.
+    ///   - refusal: The refusal of a later call.
+    func trash(_ server: String, trashID: String, refusing refusal: MCPServerDisabledRefusal) async
+
+    /// Puts back the servers that the trash of one record disconnected in the
+    /// live sessions, after a restore of that record. A server that is on
+    /// starts a new connect, and a server that is off stays disconnected with
+    /// the refusal of a disable.
+    ///
+    /// - Parameters:
+    ///   - server: The name of the server.
+    ///   - trashID: The trash id of the restored record.
+    ///   - enabled: The switch of the server.
+    func restore(_ server: String, trashID: String, enabled: Bool) async
+}
+
+extension MCPServerConnections {
+    /// Disconnects the server as a disable does. A port that keeps no
+    /// servers of a trash gets this.
+    ///
+    /// - Parameters:
+    ///   - server: The name of the server in the live sessions.
+    ///   - trashID: The trash id of the record of the trash.
+    ///   - refusal: The refusal of a later call.
+    public func trash(_ server: String, trashID: String, refusing refusal: MCPServerDisabledRefusal) async {
+        await disconnect(server, refusing: refusal)
+    }
+
+    /// Puts back one server after a restore: a new connect when it is on,
+    /// and the disconnect of a disable when it is off. A port that keeps no
+    /// servers of a trash gets this.
+    ///
+    /// - Parameters:
+    ///   - server: The name of the server.
+    ///   - trashID: The trash id of the restored record.
+    ///   - enabled: The switch of the server.
+    public func restore(_ server: String, trashID: String, enabled: Bool) async {
+        if enabled {
+            await reconnect(server)
+        } else {
+            await disconnect(server, refusing: MCPServerDisabledRefusal(server: server))
+        }
+    }
 }
 
 /// The port of a host with no live session: no connection, no change.

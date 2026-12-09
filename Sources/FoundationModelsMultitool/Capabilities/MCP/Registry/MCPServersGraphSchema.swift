@@ -111,14 +111,19 @@ struct MCPServersGraphAPI: API {
                 }
                 .description(
                     "Moves one MCP server with all its settings to the Trash. It deletes nothing: restoreMCPServer "
-                        + "puts it back. Gives the server with its trashID, or NOT_FOUND. A host with no Trash gives "
+                        + "puts it back. When the host gives its running sessions, each session that runs now "
+                        + "disconnects the server at once. Gives the server with its trashID, or NOT_FOUND. A host with "
+                        + "no Trash gives "
                         + "\(MCPServersRefusal.Kind.unavailable.code).")
                 Field("restoreMCPServer", at: MCPServersGraphResolver.restoreMCPServer) {
                     Argument("input", at: \.input).description("The server to put back.")
                 }
                 .description(
                     "Puts one MCP server back from the Trash, at its old place in the list or at the end of a "
-                        + "shorter list. Gives the server, or NOT_FOUND, MCP_SERVER_EXISTS when a live server has the "
+                        + "shorter list. When the host gives its running sessions, each server that the trash of this "
+                        + "record disconnected in a session that runs now makes a new connect when the server is on, "
+                        + "and stays disconnected when it is off. Gives the server, or NOT_FOUND, "
+                        + "MCP_SERVER_EXISTS when a live server has the "
                         + "id, or \(MCPServersRefusal.Kind.unavailable.code) for a host with no Trash.")
                 Field(GraphQLCatalogGroup.Standard.emptyTrash, at: MCPServersGraphResolver.emptyTrash) {
                     Argument("input", at: \.input).description("The records to delete.")

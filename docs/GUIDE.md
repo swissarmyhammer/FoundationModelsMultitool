@@ -704,6 +704,23 @@ endpoint takes the name of each field alone:
   with the text "This host has no Trash.", and nothing changes. A restore checks
   the rules of the registry again, as an add does, and a live server with the
   name gives `MCP_SERVER_EXISTS`.
+  Through the port of the live sessions, a trash disconnects the server in each
+  running session, as a disable does: the program of a stdio server ends, the
+  connection of an http server closes, and the verbs of the server go away at
+  the next submission boundary. A call of one of its tools before that boundary
+  gets `MCP_SERVER_TRASHED` (`MCPServerDisabledRefusal` with the cause
+  `trashed`), and a call in flight ends as `MCPServerError.lost` with the
+  reason "The MCP server “name” is in the Trash.". A restore connects the
+  server again only when it is on; a server that is off stays disconnected,
+  and a call of one of its tools gets `MCP_SERVER_DISABLED`. The port keeps
+  the servers that each trash disconnected, by the `trashID` of its record,
+  and no new connect connects them again: a new server with the name, its
+  enable or its disable, and a restore of another record of the name change no
+  server that the trash of a record disconnected, and that server keeps the
+  refusal of its trash. Only a restore of the same record puts its servers
+  back, and its answer says so.
+  A detach of a session, or an attach that replaces its servers, drops the
+  servers that leave it. An empty of the Trash changes no running session.
 - The MCP servers of a host are one list that the user can write, so the tags
   and `enabled` of a server stay in its entry, and the storage has no
   `isReadOnly` and the registry no facts file (Extras `docs/SHARED-SURFACES.md`,
