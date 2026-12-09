@@ -9,7 +9,7 @@
 // no test held that fact: a later change that depended on the ambient context
 // in a files verb would have broken a bare-session host in silence.
 //
-// The suite constructs each verb through `FilesCapability(root:)`, the way a
+// The suite constructs each verb through `FilesCapability(root:folderWatch:)`, the way a
 // host does, and calls `call(arguments:)` directly. No `ToolContext` is bound
 // in the test task, thus the verb answers with the context it was given and
 // with nothing else. The gated `FilesBareSessionTests` in `IntegrationTests/`

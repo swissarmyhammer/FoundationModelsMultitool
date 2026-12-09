@@ -3,9 +3,9 @@
 // change log of the session folder.
 //
 // The watch of the disk is a watch of the `FolderWatcher` (package
-// FolderWatch) that the host gives (`FilesFolderWatch`). The feed reads no path and no flag of its batches: at each
-// batch, it reads the tree again and compares it with the tree that it read
-// before. One change holds the paths that the read added, changed and
+// FolderWatch) that the host gives (`FilesFolderWatch`). The feed reads no
+// path and no flag of its batches: at each batch, it reads the tree again and
+// compares it with the tree that it read before. One change holds the paths that the read added, changed and
 // removed. The log keeps the newest change of each path, and no count
 // (`IDChangeLog`). A read that finds no difference, for example after a change in an
 // ignored folder, records no change. The reads run one after the other, so

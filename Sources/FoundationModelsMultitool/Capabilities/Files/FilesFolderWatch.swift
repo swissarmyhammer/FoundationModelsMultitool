@@ -13,7 +13,12 @@ import FolderWatch
 /// How the files capability watches its session folder for the change feed
 /// of the `files` GraphQL endpoint.
 ///
+/// `FolderWatcher` is in the `FolderWatch` package. The host adds its product
+/// `FolderWatch` to its target, and imports it.
+///
 /// ```swift
+/// import FolderWatch
+///
 /// let folderWatcher = FolderWatcher()  // the one watcher of the app process
 /// let builder = MultiTool.Builder(mode: .open)
 ///     .withFiles(root: workspaceURL, folderWatch: .watcher(folderWatcher))

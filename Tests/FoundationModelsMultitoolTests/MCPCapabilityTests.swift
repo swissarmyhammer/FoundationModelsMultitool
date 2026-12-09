@@ -265,7 +265,7 @@ struct MCPCapabilityTests {
     /// server with the name `files`, against the files capability, fails
     /// loudly at `buildRegistry()`." `withCapability(_:)` claims the noun, so
     /// no new code decides this; the test pins it for the real server.
-    @Test("a server named files beside withFiles(root:) fails at buildRegistry() with duplicateNoun")
+    @Test("a server named files beside withFiles(root:folderWatch:) fails at buildRegistry() with duplicateNoun")
     func aServerNamedFilesBesideTheFilesCapabilityThrowsAtBuild() async throws {
         let (scripted, server) = try await MCPTestSupport.connectedLoopbackMCPServer(
             over: .inMemory, name: Self.filesNoun)

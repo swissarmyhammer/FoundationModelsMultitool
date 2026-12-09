@@ -15,7 +15,7 @@ import Testing
 /// eventplan.md § "The capability contract":
 ///
 /// 1. The capability owns ONE noun and renders exactly ten verbs under it.
-/// 2. Files is OFF by default: a builder that never calls `withFiles(root:)`
+/// 2. Files is OFF by default: a builder that never calls `withFiles(root:folderWatch:)`
 ///    renders no entry under that noun at all, and a second registration of
 ///    the noun fails loudly at `buildRegistry()`.
 /// 3. The ten verbs reach every discovery surface alike — `searchTools`,
@@ -229,7 +229,7 @@ struct FilesCapabilityTests {
     // MARK: - The rendered surface
 
     /// eventplan.md § "Registration of capabilities: noun/verb": each entry is
-    /// `tools.<noun>.<verb>`, and it has two segments. `withFiles(root:)` is
+    /// `tools.<noun>.<verb>`, and it has two segments. `withFiles(root:folderWatch:)` is
     /// the short form of `withCapability(FilesCapability(...))`, so it renders
     /// the same ten paths that capability holds — and nothing else under the
     /// noun.

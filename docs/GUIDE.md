@@ -72,14 +72,18 @@ The `folderWatch` argument is necessary, and it has no default. It tells the
 `files` GraphQL endpoint how to watch `root` for its change feed:
 
 - `.watcher(folderWatcher)` watches `root` with the `FolderWatcher` that you
-  give. Give the ONE `FolderWatcher` of your app process, the same watcher
-  that you give to the Router and to your other packages. Each watcher has
-  its own FSEvents stream, and the system can refuse a stream when a process
-  has too many. The package makes no watcher of its own.
+  give. The type is in the `FolderWatch` package: add its product
+  `FolderWatch` to your target, and write `import FolderWatch`. Give the ONE
+  `FolderWatcher` of your app process, the same watcher that you give to the
+  Router and to your other packages. Each watcher has its own FSEvents stream,
+  and the system can refuse a stream when a process has too many. The package
+  makes no watcher of its own.
 - `.none` starts no watch of the disk. The change feed then gives only the
   changes that the verbs and the mutations of the session make.
 
 ```swift
+import FolderWatch
+
 let folderWatcher = FolderWatcher()  // the one watcher of the app process
 let builder = MultiTool.Builder(mode: .open)
     .withFiles(root: workspaceURL, folderWatch: .watcher(folderWatcher))
@@ -160,8 +164,8 @@ same path guard and the same change journal:
   until the endpoint goes away: a client that is behind must still get a
   delete.
 - The feed watches the session folder with the folder watcher that the host
-  gives in `folderWatch` (FolderWatch). At each batch of the watch, the feed reads the tree
-  again and records the difference as one change. The stream is "not proved"
+  gives in `folderWatch` (FolderWatch). At each batch of the watch, the feed
+  reads the tree again and records the difference as one change. The stream is "not proved"
   until a marker proves it: then the feed reads the tree one time, and that
   read finds each change that the stream lost before the proof. A batch of
   lost events also gives one full read. `cursor`, `changes` and the mutations
