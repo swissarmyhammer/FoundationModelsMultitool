@@ -44,7 +44,4 @@ enum ShellParameterText {
     static let searchCommandID =
         "The completion token of one command to search inside. Omit it to search every "
         + "command of this session."
-
-    /// The cap on the matches of a search.
-    static let limit = "The most matches to answer with. Omit it for the default cap."
 }

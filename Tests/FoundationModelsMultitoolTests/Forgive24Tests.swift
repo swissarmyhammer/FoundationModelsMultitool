@@ -72,7 +72,9 @@ import Testing
               new Map([[m.line, "a"]]).get(2), r.matches.find((x) => x.line === 3).text, (m.line - 2) ? "truthy" : "falsy"];
             """#)
 
-        #expect(output.contains(#"[true,"number",true,3,"a","print(label)","falsy"]"#), "output was: \(output)")
+        // The set holds the two match lines: grep gives no context line by
+        // default, as grep, ripgrep and `git grep` do.
+        #expect(output.contains(#"[true,"number",true,2,"a","print(label)","falsy"]"#), "output was: \(output)")
     }
 
     @Test("one line number read with two texts reads as its digits, never as the wrong text")

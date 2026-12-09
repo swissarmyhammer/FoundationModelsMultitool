@@ -114,7 +114,7 @@ extension SearchFiles {
     /// Searches by name with the `glob` verb: the paths of the files whose
     /// names match ``glob``, newest first. With no `glob`, each file under
     /// ``path``. The verb cuts the page from its whole sorted list, with
-    /// ``limit`` as its `first` and ``cursor`` as its `after`. A bad page is
+    /// ``limit`` and ``cursor``. A bad page is
     /// ``FilesPage/refused(_:)``, the form of the text search.
     ///
     /// - Parameter context: The session context of the tool.
@@ -124,8 +124,8 @@ extension SearchFiles {
             return .corrected(FilesToolText.textSearchParametersNeedPattern)
         }
         let arguments = GlobArguments(
-            pattern: glob, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore, first: limit,
-            after: cursor)
+            pattern: glob, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore, limit: limit,
+            cursor: cursor)
         do throws(PageError) {
             try Glob.checkPage(of: arguments)
         } catch {

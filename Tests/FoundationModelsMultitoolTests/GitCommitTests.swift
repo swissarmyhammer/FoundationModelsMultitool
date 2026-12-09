@@ -6,6 +6,7 @@
 // run in parallel safely.
 
 import Foundation
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -36,9 +37,6 @@ struct GitCommitTests {
     /// A text budget, in UTF-16 units, that holds a short commit with one
     /// file and not a text of ``longTextWords`` words.
     private static let smallRoom = 900
-
-    /// The page size of each list that the user decided on 2026-12-07.
-    private static let decidedPageSize = 10
 
     /// The subfolder that the tests use as a root below the work folder.
     private static let rootFolder = "src"
@@ -174,18 +172,18 @@ struct GitCommitTests {
 
     // MARK: - Pages of files
 
-    /// With no limit, the files are a page of 10: the decision of the user of
-    /// 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`). `isCapped` and the
-    /// next cursor say that more files follow.
-    @Test("with no limit the files are a page of 10")
-    func withNoLimitTheFilesAreAPageOfTen() async throws {
-        let repository = try Self.repositoryWithManyFiles(Self.decidedPageSize + 1)
+    /// With no limit, the files are a page of the size of `ListPaging`: the
+    /// decision of the user of 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`).
+    /// `isCapped` and the next cursor say that more files follow.
+    @Test("with no limit the files are a page of the size of ListPaging")
+    func withNoLimitTheFilesAreAPageOfTheSizeOfListPaging() async throws {
+        let repository = try Self.repositoryWithManyFiles(ListPaging.defaultSize + 1)
 
         let result = try await Self.commit(in: GitContext(root: repository.workDirectory))
 
         #expect(result.correction == nil)
         #expect(result.isCapped)
-        #expect(result.files.count == Self.decidedPageSize)
+        #expect(result.files.count == ListPaging.defaultSize)
         #expect(result.nextCursor != nil)
     }
 
@@ -193,12 +191,38 @@ struct GitCommitTests {
     /// file and no next cursor.
     @Test("the largest integer as limit gives each file")
     func theLargestIntegerAsLimitGivesEachFile() async throws {
-        let repository = try Self.repositoryWithManyFiles(Self.decidedPageSize + 1)
+        let repository = try Self.repositoryWithManyFiles(ListPaging.defaultSize + 1)
 
         let result = try await Self.commit(in: GitContext(root: repository.workDirectory), limit: Int.max)
 
-        #expect(result.files.count == Self.decidedPageSize + 1)
+        #expect(result.files.count == ListPaging.defaultSize + 1)
         #expect(result.nextCursor == nil)
+    }
+
+    /// The first page of the files gives the number of files of the commit
+    /// as `total`.
+    @Test("the first page of the files gives the total of the files")
+    func theFirstPageOfTheFilesGivesTheTotalOfTheFiles() async throws {
+        let fileCount = 5
+        let repository = try Self.repositoryWithManyFiles(fileCount)
+
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory), limit: 2)
+
+        #expect(result.total == fileCount)
+    }
+
+    /// The last page of the files gives the same `total` as the first page.
+    @Test("the last page of the files gives the total of the files")
+    func theLastPageOfTheFilesGivesTheTotalOfTheFiles() async throws {
+        let fileCount = 5
+        let repository = try Self.repositoryWithManyFiles(fileCount)
+        let context = GitContext(root: repository.workDirectory)
+        var page = try await Self.commit(in: context, limit: 2)
+        while let cursor = page.nextCursor {
+            page = try await Self.commit(in: context, limit: 2, cursor: cursor)
+        }
+
+        #expect(page.total == fileCount)
     }
 
     /// The pages of the files hold each file one time, in the order of the

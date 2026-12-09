@@ -53,7 +53,8 @@ struct FilesGraphGrepArguments: Codable, Sendable {
     /// Whether the match ignores case, or `nil` for no.
     let caseInsensitive: Bool?
 
-    /// The number of context lines on each side of a match, or `nil` for two.
+    /// The number of context lines on each side of a match, or `nil` for
+    /// none, as in grep.
     let contextLines: Int?
 
     /// The output mode: `content`, `filesWithMatches` or `count`, or `nil`
@@ -78,7 +79,7 @@ extension FilesGraphResolver {
         try guardSearchPath(arguments.path)
         let globArguments = GlobArguments(
             pattern: arguments.pattern, path: arguments.path, caseSensitive: arguments.caseSensitive,
-            respectGitIgnore: arguments.respectGitIgnore, first: arguments.first, after: arguments.after)
+            respectGitIgnore: arguments.respectGitIgnore, limit: arguments.first, cursor: arguments.after)
         try Glob.checkPage(of: globArguments)
         let result = try await Glob(context: context).call(arguments: globArguments)
         try Self.require(no: result.correction)
@@ -253,7 +254,7 @@ extension FilesGraphAPI {
             Argument("type", at: \.type).description("A filter of a known file type, such as swift, py or md.")
             Argument("caseInsensitive", at: \.caseInsensitive).description("Whether the match ignores case.")
             Argument("contextLines", at: \.contextLines)
-                .description("The number of context lines on each side of a match. None: two.")
+                .description("The number of context lines on each side of a match. None: no context line, as in grep.")
             Argument("outputMode", at: \.outputMode)
                 .description("content (the default), filesWithMatches, or count.")
         }

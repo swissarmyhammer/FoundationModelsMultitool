@@ -20,10 +20,11 @@
 // The rows are the lines of one text, not a list. `startLine` and `endLine`
 // select the range, and `limit` is the number of rows, with no maximum. A call
 // in the form of `tools.files.read` works too: `offset` is a name of
-// `startLine` (``Blame/declaredArgumentAliases``). A range with an `endLine` gives each
-// row of the range; a call with neither `endLine` nor `limit` gives
-// ``Blame/defaultLineCount`` rows. When rows of the range follow,
-// `nextStartLine` is the `startLine` of the rest.
+// `startLine` (``Blame/declaredArgumentAliases``). A call with no `limit`
+// gives each row of the range, to the last line when it has no `endLine`, the
+// same as `tools.files.read`: a text is not a list, thus it has no page. When a
+// `limit` stops before the end of the range, `nextStartLine` is the
+// `startLine` of the rest.
 //
 // A blame the verb cannot make stays IN BAND, as a `correction` beside no
 // line. It is never thrown: a bad line range or limit, a path outside the
@@ -64,15 +65,12 @@ struct BlameArguments {
         .minimum(BlameArguments.minimumLine))
     var endLine: Int?
 
-    /// The largest number of rows, or `nil` for each row of a range with an
-    /// end line, else ``Blame/defaultLineCount`` rows.
+    /// The largest number of rows, or `nil` for each row of the range.
     ///
     /// The guide carries ``minimumLimit``, thus a guided generator cannot
     /// write a value that the verb refuses.
     @Guide(
-        description:
-            "The maximum number of rows to return. Omit it to blame each line to endLine, or the default number "
-            + "of lines when endLine is omitted too.",
+        description: "The maximum number of rows to return. Omit it to blame each line of the range.",
         .minimum(BlameArguments.minimumLimit))
     var limit: Int?
 
@@ -187,16 +185,6 @@ enum BlameLineState: String {
 extension Blame {
 
     // MARK: Bounds
-
-    /// The number of rows when the call names neither `endLine` nor `limit`.
-    ///
-    /// No source: commit a5280f62 made the number for the line cap of the
-    /// verb, and names no measurement and no decision. A text is not a list,
-    /// thus the page of 10 of the user decision of 2026-12-07 (card
-    /// `01M988B2M8R3ZCWRV2Z9W21DQJ`) is not for it. The decision of the user
-    /// on the share of the free room of the model for one tool result is
-    /// open (card `01M977X9QNC5DKNCXR9WR2QBRD`).
-    static let defaultLineCount = 1_000
 
     /// The other names of the arguments: `offset` is the name of the first
     /// line in `tools.files.read`, thus a call in that form blames the same
@@ -373,7 +361,7 @@ extension Blame {
             } catch {
                 return pathFailure(failedBlameDescription, path: "\(arguments.path) (\(error))")
             }
-            let shown = window.prefix(rowCount(of: arguments, in: window))
+            let shown = window.prefix(arguments.limit ?? window.count)
             let rows = shown.map { index in
                 row(number: index + 1, text: lines[index], attribution: lineAttributions[index])
             }
@@ -423,18 +411,6 @@ extension Blame {
             }
         }
         return .success(((arguments.startLine ?? 1) - 1)..<(arguments.endLine ?? lineCount))
-    }
-
-    /// The number of rows that the call gives from its window: the `limit`,
-    /// else each row of a range with an `endLine`, else
-    /// ``defaultLineCount`` rows.
-    ///
-    /// - Parameters:
-    ///   - arguments: The arguments of the call.
-    ///   - window: The indices of the lines of the range.
-    /// - Returns: The number of rows, which can be more than the window holds.
-    private static func rowCount(of arguments: BlameArguments, in window: Range<Int>) -> Int {
-        arguments.limit ?? (arguments.endLine == nil ? defaultLineCount : window.count)
     }
 
     /// The row of one line.
@@ -508,9 +484,9 @@ extension Blame {
 /// `untracked`. With a `rev`, each row gives the text of the line at that rev
 /// and the commit that last changed it at or before the commit of the rev; a
 /// later commit and the work folder have no effect. `limit` is the number of
-/// rows; with neither `endLine` nor `limit`, the verb gives
-/// ``defaultLineCount`` rows, and `nextStartLine` names the rest. The path is
-/// bounded
+/// rows; with no `limit`, the verb gives each row of the range, and when a
+/// `limit` stops before the end of the range, `nextStartLine` names the rest.
+/// The path is bounded
 /// through the session's ``PathGuard``. A bad range, a path outside the root,
 /// a missing or binary file, an unknown rev, a file that the commit of the rev
 /// does not hold, a root in no repository, and a failed blame each come back
@@ -530,9 +506,9 @@ struct Blame: Tool {
         no commit holds yet; untracked rows are lines of a file that git does not track. Omit rev \
         to blame the file in the work folder; give rev (a branch, a tag, a sha, or a form such as \
         HEAD~1) to blame the file as that commit holds it, with no commit after it. limit is the \
-        largest number of rows, and a given limit has no upper bound; with neither endLine nor \
-        limit, the result has at most \(Blame.defaultLineCount) rows. offset and limit, as in the read of a file, work too. When \
-        isCapped is true, more rows follow: give nextStartLine as startLine to read them. A bad \
+        largest number of rows, and a given limit has no upper bound; omit it to blame each line \
+        of the range. offset and limit, as in the read of a file, work too. When isCapped is \
+        true, more rows follow: give nextStartLine as startLine to read them. A bad \
         range or limit, a path outside the session root, a missing or binary file, an unknown \
         rev, a file that the commit of the rev does not hold, and a root in no git repository \
         each come back as a correction rather than as an error — read it, correct the call, and \
