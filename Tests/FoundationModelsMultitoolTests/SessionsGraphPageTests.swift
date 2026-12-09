@@ -410,7 +410,7 @@ struct SessionsGraphPageTests {
             "{ sessions(limit: \(Self.onePage), cursor: \"\(cursor)\") { nodes { id } endCursor } }", on: graph)
 
         let page = try reply.object("sessions")
-        #expect(try #require(page["nodes"] as? [[String: Any]]).compactMap { $0["id"] as? String } == [registered[1]])
+        #expect(try #require(page["nodes"] as? [[String: Any]]).compactMap { $0["id"] as? String } == [registered[Self.onePage]])
         #expect(reply.rewrote("limit", to: "first"))
         #expect(reply.rewrote("cursor", to: "after"))
         #expect(reply.rewrote("nodes", to: "items"))
