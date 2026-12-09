@@ -265,8 +265,14 @@ struct LiveCatalogTests {
     }
 
     /// A disconnect that comes while a re-list waits for its answer ends that
-    /// re-list, and a notification on the next connection starts a re-list
-    /// of its own, which reads the tools of the new server.
+    /// re-list and clears its state at once, and a notification on the next
+    /// connection starts a re-list of its own, which reads the tools of the
+    /// new server.
+    ///
+    /// A guard, not a red test of the old code: the SDK fails the pending
+    /// request at the disconnect, thus the old watcher also ended, and only
+    /// the order in which the actor runs the steps differed. No seam of a test
+    /// sets that order.
     @Test func aNotificationAfterADisconnectDuringAReListGetsItsOwnReList() async throws {
         let first = await Self.scriptedServerWithInitialTool()
         let second = await Self.scriptedServerWithInitialTool()
@@ -284,6 +290,8 @@ struct LiveCatalogTests {
                 }
                 await listAsked.wait()
                 await server.disconnect()
+                #expect(await server.coalescingTask == nil)
+                #expect(await !server.isCoalescingToolListChanged)
                 try await server.connect(
                     via: try await MCPTestSupport.clientTransport(serving: second, over: .inMemory))
                 await second.addTool(ScriptedServer.echoTool(named: Self.addedToolName))
