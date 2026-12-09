@@ -229,17 +229,29 @@ struct SessionsEmptyTrashTests {
         #expect(try await setup.has(setup.live.id))
     }
 
-    @Test("emptyTrash takes id as an alias of ids", arguments: ["ids", "id"])
-    func theMutationTakesTheIDs(_ name: String) async throws {
+    @Test("emptyTrash takes ids")
+    func theMutationTakesTheIDs() async throws {
         let setup = Setup()
         try await setup.trashTwo()
 
         let reply = try await setup.run(
-            "mutation { emptyTrash(input: {\(name): [\"\(setup.first.id.ulidString)\"]}) { count ids } }")
+            "mutation { emptyTrash(input: {ids: [\"\(setup.first.id.ulidString)\"]}) { count ids } }")
         let payload = try reply.object("emptyTrash")
 
         #expect(payload["ids"] as? [String] == [setup.first.id.ulidString], "errors: \(reply.messages)")
         #expect(try await setup.has(setup.second.id))
+    }
+
+    @Test("emptyTrash refuses id with a correction that names ids, and deletes nothing")
+    func theMutationRefusesID() async throws {
+        let setup = Setup()
+        try await setup.trashTwo()
+
+        let reply = try await setup.run(
+            "mutation { emptyTrash(input: {id: [\"\(setup.first.id.ulidString)\"]}) { count ids } }")
+
+        #expect(reply.refusesWrongName(correctingTo: "ids"), "errors: \(reply.messages)")
+        #expect(try await setup.has(setup.first.id))
     }
 
     @Test("emptyTrash with the id of a session that is not in the Trash gives NOT_IN_TRASH with the text of the tool")

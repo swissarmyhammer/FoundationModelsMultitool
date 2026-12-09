@@ -728,9 +728,9 @@ struct SessionsPageSizeTests {
         EndpointList(document: { id, count in "{ inbox(sessionId: \"\(id)\" \(count)) { id } }" }, path: ["inbox"]),
         EndpointList(
             document: { _, count in
-                "{ externalSessions(automated: false \(count)) { items { sourceId } nextCursor } }"
+                "{ externalSessions(automated: false \(count)) { sessions { sourceId } nextCursor } }"
             },
-            count: "first", path: ["externalSessions", "items"], cursor: "nextCursor"),
+            count: "first", path: ["externalSessions", "sessions"], cursor: "nextCursor"),
         EndpointList(
             document: { id, count in
                 "{ session(id: \"\(id)\") { messages(offset: 1 \(count)) { messages { number } nextOffset } } }"

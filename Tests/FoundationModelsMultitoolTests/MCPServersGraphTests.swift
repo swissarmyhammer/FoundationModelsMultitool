@@ -133,9 +133,9 @@ struct MCPServersGraphTests {
     func mcpServerGivesOneServer() async throws {
         let setup = Setup()
 
-        let known = try await GraphQLReply.run("{ mcpServer(name: \"linear\") { name url } }", on: setup.graph).object(
+        let known = try await GraphQLReply.run("{ mcpServer(id: \"linear\") { name url } }", on: setup.graph).object(
             "mcpServer")
-        let unknown = try await GraphQLReply.run("{ mcpServer(name: \"absent\") { name } }", on: setup.graph)
+        let unknown = try await GraphQLReply.run("{ mcpServer(id: \"absent\") { name } }", on: setup.graph)
 
         #expect(known["url"] as? String == "https://mcp.linear.app/mcp")
         #expect(unknown.isNull("mcpServer"))
@@ -148,7 +148,7 @@ struct MCPServersGraphTests {
         let setup = Setup([])
 
         let reply = try await GraphQLReply.run(
-            "mutation { addMCPServer(input: {name: \"remote\", url: \"https://example.com/mcp\", "
+            "mutation { addMCPServer(input: {id: \"remote\", url: \"https://example.com/mcp\", "
                 + "headerSecrets: [{name: \"Authorization\", value: \"\(Self.token)\"}]}) \(Self.selection) }",
             on: setup.graph)
         let stored = String(decoding: try JSONEncoder().encode(try await setup.storage.loadServers()), as: UTF8.self)
@@ -165,12 +165,12 @@ struct MCPServersGraphTests {
         let setup = Setup()
 
         let update = try await GraphQLReply.run(
-            "mutation { updateMCPServer(input: {name: \"github\", newName: \"gh\", args: [\"--verbose\"]}) "
+            "mutation { updateMCPServer(input: {id: \"github\", newName: \"gh\", args: [\"--verbose\"]}) "
                 + "{ name args } }", on: setup.graph)
         let enable = try await GraphQLReply.run(
             "mutation { updateMCPServer(input: {id: \"linear\", enabled: true}) { enabled } }", on: setup.graph)
         let trash = try await GraphQLReply.run(
-            "mutation { trashMCPServer(input: {name: \"gh\"}) { id trashID } }", on: setup.graph)
+            "mutation { trashMCPServer(input: {id: \"gh\"}) { id trashID } }", on: setup.graph)
 
         #expect(try update.object("updateMCPServer")["args"] as? [String] == ["--verbose"])
         #expect(try enable.object("updateMCPServer")["enabled"] as? Bool == true)
@@ -195,29 +195,29 @@ struct MCPServersGraphTests {
     static let refusalCases: [RefusalCase] = [
         RefusalCase(
             testDescription: "a duplicate name",
-            document: "mutation { addMCPServer(input: {name: \"github\", command: \"/bin/x\"}) { name } }",
+            document: "mutation { addMCPServer(input: {id: \"github\", command: \"/bin/x\"}) { name } }",
             code: "MCP_SERVER_EXISTS"),
         RefusalCase(
             testDescription: "a reserved name",
-            document: "mutation { addMCPServer(input: {name: \"files\", command: \"/bin/x\"}) { name } }",
+            document: "mutation { addMCPServer(input: {id: \"files\", command: \"/bin/x\"}) { name } }",
             code: "INVALID_MCP_SERVER"),
         RefusalCase(
             testDescription: "a relative command",
-            document: "mutation { addMCPServer(input: {name: \"local\", command: \"npx\"}) { name } }",
+            document: "mutation { addMCPServer(input: {id: \"local\", command: \"npx\"}) { name } }",
             code: "INVALID_MCP_SERVER"),
         RefusalCase(
             testDescription: "a command and a url",
-            document: "mutation { addMCPServer(input: {name: \"x\", command: \"/bin/x\", url: \"https://a.b\"}) "
+            document: "mutation { addMCPServer(input: {id: \"x\", command: \"/bin/x\", url: \"https://a.b\"}) "
                 + "{ name } }",
             code: "INVALID_MCP_SERVER"),
         RefusalCase(
             testDescription: "a literal header",
-            document: "mutation { addMCPServer(input: {name: \"x\", url: \"https://a.b\", "
+            document: "mutation { addMCPServer(input: {id: \"x\", url: \"https://a.b\", "
                 + "headers: [{name: \"Authorization\", value: \"abc\"}]}) { name } }",
             code: "INVALID_MCP_SERVER"),
         RefusalCase(
             testDescription: "an unknown server",
-            document: "mutation { trashMCPServer(input: {name: \"absent\"}) { id } }",
+            document: "mutation { trashMCPServer(input: {id: \"absent\"}) { id } }",
             code: "NOT_FOUND"),
     ]
 

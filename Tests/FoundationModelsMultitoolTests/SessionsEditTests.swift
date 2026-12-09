@@ -102,7 +102,8 @@ struct SessionsEditTests {
         /// The fields of the edit.
         let edit: @Sendable () -> Fields
 
-        /// The mutation of the operation or of the alias.
+        /// The mutation of the operation. `rename session` has no mutation of
+        /// its own: a document is strict, so its mutation is `updateSession`.
         let mutation: String
 
         /// The input fields of `updateSession`, with no `id`.
@@ -120,7 +121,7 @@ struct SessionsEditTests {
     static let equalCases = [
         EqualCase(
             op: "rename session", fields: { [("title", newTitle)] }, edit: { [("title", newTitle)] },
-            mutation: "renameSession(input: {id: $id, title: \"\(newTitle)\"})", editInput: "title: \"\(newTitle)\""),
+            mutation: "updateSession(input: {id: $id, title: \"\(newTitle)\"})", editInput: "title: \"\(newTitle)\""),
         EqualCase(
             op: "tag session", fields: { [("tags", ["new"])] }, edit: { [("addTags", ["new"])] },
             mutation: "tagSession(input: {id: $id, tags: [\"new\"]})", editInput: "addTags: [\"new\"]"),

@@ -605,19 +605,16 @@ struct SessionsGraphMessagePageTests {
 
     // MARK: - The names
 
-    @Test("messages takes session for sessionId and cursor for after, as the other fields of the noun do")
-    func messagesTakesTheAliasesOfTheNoun() async throws {
+    @Test("messages refuses session with a correction that names sessionId")
+    func messagesRefusesTheAliasOfTheNoun() async throws {
         let directory = Self.fixedClockDirectory()
-        let (session, sent) = try await Self.sessionWithMessages(in: directory)
-        let endpoint = SessionsGraph.endpoint(of: directory)
-        let cursor = try #require(try await Self.page(of: session, first: Self.pageSize, on: endpoint).nextCursor)
+        let (session, _) = try await Self.sessionWithMessages(in: directory)
 
         let reply = try await GraphQLReply.run(
-            #"{ \#(Self.field)(session: "\#(session.ulidString)", cursor: "\#(cursor)") { items { id } } }"#,
-            on: endpoint)
+            #"{ \#(Self.field)(session: "\#(session.ulidString)") { items { id } } }"#,
+            on: SessionsGraph.endpoint(of: directory))
 
-        let ids = (try reply.object(Self.field)["items"] as? [[String: Any]])?.compactMap { $0["id"] as? String }
-        #expect(ids == Array(sent.dropFirst(Self.pageSize)), "errors: \(reply.messages)")
+        #expect(reply.refusesWrongName(correctingTo: "sessionId"), "errors: \(reply.messages)")
     }
 
     @Test("the filter key from does not find a sending session that the viewer cannot see")

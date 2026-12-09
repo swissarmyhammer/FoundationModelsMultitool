@@ -185,12 +185,15 @@ struct SessionsGroupCompositionTests {
         #expect(summary.trashedAt == nil)
     }
 
-    @Test("the correction of sessions { listSessions } names list")
+    @Test("the correction of sessions { listSessions } names list among the fields of the group")
     func listSessionsCorrectionNamesList() async throws {
         let response = try await ComposedGraphQLReleaseTests.run(
             "{ sessions { listSessions { items { id } } } }", on: try Setup().composed())
 
-        #expect(response.firstCorrection?.contains(#"Did you mean "list"?"#) == true)
+        let realNames = response.firstCorrection?.components(separatedBy: "are: ").last?
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".")).components(separatedBy: ", ")
+
+        #expect(realNames?.contains("list") == true, "correction was: \(response.firstCorrection ?? "none")")
     }
 
     @Test("sessions { trash }, the exact name, trashes the session")
@@ -200,7 +203,9 @@ struct SessionsGroupCompositionTests {
         let response = try await ComposedGraphQLReleaseTests.run(
             #"mutation { sessions { trash(input: {id: "\#(setup.id)"}) { id } } }"#, on: try setup.composed())
 
-        #expect(Self.group(of: response)?.dictionary?["trash"]?.dictionary?["id"]?.string == setup.id)
+        #expect(
+            Self.group(of: response)?.dictionary?["trash"]?.dictionary?["id"]?.string == setup.id,
+            "errors: \(response.errors ?? [])")
     }
 
     @Test("a refused near-miss name gives no extensions.rewrites")

@@ -129,9 +129,13 @@ struct FilesConformanceTests {
     /// 01M9B5X64DK068DCEC7DGYHW6Q) makes: `Query.file`, `addFile` and
     /// `updateFile` take the `id` of the group form, and the old verbs `read`,
     /// `write` and `edit` keep `path`, `offset` and `limit` until they go at
-    /// step 5. Only these exact texts are known: each other problem fails the
-    /// test, and the known issue fails when the verbs go.
+    /// step 5. `removeFile` keeps `path` too: the alias `id` of `path` went
+    /// with the strict GraphQL document (Extras SHARED-SURFACES, "GraphQL is
+    /// strict"), so its input has no field `id`. Only these exact texts are
+    /// known: each other problem fails the test, and the known issue fails
+    /// when the verbs go.
     private static let verbProblems: Set = [
+        "The field Mutation.removeFile has no input field id.",
         "The parameter limit of show file has no argument of the same name in Query.file.",
         "The parameter offset of show file has no argument of the same name in Query.file.",
         "The parameter path of show file has no argument of the same name in Query.file.",

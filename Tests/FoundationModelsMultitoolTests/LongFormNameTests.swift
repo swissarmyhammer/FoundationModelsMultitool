@@ -53,8 +53,8 @@ struct LongFormNameTests {
         let response = try await response(Self.longFormMutation)
 
         #expect(
-            response.firstMessage?.contains(#"Did you mean "\#(CompositionGroups.pinField)""#) == true,
-            "message was: \(response.firstMessage ?? "none")")
+            response.firstCorrection?.contains(#"Did you mean "\#(CompositionGroups.pinField)""#) == true,
+            "correction was: \(response.firstCorrection ?? "none")")
     }
 
     @Test("the short name of a declared extra field runs its package field")

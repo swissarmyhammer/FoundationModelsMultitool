@@ -426,10 +426,12 @@ struct FilesGraphFolderTests {
 
     // MARK: - The names
 
-    @Test("files takes each alias of path from the table", arguments: FileNames.file.parameters[FileNames.key] ?? [])
-    func filesTakesEachAliasOfThePath(_ alias: String) async throws {
+    @Test(
+        "files refuses each alias of path in the table of the tool with a correction that names path",
+        arguments: FileNames.file.parameters[FileNames.key] ?? [])
+    func filesRefusesEachAliasOfThePath(_ alias: String) async throws {
         let reply = try await Self.sourceTree().run("{ files(\(alias): \"Sources/App\") { items { path } } }")
 
-        #expect(try Self.items(of: reply).compactMap { $0["path"] as? String } == ["Sources/App/main.swift"])
+        #expect(reply.refusesWrongName(correctingTo: FileNames.key), "errors: \(reply.messages)")
     }
 }

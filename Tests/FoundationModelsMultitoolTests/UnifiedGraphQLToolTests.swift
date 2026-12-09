@@ -164,11 +164,13 @@ struct UnifiedGraphQLToolTests {
         #expect(response.firstCode == GraphQLToolkitError.graphQLValidationFailed(detail: "").code)
     }
 
-    @Test("the error of a wrong field of a group names the near fields")
-    func wrongFieldNamesTheNearFields() async throws {
+    @Test("the correction of a wrong field of a group names the real fields of the group")
+    func wrongFieldNamesTheRealFields() async throws {
         let response = try await call("{ notes { listEverything(first: 1) { items { id } } } }")
 
-        #expect(response.firstMessage?.contains(#"Did you mean "list"?"#) == true)
+        #expect(
+            response.firstCorrection?.contains("The fields of NotesQuery are: ") == true,
+            "correction was: \(response.firstCorrection ?? "none")")
     }
 
     // MARK: - The tool context

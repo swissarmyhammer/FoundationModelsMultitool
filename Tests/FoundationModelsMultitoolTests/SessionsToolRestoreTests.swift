@@ -275,10 +275,27 @@ struct SessionsToolRestoreTests {
         #expect(try await Fixtures.summary(of: target.id, in: directory).state == .trashed)
     }
 
-    @Test("restoreSession and its aliases untrashSession and putBackSession restore the session", arguments: [
-        "restoreSession", "untrashSession", "putBackSession",
-    ])
-    func theMutationRestoresTheSession(_ field: String) async throws {
+    @Test(
+        "untrashSession and putBackSession are refused with a correction that names restoreSession",
+        arguments: ["untrashSession", "putBackSession"])
+    func theOldNamesOfTheMutationAreRefused(_ field: String) async throws {
+        let directory = InMemorySessionDirectory()
+        let target = Fixtures.summary(folder: Self.otherFolder)
+        directory.register(target)
+        try await Self.trash([target], in: directory)
+
+        let reply = try await Fixtures.asCaller(in: directory) { _ in
+            try await GraphQLReply.run(
+                "mutation { \(field)(input: {id: \"\(target.id.ulidString)\"}) { id } }",
+                on: SessionsGraph.endpoint(of: directory))
+        }
+
+        #expect(reply.refusesWrongName(correctingTo: "restoreSession"), "errors: \(reply.messages)")
+    }
+
+    @Test("restoreSession restores the session")
+    func theMutationRestoresTheSession() async throws {
+        let field = "restoreSession"
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(folder: Self.otherFolder)
         directory.register(target)

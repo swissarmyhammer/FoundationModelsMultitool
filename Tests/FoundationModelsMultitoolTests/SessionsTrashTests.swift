@@ -169,11 +169,12 @@ struct SessionsTrashTests {
         #expect(try trashed.answer.object("session")["uncovered"] is NSNull)
     }
 
-    @Test("removeSession, an alias of trashSession from the shared Trash table, moves the session to the Trash")
-    func removeSessionIsAnAliasOfTrashSession() async throws {
-        let trashed = try await Self.session { try await Self.mutate("removeSession", Self.targetID, on: $0) }
+    @Test("removeSession is refused with a correction that names trashSession, and the session stays out of the Trash")
+    func removeSessionIsRefused() async throws {
+        let removed = try await Self.session { try await Self.mutate("removeSession", Self.targetID, on: $0) }
 
-        #expect(trashed.session.state == .trashed, "codes: \(trashed.answer.codes)")
+        #expect(removed.answer.refusesWrongName(correctingTo: "trashSession"), "codes: \(removed.answer.codes)")
+        #expect(removed.session.state == .idle)
     }
 
     @Test("archiveSession is no field of the endpoint: the session stays out of the Trash")
