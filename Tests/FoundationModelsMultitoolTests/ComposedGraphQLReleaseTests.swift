@@ -332,6 +332,11 @@ struct ClosingEndpoint: GraphQLEndpoint {
         base.schema
     }
 
+    /// The marks of the base endpoint, so that the gate sees the operation of each mutation of the base.
+    var fieldMarks: GraphQLFieldMarks {
+        base.fieldMarks
+    }
+
     /// Runs the document on the base endpoint, then closes the composed endpoint.
     func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
