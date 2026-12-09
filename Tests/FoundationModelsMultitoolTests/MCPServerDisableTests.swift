@@ -46,7 +46,7 @@ struct MCPServerDisableTests {
 
     /// The count of names that one new connect gives on the changes of the
     /// port: its start and its end.
-    private static let startAndEnd = 2
+    static let startAndEnd = 2
 
     /// The count of tasks of a new connect that one enable starts.
     static let oneTask = 1
@@ -296,7 +296,7 @@ struct MCPServerDisableTests {
     /// - Parameters:
     ///   - changes: The changes of the port.
     ///   - count: The count of names to wait for.
-    private static func waitFor(_ count: Int, of changes: AsyncStream<String>) async {
+    static func waitFor(_ count: Int, of changes: AsyncStream<String>) async {
         var iterator = changes.makeAsyncIterator()
         for _ in 0..<count {
             if await iterator.next() == nil {

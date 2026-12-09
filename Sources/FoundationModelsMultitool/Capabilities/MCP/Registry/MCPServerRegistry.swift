@@ -403,7 +403,10 @@ public actor MCPServerRegistry {
     /// (``MCPServerConnections/reconnect(_:)``), also for a server that is
     /// on. A change with `enabled` false disconnects the server in each live
     /// session that has it, and returns when each connection is closed
-    /// (``MCPServerConnections/disconnect(_:)``). The live sessions know the
+    /// (``MCPServerConnections/disconnect(_:refusing:)``). A change of the
+    /// transport, or a reference of a new secret value, gives the new
+    /// settings to each live session first
+    /// (``MCPServerConnections/edit(_:to:)``). The live sessions know the
     /// server by the name that it had before the change.
     ///
     /// - Parameters:
@@ -441,6 +444,9 @@ public actor MCPServerRegistry {
             servers[index] = changed
             try await storage.saveServers(servers)
             publish(.updated(changed, previousName: name))
+        }
+        if changed.transport != old.transport || !references.isEmpty {
+            await connections.edit(name, to: changed)
         }
         switch update.enabled {
         case true?:

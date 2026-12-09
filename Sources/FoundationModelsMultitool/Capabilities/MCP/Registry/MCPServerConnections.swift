@@ -1,6 +1,7 @@
 // `MCPServerConnections` — the port through which the `mcpServers` tool and
 // endpoint read the live connections of a server in the sessions of the host,
-// start a new connect, and disconnect a server that the user turned off. The
+// start a new connect, disconnect a server that the user turned off or moved
+// to the Trash, and give the new settings of an edited server. The
 // host supplies it: each session of ACPAgent connects its own servers.
 // `MCPSessionConnections` is the live port of this package, to which a host
 // attaches the servers of each session. `NoMCPServerConnections` is the port
@@ -30,6 +31,11 @@ public struct MCPServerConnection: Equatable, Sendable {
 }
 
 /// The live connections of the MCP servers in the sessions of the host.
+///
+/// No requirement has a default. A disable, a trash, a restore and an edit
+/// each end a connection that must not stay, so a port that compiles with no
+/// implementation of one of them could keep a server connected that the user
+/// turned off, or connected with its old secret.
 public protocol MCPServerConnections: Sendable {
     /// The connections of one server, one for each live session that has it.
     ///
@@ -89,35 +95,22 @@ public protocol MCPServerConnections: Sendable {
     ///   - trashID: The trash id of the restored record.
     ///   - enabled: The switch of the server.
     func restore(_ server: String, trashID: String, enabled: Bool) async
-}
 
-extension MCPServerConnections {
-    /// Disconnects the server as a disable does. A port that keeps no
-    /// servers of a trash gets this.
+    /// Gives the new settings of one server to each live session that has
+    /// it, after a change of its transport (the url, the headers, the
+    /// command, the args or the env) or of the value of one of its secrets.
+    ///
+    /// After the call, no connection and no new connect of the server in a
+    /// live session uses the old settings, and the port keeps no object that
+    /// holds them, for example the old secret. A server that is on connects
+    /// again with the new settings, and a later enable of a server that is
+    /// off connects it with the new settings.
     ///
     /// - Parameters:
-    ///   - server: The name of the server in the live sessions.
-    ///   - trashID: The trash id of the record of the trash.
-    ///   - refusal: The refusal of a later call.
-    public func trash(_ server: String, trashID: String, refusing refusal: MCPServerDisabledRefusal) async {
-        await disconnect(server, refusing: refusal)
-    }
-
-    /// Puts back one server after a restore: a new connect when it is on,
-    /// and the disconnect of a disable when it is off. A port that keeps no
-    /// servers of a trash gets this.
-    ///
-    /// - Parameters:
-    ///   - server: The name of the server.
-    ///   - trashID: The trash id of the restored record.
-    ///   - enabled: The switch of the server.
-    public func restore(_ server: String, trashID: String, enabled: Bool) async {
-        if enabled {
-            await reconnect(server)
-        } else {
-            await disconnect(server, refusing: MCPServerDisabledRefusal(server: server))
-        }
-    }
+    ///   - server: The name of the server in the live sessions: its name
+    ///     before the change.
+    ///   - entry: The server after the change.
+    func edit(_ server: String, to entry: MCPServerEntry) async
 }
 
 /// The port of a host with no live session: no connection, no change.
@@ -151,4 +144,27 @@ public struct NoMCPServerConnections: MCPServerConnections {
     ///   - server: The name of the server.
     ///   - refusal: The refusal of a later call.
     public func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async {}
+
+    /// Does nothing: no session has a connection.
+    ///
+    /// - Parameters:
+    ///   - server: The name of the server.
+    ///   - trashID: The trash id of the record of the trash.
+    ///   - refusal: The refusal of a later call.
+    public func trash(_ server: String, trashID: String, refusing refusal: MCPServerDisabledRefusal) async {}
+
+    /// Does nothing: no session has a connection.
+    ///
+    /// - Parameters:
+    ///   - server: The name of the server.
+    ///   - trashID: The trash id of the restored record.
+    ///   - enabled: The switch of the server.
+    public func restore(_ server: String, trashID: String, enabled: Bool) async {}
+
+    /// Does nothing: no session has a connection.
+    ///
+    /// - Parameters:
+    ///   - server: The name of the server.
+    ///   - entry: The server after the change.
+    public func edit(_ server: String, to entry: MCPServerEntry) async {}
 }

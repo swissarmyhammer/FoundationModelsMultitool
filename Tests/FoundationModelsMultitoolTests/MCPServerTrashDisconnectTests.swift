@@ -69,7 +69,7 @@ struct MCPServerTrashDisconnectTests {
     /// A client transport that holds the secret of its server, as the
     /// transport of an http server holds the value of a header. It opens
     /// ``released`` at its deinit: then no object holds it, nor its secret.
-    private actor SecretHoldingTransport: WrappingTransport {
+    actor SecretHoldingTransport: WrappingTransport {
         /// The transport every operation delegates to.
         let wrapped: any Transport
 

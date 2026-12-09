@@ -414,6 +414,17 @@ extension MCPServer {
         offRefusal = refusal
     }
 
+    /// Replaces the factory that a later ``reconnect()`` calls, with no
+    /// connect and no teardown: for example after an edit of the settings of
+    /// the server. This actor then keeps no reference to the old factory, nor
+    /// to an object that it holds, for example an old secret.
+    ///
+    /// - Parameter factory: The new factory, or `nil` for none: a later
+    ///   ``reconnect()`` then throws ``MCPServerError/neverConnected``.
+    func replaceTransportFactory(with factory: TransportFactory?) {
+        transportFactory = factory
+    }
+
     /// Whether the user turned this server off: it is `.disconnected` by a
     /// ``disconnect(refusing:)``, and no connect started after it.
     var isTurnedOff: Bool {

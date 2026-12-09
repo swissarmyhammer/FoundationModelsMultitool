@@ -122,6 +122,28 @@ struct MCPServersCatalogTests {
         func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async {
             disconnects.withLock { $0.append((server, refusal)) }
         }
+
+        /// The server name and the new entry of each edit, in order.
+        private let edits = Mutex<[(server: String, entry: MCPServerEntry)]>([])
+
+        /// The new entry of each edit.
+        var editedEntries: [MCPServerEntry] {
+            edits.withLock { $0.map(\.entry) }
+        }
+
+        /// The server name of each edit.
+        var editedServers: [String] {
+            edits.withLock { $0.map(\.server) }
+        }
+
+        /// Records the edit.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server in the sessions.
+        ///   - entry: The server after the change.
+        func edit(_ server: String, to entry: MCPServerEntry) async {
+            edits.withLock { $0.append((server, entry)) }
+        }
     }
 
     /// The session of the fixed connections.

@@ -680,6 +680,18 @@ endpoint takes the name of each field alone:
   has no connection here, a running session keeps its connections, and the
   answer of a switch says that the change applies to the sessions that start
   after it.
+- With a port of live sessions, an edit of the settings of a server (the url,
+  the headers, the command, the args, the env, or a new value of a secret)
+  gives the new settings to each running session that had the server
+  (`MCPServerConnections.edit(_:to:)`). A server that is on makes a new connect
+  with them at once, and the old connection closes. A server that is off keeps
+  them, and an enable connects it with them, never with the old address, the
+  old program or the old secret. No live object keeps the old settings. The
+  host gives `MCPSessionConnections(logger:transports:)` the maker of a
+  transport factory from an entry, because the host resolves each `keychain:`
+  reference. A port with no maker cannot connect with the new settings: an
+  edit closes the connection of each session and forgets the old settings,
+  and the server comes back in a new session.
 - Each item has `connections`: one row for each live session that has the server,
   with `sessionId`, `state` (`CONNECTING`, `READY`, `DISCONNECTED` or `FAULTED`)
   and the `reason` of a fault.

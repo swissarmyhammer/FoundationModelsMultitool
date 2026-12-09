@@ -269,6 +269,24 @@ struct MCPServersToolTests {
         #expect(on.hasSuffix(MCPServersToolText.connectsAgain), "output was: \(on)")
     }
 
+    @Test("with a port of live sessions, an edit of the args says that a running session gets the new settings")
+    func anEditOfTheArgsWithAPortSaysNewSettings() async throws {
+        let setup = try Setup(connections: MCPSessionConnections())
+
+        let edited = try await setup.call("edit mcp server", [("name", "github"), ("args", ["--verbose"])])
+
+        #expect(edited.hasSuffix(MCPServersToolText.newSettingsNow), "output was: \(edited)")
+    }
+
+    @Test("with a port of live sessions, an edit of the tags alone says that the change applies to later sessions")
+    func anEditOfTheTagsWithAPortSaysNextSession() async throws {
+        let setup = try Setup(connections: MCPSessionConnections())
+
+        let edited = try await setup.call("edit mcp server", [("name", "github"), ("addTags", ["work"])])
+
+        #expect(edited.hasSuffix(MCPServersToolText.nextSession), "output was: \(edited)")
+    }
+
     @Test("delete and get are aliases of trash and show")
     func theVerbAliases() async throws {
         let setup = try Setup()

@@ -408,8 +408,11 @@ extension EditMCPServer {
                 try await context.requireApproval(MCPServersToolText.approval(changing: id, to: changed))
             }
             let references = try await context.registry.requestSecrets(keys, server: changed.name)
+            let before = try await context.registry.server(named: id)
             let saved = try await context.registry.update(named: id, with: update, references: references)
-            return "Changed MCP server \(MCPServersToolText.line(saved))\n\(MCPServersToolText.applies(enabled: enabled, in: context.registry))"
+            let newSettings = saved.transport != before?.transport || !references.isEmpty
+            let applies = MCPServersToolText.applies(enabled: enabled, newSettings: newSettings, in: context.registry)
+            return "Changed MCP server \(MCPServersToolText.line(saved))\n\(applies)"
         }
     }
 }
@@ -655,19 +658,33 @@ enum MCPServersToolText {
         a new connect; when the connect succeeds, its tools come back at the next message.
         """
 
+    /// What an edit of the settings of a server does now: each running
+    /// session that has the server gets the new settings.
+    static let newSettingsNow = """
+        Each session that starts after the change has the new settings. A session that runs now and had the server \
+        gets them too: when the server is on, it makes a new connect with them now; when the server is off, an enable \
+        connects it with them.
+        """
+
     /// The text of what a change applies to, after the switch of the change
     /// and the port of the registry.
     ///
     /// - Parameters:
     ///   - enabled: The new switch, or `nil` when the change does not give
     ///     one.
+    ///   - newSettings: True when the change gives the server new settings:
+    ///     a new transport or a new secret value. The default is false.
     ///   - registry: The registry, whose port tells if a switch changes the
     ///     sessions that run now.
-    /// - Returns: ``disconnectsNow`` for false and ``connectsAgain`` for true
-    ///   with a port of live sessions, and ``nextSession`` else.
-    static func applies(enabled: Bool?, in registry: MCPServerRegistry) -> String {
-        guard registry.hasLiveSessions, let enabled else {
+    /// - Returns: With a port of live sessions: ``disconnectsNow`` for false,
+    ///   ``connectsAgain`` for true, and ``newSettingsNow`` for new settings
+    ///   with no switch. ``nextSession`` else.
+    static func applies(enabled: Bool?, newSettings: Bool = false, in registry: MCPServerRegistry) -> String {
+        guard registry.hasLiveSessions else {
             return nextSession
+        }
+        guard let enabled else {
+            return newSettings ? newSettingsNow : nextSession
         }
         return enabled ? connectsAgain : disconnectsNow
     }

@@ -89,12 +89,20 @@ enum MCPTestSupport {
     /// Starts `loopback`, and returns the client end of it, ready for a
     /// connect — the one `.http` transport of the suites.
     ///
-    /// - Parameter loopback: The loopback to start. The `disconnect()` of the
-    ///   returned transport stops it.
+    /// - Parameters:
+    ///   - loopback: The loopback to start. The `disconnect()` of the
+    ///     returned transport stops it.
+    ///   - headers: The headers that the client sends with each request, as
+    ///     the `httpAdditionalHeaders` of its session. The default is none.
     /// - Returns: The client end of `loopback`.
     /// - Throws: What `LoopbackHTTPServer.start()` throws.
-    static func clientTransport(over loopback: LoopbackHTTPServer) async throws -> LoopbackClosingTransport {
+    static func clientTransport(
+        over loopback: LoopbackHTTPServer, headers: [String: String] = [:]
+    ) async throws -> LoopbackClosingTransport {
         let (endpoint, configuration) = try await loopback.start()
+        if !headers.isEmpty {
+            configuration.httpAdditionalHeaders = headers
+        }
         return LoopbackClosingTransport(
             wrapping: HTTPClientTransport(endpoint: endpoint, configuration: configuration),
             stopping: loopback)
