@@ -913,7 +913,7 @@ The parameters have these aliases, in the tool and in the endpoint:
 | a session | `replace` | `overwrite` |
 | `add session` | `message` | `firstMessage`, `prompt`, `text` |
 | `fork session` | `message` | `firstPrompt`, `prompt`, `text` |
-| `search sessions` | `archived` | `includeArchived` |
+| `search sessions` | `trashed` | `includeTrashed` |
 | `empty trash` | `ids` | `id` |
 | a message | `to` | `address`, `target`, `recipient` |
 | a message | `message` | `text`, `content`, `body` |

@@ -40,7 +40,7 @@ import Synchronization
 ///   `messages(offset:entry:limit:thoughts:)` gives one page of the messages of
 ///   its transcript, with the rules of the `read session` op of the tool;
 ///   with no message source it gives `MISSING_MESSAGE_SOURCE`.
-/// - `Query.searchSessions(query:folder:session:archived:first:after:)` gives
+/// - `Query.searchSessions(query:filter:folder:session:trashed:first:after:)` gives
 ///   the sessions whose transcripts match a query, each with its `Session`
 ///   from the directory and its hits (D207 (h)). A result has no score: the
 ///   place of a result in its group (the preferred folder, then the others)
@@ -156,7 +156,7 @@ public final class SessionsGraph: GraphQLEndpoint {
                 "skippedRecordCount": ["skipped_record_count", "skipped"],
             ],
             "SessionPage": ["items": ["nodes"], "nextCursor": ["endCursor"]],
-            "SessionSearchConnection": ["results": ["items", "nodes", "sessions"], "nextCursor": ["endCursor"]],
+            "SessionSearchConnection": ["items": ["nodes"], "nextCursor": ["endCursor"]],
             "SessionSearchHit": ["at": ["date"]],
             "TranscriptMessagePage": ["messages": ["items", "nodes"]],
             "TranscriptMessage": ["at": ["date"]],
@@ -221,7 +221,16 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// aliases `sessionsPage` and `pagedSessions`, and the input object
     /// `SessionFilter` are gone, and `SessionPage.sessions` is
     /// `SessionPage.items`.
-    public let version = "5"
+    ///
+    /// Version 6 has the page standard of Extras for `searchSessions` and the
+    /// Trash names of its search: it takes `filter`, a query that only tests;
+    /// `first` has the default 10 in place of 20 and gives `INVALID_PAGE_SIZE`
+    /// below 1; `SessionSearchConnection.results` is
+    /// `SessionSearchConnection.items`, with no alias `results`; the argument
+    /// `archived` is `trashed` (alias `includeTrashed`), and the query token
+    /// `is:archived` is `is:trashed`, with no alias. A query that names
+    /// `archived` gives that key in `unknownKeys`.
+    public let version = "6"
 
     /// The scope of the endpoint: the server.
     public let scope = GraphQLEndpointScope.server
@@ -245,7 +254,7 @@ public final class SessionsGraph: GraphQLEndpoint {
     private let storedExporter = Mutex<(any SessionTranscriptExporter)?>(nil)
 
     /// The searcher that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
-    private let storedSearcher = Mutex<(any SessionTranscriptSearcher)?>(nil)
+    private let storedSearcher = Mutex<(any SessionQuerySearcher)?>(nil)
 
     /// The sharer that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`: a
     /// ``SessionsGraphRecordingSharer`` over the sharer of the host.
@@ -316,7 +325,7 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// - Returns: The endpoint.
     public static func endpoint(
         of directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
-        searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
+        searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
         messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource _: (any SessionAccessSource)? = nil
     ) -> SessionsGraph {
@@ -395,7 +404,7 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// The searcher that a host gave for the directory, or `nil` when no host
     /// gave one: the `search sessions` operation of the `sessions` tool and
     /// the `searchSessions` query read it (D207 (g), (h)).
-    var searcher: (any SessionTranscriptSearcher)? {
+    var searcher: (any SessionQuerySearcher)? {
         Self.read(storedSearcher)
     }
 

@@ -507,9 +507,11 @@ type SessionSearchConnection {
   """
   The sessions that match: first each session of the folder argument, over all the pages, then the others, the best one of each group first.
   """
-  results: [SessionSearchResult!]!
+  items: [SessionSearchResult!]!
 
-  """The cursor of the next page, or null when this page is the last."""
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
   nextCursor: String
 
   """
@@ -523,7 +525,7 @@ type SessionSearchConnection {
   externalSessions: [ExternalSessionSearchResult!]!
 
   """
-  The keys of the query, as in key:value, that no session has which you can see. A term key:value with such a key matches no session, and not:key matches each session. To search for the text, write the term in quotes.
+  The keys of the query and of the filter, as in key:value, that no session has which you can see. archived is such a key: the Trash is trashed. A term key:value with such a key matches no session, and not:key matches each session. To search for the text, write the term in quotes.
   """
   unknownKeys: [String!]!
 
@@ -1113,13 +1115,18 @@ type Query {
   ): SessionPage!
 
   """
-  The sessions on this server whose transcripts match the query by their words or by their meaning, each with its hits. The sessions of the folder argument come first. The search covers only the sessions that this server records. MISSING_SEARCHER when this server cannot search. INVALID_CURSOR for a wrong after. SEARCH_FAILED when the search fails.
+  The sessions on this server whose transcripts match the query by their words or by their meaning, each with its hits. The sessions of the folder argument come first. The search covers only the sessions that this server records, and not the Trash unless the query or the filter names trashed. MISSING_SEARCHER when this server cannot search. INVALID_QUERY for a query or a filter that does not parse. INVALID_CURSOR for a wrong after. SEARCH_FAILED when the search fails.
   """
   searchSessions(
     """
-    The search text: words, "a phrase" and -word, and the tokens @<session>, #<tag>, agent:<id>, folder:<path> (folder:. is the folder argument), from:<kind>, after:YYYY-MM-DD, before:YYYY-MM-DD and is:archived.
+    The search text: words, "a phrase" and -word, and the tokens @<session>, #<tag>, agent:<id>, folder:<path> (folder:. is the folder argument), from:<kind>, after:YYYY-MM-DD, before:YYYY-MM-DD and is:trashed (only the sessions in the Trash).
     """
     query: String!
+
+    """
+    Optional. A query in the same syntax that each session must match. It does not rank: its words only test. is:trashed gives only the sessions in the Trash. INVALID_QUERY for a filter that does not parse.
+    """
+    filter: String
 
     """
     The absolute path of the folder of your tab. Each of its sessions comes before the sessions of the other folders, over all the pages, and folder:. names it. A cursor is only for the folder of its first page. ~ expands.
@@ -1131,13 +1138,17 @@ type Query {
     """
     session: ID
 
-    """True to also search the archived sessions."""
-    archived: Boolean = false
+    """
+    Optional. True to also search the sessions in the Trash. The default is false.
+    """
+    trashed: Boolean = false
 
-    """The most sessions to give, or with session the most hits: 1 or more."""
-    first: Int = 20
+    """
+    The most sessions to give, or with session the most hits. The default is 10. INVALID_PAGE_SIZE below 1.
+    """
+    first: Int = 10
 
-    """The nextCursor of the page before, or no cursor for the first page."""
+    """The nextCursor of the page before. Leave it out for the first page."""
     after: String
   ): SessionSearchConnection!
 

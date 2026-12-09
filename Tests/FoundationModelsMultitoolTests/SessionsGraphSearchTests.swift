@@ -8,6 +8,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import GraphQL
 import Testing
 import ULID
@@ -58,7 +59,7 @@ struct SessionsGraphSearchTests {
 
     /// The query of the message number of each hit.
     private static let messageNumberQuery =
-        "query($query: String!) { searchSessions(query: $query) { results { hits { messageNumber } } } }"
+        "query($query: String!) { searchSessions(query: $query) { items { hits { messageNumber } } } }"
 
     /// The cursor of the next page that the fake searcher gives.
     private static let nextCursor = "page-2"
@@ -74,7 +75,7 @@ struct SessionsGraphSearchTests {
 
     /// The document that asks for a score of each result, a field that the
     /// schema does not have: the place of a result is its rank.
-    private static let scoreQuery = "query($query: String!) { searchSessions(query: $query) { results { score } } }"
+    private static let scoreQuery = "query($query: String!) { searchSessions(query: $query) { items { score } } }"
 
     /// The external session of the page of the fake searcher.
     private static let externalSession = ExternalSessionSummary(
@@ -97,7 +98,7 @@ struct SessionsGraphSearchTests {
           searchSessions(query: $query) {
             nextCursor
             unavailableFolders
-            results {
+            items {
               session { id title }
               hitCount
               hits { entryId kind author at snippet ranges { start end } terms }
@@ -108,13 +109,13 @@ struct SessionsGraphSearchTests {
 
     /// The document that reads only the session ids of the results.
     private static let idsQuery = """
-        query($query: String!) { searchSessions(query: $query) { results { session { id } } } }
+        query($query: String!) { searchSessions(query: $query) { items { session { id } } } }
         """
 
     /// The document that names one session and the limit.
     private static let oneSessionQuery = """
         query($query: String!, $session: ID!, $first: Int!) {
-          searchSessions(query: $query, session: $session, first: $first) { results { hitCount } }
+          searchSessions(query: $query, session: $session, first: $first) { items { hitCount } }
         }
         """
 
@@ -125,10 +126,48 @@ struct SessionsGraphSearchTests {
         }
         """
 
-    /// The document that names the archived sessions.
+    /// The document that also asks for the sessions in the Trash.
+    private static let trashedQuery = """
+        query($query: String!) { searchSessions(query: $query, trashed: true) { nextCursor } }
+        """
+
+    /// The document with the old argument `archived`, which the schema does
+    /// not have.
     private static let archivedQuery = """
         query($query: String!) { searchSessions(query: $query, archived: true) { nextCursor } }
         """
+
+    /// The document with the old field `results`, which the schema does not
+    /// have.
+    private static let resultsQuery = """
+        query($query: String!) { searchSessions(query: $query) { results { hitCount } } }
+        """
+
+    /// The document that names a filter.
+    private static let filterQuery = """
+        query($query: String!, $filter: String!) { searchSessions(query: $query, filter: $filter) { nextCursor } }
+        """
+
+    /// The document that names a size of the page.
+    private static let sizeQuery = """
+        query($query: String!, $first: Int!) { searchSessions(query: $query, first: $first) { nextCursor } }
+        """
+
+    /// The document that reads the four fields of the page standard.
+    private static let pageQuery = """
+        query($query: String!) {
+          searchSessions(query: $query) { items { hitCount } nextCursor unknownKeys total }
+        }
+        """
+
+    /// The filter of the filter cases.
+    private static let filterText = "agent:codex"
+
+    /// The unknown key of the page of the fake searcher.
+    private static let unknownKey = "error"
+
+    /// The count of the sessions that match, in the page of the fake searcher.
+    private static let total = 42
 
     /// The document that reads the unavailable folders.
     private static let foldersQuery = """
@@ -137,7 +176,7 @@ struct SessionsGraphSearchTests {
 
     /// The document with the aliases of the arguments and of the fields.
     private static let aliasQuery = """
-        { searchSessions(text: "retry budget", limit: 5) { items { session { id } } endCursor } }
+        { searchSessions(text: "retry budget", limit: 5) { nodes { session { id } } endCursor } }
         """
 
     // MARK: - Helpers
@@ -155,7 +194,7 @@ struct SessionsGraphSearchTests {
         let other: SessionSummary
 
         /// The fake searcher, or `nil` for an endpoint with no searcher.
-        let searcher: RecordingTranscriptSearcher?
+        let searcher: RecordingQuerySearcher?
 
         /// The endpoint over ``directory``. The setup holds it, because the
         /// endpoint cache holds an endpoint weakly.
@@ -170,18 +209,19 @@ struct SessionsGraphSearchTests {
             other = Fixtures.summary(folder: URL(fileURLWithPath: SessionsGraphSearchTests.tabFolder))
             directory.register(found)
             directory.register(other)
-            let page = SessionSearchPage(
+            let page = SessionQueryPage(
                 sessions: [
                     SessionsGraphSearchTests.result(of: found.id), SessionsGraphSearchTests.result(of: other.id),
                 ],
+                externalSessions: [
+                    ExternalSessionQueryResult(
+                        session: SessionsGraphSearchTests.externalSession,
+                        field: ExternalSessionQueryResult.titleField)
+                ],
                 nextCursor: SessionsGraphSearchTests.nextCursor,
                 unavailableFolders: [SessionsGraphSearchTests.unavailableFolder],
-                externalSessions: [
-                    ExternalSessionSearchResult(
-                        session: SessionsGraphSearchTests.externalSession,
-                        field: ExternalSessionSearchResult.titleField)
-                ])
-            searcher = hasSearcher ? RecordingTranscriptSearcher(page: page) : nil
+                unknownKeys: [SessionsGraphSearchTests.unknownKey], total: SessionsGraphSearchTests.total)
+            searcher = hasSearcher ? RecordingQuerySearcher(page: page) : nil
             graph = SessionsGraph.endpoint(of: directory, searcher: searcher)
         }
 
@@ -205,9 +245,17 @@ struct SessionsGraphSearchTests {
         /// - Returns: The request.
         /// - Throws: An error when the setup has no searcher or the searcher
         ///   got no request.
-        func onlyRequest() async throws -> SessionSearchRequest {
+        func onlyRequest() async throws -> SessionQueryRequest {
             let searcher = try #require(searcher)
-            return try #require(await searcher.requests.first)
+            return try await searcher.onlyRequest()
+        }
+
+        /// The number of the requests that the searcher got.
+        ///
+        /// - Returns: The number.
+        /// - Throws: An error when the setup has no searcher.
+        func requestCount() async throws -> Int {
+            try await #require(searcher).queryRequests.count
         }
     }
 
@@ -215,8 +263,8 @@ struct SessionsGraphSearchTests {
     ///
     /// - Parameter id: The id of the session.
     /// - Returns: The result.
-    private static func result(of id: ULID) -> SessionSearchResult {
-        SessionSearchResult(
+    private static func result(of id: ULID) -> SessionQueryResult {
+        SessionQueryResult(
             session: id, hitCount: hitCount,
             hits: [
                 SessionSearchHit(
@@ -234,7 +282,7 @@ struct SessionsGraphSearchTests {
     /// - Returns: The result.
     /// - Throws: An error when the response has no result.
     private static func firstResult(of reply: GraphQLReply) throws -> [String: Any] {
-        let results = try #require(try reply.object("searchSessions")["results"] as? [[String: Any]])
+        let results = try #require(try reply.object("searchSessions")["items"] as? [[String: Any]])
         return try #require(results.first, "errors: \(reply.messages)")
     }
 
@@ -253,7 +301,7 @@ struct SessionsGraphSearchTests {
     /// - Returns: The ids, in the order of the results.
     /// - Throws: An error when the response has no result list.
     private static func resultIDs(of reply: GraphQLReply) throws -> [String] {
-        let results = try #require(try reply.object("searchSessions")["results"] as? [[String: Any]])
+        let results = try #require(try reply.object("searchSessions")["items"] as? [[String: Any]])
         return results.compactMap { ($0["session"] as? [String: Any])?["id"] as? String }
     }
 
@@ -412,26 +460,26 @@ struct SessionsGraphSearchTests {
 
     // MARK: - The request
 
-    @Test("searchSessions gives the searcher the parsed query")
+    @Test("searchSessions gives the searcher the query that the registry parses")
     func searchSessionsGivesTheParsedQuery() async throws {
         let setup = Setup()
 
         _ = try await setup.run(Self.idsQuery)
 
-        #expect(try await setup.onlyRequest().query == SessionSearchQuery(parsing: Self.queryText))
+        #expect(try await setup.onlyRequest().query == SearchQuery(parsing: Self.queryText, timeZone: .current))
     }
 
-    @Test("searchSessions with no argument asks for 20 sessions, no archived session and the first page")
+    @Test("searchSessions with no argument asks for 10 sessions, the first page and no filter")
     func searchSessionsHasTheDefaults() async throws {
         let setup = Setup()
 
         _ = try await setup.run(Self.idsQuery)
 
         let request = try await setup.onlyRequest()
-        #expect(request.limit == SessionsVisibility.defaultSearchLimit)
-        #expect(!request.includeArchived)
+        #expect(request.limit == ListPaging.defaultSize)
         #expect(request.cursor == nil)
         #expect(request.session == nil)
+        #expect(request.filter == nil)
     }
 
     @Test("searchSessions(session:) asks for each hit of that session, up to first")
@@ -468,20 +516,6 @@ struct SessionsGraphSearchTests {
         #expect(try await setup.onlyRequest().preferredFolder?.path == Self.tabFolder)
     }
 
-    @Test("searchSessions(folder:) gives the folder of the tab to the folder:. token")
-    func searchSessionsWithAFolderReadsTheDotToken() async throws {
-        let setup = Setup()
-
-        _ = try await GraphQLReply.run(
-            Self.folderQuery,
-            variables: [
-                "query": .string("\(Self.queryText) folder:."), "folder": .string(Self.tabFolder),
-                "after": .string(Self.nextCursor),
-            ], on: setup.graph)
-
-        #expect(try await setup.onlyRequest().sessions == [setup.other.id])
-    }
-
     @Test("searchSessions(after:) gives the cursor to the searcher")
     func searchSessionsGivesTheCursor() async throws {
         let setup = Setup()
@@ -492,13 +526,63 @@ struct SessionsGraphSearchTests {
         #expect(try await setup.onlyRequest().cursor == Self.nextCursor)
     }
 
-    @Test("searchSessions(archived: true) asks for the archived sessions")
-    func searchSessionsWithArchivedAsksForThem() async throws {
+    @Test("searchSessions(trashed: true) adds is:trashed || not:trashed to the query")
+    func searchSessionsWithTrashedAsksForTheTrash() async throws {
         let setup = Setup()
 
-        _ = try await setup.run(Self.archivedQuery)
+        _ = try await setup.run(Self.trashedQuery)
 
-        #expect(try await setup.onlyRequest().includeArchived)
+        let expected = SearchQuery.Expression.and(
+            try SearchQuery(parsing: Self.queryText, timeZone: .current).expression.conjuncts
+                + [try SearchQuery(parsing: "is:trashed || not:trashed", timeZone: .current).expression])
+        #expect(try await setup.onlyRequest().query.expression == expected)
+    }
+
+    @Test("searchSessions(filter:) gives the filter to the searcher apart from the query")
+    func searchSessionsGivesTheFilter() async throws {
+        let setup = Setup()
+
+        _ = try await setup.run(Self.filterQuery, variables: ["filter": .string(Self.filterText)])
+
+        let request = try await setup.onlyRequest()
+        #expect(request.filter == (try SearchQuery(parsing: Self.filterText, timeZone: .current)))
+        #expect(request.query == (try SearchQuery(parsing: Self.queryText, timeZone: .current)))
+    }
+
+    @Test("searchSessions with a first below 1 gives INVALID_PAGE_SIZE and does not search", arguments: [0, -1])
+    func aSizeBelowOneIsRefused(_ first: Int) async throws {
+        let setup = Setup()
+
+        let reply = try await setup.run(Self.sizeQuery, variables: ["first": .number(Number(first))])
+
+        #expect(reply.codes == [PageError.pageSizeBelowOne.code], "errors: \(reply.messages)")
+        #expect(try await setup.requestCount() == 0)
+    }
+
+    @Test("searchSessions gives the items, the next cursor, the unknown keys and the total of the searcher")
+    func searchSessionsGivesThePageStandard() async throws {
+        let setup = Setup()
+
+        let page = try await setup.run(
+            Self.pageQuery, variables: ["query": .string("\(Self.queryText) \(Self.unknownKey):x")]
+        ).object("searchSessions")
+
+        #expect((page["items"] as? [[String: Any]])?.count == 2)
+        #expect(page["nextCursor"] as? String == Self.nextCursor)
+        #expect(page["unknownKeys"] as? [String] == [Self.unknownKey])
+        #expect(page["total"] as? Int == Self.total)
+    }
+
+    @Test(
+        "searchSessions has no argument archived and no field results, with no alias",
+        arguments: [archivedQuery, resultsQuery])
+    func theOldNamesAreRefused(_ document: String) async throws {
+        let setup = Setup()
+
+        let reply = try await setup.run(document)
+
+        #expect(reply.codes == ["GRAPHQL_VALIDATION_FAILED"], "errors: \(reply.messages)")
+        #expect(try await setup.requestCount() == 0)
     }
 
     // MARK: - The refusals
@@ -524,7 +608,7 @@ struct SessionsGraphSearchTests {
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
         #expect(try await setup.onlyRequest().limit == Self.firstLimit)
         #expect(reply.rewrote("text", to: "query"))
-        #expect(reply.rewrote("items", to: "results"))
+        #expect(reply.rewrote("nodes", to: "items"))
     }
 
     // MARK: - The schema
@@ -534,7 +618,8 @@ struct SessionsGraphSearchTests {
         arguments: [
             "searchSessions(", "type SessionSearchConnection", "type SessionSearchResult", "type SessionSearchHit",
             "type TextRange", "enum SessionSearchHitKind", "type ExternalSessionSearchResult",
-            "externalSessions: [ExternalSessionSearchResult!]!",
+            "externalSessions: [ExternalSessionSearchResult!]!", "items: [SessionSearchResult!]!",
+            "trashed: Boolean = false", "first: Int = 10", "filter: String",
         ])
     func theSchemaHasTheSearchTypes(part: String) {
         let graph = SessionsGraph.endpoint(of: InMemorySessionDirectory())

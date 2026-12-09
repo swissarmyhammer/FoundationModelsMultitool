@@ -55,7 +55,7 @@ struct SessionQueryRequestTests {
     /// The document of the endpoint cases.
     private static let document = """
         query($query: String!, $folder: String) {
-          searchSessions(query: $query, folder: $folder) { results { session { id } } }
+          searchSessions(query: $query, folder: $folder) { items { session { id } } }
         }
         """
 
@@ -97,7 +97,8 @@ struct SessionQueryRequestTests {
         let visibility = SessionsVisibility(directory: directory, viewer: viewer)
         let query = try await visibility.query(
             of: arguments.text, callerFolder: arguments.callerFolder, timeZone: arguments.timeZone)
-        return try visibility.queryRequest(for: arguments, query: query)
+        return try visibility.queryRequest(
+            for: arguments, query: query, filter: try await visibility.filter(of: arguments))
     }
 
     /// A page of the query port.
@@ -135,8 +136,8 @@ struct SessionQueryRequestTests {
         return try #require(error)
     }
 
-    /// The ids that a keyword search of the registry gives for a request, in
-    /// a catalog that hides the archived items by default.
+    /// The ids that a keyword search of the registry gives for a request. The
+    /// registry hides the Trash by default.
     ///
     /// - Parameters:
     ///   - request: The request.
@@ -149,8 +150,8 @@ struct SessionQueryRequestTests {
         Set(try await registryPage(of: request, among: items).hits.map(\.item.session.ulidString))
     }
 
-    /// A page of a keyword search of the registry for a request, in a catalog
-    /// that hides the archived items by default.
+    /// A page of a keyword search of the registry for a request, with its query
+    /// and its filter. The registry hides the Trash by default.
     ///
     /// - Parameters:
     ///   - request: The request.
@@ -163,12 +164,10 @@ struct SessionQueryRequestTests {
         of request: SessionQueryRequest, among items: [SessionItem], limit: Int = registryLimit,
         cursor: SearchCursor? = nil
     ) async throws -> FoundationModelsMetadataRegistry.SearchPage<SessionItem> {
-        let searcher = MetadataSearcher(
-            items: items, mode: .retrieval,
-            defaultQuery: try SearchQuery(parsing: "not:archived", timeZone: .gmt))
+        let searcher = MetadataSearcher(items: items, mode: .retrieval)
         let visible = request.visible.map { Set($0.map(\.ulidString)) }
         return try await searcher.search(
-            query: request.query, limit: limit, snippet: nil, cursor: cursor,
+            query: request.query, filter: request.filter, limit: limit, snippet: nil, cursor: cursor,
             visible: { id in visible?.contains(id) ?? true },
             canSeeTarget: request.canSeeTarget)
     }
@@ -182,8 +181,8 @@ struct SessionQueryRequestTests {
         /// The folder of the session.
         var folder = SessionsToolFixtures.workingFolder
 
-        /// True for an archived session.
-        var isArchived = false
+        /// True for a session in the Trash.
+        var isTrashed = false
 
         /// The session that this session refers to as its parent, or `nil`.
         var parent: ULID?
@@ -196,7 +195,10 @@ struct SessionQueryRequestTests {
         /// ``SessionQuerySearcher``.
         var searchMetadata: SearchMetadata {
             SearchMetadata(
-                ["folder": .text(folder.path), "archived": .bool(isArchived), "tags": .list([])],
+                [
+                    "folder": .text(folder.path), SearchMetadata.Key.trashed: .bool(isTrashed),
+                    SearchMetadata.Key.tags: .list([]),
+                ],
                 references: (parent.map { [$0] } ?? []).map { target in
                     MetadataReference(
                         noun: SessionQueryRequest.sessionNoun, id: target.ulidString, moniker: nil,
@@ -233,7 +235,6 @@ struct SessionQueryRequestTests {
         #expect(request.query == SearchQuery(expression: expected, timeZone: .current))
         #expect(request.preferredFolder == Fixtures.workingFolder)
         #expect(request.limit == Self.callLimit)
-        #expect(await searcher.transcriptRequestCount == 0)
     }
 
     @Test("the endpoint calls only the query port of a searcher that has it")
@@ -251,17 +252,6 @@ struct SessionQueryRequestTests {
             try Self.expression(of: Self.word), Self.folderTerm(Self.otherFolder),
         ])
         #expect(request.query == SearchQuery(expression: expected, timeZone: .current))
-        #expect(await searcher.transcriptRequestCount == 0)
-    }
-
-    @Test("a searcher with only the transcript port gets the request of that port")
-    func theTranscriptPortStays() async throws {
-        let searcher = RecordingTranscriptSearcher()
-        let graph = SessionsGraph.endpoint(of: InMemorySessionDirectory(), searcher: searcher)
-
-        _ = try await GraphQLReply.run(Self.document, variables: ["query": .string(Self.word)], on: graph)
-
-        #expect(await searcher.requests.map(\.query.words) == [[Self.word]])
     }
 
     @Test("a query port that fails gives SEARCH_FAILED")
@@ -276,14 +266,36 @@ struct SessionQueryRequestTests {
 
     @Test("a coded request of the query port keeps its values")
     func theRequestKeepsItsValuesInCode() async throws {
-        let request = try await Self.request(of: "\(Self.word) folder:. || -is:archived", viewer: .testClient) {
+        let request = try await Self.request(of: "\(Self.word) folder:. || -is:trashed", viewer: .testClient) {
             $0.session = ULID()
             $0.cursor = Self.cursor
+            $0.filter = "agent:main folder:."
         }
 
         let decoded = try JSONDecoder().decode(SessionQueryRequest.self, from: try JSONEncoder().encode(request))
 
         #expect(decoded == request)
+    }
+
+    @Test("a coded page of the query port keeps its values")
+    func thePageKeepsItsValuesInCode() throws {
+        let hit = SessionSearchHit(
+            entryID: "tool-1", kind: .tool, author: "claude", date: Fixtures.fixedDate, snippet: "the retry budget",
+            ranges: [4..<9], terms: ["retry"], messageNumber: 3)
+        let external = ExternalSessionSummary(
+            source: "codex", sourceID: "external-0", path: "0.jsonl", size: 1, modified: Fixtures.fixedDate,
+            state: .read)
+        let page = SessionQueryPage(
+            sessions: [SessionQueryResult(session: ULID(), hitCount: 3, hits: [hit])],
+            externalSessions: [
+                ExternalSessionQueryResult(session: external, field: ExternalSessionQueryResult.titleField)
+            ],
+            nextCursor: Self.cursor, unavailableFolders: [Self.otherFolder], unknownKeys: ["error"],
+            total: Self.hostTotal)
+
+        let decoded = try JSONDecoder().decode(SessionQueryPage.self, from: try JSONEncoder().encode(page))
+
+        #expect(decoded == page)
     }
 
     // MARK: - The page
@@ -364,18 +376,80 @@ struct SessionQueryRequestTests {
         #expect(refusal.kind == .invalidQuery)
     }
 
+    // MARK: - The filter
+
+    @Test("the filter goes into the request apart from the query, with folder:. as the folder of the caller")
+    func theFilterIsApartFromTheQuery() async throws {
+        let request = try await Self.request(of: Self.word) { $0.filter = "folder:. #bug" }
+
+        let expected = SearchQuery.Expression.and([
+            Self.folderTerm(Fixtures.workingFolder), try Self.expression(of: "#bug"),
+        ])
+        #expect(request.filter?.expression == expected)
+        #expect(request.query.expression == (try Self.expression(of: Self.word)))
+    }
+
+    @Test("an @ name of the filter becomes the full id of the session")
+    func theNameOfTheFilterIsTheFullID() async throws {
+        let directory = InMemorySessionDirectory()
+        let named = Fixtures.summary(title: Self.title)
+        directory.register(named)
+
+        let request = try await Self.request(of: Self.word, in: directory) { $0.filter = "-@\(Self.slug)" }
+
+        #expect(request.filter?.expression == (try Self.expression(of: "-@\(named.id.ulidString)")))
+    }
+
+    @Test("a filter that is nil or blank is no filter", arguments: [nil, "", "  \n"])
+    func aBlankFilterIsNoFilter(filter: String?) async throws {
+        #expect(try await Self.request(of: Self.word) { $0.filter = filter }.filter == nil)
+    }
+
+    @Test("a filter that does not parse gives INVALID_QUERY", arguments: ["(", "budget ||", "after:2026-13-01"])
+    func aWrongFilterIsRefused(filter: String) async throws {
+        #expect(try await Self.refusal(of: Self.word) { $0.filter = filter }.kind == .invalidQuery)
+    }
+
+    @Test("a filter with a fact of a session of this server asks for no session of another agent")
+    func aFilterOfOwnFactsAsksForNoExternalSession() async throws {
+        #expect(!(try await Self.request(of: Self.word) { $0.filter = "#bug" }.includesExternalSessions))
+        #expect(try await Self.request(of: Self.word) { $0.filter = "retry" }.includesExternalSessions)
+    }
+
+    @Test("a filter excludes each session that does not pass it in a search of the registry")
+    func theFilterExcludes() async throws {
+        let inFolder = SessionItem(session: ULID(), folder: Self.otherFolder)
+        let items = [inFolder, SessionItem(session: ULID())]
+
+        let request = try await Self.request(of: Self.word) { $0.filter = "folder:\(Self.otherFolder.path)" }
+
+        #expect(try await Self.found(by: request, among: items) == [inFolder.id])
+    }
+
+    @Test("a key of the filter that no session has stays an unknown key of the page")
+    func theKeyOfTheFilterIsUnknown() async throws {
+        let searcher = RecordingQuerySearcher(page: Self.page(unknownKeys: ["error", "trace"]))
+        let visibility = SessionsVisibility(directory: InMemorySessionDirectory(), viewer: nil)
+        let arguments = SessionSearchArguments(
+            text: "error:x", filter: "trace:y", callerFolder: Fixtures.workingFolder, timeZone: .gmt)
+
+        let page = try await visibility.search(arguments, with: searcher).page
+
+        #expect(page.unknownKeys == ["error", "trace"])
+    }
+
     // MARK: - The added terms
 
     @Test("an added term goes into the top and of the query, with no and in it")
     func theAddedTermsAreInAFlatAnd() async throws {
         let request = try await Self.request(of: "retry \(Self.word)") {
             $0.folder = "."
-            $0.includeArchived = true
+            $0.includeTrashed = true
         }
 
         let expected = SearchQuery.Expression.and([
             try Self.expression(of: "retry"), try Self.expression(of: Self.word),
-            Self.folderTerm(Fixtures.workingFolder), try Self.expression(of: "is:archived || not:archived"),
+            Self.folderTerm(Fixtures.workingFolder), try Self.expression(of: "is:trashed || not:trashed"),
         ])
         #expect(request.query.expression == expected)
     }
@@ -392,23 +466,46 @@ struct SessionQueryRequestTests {
         #expect(request.query.expression == expected)
     }
 
-    @Test("archived: true gives the archived sessions and the others in a search of the registry")
-    func archivedTrueGivesEachSession() async throws {
-        let items = [SessionItem(session: ULID()), SessionItem(session: ULID(), isArchived: true)]
+    @Test("trashed: true gives the sessions in the Trash and the others in a search of the registry")
+    func trashedTrueGivesEachSession() async throws {
+        let items = [SessionItem(session: ULID()), SessionItem(session: ULID(), isTrashed: true)]
 
-        let request = try await Self.request(of: Self.word) { $0.includeArchived = true }
+        let request = try await Self.request(of: Self.word) { $0.includeTrashed = true }
 
         #expect(try await Self.found(by: request, among: items) == Set(items.map(\.id)))
     }
 
-    @Test("with no archived argument a search of the registry gives no archived session")
-    func noArchivedArgumentGivesNoArchivedSession() async throws {
+    @Test("with no trashed argument a search of the registry gives no session in the Trash")
+    func noTrashedArgumentGivesNoTrashedSession() async throws {
         let open = SessionItem(session: ULID())
-        let items = [open, SessionItem(session: ULID(), isArchived: true)]
+        let items = [open, SessionItem(session: ULID(), isTrashed: true)]
 
         let request = try await Self.request(of: Self.word)
 
         #expect(try await Self.found(by: request, among: items) == [open.id])
+    }
+
+    @Test("is:trashed gives only the sessions in the Trash in a search of the registry")
+    func isTrashedGivesOnlyTheTrash() async throws {
+        let trashed = SessionItem(session: ULID(), isTrashed: true)
+        let items = [SessionItem(session: ULID()), trashed]
+
+        let request = try await Self.request(of: "\(Self.word) is:trashed")
+
+        #expect(try await Self.found(by: request, among: items) == [trashed.id])
+    }
+
+    /// `archived` is no key of a session: the Trash is `trashed`, with no
+    /// alias. As for each key that no item has, the registry gives no error:
+    /// the term matches no session, and the page names the key.
+    @Test("is:archived gives no session and the unknown key archived in a search of the registry")
+    func isArchivedIsAnUnknownKey() async throws {
+        let items = [SessionItem(session: ULID()), SessionItem(session: ULID(), isTrashed: true)]
+
+        let page = try await Self.registryPage(of: try await Self.request(of: "\(Self.word) is:archived"), among: items)
+
+        #expect(page.hits.isEmpty)
+        #expect(page.unknownKeys == ["archived"])
     }
 
     @Test("the folder argument keeps the sessions of that folder in a search of the registry")
@@ -610,11 +707,11 @@ struct SessionQueryRequestTests {
 
     @Test(
         "a query that can match a session of another agent asks for them",
-        arguments: ["budget", "\"retry budget\"", "-budget", "budget || retry", "after:2026-12-01", "is:archived"])
+        arguments: ["budget", "\"retry budget\"", "-budget", "budget || retry", "after:2026-12-01", "is:trashed"])
     func aGeneralQueryAsksForTheExternalSessions(text: String) async throws {
         #expect(try await Self.request(of: text).includesExternalSessions)
         #expect(try await Self.request(of: text, viewer: .testClient).includesExternalSessions)
-        #expect(try await Self.request(of: text) { $0.includeArchived = true }.includesExternalSessions)
+        #expect(try await Self.request(of: text) { $0.includeTrashed = true }.includesExternalSessions)
     }
 
     @Test(
@@ -640,7 +737,7 @@ struct SessionQueryRequestTests {
         query($query: String!, $after: String) {
           searchSessions(query: $query, after: $after) {
             nextCursor unknownKeys total
-            results { hitCount session { id } }
+            items { hitCount session { id } }
             externalSessions { field session { sourceId } }
           }
         }
@@ -654,7 +751,7 @@ struct SessionQueryRequestTests {
         let external = ExternalSessionSummary(
             source: "codex", sourceID: "external-0", path: "0.jsonl", size: 1, modified: Fixtures.fixedDate,
             state: .read)
-        let field = ExternalSessionSearchResult.titleField
+        let field = ExternalSessionQueryResult.titleField
         var hostPage = Self.page(
             sessions: [SessionQueryResult(session: session.id, hitCount: 2, hits: [])],
             externalSessions: [ExternalSessionQueryResult(session: external, field: field)],
@@ -668,7 +765,7 @@ struct SessionQueryRequestTests {
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
         let page = try reply.object("searchSessions")
-        let result = try #require((page["results"] as? [[String: Any]])?.first)
+        let result = try #require((page["items"] as? [[String: Any]])?.first)
         let externalResult = try #require((page["externalSessions"] as? [[String: Any]])?.first)
         #expect(page["nextCursor"] as? String == Self.cursor)
         #expect(page["unknownKeys"] as? [String] == ["error"])
@@ -732,7 +829,7 @@ struct SessionQueryRequestTests {
                 Self.pageDocument, variables: ["query": .string(Self.word)], viewer: viewer, on: graph)
 
             let answer = try reply.object("searchSessions")
-            let results = try #require(answer["results"] as? [[String: Any]])
+            let results = try #require(answer["items"] as? [[String: Any]])
             let externalResults = try #require(answer["externalSessions"] as? [[String: Any]])
             #expect(results.compactMap { ($0["session"] as? [String: Any])?["id"] as? String } == ids)
             #expect(
@@ -778,10 +875,10 @@ struct SessionQueryRequestTests {
         let searcher = RecordingQuerySearcher(page: Self.pageWithOneHit(entryID: entryID, in: directory))
 
         let reply = try await GraphQLReply.run(
-            #"{ searchSessions(query: "plan") { results { hits { entryId messageNumber } } } }"#,
+            #"{ searchSessions(query: "plan") { items { hits { entryId messageNumber } } } }"#,
             on: SessionsGraph.endpoint(of: directory, searcher: searcher))
 
-        let results = try #require(try reply.object("searchSessions")["results"] as? [[String: Any]])
+        let results = try #require(try reply.object("searchSessions")["items"] as? [[String: Any]])
         let hit = try #require((results.first?["hits"] as? [[String: Any]])?.first, "errors: \(reply.messages)")
         #expect(hit["entryId"] is NSNull)
         #expect(hit["messageNumber"] as? Int == 2)
@@ -815,16 +912,16 @@ struct SessionQueryRequestTests {
     @Test("a key that only an argument added is not an unknown key of the query")
     func theKeyOfAnArgumentIsNotUnknown() async throws {
         let directory = InMemorySessionDirectory()
-        let searcher = RecordingQuerySearcher(page: Self.page(unknownKeys: ["error", "folder", "archived"]))
+        let searcher = RecordingQuerySearcher(page: Self.page(unknownKeys: ["error", "folder", "trashed"]))
         let visibility = SessionsVisibility(directory: directory, viewer: nil)
         func unknownKeys(of text: String) async throws -> [String] {
             let arguments = SessionSearchArguments(
-                text: text, folder: ".", includeArchived: true, callerFolder: Fixtures.workingFolder, timeZone: .gmt)
+                text: text, folder: ".", includeTrashed: true, callerFolder: Fixtures.workingFolder, timeZone: .gmt)
             return try await visibility.search(arguments, with: searcher).page.unknownKeys
         }
 
         #expect(try await unknownKeys(of: "error:x") == ["error"])
-        #expect(try await unknownKeys(of: "-(Error:x || not:archived)") == ["error", "archived"])
+        #expect(try await unknownKeys(of: "-(Error:x || not:trashed)") == ["error", "trashed"])
     }
 
     @Test("with no unknown key the tool has no line for them")

@@ -81,7 +81,7 @@ struct SessionNamesTests {
         arguments: [
             "Query.sessions": ["after": ["cursor"], "first": ["limit"]],
             "Query.searchSessions": [
-                "after": ["cursor"], "session": ["sessionId", "sessionID"], "archived": ["includeArchived"],
+                "after": ["cursor"], "session": ["sessionId", "sessionID"], "trashed": ["includeTrashed"],
                 "first": ["limit"],
             ],
             "Subscription.changes": ["after": ["since"]],

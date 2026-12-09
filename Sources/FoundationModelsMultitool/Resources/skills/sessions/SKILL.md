@@ -182,8 +182,9 @@ Run the API tests again.
 - The search covers the transcripts of the sessions of this server. For the sessions of other agents, it covers only the title, the first and last prompts, the folder and the branch.
 - `search sessions` takes these parameters:
   - `query`: the search text. It is necessary.
+  - `filter`: a query in the same syntax that each session must match. Its words do not rank. It is optional.
   - `folder`: the absolute path of the folder of the sessions, or `.` for the folder of your session. It is optional.
-  - `archived`: `true` to also search the archived sessions. The default is `false`.
+  - `trashed`: `true` to also search the sessions in the Trash. The default is `false`.
   - `limit`: the most sessions of this server to give. 0 or less gives 1. The default is 10. The sessions of other agents do not count. When they do not all fit in your context, it gives the first ones that fit.
   - `cursor`: the cursor that the answer before gives when more sessions match. Give the same query with it.
 - The `query` takes words and these tokens:
@@ -195,7 +196,7 @@ Run the API tests again.
   - `agent:<name>`: only the sessions of the agent.
   - `after:YYYY-MM-DD` and `before:YYYY-MM-DD`: only the hits in the dates.
   - `from:<kind>`: only the hits of one kind: `user`, `agent`, `message`, `tool`, `plan` or `thought`. With no `from:`, the search does not include the thoughts.
-  - `is:archived`: also the archived sessions.
+  - `is:trashed`: only the sessions in the Trash.
 - `search sessions` gives one line for each session, with its `@<short id>`, date, number of hits, folder and name, and at most three snippets. A snippet shows `message <number>` when the server knows the number, and `entry <entry id>`.
 - After the sessions of this server, `search sessions` gives one line for each session of another agent that matches, as `list external sessions` gives it: its source, its id, its date, its folder and its text. To read one, use `read external session` with its source and its id. A query with a `@<session>`, `#<tag>`, `folder:` or `agent:` token, or with the `folder` parameter, gives no session of another agent.
 - Share a session only when the user asks.
