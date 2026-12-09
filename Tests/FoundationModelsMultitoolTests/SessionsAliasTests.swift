@@ -98,13 +98,6 @@ struct SessionsAliasTests {
         var testDescription: String { "\(op) and \(scope)" }
     }
 
-    /// The flat filters of `list sessions` that `Query.sessions` does not
-    /// have: its `filter` is the one query text (^5aq3yh1 removes them from
-    /// the tool).
-    private static let flatFilters: Set = [
-        "cwd", "agent", "tag", "kind", "state", "parent", "startedBy", "includeRecorded",
-    ]
-
     /// The page size of `list sessions`. Its name in `Query.sessions` is
     /// `first`, and the tool does not take `first`: a call with no `op` and
     /// only `first` runs `list external sessions` (``inferenceCases``). The
@@ -116,7 +109,7 @@ struct SessionsAliasTests {
     private static let queryCases = [
         ParameterCase(
             op: "list sessions", scope: .argument(coordinate: "Query.sessions"),
-            renamed: ["cursor": "after"], absent: flatFilters.union([pageSize])),
+            renamed: ["cursor": "after"], absent: Fixtures.listFlatFilters.union([pageSize])),
         ParameterCase(op: "show session", scope: .argument(coordinate: "Query.session")),
         ParameterCase(
             op: "search sessions", scope: .argument(coordinate: "Query.searchSessions"),

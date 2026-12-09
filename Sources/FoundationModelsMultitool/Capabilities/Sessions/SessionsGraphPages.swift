@@ -67,8 +67,7 @@ extension SessionsGraphAPI {
             Argument(PageList.filterArgument, at: \.filter)
                 .description(
                     "Optional. Only the sessions that match this query; none gives each session that is not in the "
-                        + "Trash, and is:trashed gives the Trash. INVALID_QUERY for a filter that does not parse, "
-                        + "INVALID_CURSOR for a cursor of another filter. "
+                        + "Trash, and is:trashed gives the Trash. " + CatalogListFilter.refusalText
                         + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
         }
         .description(

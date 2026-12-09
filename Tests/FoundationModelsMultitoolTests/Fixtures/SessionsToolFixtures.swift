@@ -22,6 +22,13 @@ enum SessionsToolFixtures {
     /// The agent id of each registered session.
     static let agentID = "coder"
 
+    /// The flat filters of `list sessions`. `Query.sessions` has none of
+    /// them: its `filter` is the one query text (^5aq3yh1 removes them from
+    /// the tool).
+    static let listFlatFilters: Set = [
+        "cwd", "agent", "tag", "kind", "state", "parent", "startedBy", "includeRecorded",
+    ]
+
     /// The display name of the agent of each registered session.
     static let agentName = "Coder"
 

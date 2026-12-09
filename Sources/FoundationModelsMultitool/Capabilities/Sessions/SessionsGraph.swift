@@ -28,7 +28,8 @@ import Synchronization
 ///
 /// - `Query.sessions(first:after:filter:)` gives one `SessionPage` of the
 ///   page standard of Extras: the sessions, live and recorded, that match the
-///   filter, the newest first, 10 when the call gives no `first`. The filter
+///   filter, the newest first, `ListPaging.defaultSize` of them when the call
+///   gives no `first`. The filter
 ///   is the one query text of the metadata registry. A page has no session in
 ///   the Trash unless the filter names `trashed` (`is:trashed`).
 /// - `Query.session(id:)` gives one session, or `null`. A `Session` gives its

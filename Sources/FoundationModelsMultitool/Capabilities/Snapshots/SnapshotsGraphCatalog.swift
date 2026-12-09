@@ -297,9 +297,8 @@ extension SnapshotsGraphAPI {
             Argument("after", at: \.after).description("The nextCursor of the page before. None: the first page.")
             Argument(PageList.filterArgument, at: \.filter)
                 .description(
-                    "Optional. Only the snapshots that match this query; none gives each snapshot. INVALID_QUERY "
-                        + "for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. "
-                        + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
+                    "Optional. Only the snapshots that match this query; none gives each snapshot. "
+                        + CatalogListFilter.refusalText + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
         }
         .description(
             "One page of the snapshots of a session, newest first. With no sessionId and no session of the call, "

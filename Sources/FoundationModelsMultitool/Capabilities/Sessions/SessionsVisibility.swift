@@ -32,55 +32,30 @@ struct SessionsVisibility: Sendable {
         try await directory.sessions(matching: query)
     }
 
-    /// One page of the sessions that match `query` and that `accepts` keeps,
-    /// in the order of their ids, each with an id after `cursor` in that
-    /// order.
+    /// One page of the sessions that match `query`, the newest id first,
+    /// each with an id older than `cursor`.
     ///
     /// The id order is stable: a session that starts later has a newer id,
-    /// thus it comes after each session that a reader already got. The
-    /// directory gives each match, and the size cuts the kept ones.
+    /// thus it comes before the cursor and does not move the next pages. The
+    /// directory gives each match, and the size cuts them.
     ///
     /// - Parameters:
-    ///   - query: The filter. Its order and its limit are not read.
-    ///   - cursor: The id that each summary must come after, or `nil` for
+    ///   - query: The filter, with no limit.
+    ///   - cursor: The id that each summary must be older than, or `nil` for
     ///     the first summaries.
-    ///   - size: The most summaries of the page, or `nil` for each summary.
-    ///   - newestFirst: True for the order from the newest id to the oldest.
-    ///     The default is from the oldest to the newest.
-    ///   - accepts: Tells if a summary that matches `query` can be in the
-    ///     result.
-    /// - Returns: The summaries, the cursor of the next page, or `nil` when
-    ///   no summary comes after this page, and the count of each summary that
-    ///   matches `query` and that `accepts` keeps, also before `cursor`
-    ///   (`Page.total`). The directory gives each match, so the count needs
-    ///   no extra read.
+    ///   - size: The most summaries of the page, 1 or more.
+    /// - Returns: The summaries, and the cursor of the next page, or `nil`
+    ///   when no summary comes after this page.
     /// - Throws: The error of the directory.
     func page(
-        matching query: SessionQuery, after cursor: ULID?, size: Int?, newestFirst: Bool = false,
-        where accepts: (SessionSummary) -> Bool
-    ) async throws -> (summaries: [SessionSummary], nextCursor: ULID?, total: Int) {
-        let comesBefore: (ULID, ULID) -> Bool = newestFirst ? { $0 > $1 } : { $0 < $1 }
-        let matches = try await directory.sessions(matching: Self.unbounded(query)).filter(accepts)
-        let candidates = matches
-            .filter { summary in cursor.map { comesBefore($0, summary.id) } ?? true }
-            .sorted { comesBefore($0.id, $1.id) }
-        guard let size, size < Int.max else {
-            return (candidates, nil, matches.count)
-        }
+        matching query: SessionQuery, after cursor: ULID?, size: Int
+    ) async throws -> (summaries: [SessionSummary], nextCursor: ULID?) {
+        let candidates = try await directory.sessions(matching: query)
+            .filter { summary in cursor.map { summary.id < $0 } ?? true }
+            .sorted { $0.id > $1.id }
         // One session more than the page tells if a next page exists.
         let summaries = Array(candidates.prefix(size))
-        return (summaries, candidates.count > size ? summaries.last?.id : nil, matches.count)
-    }
-
-    /// The query with no limit, so the directory gives each match: the page
-    /// filters the matches and then cuts them.
-    ///
-    /// - Parameter query: The filter.
-    /// - Returns: The query with no limit.
-    private static func unbounded(_ query: SessionQuery) -> SessionQuery {
-        var unbounded = query
-        unbounded.limit = nil
-        return unbounded
+        return (summaries, candidates.count > size ? summaries.last?.id : nil)
     }
 
     /// Each session: live, recorded and in the Trash.

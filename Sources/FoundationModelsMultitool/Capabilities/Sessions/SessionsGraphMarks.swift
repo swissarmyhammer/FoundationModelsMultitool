@@ -87,6 +87,10 @@ extension SessionsGraph {
         "ExternalSessionEntry.payload": [ReadExternalSession.opString],
     ]
 
+    /// The name in the tool, then the name in the endpoint, of the size and
+    /// the cursor of a page.
+    static let pageParameters = ["limit": "first", "cursor": "after"]
+
     /// The name in the tool, then the name in the endpoint, of each
     /// parameter with another name, by the coordinate of the field.
     /// `startSession` writes the agent and the folder of `add session` as
@@ -96,9 +100,9 @@ extension SessionsGraph {
     /// `session`, as the `id` of `read session`.
     static let renamedParameters: [String: [String: String]] = [
         "Mutation.startSession": ["agent": "agentId", "folder": "cwd"],
-        "Query.sessions": ["limit": "first", "cursor": "after"],
-        "Query.searchSessions": ["limit": "first", "cursor": "after"],
-        "Query.externalSessions": ["limit": "first", "cursor": "after"],
+        "Query.sessions": pageParameters,
+        "Query.searchSessions": pageParameters,
+        "Query.externalSessions": pageParameters,
         "Query.\(SessionNames.messagesField)": ["id": "sessionId"],
         "SessionSearchHit.snippet": ["id": "session"],
         "SessionSearchHit.terms": ["id": "session"],

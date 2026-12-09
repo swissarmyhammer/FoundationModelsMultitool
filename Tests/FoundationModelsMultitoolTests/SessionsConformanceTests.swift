@@ -17,15 +17,11 @@ struct SessionsConformanceTests {
     /// `Query.sessions`. The contract wants the one query text in each, and
     /// ^5aq3yh1 removes the flat filters from the tool.
     private static let oneSided = Set(
-        flatFilters.filter { $0 != "agent" }.map { name in
+        SessionsToolFixtures.listFlatFilters.filter { $0 != "agent" }.map { name in
             GraphQLCatalogOneSidedName(name, onlyIn: .tool, reason: "list sessions has it until ^5aq3yh1")
         } + [
             GraphQLCatalogOneSidedName("filter", onlyIn: .endpoint, reason: "list sessions takes it with ^5aq3yh1")
         ])
-
-    /// The flat filters of `list sessions`. `Query.sessions` has none of
-    /// them: its `filter` is the one query text.
-    private static let flatFilters = ["cwd", "agent", "tag", "kind", "state", "parent", "startedBy", "includeRecorded"]
 
     /// The one problem that stays until the tool takes the query text
     /// (^5aq3yh1).

@@ -94,11 +94,11 @@ enum SessionNames {
             singular: "session", plural: "sessions", verbs: sessionVerbs,
             parameters: parameters,
             arguments: [
-                "Query.sessions": pageArguments.merging(["first": ["limit"]], uniquingKeysWith: +),
+                "Query.sessions": pageArguments.merging(pageSizeArguments, uniquingKeysWith: +),
                 "Query.searchSessions": pageArguments
                     .merging(["session": ["sessionId", "sessionID"]], uniquingKeysWith: +)
                     .merging(
-                        NounAliasTable.argumentAliases(of: SearchSessions.self, renaming: ["limit": "first"]),
+                        NounAliasTable.argumentAliases(of: SearchSessions.self, renaming: pageSizeNames),
                         uniquingKeysWith: +),
                 "Subscription.changes": ["after": ["since"]],
                 "Session.export": parameters.merging(
@@ -240,7 +240,7 @@ enum SessionNames {
     static let externalSession: NounAliasTable = {
         var table = NounAliasTable(
             singular: "externalSession", plural: "externalSessions",
-            parameters: externalSource.merging(swapping(["limit": "first"]), uniquingKeysWith: +)
+            parameters: externalSource.merging(swapping(pageSizeNames), uniquingKeysWith: +)
                 .merging(entryKey, uniquingKeysWith: +)
                 .merging(
                     [
@@ -345,6 +345,15 @@ enum SessionNames {
 
     /// The cursor of a page of the endpoint.
     private static let pageArguments = ["after": ["cursor"]]
+
+    /// The name in the tool, then the name in the endpoint, of the size of a
+    /// page.
+    private static let pageSizeNames = ["limit": "first"]
+
+    /// The size of a page of the endpoint, with the name of the tool as its
+    /// alias.
+    private static let pageSizeArguments = Dictionary(
+        uniqueKeysWithValues: pageSizeNames.map { toolName, endpointName in (endpointName, [toolName]) })
 
     /// The aliases of the `cursor` of a list of the tool: its name in the
     /// endpoint.

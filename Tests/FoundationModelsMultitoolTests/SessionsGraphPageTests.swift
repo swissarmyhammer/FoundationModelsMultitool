@@ -25,11 +25,15 @@ struct SessionsGraphPageTests {
 
     // MARK: - Constants
 
-    /// The number of sessions of the cases with more than one default page.
-    private static let crowdSize = 25
+    /// The number of sessions of the cases with more than one default page:
+    /// two full default pages and a part of a third page.
+    private static let crowdSize = ListPaging.defaultSize * 2 + smallPageSize
 
     /// The page size of the small cases.
     private static let smallPageSize = 2
+
+    /// The page size of a page of one session.
+    private static let onePage = 1
 
     /// The `sessions` query with a filter, a size and a cursor.
     private static let pageQuery =
@@ -215,7 +219,7 @@ struct SessionsGraphPageTests {
 
     // MARK: - Pages
 
-    @Test("with no first, a page has 10 sessions, the newest first")
+    @Test("with no first, a page has the default size, the newest first")
     func aPageWithNoFirstHasTheDefaultSize() async throws {
         let directory = InMemorySessionDirectory()
         let registered = Self.registerSessions(Self.crowdSize, in: directory)
@@ -225,7 +229,7 @@ struct SessionsGraphPageTests {
         #expect(page.ids == Array(registered.prefix(ListPaging.defaultSize)))
     }
 
-    @Test("the pages give each of 25 sessions one time, the newest first")
+    @Test("the pages give each session one time, the newest first")
     func thePagesGiveEachSessionOneTime() async throws {
         let directory = InMemorySessionDirectory()
         let registered = Self.registerSessions(Self.crowdSize, in: directory)
@@ -390,6 +394,29 @@ struct SessionsGraphPageTests {
         #expect(reply.codes == ["INVALID_PAGE_SIZE"])
     }
 
+    // MARK: - Aliases
+
+    /// The alias tables take `limit` and `cursor` for the arguments of
+    /// `sessions`, and `nodes` and `endCursor` for the fields of its page,
+    /// and the response tells each rewrite in `extensions.rewrites`.
+    @Test("the aliases of the sessions page work and show in extensions.rewrites")
+    func theAliasesOfThePageWork() async throws {
+        let directory = InMemorySessionDirectory()
+        let registered = Self.registerSessions(Self.smallPageSize, in: directory)
+        let graph = SessionsGraph.endpoint(of: directory)
+        let cursor = try #require(try await Self.page(first: Self.onePage, on: graph).nextCursor)
+
+        let reply = try await GraphQLReply.run(
+            "{ sessions(limit: \(Self.onePage), cursor: \"\(cursor)\") { nodes { id } endCursor } }", on: graph)
+
+        let page = try reply.object("sessions")
+        #expect(try #require(page["nodes"] as? [[String: Any]]).compactMap { $0["id"] as? String } == [registered[1]])
+        #expect(reply.rewrote("limit", to: "first"))
+        #expect(reply.rewrote("cursor", to: "after"))
+        #expect(reply.rewrote("nodes", to: "items"))
+        #expect(reply.rewrote("endCursor", to: "nextCursor"))
+    }
+
     // MARK: - The fields of a session
 
     /// A session in the Trash gives the time of its trash, which the clock of
@@ -441,53 +468,7 @@ struct SessionsGraphPageTests {
         #expect(items.first?["slug"] as? String == Self.apiSlug)
     }
 
-    // MARK: - The page of the tool
-
-    /// The number of sessions of the size cases.
-    private static let sizeCount = 5
-
-    /// One page size and the number of sessions of its first page.
-    struct SizeCase: Sendable {
-        /// The page size, or `nil` for no size.
-        let size: Int?
-
-        /// The number of sessions of the first page.
-        let count: Int
-    }
-
-    /// No size, the largest size, a size over the number of sessions, that
-    /// number, and a size under it.
-    static let sizeCases = [
-        SizeCase(size: nil, count: sizeCount), SizeCase(size: .max, count: sizeCount),
-        SizeCase(size: .max - 1, count: sizeCount), SizeCase(size: sizeCount, count: sizeCount),
-        SizeCase(size: smallPageSize, count: smallPageSize),
-    ]
-
-    @Test("a page with no size has each session, for the agent and for a client", arguments: sizeCases)
-    func aPageWithNoSizeHasEachSession(_ sizeCase: SizeCase) async throws {
-        let directory = InMemorySessionDirectory()
-        let ids = Array(Self.registerSessions(Self.sizeCount, in: directory).reversed())
-
-        for viewer in [nil, GraphQLViewer.testClient] {
-            let page = try await SessionsVisibility(directory: directory, viewer: viewer)
-                .page(matching: SessionQuery(), after: nil, size: sizeCase.size) { _ in true }
-
-            #expect(page.summaries.map(\.id.ulidString) == Array(ids.prefix(sizeCase.count)))
-            #expect(page.nextCursor?.ulidString == (sizeCase.count < ids.count ? ids[sizeCase.count - 1] : nil))
-        }
-    }
-
-    @Test("the second page has the count of each session that matches, not of the sessions after the cursor")
-    func theTotalCountsEachMatch() async throws {
-        let directory = InMemorySessionDirectory()
-        let ids = Array(Self.registerSessions(Self.sizeCount, in: directory).reversed())
-        let cursor = try #require(ULID(ulidString: ids[Self.smallPageSize - 1]))
-
-        let page = try await SessionsVisibility(directory: directory, viewer: nil)
-            .page(matching: SessionQuery(), after: cursor, size: Self.smallPageSize) { _ in true }
-
-        #expect(page.total == Self.sizeCount)
-    }
+    // MARK: - The total of a transcript page
 
     /// The number of the messages of ``FakeTranscriptMessageSource/transcript``
     /// that a read with no thoughts gives: each message but the one thought.
