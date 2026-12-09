@@ -356,7 +356,8 @@ struct GraphQLFieldMarksCoverageTests {
         try FileContentMarksTests.requireValid(document, on: endpoint)
 
         let denial = await GraphQLGate.check(
-            query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil, checks: [])
+            query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil, checks: [],
+            refusesUnknownCaller: false)
 
         #expect(denial == nil, "denial: \(String(describing: denial))")
     }
@@ -387,7 +388,7 @@ struct GraphQLFieldMarksCoverageTests {
     private static func work(of document: String, in group: Group) async -> GraphQLFieldDenial? {
         await GraphQLGate.check(
             query: document, variables: [:], operationName: nil, endpoint: endpoint(group).endpoint, viewer: nil,
-            checks: [EchoingCheck()])
+            checks: [EchoingCheck()], refusesUnknownCaller: false)
     }
 
     @Test(

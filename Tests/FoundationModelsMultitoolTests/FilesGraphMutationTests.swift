@@ -901,11 +901,14 @@ struct FilesGraphMutationTests {
 
     // MARK: - The change journal and the change feed
 
+    /// A call of a person runs in no `ToolContext`, so its change goes to the
+    /// change journal of the session; a model run gets the change in its own
+    /// context.
     @Test("each mutation records the files that it changed in the change journal", arguments: MutationCall.allCases)
     func aWriteGoesToTheJournal(call: MutationCall) async throws {
         let setup = try MutationCall.makeSetup(recordsChanges: true)
 
-        _ = try await call.run(on: setup)
+        _ = try await call.run(on: setup, viewer: .testClient)
         let changes = await setup.context.changes.drain().changes
 
         #expect(changes.map(\.path) == call.journalPaths.map { setup.root.appendingPathComponent($0).path })

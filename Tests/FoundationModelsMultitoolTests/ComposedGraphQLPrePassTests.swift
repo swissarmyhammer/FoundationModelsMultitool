@@ -165,8 +165,10 @@ struct ComposedGraphQLPrePassTests {
         _ query: String, viewer: GraphQLViewer? = person, session: String? = nil,
         gate: ComposedGraphQLGate = ComposedGraphQLGate(), notesScope: GraphQLEndpointScope = .server
     ) async throws -> Response {
-        let json = try await composed(notesScope: notesScope).execute(
-            query: query, viewer: viewer, session: session, gate: gate, formattedWith: .sortedKeys)
+        let json = try await asRootModel(viewer: viewer) {
+            try await composed(notesScope: notesScope).execute(
+                query: query, viewer: viewer, session: session, gate: gate, formattedWith: .sortedKeys)
+        }
         return try JSONDecoder().decode(Response.self, from: Data(json.utf8))
     }
 

@@ -128,18 +128,26 @@ public final class MCPServersGraph: GraphQLEndpoint {
 
     /// Runs a query or a mutation.
     ///
+    /// A mutation of a call with no viewer and no `ToolContext` has no known
+    /// origin, and gives `UNKNOWN_CALLER` (``unknownCallerRefusal(query:variables:operationName:viewer:)``).
+    ///
     /// - Parameters:
     ///   - query: The document.
     ///   - variables: The values of the variables.
     ///   - operationName: The operation to run.
-    ///   - viewer: The client of the call, or `nil` for the agent. The
-    ///     endpoint does not read it: each caller has full access.
+    ///   - viewer: The client of the call, or `nil` for the agent. Each
+    ///     known caller has full access.
     /// - Returns: The JSON response.
     /// - Throws: An error of the engine.
     public func execute(
-        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        try await api().respond(
+        if let refusal = try await unknownCallerRefusal(
+            query: query, variables: variables, operationName: operationName, viewer: viewer)
+        {
+            return refusal
+        }
+        return try await api().respond(
             to: query, variables: variables, operationName: operationName,
             formattedWith: .sortedKeys, context: context)
     }

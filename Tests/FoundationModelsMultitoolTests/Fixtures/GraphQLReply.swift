@@ -10,6 +10,9 @@ struct GraphQLReply {
     /// Runs one GraphQL document on an endpoint and reads the response.
     ///
     /// Each GraphQL endpoint test runs its documents through this one helper.
+    /// A call of the agent (no viewer) runs as the root model
+    /// (``asRootModel(viewer:_:)``): in the `ToolContext` that is bound, or
+    /// else in the context of a new root session.
     ///
     /// - Parameters:
     ///   - document: The GraphQL document.
@@ -24,8 +27,23 @@ struct GraphQLReply {
         _ document: String, variables: [String: Map] = [:], viewer: GraphQLViewer? = nil,
         on endpoint: some GraphQLEndpoint
     ) async throws -> GraphQLReply {
-        try GraphQLReply(
-            json: await endpoint.execute(query: document, variables: variables, operationName: nil, viewer: viewer))
+        try await asRootModel(viewer: viewer) {
+            try GraphQLReply(
+                json: await endpoint.execute(query: document, variables: variables, operationName: nil, viewer: viewer))
+        }
+    }
+
+    /// Runs one GraphQL document on an endpoint as an unknown caller: with no
+    /// viewer and no `ToolContext`.
+    ///
+    /// - Parameters:
+    ///   - document: The GraphQL document.
+    ///   - endpoint: The endpoint that runs the document.
+    /// - Returns: The response.
+    /// - Throws: What the endpoint throws, or an error when the response is
+    ///   not a JSON object.
+    static func runAsUnknownCaller(_ document: String, on endpoint: some GraphQLEndpoint) async throws -> GraphQLReply {
+        try GraphQLReply(json: await endpoint.execute(query: document, variables: [:], operationName: nil, viewer: nil))
     }
 
     /// Reads the newest cursor of an endpoint from the root query `cursor`.

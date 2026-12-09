@@ -83,6 +83,9 @@ struct GroupPrePass {
     /// Runs `GraphQLGate.check` on one package document, with the viewer, the checks and the child-run flag of the
     /// call, and the group path of each root field of the document, for example `mutation.notes.trash`.
     ///
+    /// The composed endpoint is the one endpoint of a host, so the gate refuses the mutation of a call whose origin
+    /// is not known (`UNKNOWN_CALLER`): a call with no viewer, no `ToolContext` and no child run.
+    ///
     /// The gate reads the marks of the endpoint (``GraphQLEndpoint/fieldMarks``), not the `fieldMarks` of the group.
     /// A group must give the same marks as the endpoint of its package.
     ///
@@ -98,7 +101,7 @@ struct GroupPrePass {
             query: document.text, variables: document.variables, operationName: nil, endpoint: endpoint,
             viewer: viewer, checks: gate.checks,
             groupPaths: plan.fieldPaths,
-            isChildRun: gate.isChildRun)
+            isChildRun: gate.isChildRun, refusesUnknownCaller: true)
     }
 
     /// Runs the folder hook of the host one time for each `sessionFolder` group of the call, in the order of the

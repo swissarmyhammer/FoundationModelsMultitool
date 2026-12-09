@@ -1,0 +1,265 @@
+// `UnknownCallerTests` — the gate fails closed for a caller that it cannot
+// resolve (the user's rule; Extras SHARED-SURFACES, "UNKNOWN CALLER"). A
+// mutation of the groups `mcpServers`, `snapshots`, `files` and `sessions`
+// runs from each of the four origins of a call, through the composed
+// endpoint and through the package endpoint alone:
+//
+// - a person: a call with a viewer;
+// - the root model: a call in a `ToolContext` of a root session;
+// - a child run: a call in a `ToolContext` of a child session;
+// - an unknown caller: a call with no viewer and no `ToolContext`.
+//
+// A known origin gets what the rules of the group allow. An unknown caller
+// gets `UNKNOWN_CALLER`, and nothing changes. No case reads a clock or waits
+// for a time.
+
+import Foundation
+import FoundationModelsExtras
+import GraphQL
+import Testing
+
+@testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
+
+@Suite("UnknownCallerTests", .ownsTemporaryDirectories)
+struct UnknownCallerTests {
+    /// The origin of a call.
+    enum Origin: String, CaseIterable, Sendable {
+        /// A person: a call with a viewer and no `ToolContext`.
+        case person
+
+        /// The root model: a call in a `ToolContext` of a root session, with no viewer.
+        case rootModel
+
+        /// A child run: a call in a `ToolContext` of a child session, with no viewer.
+        case childRun
+
+        /// An unknown caller: a call with no viewer and no `ToolContext`.
+        case unknown
+    }
+
+    /// The endpoint that a call goes through.
+    enum Path: String, CaseIterable, Sendable {
+        /// The composed endpoint `sah`, with the group of the package.
+        case composed
+
+        /// The endpoint of the package alone.
+        case package
+    }
+
+    /// A group whose mutation a case runs.
+    enum Group: String, CaseIterable, Sendable {
+        /// `mcpServers`: the add of a server that is off.
+        case mcpServers
+
+        /// `snapshots`: the take of a snapshot.
+        case snapshots
+
+        /// `files`: the add of a file.
+        case files
+
+        /// `sessions`: the trash of a session.
+        case sessions
+    }
+
+    /// The session of each composed call.
+    private static let session = "s1"
+
+    /// The code of a mutation whose caller is not known.
+    private static let unknownCaller = GraphQLFieldDenial.unknownCallerCode
+
+    /// What one call gave.
+    struct Outcome: Equatable {
+        /// The code of each error, in order.
+        let codes: [String]
+
+        /// Whether the mutation changed its group.
+        let applied: Bool
+    }
+
+    /// One group of a case: its endpoint, its mutation and the check of its change.
+    private struct Probe {
+        /// The endpoint of the package.
+        let package: any GraphQLEndpoint
+
+        /// The group of the package in the composed endpoint.
+        let group: GraphQLCatalogGroup
+
+        /// The mutation on the package endpoint.
+        let packageMutation: String
+
+        /// The same mutation on the composed endpoint.
+        let composedMutation: String
+
+        /// Tells if the mutation changed its group.
+        let applied: () async throws -> Bool
+    }
+
+    // MARK: - The probes
+
+    /// The probe of a group, with a new store.
+    ///
+    /// - Parameter group: The group.
+    /// - Returns: The probe.
+    /// - Throws: An error of the store.
+    private static func probe(of group: Group) async throws -> Probe {
+        switch group {
+        case .mcpServers: try mcpServersProbe()
+        case .snapshots: try await snapshotsProbe()
+        case .files: filesProbe()
+        case .sessions: sessionsProbe()
+        }
+    }
+
+    /// The probe of `mcpServers`: the add of an HTTP server that is off.
+    ///
+    /// - Returns: The probe.
+    /// - Throws: An error of the tool.
+    private static func mcpServersProbe() throws -> Probe {
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage([]), secrets: MCPServerSecretsTests.RecordingSecrets(),
+            connections: MCPServersCatalogTests.RecordingConnections())
+        let endpoint = MCPServersGraph.endpoint(of: registry)
+        let input = #"{id: "probe", url: "https://example.com/mcp", enabled: false}"#
+        return Probe(
+            package: endpoint, group: endpoint.catalogGroup,
+            packageMutation: "mutation { addMCPServer(input: \(input)) { id } }",
+            composedMutation: "mutation { mcpServers { add(input: \(input)) { id } } }",
+            applied: { try await registry.server(named: "probe") != nil })
+    }
+
+    /// The probe of `snapshots`: the take of a snapshot of a work tree with a new file.
+    ///
+    /// - Returns: The probe.
+    /// - Throws: An error of the repository or the store.
+    private static func snapshotsProbe() async throws -> Probe {
+        typealias Base = SnapshotsGraphTests
+        let fixture = try await Base.makeFixture()
+        try fixture.repository.write("one\n", to: Base.firstFile)
+        let input = #"{sessionId: "\#(Base.sessionId)", label: "\#(Base.firstLabel)"}"#
+        return Probe(
+            package: fixture.graph, group: fixture.graph.catalogGroup,
+            packageMutation: "mutation { takeSnapshot(input: \(input)) { index } }",
+            composedMutation: "mutation { snapshots { takeSnapshot(input: \(input)) { index } } }",
+            applied: {
+                try await !fixture.store.checkpoints(sessionKey: Base.sessionKey, owner: Base.sessionId).isEmpty
+            })
+    }
+
+    /// The probe of `files`: the add of a new file in the session folder.
+    ///
+    /// - Returns: The probe.
+    private static func filesProbe() -> Probe {
+        let setup = FilesGraphTests.Setup()
+        let input = #"{id: "probe.txt", content: "x"}"#
+        return Probe(
+            package: setup.graph, group: setup.graph.catalogGroup,
+            packageMutation: "mutation { addFile(input: \(input)) { id } }",
+            composedMutation: "mutation { files { add(input: \(input)) { id } } }",
+            applied: { setup.text(of: "probe.txt") != nil })
+    }
+
+    /// The probe of `sessions`: the trash of a session.
+    ///
+    /// - Returns: The probe.
+    private static func sessionsProbe() -> Probe {
+        let directory = SessionsToolFixtures.directoryWithLauncher()
+        let target = SessionsToolFixtures.summary()
+        directory.register(target)
+        let endpoint = SessionsGraph.endpoint(of: directory)
+        let input = #"{id: "\#(target.id.ulidString)"}"#
+        return Probe(
+            package: endpoint, group: endpoint.catalogGroup,
+            packageMutation: "mutation { trashSession(input: \(input)) { id } }",
+            composedMutation: "mutation { sessions { trash(input: \(input)) { id } } }",
+            applied: { try await SessionsToolFixtures.summary(of: target.id, in: directory).state == .trashed })
+    }
+
+    // MARK: - The runs
+
+    /// Runs the mutation of a probe from an origin, through a path.
+    ///
+    /// - Parameters:
+    ///   - probe: The probe.
+    ///   - origin: The origin of the call.
+    ///   - path: The endpoint that the call goes through.
+    /// - Returns: What the call gave.
+    /// - Throws: A fault of the run.
+    private static func run(_ probe: Probe, from origin: Origin, through path: Path) async throws -> Outcome {
+        let viewer = origin == .person ? GraphQLViewer.testClient : nil
+        let call: () async throws -> String = {
+            switch path {
+            case .package:
+                try await probe.package.execute(
+                    query: probe.packageMutation, variables: [:], operationName: nil, viewer: viewer)
+            case .composed:
+                try await ComposedGraphQLEndpoint(groups: [probe.group])
+                    .with(session: session, gate: ComposedGraphQLGate(isChildRun: origin == .childRun))
+                    .execute(query: probe.composedMutation, variables: [:], operationName: nil, viewer: viewer)
+            }
+        }
+        let json: String
+        switch origin {
+        case .person, .unknown:
+            json = try await call()
+        case .rootModel:
+            json = try await ToolContext.$current.withValue(LeasedSession().context) { try await call() }
+        case .childRun:
+            let child = try await LeasedSession().makeChild()
+            json = try await ToolContext.$current.withValue(child.context) { try await call() }
+        }
+        return Outcome(codes: try GraphQLReply(json: json).codes, applied: try await probe.applied())
+    }
+
+    // MARK: - The cases
+
+    @Test(
+        "a mutation from a known origin runs, through the composed endpoint and the package endpoint",
+        arguments: Group.allCases, [Origin.person, .rootModel, .childRun])
+    func aKnownOriginRuns(_ group: Group, _ origin: Origin) async throws {
+        for path in Path.allCases {
+            let outcome = try await Self.run(try await Self.probe(of: group), from: origin, through: path)
+
+            #expect(outcome == Outcome(codes: [], applied: true), "path: \(path)")
+        }
+    }
+
+    @Test(
+        "a mutation from an unknown caller gives UNKNOWN_CALLER and changes nothing, through each endpoint",
+        arguments: Group.allCases, Path.allCases)
+    func anUnknownCallerIsRefused(_ group: Group, _ path: Path) async throws {
+        let outcome = try await Self.run(try await Self.probe(of: group), from: .unknown, through: path)
+
+        #expect(outcome == Outcome(codes: [Self.unknownCaller], applied: false))
+    }
+
+    /// The two codes of `sessions`: a call whose origin is not known gets `UNKNOWN_CALLER` from the mutation, and a
+    /// call of the tool that has no caller session gets the corrective of `MISSING_CALLER`. A person (a viewer) trashes
+    /// a session as the user, so on the endpoint `MISSING_CALLER` has no caller to refuse after the unknown-caller rule.
+    @Test("sessions: an unknown caller gets UNKNOWN_CALLER, and the tool with no caller session gets MISSING_CALLER")
+    func theTwoCodesOfSessions() async throws {
+        let directory = SessionsToolFixtures.directoryWithLauncher()
+        let target = SessionsToolFixtures.summary()
+        directory.register(target)
+
+        let reply = try await GraphQLReply.runAsUnknownCaller(
+            #"mutation { trashSession(input: {id: "\#(target.id.ulidString)"}) { id } }"#,
+            on: SessionsGraph.endpoint(of: directory))
+        let answer = try await SessionsTool(directory: directory).call(
+            arguments: SessionsToolFixtures.payload(TrashSession.opString, [("id", target.id.ulidString)]))
+
+        #expect(reply.codes == [Self.unknownCaller])
+        #expect(answer == SessionsToolText.noCallerSession(TrashSession.opString))
+        #expect(try await SessionsToolFixtures.summary(of: target.id, in: directory).state == .idle)
+    }
+
+    @Test("a query from an unknown caller runs: the rule refuses only a change")
+    func aQueryOfAnUnknownCallerRuns() async throws {
+        let directory = SessionsToolFixtures.directoryWithLauncher()
+
+        let reply = try await GraphQLReply.run(
+            "{ sessions { items { id } } }", on: SessionsGraph.endpoint(of: directory))
+
+        #expect(reply.codes.isEmpty)
+    }
+}

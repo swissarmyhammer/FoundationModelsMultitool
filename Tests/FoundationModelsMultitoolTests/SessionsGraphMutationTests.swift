@@ -525,20 +525,20 @@ struct SessionsGraphMutationTests {
         #expect(try await Self.facts(of: directory, known: known) == staged)
     }
 
-    /// The agent, a call with no viewer, acts as its own session, so a call
-    /// with no caller session gets `MISSING_CALLER` with the corrective of
-    /// the tool, and starts nothing.
-    @Test("a start by the agent with no caller session gives MISSING_CALLER with the corrective of the tool")
+    /// The tool, with no caller session, gives the corrective of
+    /// `MISSING_CALLER`. The mutation, with no viewer and no `ToolContext`,
+    /// has no known origin, and gives `UNKNOWN_CALLER` first. Nothing starts.
+    @Test("a start with no viewer and no caller session is refused by the tool and the mutation")
     func aStartWithNoCallerGivesMissingCaller() async throws {
         let directory = Fixtures.directoryWithLauncher()
 
         let answer = try await Self.callTool(
             Fixtures.payload("start session", [("message", Self.firstMessage)]), on: directory)
-        let reply = try await GraphQLReply.run(
+        let reply = try await GraphQLReply.runAsUnknownCaller(
             "mutation { startSession(input: \(Self.startInput)) { id } }", on: SessionsGraph.endpoint(of: directory))
 
-        #expect(reply.codes == ["MISSING_CALLER"])
-        #expect(reply.messages == [answer])
+        #expect(answer.hasPrefix("\(AddSession.opString) acts for your own session"), "answer: \(answer)")
+        #expect(reply.codes == [GraphQLFieldDenial.unknownCallerCode])
         #expect(try await directory.sessions(matching: SessionQuery(includesRecorded: true)).isEmpty)
     }
 

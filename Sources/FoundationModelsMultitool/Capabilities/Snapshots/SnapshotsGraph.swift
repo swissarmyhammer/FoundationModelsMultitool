@@ -183,6 +183,9 @@ public struct SnapshotsGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
+    /// A mutation of a call with no viewer and no `ToolContext` has no known
+    /// origin, and gives `UNKNOWN_CALLER` (``unknownCallerRefusal(query:variables:operationName:viewer:)``).
+    ///
     /// - Parameters:
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
@@ -192,9 +195,14 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func execute(
-        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        try await api().respond(
+        if let refusal = try await unknownCallerRefusal(
+            query: query, variables: variables, operationName: operationName, viewer: viewer)
+        {
+            return refusal
+        }
+        return try await api().respond(
             to: query, variables: variables, operationName: operationName,
             formattedWith: .sortedKeys, context: context)
     }

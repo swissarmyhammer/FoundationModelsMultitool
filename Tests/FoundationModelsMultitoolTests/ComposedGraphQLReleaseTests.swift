@@ -79,7 +79,9 @@ struct ComposedGraphQLReleaseTests {
     static func run(_ query: String, on endpoint: ComposedGraphQLEndpoint, viewer: GraphQLViewer? = nil) async throws
         -> Response
     {
-        let json = try await endpoint.execute(query: query, variables: [:], operationName: nil, viewer: viewer)
+        let json = try await asRootModel(viewer: viewer) {
+            try await endpoint.execute(query: query, variables: [:], operationName: nil, viewer: viewer)
+        }
         return try JSONDecoder().decode(Response.self, from: Data(json.utf8))
     }
 

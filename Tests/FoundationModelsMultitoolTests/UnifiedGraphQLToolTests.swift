@@ -82,7 +82,7 @@ struct UnifiedGraphQLToolTests {
     /// - Throws: A fault of the call, or a response that does not decode.
     private func call(_ query: String, checks: [any GraphQLFieldCheck] = []) async throws -> Response {
         let tool = try Self.graphQLTool(of: try registry(checks: checks))
-        return try Self.decoded(try await tool.call(arguments: GraphQLArguments(query: query)))
+        return try Self.decoded(try await asRootModel { try await tool.call(arguments: GraphQLArguments(query: query)) })
     }
 
     /// Decodes a response.
@@ -245,9 +245,11 @@ struct UnifiedGraphQLToolTests {
         let runCode = try Self.runCode(of: try registry())
         let pin = #"mutation { notes { pin(input: {id: \"n1\"}) { id } } }"#
 
-        let output = try await runCode.call(
-            arguments: RunCodeArguments(
-                code: "try { await tools.graphql(\"\(pin)\"); return \"ran\"; } catch (error) { return String(error); }"))
+        let output = try await asRootModel {
+            try await runCode.call(
+                arguments: RunCodeArguments(
+                    code: "try { await tools.graphql(\"\(pin)\"); return \"ran\"; } catch (error) { return String(error); }"))
+        }
 
         #expect(output.contains(GraphQLFieldDenial.personOnlyCode))
     }

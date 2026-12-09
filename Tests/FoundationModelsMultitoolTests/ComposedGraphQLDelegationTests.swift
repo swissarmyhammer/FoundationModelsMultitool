@@ -57,8 +57,10 @@ struct ComposedGraphQLDelegationTests {
     private func run(
         _ query: String, variables: [String: Map] = [:], viewer: GraphQLViewer? = nil, session: String? = nil
     ) async throws -> String {
-        try await composed.execute(
-            query: query, variables: variables, viewer: viewer, session: session, formattedWith: .sortedKeys)
+        try await asRootModel(viewer: viewer) {
+            try await composed.execute(
+                query: query, variables: variables, viewer: viewer, session: session, formattedWith: .sortedKeys)
+        }
     }
 
     /// Runs a document on the composed schema, and gives the decoded response.
