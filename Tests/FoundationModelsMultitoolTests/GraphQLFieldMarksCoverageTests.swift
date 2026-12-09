@@ -421,6 +421,15 @@ struct GraphQLFieldMarksCoverageTests {
         #expect(arguments.contains(#""limit":2"#) && arguments.contains(#""cursor":"c""#))
     }
 
+    @Test("the snippet of a search of one session gives that session as the id of read session")
+    func theSnippetOfASearchGivesTheSessionId() async throws {
+        let document = #"{ searchSessions(query: "a", session: "s1") { results { hits { snippet } } } }"#
+
+        let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
+
+        #expect(arguments.contains(#""id":"s1""#))
+    }
+
     @Test("sessionPage gives after as the cursor of list sessions")
     func aSessionPageGivesTheCursorOfTheTool() async throws {
         let document = #"{ sessionPage(after: "c") { nextCursor } }"#

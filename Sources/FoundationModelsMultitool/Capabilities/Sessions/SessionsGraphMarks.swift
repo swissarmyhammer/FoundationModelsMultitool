@@ -89,13 +89,17 @@ extension SessionsGraph {
     /// parameter with another name, by the coordinate of the field.
     /// `startSession` writes the agent and the folder of `add session` as
     /// `agentId` and `cwd`, and the pages of the searches write `limit` and
-    /// `cursor` as `first` and `after`. The filter of `sessions` and of
-    /// `sessionPage` is one object, so its fields keep their names in it.
+    /// `cursor` as `first` and `after`. A hit of `searchSessions` gets the
+    /// session of the search, its argument `session`, as the `id` of `read
+    /// session`. The filter of `sessions` and of `sessionPage` is one object,
+    /// so its fields keep their names in it.
     static let renamedParameters: [String: [String: String]] = [
         "Mutation.startSession": ["agent": "agentId", "folder": "cwd"],
         "Query.searchSessions": ["limit": "first", "cursor": "after"],
         "Query.externalSessions": ["limit": "first", "cursor": "after"],
         "Query.sessionPage": ["cursor": "after"],
+        "SessionSearchHit.snippet": ["id": "session"],
+        "SessionSearchHit.terms": ["id": "session"],
     ]
 
     /// The root fields that read and run no operation of the tool, each as
