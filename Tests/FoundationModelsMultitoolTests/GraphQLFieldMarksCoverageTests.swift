@@ -324,7 +324,8 @@ struct GraphQLFieldMarksCoverageTests {
     private static let scalarLiterals = ["Int": "1", "Float": "1.0", "Boolean": "true"]
 
     /// Gives a document that runs one mutation with each required argument,
-    /// and selects `__typename` when the field gives an object.
+    /// and selects `__typename` when the field gives no leaf (a scalar or an
+    /// enum).
     ///
     /// - Parameters:
     ///   - coordinate: The coordinate of the mutation, for example
@@ -341,7 +342,7 @@ struct GraphQLFieldMarksCoverageTests {
             "\(name): \(try literal(of: argument.type))"
         }
         let argumentText = arguments.isEmpty ? "" : "(\(arguments.joined(separator: ", ")))"
-        let selection = getNamedType(type: field.type) is GraphQLScalarType ? "" : " { __typename }"
+        let selection = getNamedType(type: field.type) is any GraphQLLeafType ? "" : " { __typename }"
         return "mutation { \(name)\(argumentText)\(selection) }"
     }
 

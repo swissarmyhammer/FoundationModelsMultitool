@@ -36,14 +36,21 @@ struct ComposedGraphQLPrePassTests {
         /// The denial of each field, or `nil` to let each field run.
         let denial: GraphQLFieldDenial?
 
+        /// The op string of the only operation that the check denies, or `nil` to deny each field.
+        let deniedOp: String?
+
         /// The work of each field that the check saw, in the order of the checks.
         private let seen = Mutex<[GraphQLFieldWork]>([])
 
         /// Makes a check.
         ///
-        /// - Parameter denial: The denial of each field, or `nil` to let each field run.
-        init(denial: GraphQLFieldDenial? = nil) {
+        /// - Parameters:
+        ///   - denial: The denial of each field, or `nil` to let each field run.
+        ///   - deniedOp: The op string of the only operation that the check denies, or `nil` to deny each field. The
+        ///     default is `nil`.
+        init(denial: GraphQLFieldDenial? = nil, deniedOp: String? = nil) {
             self.denial = denial
+            self.deniedOp = deniedOp
         }
 
         /// The work of each field that the check saw.
@@ -51,10 +58,14 @@ struct ComposedGraphQLPrePassTests {
             seen.withLock { seen in seen }
         }
 
-        /// Records the work, and gives the denial.
+        /// Records the work, and gives the denial for a field that runs ``deniedOp``, or for each field when it is
+        /// `nil`.
         func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
             seen.withLock { seen in seen.append(work) }
-            return denial
+            guard let deniedOp else {
+                return denial
+            }
+            return work.operations.contains { $0.op == deniedOp } ? denial : nil
         }
     }
 
@@ -119,13 +130,13 @@ struct ComposedGraphQLPrePassTests {
             verb: "watch", noun: "note", opString: "watch note", description: "Watch the notes.", parameters: [],
             isReadOnly: true))
 
-    /// The marks of the `notes` package: `trashNote` and the feed `changes` run an operation, `pinNote` only a
+    /// The marks of the `notes` package: each mutation and the feed `changes` run an operation, `pinNote` only a
     /// person can select, and `addNote` a child run cannot select.
     static let marks = GraphQLFieldMarks([
         "Mutation.trashNote": GraphQLFieldMark(operation: trashOperation),
         "Subscription.changes": GraphQLFieldMark(operation: changesOperation),
-        "Mutation.pinNote": GraphQLFieldMark(parentOnly: false, personOnly: true),
-        "Mutation.addNote": GraphQLFieldMark(parentOnly: true),
+        "Mutation.pinNote": GraphQLFieldMark(operations: [CompositionMarks.pinNote], personOnly: true),
+        "Mutation.addNote": GraphQLFieldMark(operations: [CompositionMarks.addNote], parentOnly: true),
     ])
 
     /// The probe of the case.
@@ -195,7 +206,8 @@ struct ComposedGraphQLPrePassTests {
 
     @Test("a denial in the second group means the first group did not run")
     func denialInTheSecondGroupRunsNoGroup() async throws {
-        _ = try await run(Self.tagThenTrash, gate: ComposedGraphQLGate(checks: [RecordingCheck(denial: Self.denial)]))
+        let check = RecordingCheck(denial: Self.denial, deniedOp: Self.trashOperation.op)
+        _ = try await run(Self.tagThenTrash, gate: ComposedGraphQLGate(checks: [check]))
 
         #expect(probe.current.runs.isEmpty)
     }

@@ -31,6 +31,9 @@ struct SessionContentMarksTests {
     /// The op string of a read of the session of another agent.
     private static let readExternalSession = ReadExternalSession.opString
 
+    /// A text that is no session id and no message id.
+    private static let invalidID = "x"
+
     /// The code of a denial of the check.
     private static let denied = FileContentMarksTests.DenyingCheck.deniedCode
 
@@ -216,9 +219,6 @@ struct SessionContentMarksTests {
 
         #expect(output == SessionsToolText.corrective(for: refusal))
     }
-
-    /// A text that is no session id and no message id.
-    private static let invalidID = "x"
 
     @Test("session(id:) { id } runs no read session")
     func theFactsOfASessionAreNoRead() async throws {
