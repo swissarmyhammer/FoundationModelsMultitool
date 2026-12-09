@@ -32,8 +32,7 @@ enum WebStubReply: Sendable {
 
     /// Send a response with this status and these headers, and the first
     /// part of a body that never ends. The request stays open until the
-    /// session cancels it. The stub opens ``WebStub/bodyStarted`` after it
-    /// sent the first part.
+    /// session cancels it.
     case endless(status: Int, headers: [String: String])
 }
 
@@ -88,10 +87,6 @@ final class WebStub: Sendable {
     /// The gate that the first stopped load opens. A test waits on it with
     /// ``waitForStop()``, and not with a poll.
     private let loadStopped = TestGate()
-
-    /// The gate that an ``WebStubReply/endless(status:headers:)`` reply
-    /// opens after it sent the first part of its body.
-    let bodyStarted = TestGate()
 
     /// The first part of the body of an ``WebStubReply/endless(status:headers:)``
     /// reply.
@@ -284,7 +279,7 @@ final class WebStubURLProtocol: URLProtocol {
         case .hang:
             break
         case .endless(let status, let headers):
-            startEndlessBody(url: url, status: status, headers: headers, stub: stub)
+            startEndlessBody(url: url, status: status, headers: headers)
         }
     }
 
@@ -328,17 +323,15 @@ final class WebStubURLProtocol: URLProtocol {
     }
 
     /// Sends a response and the first part of its body, and never finishes
-    /// the load. Then it opens the ``WebStub/bodyStarted`` gate of `stub`.
+    /// the load.
     ///
     /// - Parameters:
     ///   - url: The URL of the request.
     ///   - status: The HTTP status.
     ///   - headers: The header fields.
-    ///   - stub: The stub whose gate opens.
-    private func startEndlessBody(url: URL, status: Int, headers: [String: String], stub: WebStub) {
+    private func startEndlessBody(url: URL, status: Int, headers: [String: String]) {
         guard sendHead(url: url, status: status, headers: headers) else { return }
         client?.urlProtocol(self, didLoad: WebStub.endlessBodyStart)
-        stub.bodyStarted.open()
     }
 
     /// Sends a `302 Found` redirect to the client. The new request keeps the
