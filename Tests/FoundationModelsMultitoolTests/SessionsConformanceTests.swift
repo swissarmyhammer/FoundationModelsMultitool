@@ -1,6 +1,6 @@
-// `SessionsConformanceTests` — the `sessions` tool and the `sessions` GraphQL
-// endpoint conform to the catalog contract of the noun `session` (TestudoApp
-// D250).
+// `SessionsConformanceTests` — the group `sessions` and the `sessions` tool
+// conform to the group check of the noun `session` (TestudoApp D250), and
+// `read inbox` is a stated name outside the contract.
 
 import Foundation
 import FoundationModelsExtras
