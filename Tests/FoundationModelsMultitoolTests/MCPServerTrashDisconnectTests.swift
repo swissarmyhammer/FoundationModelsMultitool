@@ -519,16 +519,21 @@ struct MCPServerTrashDisconnectTests {
 
     // MARK: - The answer
 
-    @Test("the answer of restore mcp server names the servers that the trash of the record disconnected")
-    func theAnswerOfARestoreNamesItsRecord() async throws {
-        let (registry, _) = Self.recordingRegistry(enabled: true)
+    @Test(
+        "the answer of restore mcp server says what the servers that the trash of the record disconnected do",
+        arguments: [
+            (true, ["makes a new connect"]),
+            (false, ["The server is off.", "MCP_SERVER_DISABLED"]),
+        ])
+    func theAnswerOfARestoreFollowsTheSwitch(enabled: Bool, parts: [String]) async throws {
+        let (registry, _) = Self.recordingRegistry(enabled: enabled)
         let tool = try MCPServersTool(registry: registry) { _ in true }
         _ = try await registry.trash(named: Self.serverName, at: Self.trashTime)
 
         let answer = try await tool.call(
             arguments: SessionsToolFixtures.payload("restore mcp server", [("id", Self.serverName)]))
 
-        #expect(answer.contains("that the trash of this record disconnected"), "answer: \(answer)")
+        #expect(parts.allSatisfy(answer.contains), "answer: \(answer)")
     }
 
     @Test("the answer of trash mcp server says that each running session disconnects the server now")
