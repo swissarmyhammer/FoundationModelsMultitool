@@ -7,6 +7,7 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
+import GraphQL
 import Testing
 import ULID
 
@@ -252,5 +253,15 @@ struct SessionsEmptyTrashTests {
 
         #expect(byGraph.codes == ["NOT_IN_TRASH"])
         #expect(byGraph.messages == [byTool])
+    }
+
+    @Test("the input of emptyTrash in the schema has the input name of the mutation")
+    func theInputHasTheInputNameOfTheMutation() throws {
+        let schema = SessionsGraph.endpoint(of: InMemorySessionDirectory()).schema
+        let mutation = try #require(try buildSchema(source: schema).mutationType)
+        let input = try #require(try mutation.fields()["emptyTrash"]?.args["input"])
+        let inputType = try #require(getNamedType(type: input.type) as? GraphQLInputObjectType)
+
+        #expect(inputType.name == SessionsGraphMutation.emptyTrash.inputName)
     }
 }

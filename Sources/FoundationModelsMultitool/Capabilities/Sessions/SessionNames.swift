@@ -149,8 +149,10 @@ enum SessionNames {
     /// whose item keeps its id in the Trash. The package reads the names of
     /// the Trash from it, and writes none of them by hand: the aliases of the
     /// verbs `trash` and `restore`, the aliases of `trashSession`,
-    /// `restoreSession` and `emptyTrash`, and the Trash identity.
-    private static let trashCatalog = NounAliasTable.makeCatalog(
+    /// `restoreSession` and `emptyTrash`, the Trash identity, and the name of
+    /// the input of `emptyTrash` (``SessionsGraphMutation/emptyTrash``). It
+    /// reads no mutation, so a mutation can read it.
+    static let trashCatalog = NounAliasTable.makeCatalog(
         singular: "session", plural: "sessions", trash: true, trashIdentity: .itemID)
 
     /// The mutations whose aliases with the noun come from ``trashCatalog``.
