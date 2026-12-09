@@ -75,8 +75,8 @@ private enum MCPServersParameterText {
 
     /// The `enabled` guide of `edit mcp server`.
     static let editedEnabled = """
-        Optional. True turns the server on, false turns it off, for the sessions that start after the change; a \
-        session that runs now keeps its connections.
+        Optional. True turns the server on: the sessions that start after the change have it, and a session that \
+        runs now and had it makes a new connect. False turns it off and disconnects it from each session that runs now.
         """
 
     /// The `addTags` guide of `edit mcp server`.
@@ -409,7 +409,7 @@ extension EditMCPServer {
             }
             let references = try await context.registry.requestSecrets(keys, server: changed.name)
             let saved = try await context.registry.update(named: id, with: update, references: references)
-            return "Changed MCP server \(MCPServersToolText.line(saved))\n\(MCPServersToolText.nextSession)"
+            return "Changed MCP server \(MCPServersToolText.line(saved))\n\(MCPServersToolText.applies(enabled: enabled))"
         }
     }
 }
@@ -529,7 +529,7 @@ extension EnableMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: true))
-            return "Turned on MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.nextSession)"
+            return "Turned on MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.connectsAgain)"
         }
     }
 }
@@ -541,7 +541,7 @@ extension EnableMCPServer {
     verb: "disable", noun: "mcp server",
     description: """
         Turn off and disconnect one MCP server and keep its settings, so that sessions do not have its tools.
-        """, facts: [.change], exposure: .both)
+        """, facts: [.change, .network], exposure: .both)
 struct DisableMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -549,14 +549,15 @@ struct DisableMCPServer {
 }
 
 extension DisableMCPServer {
-    /// Turns the server off, as an edit with `enabled` false.
+    /// Turns the server off, as an edit with `enabled` false: each running
+    /// session disconnects it.
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: false))
-            return "Turned off MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.nextSession)"
+            return "Turned off MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.disconnectsNow)"
         }
     }
 }
@@ -621,9 +622,33 @@ extension UntagMCPServer {
 
 /// The texts and the argument readers of the `mcpServers` tool.
 enum MCPServersToolText {
-    /// When a change applies: the host mounts the MCP servers when a session
-    /// starts, and does not change a running session.
+    /// When a change other than a switch applies: the host mounts the MCP
+    /// servers when a session starts, and the change does not change a
+    /// running session.
     static let nextSession = "The change applies to each session that starts after it, not to this session."
+
+    /// What a disable does now: each running session that has the server
+    /// disconnects it, and loses its tools at the next message.
+    static let disconnectsNow = """
+        Each session that runs now disconnects the server, and its tools go away at the next message. A call of one \
+        of its tools is refused with \(MCPServerDisabledRefusal.disabledCode).
+        """
+
+    /// What an enable does: later sessions connect the server, and a running
+    /// session that had it connects it again.
+    static let connectsAgain = """
+        Each session that starts after the change has the server. A session that runs now and had the server makes \
+        a new connect, and its tools come back at the next message.
+        """
+
+    /// The text of what a change applies to, after the switch of the change.
+    ///
+    /// - Parameter enabled: The new switch, or `nil` when the change does not
+    ///   give one.
+    /// - Returns: ``disconnectsNow`` for false, and ``nextSession`` else.
+    static func applies(enabled: Bool?) -> String {
+        enabled == false ? disconnectsNow : nextSession
+    }
 
     /// One line for a server: its name, transport, switch, what runs, its
     /// tags, and the count of its connections by state. It names each env

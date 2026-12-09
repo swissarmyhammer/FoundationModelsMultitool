@@ -30,6 +30,9 @@ struct MCPServersCatalogTests {
         /// The servers of each new connect, in order.
         private let reconnects = Mutex<[String]>([])
 
+        /// The servers of each disconnect, in order.
+        private let disconnects = Mutex<[String]>([])
+
         /// Makes the port.
         ///
         /// - Parameter fixed: The connections of each server.
@@ -52,6 +55,15 @@ struct MCPServersCatalogTests {
 
         func reconnect(_ server: String) async {
             reconnects.withLock { $0.append(server) }
+        }
+
+        /// The servers of each disconnect.
+        var disconnected: [String] {
+            disconnects.withLock { $0 }
+        }
+
+        func disconnect(_ server: String) async {
+            disconnects.withLock { $0.append(server) }
         }
     }
 
@@ -499,6 +511,26 @@ struct MCPServersCatalogTests {
         #expect(await iterator.next()?.entry.enabled == false)
     }
 
+    @Test("enabled false disconnects the server, in each form")
+    func enabledFalseDisconnects() async throws {
+        let setup = try Setup([Self.server("github")])
+
+        _ = try await setup.call("disable mcp server", [("id", "github")])
+        _ = try await setup.call("edit mcp server", [("id", "github"), ("enabled", false)])
+        _ = try await setup.run("mutation { updateMCPServer(input: {id: \"github\", enabled: false}) { id } }")
+
+        #expect(setup.connections.disconnected == ["github", "github", "github"])
+    }
+
+    @Test("enabled true on a server that is off starts a new connect")
+    func enabledTrueOnAServerThatIsOffReconnects() async throws {
+        let setup = try Setup([Self.server("github", enabled: false)])
+
+        _ = try await setup.call("enable mcp server", [("id", "github")])
+
+        #expect(setup.connections.reconnected == ["github"])
+    }
+
     @Test("show and the endpoint give the connections of a server, with the reason of a fault")
     func theConnectionsShow() async throws {
         let connections = RecordingConnections([
@@ -618,7 +650,7 @@ struct MCPServersCatalogTests {
         #expect(reply.codes == [PageError.invalidCursor.code])
     }
 
-    @Test("the texts of the switch say that a change applies to the sessions that start after it")
+    @Test("the texts of the switch say that an enable applies to later sessions, and a disable disconnects now")
     func theTextsOfTheSwitchSayLaterSessions() throws {
         let setup = try Setup([])
         let ops: Set = ["add mcp server", "edit mcp server", "enable mcp server", "disable mcp server"]
@@ -635,6 +667,7 @@ struct MCPServersCatalogTests {
         let edit = try #require(operations.first { $0.opString == "edit mcp server" })
         let editedEnabled = try #require(edit.parameters.first { $0.name == "enabled" }).description
         #expect(editedEnabled.contains("start after the change"), "text: \(editedEnabled)")
+        #expect(editedEnabled.contains("disconnects it from each session that runs now"), "text: \(editedEnabled)")
         #expect(trash.description.contains("Sessions that run now do not change."))
     }
 

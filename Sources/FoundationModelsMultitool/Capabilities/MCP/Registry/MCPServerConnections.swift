@@ -46,6 +46,18 @@ public protocol MCPServerConnections: Sendable {
     ///
     /// - Parameter server: The name of the server.
     func reconnect(_ server: String) async
+
+    /// Ends the connection of one server in each live session that has it,
+    /// because the user turned the server off.
+    ///
+    /// The call returns when each connection is closed: the program of a
+    /// stdio server ended, and the connection of an http server is closed.
+    /// A call of a tool of the server is then refused with
+    /// ``MCPServerDisabledRefusal``, and each session loses the tools of the
+    /// server at its next submission boundary.
+    ///
+    /// - Parameter server: The name of the server.
+    func disconnect(_ server: String) async
 }
 
 /// The port of a host with no live session: no connection, no change.
@@ -72,4 +84,9 @@ public struct NoMCPServerConnections: MCPServerConnections {
     ///
     /// - Parameter server: The name of the server.
     public func reconnect(_ server: String) async {}
+
+    /// Does nothing: no session has a connection.
+    ///
+    /// - Parameter server: The name of the server.
+    public func disconnect(_ server: String) async {}
 }

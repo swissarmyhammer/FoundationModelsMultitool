@@ -226,9 +226,20 @@ struct MCPServersToolTests {
         #expect(off.contains("(stdio, off)"), "output was: \(off)")
         #expect(on.contains("(stdio, on)"), "output was: \(on)")
         #expect(removed.hasPrefix("Moved MCP server github to the Trash"), "output was: \(removed)")
-        #expect([off, on, removed].allSatisfy { $0.hasSuffix(MCPServersToolText.nextSession) })
+        #expect(off.hasSuffix(MCPServersToolText.disconnectsNow), "output was: \(off)")
+        #expect(on.hasSuffix(MCPServersToolText.connectsAgain), "output was: \(on)")
+        #expect(removed.hasSuffix(MCPServersToolText.nextSession), "output was: \(removed)")
         #expect(try await setup.stored.isEmpty)
         #expect(setup.questions.all.isEmpty)
+    }
+
+    @Test("an edit that turns a server off says that each running session disconnects it")
+    func anEditThatTurnsOffSaysDisconnect() async throws {
+        let setup = try Setup()
+
+        let off = try await setup.call("edit mcp server", [("name", "github"), ("enabled", false)])
+
+        #expect(off.hasSuffix(MCPServersToolText.disconnectsNow), "output was: \(off)")
     }
 
     @Test("delete and get are aliases of trash and show")

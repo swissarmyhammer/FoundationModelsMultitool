@@ -335,7 +335,8 @@ struct MCPServersGraphResolver: Sendable {
 
     /// Resolves `Mutation.updateMCPServer`. `enabled` true on a server that
     /// is on writes nothing, and starts a new connect where the connection
-    /// faulted or disconnected.
+    /// faulted or disconnected. `enabled` false disconnects the server in each
+    /// live session that has it.
     ///
     /// - Parameters:
     ///   - context: The context of the call.

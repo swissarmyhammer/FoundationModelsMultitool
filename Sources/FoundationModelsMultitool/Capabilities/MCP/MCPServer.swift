@@ -323,6 +323,9 @@ public actor MCPServer {
     ///   is `.faulted`, with the last-known tools.
     /// - A coalesced `tools/list_changed` re-list that succeeds — see
     ///   `MCPServer+LiveCatalog.swift`.
+    /// - A `disconnect(refusing:)`, after its teardown — one snapshot whose
+    ///   state is `.disconnected`, with the last-known tools: the user turned
+    ///   the server off, and the surface of the session must lose its verbs.
     ///
     /// Every emission is a complete, self-contained snapshot a consumer can
     /// start from with no prior state — never a delta. No emission occurs
@@ -377,6 +380,13 @@ public actor MCPServer {
     /// when it ends, so that it clears only its own state, and not the state
     /// of a watcher of a newer connection.
     var coalescingWatcherNumber = 0
+
+    /// The refusal of each call while the server is `.disconnected` because
+    /// the user turned it off — set by `disconnect(refusing:)`, and cleared by
+    /// `disconnect()`. `nil` gives the in-band answer of a server that is not
+    /// ready. A connect does not read it: a call reads it only while the
+    /// state is `.disconnected`.
+    var offRefusal: (any CodedError)?
 
     /// Every `tools/call` in flight, keyed by its request id — see
     /// `MCPServer+Call.swift`. An entry is added when a call starts, and

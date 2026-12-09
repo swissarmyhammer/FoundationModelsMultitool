@@ -12,7 +12,9 @@
 //
 // **One stream carries every cause.** `MCPServer.catalogUpdates` emits a
 // snapshot for a connect that reached `.ready`, for a connect that failed after
-// a prior success, and for a coalesced `tools/list_changed` re-list. A
+// a prior success, for a coalesced `tools/list_changed` re-list, and for a
+// server that the user turned off (`MCPServer.disconnect(refusing:)`), whose
+// rebuild leaves its verbs out. A
 // reconnect is a connect, so it comes through the same stream. No second path
 // is necessary, and this file holds none.
 //
@@ -317,14 +319,19 @@ public final class SurfaceRefresher: Sendable, Stoppable {
         ///
         /// The snapshot becomes the new last built catalog only after the
         /// rebuild succeeded, so a failure leaves the next snapshot measured
-        /// against the same catalog and the rebuild is tried again.
+        /// against the same catalog and the rebuild is tried again. A snapshot
+        /// of a server that the user turned off (`MCPServer.disconnect(refusing:)`)
+        /// clears the last built catalog of the server instead: the rebuild
+        /// left its verbs out, so the snapshot of its next connect rebuilds
+        /// with them.
         ///
         /// - Parameter snapshot: The snapshot the server emitted.
         private func apply(_ snapshot: MCPToolCatalog) async {
             guard let source = sourceIfMoved(by: snapshot) else { return }
             do {
                 staging.stage(try await source.rebuildRegistry())
-                state.withLock { $0.lastCatalogs[snapshot.identity] = snapshot }
+                let built = snapshot.state == .disconnected ? nil : snapshot
+                state.withLock { $0.lastCatalogs[snapshot.identity] = built }
             } catch {
                 // A stop cancels the rebuild in flight. That is the host ending
                 // the session, and not a catalog this refresher cannot render.
@@ -340,13 +347,14 @@ public final class SurfaceRefresher: Sendable, Stoppable {
         }
 
         /// The recorded registrations to render, when `snapshot` shows a
-        /// catalog that moved, and `nil` when it shows one that did not.
+        /// catalog that moved or a server that the user turned off, and `nil`
+        /// when it shows a catalog that did not move.
         ///
         /// - Parameter snapshot: The snapshot to measure.
         /// - Returns: The registrations to render, or `nil` to do nothing.
         private func sourceIfMoved(by snapshot: MCPToolCatalog) -> MultiTool.RegistrySource? {
             state.withLock { state in
-                guard let previous = state.lastCatalogs[snapshot.identity] else {
+                guard snapshot.state != .disconnected, let previous = state.lastCatalogs[snapshot.identity] else {
                     return state.source
                 }
                 return snapshot.diff(from: previous).isEmpty ? nil : state.source

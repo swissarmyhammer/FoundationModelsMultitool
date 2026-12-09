@@ -77,6 +77,7 @@
 // cancel, or a new owner. Each event does this on the actor, in the same step as
 // its state change. Thus a success and a time limit cannot both win.
 
+import FoundationModelsExtras
 import Logging
 import MCP
 
@@ -363,7 +364,47 @@ extension MCPServer {
     /// A factory that never returns makes this method wait for it. Such a
     /// factory has a defect, the same as a transport whose `disconnect()`
     /// never returns.
+    ///
+    /// This disconnect emits no ``catalogUpdates`` snapshot: a host that
+    /// disconnects on purpose knows. It also clears the refusal of an earlier
+    /// ``disconnect(refusing:)``.
     public func disconnect() async {
+        await disconnect(withRefusal: nil)
+    }
+
+    /// Disconnects the server because the user turned it off, and keeps the
+    /// server off until a new connect.
+    ///
+    /// The teardown is the teardown of ``disconnect()``. Then:
+    ///
+    /// - Each call still in flight ends as
+    ///   ``MCPServerError/lost(serverName:toolName:underlying:)`` with the
+    ///   message of `refusal` as the reason. The answer of the call can no
+    ///   longer arrive, and the server can have done the work.
+    /// - Each later call, while the state stays `.disconnected`, answers in
+    ///   band with an `isError` result whose text is the
+    ///   `CodedError.toolAnswer` of `refusal`.
+    /// - The server emits one ``catalogUpdates`` snapshot with the state
+    ///   `.disconnected`, after the teardown. Thus a `SurfaceRefresher`
+    ///   stages a registry with no verb of this server, and the session swaps
+    ///   it in at its next submission boundary.
+    ///
+    /// A ``reconnect()`` connects the server again. Its snapshot of `.ready`
+    /// puts the verbs back on the surface.
+    ///
+    /// - Parameter refusal: The refusal that each later call gets, for
+    ///   example ``MCPServerDisabledRefusal``.
+    public func disconnect(refusing refusal: any CodedError) async {
+        await disconnect(withRefusal: refusal)
+        emitCatalogSnapshot()
+    }
+
+    /// The work of ``disconnect()`` and ``disconnect(refusing:)``.
+    ///
+    /// - Parameter refusal: The refusal of each later call, or `nil` for the
+    ///   in-band answer of a server that is not ready.
+    private func disconnect(withRefusal refusal: (any CodedError)?) async {
+        offRefusal = refusal
         await cancellationNotices.drain()
         _ = takeOwnership()
         moveGeneration(to: .disconnected)
@@ -371,7 +412,7 @@ extension MCPServer {
         // After the state moved: a later wait of a connection test hook sees
         // the state and ends at once.
         endConnectionHookWaits()
-        await releaseConnection()
+        await releaseConnection(underlying: refusal?.message ?? Self.hostDisconnectedDescription)
         await endAttempts(before: teardownGeneration)
     }
 
@@ -801,10 +842,13 @@ extension MCPServer {
     /// Ends the work on the current connection, and starts the teardown of its
     /// client: the part that `disconnect()` and a cancelled connect share. The
     /// caller moved the generation on before.
-    private func releaseConnection() async {
+    ///
+    /// - Parameter underlying: The reason that each call still in flight
+    ///   ends with. The default tells that the host disconnected the server.
+    private func releaseConnection(underlying: String = MCPServer.hostDisconnectedDescription) async {
         let retired = currentClient
         endCoalescing()
-        failInFlightCalls(underlying: Self.hostDisconnectedDescription)
+        failInFlightCalls(underlying: underlying)
         endHeldHostElicitations()
         await endOldContextElicitations()
         // The teardown of the current client starts here. `endAttempts`

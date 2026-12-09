@@ -388,9 +388,13 @@ public actor MCPServerRegistry {
     /// each secret key, and saves.
     ///
     /// A change that gives the server as it is writes nothing and gives no
-    /// change. A change with `enabled` true of a server that is on starts a
-    /// new connect in each live session where the connection is faulted or
-    /// disconnected (``MCPServerConnections/reconnect(_:)``).
+    /// change. A change with `enabled` true starts a new connect in each live
+    /// session where the connection is faulted or disconnected
+    /// (``MCPServerConnections/reconnect(_:)``), also for a server that is
+    /// on. A change with `enabled` false disconnects the server in each live
+    /// session that has it, and returns when each connection is closed
+    /// (``MCPServerConnections/disconnect(_:)``). The live sessions know the
+    /// server by the name that it had before the change.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
@@ -428,8 +432,13 @@ public actor MCPServerRegistry {
             try await storage.saveServers(servers)
             publish(.updated(changed, previousName: name))
         }
-        if update.enabled == true, old.enabled {
-            await connections.reconnect(changed.name)
+        switch update.enabled {
+        case true?:
+            await connections.reconnect(name)
+        case false?:
+            await connections.disconnect(name)
+        case nil:
+            break
         }
         return changed
     }

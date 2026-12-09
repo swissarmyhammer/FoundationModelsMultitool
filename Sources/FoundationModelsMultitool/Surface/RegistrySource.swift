@@ -265,7 +265,8 @@ extension MultiTool {
         /// first half of rebuild-and-swap.
         ///
         /// For each `MCPCapability`, the server's catalog is read again and
-        /// new `MCPTool` verbs are made from it. Every other capability and
+        /// new `MCPTool` verbs are made from it. A server that the host
+        /// disconnected gives no verb. Every other capability and
         /// every tool is the same instance the first build rendered, so the
         /// store of the shell and the context of the files capability hold
         /// across the rebuild. Then the same validation as
@@ -276,7 +277,7 @@ extension MultiTool {
         ///
         /// - Returns: the registry rendered from the current catalogs.
         /// - Throws: what `MCPCapability.init(server:)` throws when a server
-        ///   cannot reach `.ready`, and what ``buildRegistry()`` throws when
+        ///   that the host did not disconnect cannot reach `.ready`, and what ``buildRegistry()`` throws when
         ///   the current catalogs no longer render — a verb that is not a
         ///   legal identifier, two tools at one path, or an operation of an
         ///   `OperationDescribing` tool whose parameters do not make a valid
@@ -287,6 +288,12 @@ extension MultiTool {
 
         /// A copy of this source in which each `MCPCapability` is replaced by
         /// one read from its server's current catalog.
+        ///
+        /// A server that the host disconnected (`MCPServer.disconnect()` or
+        /// `disconnect(refusing:)`, for example because the user turned it
+        /// off) gives no capability: the copy has no verb of it. This source
+        /// keeps its registration, so a rebuild after its next connect has its
+        /// verbs again.
         ///
         /// - Returns: the refreshed source.
         /// - Throws: what `MCPCapability.refreshed()` throws.
@@ -301,6 +308,7 @@ extension MultiTool {
                     refreshed.registrations.append(registration)
                     continue
                 }
+                guard await mcp.server.state != .disconnected else { continue }
                 refreshed.registrations.append(.capability(try await mcp.refreshed()))
             }
             return refreshed

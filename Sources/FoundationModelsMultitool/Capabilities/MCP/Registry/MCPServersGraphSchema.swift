@@ -345,8 +345,9 @@ struct MCPServersGraphAPI: API {
             InputField("envSecrets", at: \.envSecrets).description(secretDescription)
             InputField("enabled", at: \.enabled)
                 .description(
-                    "True turns the server on, false turns it off, for the sessions that start after the change; a "
-                        + "session that runs now keeps its connections.")
+                    "True turns the server on: the sessions that start after the change have it, and a session "
+                        + "that runs now and had it makes a new connect. False turns it off and disconnects it from "
+                        + "each session that runs now.")
             InputField("addTags", at: \.addTags)
                 .description(
                     "The tags to add. The other tags stay. A tag that the server has, also in another case or with "

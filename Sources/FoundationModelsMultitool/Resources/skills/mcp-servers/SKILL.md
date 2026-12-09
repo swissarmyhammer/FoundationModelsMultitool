@@ -51,4 +51,4 @@ An MCP server gives a session more tools. A server is a program on this Mac (a `
 
 - Each session connects its own servers. `show mcp server` gives one line for each session that has the server: `connecting`, `ready`, `disconnected`, or `faulted` with the reason.
 - `enabled` true connects a server, and false disconnects it. `enable mcp server` on a server that is on writes nothing, but it starts a new connect in each session where the connection faulted or disconnected. Use it after the user fixed the cause, for example a new token.
-- A server that is off gives no tools to any session.
+- A server that is off gives no tools to any session. `disable mcp server` disconnects the server in each session that runs now, and its tools go away at the next message. A call of one of its tools before that is refused with `MCP_SERVER_DISABLED`: do not call it again, and ask the user to turn the server on.
