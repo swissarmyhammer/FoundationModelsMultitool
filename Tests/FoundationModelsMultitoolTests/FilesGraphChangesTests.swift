@@ -315,6 +315,32 @@ struct FilesGraphChangesTests {
         #expect(service.startedPaths == [[FolderWatcher.eventPath(of: root)]])
     }
 
+    @Test("withFiles with no folder watcher starts no watch of the session folder")
+    func noHostWatcherStartsNoWatch() async throws {
+        let root = FilesGraphTests.Setup().root
+        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root, folderWatcher: nil).buildRegistry()
+        let tool: any Tool = MultiTool(registry: registry)
+        let endpoint = try #require((tool as? any GraphQLEndpointTool)?.graphQLEndpoints.first)
+
+        _ = try await GraphQLReply.cursor(of: endpoint)
+
+        let watched = FilesGraph.processWatcher.states.keys.map { FolderWatcher.eventPath(of: $0) }
+        #expect(!watched.contains(FolderWatcher.eventPath(of: root)))
+    }
+
+    @Test("with no folder watcher, the change of a mutation still comes in the change feed")
+    func noHostWatcherKeepsTheChangesOfTheTools() async throws {
+        let root = FilesGraphTests.Setup().root
+        let graph = FilesCapability(root: root, folderWatcher: nil).graph
+        let cursor = try await GraphQLReply.cursor(of: graph)
+        var iterator = try await Self.subscribe(to: graph, after: cursor).makeAsyncIterator()
+
+        _ = try await GraphQLReply.run(#"mutation { addFile(input: { id: "a.md", content: "x" }) { id } }"#, on: graph)
+        let change = try await Self.nextChange(of: &iterator)
+
+        #expect(change["added"] as? [String] == ["a.md"])
+    }
+
     /// The first call binds the logger of its capture, as a `runCode` call
     /// does. After its end, a new stream refuses the marker, and the read of
     /// that batch logs.
