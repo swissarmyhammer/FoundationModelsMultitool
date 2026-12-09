@@ -83,7 +83,7 @@ enum FileNames {
 
     /// The verb aliases that the noun `file` adds and that call the verb
     /// only in the group `files`. In the tool, `allFiles` is `list`, as `all`
-    /// is. In the endpoint, `allFiles` is `files`.
+    /// is.
     static let groupVerbAliases: [String: [String]] = ["list": ["allFiles"]]
 
     /// The other names of the tool verbs whose endpoint field has no verb in
@@ -155,16 +155,15 @@ enum FileNames {
     /// The table of the noun `file`: the standard table of a catalog noun
     /// whose key is `path`, and the names that are special to a file.
     ///
-    /// A file has no layer, no diagnostics and no search of the contract, so
-    /// the table has no name for them. The table keeps the names of the tags
+    /// A file has no layer, and its search takes no parameter alias of the
+    /// contract, so the table has no name for them. The table keeps the names of the tags
     /// of the contract (Extras 4b2f916): the catalog check asks for them.
     static let file: NounAliasTable = {
         var catalog = NounAliasTable.makeCatalog(singular: "file", plural: "files", key: key)
         catalog.parameters["layer"] = nil
         // The standard table has the search of a catalog noun from Extras
-        // d89c69a. The root field `search` is the search of the files, and it
-        // takes no alias of the table: the names of a text search are the
-        // names of `grep`.
+        // d89c69a. The search of the files takes no parameter alias of that
+        // table: the names of a text search are the names of `grep`.
         catalog.operationParameters["search"] = nil
         let verbs = verbAliases.merging(groupVerbAliases, uniquingKeysWith: +).compactMap { verb, names in
             let aliases = names.filter { !NameMatcher.hasSameWords($0, as: verb) }

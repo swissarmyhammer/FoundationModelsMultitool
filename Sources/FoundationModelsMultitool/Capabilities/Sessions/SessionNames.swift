@@ -285,7 +285,8 @@ enum SessionNames {
     private static let pageCursorAliases = [pageCursorParameter.endpoint]
 
     /// The aliases of parameters that have one name in the tool and another
-    /// name in the endpoint: each name is an alias of the other one.
+    /// name in the endpoint: in the tool, each name is an alias of the other
+    /// one.
     ///
     /// - Parameter names: The one name of each parameter, with its other
     ///   name.

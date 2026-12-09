@@ -9,25 +9,24 @@ import FoundationModelsExtras
 import Operations
 
 extension NounAliasTable {
-    /// The aliases of the endpoint field that does the work of an operation:
-    /// each verb of the operation with each name of its noun, for example
-    /// `forkSession` and `branchSession` for the operation `fork session`.
+    /// The other names of a tool verb that do the work of an operation: each
+    /// verb of the operation with its noun, in the form of a field name, for
+    /// example `branchSession` for the operation `fork session`. Only the tool
+    /// takes them. A document of the endpoint takes none of them.
     ///
     /// - Parameters:
     ///   - field: The name of the field. It is not in the result.
     ///   - operation: The operation of the tool.
-    ///   - otherNouns: The other names of the noun, in the number of the noun
-    ///     of the operation. The default has none.
-    /// - Returns: The aliases, in camel case.
-    func fieldAliases(
-        of field: String, for operation: any Operations.OperationDefinition.Type, otherNouns: [String] = []
-    ) -> [String] {
-        fieldAliases(of: field, verb: operation.verb, nouns: [operation.noun] + otherNouns)
+    /// - Returns: The names, in camel case.
+    func fieldAliases(of field: String, for operation: any Operations.OperationDefinition.Type) -> [String] {
+        fieldAliases(of: field, verb: operation.verb, nouns: [operation.noun])
     }
 
-    /// The aliases of the endpoint field that does the work of a verb of
-    /// the table: each name of the verb with each name of its noun, for
-    /// example `catFile` for the verb `show` of the noun `file`.
+    /// The other names of a tool verb that do the work of a verb of the
+    /// table: each name of the verb with each name of its noun, in the form
+    /// of a field name, for example `catFile` for the verb `show` of the noun
+    /// `file`. Only the tool takes them. A document of the endpoint takes
+    /// none of them.
     ///
     /// A verb alias that holds the noun already, for example `readFile`, is
     /// an alias as it is. A verb alias that is a name of the noun, for
