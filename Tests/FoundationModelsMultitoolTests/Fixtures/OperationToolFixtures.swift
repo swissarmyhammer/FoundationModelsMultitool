@@ -7,7 +7,7 @@ import Synchronization
 // MARK: - `NotesOperationTool` — a hand-conformed `OperationDescribing` fixture
 //
 // `OperationVerbToolTests` mounts one verb of this tool at a time. The fixture
-// keeps five notes-like operations over an in-memory store, and it records
+// keeps notes-like operations over an in-memory store, and it records
 // every payload that `perform(_:)` receives beside the `op` of the ambient
 // `ToolContext`. A later card reads that record. The fixture imports
 // `FoundationModelsExtras` and `FoundationModelsRouter` only; it does not use
@@ -67,7 +67,7 @@ struct Note: Codable, Equatable, Sendable {
 }
 
 /// The typed arguments of ``NotesOperationTool/call(arguments:)``: the `op`
-/// key and the union of the fields of the five operations.
+/// key and the union of the fields of the operations.
 @Generable
 struct NotesCallArguments {
     @Guide(description: "The operation to do, for example `add note`.")
@@ -92,7 +92,7 @@ struct NotesCallArguments {
     var priority: String?
 }
 
-/// An `OperationDescribing` tool with five notes operations over an
+/// An `OperationDescribing` tool with notes operations over an
 /// in-memory store.
 ///
 /// `final class ... Sendable`, and not a `struct`, because the store and the
@@ -170,7 +170,7 @@ final class NotesOperationTool: OperationDescribing, Sendable {
 
     let description = "Keeps notes in an in-memory store."
 
-    /// The descriptors of the five operations, in the order the tool declares them.
+    /// The descriptors of the operations, in the order the tool declares them.
     let operationDescriptors: [OperationDescriptor] = [
         OperationDescriptor(
             verb: "add", noun: noun, opString: addNoteOp,
@@ -395,7 +395,7 @@ final class NotesOperationTool: OperationDescribing, Sendable {
 
 // MARK: - `RenamedNotesOperationTool` — the notes operations under a name a test picks
 
-/// An `OperationDescribing` tool with the five operations of
+/// An `OperationDescribing` tool with the operations of
 /// ``NotesOperationTool``, under a name the test gives.
 ///
 /// The registry makes the tool name the group of the verbs, and it checks
@@ -406,7 +406,7 @@ struct RenamedNotesOperationTool: OperationDescribing {
     /// The name the registry reads as the group of the verbs.
     let name: String
 
-    /// The descriptors that the tool has after the five notes operations, for
+    /// The descriptors that the tool has after the notes operations, for
     /// a test that needs one more operation. The default has none.
     var addedDescriptors: [OperationDescriptor] = []
 
@@ -416,6 +416,53 @@ struct RenamedNotesOperationTool: OperationDescribing {
     var description: String { notes.description }
 
     var operationDescriptors: [OperationDescriptor] { notes.operationDescriptors + addedDescriptors }
+
+    func call(arguments: NotesCallArguments) async throws -> String {
+        try await notes.call(arguments: arguments)
+    }
+
+    func perform(_ arguments: GeneratedContent) async throws -> String {
+        try await notes.perform(arguments)
+    }
+}
+
+// MARK: - `CountingNotesOperationTool` — the notes operations, with a count of each read of the descriptors
+
+/// An `OperationDescribing` tool with the operations of
+/// ``NotesOperationTool``, that counts each read of
+/// ``operationDescriptors``.
+///
+/// The model view (`modelOperationDescriptors`) of Extras filters
+/// ``operationDescriptors`` at each read, and each build of the short-name
+/// table of the tool (`ModelOperationName.of(descriptors:inTool:)`) reads
+/// that view first. So the count is the number of builds of the descriptors
+/// of the tool, and it is not less than the number of builds of its
+/// short-name table. `VerbsOfBuildCountTests` reads it.
+///
+/// `final class ... Sendable`, and not a `struct`, because the count is
+/// shared mutable state a test reads after `verbs(of:)` returns. The count
+/// is behind a `Mutex`, which is `Sendable`.
+final class CountingNotesOperationTool: OperationDescribing, Sendable {
+    /// The tool that holds the operations and the store.
+    let notes = NotesOperationTool()
+
+    /// The number of reads of ``operationDescriptors``.
+    private let reads = Mutex(0)
+
+    var name: String { notes.name }
+
+    var description: String { notes.description }
+
+    /// The number of reads of ``operationDescriptors`` since the init.
+    var descriptorReads: Int {
+        reads.withLock { $0 }
+    }
+
+    /// The operations of ``notes``. Each read adds one to ``descriptorReads``.
+    var operationDescriptors: [OperationDescriptor] {
+        reads.withLock { $0 += 1 }
+        return notes.operationDescriptors
+    }
 
     func call(arguments: NotesCallArguments) async throws -> String {
         try await notes.call(arguments: arguments)
