@@ -155,10 +155,7 @@ extension FilesGraphAPI {
     /// - Returns: The type.
     static func grepLineType() -> SchemaType {
         Type(GrepLine.self, as: "GrepLine") {
-            Field("file", at: \.file)
-                .description(
-                    "The path of the file, relative to the session folder; absolute for a file of another folder of "
-                        + "the session.")
+            Field("file", at: \.file).description(clientPathDescription)
             Field("line", at: \.line).description("The 1-based line number of the line in its file.")
             Field("text", at: \.text).description("The text of the line, with no line terminator.")
             Field("isMatch", at: \.isMatch).description("Whether the line matched, and is not a context line.")
@@ -185,6 +182,11 @@ extension FilesGraphAPI {
         .description("The result of grep: the result of tools.files.grep.")
     }
 
+    /// The text of the description of the path of a file in a result: the
+    /// form of ``FilesGraphResolver/clientPath(of:)``.
+    static let clientPathDescription =
+        "The path of the file, relative to the session folder; absolute for a file of another folder of the session."
+
     /// The text of the description of a `skipped` field.
     static let skippedDescription =
         "The files that the search did not search, or null when it searched each file. The search is never cut "
@@ -196,12 +198,9 @@ extension FilesGraphAPI {
     /// - Returns: The type.
     static func grepSkippedFileType() -> SchemaType {
         Type(GrepSkippedFile.self, as: "GrepSkippedFile") {
-            Field("file", at: \.file)
-                .description(
-                    "The path of the file, relative to the session folder; absolute for a file of another folder of "
-                        + "the session.")
+            Field("file", at: \.file).description(clientPathDescription)
             Field("reason", at: \.reason)
-                .description("Why grep did not search the file: binary (it has a NUL byte), notUTF8, or unreadable.")
+                .description("Why grep did not search the file: \(GrepSkipReason.describedList).")
         }
         .description("One file that grep did not search, and why.")
     }

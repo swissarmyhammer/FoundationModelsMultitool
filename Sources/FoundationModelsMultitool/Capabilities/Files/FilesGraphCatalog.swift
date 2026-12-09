@@ -373,10 +373,7 @@ extension FilesGraphAPI {
     /// - Returns: The type.
     static func searchHitType() -> SchemaType {
         Type(FilesGraphSearchHit.self, as: "FileSearchHit") {
-            Field("path", at: \.path)
-                .description(
-                    "The path of the file, relative to the session folder; absolute for a file of another folder of "
-                        + "the session.")
+            Field("path", at: \.path).description(clientPathDescription)
             Field("line", at: \.line).description("The 1-based number of the line, or null for a name search.")
             Field("text", at: \.text).description("The text of the line, with no line end, or null for a name search.")
             Field("isMatch", at: \.isMatch)

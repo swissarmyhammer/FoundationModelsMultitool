@@ -159,8 +159,8 @@ enum SampleSnippet {
     ///   - lastFailure: what the gate found in the last candidate.
     /// - Returns: the note text.
     static func exhaustedNote(attempts: Int, lastFailure: String) -> String {
-        let noun = attempts == 1 ? "attempt" : "attempts"
-        return "searchTools did not write a sample snippet: no sample passed the check in \(attempts) \(noun); "
+        let counted = CountedNoun.text(attempts, singular: "attempt", plural: "attempts")
+        return "searchTools did not write a sample snippet: no sample passed the check in \(counted); "
             + "the last failure: \(lastFailure)"
     }
 

@@ -440,6 +440,16 @@ import Testing
         #expect("\(nearMisses.count) \(notShown)" == "\(ListPaging.defaultSize) 1")
     }
 
+    @Test func elevenNearMissesGiveAnOutcomeNoteWithTheCountOfTheRest() {
+        let lineCount = ListPaging.defaultSize + 1
+        let content = String(repeating: Self.nearMissLine + "\n", count: lineCount)
+
+        let resolution = EditEngine.resolve(Self.elevenNearMissPair, in: content)
+        let outcome = EditOutcomeProjection.outcome(for: resolution, find: Self.elevenNearMissPair.find)
+
+        #expect(outcome.note?.hasPrefix("Not shown: 1 more near miss,") == true)
+    }
+
     @Test func emptyFindResolvesToNoMatch() {
         let pair = EditEngine.Pair(find: "", replace: "x")
         #expect(EditEngine.resolve(pair, in: "abc\n") == .noMatch([], notShown: 0))

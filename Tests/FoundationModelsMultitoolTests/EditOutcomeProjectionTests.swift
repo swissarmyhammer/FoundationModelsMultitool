@@ -125,14 +125,14 @@ import Testing
         let outcome = EditOutcomeProjection.outcome(
             for: .noMatch([Self.nearMissFixture], notShown: 1), find: "a-find")
 
-        #expect(outcome.note?.hasPrefix("1 more near miss") == true)
+        #expect(outcome.note?.hasPrefix("Not shown: 1 more near miss,") == true)
     }
 
     @Test func manyNearMissesNotShownAreCountedInTheNote() {
         let outcome = EditOutcomeProjection.outcome(
             for: .noMatch([Self.nearMissFixture], notShown: 2), find: "a-find")
 
-        #expect(outcome.note?.hasPrefix("2 more near misses") == true)
+        #expect(outcome.note?.hasPrefix("Not shown: 2 more near misses,") == true)
     }
 
     @Test func alreadyAppliedOutcomeCarriesItsExplanatoryNote() {

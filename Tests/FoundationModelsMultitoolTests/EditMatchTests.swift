@@ -102,7 +102,11 @@ import Testing
     }
 
     /// Assert one fixture case reproduces the Rust outcome exactly, and that a
-    /// located span indexes the **original** bytes.
+    /// located span indexes the **original** bytes. The one exception is the
+    /// near list of `anchor_non_unique_first_line`, which has more near-misses
+    /// than the cap of 3 of the Rust crate (see the doc of this suite). The
+    /// count of the near-misses after the page is not in the fixtures:
+    /// `EditEngineTests` tests it.
     private func assertParity(_ testCase: Golden.Case) {
         let result = EditMatch.findMatch(find: testCase.find, in: testCase.content)
         let name = testCase.name

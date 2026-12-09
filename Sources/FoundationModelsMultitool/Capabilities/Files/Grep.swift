@@ -110,8 +110,8 @@ struct GrepSkippedFile: Codable, Equatable {
     /// The path of the file, in the form of ``GrepLine/file``.
     var file: String
 
-    /// Why grep did not search the file: `binary` (it has a NUL byte),
-    /// `notUTF8`, or `unreadable` (``GrepSkipReason``).
+    /// Why grep did not search the file: the raw value of a
+    /// ``GrepSkipReason``.
     var reason: String
 }
 
@@ -295,10 +295,10 @@ struct Grep: Tool {
         you have changed: run git status through tools.shell.execute for that. A path that \
         names a \
         file searches that file; a path that names a directory walks it git-aware, thus \
-        gitignored directories are never searched. A file that is binary (it has a NUL byte), \
-        not UTF-8, or unreadable is not searched: skipped.count counts those files, and \
-        skipped.files gives the first \(ListPaging.defaultSize) of them, each with its reason; \
-        a path that names one such file comes back as a correction. The path of a \
+        gitignored directories are never searched. A file that grep cannot search is not \
+        searched: skipped.count counts those files, and skipped.files gives the first \
+        \(ListPaging.defaultSize) of them, each with its reason: \(GrepSkipReason.describedList). \
+        A path that names one such file comes back as a correction. The path of a \
         file is relative to the session root, or absolute for a file in another folder of the \
         session. glob filters \
         the walked files by name and type filters them by a known file type. Matching is \

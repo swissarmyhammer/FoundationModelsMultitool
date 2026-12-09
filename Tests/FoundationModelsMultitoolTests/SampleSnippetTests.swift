@@ -185,6 +185,49 @@ struct SampleSnippetTests {
         #expect(sample?.contains("await tools.getTemperature") == true)
     }
 
+    /// The envelope that closes each turn of feedback, as the generator reads it.
+    static let envelope =
+        "Reply with one fenced code block containing only the snippet, and nothing else — "
+        + "no prose, no explanation, no second block."
+
+    @Test("the feedback of a reply with no fence is exactly the fence demand and the envelope")
+    func theFeedbackOfNoFenceIsExact() async throws {
+        let (_, _, calls) = try await Self.generate(replies: ["no fence at all", Self.goodSnippet])
+
+        #expect(calls[1].prompt == "Your reply had no fenced code block. \(Self.envelope)")
+    }
+
+    @Test("the feedback of a snippet that does not parse is exactly the engine message, the fix and the envelope")
+    func theFeedbackOfASyntaxErrorIsExact() async throws {
+        let (_, _, calls) = try await Self.generate(replies: ["```js\nreturn x +;\n```", Self.goodSnippet])
+
+        let feedback = try #require(calls[1].prompt)
+        #expect(feedback.hasPrefix("That snippet does not parse. JavaScript reported: "))
+        #expect(feedback.hasSuffix(" Fix it. \(Self.envelope)"))
+    }
+
+    @Test("the feedback of an invented path is exactly the path, the real paths and the envelope")
+    func theFeedbackOfAnInventedPathIsExact() async throws {
+        let (_, _, calls) = try await Self.generate(
+            replies: ["```js\nreturn await tools.getItinerary({});\n```", Self.goodSnippet])
+
+        #expect(
+            calls[1].prompt
+                == "That snippet calls tools.getItinerary, which \(UnknownToolHint.missingPathPhrase). "
+                + "These are the only paths that exist: tools.getCities, tools.getTemperature. "
+                + "Rewrite it using those. \(Self.envelope)")
+    }
+
+    @Test("the feedback of a failed dry run is exactly the thrown message, the fix and the envelope")
+    func theFeedbackOfADryRunFailureIsExact() async throws {
+        let (_, _, calls) = try await Self.generate(
+            replies: ["```js\nconst trip = await tools.getCities({});\nreturn trip.itinerary;\n```", Self.goodSnippet])
+
+        let feedback = try #require(calls[1].prompt)
+        #expect(feedback.hasPrefix("That snippet failed when its calls were checked against the declared signatures: "))
+        #expect(feedback.hasSuffix(" Fix it. \(Self.envelope)"))
+    }
+
     @Test("the four feedback messages are distinct, so each failure kind is legible on its own")
     func theFourFeedbackMessagesAreDistinct() async throws {
         let failing = [
@@ -218,14 +261,23 @@ struct SampleSnippetTests {
         let attempts = SampleSnippetConfig.defaultAttemptLimit
         let (_, outcome, _) = try await Self.generate(replies: Self.everyAttempt("I cannot write that."))
 
-        #expect(outcome == .failed(note: SampleSnippet.exhaustedNote(attempts: attempts, lastFailure: SampleSnippet.missingFenceFailure)))
+        let note = SampleSnippet.exhaustedNote(attempts: attempts, lastFailure: SampleSnippet.missingFenceFailure)
+        #expect(outcome == .failed(note: note))
     }
 
-    @Test("the note of the attempts names the count and the last failure")
+    @Test("the note of the attempts names the count and the failure")
     func theNoteOfTheAttemptsNamesTheCountAndTheFailure() {
-        let note = SampleSnippet.exhaustedNote(attempts: 3, lastFailure: "the failure text")
+        let attempts = SampleSnippetConfig.defaultAttemptLimit
+        let note = SampleSnippet.exhaustedNote(attempts: attempts, lastFailure: "the failure text")
 
-        #expect(note.contains("no sample passed the check in 3 attempts; the last failure: the failure text"))
+        #expect(note.contains("no sample passed the check in \(attempts) attempts; the last failure: the failure text"))
+    }
+
+    @Test("the note of one attempt names the attempt in the singular")
+    func theNoteOfOneAttemptIsSingular() {
+        let note = SampleSnippet.exhaustedNote(attempts: CountedNoun.singularCount, lastFailure: "the failure text")
+
+        #expect(note.contains("no sample passed the check in 1 attempt; the last failure: the failure text"))
     }
 
     @Test("a generator that throws propagates its error, so the caller can show it")

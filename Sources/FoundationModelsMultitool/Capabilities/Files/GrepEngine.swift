@@ -49,7 +49,7 @@ struct GrepMatch: Encodable, Sendable {
 ///
 /// The raw value is the `reason` of the file in the result of the verb
 /// (``GrepSkippedFile/reason``).
-enum GrepSkipReason: String, Encodable, Sendable {
+enum GrepSkipReason: String, CaseIterable, Encodable, Sendable {
     /// The file has a NUL byte, thus it is binary.
     case binary
 
@@ -58,6 +58,21 @@ enum GrepSkipReason: String, Encodable, Sendable {
 
     /// The file cannot be read.
     case unreadable
+
+    /// The reason as a caller reads it: the raw value, and what it means.
+    var described: String {
+        switch self {
+        case .binary: "binary (it has a NUL byte)"
+        case .notUTF8: "notUTF8 (it is not UTF-8 text)"
+        case .unreadable: "unreadable (it cannot be read)"
+        }
+    }
+
+    /// Each reason as a caller reads it, in the order of the cases: the one
+    /// list that the description of the verb and of the endpoint give.
+    static var describedList: String {
+        allCases.map(\.described).joined(separator: ", ")
+    }
 
     /// The correction for a `path` that names one file that grep did not
     /// search for this reason.

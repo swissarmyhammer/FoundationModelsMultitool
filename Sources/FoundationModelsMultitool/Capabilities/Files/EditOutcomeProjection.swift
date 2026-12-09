@@ -306,11 +306,9 @@ enum EditOutcomeProjection {
     ///   show.
     /// - Returns: the note, or `nil` for a count of zero.
     static func notShownNearMissesNote(count: Int) -> String? {
-        switch count {
-        case ...0: nil
-        case 1: "1 more near miss is not shown: it is less similar to the `find` than these."
-        default: "\(count) more near misses are not shown: they are less similar to the `find` than these."
-        }
+        guard count > 0 else { return nil }
+        let counted = CountedNoun.text(count, singular: "more near miss", plural: "more near misses")
+        return "Not shown: \(counted), with a similarity to the `find` equal to or lower than these."
     }
 
     /// Project an ``EditEngine/Candidate`` to its `Encodable` ``EditCandidate``.

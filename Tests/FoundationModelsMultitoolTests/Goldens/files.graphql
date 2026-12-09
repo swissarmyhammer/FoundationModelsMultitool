@@ -441,7 +441,7 @@ type GrepSkippedFile {
   file: String!
 
   """
-  Why grep did not search the file: binary (it has a NUL byte), notUTF8, or unreadable.
+  Why grep did not search the file: binary (it has a NUL byte), notUTF8 (it is not UTF-8 text), unreadable (it cannot be read).
   """
   reason: String!
 }

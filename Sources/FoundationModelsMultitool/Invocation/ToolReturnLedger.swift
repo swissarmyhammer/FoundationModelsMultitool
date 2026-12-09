@@ -193,9 +193,24 @@ private struct ScalarValues {
         guard values.isDisjoint(with: other.values) else { return true }
         // Each direction is one automaton over the values of one side, which
         // reads each value of the other side one time — see `PatternSet`.
-        let mine = PatternSet(values)
-        let theirs = PatternSet(other.values)
-        return other.values.contains(where: mine.isAnyPattern(in:)) || values.contains(where: theirs.isAnyPattern(in:))
+        return Self.anyPattern(of: values, isIn: other.values)
+            || Self.anyPattern(of: other.values, isIn: values)
+    }
+
+    /// Whether one of `patterns` is inside one of `texts`.
+    ///
+    /// A pattern longer than the longest text cannot be inside a text, thus
+    /// the automaton holds only the patterns that can fit. A large value that
+    /// a call returned then costs no states when the answer is short.
+    ///
+    /// - Parameters:
+    ///   - patterns: the values to find.
+    ///   - texts: the values to read.
+    /// - Returns: `true` when a text holds a pattern.
+    private static func anyPattern(of patterns: Set<String>, isIn texts: Set<String>) -> Bool {
+        guard let longest = texts.map(\.utf8.count).max() else { return false }
+        let automaton = PatternSet(patterns.filter { $0.utf8.count <= longest })
+        return texts.contains(where: automaton.isAnyPattern(in:))
     }
 
     /// Records one scalar's text.
@@ -205,6 +220,10 @@ private struct ScalarValues {
         // An empty string is inside every other string, so admitting one would
         // silence the notice for every run that reached one.
         guard !text.isEmpty else { return }
-        values.insert(text.lowercased())
+        // `PatternSet` compares UTF-8 bytes, and a `String` compares by
+        // canonical equivalence. One normal form (NFC) on both sides makes
+        // the two comparisons agree: a value in NFD that the answer has in
+        // NFC is still carried.
+        values.insert(text.lowercased().precomposedStringWithCanonicalMapping)
     }
 }

@@ -247,10 +247,9 @@ public struct SearchToolsTool: Tool {
     ///   ``DiscoverySearcherMissing`` from a shared holder with no discovery
     ///   searcher. An error of the selection session comes out of the search
     ///   unchanged, so the model reads it as the error of this call, and not
-    ///   as an empty selection. Sample generation never throws out of here: a
-    ///   candidate that fails the gate yields no sample, and an error of the
-    ///   sample session yields a note beside the signatures — see
-    ///   ``SampleOutcome``.
+    ///   as an empty selection. Sample generation never throws out of here:
+    ///   attempts that each fail the gate, and an error of the sample session,
+    ///   each yield a note beside the signatures — see ``SampleOutcome``.
     ///
     /// Three spans, because this call has two independent model-backed steps
     /// and formatting is neither: the search (which drives the selection tier)
