@@ -3,12 +3,15 @@ import Testing
 
 @testable import FoundationModelsMultitool
 
-/// Golden tests for ``CodeParserPlugin`` — the port of the code plugin of
-/// `../swissarmyhammer/crates/swissarmyhammer-sem/src/parser/plugins/code/` —
-/// for ``VueParserPlugin``, the port of `parser/plugins/vue.rs`, and for the
-/// data plugins (JSON, YAML, TOML, CSV, Markdown) and the fallback plugin, the
-/// ports of the other files in `parser/plugins/`. All cases run the differ
-/// with the default registry.
+/// Golden tests for the plugins of the semantic diff. All cases run the
+/// differ with the default registry.
+///
+/// ``CodeParserPlugin`` is the port of the code plugin of
+/// `../swissarmyhammer/crates/swissarmyhammer-sem/src/parser/plugins/code/`.
+/// ``VueParserPlugin`` is the port of `parser/plugins/vue.rs`. The data
+/// plugins are the ports of `json.rs`, `yaml.rs`, `toml_plugin.rs`,
+/// `csv_plugin.rs` and `markdown.rs` in `parser/plugins/`.
+/// ``FallbackParserPlugin`` cuts a file into paragraphs.
 ///
 /// Each case in `GitSemanticGoldens/<language>/<case>/` has a before file, an
 /// after file, and the expected JSON. A throwaway Rust program wrote each
@@ -22,6 +25,10 @@ import Testing
 /// the sah `git` tool (`get diff`), with camelCase field names. For each case
 /// with one path, the program also ran the inline mode of that tool
 /// (`inline.<ext>`) and found the same changes.
+///
+/// The `text` cases are not Rust output. Their expected JSON comes from the
+/// paragraph rule of ``FallbackParserPlugin`` and the matcher: a new chunk
+/// starts at each non-blank line that follows a blank line.
 ///
 /// A change in the `<script>` block of a `.vue` file modifies the block
 /// entity too. Thus the Vue script case adds a function: the block is the one
