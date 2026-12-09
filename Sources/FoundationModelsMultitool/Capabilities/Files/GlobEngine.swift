@@ -24,7 +24,9 @@ import FoundationModelsExtras
 /// (``ListPaging``); ``total`` counts each match of the whole list, and
 /// ``nextCursor`` gives the next page while more matches follow. The walk
 /// keeps only the matches of the page (``GlobPageHeap``), and the page is the
-/// same as a cut of the whole sorted list.
+/// same as a cut of the whole sorted list. Two matches with the same time and
+/// the same path each have their own place in that order, thus the pages of
+/// the next cursors give each match one time.
 struct GlobMatches: Encodable, Sendable {
     /// The glob pattern that produced these matches.
     let pattern: String
@@ -212,12 +214,6 @@ struct GlobEngine: Sendable {
         return request
     }
 
-    /// The order of the matches: the newest modification first, and for one
-    /// modification time, the path in descending order.
-    static let newestFirst = PageOrder<Match>(descending: true) { match in
-        .integer(match.modificationMilliseconds)
-    }
-
     /// Cuts the page from the matches that the walk kept.
     ///
     /// - Parameters:
@@ -340,7 +336,9 @@ struct GlobEngine: Sendable {
         let modificationMilliseconds: Int64
 
         /// The place of the match in the order of the page: a match of a
-        /// greater rank comes first (``newestFirst``).
+        /// greater rank comes first: the newest modification first, and for
+        /// one modification time, the path in descending order. Two matches
+        /// of one rank are copies (``GlobPageHeap``).
         var rank: (Int64, String) {
             (modificationMilliseconds, resultPath)
         }
