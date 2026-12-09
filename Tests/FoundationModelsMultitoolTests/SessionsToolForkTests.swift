@@ -43,8 +43,8 @@ struct SessionsToolForkTests {
     /// The words of the corrective of a call with no caller session.
     private static let noCallerWords = "runs in no session"
 
-    /// The words of the corrective of an archived source.
-    private static let archivedWords = "is archived"
+    /// The words of the corrective of a source in the Trash.
+    private static let trashedWords = "is in the Trash"
 
     /// The words of the corrective of a directory that cannot fork.
     private static let cannotForkWords = "cannot fork a session"
@@ -180,19 +180,19 @@ struct SessionsToolForkTests {
         #expect(output.contains(Self.noCallerWords), "output was: \(output)")
     }
 
-    @Test("fork session of an archived session gives the corrective of an archived session")
-    func forkSessionOfAnArchivedSessionIsACorrective() async throws {
+    @Test("fork session of a session in the Trash gives the corrective of a session in the Trash")
+    func forkSessionOfATrashedSessionIsACorrective() async throws {
         let directory = Fixtures.directoryWithLauncher()
-        let archived = Fixtures.summary()
-        directory.register(archived)
-        _ = try await directory.trash(archived.id, by: .user(clientID: Self.clientViewer.clientId))
+        let trashed = Fixtures.summary()
+        directory.register(trashed)
+        _ = try await directory.trash(trashed.id, by: .user(clientID: Self.clientViewer.clientId))
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
             try await SessionsTool(directory: directory).call(
-                arguments: Fixtures.payload(Self.forkOp, [("id", archived.id.ulidString)]))
+                arguments: Fixtures.payload(Self.forkOp, [("id", trashed.id.ulidString)]))
         }
 
-        #expect(output.contains(Self.archivedWords), "output was: \(output)")
+        #expect(output.contains(Self.trashedWords), "output was: \(output)")
     }
 
     @Test("fork session on a directory that cannot fork gives the corrective of FORK_UNSUPPORTED")

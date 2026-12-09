@@ -25,8 +25,10 @@ enum MCPServerNames {
 
     /// The table of the noun `mcpServer`.
     ///
-    /// - The verbs, the key and the search are those of the catalog contract
-    ///   (`NounAliasTable.makeCatalog`), which has `find` for `search`. A server
+    /// - The verbs, the key, the search and the Trash are those of the catalog
+    ///   contract (`NounAliasTable.makeCatalog` with `trash: true`), which has
+    ///   `find` for `search`, and `remove`, `delete`, `rm` and `del` for
+    ///   `trash`. A server
     ///   has no `layer`, `content` and `path`, so the table has no alias of
     ///   them.
     /// - `server` is another name of the noun, and an alias of the key `id`.
@@ -34,10 +36,11 @@ enum MCPServerNames {
     ///   table names each field so, with the aliases of the contract and of
     ///   each verb of the tool.
     static let server: NounAliasTable = {
-        var table = NounAliasTable.makeCatalog(singular: "mcpServer", plural: "mcpServers")
+        var table = NounAliasTable.makeCatalog(singular: "mcpServer", plural: "mcpServers", trash: true)
         table.nouns = [shortNoun]
         table.parameters = [idParameter: table.parameters[idParameter, default: []] + [shortNoun]]
         let contract = table.rootFields
+        let emptyTrash = GraphQLCatalogGroup.Standard.emptyTrash
         let field = { (root: String, name: String, operation: any Operations.OperationDefinition.Type, noun: String) in
             let isSearch = ObjectIdentifier(operation) == ObjectIdentifier(SearchMCPServers.self)
             let bare = root == "Query" && !isSearch ? [noun] : []
@@ -56,7 +59,9 @@ enum MCPServerNames {
             "Mutation": Dictionary(uniqueKeysWithValues: [
                 field("Mutation", "addMCPServer", AddMCPServer.self, shortNoun),
                 field("Mutation", "updateMCPServer", EditMCPServer.self, shortNoun),
-                field("Mutation", "removeMCPServer", RemoveMCPServer.self, shortNoun),
+                field("Mutation", "trashMCPServer", TrashMCPServer.self, shortNoun),
+                field("Mutation", "restoreMCPServer", RestoreMCPServer.self, shortNoun),
+                (emptyTrash, contract["Mutation"]?[emptyTrash] ?? []),
             ]),
             "Subscription": contract["Subscription"] ?? [:],
         ]

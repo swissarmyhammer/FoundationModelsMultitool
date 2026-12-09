@@ -240,7 +240,7 @@ struct InnerCallCheckTests {
         ("enable mcp server", [.change, .network], EnableMCPServer.facts),
         ("send message", [.send, .delegate], SendMessage.facts),
         ("continue external session", [.change, .delegate], ContinueExternalSession.facts),
-        ("remove mcp server", [.change, .delete], RemoveMCPServer.facts),
+        ("empty trash", [.delete], EmptyMCPServersTrash.facts),
         ("add session", [.change, .delegate], AddSession.facts),
         ("fork session", [.change, .delegate], ForkSession.facts),
         ("reply message", [.send, .delegate], ReplyMessage.facts),

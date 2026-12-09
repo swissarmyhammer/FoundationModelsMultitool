@@ -213,25 +213,25 @@ struct MCPServersToolTests {
         #expect(try await setup.stored == [Self.github])
     }
 
-    // MARK: - Remove and switch
+    // MARK: - Trash and switch
 
-    @Test("disable, enable and remove change one server and ask no question")
+    @Test("disable, enable and trash change one server and ask no question")
     func disableEnableAndRemove() async throws {
         let setup = try Setup()
 
         let off = try await setup.call("disable mcp server", [("name", "github")])
         let on = try await setup.call("enable mcp server", [("name", "github")])
-        let removed = try await setup.call("remove mcp server", [("name", "github")])
+        let removed = try await setup.call("trash mcp server", [("name", "github")])
 
         #expect(off.contains("(stdio, off)"), "output was: \(off)")
         #expect(on.contains("(stdio, on)"), "output was: \(on)")
-        #expect(removed.hasPrefix("Removed MCP server github."), "output was: \(removed)")
+        #expect(removed.hasPrefix("Moved MCP server github to the Trash"), "output was: \(removed)")
         #expect([off, on, removed].allSatisfy { $0.hasSuffix(MCPServersToolText.nextSession) })
         #expect(try await setup.stored.isEmpty)
         #expect(setup.questions.all.isEmpty)
     }
 
-    @Test("delete and get are aliases of remove and show")
+    @Test("delete and get are aliases of trash and show")
     func theVerbAliases() async throws {
         let setup = try Setup()
 
@@ -239,7 +239,7 @@ struct MCPServersToolTests {
         let deleted = try await setup.call("delete mcp server", [("name", "github")])
 
         #expect(shown.hasPrefix("- github"), "output was: \(shown)")
-        #expect(deleted.hasPrefix("Removed MCP server github."), "output was: \(deleted)")
+        #expect(deleted.hasPrefix("Moved MCP server github to the Trash"), "output was: \(deleted)")
     }
 
     // MARK: - The endpoint

@@ -3,8 +3,9 @@
 // change log of each endpoint, which the events of the directory feed.
 //
 // Each event of the directory names one session. The feed records it as one
-// change of that session, `added` for a start and `changed` for each other
-// event, an archive and an unarchive included. Each subscription gets each
+// change of that session: `added` for a start, `removed` for a delete of an
+// empty of the Trash, and `changed` for each other event, a trash and a
+// restore included. Each subscription gets each
 // change: there is one kind of connection, and a client with a valid token
 // has full access.
 //
@@ -35,11 +36,14 @@ struct SessionsGraphChangeEvent: Sendable {
         case added
 
         /// The facts, the work state or the inbox of the session changed, the
-        /// session was archived or unarchived, or an item of its elicitation
-        /// list opened, changed its state, or closed. An archived session stays
-        /// in the directory, so an archive is a change and not a removal, and
-        /// an unarchive is a change and not an addition.
+        /// session went to the Trash or out of it, or an item of its
+        /// elicitation list opened, changed its state, or closed. A session in
+        /// the Trash stays in the directory, so a trash is a change and not a
+        /// removal, and a restore is a change and not an addition.
         case changed
+
+        /// The session left the server: an empty of the Trash deleted it.
+        case removed
     }
 
     /// The session that changed.
@@ -55,13 +59,13 @@ extension SessionDirectoryEvent {
     ///
     /// A message changes its target: its inbox. A message that waits in the
     /// queue or in the inbox of its target changes the target at the send,
-    /// and the target changes again when it takes the message. An archive
-    /// (`trashed`) and an unarchive (`putBack`) each change their session. A
-    /// delete (`deleted`, Empty Trash of the directory) is a change too: the
-    /// endpoint has no removal, and a read of the session then gives
-    /// `NOT_FOUND`. An elicitation event (an item of the elicitation list
-    /// opened, changed its state, or closed) changes the session of the item,
-    /// which the event names, so that a client reads the session again.
+    /// and the target changes again when it takes the message. A trash
+    /// (`trashed`) and a restore (`putBack`) each change their session. A
+    /// delete (`deleted`, an empty of the Trash) removes the session: it left
+    /// the server, and a read of the session then gives `NOT_FOUND`. An
+    /// elicitation event (an item of the elicitation list opened, changed its
+    /// state, or closed) changes the session of the item, which the event
+    /// names, so that a client reads the session again.
     var sessionChange: (sessionID: ULID, kind: SessionsGraphChangeEvent.Kind) {
         switch self {
         case .started(let summary, _): (summary.id, .added)
@@ -71,7 +75,7 @@ extension SessionDirectoryEvent {
         case .messageDelivered(let message): (message.to, .changed)
         case .trashed(let id): (id, .changed)
         case .putBack(let id): (id, .changed)
-        case .deleted(let id): (id, .changed)
+        case .deleted(let id): (id, .removed)
         case .elicitationOpened(let item): (item.sessionId, .changed)
         case .elicitationStateChanged(_, let sessionID, _): (sessionID, .changed)
         case .elicitationClosed(_, let sessionID, _, _): (sessionID, .changed)
@@ -196,9 +200,9 @@ final class SessionsGraphChangeFeed: Sendable {
 
 extension IDChange {
     /// Makes the change of one entry of the change log of the sessions. One
-    /// change names one session, in `added` or in `changed`. The directory
-    /// removes no session: an archived session stays, and its archive is a
-    /// change.
+    /// change names one session, in `added`, in `changed` or in `removed`. A
+    /// session in the Trash stays, and its trash is a change; only an empty
+    /// of the Trash removes a session.
     ///
     /// - Parameter entry: The entry, which gives the cursor, the time and the
     ///   session.
@@ -208,6 +212,7 @@ extension IDChange {
             switch entry.event.kind {
             case .added: ChangedIDs(added: session)
             case .changed: ChangedIDs(changed: session)
+            case .removed: ChangedIDs(removed: session)
             }
         self.init(cursor: entry.cursor, at: entry.at, ids: ids)
     }
@@ -259,9 +264,10 @@ extension SessionsGraphAPI {
             Field("at", at: \.at).description("The time of the change.")
             Field("added", at: \.added).description("The session that started: new, restored or forked.")
             Field("changed", at: \.changed)
-                .description("The session whose facts, state or inbox changed, or that was archived.")
+                .description(
+                    "The session whose facts, state or inbox changed, or that went to the Trash or out of it.")
             Field("removed", at: \.removed)
-                .description("The sessions that left the server: none, because an archived session stays.")
+                .description("The session that emptyTrash deleted: it left the server.")
         }
         .description("One change of one session.")
     }

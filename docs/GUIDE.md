@@ -533,7 +533,9 @@ contract, and the two read one table of names (`MCPServerNames`):
 | `search mcp servers` | `find` | `Query.searchMCPServers` | `searchServers`, `findMcpServers`, `findServers` |
 | `add mcp server` | `create`, `new` | `Mutation.addMCPServer` | `addServer`, `createMcpServer`, `createServer`, `newMcpServer`, `newServer` |
 | `edit mcp server` | `update`, `change` | `Mutation.updateMCPServer` | `editMcpServer`, `editServer`, `updateServer`, `changeMcpServer`, `changeServer` |
-| `remove mcp server` | `delete`, `rm`, `del` | `Mutation.removeMCPServer` | `removeServer`, `deleteMcpServer`, `deleteServer`, `rmMcpServer`, `rmServer`, `delMcpServer`, `delServer` |
+| `trash mcp server` | `remove`, `delete`, `rm`, `del` | `Mutation.trashMCPServer` | `removeMcpServer`, `deleteMcpServer`, `trashServer`, `removeServer`, `deleteServer`, `rmMcpServer`, `rmServer`, `delMcpServer`, `delServer` |
+| `restore mcp server` | `untrash`, `putBack` | `Mutation.restoreMCPServer` | `untrashMcpServer`, `putBackMcpServer`, `restoreServer`, `untrashServer`, `putBackServer` |
+| `empty trash` | none | `Mutation.emptyTrash` | none |
 | `enable mcp server`, `disable mcp server` | none | `Mutation.updateMCPServer` with `enabled` | none |
 | `tag mcp server`, `untag mcp server` | `label`, `unlabel` | none yet | none |
 | `list diagnostics` | `all` | `Query.diagnostics` | `listDiagnostics` |
@@ -556,8 +558,10 @@ contract, and the two read one table of names (`MCPServerNames`):
   `cursor` and `after`, are aliases of each other. `changes(after:)` takes `since`
   for `after`.
 - `list mcp servers` and `mcpServers` take `filter`: a query in the one query
-  syntax of the registry. The list gives each server that matches the filter, in
-  the stored order. The filter does not rank; only the search ranks. A filter
+  syntax of the registry. The list gives each live server that matches the
+  filter, in the stored order, then each record of the Trash that matches it,
+  the newest first; a record of the Trash matches only a filter that names
+  `trashed`. The filter does not rank; only the search ranks. A filter
   that does not parse is `INVALID_QUERY`. The filter is a part of the identity of
   the list, so a cursor of one filter is `INVALID_CURSOR` in a list with another
   filter. `list mcp servers` with no server that matches says so, and its line
@@ -573,8 +577,29 @@ contract, and the two read one table of names (`MCPServerNames`):
   and the `reason` of a fault.
 - Each item has `tags`. `tag mcp server` adds tags, and `untag mcp server` removes
   only the tags that it names. `edit mcp server` and `updateMCPServer` take
-  `addTags` and `removeTags`; a tag in the two lists is `INVALID_MCP_SERVER`. The
-  endpoint takes the full list in the add.
+  `addTags` and `removeTags`. Two tags are one tag when their `TagKey` of Extras
+  is the same: the case and the separators do not count. A tag in the two lists,
+  or an empty tag, is `INVALID_TAGS` (`TagEditError` of Extras). The endpoint
+  takes the full list in the add.
+- A server has a Trash, in the settings form of Extras (`TrashStorage`).
+  `trash mcp server` and `trashMCPServer` move a server to the Trash and delete
+  nothing; each trash makes a new record with its own `trashID`, at the time of
+  the `now` clock of the registry. `restore mcp server` and `restoreMCPServer`
+  put the newest record of a name back, or the record of `trashID`, at its old
+  place. `empty trash`
+  and `emptyTrash(input: EmptyTrashMcpServersInput!)` delete records for good
+  and give `EmptyTrashPayload { count ids }`: a name selects each record of the
+  server, a trash id one record, and no `ids` each record. The list with the
+  filter `is:trashed` shows the Trash, the newest first; each item of the Trash
+  has `trashID` and `trashedAt`. A storage that does not adopt `TrashStorage`
+  has no Trash: a trash, a restore and an empty give `MCP_SERVERS_UNAVAILABLE`
+  with the text "This host has no Trash.", and nothing changes. A restore checks
+  the rules of the registry again, as an add does, and a live server with the
+  name gives `MCP_SERVER_EXISTS`.
+- The MCP servers of a host are one list that the user can write, so the tags
+  and `enabled` of a server stay in its entry, and the storage has no
+  `isReadOnly` and the registry no facts file (Extras `docs/SHARED-SURFACES.md`,
+  "Tags", rules (s) to (s3)). No host has a read-only list of MCP servers.
 - `diagnostics` gives each rule that a stored server breaks, because a person can
   edit the settings file: `INVALID_NAME`, `RESERVED_NAME`, `RELATIVE_COMMAND`,
   `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).
@@ -590,7 +615,9 @@ contract, and the two read one table of names (`MCPServerNames`):
   the fields of one query are resolved at the same time. A change means "read the
   server again": `added`, `changed` and `removed` hold ids. A rename gives the old
   id in `removed` and the new id in `changed`. A change of a connection gives the
-  id in `changed`.
+  id in `changed`. A trash gives the id in `removed`, and a restore gives it in
+  `added`; an empty of the Trash changes no live server, so it gives no change
+  (Extras `docs/SHARED-SURFACES.md`, "The Trash", form 2).
 
 There is one kind of connection: a client with a valid token has full access.
 Each client reads and changes the servers. An error of the endpoint has one of
@@ -598,9 +625,11 @@ these codes:
 
 | Code | The cause |
 |---|---|
-| `NOT_FOUND` | No server has the id. |
-| `MCP_SERVER_EXISTS` | A server has the id already. |
+| `NOT_FOUND` | No server has the id, or no record of the Trash has the name or the `trashID`. |
+| `MCP_SERVER_EXISTS` | A server has the id already, also for a restore of a record whose name a live server has. |
 | `INVALID_MCP_SERVER` | The id is not valid or reserved, or a field of the input breaks a rule. |
+| `INVALID_TAGS` | A tag is in `addTags` and in `removeTags`, or a tag of `tags`, `addTags` or `removeTags` is empty. |
+| `MCP_SERVERS_UNAVAILABLE` | The storage of the host has no Trash, so a trash, a restore or an empty cannot run. |
 | `INVALID_PAGE_SIZE` | A page has a limit below 1. |
 | `INVALID_QUERY` | The query of a search or the filter of a list does not parse. |
 | `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
@@ -656,7 +685,9 @@ These are the operations that a session has as each catalog noun has them:
 | `show session` | `get`, `check` | `Query.session` | `showSession`, `getSession`, `checkSession` |
 | `add session` | `create`, `new`, `start` | `Mutation.addSession` | `add`, `create`, `new`, `createSession`, `newSession` |
 | `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` | `edit`, `update`, `change`, `rename`, `editSession`, `changeSession`, `renameSession` |
-| `remove session` | `delete`, `rm`, `del`, `archive`, `trash` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `archive`, `trash`, `deleteSession`, `rmSession`, `delSession`, `archiveSession`, `trashSession` |
+| `trash session` | `remove`, `delete`, `rm`, `del` | `Mutation.trashSession` | `trash`, `delete`, `rm`, `del`, `removeSession`, `deleteSession` |
+| `restore session` | `untrash`, `putBack` | `Mutation.restoreSession` | `restore`, `untrash`, `putBack`, `untrashSession`, `putBackSession` |
+| `empty trash` | none | `Mutation.emptyTrash` | none |
 | `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions`, `findSessions` |
 | none | none | `Query.cursor` | none |
 | none | none | `Subscription.changes` | `sessionChanges`, `sessionsChanges` |
@@ -666,16 +697,29 @@ These are the operations that a session has as each catalog noun has them:
   `changes(after:)` with that cursor. One request with both is not safe, because
   the fields of one query are resolved at the same time. A change can come that
   the state already has, thus the client reads the session of each change again.
-- `remove session` archives the session: it stops all its work, also its
-  background runs, and hides it from the lists. It deletes nothing, and
-  `edit session` with `archived` false puts the session back in the lists. No
-  operation deletes a session.
+- A session has the Trash (Extras SHARED-SURFACES, Form 3). `trash session`
+  moves the session to the Trash: it stops all its work, also its background
+  runs, and hides it from the lists. It deletes nothing. `restore session` puts
+  it back in the lists. `empty trash` is the one delete of a session: with
+  `ids` it deletes those sessions in the Trash, and with no `ids` each session
+  in the Trash, with their subagent sessions. An empty list of `ids` is
+  `INVALID_SESSION`. `Mutation.emptyTrash` gives
+  `EmptyTrashPayload { count, ids }`, and its input field `ids` takes the alias
+  `id`. The `id` of a restore and each id of an empty of the Trash look at the
+  sessions in the Trash for a short id and a slug.
+- The state of a session in the Trash is `trashed` in the tool and `TRASHED` in
+  the endpoint, and `Session.trashedAt` gives the time of the trash. `list
+  sessions` with the state `trashed` and `sessionPage` with the state `TRASHED`
+  give the sessions in the Trash. The change feed gives a trash and a restore in
+  `changed`, and each session that `emptyTrash` deleted in `removed`.
+- The names of the Trash are those of the shared Trash table of Extras
+  (`NounAliasTable.makeCatalog(..., trash: true, trashIdentity: .itemID)`).
+  `archive session`, `unarchive session` and `archiveSession` get the answer
+  of an unknown name.
 - `edit session` has the work of the old operations `rename session`,
-  `pin session`, `unpin session`, `archive session` and `unarchive session`.
-  `rename` is an alias of `edit`, and `archive` and `trash` are aliases of
-  `remove`. A call
-  of `pin session`, `unpin session` or `unarchive session` gives a corrective
-  that names `edit session` with `pinned` or `archived`.
+  `pin session` and `unpin session`. `rename` is an alias of `edit`. A call of
+  `pin session` or `unpin session` gives a corrective that names
+  `edit session` with `pinned`.
 - `show session` with no `id` gives the list. `Query.session` needs the `id`.
 - `edit session` changes each field that the call gives. `addTags` adds tags and
   `removeTags` removes tags; the other tags stay. A tag in the two lists is
@@ -754,9 +798,10 @@ reads them from its index:
 | `rebuild external session index` | `Mutation.rebuildExternalSessionIndex` | `rebuild` |
 | none | `Subscription.externalSessionChanges` | none |
 
-The nouns of the tables are `session` (`sessions`), `message` (`messages`),
-`inbox` (`inboxes`), `share` (`shares`), `externalSession`
-(`externalSessions`) and `externalSessionIndex` (`externalSessionIndexes`).
+The nouns of the tables are `session` (`sessions`), `trash` (`trash`),
+`message` (`messages`), `inbox` (`inboxes`), `share` (`shares`),
+`externalSession` (`externalSessions`) and `externalSessionIndex`
+(`externalSessionIndexes`).
 
 The parameters have these aliases, in the tool and in the endpoint:
 
@@ -775,6 +820,7 @@ The parameters have these aliases, in the tool and in the endpoint:
 | `add session` | `message` | `firstMessage`, `prompt`, `text` |
 | `fork session` | `message` | `firstPrompt`, `prompt`, `text` |
 | `search sessions` | `archived` | `includeArchived` |
+| `empty trash` | `ids` | `id` |
 | a message | `to` | `address`, `target`, `recipient` |
 | a message | `message` | `text`, `content`, `body` |
 | a message | `inReplyTo` | `messageId`, `replyTo` |
@@ -822,8 +868,8 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `INVALID_CURSOR` | The server cannot continue a list or a search from the cursor. | The request is wrong: start again with no cursor. |
 | `INVALID_ADDRESS` | The address of a message names no target that the caller can use. | The request is wrong: give an address in a form of the message. |
 | `INVALID_MESSAGE_ID` | The text is not the id of a message. | The request is wrong: give an id from the inbox. |
-| `ARCHIVED_SESSION` | The call cannot use the session, because it is archived. | The request is wrong: unarchive the session first, if it must not stay archived. |
-| `NOT_ARCHIVED` | The call cannot unarchive the session, because it is not archived. | The request is wrong: the session has the necessary state already. |
+| `TRASHED_SESSION` | The call cannot use the session, because it is in the Trash. | The request is wrong: restore the session first, if it must not stay in the Trash. |
+| `NOT_IN_TRASH` | The call cannot restore or delete the session, because it is not in the Trash. | The request is wrong: the session has the necessary state already, or move it to the Trash first. |
 | `MISSING_CALLER` | The call acts for its own session, and it runs in no session. | The request is wrong: call it from a session. |
 | `SOURCE_NOT_CALLER` | An agent sends only from its own session. | The request is wrong: remove `fromSession`. |
 | `UNKNOWN_AGENT` | The server has no agent with the name. | The request is wrong: give the address of a session or the id of an agent that exists. |

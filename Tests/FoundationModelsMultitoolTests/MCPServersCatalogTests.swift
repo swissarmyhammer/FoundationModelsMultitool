@@ -117,10 +117,7 @@ struct MCPServersCatalogTests {
         let problems = await GraphQLCatalogGroupConformance.problems(
             group: group, tool: setup.tool, noun: MCPServerNames.server, columns: MCPServersGraph.catalogColumns)
 
-        #expect(problems.filter { !Self.groupCheckProblems.contains($0) } == [])
-        withKnownIssue("mcpServers: the group check asks for more than the old check, card 01M9B5X1D5DZMNG7END1EZ7EQN") {
-            #expect(problems.filter(Self.groupCheckProblems.contains) == [])
-        }
+        #expect(problems == [])
     }
 
     @Test("the group states the package that gives it, so the group check gives no owner line")
@@ -133,17 +130,6 @@ struct MCPServersCatalogTests {
 
         #expect(lines.filter { $0.hasPrefix("The group \(group.name) states no owner.") } == [])
     }
-
-    /// The problem of the group check that the old check does not give:
-    /// `removeMCPServer` gives a payload, and not one server. It is a change of
-    /// the endpoint that card 01M9B5X1D5DZMNG7END1EZ7EQN names as an open
-    /// question. Only this exact text is known: each other problem fails the
-    /// test, and the known issue fails when the endpoint changes.
-    /// (`searchMCPServers` takes the standard `filter` since card
-    /// 01M9BACMYCE8G75SESEADK1N1X.)
-    private static let groupCheckProblems: Set = [
-        "The field remove of the group mcpServers (Mutation.removeMCPServer) does not give one MCPServer.",
-    ]
 
     /// The names that only one side has, each with its reason.
     static let oneSided: Set<GraphQLCatalogOneSidedName> = [
@@ -475,6 +461,26 @@ struct MCPServersCatalogTests {
         #expect(try await setup.storage.loadServers().first?.tags == ["work"])
     }
 
+    @Test("a tag that the server has in another case or with other separators stays one tag")
+    func aTagComparesByItsKey() async throws {
+        let setup = try Setup([MCPServerEntry(
+            name: "github", transport: .stdio(command: "/bin/github", args: [], env: [:]), tags: ["bug-fix"])])
+
+        let answer = try await setup.call("tag mcp server", [("id", "github"), ("tags", ["Bug Fix"])])
+
+        #expect(answer == "MCP server github has the tags: bug-fix.")
+    }
+
+    @Test("untag removes a tag that the call names in another case")
+    func untagComparesByTheKey() async throws {
+        let setup = try Setup([MCPServerEntry(
+            name: "github", transport: .stdio(command: "/bin/github", args: [], env: [:]), tags: ["work"])])
+
+        let answer = try await setup.call("untag mcp server", [("id", "github"), ("tags", ["WORK"])])
+
+        #expect(answer == "MCP server github has no tags.")
+    }
+
     // MARK: - The switch and the connections
 
     @Test("enabled true on a server that is on writes nothing and starts a new connect, in each form")
@@ -535,7 +541,7 @@ struct MCPServersCatalogTests {
         ).makeAsyncIterator()
 
         _ = try await setup.run("mutation { updateMCPServer(input: {id: \"github\", newName: \"gh\"}) { id } }")
-        _ = try await setup.run("mutation { removeMCPServer(input: {id: \"linear\"}) { id } }")
+        _ = try await setup.run("mutation { trashMCPServer(input: {id: \"linear\"}) { id } }")
         var changes: [[String: Any]] = []
         for _ in 0..<2 {
             changes.append(try GraphQLReply(json: try #require(try await responses.next())).object("changes"))
@@ -592,6 +598,14 @@ struct MCPServersCatalogTests {
         #expect(shown == listed)
     }
 
+    @Test("show mcp server has a required id, so the shared tool code runs the list for a show with no id")
+    func showHasARequiredID() throws {
+        let setup = try Setup([])
+        let show = try #require(setup.tool.operationDescriptors.first { $0.opString == ShowMCPServer.opString })
+
+        #expect(show.parameters.first { $0.name == "id" }?.required == true)
+    }
+
     @Test("a wrong cursor gives INVALID_CURSOR also when no server exists, in the tool and in the endpoint")
     func aWrongCursorOfAnEmptyList() async throws {
         let setup = try Setup([])
@@ -611,7 +625,7 @@ struct MCPServersCatalogTests {
         let texts = operations.flatMap { operation in
             [operation.description] + operation.parameters.filter { $0.name == "enabled" }.map(\.description)
         }
-        let remove = try #require(setup.tool.operationDescriptors.first { $0.opString == "remove mcp server" })
+        let trash = try #require(setup.tool.operationDescriptors.first { $0.opString == "trash mcp server" })
 
         #expect(operations.count == ops.count)
         for text in texts {
@@ -620,7 +634,7 @@ struct MCPServersCatalogTests {
         let edit = try #require(operations.first { $0.opString == "edit mcp server" })
         let editedEnabled = try #require(edit.parameters.first { $0.name == "enabled" }).description
         #expect(editedEnabled.contains("start after the change"), "text: \(editedEnabled)")
-        #expect(remove.description.contains("Sessions that run now do not change."))
+        #expect(trash.description.contains("Sessions that run now do not change."))
     }
 
     @Test("edit mcp server and updateMCPServer add and remove only the named tags")
@@ -637,7 +651,7 @@ struct MCPServersCatalogTests {
         #expect(try reply.object("updateMCPServer")["tags"] as? [String] == ["new"])
     }
 
-    @Test("a tag in addTags and in removeTags is INVALID_MCP_SERVER, and nothing changes")
+    @Test("a tag in addTags and in removeTags is INVALID_TAGS, and nothing changes")
     func aTagInBothListsIsRefused() async throws {
         let setup = try Setup([MCPServerEntry(
             name: "github", transport: .stdio(command: "/bin/github", args: [], env: [:]), tags: ["kept"])])
@@ -647,8 +661,9 @@ struct MCPServersCatalogTests {
         let reply = try await setup.run(
             #"mutation { updateMCPServer(input: {id: "github", addTags: ["x"], removeTags: ["x"]}) { tags } }"#)
 
-        #expect(tool.contains("in addTags and in removeTags"), "tool: \(tool)")
-        #expect(reply.codes == ["INVALID_MCP_SERVER"])
+        let refusal = TagEditError.inBothLists(tag: "x")
+        #expect(tool == "\(refusal.code): \(refusal.correction ?? refusal.message)", "tool: \(tool)")
+        #expect(reply.codes == [CatalogTags.Code.invalidTags])
         #expect(try await setup.registry.server(named: "github")?.tags == ["kept"])
     }
 

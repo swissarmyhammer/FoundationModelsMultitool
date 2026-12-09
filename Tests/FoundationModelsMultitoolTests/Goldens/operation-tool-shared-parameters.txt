@@ -35,15 +35,13 @@ mcpServers.filter
   operations: list mcp servers, search mcp servers
   reason: A list keeps each server that matches it, in the stored order; a search ranks by its query, and the filter only tests.
   text:
-    list: Optional. Only the MCP servers that match this query; none gives each server. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
+    list: Optional. Only the MCP servers that match this query; none gives each live server, and is:trashed gives the Trash, the newest first. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
     search: Optional. A query that only tests: a server that does not match it is not in the result, and its words do not rank. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another query or filter.
 
 mcpServers.id
-  operations: show mcp server, add mcp server, edit mcp server, remove mcp server, enable mcp server, disable mcp server, tag mcp server, untag mcp server
-  reason: A show with no id gives the first page of the list; each other operation needs the id.
+  operations: show mcp server, add mcp server, edit mcp server, trash mcp server, restore mcp server, enable mcp server, disable mcp server, tag mcp server, untag mcp server
   text:
-    show: Optional. The name of the MCP server. With no id, you get the first page of the list of the servers.
-    add, edit, remove, enable, disable, tag, untag: The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
+    The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
 
 mcpServers.limit
   operations: list mcp servers, search mcp servers, list diagnostics
@@ -89,13 +87,6 @@ sessions.anyoneWithLink
     add share: Optional. True when anyone with the link can open the share. False when only the people that the user invites can open it. The default is true.
     edit share: Optional. True when anyone with the link can open the share. False when only the people that the user invites can open it.
 
-sessions.archived
-  operations: edit session, search sessions
-  reason: One changes a session, and one makes a search wider.
-  text:
-    edit: Optional. It needs the id. True stops all the work of the session, also its background runs, hides it from the lists and deletes nothing, as `remove session` does. False shows it in the lists again: the work that the archive stopped does not start again, and the messages that wait can start a turn. A session that is not live stays a recorded session until a client or a fork opens it.
-    search: Optional. True to also search the archived sessions. The default is false.
-
 sessions.cursor
   operations: list sessions, read session, search sessions, list external sessions, read external session
   reason: A list starts at the newest session, and a read can also start at an offset.
@@ -118,13 +109,13 @@ sessions.folder
     continue external session: Optional. The absolute path of the folder of the new session, or . for the folder of your session. ~ expands. The default is the working folder of the source session.
 
 sessions.id
-  operations: show session, read session, edit session, tag session, untag session, remove session, fork session, export session, show share, add share, edit share, remove share, read external session, continue external session
-  reason: The default and the cut of a fork differ, and a change of archived needs the id.
+  operations: show session, read session, edit session, tag session, untag session, trash session, restore session, fork session, export session, show share, add share, edit share, remove share, read external session, continue external session
+  reason: The default and the cut of a fork differ, and a restore finds the session in the Trash.
   text:
     show: Optional. The session: its id or short id, with or without @, or @ and its slug. With no id, you get the list of the sessions.
-    read, tag, untag, export, show share, add share, edit share, remove share: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session.
-    edit: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session. A change of archived needs the id.
-    remove: The session: its id or short id, with or without @, or @ and its slug. You can archive any session that you can see.
+    read, edit, tag, untag, export, show share, add share, edit share, remove share: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session.
+    trash: The session: its id or short id, with or without @, or @ and its slug. You can move any session that you can see to the Trash.
+    restore: The session in the Trash: its id or short id, with or without @, or @ and its slug. A short id and a slug look only at the sessions in the Trash.
     fork: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session, forked at this call. With an id, also your own, the session is forked at its last completed turn.
     read external session, continue external session: The id of the session that `list external sessions` gives.
 
