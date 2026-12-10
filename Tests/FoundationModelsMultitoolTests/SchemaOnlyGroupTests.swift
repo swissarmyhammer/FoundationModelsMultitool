@@ -151,8 +151,8 @@ struct SchemaOnlyGroupTests {
 
     /// The exit test makes the groups in a new process, with no static value made yet, while the process can open
     /// no file descriptor: a file, a store or a connection needs one, so each `open` fails. It prints the
-    /// fingerprint of the groups. This test then makes the groups with free descriptors, and the two fingerprints
-    /// must be the same: a maker that hides a failed `open` gives another group.
+    /// fingerprint of the groups and of their endpoints. This test then makes the groups with free descriptors, and
+    /// the two fingerprints must be the same: a maker that hides a failed `open` gives another group or endpoint.
     ///
     /// A known limit: the marks of `files`, `git` and `snapshots` read the `read file` operation from a `files`
     /// tool over the temporary folder (`FileContentMarks.describingTool()`), whose change journal resolves that path
@@ -248,11 +248,12 @@ enum FileDescriptorLimit {
     }
 }
 
-/// The fingerprint of a group: each value of the group but its endpoint, as one line of text that is the same in each
-/// process. A set and a dictionary have their elements in sorted order, because their order of iteration changes
-/// from one process to the next.
+/// The fingerprint of a group: each value of the group, and each value of its endpoint for a call with no session,
+/// as one line of text that is the same in each process. A set and a dictionary have their elements in sorted order,
+/// because their order of iteration changes from one process to the next.
 enum GroupFingerprint {
-    /// The label of the endpoint of a group, which the fingerprint leaves out: it is a closure.
+    /// The label of the endpoint resolver of a group. It is a closure, so the fingerprint reads the endpoint that it
+    /// gives in its place.
     private static let endpointLabel = "endpoint"
 
     /// Gives the fingerprint of a group.
@@ -260,8 +261,9 @@ enum GroupFingerprint {
     /// - Parameter group: The group.
     /// - Returns: The text, with no line break.
     static func text(of group: GraphQLCatalogGroup) -> String {
-        Mirror(reflecting: group).children.filter { child in child.label != endpointLabel }
+        let values = Mirror(reflecting: group).children.filter { child in child.label != endpointLabel }
             .map { child in "\(child.label ?? ""):\(text(ofValue: child.value))" }
+        return (values + ["\(endpointLabel):\(text(ofValue: group.endpoint(nil)))"])
             .joined(separator: ";")
             .replacingOccurrences(of: "\n", with: "\\n")
     }
