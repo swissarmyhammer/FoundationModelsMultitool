@@ -6,6 +6,9 @@
 // something. The field marks of an endpoint say what its fields do. The facts
 // come from those marks and from the names of the fields of the document:
 //
+// - A door of this line repairs a wrong spelling of a name before it runs the
+//   document (the name rewrite of Extras), so the names are read after the same
+//   repair. A document that the repair cannot read has each fact.
 // - A call has `read`, and each fact of each operation of a mark whose field
 //   the document names. The names are compared with no types, so an alias or a
 //   fragment does not hide a field. A field of the same name on another type
@@ -31,22 +34,62 @@ enum GraphQLQueryFacts {
     /// The facts of a query on one endpoint: the endpoint of a `GraphQLTool`.
     ///
     /// - Parameters:
-    ///   - document: The document, which holds only queries.
+    ///   - arguments: The arguments of the call, whose document holds only
+    ///     queries.
     ///   - endpoint: The endpoint.
-    /// - Returns: The facts, in the order of `OperationFact`. Each fact for a
-    ///   composed endpoint that is closed.
-    static func facts(of document: Document, on endpoint: any GraphQLEndpoint) -> [OperationFact] {
+    /// - Returns: The facts, in the order of `OperationFact`. Each fact when
+    ///   the names of the document cannot be read.
+    static func facts(of arguments: GraphQLArguments, on endpoint: any GraphQLEndpoint) -> [OperationFact] {
         if let composed = endpoint as? ComposedGraphQLEndpoint {
-            guard let groups = try? composed.composed.owner.openGroups() else {
-                return InnerCallFacts.unknown
-            }
-            return facts(of: document, on: groups)
+            return facts(of: arguments, on: composed)
         }
-        let names = SelectedFields(of: document)
+        guard let schema = try? buildSchema(source: endpoint.schema),
+            let names = SelectedFields(of: arguments, repairedFor: schema, by: endpoint.nameRules)
+        else {
+            return InnerCallFacts.unknown
+        }
         return ordered(
             facts(
                 marks: endpoint.fieldMarks, rootFields: names.roots, selected: names.all,
                 isOfThisPackage: isOfThisPackage(endpoint)))
+    }
+
+    /// The facts of a query on the one schema of some groups: the document of
+    /// `tools.graphql`.
+    ///
+    /// The root fields of such a document are the groups, and the root field
+    /// `search`, which runs the `search` of each group. The marks of a group
+    /// are the marks of its endpoint, which the gate of the call reads. The
+    /// endpoint comes from the resolver of the group with no session, as for
+    /// the version of the composed schema.
+    ///
+    /// - Parameters:
+    ///   - arguments: The arguments of the call, whose document holds only
+    ///     queries.
+    ///   - composed: The composed endpoint of the groups.
+    /// - Returns: The facts, in the order of `OperationFact`. Each fact for a
+    ///   closed endpoint, and when the names of the document cannot be read.
+    static func facts(of arguments: GraphQLArguments, on composed: ComposedGraphQLEndpoint) -> [OperationFact] {
+        guard let groups = try? composed.composed.owner.openGroups(),
+            let names = SelectedFields(
+                of: arguments, repairedFor: composed.composed.schema,
+                by: ComposedGraphQLSchema.nameRules(of: groups))
+        else {
+            return InnerCallFacts.unknown
+        }
+        let searches = names.roots.contains(GraphQLCatalogGroup.Standard.search)
+        let selected = names.all.union(searches ? [GraphQLCatalogGroup.Standard.search] : [])
+        let queried = groups.filter { group in searches || names.roots.contains(group.name) }
+        return ordered(
+            queried.reduce(into: [.read]) { all, group in
+                let fields = group.standardFields.query.merging(group.extraFields.query) { standard, _ in standard }
+                let rootFields = Set(selected.compactMap { fields[$0] })
+                all.formUnion(
+                    facts(
+                        marks: group.endpoint(nil).fieldMarks, rootFields: rootFields,
+                        selected: selected.union(rootFields),
+                        isOfThisPackage: group.owner == GraphQLCatalogGroup.multitoolOwner))
+            })
     }
 
     /// Tells whether an endpoint is an endpoint of this package.
@@ -152,10 +195,30 @@ private struct SelectedFields {
     /// The name of each field of the document, at each depth.
     private(set) var all: Set<String> = []
 
+    /// Reads the names of the document of a call, after the name repair of its
+    /// door.
+    ///
+    /// - Parameters:
+    ///   - arguments: The arguments of the call.
+    ///   - schema: The schema of the door.
+    ///   - rules: The name rules of the door.
+    /// - Returns: `nil` when the repair cannot read the document, or finds two
+    ///   names for one.
+    init?(of arguments: GraphQLArguments, repairedFor schema: GraphQLSchema, by rules: GraphQLNameRules) {
+        guard
+            let rewritten = try? DocumentRewriter(for: schema, rules: rules).rewrittenDocument(
+                from: arguments.query, variables: arguments.variables, operationName: arguments.operationName),
+            rewritten.ties.isEmpty, let document = try? parse(source: rewritten.text)
+        else {
+            return nil
+        }
+        self.init(of: document)
+    }
+
     /// Reads the names of a document.
     ///
     /// - Parameter document: The document.
-    init(of document: Document) {
+    private init(of document: Document) {
         let fragments = Dictionary(
             document.definitions.compactMap { $0 as? FragmentDefinition }.map { ($0.name.value, $0.selectionSet) }
         ) { first, _ in first }

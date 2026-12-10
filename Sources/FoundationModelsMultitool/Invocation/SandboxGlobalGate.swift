@@ -57,10 +57,17 @@ struct SandboxGlobalGate: Sendable {
     /// The logger of the run.
     let logger: Logging.Logger
 
-    /// What a question to the person does (`elicit()` and its helpers): it
-    /// sends the question to the person, and its answer shows what the person
-    /// gives.
-    static let questionFacts: [OperationFact] = [.read, .send]
+    /// What a question to the person does (`elicit()` and its helpers).
+    ///
+    /// A question sends to the person, and its answer shows what the person
+    /// gives. A question with a url also uses the network: the device of the
+    /// person sends a request to that address, with what the model put in it.
+    ///
+    /// - Parameter request: The request of the question.
+    /// - Returns: The facts, in the order of `OperationFact`.
+    static func questionFacts(of request: ElicitationRequest) -> [OperationFact] {
+        request.url == nil ? [.read, .send] : [.read, .network, .send]
+    }
 
     /// Asks the check about one call of a global. The call runs only when the
     /// check allows it and the run is not cancelled.

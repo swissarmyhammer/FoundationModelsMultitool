@@ -50,11 +50,11 @@ struct GraphQLQueryNetworkTests {
             case .none:
                 return GraphQLFieldMarks([:])
             case .noOperation:
-                listing = .query(operations: [])
+                listing = GraphQLFieldMark(operations: [])
             case .reads:
-                listing = .query(operations: [Self.operation(facts: [.read])])
+                listing = GraphQLFieldMark(operations: [Self.operation(facts: [.read])])
             case .network:
-                listing = .query(operations: [Self.operation(facts: [.read, .network])])
+                listing = GraphQLFieldMark(operations: [Self.operation(facts: [.read, .network])])
             }
             return GraphQLFieldMarks(["Query.notes": listing])
         }
@@ -154,7 +154,7 @@ struct GraphQLQueryNetworkTests {
                 isReadOnly: factCase.isReadOnly, facts: factCase.declared))
         let notes = try CompositionGroups.notes(
             probe: CompositionProbe(),
-            fieldMarks: GraphQLFieldMarks(["Query.notes": .query(operations: [operation])]))
+            fieldMarks: GraphQLFieldMarks(["Query.notes": GraphQLFieldMark(operations: [operation])]))
 
         let output = try await Self.run(
             Self.notesQueries[0], over: [notes], under: PersonRule(actions: [factCase.fact]))
@@ -184,6 +184,24 @@ struct GraphQLQueryNetworkTests {
         }
     }
 
+    /// A door of this line repairs a wrong spelling of a name before it runs
+    /// the document, so the facts read the repaired names.
+    @Test("a wrong spelling of a name does not hide the share of a session or a group of a host")
+    func aRepairedNameKeepsItsFacts() async throws {
+        let notes = try CompositionGroups.notes(probe: CompositionProbe(), fieldMarks: NotesMark.none.marks)
+        let documents = [
+            (#"{ Sessions { show(id: "x") { share { url } } } }"#, Self.sessions()),
+            (#"{ sessions { show(id: "x") { Share { url } } } }"#, Self.sessions()),
+            ("{ Notes { list(first: 1) { items { id } } } }", notes),
+        ]
+
+        for (document, group) in documents {
+            let output = try await Self.run(document, over: [group])
+
+            #expect(output.contains(PersonRule.deniedCode), "\(document): \(output)")
+        }
+    }
+
     @Test("a list of the sessions has no fact network")
     func aListOfTheSessionsRuns() async throws {
         let output = try await Self.run("{ sessions { list { items { id } } } }", over: [Self.sessions()])
@@ -202,7 +220,7 @@ struct GraphQLQueryNetworkTests {
             engine: CompositionNotesAPI(
                 resolver: CompositionNotesResolver(probe: probe), schema: try CompositionNotesAPI.builtSchema.get()),
             probe: probe, transaction: nil, fieldMarks: mark.marks)
-        let tool = GraphQLTool(description: "The notes.", endpoint: endpoint, checks: [], nameHints: [:])
+        let tool = GraphQLTool(description: "The notes.", endpoint: endpoint, checks: [])
         let registry = try MultiTool.Builder(mode: .open)
             .addTool(tool)
             .withInnerCallCheck(Self.neverNetwork.check)

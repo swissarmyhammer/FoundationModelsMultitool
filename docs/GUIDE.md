@@ -1041,7 +1041,8 @@ whole snippet. With no check, each call runs as before.
   `cancel` has `read`, `change`, `network` and `delegate`, because the run
   that it stops can be a program, a call of an MCP server or another agent;
   `notify` and `progress` have `send`; `fullText` has `read`; `elicit` and
-  each of its helpers (for example `elicit.confirm`) have `read` and `send`.
+  each of its helpers (for example `elicit.confirm`) have `read` and `send`,
+  and `network` too for a question with a url.
   The arguments are `completionToken`, `detail`, `id`, or the `arguments` of
   the question. `help()`, `docs()` and `console`
   do not pass the check.
@@ -1077,6 +1078,8 @@ whole snippet. With no check, each call runs as before.
 - `add`, `edit`, `enable` and `restore mcp server` have each fact, at the tool
   and at the GraphQL field, because each one can start a program that the model
   names.
+- The facts of a GraphQL query read the names after the same name repair that
+  runs the document.
 - A GraphQL query has `read` and each fact of the operations of the marks of
   the fields that it selects, for example `network` for the share of a session.
   A root field of an endpoint of a host that no mark gives an operation adds

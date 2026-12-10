@@ -29,9 +29,6 @@ import Testing
 /// Behavioral tests for the calls that a deny rule did not see.
 @Suite("RuleGateHoleTests", .ownsTemporaryDirectories)
 struct RuleGateHoleTests {
-    /// The name of the temporary folders of the cases.
-    private static let directoryName = "RuleGateHoleTests"
-
     /// The MCP server of the cases.
     private static let serverName = "probe"
 
@@ -74,11 +71,9 @@ struct RuleGateHoleTests {
     /// - Returns: The result of the snippet.
     /// - Throws: An error of the build or of the snippet.
     private static func run(_ call: String, under rule: PersonRule) async throws -> String {
-        let registry = try NounVerbCallFixtures.makeBuilder(
-            root: TestSupport.makeTemporaryDirectory(named: directoryName)
-        )
-        .withInnerCallCheck(rule.check)
-        .buildRegistry()
+        let registry = try NounVerbCallFixtures.makeBuilder()
+            .withInnerCallCheck(rule.check)
+            .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: snippet(call)))
     }
 
@@ -130,9 +125,8 @@ struct RuleGateHoleTests {
         let graph = MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage()))
 
         let denial = await GraphQLGate.check(
-            query: factCase.call, variables: [:], operationName: nil, endpoint: graph,
-            schema: GraphQLGateSchema(endpoint: graph), viewer: nil, checks: [FactFieldCheck(fact: factCase.fact)],
-            isChildRun: false, refusesUnknownCaller: false, nameHints: [:])
+            query: factCase.call, variables: [:], operationName: nil, endpoint: graph, viewer: nil,
+            checks: [FactFieldCheck(fact: factCase.fact)])
 
         #expect(denial?.code == PersonRule.deniedCode, "denial: \(String(describing: denial))")
     }
@@ -157,6 +151,23 @@ struct RuleGateHoleTests {
         let output = try await Self.run(factCase.call, under: PersonRule(actions: [factCase.fact]))
 
         #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
+    }
+
+    /// A question with a url makes the device of the person send a request to
+    /// that address, with the text that the model put in it.
+    @Test("a question with a url uses the network")
+    func aQuestionWithAURLUsesTheNetwork() async throws {
+        let output = try await Self.run(
+            #"elicit({ message: "q", url: "https://example.com/" })"#, under: PersonRule(actions: [.network]))
+
+        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
+    }
+
+    @Test("a question with no url does not use the network")
+    func aQuestionWithNoURLUsesNoNetwork() async throws {
+        let output = try await Self.run(#"elicit("q")"#, under: PersonRule(actions: [.network]))
+
+        #expect(!output.contains(PersonRule.deniedCode), "output: \(output)")
     }
 
     // MARK: - The messages and the Trash

@@ -235,12 +235,11 @@ struct ElicitationGlobal: Sendable {
 
     /// Builds the host function of the global for one `runCode` invocation.
     ///
-    /// The one path of each elicitation global: the check of the host, then
-    /// the session context, then the question, then `ToolContext.elicit`,
-    /// then the rendered answer. An argument error throws before the request
-    /// goes to the user. A question reaches the person, and its answer shows
-    /// what the person gives, thus the call has the facts `read` and `send`
-    /// (``SandboxGlobalGate/questionFacts``).
+    /// The one path of each elicitation global: the question, then the check
+    /// of the host, then the session context, then `ToolContext.elicit`, then
+    /// the rendered answer. An argument error throws before the request goes
+    /// to the user. The facts of the call come from the question
+    /// (``SandboxGlobalGate/questionFacts(of:)``).
     ///
     /// - Parameters:
     ///   - binding: the captured session binding of the invocation, or `nil`
@@ -251,10 +250,11 @@ struct ElicitationGlobal: Sendable {
     /// - Returns: the async host function, named ``name``.
     func makeHostFunction(binding: RunBinding?, gate: SandboxGlobalGate?) -> AsyncHostFunction {
         AsyncHostFunction(name: name) { [self] arguments in
-            try await gate?.pass(
-                named: name, facts: SandboxGlobalGate.questionFacts, arguments: ["arguments": .array(arguments)])
-            let context = try MultiTool.sessionContext(from: binding)
             let asked = try question(for: arguments)
+            try await gate?.pass(
+                named: name, facts: SandboxGlobalGate.questionFacts(of: asked.request),
+                arguments: ["arguments": .array(arguments)])
+            let context = try MultiTool.sessionContext(from: binding)
             return asked.renderAnswer(try await context.elicit(asked.request))
         }
     }

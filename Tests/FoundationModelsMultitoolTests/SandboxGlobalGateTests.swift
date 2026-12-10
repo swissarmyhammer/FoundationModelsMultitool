@@ -99,7 +99,7 @@ struct SandboxGlobalGateTests {
 
         let output = try await Self.run(
             "try { await \(runCase.call); return \"ran\"; } catch (error) { return String(error); }", on: runCode,
-            in: LeasedSession(workingDirectory: nil))
+            in: LeasedSession())
 
         #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
     }
@@ -110,7 +110,7 @@ struct SandboxGlobalGateTests {
 
         _ = try await Self.run(
             #"await status(); await cancel("x"); return 1;"#, on: try Self.runCode(checking: recorder.check),
-            in: LeasedSession(workingDirectory: nil))
+            in: LeasedSession())
 
         #expect(recorder.seen.map(\.path) == ["status", "cancel"])
         #expect(recorder.seen.map(\.facts) == [[.read], [.read, .change, .network, .delegate]])
@@ -123,7 +123,7 @@ struct SandboxGlobalGateTests {
         "a rule stops a notice: it does not reach the person, and the result says so",
         arguments: ["notify", "progress"])
     func aRuleStopsANotice(_ global: String) async throws {
-        let session = LeasedSession(workingDirectory: nil)
+        let session = LeasedSession()
         let runCode = try Self.runCode(checking: PersonRule(actions: [.send]).check)
 
         let output = try await Self.run("\(global)(\"\(Self.notice)\"); return 1;", on: runCode, in: session)
@@ -135,7 +135,7 @@ struct SandboxGlobalGateTests {
 
     @Test("an allowed notice reaches the person, and the check sees its text", arguments: ["notify", "progress"])
     func anAllowedNoticeArrives(_ global: String) async throws {
-        let session = LeasedSession(workingDirectory: nil)
+        let session = LeasedSession()
         let recorder = Recorder()
 
         _ = try await Self.run(
@@ -157,7 +157,7 @@ struct SandboxGlobalGateTests {
     /// - Returns: The id.
     /// - Throws: An error of the call, or a result with no mark.
     private static func cutTextID(on runCode: MultiTool) async throws -> String {
-        let cut = try await withModelTextBudget(.units(budget), workingDirectory: nil) {
+        let cut = try await withModelTextBudget(.units(budget)) {
             try await runCode.call(arguments: RunCodeArguments(code: "return \"x\".repeat(\(longLength));"))
         }
         let match = try #require(cut.firstMatch(of: /fullText\("([0-9A-Z]+)"\)/), "the text was: \(cut)")
@@ -178,7 +178,7 @@ struct SandboxGlobalGateTests {
         let id = try await Self.cutTextID(on: runCode)
 
         let output = try await Self.run(
-            Self.lengthSnippet("\"\(id)\""), on: runCode, in: LeasedSession(workingDirectory: nil))
+            Self.lengthSnippet("\"\(id)\""), on: runCode, in: LeasedSession())
 
         #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
     }
@@ -190,7 +190,7 @@ struct SandboxGlobalGateTests {
         let id = try await Self.cutTextID(on: runCode)
 
         let output = try await Self.run(
-            Self.lengthSnippet("\"\(id)\""), on: runCode, in: LeasedSession(workingDirectory: nil))
+            Self.lengthSnippet("\"\(id)\""), on: runCode, in: LeasedSession())
 
         #expect(output.contains(String(Self.longLength)), "output: \(output)")
         #expect(recorder.seen.map(\.path) == [MultiTool.fullTextGlobalName])
@@ -210,7 +210,7 @@ struct SandboxGlobalGateTests {
 
         let output = try await Self.run(
             Self.lengthSnippet("\"\(id[..<split])\" + \"\(id[split...])\""), on: runCode,
-            in: LeasedSession(workingDirectory: nil))
+            in: LeasedSession())
 
         #expect(!output.contains(String(Self.longLength)), "output: \(output)")
         #expect(output.contains("string literal"), "output: \(output)")
@@ -224,7 +224,7 @@ struct SandboxGlobalGateTests {
     @Test("a rule that stops status() stops the list of the open runs of a standby snippet")
     func aRuleStopsTheStandbyList() async throws {
         let clock = ManualRunClock()
-        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
+        try await withStubRun(runClock: clock) { stub in
             try await withScriptedRun(on: stub.context, clock: clock) { running in
                 let runCode = try Self.runCode(checking: PersonRule(actions: [.read]).check)
 

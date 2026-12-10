@@ -361,7 +361,7 @@ struct InnerCallCheckTests {
     @Test("the facts of a GraphQL document of an endpoint of this package: read for queries only, else each fact")
     func theFactsOfAGraphQLDocument() {
         let endpoint = SessionsGraph.endpoint(of: InMemorySessionDirectory())
-        let tool = GraphQLTool(description: "The sessions.", endpoint: endpoint, checks: [], nameHints: [:])
+        let tool = GraphQLTool(description: "The sessions.", endpoint: endpoint, checks: [])
         let facts = { (arguments: String) in InnerCallFacts.facts(of: tool, argumentsJSON: arguments) }
 
         #expect(facts(#"{"query": "{ sessions { items { id } } }"}"#) == [.read])

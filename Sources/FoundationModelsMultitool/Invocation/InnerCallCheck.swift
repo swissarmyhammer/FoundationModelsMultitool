@@ -230,12 +230,14 @@ enum InnerCallFacts {
         case let single as any SingleOperationTool:
             return facts(of: single.operation)
         case let graphQL as GraphQLTool:
-            return graphQLFacts(of: argumentsJSON) { document in
-                let facts = Set(graphQL.graphQLEndpoints.flatMap { GraphQLQueryFacts.facts(of: document, on: $0) })
+            return graphQLFacts(of: argumentsJSON) { arguments in
+                let facts = Set(graphQL.graphQLEndpoints.flatMap { GraphQLQueryFacts.facts(of: arguments, on: $0) })
                 return OperationFact.allCases.filter(facts.contains)
             }
         case let unified as UnifiedGraphQLTool:
-            return graphQLFacts(of: argumentsJSON) { GraphQLQueryFacts.facts(of: $0, on: unified.groups) }
+            return graphQLFacts(of: argumentsJSON) { arguments in
+                unified.composedEndpoint.map { GraphQLQueryFacts.facts(of: arguments, on: $0) } ?? unknown
+            }
         default:
             return unknown
         }
@@ -295,20 +297,20 @@ enum InnerCallFacts {
     ///
     /// - Parameters:
     ///   - argumentsJSON: The arguments of the call as JSON.
-    ///   - queryFacts: Gives the facts of a document of queries.
+    ///   - queryFacts: Gives the facts of a call whose document holds only
+    ///     queries.
     /// - Returns: The facts.
     private static func graphQLFacts(
-        of argumentsJSON: String, queryFacts: (Document) -> [OperationFact]
+        of argumentsJSON: String, queryFacts: (GraphQLArguments) -> [OperationFact]
     ) -> [OperationFact] {
-        guard let data = argumentsJSON.data(using: .utf8),
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let document = object["query"] as? String,
-            let parsed = try? parse(source: document)
+        guard let content = try? GeneratedContent(json: argumentsJSON),
+            let arguments = try? GraphQLArguments(content),
+            let parsed = try? parse(source: arguments.query)
         else {
             return unknown
         }
         let operations = parsed.definitions.compactMap { $0 as? OperationDefinition }
         let onlyQueries = !operations.isEmpty && operations.allSatisfy { $0.operation == .query }
-        return onlyQueries ? queryFacts(parsed) : unknown
+        return onlyQueries ? queryFacts(arguments) : unknown
     }
 }
