@@ -2014,6 +2014,33 @@ struct MCPElicitationTests {
 
     // MARK: - A question before the event stream
 
+    /// The `SendReportingTransport` that a loopback makes from its server
+    /// transport. The loopback makes it in its start, thus a step of the tool
+    /// that runs after the connect reads it here.
+    private final class SendReporterSlot: Sendable {
+        /// The double, or `nil` before the loopback made it.
+        private let storage = Mutex<SendReportingTransport?>(nil)
+
+        /// The double, or `nil` before the loopback made it.
+        var transport: SendReportingTransport? {
+            storage.withLock { $0 }
+        }
+
+        /// Makes the double over `serverTransport`, and keeps it.
+        ///
+        /// - Parameters:
+        ///   - serverTransport: The server transport of the loopback.
+        ///   - method: The JSON-RPC method of the message to report.
+        /// - Returns: The double.
+        func make(
+            wrapping serverTransport: StatefulHTTPServerTransport, reporting method: String
+        ) -> SendReportingTransport {
+            let transport = SendReportingTransport(wrapping: serverTransport, reporting: method)
+            storage.withLock { $0 = transport }
+            return transport
+        }
+    }
+
     /// `HTTPClientTransport` opens its event stream in a task of its own, and
     /// the connect does not wait for it. Thus a server can ask its question
     /// before the client has an event stream, and the question must still
@@ -2038,19 +2065,20 @@ struct MCPElicitationTests {
     func aQuestionBeforeTheEventStreamReachesTheClient() async throws {
         let questions = (first: "before the event stream", second: "after the event stream")
         let scripted = ScriptedServer()
-        let questionSent = TestGate()
+        let sendReporter = SendReporterSlot()
         let eventStreamRelease = TestGate()
         let loopback = LoopbackHTTPServer(
             serving: scripted,
             beforeEventStream: { try? await eventStreamRelease.wait() },
-            wrapServerTransport: {
-                SendReportingTransport(wrapping: $0, reporting: CreateElicitation.name, to: questionSent)
-            })
+            wrapServerTransport: { sendReporter.make(wrapping: $0, reporting: CreateElicitation.name) })
         await scripted.addTwiceElicitingTool(
             named: Self.twiceElicitingToolName, messages: questions,
             requestedSchema: ScriptedServer.elicitEchoRequestedSchema,
             beforeSecond: { [weak loopback] in
-                try? await questionSent.wait()
+                let reporter = try #require(
+                    sendReporter.transport, "the loopback did not make the send-reporting double")
+                await reporter.waitUntilSent()
+                try #require(await reporter.hasSent, "the first question did not go out before the transport closed")
                 eventStreamRelease.open()
                 await loopback?.waitUntilServingEventStream()
             })

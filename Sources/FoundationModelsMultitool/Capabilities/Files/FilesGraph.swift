@@ -74,10 +74,16 @@ public struct FilesGraph: GraphQLEndpoint {
     public let name = endpointName
 
     /// The version of the schema.
-    public let version = "1"
+    static let schemaVersion = "1"
+
+    /// The version of the schema (``schemaVersion``).
+    public let version = schemaVersion
 
     /// The scope of the endpoint: the session folder.
-    public let scope = GraphQLEndpointScope.sessionFolder
+    static let endpointScope = GraphQLEndpointScope.sessionFolder
+
+    /// The scope of the endpoint (``endpointScope``).
+    public let scope = endpointScope
 
     /// The root resolver over the file context.
     private let resolver: FilesGraphResolver
@@ -88,12 +94,12 @@ public struct FilesGraph: GraphQLEndpoint {
 
     /// The marks of the fields: the marks of the group `files`
     /// (``marks(of:)``). The gate reads them, and the group gives the same.
-    public private(set) var fieldMarks: GraphQLFieldMarks
+    public let fieldMarks: GraphQLFieldMarks
 
     /// The name hints of the group `files` and of this endpoint alone, from
     /// the noun table of a file (``GroupNameHints``). The initializer makes
     /// them one time, after the marks.
-    private(set) var groupNameHints: GroupNameHints
+    let groupNameHints: GroupNameHints
 
     /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
     /// in its correction of a wrong name.
@@ -118,24 +124,21 @@ public struct FilesGraph: GraphQLEndpoint {
         resolver = FilesGraphResolver(context: context)
         changes = FilesGraphChangeFeed(
             context: context, folderWatch: folderWatch, batchLogger: batchLogger)
-        fieldMarks = .none
-        groupNameHints = .none
-        fieldMarks = Self.marks(of: group(marks: .none))
-        groupNameHints = GroupNameHints(
-            of: group(marks: fieldMarks), operationVerbs: FileNames.toolOperationVerbs,
-            fieldVerbs: FileNames.namedFieldVerbNames)
+        fieldMarks = Self.describedMarks()
+        groupNameHints = Self.describedNameHints(marks: fieldMarks)
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
     /// process; when that build fails, the text is empty and each call throws
     /// the error of the build.
     public var schema: String {
-        switch FilesGraphAPI.builtSchema {
-        case .success(let built):
-            printSchema(schema: built.schema)
-        case .failure:
-            ""
-        }
+        Self.schemaText
+    }
+
+    /// The SDL of the schema that the process built one time (``FilesGraphAPI/builtSchema``), or the error of that
+    /// build.
+    static var builtSDL: Result<String, any Error> {
+        GraphQLCatalogGroup.sdl(of: FilesGraphAPI.builtSchema)
     }
 
     /// Runs one GraphQL document.
