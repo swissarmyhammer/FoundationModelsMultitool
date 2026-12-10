@@ -12,12 +12,15 @@ import Testing
 /// Coverage for the `ask` tool: the six operations that ask the user a
 /// question, the one answer form `{ action, content, reason }`, the mount
 /// through `MultiTool.Builder.withAsk(_:)`, the search words, the hint of a
-/// headless run, and the absence of the removed `elicit` global.
+/// headless run, a headless session that asks no one, and the absence of the
+/// removed `elicit` global.
 ///
-/// Each question goes through the real path: a `runCode` snippet calls
+/// Most questions go through the real path: a `runCode` snippet calls
 /// `tools.ask.<verb>`, the verb goes to `ToolContext.elicit` of a stub run,
-/// and a scripted sink answers. The verb names come from the model name of
-/// each operation (`ModelOperationName` of Extras), and no test writes them.
+/// and a scripted sink answers. A direct call goes to
+/// `AskTool.call(arguments:)` under a bound context whose sink answers. The
+/// verb names come from the model name of each operation
+/// (`ModelOperationName` of Extras), and no test writes them.
 @Suite("AskToolTests", .ownsTemporaryDirectories)
 struct AskToolTests {
     // MARK: - Each operation: accept
@@ -258,6 +261,51 @@ struct AskToolTests {
         #expect(!output.contains(askNoUserPresentHintText), "the output was: \(output)")
     }
 
+    // MARK: - A headless session
+
+    /// Multitool does not mount the `ask` tool by itself: the host mounts it
+    /// only when a person is present. A builder that never calls `withAsk`
+    /// gives the model no `ask` verb.
+    @Test("a builder with no withAsk gives the model no ask verb")
+    func aBuilderWithNoAskGivesNoAskVerb() throws {
+        let surface = try MultiTool.Builder(mode: .open)
+            .addTool(WeatherTool())
+            .addTool(CitiesTool())
+            .addGroup(named: "github", [GithubCreateIssueTool(), GithubSearchTool()])
+            .build()
+
+        #expect(
+            !surface.entries.contains { $0.path.split(separator: ".").first == Substring(AskTool.toolName) },
+            "the paths were: \(surface.entries.map(\.path))")
+    }
+
+    /// A question of the `ask` tool in a headless session gets a cancel with
+    /// the no-user reason at once.
+    @Test("a headless ask call gives a cancel with the no-user reason")
+    func aHeadlessAskCallGivesACancelWithTheNoUserReason() async throws {
+        let (answer, _) = try await Self.headlessDirectAskCall()
+
+        #expect(answer == AskDirectAnswer(action: "cancel", content: nil, reason: RunPlane.noUserPresentReason))
+    }
+
+    /// A question of the `ask` tool in a headless session posts no
+    /// elicitation event.
+    @Test("a headless ask call posts no elicitation event")
+    func aHeadlessAskCallPostsNoElicitationEvent() async throws {
+        let (_, sink) = try await Self.headlessDirectAskCall()
+
+        #expect(await sink.questions.isEmpty)
+    }
+
+    /// A question of the `ask` tool in a headless session opens no Needs
+    /// Input item on the run plane.
+    @Test("a headless ask call opens no Needs Input item")
+    func aHeadlessAskCallOpensNoNeedsInputItem() async throws {
+        let (_, sink) = try await Self.headlessDirectAskCall()
+
+        #expect(await sink.itemsAtQuestions.isEmpty)
+    }
+
     // MARK: - Search
 
     /// The searchTools index finds an `ask` verb first for each search word,
@@ -333,6 +381,50 @@ struct AskToolTests {
                 #expect(deliveries == [.delivered])
             }
         }
+    }
+
+    // MARK: - A headless session: helpers
+
+    /// Calls `confirm ask` as a direct tool under a context of a headless
+    /// session, and gives the answer and the sink of the context.
+    ///
+    /// The sink accepts each question that it gets, thus a question that went
+    /// out ends, and no wait of the test stays open.
+    ///
+    /// - Returns: the answer as the model reads it, and the sink of the context.
+    /// - Throws: what `AskTool.init()` or the call throws, or a decode error.
+    private static func headlessDirectAskCall() async throws -> (answer: AskDirectAnswer, sink: AnsweringEventSink) {
+        let runPlane = RunPlane(userPresence: .headless)
+        let sink = AnsweringEventSink(answeringOn: runPlane, with: .accept(content: [askAnswerField: .boolean(true)]))
+        let arguments = try GeneratedContent(json: #"{ "op": "\#(askModelName(ConfirmAsk.self).op)", "message": "\#(askMessage)" }"#)
+        let text = try await ToolContext.$current.withValue(askContext(on: runPlane, sink: sink)) {
+            try await AskTool().call(arguments: arguments)
+        }
+        return (try JSONDecoder().decode(AskDirectAnswer.self, from: Data(text.utf8)), sink)
+    }
+
+    /// Makes a session context over `runPlane` that posts to `sink`, with no
+    /// Router session.
+    ///
+    /// - Parameters:
+    ///   - runPlane: the run plane of the context.
+    ///   - sink: the sink of the context.
+    /// - Returns: the context.
+    fileprivate static func askContext(on runPlane: RunPlane, sink: any OperationEventSink) -> ToolContext {
+        ToolContext(
+            sessionID: ULID(),
+            runPlane: runPlane,
+            sink: sink,
+            tool: "runCode",
+            op: "runCode",
+            completionToken: ToolContext.makeCompletionToken(),
+            isCancelled: { false },
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: nil,
+            personNoticeSink: DroppingPersonNoticeSink(),
+            // No folder: these tests read only the answers of a person, and no tool reads a folder.
+            workingDirectory: nil
+        )
     }
 }
 
@@ -663,18 +755,5 @@ private func askAnswer(of call: String, under context: ToolContext) async throws
 /// - Parameter userPresence: tells if a user can answer questions.
 /// - Returns: the context.
 private func makeAskContext(userPresence: UserPresence) -> ToolContext {
-    ToolContext(
-        sessionID: ULID(),
-        runPlane: RunPlane(userPresence: userPresence),
-        sink: RecordingEventSink(),
-        tool: "runCode",
-        op: "runCode",
-        completionToken: ToolContext.makeCompletionToken(),
-        isCancelled: { false },
-        inlineSettleGrace: FormerDefaults.inlineSettleGrace,
-        correctiveRetryCap: nil,
-        personNoticeSink: DroppingPersonNoticeSink(),
-        // No folder: these tests read only the answers of a person, and no tool reads a folder.
-        workingDirectory: nil
-    )
+    AskToolTests.askContext(on: RunPlane(userPresence: userPresence), sink: RecordingEventSink())
 }
