@@ -415,7 +415,7 @@ struct FilesGraphAPI: API {
         "Optional. Only the items that match this query; none gives each item of the level. `kind` is file, "
         + "folder or package, and `under:<folder>` gives each item at each level below that folder, and not one "
         + "level. " + CatalogListFilter.refusalText
-        + CatalogListFilter.syntaxText(keys: [
+        + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: [
             SearchMetadata.Key.name, FilesGraphItemMetadata.pathKey, FilesGraphItemMetadata.kindKey,
             FilesGraphItemMetadata.underKey,
         ])

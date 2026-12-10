@@ -255,7 +255,9 @@ extension SnapshotsGraphAPI {
     static let filterText =
         "Optional. Only the snapshots that match this query; none gives each snapshot. `name` is the trigger of "
         + "the snapshot, and `files` is each file that it changed. " + CatalogListFilter.refusalText
-        + CatalogListFilter.syntaxText(keys: [SearchMetadata.Key.name, SnapshotMetadata.filesKey])
+        + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: [
+            SearchMetadata.Key.name, SnapshotMetadata.filesKey,
+        ])
 
     /// The `SnapshotPage` type.
     ///

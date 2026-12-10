@@ -404,7 +404,7 @@ extension FilesGraphAPI {
     static let searchFilterText =
         "Optional. Only the hits that match this query; none gives each hit. `is:match` gives a matched line. "
         + "INVALID_QUERY for a filter that does not parse. "
-        + CatalogListFilter.syntaxText(keys: [
+        + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: [
             SearchMetadata.Key.name, FilesGraphSearchHitMetadata.pathKey, FilesGraphSearchHitMetadata.matchKey,
         ])
 

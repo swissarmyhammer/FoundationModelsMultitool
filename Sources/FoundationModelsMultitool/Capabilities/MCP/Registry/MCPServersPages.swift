@@ -43,7 +43,7 @@ enum MCPServerList {
         "Optional. Only the MCP servers that match this query; none gives each live server, and `is:trashed` gives "
         + "the Trash, the newest first. `updated` is the time that a record went to the Trash. "
         + CatalogListFilter.refusalText
-        + CatalogListFilter.syntaxText(
+        + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(
             keys: MCPServerMetadata.liveKeys + [SearchMetadata.Key.trashed], dateKeys: [SearchMetadata.Key.updated])
 
     /// One page of the servers that match `filter`, with
@@ -183,7 +183,7 @@ enum MCPServerSearch {
         "Optional. A query that only tests: a server that does not match it is not in the result, and its "
         + "words do not rank. INVALID_QUERY for a filter that does not parse, or for a query or a filter "
         + "that asks for the Trash: list mcp servers gives the Trash. INVALID_CURSOR for a cursor of another query "
-        + "or filter. " + CatalogListFilter.syntaxText(keys: MCPServerMetadata.liveKeys)
+        + "or filter. " + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: MCPServerMetadata.liveKeys)
 
     /// One page of the servers that match `query` and `filter`, the best match
     /// first, with the one searcher of `registry`
