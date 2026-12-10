@@ -205,7 +205,7 @@ struct BackgroundSettleGraceTests {
     }
 
     /// Makes a Router session over a mail probe backend, as
-    /// `makeMailProbeSession(mounting:inlineSettleGrace:prompts:step:)` does,
+    /// `makeMailProbeSession(workingDirectory:mounting:inlineSettleGrace:prompts:step:)` does,
     /// on the run clock `clock`, and gives it to `body`.
     ///
     /// The helper closes the session when `body` returns or throws. A session

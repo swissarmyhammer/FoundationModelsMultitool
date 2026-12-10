@@ -43,7 +43,8 @@ struct StandbySnippetTests {
         // asked for an empty output, which the model cannot give; it called
         // `return "stop"`, `"halt"`, `"end"` instead.
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             try await withScriptedRun(on: stub.context, clock: clock) { scripted in
                 let output = try await run(Self.standbySnippet, under: stub.context)
 
@@ -64,7 +65,8 @@ struct StandbySnippetTests {
         arguments: ["return null;", "return;", "", "// waiting", "return 'end 11'", "return `waiting`;", "return 0", "/* hold */ return true;"])
     func eachConstantFormIsAStandby(code: String) async throws {
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             try await withScriptedRun(on: stub.context, clock: clock) { _ in
                 let output = try await run(code, under: stub.context)
 
@@ -85,7 +87,8 @@ struct StandbySnippetTests {
     @Test("a snippet that computes a value runs as before, even while a background run is pending")
     func aComputingSnippetRunsAsBefore() async throws {
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             try await withScriptedRun(on: stub.context, clock: clock) { _ in
                 let output = try await run("return 1 + 1;", under: stub.context)
 

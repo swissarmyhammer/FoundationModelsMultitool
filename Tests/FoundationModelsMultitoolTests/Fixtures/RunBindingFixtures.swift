@@ -239,5 +239,6 @@ final class AmbientRecordingTool: Tool, Sendable {
 func withOuterRunContext<Result>(
     runClock: (any RunClock)? = nil, _ body: (ToolContext) async throws -> Result
 ) async throws -> Result {
-    try await withStubRun(runClock: runClock) { run in try await body(run.context) }
+    // No folder: no caller of this helper has a root folder.
+    try await withStubRun(workingDirectory: nil, runClock: runClock) { run in try await body(run.context) }
 }

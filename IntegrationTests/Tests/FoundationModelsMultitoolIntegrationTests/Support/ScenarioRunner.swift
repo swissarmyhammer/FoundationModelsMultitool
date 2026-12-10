@@ -50,7 +50,7 @@ let scenarioDiscoveryPriming: DiscoveryPriming? = nil
 /// profile, using the session-driven design — no `MultiToolAgent`, no
 /// `TurnFormat`, no hand-rolled parse of answers. Mounts what the registry vends
 /// on a `RoutedSession` the resolved `.standard` slot vends
-/// (`makeSession(tools:discoveryPriming:)`) — the exact wiring a Router host
+/// (`makeSession(workingDirectory:tools:discoveryPriming:)`) — the exact wiring a Router host
 /// makes, never a reimplementation of it — with
 /// `searchToolsTool` backed by the resolved `.flash` slot, mirroring the
 /// "librarian on flash" split, and lets the session's own tool-calling loop

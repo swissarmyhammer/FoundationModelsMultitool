@@ -160,7 +160,8 @@ struct ShellSessionSweepTests {
         // the test moves this clock past the settle period, and no real time
         // passes.
         let clock = ManualRunClock()
-        return try await withStubRun(runClock: clock) { run in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        return try await withStubRun(workingDirectory: nil, runClock: clock) { run in
             let context = run.context
             // A caller-supplied sink: each swept run's terminal must carry that
             // run's OWN token, and the mount's own sink re-stamps onto the

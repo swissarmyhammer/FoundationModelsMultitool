@@ -21,8 +21,8 @@ import Testing
 /// The session here is a bare `FoundationModels.LanguageModelSession`,
 /// because that is what runs offline over the stub model below. **The shipped
 /// host contract mounts the vended tools on a `RoutedSession`
-/// instead** — `profile.standard.makeSession(tools: try registry
-/// .makeSessionTools(selection:))`, drained through `streamEvents(to:)` — and
+/// instead** — `profile.standard.makeSession(workingDirectory: root, tools:
+/// try registry.makeSessionTools(selection:))`, drained through `streamEvents(to:)` — and
 /// only that session puts each tool through Router's mounting path, where the
 /// background mount that `MultiTool` declares for `runCode` takes effect.
 /// `README.md` states the contract; these examples show the catalog and call

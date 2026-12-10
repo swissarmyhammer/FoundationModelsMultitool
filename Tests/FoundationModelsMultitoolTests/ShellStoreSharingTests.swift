@@ -362,8 +362,8 @@ struct ShellStoreSharingTests {
                 tool: "test", op: "test",
                 completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
                 inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
-                // The folder of the session is its own temporary folder.
-                personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: folder, toolOutputFolder: folder)
+                // No folder: the shell has no default folder; `folder` holds only the tool output of the session.
+                personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: nil, toolOutputFolder: folder)
             let token = try await ToolContext.$current.withValue(context) {
                 try await Self.run("echo \(name)", with: runner)
             }
