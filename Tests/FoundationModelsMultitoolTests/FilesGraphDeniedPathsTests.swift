@@ -33,6 +33,9 @@ struct FilesGraphDeniedPathsTests {
     /// The code of a denied path.
     private static let deniedCode = "PATH_DENIED"
 
+    /// The text that each change of a file in a case writes.
+    private static let changedText = "changed\n"
+
     /// A document of each field and each mutation, with a denied path.
     static let deniedDocuments = [
         #"{ file(id: "secrets/addresses.json") { path } }"#,
@@ -111,13 +114,21 @@ struct FilesGraphDeniedPathsTests {
             files.compactMap { $0["file"] }.sorted() == [DeniedPathsFixture.deniedFile, DeniedPathsFixture.deniedFolder])
     }
 
+    @Test("the message of PATH_DENIED says one time that the host denies the path")
+    func theMessageSaysItOneTime() async throws {
+        let (_, setup) = try Self.setup()
+        let reply = try await setup.run(#"{ file(id: "secrets/addresses.json") { path } }"#)
+        let message = try #require(reply.messages.first)
+        #expect(message.components(separatedBy: PathGuard.deniedDescription).count == 2, "the message was: \(message)")
+    }
+
     // MARK: The change feed
 
     @Test("a change of a denied path gives no change in the feed: the cursor stays")
     func aDeniedChangeGivesNoChange() async throws {
         let (fixture, setup) = try Self.setup()
         let cursor = try await GraphQLReply.cursor(of: setup.graph)
-        try Data("changed\n".utf8).write(to: URL(fileURLWithPath: fixture.absolutePath(DeniedPathsFixture.deniedFile)))
+        try Data(Self.changedText.utf8).write(to: URL(fileURLWithPath: fixture.absolutePath(DeniedPathsFixture.deniedFile)))
         try setup.write(DeniedPathsFixture.deniedFolder + "/new.txt")
 
         await setup.graph.changes.rescan()
@@ -146,12 +157,36 @@ struct FilesGraphDeniedPathsTests {
         let repository = try TemporaryGitRepository()
         let fixture = try DeniedPathsFixture(in: TestSupport.canonicalDirectory(repository.workDirectory))
         try repository.commit(message: "first")
-        try repository.write("changed\n", to: DeniedPathsFixture.deniedFile)
-        try repository.write("changed\n", to: DeniedPathsFixture.fileInDeniedFolder)
-        try repository.write("changed\n", to: DeniedPathsFixture.openFile)
+        try repository.write(Self.changedText, to: DeniedPathsFixture.deniedFile)
+        try repository.write(Self.changedText, to: DeniedPathsFixture.fileInDeniedFolder)
+        try repository.write(Self.changedText, to: DeniedPathsFixture.openFile)
 
         let reply = try await FilesGraphTests.Setup(denying: fixture).run("{ diffs { path } }")
 
         #expect(try reply.list("diffs").compactMap { $0["path"] as? String } == [DeniedPathsFixture.openFile])
+    }
+
+    @Test("the diffs give no diff of a symlink to the denied file")
+    func theDiffsGiveNoLinkToTheDeniedFile() async throws {
+        let repository = try TemporaryGitRepository()
+        let fixture = try DeniedPathsFixture(in: TestSupport.canonicalDirectory(repository.workDirectory))
+        try repository.commit(message: "first")
+        try fixture.link("leak.json", to: DeniedPathsFixture.deniedFile)
+
+        let reply = try await FilesGraphTests.Setup(denying: fixture).run("{ diffs { path } }")
+
+        #expect(try reply.list("diffs").compactMap { $0["path"] as? String } == [])
+    }
+
+    @Test("diff of a staged rename from the denied file refuses it with PATH_DENIED")
+    func theDiffOfARenameFromTheDeniedFileRefuses() async throws {
+        let repository = try TemporaryGitRepository()
+        let fixture = try DeniedPathsFixture(in: TestSupport.canonicalDirectory(repository.workDirectory))
+        try repository.commit(message: "first")
+        try repository.stageRename(from: DeniedPathsFixture.deniedFile, to: "renamed.json")
+
+        let reply = try await FilesGraphTests.Setup(denying: fixture).run(#"{ diff(path: "renamed.json") { diff } }"#)
+
+        #expect(reply.codes == [Self.deniedCode], "errors: \(reply.messages)")
     }
 }

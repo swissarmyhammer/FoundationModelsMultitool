@@ -241,7 +241,7 @@ import Testing
         #expect(result.files == [Self.notesPath])
     }
 
-    /// `withFiles(root:excludePatterns:folderWatch:)` gives the patterns to the verbs a
+    /// `withFiles(root:excludePatterns:deniedPaths:folderWatch:)` gives the patterns to the verbs a
     /// snippet calls.
     @Test func builderGivesThePatternsToTheSnippetVerbs() async throws {
         let root = try Self.makeAgentTree()

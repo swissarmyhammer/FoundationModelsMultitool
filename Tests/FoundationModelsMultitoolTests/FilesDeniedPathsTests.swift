@@ -254,6 +254,44 @@ import Testing
         #expect(DeniedPathsFixture.isDenied(result.correction), "the correction was: \(result.correction ?? "")")
     }
 
+    @Test("list gives the root for a path whose .. goes out of the denied folder")
+    func listGivesTheRootForAParentStepOutOfTheDeniedFolder() async throws {
+        let (_, context) = try Self.session()
+        let result = try await List(context: context)
+            .call(arguments: ListArguments(path: DeniedPathsFixture.deniedFolder + "/.."))
+        #expect(result.correction == nil, "the correction was: \(result.correction ?? "")")
+    }
+
+    @Test("read refuses another Unicode form and letter case of a denied folder")
+    func readRefusesAnotherUnicodeForm() async throws {
+        let (fixture, _) = try Self.session()
+        let folder = "Caf\u{E9}"
+        try FileManager.default.createDirectory(atPath: fixture.absolutePath(folder), withIntermediateDirectories: false)
+        try Data(DeniedPathsFixture.text.utf8).write(to: URL(fileURLWithPath: fixture.absolutePath(folder + "/menu.txt")))
+        let context = FileContext(
+            root: fixture.root, deniedPaths: FilesDeniedPaths([fixture.root.appendingPathComponent(folder)]))
+        let result = try await Read(context: context).call(arguments: ReadArguments(path: "CAFE\u{301}/menu.txt"))
+        #expect(DeniedPathsFixture.isDenied(result.correction), "the correction was: \(result.correction ?? "")")
+    }
+
+    @Test("a denied URL with no scheme names a path relative to the session root")
+    func aRelativeDeniedURLIsRelativeToTheRoot() async throws {
+        let (fixture, _) = try Self.session()
+        let url = try #require(URL(string: DeniedPathsFixture.deniedFile))
+        let context = FileContext(root: fixture.root, deniedPaths: FilesDeniedPaths([url]))
+        let result = try await Read(context: context).call(arguments: ReadArguments(path: DeniedPathsFixture.deniedFile))
+        #expect(DeniedPathsFixture.isDenied(result.correction), "the correction was: \(result.correction ?? "")")
+    }
+
+    @Test("a relative file URL names a path relative to the session root, not to the process folder")
+    func aRelativeFileURLIsRelativeToTheRoot() async throws {
+        let (fixture, _) = try Self.session()
+        let url = URL(fileURLWithPath: DeniedPathsFixture.deniedFile)
+        let context = FileContext(root: fixture.root, deniedPaths: FilesDeniedPaths([url]))
+        let result = try await Read(context: context).call(arguments: ReadArguments(path: DeniedPathsFixture.deniedFile))
+        #expect(DeniedPathsFixture.isDenied(result.correction), "the correction was: \(result.correction ?? "")")
+    }
+
     // MARK: The paths next to a denied path
 
     @Test("read gives the file next to the denied file")

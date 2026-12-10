@@ -260,14 +260,19 @@ struct FilesGraphResolver: Sendable {
     ///   read the repository; `CancellationError` when the task of the call
     ///   is cancelled (the toolkit gives it the code `INTERNAL`).
     func diffs(context _: FilesGraphContext, arguments _: NoArguments) throws -> [FilesGraphDiff] {
-        let denied = context.pathGuard.resolvedDeniedPaths()
-        let diffs = try FilesGraphDiffReader(root: root).diffs()
-        guard !denied.isEmpty else { return diffs }
-        return diffs.filter { diff in
-            [diff.path, diff.oldPath].compactMap(\.self).allSatisfy { path in
-                denied.denial(of: root.path + "/" + path) == nil
-            }
-        }
+        try FilesGraphDiffReader(root: root).diffs().filter { diff in deniedViolation(of: diff) == nil }
+    }
+
+    /// The refusal of a diff whose path, or whose path before a rename, is
+    /// denied, or `nil` when the diff is open. The guard follows a symbolic
+    /// link, because the reader of a diff reads the file through it.
+    ///
+    /// - Parameter diff: The diff.
+    /// - Returns: The violation of the first denied path of the diff.
+    private func deniedViolation(of diff: FilesGraphDiff) -> PathViolation? {
+        [diff.path, diff.oldPath].compactMap(\.self).lazy
+            .compactMap { path in context.pathGuard.deniedViolation(root.appendingPathComponent(path).path) }
+            .first
     }
 
     /// Resolves `Query.diff`: the diff of one file.
@@ -277,12 +282,18 @@ struct FilesGraphResolver: Sendable {
     ///   - arguments: The path.
     /// - Returns: The diff, or `nil` when the file does not differ from HEAD.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses; ``FilesGraphError/gitFailed(reason:)`` when libgit2
+    ///   guard refuses; ``FilesGraphError/pathDenied(reason:)`` for a denied
+    ///   path, and for a staged rename from a denied path;
+    ///   ``FilesGraphError/gitFailed(reason:)`` when libgit2
     ///   cannot read the repository; `CancellationError` when the task of the
     ///   call is cancelled (the toolkit gives it the code `INTERNAL`).
     func diff(context _: FilesGraphContext, arguments: FilesGraphPathArguments) throws -> FilesGraphDiff? {
         let path = clientPath(of: try guardedURL(of: arguments.path))
-        return try FilesGraphDiffReader(root: root).diffs().first { $0.path == path }
+        let diff = try FilesGraphDiffReader(root: root).diffs().first { $0.path == path }
+        if let diff, let violation = deniedViolation(of: diff) {
+            throw FilesGraphError.refusing(violation)
+        }
+        return diff
     }
 
     /// Sends a path through the `PathGuard` of the files capability. The

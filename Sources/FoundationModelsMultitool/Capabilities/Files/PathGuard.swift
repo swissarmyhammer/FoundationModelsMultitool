@@ -873,7 +873,7 @@ struct PathGuard: Sendable {
     /// - Returns: the resolved denied paths, in path order.
     func resolvedDeniedPaths() -> FilesDeniedPaths.Resolved {
         guard !deniedPaths.urls.isEmpty else { return .none }
-        let entries = deniedPaths.urls.map(\.path).sorted().map { deniedPath in
+        let entries = deniedPaths.urls.map(absoluteDeniedPath).sorted().map { deniedPath in
             let path = Self.trimmingTrailingSlashes(URL(fileURLWithPath: deniedPath).standardizedFileURL.path)
             let physical = physicalPath(of: path)
             let location = locationPath(of: path)
@@ -920,6 +920,18 @@ struct PathGuard: Sendable {
             kind: .denied)
     }
 
+    /// The absolute path of a denied URL. A URL with no absolute path (no
+    /// scheme and a relative path, or a file URL relative to the folder of
+    /// the process) names a path relative to ``root``, the same as a
+    /// relative path of a call.
+    ///
+    /// - Parameter url: a denied URL that the host gave.
+    /// - Returns: the absolute path, not canonicalized.
+    private func absoluteDeniedPath(_ url: URL) -> String {
+        let isRelative = url.baseURL != nil || !url.path.hasPrefix("/")
+        return isRelative ? absolutePath(of: url.relativePath) : url.path
+    }
+
     /// The physical path of a path: each symbolic link followed, and a part
     /// that does not exist put after the physical path of its deepest folder
     /// that exists. A path that cannot resolve stays as it is.
@@ -930,15 +942,24 @@ struct PathGuard: Sendable {
         (try? resolvedPathToCheck(path).get()) ?? path
     }
 
+    /// The names of a path component that name a folder and not an entry of
+    /// it: such a path has no location of its own.
+    private static let folderStepNames: Set = [".", ".."]
+
     /// The location of a path: the physical path of its folder, then its own
     /// name. For a symbolic link, the location is the link, not its target.
+    /// A path that ends in `.` or `..` names a folder, and its location is
+    /// its physical path.
     ///
     /// - Parameter path: the absolute path.
     /// - Returns: the location.
     private func locationPath(of path: String) -> String {
         let trimmed = Self.trimmingTrailingSlashes(path)
-        guard let parent = Self.parentPath(trimmed) else { return physicalPath(of: trimmed) }
-        return Self.join(physicalPath(of: parent), URL(fileURLWithPath: trimmed).lastPathComponent)
+        let name = URL(fileURLWithPath: trimmed).lastPathComponent
+        guard let parent = Self.parentPath(trimmed), !Self.folderStepNames.contains(name) else {
+            return physicalPath(of: trimmed)
+        }
+        return Self.join(physicalPath(of: parent), name)
     }
 
     // MARK: Workspace boundary

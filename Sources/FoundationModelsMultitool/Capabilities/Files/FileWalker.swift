@@ -301,7 +301,6 @@ enum FileWalker {
     /// The path of the session root itself in the answer of a search.
     private static let sessionRootShownPath = "."
 
-
     /// The repository-listed files under a directory, or `nil` when no
     /// work folder of a repository holds it.
     ///

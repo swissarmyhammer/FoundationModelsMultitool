@@ -322,7 +322,7 @@ enum FilesGraphError: CodedError, Equatable {
         case .pathRefused(let reason):
             "The path is not one that this session can read: \(reason) Give a path in the session folder."
         case .pathDenied(let reason):
-            "The host keeps this path from the session: \(reason)"
+            reason
         case .unreadableFile(let path, let reason):
             "The file \(path) is in the session folder, but it cannot be read: \(reason)"
         case .gitFailed(let reason):
