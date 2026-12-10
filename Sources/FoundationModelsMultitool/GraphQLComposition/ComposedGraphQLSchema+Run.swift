@@ -65,9 +65,9 @@ extension ComposedGraphQLSchema {
     /// same time, each as one call on this schema with the viewer, the session and the gate of this call
     /// (``searchOutcomes(of:in:)``).
     ///
-    /// A call with no viewer whose document or variables give a secret value gets `SECRET_VALUE_REFUSED` first
-    /// (``ModelSecretValueCheck``): before the parse, the pre-pass and the checks of the host, so no error text and no
-    /// check holds the value.
+    /// A call with no viewer or with an `.external` viewer whose document or variables give a secret value gets
+    /// `SECRET_VALUE_REFUSED` first (``ModelSecretValueCheck``): before the parse, the pre-pass and the checks of the
+    /// host, so no error text and no check holds the value.
     ///
     /// All or nothing: before any group runs, the gate pre-pass checks the scope of each group selection, runs
     /// `GraphQLGate.check` on each package document, and runs the folder hook of the host for each `sessionFolder`
