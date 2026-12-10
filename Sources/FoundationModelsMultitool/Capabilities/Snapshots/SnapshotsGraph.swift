@@ -246,10 +246,12 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         return graph
     }
 
-    /// The context of one call: the session of the call, and the change feed
-    /// and the diff provider of this endpoint.
+    /// The context of one call: the session of the call, and the change feed,
+    /// the diff provider and the owner check of this endpoint.
     private var context: SnapshotsGraphContext {
-        SnapshotsGraphContext(changes: changes, diff: diff, callSession: callSession)
+        SnapshotsGraphContext(
+            changes: changes, diff: diff, callSession: callSession,
+            requireAvailable: { [resolver] sessionId in try await resolver.requireAvailable(sessionId) })
     }
 
     /// The Graphiti engine of a call: the schema of the process and the

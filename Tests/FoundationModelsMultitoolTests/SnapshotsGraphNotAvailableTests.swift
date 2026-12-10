@@ -8,8 +8,10 @@
 // with two checkpoints, and a second session of the same key opens it from
 // another work tree. In the conflict case, a second store on the same store
 // folder moves the timeline, and a rollback of the session meets the
-// conflict. Each test uses the fixture of `SnapshotsGraphTests`. No test
-// reads a clock or waits for time to pass.
+// conflict. The state can also change after the check: during a read of the
+// timeline or of a diff, or while a subscription runs. Each test uses the
+// fixture of `SnapshotsGraphTests`. No test reads a clock or waits for time to
+// pass.
 
 import Foundation
 import FoundationModelsExtras
@@ -79,6 +81,18 @@ struct SnapshotsGraphNotAvailableTests {
     private static let composedRollback =
         "mutation($input: RollbackSnapshotInput!) { snapshots { rollbackSnapshot(input: $input) \(selection) } }"
 
+    /// The subscription of the changes after a cursor, of a named session.
+    private static let namedChangesSubscription =
+        "subscription($after: String, $sessionId: ID) { changes(after: $after, sessionId: $sessionId) "
+        + "{ cursor added } }"
+
+    /// The session that has the key open beside the session of a running
+    /// subscription, and takes a snapshot.
+    private static let otherOwner = "session-other-owner"
+
+    /// The file that ``otherOwner`` adds.
+    private static let otherOwnerFile = "other-owner.txt"
+
     /// The causes of the not-available state that each test runs with.
     private static let causes: [SnapshotUnavailableCause] = [.workingDirectoryMismatch, .timelineConflict]
 
@@ -132,7 +146,7 @@ struct SnapshotsGraphNotAvailableTests {
         try await Base.makeTwoCheckpoints(in: fixture)
         let session =
             cause == .workingDirectoryMismatch
-            ? try await openFromAnotherTree(fixture) : try await meetATimelineConflict(fixture)
+            ? try await openFromAnotherTree(fixture) : try await meetATimelineConflict(ConflictTarget(fixture))
         return Setup(fixture: fixture, session: session, cursor: cursor, cause: cause)
     }
 
@@ -153,21 +167,45 @@ struct SnapshotsGraphNotAvailableTests {
         return otherTreeSession
     }
 
-    /// Moves the timeline of the key of `fixture` from a second store on the
-    /// same store folder, and then rolls the session of `fixture` back: the
-    /// rollback meets the conflict.
+    /// What a timeline conflict of the session of a fixture needs, as values
+    /// that a resolver closure can hold.
+    private struct ConflictTarget: Sendable {
+        /// The store whose session meets the conflict.
+        let store: SnapshotStore
+
+        /// The folder that holds the shadow repositories of ``store``.
+        let storeDirectory: URL
+
+        /// The work tree that ``store`` records.
+        let workDirectory: URL
+
+        /// Takes the values of a fixture.
+        ///
+        /// - Parameter fixture: The fixture.
+        init(_ fixture: Base.Fixture) {
+            store = fixture.store
+            storeDirectory = fixture.storeDirectory
+            workDirectory = fixture.repository.workDirectory
+        }
+    }
+
+    /// Moves the timeline of the key from a second store on the same store
+    /// folder, and then rolls the session of the target back: the rollback
+    /// meets the conflict.
     ///
-    /// - Parameter fixture: The fixture whose timeline moves.
+    /// - Parameter target: The store and the folders of the fixture.
     /// - Returns: The session of the fixture.
-    /// - Throws: What the repository or the stores throw.
-    private static func meetATimelineConflict(_ fixture: Base.Fixture) async throws -> String {
-        let otherStore = SnapshotStore(directory: fixture.storeDirectory)
+    /// - Throws: What the file system or the stores throw.
+    @discardableResult
+    private static func meetATimelineConflict(_ target: ConflictTarget) async throws -> String {
+        let otherStore = SnapshotStore(directory: target.storeDirectory)
         try await otherStore.open(
-            sessionKey: Base.sessionKey, owner: otherWriter, workingDirectory: fixture.repository.workDirectory)
-        try fixture.repository.write("other\n", to: otherWriterFile)
+            sessionKey: Base.sessionKey, owner: otherWriter, workingDirectory: target.workDirectory)
+        try "other\n".write(
+            to: target.workDirectory.appendingPathComponent(otherWriterFile), atomically: true, encoding: .utf8)
         _ = try await otherStore.take(sessionKey: Base.sessionKey, owner: otherWriter, trigger: .manual(label: nil))
         await #expect(throws: SnapshotError.timelineConflict) {
-            try await fixture.store.rollback(sessionKey: Base.sessionKey, owner: Base.sessionId, to: Base.firstIndex)
+            try await target.store.rollback(sessionKey: Base.sessionKey, owner: Base.sessionId, to: Base.firstIndex)
         }
         return Base.sessionId
     }
@@ -261,6 +299,91 @@ struct SnapshotsGraphNotAvailableTests {
         ).makeAsyncIterator()
 
         let reply = try GraphQLReply(json: try #require(try await responses.next()))
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    /// A subscription that started while the snapshots of the session were
+    /// available gives the refusal for a change that comes after the session
+    /// opened its key from another work tree.
+    @Test(
+        "a running subscription refuses a change after its session is not available", arguments: [true, false])
+    func aRunningSubscriptionIsRefused(namesItsSession: Bool) async throws {
+        let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
+        try await fixture.store.open(
+            sessionKey: Base.sessionKey, owner: Self.otherOwner, workingDirectory: fixture.repository.workDirectory)
+        let setup = Setup(
+            fixture: fixture, session: Base.sessionId, cursor: try await GraphQLReply.cursor(of: fixture.graph),
+            cause: .workingDirectoryMismatch)
+        var variables: [String: Map] = ["after": .string(setup.cursor)]
+        variables["sessionId"] = namesItsSession ? .string(setup.session) : nil
+        var responses = try await setup.groupEndpoint.subscribe(
+            query: Self.namedChangesSubscription, variables: variables, operationName: nil, viewer: nil
+        ).makeAsyncIterator()
+        let otherTree = try TemporaryGitRepository()
+        await #expect(throws: SnapshotError.workingDirectoryMismatch) {
+            try await fixture.store.open(
+                sessionKey: Base.sessionKey, owner: setup.session, workingDirectory: otherTree.workDirectory)
+        }
+        try fixture.repository.write("other\n", to: Self.otherOwnerFile)
+        _ = try await fixture.store.take(
+            sessionKey: Base.sessionKey, owner: Self.otherOwner, trigger: .manual(label: nil))
+
+        let reply = try GraphQLReply(json: try #require(try await responses.next()))
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    // MARK: - A state that changes during a read
+
+    /// Makes a fixture with two checkpoints, whose session meets its
+    /// timeline conflict later, during a read.
+    ///
+    /// - Returns: The setup.
+    /// - Throws: What the repository, the store or the endpoint throws.
+    private static func setupBeforeAConflict() async throws -> Setup {
+        let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
+        let cursor = try await GraphQLReply.cursor(of: fixture.graph)
+        try await Base.makeTwoCheckpoints(in: fixture)
+        return Setup(fixture: fixture, session: Base.sessionId, cursor: cursor, cause: .timelineConflict)
+    }
+
+    /// A timeline conflict that the session meets after the check, while the
+    /// endpoint reads the timeline, gives the refusal, and not the list. The
+    /// `hostSession` resolver runs during that read, so it makes the
+    /// conflict there.
+    @Test("a conflict during the read of the timeline gives SNAPSHOTS_NOT_AVAILABLE")
+    func aConflictDuringTheTimelineReadIsRefused() async throws {
+        let setup = try await Self.setupBeforeAConflict()
+        let target = ConflictTarget(setup.fixture)
+        let graph = SnapshotsGraph(
+            store: setup.fixture.store, sessionKey: { _ in Base.sessionKey },
+            hostSession: { _ in
+                _ = try? await Self.meetATimelineConflict(target)
+                return nil
+            })
+
+        let reply = try await GraphQLReply.run(
+            Self.namedListQuery, variables: ["sessionId": .string(setup.session)], on: graph)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    /// A timeline conflict that the session meets while the endpoint reads a
+    /// diff of `Snapshot.changes` gives the refusal, and not the diff.
+    @Test("a conflict during the read of a diff gives SNAPSHOTS_NOT_AVAILABLE")
+    func aConflictDuringADiffReadIsRefused() async throws {
+        let setup = try await Self.setupBeforeAConflict()
+        let target = ConflictTarget(setup.fixture)
+        let graph = SnapshotsGraph(
+            store: setup.fixture.store, sessionKey: { _ in Base.sessionKey },
+            diff: { _, _, _ in
+                try await Self.meetATimelineConflict(target)
+                return "diff"
+            })
+
+        let reply = try await GraphQLReply.run(
+            Self.showQuery, variables: ["id": .string(setup.id(of: Base.firstIndex))], on: graph)
 
         #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
     }
