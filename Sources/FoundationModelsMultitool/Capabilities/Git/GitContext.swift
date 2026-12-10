@@ -10,7 +10,7 @@
 // `^n6fen6w`): a repository at the home of the agent holds its secrets record.
 // A path argument in a denied path gets the refusal of the guard, and each
 // list and each patch of a verb leaves out each file in a denied path
-// (``GitContext/isDenied(repositoryPath:in:)``).
+// (``GitContext/deniedPathCheck(below:)``).
 //
 // git.md § "Decisions", item 10: the libgit2 objects are not `Sendable`, thus
 // the context holds the location of the repository and not an open handle.
@@ -78,29 +78,25 @@ struct GitContext: Sendable {
         self.repository = Self.locateRepository(containing: root)
     }
 
-    /// Tells if a denied path of the host holds a file of the repository.
+    /// The check of one verb call: tells if a denied path of the host holds
+    /// a file, given by its path relative to `base`.
     ///
-    /// The guard resolves symbolic links, `.` and `..` parts and the letter
-    /// case, the same as for a path argument. A verb calls this for each path
-    /// that libgit2 gives, so a list and a patch leave the file out.
+    /// The check resolves the denied paths one time, when it is made, so a
+    /// verb makes it one time for each list or patch and calls it for each
+    /// file. The guard resolves symbolic links, `.` and `..` parts and the
+    /// letter case, the same as for a path argument.
     ///
-    /// - Parameters:
-    ///   - repositoryPath: The path of the file, relative to the work folder,
-    ///     as libgit2 gives it.
-    ///   - location: The repository of the root.
-    /// - Returns: `true` when a denied path is the file or one of its folders.
-    func isDenied(repositoryPath: String, in location: GitRepositoryLocation) -> Bool {
-        pathGuard.deniedViolation(
-            location.workDirectory.appendingPathComponent(repositoryPath, isDirectory: false).path) != nil
-    }
-
-    /// Tells if a denied path of the host holds a file below the root.
-    ///
-    /// - Parameter rootRelativePath: The path of the file, relative to the
-    ///   root.
-    /// - Returns: `true` when a denied path is the file or one of its folders.
-    func isDenied(rootRelativePath: String) -> Bool {
-        pathGuard.deniedViolation(root.appendingPathComponent(rootRelativePath, isDirectory: false).path) != nil
+    /// - Parameter base: The folder that the paths are relative to: ``root``
+    ///   for a path of a result, or the work folder of the repository for a
+    ///   path that libgit2 gives.
+    /// - Returns: The check. It gives `true` when a denied path is the file
+    ///   or one of its folders.
+    func deniedPathCheck(below base: URL) -> (_ relativePath: String) -> Bool {
+        let denied = pathGuard.resolvedDeniedPaths()
+        guard !denied.isEmpty else { return { _ in false } }
+        return { [pathGuard] relativePath in
+            pathGuard.isDenied(base.appendingPathComponent(relativePath, isDirectory: false).path, by: denied)
+        }
     }
 
     /// Finds the repository that contains `root`.

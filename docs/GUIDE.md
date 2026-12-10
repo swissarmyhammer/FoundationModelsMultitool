@@ -614,12 +614,15 @@ These are the rules of denied paths in the git capability:
   correction starts with "The host denies this path to the session".
 - A list leaves out each file in a denied path: the lists of `status`, the
   `files` of `commit` (and their `total`), the `files` of `changes`, and the
-  files of the automatic mode of `diff`. A rename whose old path is denied
-  has no `oldFilePath`.
-- `show` of a whole commit gives no section of a denied file in its patch.
-- The guard resolves symbolic links, `.` parts and the letter case, the same
-  as for the files capability. A path next to a denied path, and the folder
-  that holds a denied file, stay open: `log` of that folder gives its commits.
+  files of the automatic mode of `diff`. A rename from or to a denied path is
+  left out too, the same as in `Query.diffs` of the `files` endpoint: the file
+  at the new path holds the content of the old path.
+- `show` of a whole commit gives no section of a denied file in its patch,
+  also for a rename from or to a denied path.
+- The guard resolves symbolic links, `.` and `..` parts and the letter case,
+  the same as for the files capability. A path next to a denied path, and the
+  folder that holds a denied file, stay open: `log` of that folder gives its
+  commits.
 
 `tools.git.diff` compares entities (functions, classes, keys, and other
 entities), not lines. It has three modes: two inline texts with a `language`,

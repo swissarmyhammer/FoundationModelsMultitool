@@ -185,10 +185,11 @@ extension LibGit2Repository {
     ///
     /// The print makes one patch for each delta that it keeps
     /// (`git_patch_from_diff`) and prints it with `git_patch_print`, which
-    /// writes the same lines as `git_diff_print` writes for that delta. The
-    /// loop reads the cancel at each file, and the line callback of the print
-    /// reads it at each line. Internal, not private, thus a gate test calls
-    /// it in a cancelled task with a diff that it made before the cancel.
+    /// writes the same lines as `git_diff_print` writes for that delta. A
+    /// delta that libgit2 gives no patch for is skipped, as `git_diff_print`
+    /// skips it. The line callback of the print reads the cancel at each
+    /// line. Internal, not private, thus a gate test calls it in a cancelled
+    /// task with a diff that it made before the cancel.
     ///
     /// - Parameters:
     ///   - diff: The diff. The caller keeps it and frees it.
@@ -205,8 +206,9 @@ extension LibGit2Repository {
         let payload = Unmanaged.passUnretained(patch).toOpaque()
         try withExtendedLifetime(patch) { () throws(LibGit2Error) in
             for index in 0..<git_diff_num_deltas(diff) where !paths(ofDeltaAt: index, in: diff).contains(where: isOmitted) {
-                try LibGit2.checkCancellation()
-                let filePatch = try LibGit2.makeHandle { filePatch in git_patch_from_diff(&filePatch, diff, index) }
+                var filePatch: OpaquePointer?
+                try LibGit2.check(git_patch_from_diff(&filePatch, diff, index))
+                guard let filePatch else { continue }
                 defer { git_patch_free(filePatch) }
                 try LibGit2.check(git_patch_print(filePatch, appendingLine, payload))
             }

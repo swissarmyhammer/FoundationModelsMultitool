@@ -76,8 +76,9 @@ struct GitStatus: Equatable, Sendable {
     }
 
     /// The same status with no file that `isOmitted` names: each list leaves
-    /// the file out, and a rename whose new or old path it names has no old
-    /// path.
+    /// the file out. A staged rename is left out when `isOmitted` names its
+    /// new path or its old path, the same rule as the diffs of the `files`
+    /// endpoint: the file at the new path holds the content of the old path.
     ///
     /// The reader calls it with the denied paths of the host, so no verb
     /// names a denied file (card `^n6fen6w`).
@@ -86,12 +87,13 @@ struct GitStatus: Equatable, Sendable {
     ///   out.
     /// - Returns: The status without those files.
     func omitting(_ isOmitted: (_ rootRelativePath: String) -> Bool) -> GitStatus {
-        GitStatus(
-            staged: staged.filter { !isOmitted($0) }, unstaged: unstaged.filter { !isOmitted($0) },
-            untracked: untracked.filter { !isOmitted($0) }, renamed: renamed.filter { !isOmitted($0) },
-            oldPathsOfRenamedFiles: oldPathsOfRenamedFiles.filter { newPath, oldPath in
-                !isOmitted(newPath) && !isOmitted(oldPath)
-            },
+        let renamedFromOmitted = Set(oldPathsOfRenamedFiles.filter { _, oldPath in isOmitted(oldPath) }.keys)
+        let omitted = Set(allFiles.filter(isOmitted)).union(renamedFromOmitted)
+        let isKept = { (path: String) in !omitted.contains(path) }
+        return GitStatus(
+            staged: staged.filter(isKept), unstaged: unstaged.filter(isKept), untracked: untracked.filter(isKept),
+            renamed: renamed.filter(isKept),
+            oldPathsOfRenamedFiles: oldPathsOfRenamedFiles.filter { newPath, _ in isKept(newPath) },
             branch: branch)
     }
 
@@ -121,7 +123,7 @@ extension GitContext {
     func status() -> Result<GitStatus, CorrectiveRejection> {
         repository.flatMap { location in
             do {
-                return .success(try Self.readStatus(in: location).omitting(isDenied(rootRelativePath:)))
+                return .success(try Self.readStatus(in: location).omitting(deniedPathCheck(below: root)))
             } catch {
                 return .failure(CorrectiveRejection(correctiveMessage: "\(Self.failedStatusDescription): \(error)"))
             }

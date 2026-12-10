@@ -66,9 +66,18 @@ struct DeniedPathsFixture {
         try FileManager.default.createDirectory(
             at: root.appendingPathComponent(Self.folderInDeniedFolder, isDirectory: true),
             withIntermediateDirectories: true)
-        deniedPaths = FilesDeniedPaths([
-            root.appendingPathComponent(Self.deniedFile, isDirectory: false),
-            root.appendingPathComponent(Self.deniedFolder, isDirectory: true),
+        deniedPaths = Self.deniedPaths(in: root)
+    }
+
+    /// The denied paths of the host in a folder: the denied file and the
+    /// denied folder, as absolute URLs.
+    ///
+    /// - Parameter root: The folder that holds them.
+    /// - Returns: The denied paths.
+    static func deniedPaths(in root: URL) -> FilesDeniedPaths {
+        FilesDeniedPaths([
+            root.appendingPathComponent(deniedFile, isDirectory: false),
+            root.appendingPathComponent(deniedFolder, isDirectory: true),
         ])
     }
 
@@ -103,8 +112,20 @@ struct DeniedPathsFixture {
     ///   - target: The path that the link points at, relative to the root.
     /// - Throws: An error when the link cannot be made.
     func link(_ name: String, to target: String) throws {
+        try Self.link(name, to: target, in: root)
+    }
+
+    /// Makes a symbolic link in a folder.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the link, relative to the folder.
+    ///   - target: The path that the link points at, relative to the folder.
+    ///   - root: The folder.
+    /// - Throws: An error when the link cannot be made.
+    static func link(_ name: String, to target: String, in root: URL) throws {
         try FileManager.default.createSymbolicLink(
-            atPath: absolutePath(name), withDestinationPath: absolutePath(target))
+            atPath: root.appendingPathComponent(name).path,
+            withDestinationPath: root.appendingPathComponent(target).path)
     }
 
     /// Tells if a correction is the refusal of a denied path.

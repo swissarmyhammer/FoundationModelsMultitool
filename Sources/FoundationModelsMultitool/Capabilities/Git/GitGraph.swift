@@ -220,7 +220,7 @@ public struct GitGraph: GraphQLEndpoint {
 
 /// The coded errors of the `git` endpoint, each with an `UPPER_SNAKE` code in
 /// `extensions.code`. A bad page gives the `PageError` of Extras.
-enum GitGraphError: CodedError, Equatable {
+enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
     /// The code of each case.
     enum Code: String, CaseIterable {
         /// The code of ``GitGraphError/pathRefused(reason:)``.
@@ -249,18 +249,6 @@ enum GitGraphError: CodedError, Equatable {
     /// correction of the call gets to the path, so the advice of
     /// `PATH_REFUSED` ("give a path in the session folder") does not apply.
     case pathDenied(reason: String)
-
-    /// The error of a path that the `PathGuard` refused: `PATH_DENIED` for a
-    /// denied path, else `PATH_REFUSED`.
-    ///
-    /// - Parameter violation: The refusal of the guard.
-    /// - Returns: The error.
-    static func refusing(_ violation: PathViolation) -> GitGraphError {
-        switch violation.kind {
-        case .refused: .pathRefused(reason: violation.correctiveMessage)
-        case .denied: .pathDenied(reason: violation.correctiveMessage)
-        }
-    }
 
     /// `GIT_FAILED`: the repository of the session folder cannot be read: the
     /// folder is in no repository, the repository has no work folder, or

@@ -251,12 +251,9 @@ extension Commit {
                 try repository.commitDetail(forRevision: ref)
             }
             .map { detail in
-                let openFiles = detail.files.filter { stat in
-                    ![stat.path, stat.oldPath].compactMap(\.self).contains { path in
-                        context.isDenied(repositoryPath: path, in: location)
-                    }
-                }
-                return (detail, openFiles.compactMap { stat in Self.file(of: stat, in: location) })
+                let isDenied = context.deniedPathCheck(below: context.root)
+                let files = detail.files.compactMap { stat in Self.file(of: stat, in: location) }
+                return (detail, files.filter { file in ![file.path, file.oldPath].compactMap(\.self).contains(where: isDenied) })
             }
         }
     }

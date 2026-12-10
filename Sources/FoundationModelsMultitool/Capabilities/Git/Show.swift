@@ -203,8 +203,7 @@ extension Show {
                 repository throws(LibGit2Error) in
                 guard let detail = try repository.commitDetail(forRevision: ref),
                     let patch = try repository.commitPatch(
-                        forRevision: ref, limitedTo: limit,
-                        omitting: { path in context.isDenied(repositoryPath: path, in: location) })
+                        forRevision: ref, limitedTo: limit, omitting: context.deniedPathCheck(below: location.workDirectory))
                 else { return nil }
                 return Self.commitText(of: detail, patch: patch)
             }

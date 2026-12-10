@@ -911,14 +911,27 @@ struct PathGuard: Sendable {
     /// - Parameter path: the absolute path, not canonicalized.
     /// - Returns: a ``PathViolation/Kind/denied`` violation, or `nil`.
     func deniedViolation(_ path: String) -> PathViolation? {
-        let denied = resolvedDeniedPaths()
-        guard !denied.isEmpty else { return nil }
-        let forms = [physicalPath(of: path), locationPath(of: path), URL(fileURLWithPath: path).standardizedFileURL.path]
-        guard forms.contains(where: { denied.denial(of: $0) != nil }) else { return nil }
+        guard isDenied(path, by: resolvedDeniedPaths()) else { return nil }
         return PathViolation(
             PathCorrective.pathErrorMessage(description: Self.deniedDescription, path: shownPath(path)) + ". "
                 + Self.deniedPathGuidance,
             kind: .denied)
+    }
+
+    /// Tells if a denied path holds a path: the check of
+    /// ``deniedViolation(_:)``, over denied paths that the caller resolved
+    /// one time (``resolvedDeniedPaths()``). A caller that checks each file
+    /// of a list resolves the denied paths one time for the whole list.
+    ///
+    /// - Parameters:
+    ///   - path: the absolute path, not canonicalized.
+    ///   - denied: the resolved denied paths of the session.
+    /// - Returns: `true` when a denied path holds the physical path, the
+    ///   location, or the text with each `.` and `..` resolved.
+    func isDenied(_ path: String, by denied: FilesDeniedPaths.Resolved) -> Bool {
+        guard !denied.isEmpty else { return false }
+        let forms = [physicalPath(of: path), locationPath(of: path), URL(fileURLWithPath: path).standardizedFileURL.path]
+        return forms.contains { denied.denial(of: $0) != nil }
     }
 
     /// The refusal of a folder that holds a denied path, or `nil` when it
@@ -1303,6 +1316,38 @@ struct PathGuard: Sendable {
                 value <= highestC0ControlScalar
                 || (value >= deleteControlScalar && value <= highestC1ControlScalar)
             return isControl && scalar != "\n" && scalar != "\r" && scalar != "\t"
+        }
+    }
+}
+
+/// A coded error of a GraphQL endpoint that has a case for each kind of
+/// ``PathViolation``: `PATH_REFUSED` and `PATH_DENIED`. The `files` endpoint
+/// and the `git` endpoint each conform, so the two map a refusal of the
+/// guard by one rule (``refusing(_:)``).
+protocol PathRefusalCoding {
+    /// The error of a path that the caller can correct (``PathViolation/Kind/refused``).
+    ///
+    /// - Parameter reason: The corrective message of the guard.
+    /// - Returns: The error.
+    static func pathRefused(reason: String) -> Self
+
+    /// The error of a path that the host denies (``PathViolation/Kind/denied``).
+    ///
+    /// - Parameter reason: The corrective message of the guard.
+    /// - Returns: The error.
+    static func pathDenied(reason: String) -> Self
+}
+
+extension PathRefusalCoding {
+    /// The error of a path that the `PathGuard` refused: `PATH_DENIED` for a
+    /// denied path, else `PATH_REFUSED`.
+    ///
+    /// - Parameter violation: The refusal of the guard.
+    /// - Returns: The error.
+    static func refusing(_ violation: PathViolation) -> Self {
+        switch violation.kind {
+        case .refused: pathRefused(reason: violation.correctiveMessage)
+        case .denied: pathDenied(reason: violation.correctiveMessage)
         }
     }
 }

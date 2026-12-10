@@ -346,7 +346,7 @@ extension GitGraphResolver {
     ///   cannot be read.
     func diff(context _: GitGraphContext, arguments: GitGraphDiffArguments) async throws -> GitGraphDiff {
         for side in [arguments.left, arguments.right].compactMap(\.self) {
-            try checkDenial(of: DiffFileSpec(parsing: side).path)
+            try checkPath(DiffFileSpec(parsing: side).path, refusing: [.denied])
         }
         let verb = Diff(context: git)
         let verbArguments = DiffArguments(
@@ -438,7 +438,7 @@ extension GitGraphAPI {
             Field("isClean", at: \.status.isClean)
                 .description("True when no file below the session folder differs from HEAD.")
             Field("files", at: GitGraphStatus.files) { return pageArguments(of: PageArguments.self) }
-                .description("Each uncommitted file below the session folder, in path order.")
+                .description("Each uncommitted file below the session folder, in path order. " + deniedFilesSentence)
         }
         .description("The working tree of the session folder: its uncommitted files.")
     }

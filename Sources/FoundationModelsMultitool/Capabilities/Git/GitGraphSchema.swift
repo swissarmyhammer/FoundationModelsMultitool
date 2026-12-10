@@ -96,26 +96,34 @@ struct GitGraphResolver: Sendable {
     /// The folders of the path can be absent, because the path can name a
     /// file of the history.
     ///
-    /// - Parameter path: The path of the call.
+    /// - Parameters:
+    ///   - path: The path of the call.
+    ///   - kinds: The kinds of refusal that throw. A refusal of another kind
+    ///     stays with the verb, which gives it as its correction
+    ///     (`INVALID_GIT_REQUEST`).
     /// - Throws: ``GitGraphError/pathRefused(reason:)`` for a path that the
     ///   guard refuses, and ``GitGraphError/pathDenied(reason:)`` for a
-    ///   denied path.
-    func checkPath(_ path: String) throws {
-        if case .failure(let violation) = git.pathGuard.validatePath(path, absentFolders: .accepted) {
+    ///   denied path, each when `kinds` holds its kind.
+    func checkPath(_ path: String, refusing kinds: Set<PathViolation.Kind> = [.refused, .denied]) throws {
+        if case .failure(let violation) = git.pathGuard.validatePath(path, absentFolders: .accepted),
+            kinds.contains(violation.kind)
+        {
             throw GitGraphError.refusing(violation)
         }
     }
 
-    /// Sends a path argument through the path guard, and throws only for a
-    /// denied path. Each other refusal stays with the verb, which gives it
-    /// as its correction (`INVALID_GIT_REQUEST`).
+    /// Sends a path argument through the path guard, and gives its location.
     ///
     /// - Parameter path: The path of the call.
-    /// - Throws: ``GitGraphError/pathDenied(reason:)`` for a denied path.
-    func checkDenial(of path: String) throws {
-        if case .failure(let violation) = git.pathGuard.validatePath(path, absentFolders: .accepted),
-            violation.kind == .denied
-        {
+    /// - Returns: The URL that the guard gives.
+    /// - Throws: ``GitGraphError/pathRefused(reason:)`` for a path that the
+    ///   guard refuses, and ``GitGraphError/pathDenied(reason:)`` for a
+    ///   denied path.
+    func guardedURL(of path: String) throws -> URL {
+        switch git.pathGuard.validatePath(path, absentFolders: .accepted) {
+        case .success(let url):
+            return url
+        case .failure(let violation):
             throw GitGraphError.refusing(violation)
         }
     }
@@ -164,7 +172,12 @@ struct GitGraphAPI: API {
 
     /// The text of the description of a `path` argument.
     static let pathDescription =
-        "The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED."
+        "The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED, "
+        + "and a path that the host denies gives PATH_DENIED."
+
+    /// The sentence that a list or a diff adds to its description: it leaves
+    /// out each file in a denied path of the host.
+    static let deniedFilesSentence = "A file in a path that the host denies is not in it."
 
     /// The text of the description of a `ref` argument.
     static let refDescription = "A branch, a tag, a sha, or a form such as HEAD~1."

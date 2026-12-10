@@ -98,9 +98,9 @@ struct GitGraphCommit: Sendable {
             ?? location.repositoryPath(fromRootRelativePath: Self.sessionFolderPath)
         let repositoryLimit = limit == Self.sessionFolderPath ? nil : limit
         let patch = try resolver.reading { repository throws(LibGit2Error) in
-            try repository.commitPatch(forRevision: facts.sha, limitedTo: repositoryLimit) { path in
-                resolver.git.isDenied(repositoryPath: path, in: location)
-            }
+            try repository.commitPatch(
+                forRevision: facts.sha, limitedTo: repositoryLimit,
+                omitting: resolver.git.deniedPathCheck(below: location.workDirectory))
         }
         return patch ?? ""
     }
@@ -146,8 +146,7 @@ struct GitGraphCommit: Sendable {
     ///   guard refuses or that is not in the work folder;
     ///   ``GitGraphError/pathDenied(reason:)`` for a denied path.
     private func repositoryPath(of path: String, in location: GitRepositoryLocation) throws -> String {
-        try resolver.checkPath(path)
-        switch resolver.git.repositoryPath(of: path, in: location) {
+        switch GitContext.repositoryPath(ofGuarded: try resolver.guardedURL(of: path), in: location, requestedPath: path) {
         case .success(let repositoryPath):
             return repositoryPath
         case .failure(let rejection):
@@ -322,14 +321,15 @@ extension GitGraphAPI {
             Field("files", at: GitGraphCommit.files) { return pageArguments(of: PageArguments.self) }
                 .description(
                     "The files that the commit changed against its first parent, in path order, with the paths of "
-                        + "the session folder. A file outside the session folder is not in the list.")
+                        + "the session folder. A file outside the session folder is not in the list. "
+                        + deniedFilesSentence)
             Field("diff", at: GitGraphCommit.diff) {
                 Argument("path", at: \.path)
                     .description("\(pathDescription) None: each file of the session folder.")
             }
             .description(
                 "The unified diff of the commit against its first parent, as git show prints it, with the paths of "
-                    + "the repository. Empty for a commit that changed no file of the path.")
+                    + "the repository. Empty for a commit that changed no file of the path. " + deniedFilesSentence)
             Field("blame", at: GitGraphCommit.blame) { return linesArguments(of: GitGraphLinesArguments.self) }
                 .description("Each line of one file at this commit, with the commit that last changed it.")
         }

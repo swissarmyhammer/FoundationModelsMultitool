@@ -20,6 +20,9 @@ struct GitGraphDeniedPathsTests {
     /// The code of a denied path.
     private static let pathDenied = GitGraphError.Code.pathDenied.rawValue
 
+    /// The code of a path that the guard refuses for another reason.
+    private static let pathRefused = GitGraphError.Code.pathRefused.rawValue
+
     // MARK: - A path argument
 
     /// `blame` of the denied file gives `PATH_DENIED`.
@@ -51,6 +54,32 @@ struct GitGraphDeniedPathsTests {
 
         let reply = try await GraphQLReply.run(
             "{ commit(ref: \"HEAD\") { diff(path: \"\(GitDeniedPathsFixture.deniedFile)\") } }", on: fixture.graph)
+
+        #expect(reply.codes == [Self.pathDenied])
+    }
+
+    /// A `..` part gives `PATH_REFUSED`: the guard refuses it before each
+    /// other check.
+    @Test("the diff of a commit through a dot-dot part gives PATH_REFUSED")
+    func theCommitDiffThroughADotDotPartGivesPathRefused() async throws {
+        let fixture = try GitDeniedPathsFixture()
+        let path = "\(GitDeniedPathsFixture.secretsFolder)/../\(GitDeniedPathsFixture.deniedFile)"
+
+        let reply = try await GraphQLReply.run("{ commit(ref: \"HEAD\") { diff(path: \"\(path)\") } }", on: fixture.graph)
+
+        #expect(reply.codes == [Self.pathRefused])
+    }
+
+    /// The group that the capability mounts in the namespace reads the
+    /// same denied paths.
+    @Test("the mounted group of the capability gives PATH_DENIED")
+    func theMountedGroupGivesPathDenied() async throws {
+        let fixture = try GitDeniedPathsFixture()
+        let capability = GitCapability(root: fixture.repository.workDirectory, deniedPaths: fixture.deniedPaths)
+        let group = try #require(capability.graphQLGroups.first)
+
+        let reply = try await GraphQLReply.run(
+            "{ blame(path: \"\(GitDeniedPathsFixture.deniedFile)\") { path } }", on: group.endpoint(nil))
 
         #expect(reply.codes == [Self.pathDenied])
     }
@@ -103,7 +132,7 @@ struct GitGraphDeniedPathsTests {
         let commit = try await Self.object(
             "{ commit(ref: \"HEAD\") { files { items { path } } } }", key: "commit", in: fixture)
 
-        #expect(!GitDeniedPathsFixture.namesDeniedPath(Self.paths(of: commit["files"])))
+        #expect(Self.paths(of: commit["files"]) == GitDeniedPathsFixture.openFiles)
     }
 
     /// `status` names no denied path.
@@ -113,7 +142,18 @@ struct GitGraphDeniedPathsTests {
 
         let status = try await Self.object("{ status { files { items { path } } } }", key: "status", in: fixture)
 
-        #expect(!GitDeniedPathsFixture.namesDeniedPath(Self.paths(of: status["files"])))
+        #expect(Self.paths(of: status["files"]) == GitDeniedPathsFixture.openFiles)
+    }
+
+    /// A staged rename of the denied file is not in `status`.
+    @Test("the status leaves out a staged rename of the denied file")
+    func theStatusLeavesOutARenameOfTheDeniedFile() async throws {
+        let fixture = try GitDeniedPathsFixture()
+        try fixture.stageRenameOfDeniedFile()
+
+        let status = try await Self.object("{ status { files { items { path } } } }", key: "status", in: fixture)
+
+        #expect(Self.paths(of: status["files"]) == GitDeniedPathsFixture.openFiles)
     }
 
     // MARK: - Open paths

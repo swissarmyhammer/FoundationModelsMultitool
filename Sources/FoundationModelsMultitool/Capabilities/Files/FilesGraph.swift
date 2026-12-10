@@ -210,7 +210,7 @@ public struct FilesGraph: GraphQLEndpoint {
 
 /// The coded errors of the `files` endpoint, each with an `UPPER_SNAKE` code
 /// in `extensions.code`.
-enum FilesGraphError: CodedError, Equatable {
+enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
     /// The code of each case.
     enum Code: String, CaseIterable {
         /// The code of ``FilesGraphError/pathRefused(reason:)``.
@@ -253,18 +253,6 @@ enum FilesGraphError: CodedError, Equatable {
     /// does not apply, and a client shows the person that the host keeps
     /// the path.
     case pathDenied(reason: String)
-
-    /// The error of a path that the `PathGuard` refused: `PATH_DENIED` for a
-    /// denied path, else `PATH_REFUSED`.
-    ///
-    /// - Parameter violation: The refusal of the guard.
-    /// - Returns: The error.
-    static func refusing(_ violation: PathViolation) -> FilesGraphError {
-        switch violation.kind {
-        case .refused: .pathRefused(reason: violation.correctiveMessage)
-        case .denied: .pathDenied(reason: violation.correctiveMessage)
-        }
-    }
 
     /// `FILE_UNREADABLE`: the file is at the path, but it cannot be read.
     case unreadableFile(path: String, reason: String)

@@ -99,6 +99,18 @@ struct GitDeniedPathsTests {
         #expect(DeniedPathsFixture.isDenied(result.correction))
     }
 
+    /// A `..` part gets no content: the guard refuses it before each other
+    /// check.
+    @Test("blame of the denied file through a dot-dot part gives no content")
+    func blameThroughADotDotPartGivesNoContent() async throws {
+        let fixture = try GitDeniedPathsFixture()
+
+        let result = try await Blame(context: fixture.context).call(
+            arguments: BlameArguments(path: "\(GitDeniedPathsFixture.secretsFolder)/../\(GitDeniedPathsFixture.deniedFile)"))
+
+        #expect(result.correction != nil && result.lines.isEmpty)
+    }
+
     /// `show` of the denied file gives the refusal of the guard, and no
     /// content.
     @Test("show of the denied file gives the refusal of the host")
@@ -166,7 +178,49 @@ struct GitDeniedPathsTests {
 
         let result = try await Status(context: fixture.context).call(arguments: StatusArguments())
 
-        #expect(result.unstaged == [GitDeniedPathsFixture.openFile, GitDeniedPathsFixture.neighborFile].sorted())
+        #expect(result.unstaged == GitDeniedPathsFixture.openFiles)
+    }
+
+    /// A staged rename of the denied file is not in `status`: the file at the
+    /// new path holds the content of the denied file.
+    @Test("status leaves out a staged rename of the denied file")
+    func statusLeavesOutARenameOfTheDeniedFile() async throws {
+        let fixture = try GitDeniedPathsFixture()
+        try fixture.stageRenameOfDeniedFile()
+
+        let result = try await Status(context: fixture.context).call(arguments: StatusArguments())
+
+        #expect(
+            result.renamed.isEmpty && result.correction == nil
+                && !(result.staged + result.unstaged + result.untracked).contains(GitDeniedPathsFixture.renamedFile))
+    }
+
+    /// The automatic mode of `diff` gives no change of a staged rename of the
+    /// denied file.
+    @Test("the automatic diff gives no change of a rename of the denied file")
+    func theAutomaticDiffGivesNoChangeOfARenameOfTheDeniedFile() async throws {
+        let fixture = try GitDeniedPathsFixture()
+        try fixture.stageRenameOfDeniedFile()
+
+        let result = try await Diff(context: fixture.context).call(arguments: DiffArguments())
+
+        #expect(!result.changes.map(\.filePath).contains(GitDeniedPathsFixture.renamedFile))
+    }
+
+    /// A committed rename of the denied file is not in the files of the
+    /// commit, and its patch has no section of it.
+    @Test("commit and show leave out a committed rename of the denied file")
+    func commitAndShowLeaveOutACommittedRename() async throws {
+        let fixture = try GitDeniedPathsFixture()
+        try fixture.stageRenameOfDeniedFile()
+        try fixture.repository.commit(message: "rename")
+
+        let commit = try await Commit(context: fixture.context).call(arguments: CommitArguments())
+        let show = try await Show(context: fixture.context).call(arguments: ShowArguments())
+
+        #expect(
+            commit.files.map(\.path) == GitDeniedPathsFixture.openFiles
+                && !GitDeniedPathsFixture.showsDeniedContent(show.content))
     }
 
     /// `commit` names no denied path, and its total counts the open files.
@@ -176,7 +230,9 @@ struct GitDeniedPathsTests {
 
         let result = try await Commit(context: fixture.context).call(arguments: CommitArguments())
 
-        #expect(result.files.map(\.path) == [GitDeniedPathsFixture.openFile, GitDeniedPathsFixture.neighborFile].sorted())
+        #expect(
+            result.files.map(\.path) == GitDeniedPathsFixture.openFiles
+                && result.total == GitDeniedPathsFixture.openFiles.count)
     }
 
     /// `changes` of a range names no denied path.
@@ -187,7 +243,7 @@ struct GitDeniedPathsTests {
         let result = try await Changes(context: fixture.context).call(
             arguments: ChangesArguments(range: Self.lastCommitRange))
 
-        #expect(result.files == [GitDeniedPathsFixture.openFile, GitDeniedPathsFixture.neighborFile].sorted())
+        #expect(result.files == GitDeniedPathsFixture.openFiles)
     }
 
     /// The automatic mode of `diff` gives no change of a denied file.
@@ -196,8 +252,11 @@ struct GitDeniedPathsTests {
         let fixture = try GitDeniedPathsFixture()
 
         let result = try await Diff(context: fixture.context).call(arguments: DiffArguments())
+        let contents = result.changes.flatMap { [$0.beforeContent, $0.afterContent] }
 
-        #expect(!GitDeniedPathsFixture.namesDeniedPath(result.changes.map(\.filePath)))
+        #expect(
+            result.correction == nil && Set(result.changes.map(\.filePath)) == Set(GitDeniedPathsFixture.openFiles)
+                && !contents.contains(where: GitDeniedPathsFixture.showsDeniedContent))
     }
 
     /// `show` of a whole commit gives no section of a denied file.
@@ -207,7 +266,7 @@ struct GitDeniedPathsTests {
 
         let result = try await Show(context: fixture.context).call(arguments: ShowArguments())
 
-        #expect(!GitDeniedPathsFixture.showsDeniedContent(result.content))
+        #expect(result.correction == nil && !GitDeniedPathsFixture.showsDeniedContent(result.content))
     }
 
     /// `show` of a whole commit still gives the sections of the open files.

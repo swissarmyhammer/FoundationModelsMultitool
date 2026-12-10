@@ -48,6 +48,13 @@ struct GitDeniedPathsFixture {
     /// The number of commits of the history.
     static let commitCount = 2
 
+    /// The open path that a rename moves the denied file to.
+    static let renamedFile = "moved.txt"
+
+    /// The open files that each commit, and the work folder, change, in
+    /// path order.
+    static let openFiles = [openFile, neighborFile].sorted()
+
     /// The repository. It removes its folder when it goes.
     let repository: TemporaryGitRepository
 
@@ -72,10 +79,16 @@ struct GitDeniedPathsFixture {
                 try repository.commit(message: version)
             }
         }
-        deniedPaths = FilesDeniedPaths([
-            repository.workDirectory.appendingPathComponent(Self.deniedFile, isDirectory: false),
-            repository.workDirectory.appendingPathComponent(Self.deniedFolder, isDirectory: true),
-        ])
+        deniedPaths = DeniedPathsFixture.deniedPaths(in: repository.workDirectory)
+    }
+
+    /// Moves the denied file to ``renamedFile`` and stages the rename. The
+    /// file first gets its text of HEAD again, so git finds the rename.
+    ///
+    /// - Throws: An error when the write, the move or the stage fails.
+    func stageRenameOfDeniedFile() throws {
+        try repository.write("\(Self.deniedMark) \(Self.versions[Self.commitCount - 1])\n", to: Self.deniedFile)
+        try repository.stageRename(from: Self.deniedFile, to: Self.renamedFile)
     }
 
     /// The git context over the work folder, with the denied paths.
@@ -113,9 +126,7 @@ struct GitDeniedPathsFixture {
     ///     folder.
     /// - Throws: An error when the link cannot be made.
     func link(_ name: String, to target: String) throws {
-        try FileManager.default.createSymbolicLink(
-            atPath: repository.workDirectory.appendingPathComponent(name).path,
-            withDestinationPath: repository.workDirectory.appendingPathComponent(target).path)
+        try DeniedPathsFixture.link(name, to: target, in: repository.workDirectory)
     }
 
     /// Tells if a text shows the content of a denied file.
