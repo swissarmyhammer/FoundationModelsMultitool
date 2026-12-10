@@ -289,7 +289,7 @@ extension SnapshotsGraphContext {
     ///   are not available.
     func requireSubscriber(of arguments: SnapshotsGraphChangesArguments) async throws {
         if let session = arguments.sessionId?.text ?? callSession {
-            try await requireAvailable(session)
+            try await resolver.requireAvailable(session)
         }
     }
 }

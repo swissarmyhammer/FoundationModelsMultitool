@@ -17,6 +17,7 @@ import Foundation
 import FoundationModelsExtras
 import FoundationModelsHooks
 import GraphQL
+import Synchronization
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -92,6 +93,10 @@ struct SnapshotsGraphNotAvailableTests {
 
     /// The file that ``otherOwner`` adds.
     private static let otherOwnerFile = "other-owner.txt"
+
+    /// The host session of the model switch: the session that the host knows,
+    /// whose live owner of the store is a Router session.
+    private static let hostSessionId = "session-of-the-host"
 
     /// The causes of the not-available state that each test runs with.
     private static let causes: [SnapshotUnavailableCause] = [.workingDirectoryMismatch, .timelineConflict]
@@ -384,6 +389,81 @@ struct SnapshotsGraphNotAvailableTests {
 
         let reply = try await GraphQLReply.run(
             Self.showQuery, variables: ["id": .string(setup.id(of: Base.firstIndex))], on: graph)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    /// Whether the host of a test forgot its session.
+    private final class HostMemory: Sendable {
+        /// The state, behind a lock: the resolvers of one call can run at
+        /// once.
+        let forgot = Mutex(false)
+    }
+
+    /// A timeline conflict during the read of a diff gives the refusal also
+    /// when the host forgets the session during that read: the check after the
+    /// read takes the session key of the snapshot, and does not ask the host
+    /// for it again.
+    @Test("a diff read refuses its key also when the host forgot the session during the read")
+    func aDiffReadChecksTheKeyOfItsSnapshot() async throws {
+        let setup = try await Self.setupBeforeAConflict()
+        let target = ConflictTarget(setup.fixture)
+        let memory = HostMemory()
+        let graph = SnapshotsGraph(
+            store: setup.fixture.store,
+            sessionKey: { _ in memory.forgot.withLock { $0 } ? nil : Base.sessionKey },
+            diff: { _, _, _ in
+                try await Self.meetATimelineConflict(target)
+                memory.forgot.withLock { $0 = true }
+                return "diff"
+            })
+
+        let reply = try await GraphQLReply.run(
+            Self.showQuery, variables: ["id": .string(setup.id(of: Base.firstIndex))], on: graph)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    // MARK: - The session of the call after a model switch
+
+    /// The endpoint of the group after a switch of the model: the session of
+    /// the call is the Router session, which is the live owner of the store,
+    /// and the host knows the key of its own session only.
+    ///
+    /// - Parameter setup: The setup whose session is the Router session.
+    /// - Returns: The endpoint.
+    private static func endpointAfterAModelSwitch(of setup: Setup) -> any GraphQLEndpoint {
+        let router = setup.session
+        let graph = SnapshotsGraph(
+            store: setup.fixture.store,
+            sessionKey: { session in session == hostSessionId ? Base.sessionKey : nil },
+            hostSession: { owner in owner == router ? hostSessionId : nil },
+            storeOwner: { session in session == hostSessionId ? router : nil })
+        return graph.catalogGroup.endpoint(router)
+    }
+
+    /// The group's `cursor` for a Router session of a host session whose
+    /// snapshots are not available gives the refusal.
+    @Test("the cursor of a Router session maps to its host session before the check", arguments: causes)
+    func theCursorOfARouterSessionIsRefused(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+
+        let reply = try await GraphQLReply.run("{ cursor }", on: Self.endpointAfterAModelSwitch(of: setup))
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    /// The group's subscription for a Router session of a host session whose
+    /// snapshots are not available gives the refusal.
+    @Test("the changes of a Router session map to its host session before the check", arguments: causes)
+    func theChangesOfARouterSessionAreRefused(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+        var responses = try await Self.endpointAfterAModelSwitch(of: setup).subscribe(
+            query: Self.changesSubscription, variables: ["after": .string(setup.cursor)], operationName: nil,
+            viewer: nil
+        ).makeAsyncIterator()
+
+        let reply = try GraphQLReply(json: try #require(try await responses.next()))
 
         #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
     }
