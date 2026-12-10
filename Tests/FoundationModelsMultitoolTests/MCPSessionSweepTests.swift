@@ -429,7 +429,7 @@ struct MCPSessionSweepTests {
             #expect(ProcessRegistry.global.registeredPids.contains(pid))
             let pool = MCPServerPool()
             await pool.add(server: server)
-            await pool.add(process: stdio)
+            await pool.add(process: stdio.shutdownHandle)
 
             await pool.shutdownAll()
 
