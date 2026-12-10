@@ -97,6 +97,9 @@ enum NoticeFixtures {
     /// The noun of a session in the text for the person.
     static let sessionNoun = "session"
 
+    /// The noun of the share of a session in the text for the person.
+    static let shareNoun = "share of the session"
+
     /// The title of the target session of each sessions case.
     static let sessionTitle = "Parser review"
 
@@ -176,5 +179,15 @@ enum NoticeFixtures {
     /// - Returns: The notice.
     static func sessionNotice(_ id: ULID, named name: String = sessionTitle, as kind: PersonNotice.Kind) -> PersonNotice {
         PersonNotice(noun: sessionNoun, itemID: id.ulidString, itemName: name, kind: kind)
+    }
+
+    /// Gives the notice of a model's change of the share of the target session.
+    ///
+    /// - Parameters:
+    ///   - id: The id of the session.
+    ///   - kind: What the model did.
+    /// - Returns: The notice.
+    static func shareNotice(_ id: ULID, as kind: PersonNotice.Kind) -> PersonNotice {
+        PersonNotice(noun: shareNoun, itemID: id.ulidString, itemName: sessionTitle, kind: kind)
     }
 }

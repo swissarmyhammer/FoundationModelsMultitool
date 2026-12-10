@@ -20,6 +20,11 @@
 // The share steps are static functions of ``SessionsToolContext``, so the
 // mutations of the `sessions` endpoint use the same steps and the same
 // correctives.
+//
+// A share publishes the content of a session as an iCloud link outside the
+// Mac, so each change gives the person a notice (D78 (c)) after the write:
+// `add share` gives `added`, `edit share` gives `changed`, and `remove share`
+// gives `deletedForGood`, because the stop of a share has no undo.
 
 import Foundation
 import FoundationModels
@@ -119,7 +124,9 @@ extension AddShare {
             let target = try await context.sessionID(referencedBy: id, defaultingTo: callerID)
             let options = SessionShareOptions(
                 thoughts: thoughts, toolOutput: toolOutput, anyoneWithLink: anyoneWithLink)
-            let share = try await SessionsToolContext.addShare(of: target, options: options, with: sharer)
+            let share = try await context.sessions.notingShareChange(of: target, as: .added) {
+                try await SessionsToolContext.addShare(of: target, options: options, with: sharer)
+            }
             return SessionsToolText.shareAnswer(
                 share, of: target, change: .new, askedAnyoneWithLink: options.anyoneWithLink)
         }
@@ -174,7 +181,9 @@ extension EditShare {
             let target = try await context.sessionID(referencedBy: id, defaultingTo: callerID)
             let changes = SessionShareChanges(
                 thoughts: thoughts, toolOutput: toolOutput, anyoneWithLink: anyoneWithLink)
-            let share = try await SessionsToolContext.editShare(of: target, with: changes, sharer: sharer)
+            let share = try await context.sessions.notingShareChange(of: target, as: .changed) {
+                try await SessionsToolContext.editShare(of: target, with: changes, sharer: sharer)
+            }
             return SessionsToolText.shareAnswer(
                 share, of: target, change: .updated, askedAnyoneWithLink: anyoneWithLink)
         }
@@ -208,7 +217,9 @@ extension RemoveShare {
         await context.answer(asCallerOf: Self.opString) { callerID in
             let sharer = try SessionsToolContext.requiredSharer(context.sharer)
             let target = try await context.sessionID(referencedBy: id, defaultingTo: callerID)
-            try await SessionsToolContext.removeShare(of: target, with: sharer)
+            try await context.sessions.notingShareChange(of: target, as: .deletedForGood) {
+                try await SessionsToolContext.removeShare(of: target, with: sharer)
+            }
             return SessionsToolText.sharingStopped(target)
         }
     }

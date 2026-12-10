@@ -14,6 +14,11 @@
 // stop that succeeds records one `changed` entry of its session. The tool and
 // the endpoint read the same recording sharer, so a tool op and a mutation
 // each record the entry.
+//
+// A share publishes the content of a session as an iCloud link outside the
+// Mac, so a model's share change gives the person a notice (D78 (c)) after
+// the write: `added`, `changed` and `deletedForGood`, as the tool ops do. A
+// person's own change gives none.
 
 import Foundation
 import FoundationModelsExtras
@@ -258,7 +263,7 @@ extension SessionsGraphResolver {
         let input = arguments.input
         let options = SessionShareOptions(
             thoughts: input.thoughts, toolOutput: input.toolOutput, anyoneWithLink: input.anyoneWithLink)
-        return try await Self.shareChange(of: .addShare, on: input.id, in: context) { target, sharer in
+        return try await Self.shareChange(of: .addShare, noted: .added, on: input.id, in: context) { target, sharer in
             SessionsGraphShare(
                 try await SessionsToolContext.addShare(of: target, options: options, with: sharer), of: target)
         }
@@ -279,7 +284,9 @@ extension SessionsGraphResolver {
         let input = arguments.input
         let changes = SessionShareChanges(
             thoughts: input.thoughts, toolOutput: input.toolOutput, anyoneWithLink: input.anyoneWithLink)
-        return try await Self.shareChange(of: .updateShare, on: input.id, in: context) { target, sharer in
+        return try await Self.shareChange(
+            of: .updateShare, noted: .changed, on: input.id, in: context
+        ) { target, sharer in
             SessionsGraphShare(
                 try await SessionsToolContext.editShare(of: target, with: changes, sharer: sharer), of: target)
         }
@@ -297,7 +304,9 @@ extension SessionsGraphResolver {
     func removeShare(
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphRemoveShareInput>
     ) async throws -> SessionsGraphRemoveSharePayload {
-        try await Self.shareChange(of: .removeShare, on: arguments.input.id, in: context) { target, sharer in
+        try await Self.shareChange(
+            of: .removeShare, noted: .deletedForGood, on: arguments.input.id, in: context
+        ) { target, sharer in
             try await SessionsToolContext.removeShare(of: target, with: sharer)
             return SessionsGraphRemoveSharePayload(id: ToolkitID(target.ulidString))
         }
@@ -306,10 +315,12 @@ extension SessionsGraphResolver {
     /// Runs the change of a share mutation on the session of an id argument,
     /// which the viewer must own (section 11.3). The actor comes first, as
     /// for a fork, then the sharer, as in the tool op, then the session.
+    /// After the write, a model's change gives the person a notice (D78 (c)).
     ///
     /// - Parameters:
     ///   - mutation: The mutation, for the corrective of a call with no
     ///     caller session.
+    ///   - kind: The kind of the notice of the change.
     ///   - id: The id argument.
     ///   - context: The context of the call.
     ///   - change: The share step, given the session id and the sharer.
@@ -317,14 +328,17 @@ extension SessionsGraphResolver {
     /// - Throws: The coded error of a refusal, and each other error of the
     ///   directory.
     private static func shareChange<Value: Sendable>(
-        of mutation: SessionsGraphMutation, on id: ToolkitID, in context: SessionsGraphContext,
+        of mutation: SessionsGraphMutation, noted kind: PersonNotice.Kind, on id: ToolkitID,
+        in context: SessionsGraphContext,
         _ change: (ULID, any SessionSharer) async throws -> Value
     ) async throws -> Value {
         try await coding {
             _ = try context.actor(of: mutation)
             let sharer = try SessionsToolContext.requiredSharer(context.sharer)
             let summary = try await context.existingSummary(try await context.referencedSession(id))
-            return try await change(summary.id, sharer)
+            let value = try await change(summary.id, sharer)
+            context.sessions.noteShareChange(of: summary, as: kind)
+            return value
         }
     }
 }

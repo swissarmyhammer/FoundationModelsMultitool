@@ -104,8 +104,20 @@ extension SessionsVisibility {
     ///   - name: The name of the session that the person sees.
     ///   - kind: What the change did.
     func noteChange(ofSession id: ULID, named name: String, as kind: PersonNotice.Kind) {
+        note(Self.noticeNoun, ofSession: id, named: name, as: kind)
+    }
+
+    /// Notes a change of an item of a session for the person (D78 (c)) after it is written. A change of a client, the
+    /// person's own change, gives no notice.
+    ///
+    /// - Parameters:
+    ///   - noun: The noun of the item in the text for the person.
+    ///   - id: The id of the session, which is the id of the item.
+    ///   - name: The name of the session that the person sees.
+    ///   - kind: What the change did.
+    private func note(_ noun: String, ofSession id: ULID, named name: String, as kind: PersonNotice.Kind) {
         ResolverNotices.noteModelChange(
-            viewer: viewer, PersonNotice(noun: Self.noticeNoun, itemID: id.ulidString, itemName: name, kind: kind))
+            viewer: viewer, PersonNotice(noun: noun, itemID: id.ulidString, itemName: name, kind: kind))
     }
 
     /// Runs a delete of sessions for good, and notes each deleted session for the person (D78 (c)), in the order of
@@ -125,6 +137,19 @@ extension SessionsVisibility {
         return deleted
     }
 
+    /// The name of the session `id`, for the notice of a change of the agent. The id names a session that the
+    /// directory does not hold.
+    ///
+    /// - Parameter id: The id of the session.
+    /// - Returns: The name of the session, or `nil` for a client, whose change gives no notice.
+    /// - Throws: Each error of the directory.
+    private func sessionNameForNotice(of id: ULID) async throws -> String? {
+        guard viewer == nil else {
+            return nil
+        }
+        return try await summary(of: id).map(SessionsToolText.name(of:)) ?? id.ulidString
+    }
+
     /// The name of each session that the directory holds, for the notices of a change of the agent that deletes
     /// sessions.
     ///
@@ -136,5 +161,47 @@ extension SessionsVisibility {
         }
         let all = try await eachSession()
         return Dictionary(all.map { summary in (summary.id, SessionsToolText.name(of: summary)) }) { first, _ in first }
+    }
+}
+
+// MARK: - Share notices
+
+extension SessionsVisibility {
+    /// The noun of the share of a session in the text of a notice for the person. The name of the item is the name of
+    /// the session, so that the text reads, for example, `The agent added the share of the session “Parser review”.`
+    static let shareNoticeNoun = "share of the session"
+
+    /// Notes a change of the share of a session for the person (D78 (c)) after it is written. A share publishes the
+    /// content of the session as an iCloud link outside the Mac, so the person must see a change of the agent. A
+    /// change of a client, the person's own change, gives no notice. The id of the item is the id of the session,
+    /// which is the key of its share.
+    ///
+    /// - Parameters:
+    ///   - summary: The shared session.
+    ///   - kind: What the change did: `added` for a new share, `changed` for an update, and `deletedForGood` for the
+    ///     stop of a share, which has no undo.
+    func noteShareChange(of summary: SessionSummary, as kind: PersonNotice.Kind) {
+        note(Self.shareNoticeNoun, ofSession: summary.id, named: SessionsToolText.name(of: summary), as: kind)
+    }
+
+    /// Runs a change of the share of a session, and notes it for the person (D78 (c)) after the write. The name of the
+    /// session is read before the change. A client's change gives no notice, so it reads nothing more than the
+    /// change.
+    ///
+    /// - Parameters:
+    ///   - id: The id of the shared session.
+    ///   - kind: What the change does.
+    ///   - change: The change.
+    /// - Returns: What `change` gave.
+    /// - Throws: Each error of the directory, and the error of `change`. A change that fails notes nothing.
+    func notingShareChange<Value: Sendable>(
+        of id: ULID, as kind: PersonNotice.Kind, _ change: () async throws -> Value
+    ) async throws -> Value {
+        let name = try await sessionNameForNotice(of: id)
+        let value = try await change()
+        if let name {
+            note(Self.shareNoticeNoun, ofSession: id, named: name, as: kind)
+        }
+        return value
     }
 }
