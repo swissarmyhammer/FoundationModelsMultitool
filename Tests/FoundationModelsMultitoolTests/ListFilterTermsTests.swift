@@ -5,15 +5,16 @@
 // A term of a text is each part between two backticks. The parser of the
 // metadata registry (`SearchQuery(parsing:timeZone:)`) reads each term, so a
 // term names the key that the parser tests: `#<tag>` names `tags`, `^<id>`
-// names `id`, `after:<date>` names `updated`, `is:<key>` names its key, and
-// `@<moniker or id>` names a cross reference. A placeholder such as `<date>`
-// gets an example value first. A term that the parser reads as one plain word
-// is a key of the list of the keys. A general form of the syntax
-// (`<key>:<value>`, `word`, an operator) names no key.
+// names `id`, `after:<date>` names `updated`, a concrete term such as
+// `is:read` names its key, and `@<moniker or id>` names a cross reference. A
+// placeholder such as `<date>` gets an example value first. A term that the
+// parser reads as one plain word is a key of the list of the keys. A general
+// form of the syntax (`word`, `"two words"`, `<key>:<value>`, `is:<key>`,
+// `not:<key>`) and an operator name no key.
 //
 // The keys of the items come from real items of each list, made with each
-// optional value, through `searchMetadata` of the registry. No test reads a
-// clock or waits for time to pass.
+// optional value, through `searchMetadata` of the registry. Each date of an
+// item is one fixed date. No test waits for time to pass.
 
 import Foundation
 import FoundationModelsExtras
@@ -42,10 +43,9 @@ struct ListFilterTermsTests {
     /// The example value of each other placeholder.
     private static let exampleValue = "x"
 
-    /// The forms of the syntax that name no key: the general terms, except
-    /// `^<id>`, and the operators.
-    private static let formsWithNoKey = Set(
-        CatalogListFilter.generalTerms.filter { !$0.hasPrefix("^") } + CatalogListFilter.operators)
+    /// The forms of the syntax that name no key: the general forms and the
+    /// operators.
+    private static let formsWithNoKey = Set(CatalogListFilter.generalTerms + CatalogListFilter.operators)
 
     /// The date keys whose terms the syntax names: a list whose items have a
     /// date for one of these keys names its date terms.
@@ -194,7 +194,7 @@ struct ListFilterTermsTests {
     /// read each term.
     @Test("the filter text has no term outside code", arguments: FilterList.allCases)
     func eachTermIsCode(list: FilterList) {
-        #expect(Self.prose(of: list.text).firstMatch(of: Self.termOutsideCode) == nil)
+        #expect(Self.parts(of: list.text, isCode: false).joined(separator: " ").firstMatch(of: Self.termOutsideCode) == nil)
     }
 
     /// Each term, operator and rule that `CatalogListFilter` writes is a part
@@ -202,11 +202,11 @@ struct ListFilterTermsTests {
     @Test("each part of the syntax text is a part of the syntax summary of the registry")
     func eachPartIsInTheSyntaxSummary() {
         let terms =
-            CatalogListFilter.generalTerms + CatalogListFilter.operators
-            + CatalogListFilter.keyTerms.flatMap(\.value)
+            CatalogListFilter.generalTerms + [CatalogListFilter.idTerm] + CatalogListFilter.operators
+            + CatalogListFilter.keySyntax.flatMap(\.terms)
         let parts =
-            terms.map { "`\($0)`" }
-            + [CatalogListFilter.spaceRule, CatalogListFilter.dateRule, CatalogListFilter.tagRule]
+            terms.map { "`\($0)`" } + [CatalogListFilter.spaceRule, CatalogListFilter.dateRule]
+            + CatalogListFilter.keySyntax.compactMap(\.rule)
         let missing = parts.filter { !FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary.contains($0) }
         #expect(missing.isEmpty, "not in the syntax summary: \(missing)")
     }
@@ -223,22 +223,16 @@ struct ListFilterTermsTests {
 
     // MARK: - The terms of a text
 
-    /// The code parts of a text: each part between two backticks.
+    /// The parts of a text between two backticks, or the parts outside them.
     ///
-    /// - Parameter text: The text of a filter.
-    /// - Returns: The code parts.
-    static func codeParts(of text: String) -> [String] {
+    /// - Parameters:
+    ///   - text: The text of a filter.
+    ///   - isCode: `true` for the parts between two backticks, `false` for the
+    ///     prose.
+    /// - Returns: The parts, in their order.
+    static func parts(of text: String, isCode: Bool) -> [String] {
         let parts = text.split(separator: "`", omittingEmptySubsequences: false)
-        return stride(from: 1, to: parts.count, by: codePartStep).map { String(parts[$0]) }
-    }
-
-    /// The prose of a text: each part that is not between two backticks.
-    ///
-    /// - Parameter text: The text of a filter.
-    /// - Returns: The prose, with a space in the place of each code part.
-    static func prose(of text: String) -> String {
-        let parts = text.split(separator: "`", omittingEmptySubsequences: false)
-        return stride(from: 0, to: parts.count, by: codePartStep).map { String(parts[$0]) }.joined(separator: " ")
+        return stride(from: isCode ? 1 : 0, to: parts.count, by: codePartStep).map { String(parts[$0]) }
     }
 
     /// The keys that a text names: one for each code part that names a key.
@@ -247,7 +241,7 @@ struct ListFilterTermsTests {
     /// - Returns: The keys.
     /// - Throws: `SearchQueryError` for a code part that does not parse.
     static func namedKeys(in text: String) throws -> Set<NamedKey> {
-        Set(try codeParts(of: text).compactMap(namedKey(of:)))
+        Set(try parts(of: text, isCode: true).compactMap(namedKey(of:)))
     }
 
     /// The key that one term names, as the parser of the registry reads the

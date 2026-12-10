@@ -21,24 +21,30 @@ enum CatalogListFilter {
     static let refusalText =
         "INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. "
 
-    /// The terms of the query syntax that each list can match. `^<id>` names
-    /// the key `id`, and each item has an id. The other terms name no key.
-    /// They are terms of `SearchQuery.syntaxSummary` of the metadata registry,
-    /// and a test keeps them so.
-    static let generalTerms = ["word", "\"two words\"", "^<id>", "<key>:<value>", "is:<key>", "not:<key>"]
+    /// The general forms of the query syntax: each list can match them. A
+    /// form names no key: `is:<key>` is the form, and a concrete term such as
+    /// `is:read` names its key. They are terms of `SearchQuery.syntaxSummary`
+    /// of the metadata registry, and a test keeps them so.
+    static let generalTerms = ["word", "\"two words\"", "<key>:<value>", "is:<key>", "not:<key>"]
+
+    /// The term of the id: it names the key `id`, and each item has an id.
+    static let idTerm = "^<id>"
 
     /// The operators of the query syntax, as `SearchQuery.syntaxSummary` names
     /// them.
     static let operators = ["a b", "a && b", "a || b", "!a", "-a", "( a b )"]
 
-    /// The terms of the query syntax that name one key, by that key. The text
-    /// of a list names the terms of a row only when the items of the list
-    /// have its key.
-    static let keyTerms: KeyValuePairs<String, [String]> = [
-        SearchMetadata.Key.tags: ["#<tag>"],
-        SearchMetadata.Key.created: ["created:<date>"],
-        SearchMetadata.Key.updated: ["updated:<date>", "after:<date>", "before:<date>"],
-    ]
+    /// The terms and the rule of the query syntax that belong to one key.
+    struct KeySyntax: Sendable {
+        /// The key.
+        let key: String
+
+        /// The terms that name the key.
+        let terms: [String]
+
+        /// The rule of the values of the key, or `nil` for none.
+        let rule: String?
+    }
 
     /// The rule of a space in a query, as `SearchQuery.syntaxSummary` says it.
     static let spaceRule = "A space is \"and\"."
@@ -46,22 +52,29 @@ enum CatalogListFilter {
     /// The rule of a date in a query, as `SearchQuery.syntaxSummary` says it.
     static let dateRule = "A date is YYYY-MM-DD."
 
-    /// The rule of a tag in a query: the rule of `TagKey` of
+    /// The syntax of each key that has terms of its own. The text of a list
+    /// has the terms and the rule of a row only when the items of the list
+    /// have its key. The rule of `tags` is the rule of `TagKey` of
     /// FoundationModelsExtras, as `SearchQuery.syntaxSummary` says it.
-    static let tagRule = "In a tag, letter case does not count, and a space, - and _ are the same."
+    static let keySyntax = [
+        KeySyntax(
+            key: SearchMetadata.Key.tags, terms: ["#<tag>"],
+            rule: "In a tag, letter case does not count, and a space, - and _ are the same."),
+        KeySyntax(key: SearchMetadata.Key.created, terms: ["created:<date>"], rule: nil),
+        KeySyntax(
+            key: SearchMetadata.Key.updated, terms: ["updated:<date>", "after:<date>", "before:<date>"], rule: nil),
+    ]
 
     /// The text of the query syntax of the `filter` of one list, made from the
     /// keys that the items of that list give. So the text names only terms
     /// that an item of the list can match, and it names each key.
     ///
     /// The text names a term with a sigil or a date only when the items have
-    /// its key: `#<tag>` for `tags`, `created:<date>` for `created`, and
-    /// `updated:<date>`, `after:<date>` and `before:<date>` for `updated`. It
-    /// never names `@<moniker or id>`: no item of a list here has a cross
-    /// reference. The terms, the operators and the rules are those of
-    /// `SearchQuery.syntaxSummary` of the metadata registry. The text adds the
-    /// list of the keys, and has the date rule only for a list with a date key
-    /// and the tag rule only for a list with tags.
+    /// its key (``keySyntax``). It never names `@<moniker or id>`: no item of
+    /// a list here has a cross reference. The terms, the operators and the
+    /// rules are those of `SearchQuery.syntaxSummary` of the metadata
+    /// registry. The text adds the list of the keys, and has the date rule
+    /// only for a list with a date key.
     ///
     /// - Parameters:
     ///   - keys: The keys of the items whose values are not dates.
@@ -69,10 +82,9 @@ enum CatalogListFilter {
     /// - Returns: The text, with each term and each key as code.
     static func syntaxText(keys: [String], dateKeys: [String] = []) -> String {
         let allKeys = keys + dateKeys
-        let terms = generalTerms + keyTerms.filter { allKeys.contains($0.key) }.flatMap(\.value)
-        let rules =
-            [spaceRule] + (dateKeys.isEmpty ? [] : [dateRule])
-            + (allKeys.contains(SearchMetadata.Key.tags) ? [tagRule] : [])
+        let rows = keySyntax.filter { allKeys.contains($0.key) }
+        let terms = generalTerms + [idTerm] + rows.flatMap(\.terms)
+        let rules = [spaceRule] + (dateKeys.isEmpty ? [] : [dateRule]) + rows.compactMap(\.rule)
         return "Terms: \(code(of: terms)). Keys: \(code(of: allKeys)). Operators: \(code(of: operators)). "
             + rules.joined(separator: " ")
     }
