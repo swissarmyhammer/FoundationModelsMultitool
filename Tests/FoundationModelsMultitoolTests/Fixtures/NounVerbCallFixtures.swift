@@ -77,8 +77,8 @@ enum NounVerbCallFixtures {
     ]
 
     /// A builder that holds the five noun tools, each through
-    /// `withOperationTool(noun:tool:)` under the name of the tool, over a new
-    /// temporary folder with ``seededFileName`` in it.
+    /// `withOperationTool(noun:tool:)` under the name of the tool, over `root`,
+    /// which it seeds with ``seededFileName``.
     ///
     /// - Parameter root: The root folder of the files and the shell. The default is a new temporary folder.
     /// - Returns: The builder.

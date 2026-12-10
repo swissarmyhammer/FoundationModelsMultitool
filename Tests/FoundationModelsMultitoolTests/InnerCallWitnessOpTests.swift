@@ -133,8 +133,8 @@ struct InnerCallWitnessOpTests {
         """
     }
 
-    /// Builds a registry that holds the files capability over a temporary root
-    /// with one seeded file, and the stub code-reading verb under its group.
+    /// Builds a registry that holds the files capability over `root`, and the
+    /// stub code-reading verb under its group.
     ///
     /// - Parameter root: The seeded root of the files capability.
     /// - Returns: The rendered catalog paired with the live verbs.
@@ -214,7 +214,7 @@ private struct WitnessedSession {
     /// Makes the session, with ``witness`` on its site.
     ///
     /// - Parameter workingDirectory: The working directory of the session: the root folder of its tools.
-    init(workingDirectory: URL?) {
+    init(workingDirectory: URL) {
         site = MountSite(
             sessionID: sessionID, runPlane: runPlane, sink: sink, inlineSettleGrace: FormerDefaults.inlineSettleGrace,
             correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: workingDirectory,
