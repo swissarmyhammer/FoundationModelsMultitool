@@ -177,6 +177,8 @@ struct MCPServersToolSecretRefusalTests {
             "add({id: \"remote\", url: \"https://example.com/mcp\", headerSecrets: {Authorization: \"TOKEN\"}})",
             "add({id: \"remote\", url: \"https://example.com/mcp\", header_secrets: [\"TOKEN\"]})",
             "edit({id: \"github\", envSecrets: {API_TOKEN: \"TOKEN\"}})",
+            "add({id: \"remote\", url: \"https://example.com/mcp\"}, {headerSecrets: {Authorization: \"TOKEN\"}})",
+            "add(\"remote\", {url: \"https://example.com/mcp\"}, {envSecrets: [\"TOKEN\"]})",
         ])
     func runCodeToolRefuses(_ call: String) async throws {
         let setup = try Setup()

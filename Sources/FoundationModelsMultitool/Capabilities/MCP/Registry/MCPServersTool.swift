@@ -185,6 +185,26 @@ public struct MCPServersTool: Tool, OperationDescribing {
         return OperationToolAnswer.plainText(of: try await operationTool.perform(arguments))
     }
 
+    /// The answer for a call of a verb of this tool in a `runCode` snippet whose values give a secret value, or
+    /// `nil` for each other call. A snippet can give more values than the verb reads, for example a second object, and
+    /// the call drops them. A secret value there is refused too, so the model does not think that it was stored.
+    ///
+    /// - Parameters:
+    ///   - tool: The tool of the call.
+    ///   - values: Each value that the snippet gave to the call.
+    /// - Returns: The code and the correction of the refusal, or `nil`.
+    static func secretValueRefusal(ofSnippetCall tool: any Tool, values: [InterpreterValue]) -> String? {
+        guard let verb = tool as? OperationVerbTool, verb.parent is MCPServersTool,
+            let content = try? ArgumentMarshaler.marshalArguments(.object([snippetValuesKey: .array(values)]))
+        else {
+            return nil
+        }
+        return secretValueRefusal(of: content)
+    }
+
+    /// The key under which ``secretValueRefusal(ofSnippetCall:values:)`` reads the values of a call as one object.
+    private static let snippetValuesKey = "values"
+
     /// The answer for arguments that give a secret value, or `nil` for each other arguments.
     ///
     /// No operation of the tool has an input for a secret value, and the tool has no viewer: each call is a call of

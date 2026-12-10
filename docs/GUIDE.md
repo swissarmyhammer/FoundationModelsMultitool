@@ -906,12 +906,13 @@ endpoint takes the name of each field alone:
   in a text that names a field of a secret value (a snippet, a document that
   does not parse), it replaces the whole text with the mark. A host whose rules
   read the arguments uses `SecretArgumentPaths.redaction(of:)`, which gives the
-  redacted `value` and `hidesWholeText`, so the host need not compare texts.
-  When `hidesWholeText` is true and a rule needs the text, the host refuses the
-  call with a code of its own (fail closed). The inner call check gets the same
-  flag as `InnerCall.hidesWholeText`. The arguments of a built-in verb (a shell
-  command, a file) stay as they are: such a verb takes no secret value of this
-  package, so a rule about `git push` sees `git push origin main
+  redacted `value` and `hidesText`, so the host need not compare texts.
+  `hidesText` is false only when each mark is the value of a key named exactly
+  `headerSecrets` or `envSecrets`. When it is true and a rule needs the text,
+  the host refuses the call with a code of its own (fail closed). The inner
+  call check gets the same flag as `InnerCall.hidesText`. No text of a built-in
+  verb (a shell command, a file) changes: such a verb takes no secret value of
+  this package, so a rule about `git push` sees `git push origin main
   # headerSecrets`.
 - A client that follows the servers does three steps. First it queries `cursor`,
   then it queries the servers in a second request, then it subscribes to
@@ -1276,10 +1277,9 @@ whole snippet. With no check, each call runs as before.
   call gives a corrective, runs nothing, and no check sees it.
 - The check gets an `InnerCall`: the `path` (for example `shell.execute`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
-  Extras), `isReadOnly`, `isUnresolved`, `hidesWholeText`, and `operation`
-  (`OperationDescriptor` of Extras). With `hidesWholeText`, a mark replaced a
-  whole text of the arguments, and a rule that needs the text must deny the
-  call.
+  Extras), `isReadOnly`, `isUnresolved`, `hidesText`, and `operation`
+  (`OperationDescriptor` of Extras). With `hidesText`, a mark of the arguments
+  can hide a text that runs, and a rule that needs the text must deny the call.
   `operation` is the operation that the call runs: `edit file` for
   `tools.files.edit`. A check that classifies a call compares
   `operation.opString`, not `op`: `op` is the op of the binding,
