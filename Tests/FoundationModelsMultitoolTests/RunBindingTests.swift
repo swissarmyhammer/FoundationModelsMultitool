@@ -1,7 +1,9 @@
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
 import FoundationModelsRouter
 import Testing
+import ULID
 
 @testable import FoundationModelsMultitool
 
@@ -124,6 +126,26 @@ struct RunBindingTests {
         }
     }
 
+    // MARK: - The source of a question of an inner call
+
+    /// A wrapped tool that asks a question with no source gets its own name
+    /// as the source, and not the name of the `runCode` tool whose snippet
+    /// made the call.
+    @Test("a question of a wrapped tool through runCode carries the inner tool as its source")
+    func aWrappedToolQuestionHasTheInnerToolAsItsSource() async throws {
+        let registry = try MultiTool.Builder(mode: .open).addTool(QuestionAskingTool()).buildRegistry()
+        // No folder: the tool of this test has no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
+            try await withScriptedElicitationSink(run: stub, answering: .decline) { sink in
+                _ = try await runSnippet(
+                    "return await tools.\(QuestionAskingTool.toolName)();", over: registry, under: stub.context)
+                let request = try #require(await sink.observedRequest)
+
+                #expect(request.typedSource == .tool(QuestionAskingTool.toolName))
+            }
+        }
+    }
+
     // MARK: - Explicit re-bind across the JS seam
 
     @Test("a tools.* call re-binds the ambient context explicitly, and work that inherits no task-locals inside it sees none")
@@ -143,5 +165,22 @@ struct RunBindingTests {
             #expect(observation.sessionID == context.sessionID)
             #expect(observation.uninheritedContextWasNil)
         }
+    }
+}
+
+/// A tool that asks the user one question with no source, through the context
+/// of its call, and returns the action of the answer.
+private struct QuestionAskingTool: Tool {
+    /// The name of the tool.
+    static let toolName = "askingTool"
+
+    let name = toolName
+    let description = "Asks the user one question."
+
+    func call(arguments: NoArguments) async throws -> String {
+        let context = try #require(ToolContext.current)
+        let request = ElicitationRequest(
+            message: "Proceed?", elicitationId: ULID(), requestedSchema: ElicitationRequestedSchema(properties: [:]))
+        return try await context.elicit(request).action.rawValue
     }
 }

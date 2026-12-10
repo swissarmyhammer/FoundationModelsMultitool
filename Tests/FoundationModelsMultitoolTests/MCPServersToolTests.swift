@@ -8,6 +8,7 @@
 
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
 import Synchronization
 import Testing
 
@@ -547,5 +548,23 @@ struct MCPServersToolTests {
     @Test("the default approver approves nothing with no tool call")
     func theDefaultApproverWithNoToolCall() async {
         #expect(await MCPServersTool.askTheUser("Approve it?") == false)
+    }
+
+    /// The tool `mcpServers` asks for the approval, also when the context of
+    /// the call is the context of another tool.
+    @Test("the question of the default approver carries the tool mcpServers as its source")
+    func theDefaultApproverQuestionHasTheToolAsItsSource() async throws {
+        // No folder: the approver has no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
+            try await withScriptedElicitationSink(run: stub, answering: .decline) { sink in
+                _ = await ToolContext.$current.withValue(stub.context) {
+                    await MCPServersTool.askTheUser("Approve it?")
+                }
+                let request = try #require(await sink.observedRequest)
+
+                #expect(request.typedSource == .tool("mcpServers"))
+                #expect(request.source == "mcpServers")
+            }
+        }
     }
 }

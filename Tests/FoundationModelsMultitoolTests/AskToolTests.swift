@@ -122,6 +122,7 @@ struct AskToolTests {
                     _ = try await askAnswer(of: call, under: stub.context)
                     let request = try #require(await sink.observedRequest)
 
+                    #expect(request.typedSource == .model, "the call was: \(call)")
                     #expect(request.source == askQuestionSourceText, "the call was: \(call)")
                 }
             }
