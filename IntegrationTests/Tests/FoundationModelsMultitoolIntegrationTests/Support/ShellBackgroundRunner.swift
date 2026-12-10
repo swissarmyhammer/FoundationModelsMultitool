@@ -6,7 +6,6 @@ import FoundationModelsRouter
 @testable import FoundationModelsMultitool
 import ScenarioGrading
 import MultitoolTestSupport
-import FoundationModelsExtras
 
 // MARK: - The shell background scenario
 //
