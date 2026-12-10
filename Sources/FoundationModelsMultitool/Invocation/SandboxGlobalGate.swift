@@ -75,7 +75,11 @@ struct SandboxGlobalGate: Sendable {
             check: check, callName: InnerCallName(path: name, tool: name, op: name, identifierField: nil),
             logger: logger
         )
-        .pass(facts: global.facts, operation: nil, argumentsJSON: argumentsJSON)
+        .pass(
+            facts: global.facts, operation: nil,
+            // A global takes no secret value of this package, as a built-in verb does not, so its texts stay
+            // for the rule.
+            redacted: (SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: argumentsJSON), false))
     }
 
     /// Asks the check about one call of a global with no argument, and gives
