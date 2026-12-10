@@ -235,7 +235,7 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///   text.
     /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
-        if let corrective = payloadReader.retiredOpCorrective(of: arguments) {
+        if let corrective = payloadReader.retiredFormCorrective(of: arguments) {
             return corrective
         }
         return OperationToolAnswer.plainText(
@@ -251,7 +251,7 @@ public struct SessionsTool: Tool, OperationDescribing {
     /// - Throws: The refusal of `OperationTool.perform(_:)` for a payload
     ///   that names no operation or lacks a required field.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        if let corrective = payloadReader.retiredOpCorrective(of: arguments) {
+        if let corrective = payloadReader.retiredFormCorrective(of: arguments) {
             return corrective
         }
         return OperationToolAnswer.plainText(of: try await operationTool.perform(payloadReader.payload(of: arguments)))

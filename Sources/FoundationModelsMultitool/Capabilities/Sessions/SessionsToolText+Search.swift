@@ -30,11 +30,12 @@ extension SessionsToolText {
         singleLine("To exclude the text and not a session, write it in quotes: -\(text).")
     }
 
-    /// The line that names the metadata keys of a query that no item has.
+    /// The line that names the metadata keys of a query that no item has, of a
+    /// search or of the filter of a list.
     ///
     /// - Parameter keys: The keys.
     /// - Returns: The line, or `nil` for no key.
-    private static func unknownKeys(_ keys: [String]) -> String? {
+    static func unknownKeys(_ keys: [String]) -> String? {
         guard !keys.isEmpty else {
             return nil
         }

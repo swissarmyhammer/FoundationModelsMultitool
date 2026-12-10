@@ -63,14 +63,6 @@ struct SessionsErrorCodeTests {
             payload: #"{"op": "edit session", "id": "@no-session", "pinned": true}"#,
             document: #"mutation { updateSession(input: {id: "@no-session", pinned: true}) { id } }"#),
         CodeCase(
-            oldCode: "INVALID_SESSION_ID", code: "INVALID_SESSION", words: ["parent", "ULID of 26 characters"],
-            payload: #"{"op": "list sessions", "parent": "wrong"}"#,
-            document: nil),
-        CodeCase(
-            oldCode: "INVALID_SESSION_ID", code: "INVALID_SESSION", words: ["startedBy", "ULID of 26 characters"],
-            payload: #"{"op": "list sessions", "startedBy": "wrong"}"#,
-            document: nil),
-        CodeCase(
             oldCode: "INVALID_SESSION_ID", code: "INVALID_SESSION", words: ["sessionId", "ULID of 26 characters"],
             payload: nil, document: #"{ inbox(sessionId: "wrong") { id } }"#),
         CodeCase(
@@ -80,9 +72,6 @@ struct SessionsErrorCodeTests {
                 mutation { sendMessage(input: {to: "\(targetID.ulidString)", message: "go", fromSession: "wrong"}) \
                 { outcome } }
                 """),
-        CodeCase(
-            oldCode: "INVALID_VALUE", code: "INVALID_SESSION", words: ["kind", "root, subagent, fork"],
-            payload: #"{"op": "list sessions", "kind": "wrong"}"#, document: nil),
         CodeCase(
             oldCode: "INVALID_TAG", code: "INVALID_SESSION", words: ["tags", "A tag has 1 to", "my tag"],
             payload: #"{"op": "tag session", "id": "\#(targetID.ulidString)", "tags": ["my tag"]}"#,
@@ -96,9 +85,9 @@ struct SessionsErrorCodeTests {
             payload: #"{"op": "add session", "folder": "wrong", "message": "go"}"#,
             document: #"mutation { addSession(input: {folder: "wrong", message: "go"}) { id } }"#),
         CodeCase(
-            oldCode: "INVALID_FOLDER", code: "INVALID_SESSION", words: ["cwd", "absolute path"],
-            payload: #"{"op": "list sessions", "cwd": "wrong"}"#,
-            document: nil),
+            oldCode: "INVALID_VALUE", code: "INVALID_QUERY", words: ["query", "no term"],
+            payload: #"{"op": "list sessions", "filter": "("}"#,
+            document: #"{ sessions(filter: "(") { total } }"#),
         CodeCase(
             oldCode: "BLANK_TEXT", code: "INVALID_SESSION", words: ["title", "with text"],
             payload: #"{"op": "edit session", "id": "\#(targetID.ulidString)", "title": " "}"#,

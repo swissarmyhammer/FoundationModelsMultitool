@@ -2,11 +2,10 @@
 // the values of the directory.
 //
 // Each reader is forgiving where the intent is clear: a session id in any
-// letter case, a kind or a state in any letter case, a list limit under 1
-// read as 1, an agent written as `@agent` (in its own letter
-// case, as an agent id is a folder name), a tag written as `#tag`, a message
-// address in each form of session.md section 9, a message id in any letter
-// case, and space around a text. An argument with no clear intent throws a
+// letter case, a list limit under 1 read as 1, an agent written as `@agent`
+// (in its own letter case, as an agent id is a folder name), a tag written as
+// `#tag`, a message address in each form of session.md section 9, a message
+// id in any letter case, and space around a text. An argument with no clear intent throws a
 // ``SessionsRefusal``: the operation answers its corrective text, and the
 // `sessions` endpoint gives it as a coded error.
 
@@ -240,24 +239,6 @@ enum SessionsToolInput {
             ?? .markdown
     }
 
-    /// The session kind of `text`, or `nil` for no text.
-    ///
-    /// - Parameter text: A kind, in any letter case.
-    /// - Returns: The kind, or `nil` when `text` is `nil`.
-    /// - Throws: ``SessionsRefusal`` for a text that names no kind.
-    static func kind(_ text: String?) throws(SessionsRefusal) -> SessionKind? {
-        try value(of: text, among: SessionKind.allCases, parameter: SessionsToolText.kindParameter)
-    }
-
-    /// The work state of `text`, or `nil` for no text.
-    ///
-    /// - Parameter text: A state, in any letter case: its raw value.
-    /// - Returns: The state, or `nil` when `text` is `nil`.
-    /// - Throws: ``SessionsRefusal`` for a text that names no state.
-    static func state(_ text: String?) throws(SessionsRefusal) -> SessionState? {
-        try value(of: text, among: SessionState.allCases, parameter: SessionsToolText.stateParameter)
-    }
-
     /// The agent id of `text`, or `nil` for no text or a blank text.
     ///
     /// An agent id is the folder name of the agent (`AgentDefinition.id` in
@@ -354,24 +335,6 @@ enum SessionsToolInput {
     /// - Returns: The limit, at least 1, or `nil` for each item.
     static func listLimit(_ requested: Int?) -> Int? {
         requested.map { max($0, 1) }
-    }
-
-    /// The directory query of `list sessions`: a `state` of `trashed` also
-    /// finds the sessions that are not live, because a session in the Trash
-    /// is never live. The query has no limit: the page of the tool cuts the
-    /// matches.
-    ///
-    /// - Parameters:
-    ///   - filter: The filter of the call; its `includesRecorded` is not read.
-    ///   - includeRecorded: True to also find the sessions that are not live,
-    ///     or `nil` for the default, `false`.
-    /// - Returns: The query.
-    static func listQuery(_ filter: SessionQuery, includeRecorded: Bool?) -> SessionQuery {
-        var query = filter
-        query.includesRecorded = (includeRecorded ?? false) || filter.state == .trashed
-        // A query with the recorded sessions also reads the Trash, as it did before the Trash.
-        query.trashed = query.includesRecorded ? nil : false
-        return query
     }
 
     /// The case of `values` whose raw value is `text`, in any letter case.

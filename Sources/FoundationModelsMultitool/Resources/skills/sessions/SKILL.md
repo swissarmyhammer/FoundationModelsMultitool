@@ -107,16 +107,16 @@ Run the API tests again.
 
 - This message is from the user. Do it as a prompt of the user. It has no fence and no notice.
 - When the work ends, or when the message asks for an answer, send the result to the source session: `{"op": "send message", "to": "@claude-code", "message": "..."}`. The user wrote the request there and reads the answer there.
-- Use `@<slug>` of the title, `@<short id>` or `@<id>`, as the line shows. When the slug names two sessions, find the source session with `list sessions` and its folder in `cwd`, then use its id.
+- Use `@<slug>` of the title, `@<short id>` or `@<id>`, as the line shows. When the slug names two sessions, find the source session with `list sessions` and its folder in `filter` (`workingDirectory:<absolute path>`), then use its id.
 
 ## Find and manage sessions
 
 | What | Call |
 |---|---|
-| List the sessions of a folder | `{"op": "list sessions", "cwd": "~/code/api"}` |
-| Find the sessions of an agent | `{"op": "list sessions", "agent": "claude-code"}` |
-| Find the working sessions | `{"op": "list sessions", "state": "working"}` |
-| Also find the sessions that are not live | `{"op": "list sessions", "includeRecorded": true}` |
+| List the sessions, live and recorded | `{"op": "list sessions"}` |
+| List the sessions of a folder | `{"op": "list sessions", "filter": "workingDirectory:/Users/me/code/api"}` |
+| Find the sessions of an agent | `{"op": "list sessions", "filter": "agent:claude-code"}` |
+| Find the working sessions with a tag | `{"op": "list sessions", "filter": "state:working #release"}` |
 | Get the state, the recap and the last summary | `{"op": "show session", "id": "v2w4abc"}` |
 | Read the transcript of a session | `{"op": "read session", "id": "v2w4abc", "offset": 1, "limit": 20, "thoughts": false}` |
 | Read the messages to you | `{"op": "read inbox"}` |
@@ -126,7 +126,7 @@ Run the API tests again.
 | Pin or unpin a session | `{"op": "edit session", "id": "v2w4abc", "pinned": true}`, `{"op": "edit session", "id": "v2w4abc", "pinned": false}` |
 | Tag or untag a session | `{"op": "tag session", "id": "v2w4abc", "tags": ["release"]}`, `{"op": "untag session", "id": "v2w4abc", "tags": ["release"]}` |
 | Move a session to the Trash | `{"op": "trash session", "id": "v2w4abc"}` |
-| Find the sessions in the Trash | `{"op": "list sessions", "state": "trashed"}` |
+| Find the sessions in the Trash | `{"op": "list sessions", "filter": "is:trashed"}` |
 | Restore a session from the Trash | `{"op": "restore session", "id": "@build-fix"}` |
 | Delete sessions in the Trash for good | `{"op": "empty trash", "ids": ["v2w4abc"]}`, `{"op": "empty trash"}` |
 | Fork your session from here | `{"op": "fork session", "message": "try the other approach"}` |
@@ -144,8 +144,8 @@ Run the API tests again.
 | Rebuild the index of the sessions of another agent | `{"op": "rebuild external session index", "source": "claude-code"}` |
 
 - The `id` of these calls takes the same forms as `to`: `<id>`, `@<id>`, `<short id>`, `@<short id>` or `@<slug>`. It never starts an agent, and it takes no `#<tag>`.
-- The `parent` and `startedBy` filters of `list sessions` take a full id only.
-- With no `limit`, `list sessions` gives 10 sessions. When more sessions match, the last line gives a `cursor`: call it again with the same filters and that `cursor`. When the sessions do not all fit in your context, the answer has the first ones that fit, and the `cursor` starts at the next one.
+- `filter` of `list sessions` is a query text. Terms: `agent:<id or name>`, `workingDirectory:<absolute path>`, `#<tag>`, `kind:<root, subagent or fork>`, `state:<working, needsInput or idle>`, `parentID:<id>` (the subagents and the forks of a session), `startedBy:<id>`, `title:<text>`, `created:<date>`, `updated:<date>` and `is:trashed`. A space is "and", `||` is "or", and `-` is "not". `parentID` and `startedBy` take a full id only. With no filter, the list holds each session that is not in the Trash.
+- With no `limit`, `list sessions` gives 10 sessions. When more sessions match, the last line gives a `cursor`: call it again with the same `filter` and that `cursor`. A cursor of another filter is `INVALID_CURSOR`. When the sessions do not all fit in your context, the answer has the first ones that fit, and the `cursor` starts at the next one.
 - `edit session` changes each field that you give: `title`, `addTags`, `removeTags` and `pinned`. `addTags` adds tags and `removeTags` removes tags; the other tags stay. `tag session` and `untag session` do a part of this work. `rename session` is an alias of `edit session`. To pin or unpin a session, use `edit session` with `pinned`.
 - With no `id`, `edit session`, `tag session` and `untag session` act on your session.
 - A rename changes the slug. Old `@<slug>` mentions then can name no session. The id and the short id do not change.

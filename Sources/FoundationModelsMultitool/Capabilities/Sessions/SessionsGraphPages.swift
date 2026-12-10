@@ -3,16 +3,8 @@
 // default of `ListPaging`, `after`, and the four page fields), card
 // 01M98A8HVE0Z6WPPV6E1FF5WEC.
 //
-// The list holds each session of the directory: live, recorded and in the
-// Trash. Its `filter` is the one query text of the metadata registry, and
-// `SearchQuery.listPage` parses it, tests each session as a
-// `SearchableSession` of the registry, and puts the filter in the identity of
-// the list. So the default of the registry hides a session in the Trash, and
-// only a filter that names `trashed` (`is:trashed`) shows it.
-//
-// The order is the order of the session ids, the newest first. The cursor is
-// a keyset on the id, so a session that starts during a read comes before the
-// cursor and does not move the next pages.
+// The filter, the order and the cursor are those of ``SessionsList``, which
+// `list sessions` of the tool reads too.
 
 import Foundation
 import FoundationModelsExtras
@@ -22,15 +14,6 @@ import Graphiti
 // MARK: - Resolver
 
 extension SessionsGraphResolver {
-    /// The name of the list in the identity of its cursors: the root field.
-    static let sessionsListName = "sessions"
-
-    /// The order of the list: the session ids, the newest first. A session id
-    /// is a ULID, and the text order of ULIDs is their time order.
-    private static let newestFirst = PageOrder<SearchableSession>(descending: true) { session in
-        .text(session.id)
-    }
-
     /// Resolves `Query.sessions`: one page of the sessions that match the
     /// filter, the newest first.
     ///
@@ -45,11 +28,8 @@ extension SessionsGraphResolver {
         context: SessionsGraphContext, arguments: SessionsGraphSessionsArguments
     ) async throws -> Page<SessionsGraphSession> {
         let request = try PageRequest(size: arguments.first, cursor: arguments.after)
-        let items = try await context.sessions.eachSession().map(SearchableSession.init).sorted { $0.id > $1.id }
-        let page = try FoundationModelsMetadataRegistry.SearchQuery.listPage(
-            of: items, filter: arguments.filter, order: Self.newestFirst, request: request,
-            list: Self.sessionsListName)
-        return page.map { SessionsGraphSession($0.summary) }
+        let page = try await context.sessions.list().page(filter: arguments.filter, request: request)
+        return page.map(SessionsGraphSession.init)
     }
 }
 
@@ -91,7 +71,7 @@ extension SessionsGraphAPI {
     ///
     /// - Returns: The field.
     static func sessionsField() -> SchemaField {
-        Field(SessionsGraphResolver.sessionsListName, at: SessionsGraphResolver.sessions) {
+        Field(SessionsList.name, at: SessionsGraphResolver.sessions) {
             Argument(GraphQLPage.firstArgument, at: \.first).defaultValue(ListPaging.defaultSize)
                 .description(ListPaging.firstText)
             Argument(GraphQLPage.afterArgument, at: \.after).description(ListPaging.afterText)
