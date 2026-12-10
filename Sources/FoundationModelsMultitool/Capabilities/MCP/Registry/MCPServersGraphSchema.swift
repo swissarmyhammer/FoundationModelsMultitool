@@ -28,7 +28,8 @@ struct MCPServersGraphAPI: API {
 
     /// The text of the secret inputs.
     private static let secretDescription =
-        "Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference."
+        "Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference. "
+        + "Only a person gives them: a call of a model gets \(MCPServersRefusal.Kind.secretValueRefused.code)."
 
     /// The text of the `first` argument of a page.
     private static let firstDescription = "The most servers of the page. The default is 10."
