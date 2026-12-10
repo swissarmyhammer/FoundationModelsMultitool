@@ -66,7 +66,8 @@ struct SandboxGlobalsTests {
 
     @Test("the run verbs return promises; notify, progress, help, and docs return plain values")
     func promiseVersusSynchronousContractHolds() async throws {
-        try await withStubRun { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             let context = stub.context
 
             let output = try await runSnippet(
@@ -131,7 +132,8 @@ struct SandboxGlobalsTests {
     @Test("the globals page declares the exact fields a running background run really reports")
     func theGlobalsPageMatchesTheBackgroundRunItDocuments() async throws {
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             let context = stub.context
             // The run must still be going while the snippet reads it. Its gate
             // opens after the last check, before the session closes.
@@ -180,7 +182,8 @@ struct SandboxGlobalsTests {
     @Test("state and result never appear on one object — state is the run, result is the call")
     func stateAndResultNeverAppearOnOneObject() async throws {
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             let context = stub.context
             // The gate of `running` opens after the last check, before the
             // session closes.
@@ -222,7 +225,8 @@ struct SandboxGlobalsTests {
     @Test("status() with no argument lists each running run's token, op, and latest progress")
     func statusWithNoArgumentListsEveryRunningRun() async throws {
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             let context = stub.context
             try await withScriptedRun(on: context, clock: clock, progress: "downloading") { run in
                 let output = try await runSnippet(
@@ -240,7 +244,8 @@ struct SandboxGlobalsTests {
     @Test("status(completionToken) reports a running run as running")
     func statusWithATokenReportsARunningRun() async throws {
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             let context = stub.context
             try await withScriptedRun(on: context, clock: clock, progress: "step one") { run in
                 let output = try await runSnippet(
@@ -263,7 +268,8 @@ struct SandboxGlobalsTests {
     @Test("status(completionToken) reports a finished run as complete, with its terminal outcome")
     func statusWithATokenReportsAFinishedRun() async throws {
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             let context = stub.context
             let run = try await startScriptedRun(on: context, clock: clock)
             await settle(run, on: context)
@@ -287,7 +293,8 @@ struct SandboxGlobalsTests {
     @Test("status(completionToken) reports a run that failed as error, and outcome says why")
     func statusWithATokenReportsAFailedRun() async throws {
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             let context = stub.context
             let run = try await startScriptedRun(on: context, clock: clock, failing: true)
             await settle(run, on: context)
@@ -310,7 +317,8 @@ struct SandboxGlobalsTests {
 
     @Test("status(completionToken) reports an unknown token as a safe no-op, never a throw")
     func statusWithAnUnknownTokenIsASafeNoOp() async throws {
-        try await withStubRun { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             let context = stub.context
 
             let output = try await runSnippet(
@@ -330,7 +338,8 @@ struct SandboxGlobalsTests {
     @Test("a snippet that calls wait() in a session gets the repair text: return the token, and the shared pending text")
     func waitInASessionGivesTheRepairText() async throws {
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             let context = stub.context
             try await withScriptedRun(on: context, clock: clock) { run in
                 let output = try await runSnippet(removedWaitCatchingSnippet, under: context)
@@ -373,7 +382,8 @@ struct SandboxGlobalsTests {
     @Test("cancel() returns the canceler's honest outcome, verbatim")
     func cancelReturnsTheHonestOutcome() async throws {
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             let context = stub.context
             // The cancel does not end the body on the gate. The gate opens
             // after the last check, before the session closes.
@@ -398,7 +408,8 @@ struct SandboxGlobalsTests {
     @Test("cancel() on a run that already finished reports the retained terminal event, not an unknown token")
     func cancelOnAFinishedRunReportsItsTerminalEvent() async throws {
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             let context = stub.context
             let run = try await startScriptedRun(on: context, clock: clock)
             await settle(run, on: context)
@@ -421,7 +432,8 @@ struct SandboxGlobalsTests {
 
     @Test("cancel() reports an unknown token as a safe no-op, never a throw")
     func cancelWithAnUnknownTokenIsASafeNoOp() async throws {
-        try await withStubRun { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             let context = stub.context
 
             let output = try await runSnippet(
@@ -440,7 +452,8 @@ struct SandboxGlobalsTests {
 
     @Test("notify() and progress() reach the session's sink on the run's own correlation")
     func noticesReachTheSinkOnTheRunsCorrelation() async throws {
-        try await withStubRun { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             let context = stub.context
 
             let output = try await runSnippet(
@@ -463,7 +476,8 @@ struct SandboxGlobalsTests {
 
     @Test("a long snippet loop's notices reach the sink in the order the snippet enqueued them")
     func noticesArriveInSnippetOrder() async throws {
-        try await withStubRun { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             let context = stub.context
 
             _ = try await runSnippet(
@@ -738,7 +752,9 @@ private func makeContext(userPresence: UserPresence) -> ToolContext {
         isCancelled: { false },
         inlineSettleGrace: FormerDefaults.inlineSettleGrace,
         correctiveRetryCap: nil,
-        personNoticeSink: DroppingPersonNoticeSink()
+        personNoticeSink: DroppingPersonNoticeSink(),
+        // No folder: these tests read only the user presence, and no tool reads a folder.
+        workingDirectory: nil
     )
 }
 

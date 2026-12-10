@@ -179,7 +179,8 @@ struct WebCapabilityTests {
     /// its value in band.
     @Test("a search verb mounted by the session answers its value inline")
     func aSearchVerbMountedByTheSessionAnswersInline() async throws {
-        try await withOuterRunContext { context in
+        // No folder: the web tools have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let search = try Self.mountedInline(Self.verb(Search.self, in: makeCapability()), in: context)
 
             let result = try await search.call(
@@ -195,7 +196,8 @@ struct WebCapabilityTests {
     /// its value in band.
     @Test("a fetch verb mounted by the session answers its value inline")
     func aFetchVerbMountedByTheSessionAnswersInline() async throws {
-        try await withOuterRunContext { context in
+        // No folder: the web tools have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let fetch = try Self.mountedInline(Self.verb(Fetch.self, in: makeCapability()), in: context)
 
             let result = try await fetch.call(

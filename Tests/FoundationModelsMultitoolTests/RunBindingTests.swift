@@ -38,7 +38,8 @@ struct RunBindingTests {
     @Test("a slow inner call still returns its real value, and never goes to the background")
     func slowInnerCallReturnsItsRealValueWithoutBackgrounding() async throws {
         let slowTool = WindowRecordingTool(name: "slow")
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let binding = RunBinding(context: context)
 
             let output = try await slowTool.hold.releaseOnArrival {
@@ -62,7 +63,8 @@ struct RunBindingTests {
             .addTool(beta)
             .buildRegistry()
         let multiTool = MultiTool(registry: registry)
-        try await withStubRun { run in
+        // No folder: the tools of this test have no root folder.
+        try await withStubRun(workingDirectory: nil) { run in
             let context = run.context
 
             let output = try await ToolContext.$current.withValue(context) {
@@ -92,8 +94,10 @@ struct RunBindingTests {
     func concurrentInstancesOverOneRegistryNeverCrossRoute() async throws {
         let shared = AmbientRecordingTool(name: "shared")
         let registry = try MultiTool.Builder(mode: .open).addTool(shared).buildRegistry()
-        try await withStubRun { firstRun in
-            try await withStubRun { secondRun in
+        // No folder: the tools of this test have no root folder.
+        try await withStubRun(workingDirectory: nil) { firstRun in
+            // No folder: the tools of this test have no root folder.
+            try await withStubRun(workingDirectory: nil) { secondRun in
                 let firstContext = firstRun.context
                 let secondContext = secondRun.context
                 let code = "return await tools.shared();"
@@ -127,7 +131,8 @@ struct RunBindingTests {
         let recorder = AmbientRecordingTool(name: "recorder")
         let registry = try MultiTool.Builder(mode: .open).addTool(recorder).buildRegistry()
         let multiTool = MultiTool(registry: registry)
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             _ = try await ToolContext.$current.withValue(context) {
                 try await multiTool.call(arguments: RunCodeArguments(code: "return await tools.recorder();"))
             }

@@ -50,6 +50,9 @@ struct ShellOutputReadFailureTests {
         let tool: MultiTool
         /// The verb that runs a command.
         let execute: Execute
+        /// The temporary folder of the setup: the default folder of the shell, thus the folder of the session. Its
+        /// `.shell` folder holds the store.
+        let root: URL
 
         /// The store of the commands.
         var state: ShellState { execute.runner.state }
@@ -58,7 +61,7 @@ struct ShellOutputReadFailureTests {
         ///
         /// - Parameter size: The most bytes of one command that the store keeps.
         init(size: Int = ShellRunner.defaultMaxOutputSize) throws {
-            let root = TestSupport.makeTemporaryDirectory(named: "ShellOutputReadFailureTests")
+            root = TestSupport.makeTemporaryDirectory(named: "ShellOutputReadFailureTests")
             let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
             var runner = ShellRunner(state: state, registry: ProcessRegistry())
             runner.maxOutputSize = size
@@ -302,15 +305,18 @@ struct ShellOutputReadFailureTests {
     ///   - tool: The tool.
     ///   - arguments: The arguments of the call.
     ///   - runPlane: The run plane of the session.
+    ///   - workingDirectory: The working directory of the session: the root folder of its tools, or `nil` when the
+    ///     tools have no folder.
     ///   - budget: The budget of the host, or `nil` for none.
     /// - Returns: The terminal event of the run.
     private static func settle<Arguments>(
         _ tool: some Tool<Arguments, String>, _ arguments: Arguments, on runPlane: RunPlane,
-        budget: ModelTextBudget? = nil
+        workingDirectory: URL?, budget: ModelTextBudget? = nil
     ) async throws -> OperationEvent {
         let site = MountSite(
             sessionID: ULID(), runPlane: runPlane, sink: RecordingEventSink(), inlineSettleGrace: 0,
-            correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), modelTextBudget: budget)
+            correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: workingDirectory,
+            modelTextBudget: budget)
         let mounted = try #require(
             ToolMounting.makeWrapped(tool: tool, site: site, configuration: .synchronous)
                 as? any Tool<Arguments, String>)
@@ -326,10 +332,11 @@ struct ShellOutputReadFailureTests {
         let runPlane = RunPlane(userPresence: .interactive)
         let command = "head -c 3000 /dev/zero | tr '\\0' x; echo; head -c 3000 /dev/zero | tr '\\0' x"
         let end = try await Self.settle(
-            setup.execute, ExecuteArguments(command: command), on: runPlane, budget: budget.map { .units($0) })
+            setup.execute, ExecuteArguments(command: command), on: runPlane, workingDirectory: setup.root,
+            budget: budget.map { .units($0) })
         try #require((shownPart(of: end.detail) != nil) == (budget != nil), "the report was: \(end.detail)")
 
-        let answer = try await withModelTextBudget(nil, on: runPlane) {
+        let answer = try await withModelTextBudget(nil, workingDirectory: setup.root, on: runPlane) {
             try await setup.run(code, id: end.correlationID)
         }
 
@@ -340,9 +347,10 @@ struct ShellOutputReadFailureTests {
     func theReportOfAnUnreadCommandTellsIt(code: String) async throws {
         let setup = try Setup()
         let runPlane = RunPlane(userPresence: .interactive)
-        let end = try await Self.settle(setup.execute, ExecuteArguments(command: Self.selfDamage), on: runPlane)
+        let end = try await Self.settle(
+            setup.execute, ExecuteArguments(command: Self.selfDamage), on: runPlane, workingDirectory: setup.root)
 
-        let answer = try await withModelTextBudget(nil, on: runPlane) {
+        let answer = try await withModelTextBudget(nil, workingDirectory: setup.root, on: runPlane) {
             try await setup.run(code, id: end.correlationID)
         }
 
@@ -362,11 +370,15 @@ struct ShellOutputReadFailureTests {
             const r = await tools.shell.getLines({ commandID: '\(read)' });
             return (await tools.shell.execute({ command: 'printf bbbbbbbbbbbbbbb' })).stdout + r.lines.join();
             """
-        let token = try await Self.settle(setup.tool, RunCodeArguments(code: first), on: runPlane).correlationID
+        let token = try await Self.settle(
+            setup.tool, RunCodeArguments(code: first), on: runPlane, workingDirectory: setup.root
+        ).correlationID
         let commands = await setup.state.listCommands().map(\.id)
         try #require(commands.count == 2)
 
-        let answer = try await withModelTextBudget(nil, on: runPlane) { try await setup.run(code, id: token) }
+        let answer = try await withModelTextBudget(nil, workingDirectory: setup.root, on: runPlane) {
+            try await setup.run(code, id: token)
+        }
 
         #expect(commands.allSatisfy { answer.contains($0) }, "the answer was: \(answer)")
         #expect(answer.ranges(of: Self.limitText).count == 2, "the answer was: \(answer)")

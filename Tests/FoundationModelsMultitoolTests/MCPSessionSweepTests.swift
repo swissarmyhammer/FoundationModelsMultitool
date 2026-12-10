@@ -278,7 +278,8 @@ struct MCPSessionSweepTests {
             // before that point. A second close does nothing. The outer
             // `ensuring` releases the held call on each path.
             try await ensuring({ await ground.held.release() }) {
-                try await withStubRun { run in
+                // No folder: an MCP call has no root folder.
+                try await withStubRun(workingDirectory: nil) { run in
                     let context = run.context
                     // No inline wait, so the call answers with the pending envelope at
                     // once and the run parks. The stock `inlineSettleGrace` would hold
@@ -348,7 +349,8 @@ struct MCPSessionSweepTests {
         try await Self.withGround { ground, _ in
             // The `ensuring` releases the held call on each path.
             try await ensuring({ await ground.held.release() }) {
-                try await withStubRun { run in
+                // No folder: an MCP call has no root folder.
+                try await withStubRun(workingDirectory: nil) { run in
                     let context = run.context
                     let entry = try #require(await ground.server.tool(named: Self.heldToolName))
                     let mounted = try #require(

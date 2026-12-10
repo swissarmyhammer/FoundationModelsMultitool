@@ -603,7 +603,8 @@ struct ComposedGraphQLDelegationTests {
             tool: "graphql", op: "graphql",
             completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
             inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
-            personNoticeSink: DroppingPersonNoticeSink())
+            // No folder: the test reads only the completion token, and no resolver reads a folder.
+            personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: nil)
         _ = try await ToolContext.$current.withValue(context) {
             try await run("{ notes { list(first: 1) { items { id } } } }")
         }

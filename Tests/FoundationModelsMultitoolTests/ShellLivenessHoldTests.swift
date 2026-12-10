@@ -79,7 +79,8 @@ struct ShellLivenessHoldTests {
                 sink: HoldingEventSink(holds: holds), tool: "test", op: "test",
                 completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
                 inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
-                personNoticeSink: DroppingPersonNoticeSink())
+                // No folder: these tests read only the holds, and no command reads a folder.
+                personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: nil)
         }
 
         /// The state of ``holds``: open or not, and how many ends it had.
@@ -143,7 +144,8 @@ struct ShellLivenessHoldTests {
         let state = try makeState()
         let gate = try ShellCommandGate()
         let clock = ManualRunClock()
-        try await withOuterRunContext(runClock: clock) { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
             let mounted = try MountedRunCode.mounted(
                 registry: try MultiTool.Builder(mode: .open)
                     .withCapability(ShellCapability(runner: ShellExecuteVerb.makeVerb(over: state).runner))

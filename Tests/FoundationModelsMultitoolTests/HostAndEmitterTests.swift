@@ -56,7 +56,8 @@ struct HostAndEmitterTests {
         // the test moves this clock past the settle period of `runCode`, and no
         // real time passes.
         let clock = ManualRunClock()
-        try await withStubRun(runClock: clock) { run in
+        // No folder: the calls of this test have no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: clock) { run in
             let sessionID = run.context.sessionID
             // A caller-supplied sink: this test reads the run's OWN correlation,
             // and the mount's own sink re-stamps onto the mounting run's token.
@@ -124,7 +125,8 @@ struct HostAndEmitterTests {
         let registered: any Tool = MultiTool(registry: registry)
         let forkable = try #require(registered as? any ForkableTool)
         let forked = try #require(forkable.forked() as? any Tool<RunCodeArguments, String>)
-        try await withStubRun { run in
+        // No folder: the tools of this test have no root folder.
+        try await withStubRun(workingDirectory: nil) { run in
             let context = run.context
 
             let output = try await ToolContext.$current.withValue(context) {

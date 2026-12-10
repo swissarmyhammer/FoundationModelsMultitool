@@ -12,7 +12,7 @@
 // **Why the ground is a tool that runs the snippet itself.** The report of a
 // call reaches a host only through `SessionEvent`, and a record attached after
 // its call closed belongs to no settlement. The captured `ToolContext` of
-// `makeStubRun()` belongs to a call that has already returned, so no suite over
+// `makeStubRun(workingDirectory:in:runClock:)` belongs to a call that has already returned, so no suite over
 // that ground can observe an attachment. `SnippetRunningTool` runs the snippet
 // from inside its OWN live session call instead, which is the shape a host
 // really drives: `RunBinding.invoke` mounts each inner `tools.*` call on the
@@ -116,7 +116,9 @@ struct FileChangeAttachmentTests {
     /// - Throws: whatever standing up the session, or the answer itself, throws.
     private static func runAnswer(_ code: String) async throws -> Answer {
         try await withFilesRun(named: testDirectoryName, recordsChanges: true) { ground in
+            // The folder of the session is the files root.
             try await withStubSession(
+                workingDirectory: ground.root,
                 mounting: [SnippetRunningTool(multiTool: MultiTool(registry: ground.registry), code: code)]
             ) { session, _ in
                 var events: [SessionEvent] = []

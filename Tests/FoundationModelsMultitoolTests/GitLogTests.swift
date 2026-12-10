@@ -333,7 +333,8 @@ struct GitLogTests {
         let twoCommits = try await Self.log(in: context, limit: 2)
         let room = twoCommits.generatedContent.jsonString.utf16.count
 
-        let result = try await withModelTextBudget(.units(room)) {
+        // The folder of the session is the git root.
+        let result = try await withModelTextBudget(.units(room), workingDirectory: repository.workDirectory) {
             try await Self.log(in: context, limit: shas.count)
         }
 
@@ -375,7 +376,8 @@ struct GitLogTests {
         try repository.write("a\n", to: "a.txt")
         try repository.commit(message: String(repeating: "word ", count: Self.longTextWords))
 
-        let result = try await withModelTextBudget(.units(Self.smallRoom)) {
+        // The folder of the session is the git root.
+        let result = try await withModelTextBudget(.units(Self.smallRoom), workingDirectory: repository.workDirectory) {
             try await Self.log(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
         }
 

@@ -37,6 +37,8 @@ struct GatedAnswerReading {
 ///   - name: The scenario label of the skip note, the `SCENARIO` line, and the
 ///     `RESULT` line.
 ///   - prompt: The request that the model gets.
+///   - workingDirectory: The working directory of the session: the root folder of its tools, or `nil` when the
+///     tools have no folder.
 ///   - makeTools: Makes the session tools from the resolved fixture.
 ///   - reading: Gives the conditions and the `RESULT` line from the answer
 ///     and from how long the answer took, in seconds.
@@ -45,11 +47,13 @@ struct GatedAnswerReading {
 func runGatedAnswerScenario(
     named name: String,
     prompt: String,
+    workingDirectory: URL?,
     tools makeTools: (LiveRouterFixture) throws -> [any Tool],
     reading: (StreamedAnswer, TimeInterval) async -> GatedAnswerReading
 ) async throws {
     try await withLiveRouterFixture(name: name) { fixture in
         let session = fixture.profile.standard.makeSession(
+            workingDirectory: workingDirectory,
             tools: try makeTools(fixture),
             discoveryPriming: scenarioDiscoveryPriming,
             inlineSettleGrace: FormerDefaults.inlineSettleGrace,
@@ -171,7 +175,7 @@ private func routeReading(of answer: StreamedAnswer, elapsed: TimeInterval) -> S
 /// The `RESULT` line of a gated answer: the route, the readings of the
 /// scenario, then the start of the reply.
 ///
-/// Each suite that uses `runGatedAnswerScenario(named:prompt:tools:reading:)`
+/// Each suite that uses `runGatedAnswerScenario(named:prompt:workingDirectory:tools:reading:)`
 /// prints its line through this function. Thus the route and the reply have
 /// one format, and each suite gives only the fields that are special to it.
 ///

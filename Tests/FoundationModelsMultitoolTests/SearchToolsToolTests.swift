@@ -488,7 +488,8 @@ struct SearchToolsToolTests {
         // the site, so discovery still blocks. Asserted against a mount rather
         // than by timing a real search: "however long it takes" is a property
         // of the mount, not of a stopwatch.
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let mounted = try #require(
                 context.mount(tool, as: ToolMount(mode: .background, timeout: nil))
                     as? any Tool<SearchToolsArguments, String>
@@ -517,7 +518,8 @@ struct SearchToolsToolTests {
             embedder: nil
         )
         let tool = SearchToolsTool(searcher: searcher, limit: surface.entries.count)
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let mounted = try #require(
                 context.mount(tool, as: ToolMount(mode: .background, timeout: nil))
                     as? any Tool<SearchToolsArguments, String>

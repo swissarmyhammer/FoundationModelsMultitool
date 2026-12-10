@@ -26,7 +26,8 @@ struct MCPCallLeaseTests {
 
     @Test("an MCP call holds an mcpCall lease while it is in flight")
     func anMCPCallHoldsALeaseWhileInFlight() async throws {
-        let session = LeasedSession()
+        // No folder: an MCP call has no root folder.
+        let session = LeasedSession(workingDirectory: nil)
         let held = HeldScriptedTool(named: Self.heldToolName)
         let (scripted, server) = try await MCPTestSupport.connectedMCPServer(
             serving: [held.scriptedTool], name: Self.serverName)
@@ -52,7 +53,8 @@ struct MCPCallLeaseTests {
 
     @Test("an MCP call that the server answers with an error ends its lease")
     func anMCPCallThatFailsEndsItsLease() async throws {
-        let session = LeasedSession()
+        // No folder: an MCP call has no root folder.
+        let session = LeasedSession(workingDirectory: nil)
         let (scripted, server) = try await MCPTestSupport.connectedMCPServer(serving: [], name: Self.serverName)
         let context = session.context
         let recorder = WorkTransitionsRecorder(session.registry)
@@ -70,7 +72,8 @@ struct MCPCallLeaseTests {
 
     @Test("a cancel of an MCP call ends its lease")
     func aCancelOfAnMCPCallEndsItsLease() async throws {
-        let session = LeasedSession()
+        // No folder: an MCP call has no root folder.
+        let session = LeasedSession(workingDirectory: nil)
         let held = HeldScriptedTool(named: Self.heldToolName)
         let (scripted, server) = try await MCPTestSupport.connectedMCPServer(
             serving: [held.scriptedTool], name: Self.serverName)
@@ -96,7 +99,8 @@ struct MCPCallLeaseTests {
 
     @Test("an MCP call that waits only for the user is not work, and is work again after the answer")
     func anMCPCallThatWaitsForTheUserIsSuspended() async throws {
-        let session = LeasedSession()
+        // No folder: an MCP call has no root folder.
+        let session = LeasedSession(workingDirectory: nil)
         let (scripted, server) = try await MCPTestSupport.connectedLoopbackMCPServer(
             over: .inMemory, name: Self.serverName)
         let context = session.context

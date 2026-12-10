@@ -40,7 +40,9 @@ struct RunCodeDescriptionSwapTests {
             _ = seen.record(runCode.description)
             return "recorded"
         }
+        // No folder: the tools of this session have no root folder.
         let stub = try await makeStubSession(
+            workingDirectory: nil,
             mounting: tools, loader: StubModelLoader(container: MailProbeContainer(prompts: MailProbePrompts(), step: step)),
             standardModel: ModelRef(stringLiteral: "stub/description-\(ULID.generate())"))
 

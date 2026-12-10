@@ -206,7 +206,8 @@ struct MCPCapabilityTests {
             let items = ["the first item", "the second item", "the last item"]
             let list = try #require(String(data: try JSONEncoder().encode(items), encoding: .utf8))
 
-            let result = try await withModelTextBudget(.units(Self.smallBudgetTokens)) {
+            // No folder: an MCP call has no root folder.
+            let result = try await withModelTextBudget(.units(Self.smallBudgetTokens), workingDirectory: nil) {
                 try await Self.stringResult(
                     of: """
                         const list = await tools.\(Self.echoPath)({ \(ScriptedServer.echoTextArgument): \(ToolAPIRenderer.jsStringLiteral(list)) });
