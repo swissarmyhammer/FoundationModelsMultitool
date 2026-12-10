@@ -406,6 +406,18 @@ struct MCPServersGraphUpdateInput: Codable, Sendable {
     /// The tags to remove.
     let removeTags: [String]?
 
+    /// What this input does to the server, for the notice for the person: an input that changes only the switch
+    /// (`enabled`) turns the server on or off, and each other input changes it. The rule reads the change that the
+    /// registry writes (``update``) and the secrets, so each field of the input that changes the server counts.
+    var noticeKind: PersonNotice.Kind {
+        guard let enabled, update == MCPServerUpdate(enabled: enabled),
+            mcpServersGraphSecrets(headers: headerSecrets, env: envSecrets).isEmpty
+        else {
+            return .changed
+        }
+        return enabled ? .turnedOn : .turnedOff
+    }
+
     /// The change of this input.
     var update: MCPServerUpdate {
         MCPServerUpdate(

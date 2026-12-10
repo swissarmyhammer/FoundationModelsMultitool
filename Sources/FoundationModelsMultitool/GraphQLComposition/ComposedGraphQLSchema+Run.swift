@@ -42,7 +42,10 @@ extension ComposedGraphQLSchema {
     ///
     /// The response follows the GraphQL specification, as the response of a package endpoint does. Each error of a
     /// package has its path under its group, and keeps its `extensions`. The response has the warnings of each
-    /// package in `extensions.warnings`, each message after "In the group `<group>`: ". Each other `extensions` key
+    /// package in `extensions.warnings`, each message after "In the group `<group>`: ". It has the notices of each
+    /// package for the person (``PersonNotice``) in `extensions.notice`, in the order of the document, each with the
+    /// group path of its selection, for example `mutation.notes`; the composer posts no notice to the sink of the
+    /// host, because the resolver of the package posted it at the change. Each other `extensions` key
     /// of a package is under `extensions.groups.<response key>.<key>`, with the response key of its group selection.
     ///
     /// The document is strict: the run does not change a name of the document or a key of a variable. A wrong name of
@@ -124,7 +127,8 @@ extension ComposedGraphQLSchema {
             groups: groups)
         return try GraphQLResponse(
             result: GraphQLResult(data: result.data, errors: collected.errors + result.errors),
-            warnings: collected.warnings, extensions: PackageResponse.groupsExtension(of: collected.extensions)
+            warnings: collected.warnings, notices: collected.notices,
+            extensions: PackageResponse.groupsExtension(of: collected.extensions)
         ).json(formattedWith: formatting)
     }
 

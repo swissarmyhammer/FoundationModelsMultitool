@@ -192,6 +192,9 @@ struct CompositionContext: GraphQLRunContext {
     /// The transaction of the call in `extensions.txn`, or `nil` for no `txn` key.
     let transaction: String?
 
+    /// The client of the call, or `nil` for the agent.
+    let viewer: GraphQLViewer?
+
     /// Gives `txn` when the call has a transaction.
     ///
     /// - Returns: The keys of `extensions`.
@@ -220,6 +223,9 @@ struct CompositionNotesResolver: Sendable {
 
     /// The events of each feed of the package.
     static let events = [CompositionNoteChange(cursor: "1", id: "n1"), CompositionNoteChange(cursor: "2", id: "n2")]
+
+    /// The noun of a note in the text of a notice for the person.
+    static let noticeNoun = "note"
 
     /// The message of the warning of `pinNote`.
     static let pinWarning = "The note is pinned already."
@@ -271,11 +277,15 @@ struct CompositionNotesResolver: Sendable {
         return CompositionNote(id: "new-\(arguments.input.title)", title: arguments.input.title)
     }
 
-    /// Resolves `Mutation.trashNote`.
+    /// Resolves `Mutation.trashNote`, and notes the change for the person when the agent made it.
     func trashNote(
-        context _: CompositionContext, arguments: CompositionInputArguments<CompositionNoteIDInput>
+        context: CompositionContext, arguments: CompositionInputArguments<CompositionNoteIDInput>
     ) throws -> CompositionNote? {
-        try Self.note(withID: arguments.input.id)
+        let note = try Self.note(withID: arguments.input.id)
+        ResolverNotices.noteModelChange(
+            viewer: context.viewer,
+            PersonNotice(noun: Self.noticeNoun, itemID: note.id, itemName: note.title, kind: .movedToTrash))
+        return note
     }
 
     /// Resolves `Mutation.pinNote`, with a warning.
@@ -518,7 +528,7 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
         }
         return try await engine.respond(
             to: query, variables: variables, operationName: operationName,
-            context: CompositionContext(transaction: transaction))
+            context: CompositionContext(transaction: transaction, viewer: viewer))
     }
 
     /// Starts one subscription, and records it.
@@ -530,7 +540,7 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
         }
         return try await engine.subscribe(
             to: query, variables: variables, operationName: operationName,
-            context: CompositionContext(transaction: transaction))
+            context: CompositionContext(transaction: transaction, viewer: viewer))
     }
 
     /// One run of the probe.

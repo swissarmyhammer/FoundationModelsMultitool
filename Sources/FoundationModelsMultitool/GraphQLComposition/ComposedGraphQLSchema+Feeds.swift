@@ -25,7 +25,8 @@ extension ComposedGraphQLSchema {
     /// and its error gives the correction of ``coded(_:groups:)``. A document that does not parse or validate, or that
     /// is not a subscription, gives a stream of one response with the errors, and the stream then ends. Each response
     /// has each other `extensions` key of the package under `extensions.groups.<response key>.<key>`, and the warnings
-    /// of the package, each message after "In the group `<group>`: ", in `extensions.warnings`.
+    /// of the package, each message after "In the group `<group>`: ", in `extensions.warnings`. A response has no
+    /// `extensions.notice`: a subscription changes no item, so a package feed of Extras gives no notice.
     ///
     /// Before the package feed starts, the gate pre-pass checks the scope of the group of the feed, runs
     /// `GraphQLGate.check` on the package document with the path `subscription.<feed>`, for example
@@ -99,7 +100,7 @@ extension ComposedGraphQLSchema {
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])
         }
-        guard case .package(let checkedDocument, let endpoint)? = delegation else {
+        guard case .package(let checkedDocument, let endpoint, _)? = delegation else {
             throw GraphQLToolkitError.internalFailure(
                 detail: "The gate pre-pass did not check the feed \(feed.responseKey).")
         }
