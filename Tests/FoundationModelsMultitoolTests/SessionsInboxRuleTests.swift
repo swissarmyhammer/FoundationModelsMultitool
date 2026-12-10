@@ -159,10 +159,10 @@ struct SessionsInboxRuleTests {
         #expect(inbox.isReadOnly && inbox.facts == [.read])
     }
 
-    @Test("updateMessage keeps read inbox as a change: it marks messages read")
-    func theMarkOfAMessageIsAChange() throws {
+    @Test("updateMessage keeps read inbox as a change, which also reads: it marks messages read and gives them")
+    func theMarkOfAMessageIsAReadAndAChange() throws {
         let operations = try #require(SessionsGraph.endpointFieldMarks["Mutation.updateMessage"]).operations
 
-        #expect(operations.map(\.facts) == [[.change]])
+        #expect(operations.map(\.facts) == [[.read, .change]])
     }
 }

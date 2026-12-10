@@ -417,6 +417,20 @@ struct GraphQLFieldMarksCoverageTests {
         #expect(Set(facts ?? []) == [Substring(OperationFact.read.rawValue), Substring(OperationFact.change.rawValue)])
     }
 
+    @Test("the share below a session has the fact network")
+    func theShareBelowASessionUsesTheNetwork() async {
+        let check = ComposedGraphQLPrePassTests.RecordingCheck()
+
+        _ = await GraphQLGate.check(
+            query: #"{ session(id: "s") { share { url } } }"#, variables: [:], operationName: nil,
+            endpoint: Self.endpoint(.sessions).endpoint, viewer: nil, checks: [check])
+
+        #expect(
+            check.works.flatMap(\.operations).contains { operation in
+                operation.op == ShowShare.opString && operation.facts.contains(.network)
+            })
+    }
+
     @Test("an edit of the url of an MCP server has the fact network")
     func anEditThatContactsAServerHasNetwork() async {
         let document = #"mutation { updateMCPServer(input: { id: "a", url: "https://a.test" }) { id } }"#
