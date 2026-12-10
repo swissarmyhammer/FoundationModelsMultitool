@@ -47,33 +47,36 @@ struct GraphQLFieldMarksCoverageTests {
     /// The name of each temporary folder of a test.
     private static let testDirectoryName = "GraphQLFieldMarksCoverageTests"
 
-    /// Gives the endpoint of a group, and the marks of the group: the marks of
-    /// its catalog group, or of the endpoint for `sessions`.
+    /// Gives the endpoint of a group, the marks of the group (the marks of its
+    /// catalog group, or of the endpoint for `sessions`), and its catalog
+    /// group.
     ///
     /// - Parameter group: The group.
-    /// - Returns: The endpoint and the marks.
-    private static func endpoint(_ group: Group) -> (endpoint: any GraphQLEndpoint, marks: GraphQLFieldMarks) {
+    /// - Returns: The endpoint, the marks and the catalog group.
+    private static func endpoint(
+        _ group: Group
+    ) -> (endpoint: any GraphQLEndpoint, marks: GraphQLFieldMarks, catalogGroup: GraphQLCatalogGroup) {
         switch group {
         case .sessions:
             let sessions = SessionsGraph.endpoint(of: InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) }))
-            return (sessions, sessions.fieldMarks)
+            return (sessions, sessions.fieldMarks, sessions.catalogGroup)
         case .mcpServers:
             let servers = MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage()))
-            return (servers, servers.catalogGroup.fieldMarks)
+            return (servers, servers.catalogGroup.fieldMarks, servers.catalogGroup)
         case .files:
             let files = FilesGraphTests.Setup().graph
-            return (files, files.catalogGroup.fieldMarks)
+            return (files, files.catalogGroup.fieldMarks, files.catalogGroup)
         case .snapshots:
             let snapshots = SnapshotsGraph(
                 store: SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: testDirectoryName)),
                 sessionKey: { _ in nil })
-            return (snapshots, snapshots.catalogGroup.fieldMarks)
+            return (snapshots, snapshots.catalogGroup.fieldMarks, snapshots.catalogGroup)
         case .git:
             let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName), deniedPaths: .none)
-            return (git, git.catalogGroup.fieldMarks)
+            return (git, git.catalogGroup.fieldMarks, git.catalogGroup)
         case .environment:
             let environment = EnvironmentGraph()
-            return (environment, environment.catalogGroup.fieldMarks)
+            return (environment, environment.catalogGroup.fieldMarks, environment.catalogGroup)
         }
     }
 
@@ -99,7 +102,7 @@ struct GraphQLFieldMarksCoverageTests {
     /// table of the marks (``rootFieldMarks``) checks each root field too.
     @Test("each feed of each group has a mark", arguments: Group.allCases)
     func eachFeedHasAMark(_ group: Group) throws {
-        let (endpoint, marks) = Self.endpoint(group)
+        let (endpoint, marks, _) = Self.endpoint(group)
 
         let unmarked = try Self.rootFields(of: endpoint, roots: ["Subscription"]).filter { marks[$0] == nil }
 
@@ -130,6 +133,89 @@ struct GraphQLFieldMarksCoverageTests {
         let servers = MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage()))
 
         #expect(servers.catalogGroup.fieldMarks == servers.fieldMarks)
+    }
+
+    // MARK: - What a model may change in each group
+
+    /// The end of a line of a mutation that a model and a child run can
+    /// change (`GraphQLCatalogGroupConformance.modelChanges(of:)`).
+    private static let openToEachRun = "; a child run can too."
+
+    /// Gives the line of `GraphQLCatalogGroupConformance.modelChanges(of:)`
+    /// for a mutation that a model and a child run can change.
+    ///
+    /// - Parameters:
+    ///   - field: The name of the mutation, for example `addFile`.
+    ///   - group: The group.
+    ///   - operations: The op strings of the operations of the mark, the main
+    ///     operation first.
+    /// - Returns: The line.
+    private static func openChange(_ field: String, in group: Group, _ operations: String) -> String {
+        "A model may change Mutation.\(field) in the group \(group.rawValue) (\(operations))\(openToEachRun)"
+    }
+
+    /// Gives the one line of a group with no mutation that is open to a model.
+    ///
+    /// - Parameter group: The group.
+    /// - Returns: The line.
+    private static func noChange(in group: Group) -> String {
+        "No mutation of the group \(group.rawValue) is open to a model."
+    }
+
+    /// What a model may change in each group: the behavior of `main` before
+    /// 2026-12-09, when a model and a child run could run each mutation of
+    /// each group through `graphql` (/tmp/sah-shared/model-change-rule.md).
+    static let modelChanges: [Group: [String]] = [
+        .files: [
+            openChange("addFile", in: .files, "write file"), openChange("addFolder", in: .files, "write file"),
+            openChange("patchFiles", in: .files, "edit file"), openChange("removeFile", in: .files, "trash file"),
+            openChange("removeFolder", in: .files, "trash file"), openChange("trashFile", in: .files, "trash file"),
+            openChange("updateFile", in: .files, "edit file"),
+        ],
+        .snapshots: [
+            openChange("rollbackSnapshot", in: .snapshots, "rollback snapshot"),
+            openChange("rollbackTimeline", in: .snapshots, "rollback snapshot"),
+            openChange("takeSnapshot", in: .snapshots, "take snapshot"),
+        ],
+        .sessions: [
+            openChange("addSession", in: .sessions, "add session"),
+            openChange("addShare", in: .sessions, "add share"),
+            openChange("continueExternalSession", in: .sessions, "continue external session"),
+            openChange("emptyTrash", in: .sessions, "empty trash"),
+            openChange("forkSession", in: .sessions, "fork session"),
+            openChange("rebuildExternalSessionIndex", in: .sessions, "rebuild external session index"),
+            openChange("removeShare", in: .sessions, "remove share"),
+            openChange("replyMessage", in: .sessions, "reply message"),
+            openChange("restoreSession", in: .sessions, "restore session"),
+            openChange("sendMessage", in: .sessions, "send message"),
+            openChange("startSession", in: .sessions, "add session"),
+            openChange("tagSession", in: .sessions, "tag session"),
+            openChange("trashSession", in: .sessions, "trash session"),
+            openChange("untagSession", in: .sessions, "untag session"),
+            openChange("updateMessage", in: .sessions, "read inbox"),
+            openChange("updateSession", in: .sessions, "edit session, tag session, untag session"),
+            openChange("updateShare", in: .sessions, "edit share"),
+        ],
+        .mcpServers: [
+            openChange("addMCPServer", in: .mcpServers, "add mcp server"),
+            openChange("emptyTrash", in: .mcpServers, "empty trash"),
+            openChange("restoreMCPServer", in: .mcpServers, "restore mcp server"),
+            openChange("trashMCPServer", in: .mcpServers, "trash mcp server"),
+            openChange(
+                "updateMCPServer", in: .mcpServers,
+                "edit mcp server, enable mcp server, disable mcp server, tag mcp server, untag mcp server"),
+        ],
+        .git: [noChange(in: .git)],
+        .environment: [noChange(in: .environment)],
+    ]
+
+    @Test(
+        "a model and a child run may change each mutation of each group, as before 2026-12-09",
+        arguments: Group.allCases)
+    func whatAModelMayChange(_ group: Group) {
+        let catalogGroup = Self.endpoint(group).catalogGroup
+
+        #expect(GraphQLCatalogGroupConformance.modelChanges(of: catalogGroup) == Self.modelChanges[group])
     }
 
     // MARK: - The operations and the facts of each root field
@@ -357,7 +443,7 @@ struct GraphQLFieldMarksCoverageTests {
 
         let denial = await GraphQLGate.check(
             query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil, checks: [],
-            refusesUnknownCaller: false, nameHints: [:])
+            isChildRun: false, refusesUnknownCaller: false, nameHints: [:])
 
         #expect(denial == nil, "denial: \(String(describing: denial))")
     }
@@ -388,7 +474,7 @@ struct GraphQLFieldMarksCoverageTests {
     private static func work(of document: String, in group: Group) async -> GraphQLFieldDenial? {
         await GraphQLGate.check(
             query: document, variables: [:], operationName: nil, endpoint: endpoint(group).endpoint, viewer: nil,
-            checks: [EchoingCheck()], refusesUnknownCaller: false, nameHints: [:])
+            checks: [EchoingCheck()], isChildRun: false, refusesUnknownCaller: false, nameHints: [:])
     }
 
     @Test(

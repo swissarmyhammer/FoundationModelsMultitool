@@ -129,10 +129,13 @@ struct ComposedGraphQLPrePassTests {
     /// The marks of the `notes` package: each mutation and the feed `changes` run an operation, `pinNote` only a
     /// person can select, and `addNote` a child run cannot select.
     static let marks = GraphQLFieldMarks([
-        "Mutation.trashNote": GraphQLFieldMark(operations: [CompositionMarks.trashNote]),
-        "Subscription.changes": GraphQLFieldMark(operations: [CompositionMarks.watchNotes]),
-        "Mutation.pinNote": GraphQLFieldMark(operations: [CompositionMarks.pinNote], personOnly: true),
-        "Mutation.addNote": GraphQLFieldMark(operations: [CompositionMarks.addNote], parentOnly: true),
+        "Mutation.trashNote": GraphQLFieldMark(
+            operations: [CompositionMarks.trashNote], parentOnly: false, personOnly: false),
+        "Subscription.changes": GraphQLFieldMark.query(operations: [CompositionMarks.watchNotes]),
+        "Mutation.pinNote": GraphQLFieldMark(
+            operations: [CompositionMarks.pinNote], parentOnly: false, personOnly: true),
+        "Mutation.addNote": GraphQLFieldMark(
+            operations: [CompositionMarks.addNote], parentOnly: true, personOnly: false),
     ])
 
     /// The probe of the case.

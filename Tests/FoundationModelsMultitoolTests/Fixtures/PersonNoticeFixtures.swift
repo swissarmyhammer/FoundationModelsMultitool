@@ -40,7 +40,8 @@ extension KeepingNoticeSink {
     static func withSession<Result>(_ body: (KeepingNoticeSink) async throws -> Result) async throws -> Result {
         let sink = KeepingNoticeSink()
         let site = MountSite(
-            sessionID: ULID(), runPlane: RunPlane(), sink: RecordingEventSink(), personNoticeSink: sink)
+            sessionID: ULID(), runPlane: RunPlane(userPresence: .interactive), sink: RecordingEventSink(),
+            personNoticeSink: sink)
         let box = CapturedContextBox()
         let mounted = try #require(
             ToolMounting.makeWrapped(tool: ContextCaptureTool(box: box), site: site, configuration: .synchronous)

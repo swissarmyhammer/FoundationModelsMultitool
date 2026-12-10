@@ -183,7 +183,7 @@ struct PackageDoorGateTests {
         let document = denial.document(field: probe.field, selection: probe.selection)
         return try await GraphQLGate.check(
             query: document.query, variables: [:], operationName: document.operationName, endpoint: probe.endpoint,
-            viewer: denial.viewer, checks: [], refusesUnknownCaller: true, nameHints: [:]
+            viewer: denial.viewer, checks: [], isChildRun: false, refusesUnknownCaller: true, nameHints: [:]
         )?.responseJSON()
     }
 
@@ -303,7 +303,7 @@ struct PackageDoorGateTests {
     {
         try await GraphQLGate.check(
             query: document.query, variables: [:], operationName: document.operationName, endpoint: endpoint,
-            viewer: .testClient, checks: [], refusesUnknownCaller: true, nameHints: [:]
+            viewer: .testClient, checks: [], isChildRun: false, refusesUnknownCaller: true, nameHints: [:]
         )?.responseJSON()
     }
 

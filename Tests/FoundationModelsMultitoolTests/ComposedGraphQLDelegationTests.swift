@@ -591,7 +591,8 @@ struct ComposedGraphQLDelegationTests {
     @Test("the tool context of the call reaches the package resolver")
     func toolContextReachesThePackageResolver() async throws {
         let context = ToolContext(
-            sessionID: ULID(), runPlane: RunPlane(), sink: RecordingEventSink(), tool: "graphql", op: "graphql",
+            sessionID: ULID(), runPlane: RunPlane(userPresence: .interactive), sink: RecordingEventSink(),
+            tool: "graphql", op: "graphql",
             completionToken: ToolContext.makeCompletionToken(), isCancelled: { false })
         _ = try await ToolContext.$current.withValue(context) {
             try await run("{ notes { list(first: 1) { items { id } } } }")

@@ -356,7 +356,8 @@ struct ShellStoreSharingTests {
         for name in ["a", "b"] {
             let folder = root.appendingPathComponent(name, isDirectory: true)
             let context = ToolContext(
-                sessionID: ULID(), runPlane: RunPlane(), sink: RecordingEventSink(), tool: "test", op: "test",
+                sessionID: ULID(), runPlane: RunPlane(userPresence: .interactive), sink: RecordingEventSink(),
+                tool: "test", op: "test",
                 completionToken: ToolContext.makeCompletionToken(), isCancelled: { false }, toolOutputFolder: folder)
             let token = try await ToolContext.$current.withValue(context) {
                 try await Self.run("echo \(name)", with: runner)

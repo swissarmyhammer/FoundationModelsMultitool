@@ -237,7 +237,7 @@ struct GroupNameHintsTests {
         let denial = await GraphQLGate.check(
             query: #"mutation { sessions { trash(input: {id: "\#(setup.id)"}) { id } } }"#, variables: [:],
             operationName: "Missing", endpoint: composed, viewer: Self.clientViewer, checks: [],
-            refusesUnknownCaller: true,
+            isChildRun: false, refusesUnknownCaller: true,
             nameHints: GraphQLCatalogGroup.composedNameHints(of: [setup.package.catalogGroup]))
 
         #expect(denial?.code == GraphQLFieldDenial.cannotCheckCode)
@@ -250,7 +250,7 @@ struct GroupNameHintsTests {
 
         let denial = await GraphQLGate.check(
             query: "mutation { sessions { trash(", variables: [:], operationName: nil, endpoint: composed,
-            viewer: Self.clientViewer, checks: [], refusesUnknownCaller: true,
+            viewer: Self.clientViewer, checks: [], isChildRun: false, refusesUnknownCaller: true,
             nameHints: GraphQLCatalogGroup.composedNameHints(of: [setup.package.catalogGroup]))
 
         #expect(denial?.code == GraphQLToolkitError.graphQLParseFailed(detail: "").code)
