@@ -279,7 +279,25 @@ struct SessionsPayloadReader: Sendable {
         if let op = OperationResolver.explicitOpString(of: Self.object(of: fields)) {
             return opString(named: op)
         }
-        return (try? tool.operation(for: Self.payload(of: fields)))?.opString
+        return resolvedOpString(of: Self.payload(of: fields))
+    }
+
+    /// The op string of the operation that the resolver of Extras gives for a
+    /// payload. An operation that is in GraphQL only is not in the model view,
+    /// so the resolver refuses it with its op string; a host still runs it with
+    /// `perform`, and the rules of this file hold for it too.
+    ///
+    /// - Parameter payload: The payload.
+    /// - Returns: The op string, or `nil` when the payload names no operation.
+    private func resolvedOpString(of payload: GeneratedContent) -> String? {
+        do throws(OperationError) {
+            return try tool.operation(for: payload).opString
+        } catch {
+            guard case .graphQLOnlyOperation(let opString, _) = error else {
+                return nil
+            }
+            return opString
+        }
     }
 
     /// The op string of the operation that an op names.
@@ -304,8 +322,7 @@ struct SessionsPayloadReader: Sendable {
         return names.lazy
             .compactMap { name in
                 Self.aliasedOpString(of: name)
-                    ?? (try? tool.operation(for: Self.payload(of: [OperationKeys.opFieldName: GeneratedContent(name)])))?
-                    .opString
+                    ?? resolvedOpString(of: Self.payload(of: [OperationKeys.opFieldName: GeneratedContent(name)]))
             }
             .first
     }
