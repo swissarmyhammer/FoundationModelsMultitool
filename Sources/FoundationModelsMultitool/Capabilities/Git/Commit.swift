@@ -38,6 +38,7 @@
 
 import Foundation
 import FoundationModels
+import libgit2
 import FoundationModelsExtras
 
 /// The arguments of `tools.git.commit`: the ref of the commit to show, the
@@ -248,7 +249,14 @@ extension Commit {
         context.repository.flatMap { location in
             GitContext.read(at: ref, in: location, failedDescription: Self.failedCommitDescription) {
                 repository throws(LibGit2Error) in
-                try repository.commitDetail(forRevision: ref)
+                // The result tells of each file whether the commit changed it, and counts the changed lines.
+                if let commit = try repository.commit(forRevision: ref) {
+                    defer { git_commit_free(commit) }
+                    try repository.noteReads(
+                        ofCommit: commit, limitedTo: nil,
+                        omitting: context.deniedPathCheck(below: location.workDirectory))
+                }
+                return try repository.commitDetail(forRevision: ref)
             }
             .map { detail in
                 // The check reads the paths of the repository, before the root
@@ -257,10 +265,6 @@ extension Commit {
                 let openFiles = context.deniedPathCheck(below: location.workDirectory).map { isDenied in
                     detail.files.filter { stat in ![stat.path, stat.oldPath].compactMap(\.self).contains(where: isDenied) }
                 } ?? detail.files
-                // The result names each file and counts its changed lines, which depend on its content.
-                ReadReach.note(
-                    openFiles.flatMap { stat in [stat.path, stat.oldPath].compactMap(\.self) }
-                        .map { path in location.workDirectory.appendingPathComponent(path).path(percentEncoded: false) })
                 return (detail, openFiles.compactMap { stat in Self.file(of: stat, in: location) })
             }
         }

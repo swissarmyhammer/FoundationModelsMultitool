@@ -50,7 +50,10 @@ extension ListSnapshots {
     /// - Throws: `CancellationError` when the call is cancelled.
     func call(arguments: ListSnapshotsArguments) async throws -> ListSnapshotsResult {
         try await context.perform { [context] store, sessionKey, owner in
-            await context.modelCheckpoints(try await store.checkpoints(sessionKey: sessionKey, owner: owner))
+            let checkpoints = try await store.checkpoints(sessionKey: sessionKey, owner: owner)
+            // Each record names the files that changed.
+            await store.noteReadsOfTimeline(sessionKey: sessionKey)
+            return await context.modelCheckpoints(checkpoints)
         }.resolve(corrective: ListSnapshotsResult.corrective, then: Self.result(of:))
     }
 

@@ -272,11 +272,12 @@ struct SnapshotsGraphResolver: Sendable {
             throw GraphQLToolkitError.notFound(kind: Self.sessionKind, id: sessionId)
         }
         let owner = await liveOwner(of: sessionId)
+        // Before the change, so that a denied change does not occur.
+        try await store.requireReadsOfTimeline(sessionKey: key)
         do {
             guard let checkpoint = try await change(key, owner) else {
                 return nil
             }
-            await store.noteReads(of: checkpoint.files, sessionKey: key)
             return SnapshotsGraphSnapshot(
                 checkpoint, sessionId: sessionId, sessionKey: key, owner: await hostOwner(of: checkpoint.owner))
         } catch {
@@ -393,8 +394,6 @@ struct SnapshotsGraphResolver: Sendable {
     private func storedTimeline(of sessionId: String, key: String) async throws -> [SnapshotsGraphSnapshot]? {
         do {
             let checkpoints = try await store.timelineCheckpoints(sessionKey: key)
-            // Each snapshot names the files that changed, and a filter can select by them.
-            await store.noteReads(of: checkpoints.flatMap(\.files), sessionKey: key)
             // A timeline has many snapshots of few owners.
             var owners: [String: ToolkitID] = [:]
             for storeOwner in Set(checkpoints.map(\.owner)) {
@@ -457,7 +456,8 @@ struct SnapshotsGraphAPI: API {
                                 + "'rollback to <index>', 'pending', or 'changed while closed'.")
                     Field("toolCallId", at: \.toolCallId)
                         .description("The tool call that took the snapshot, or null when no tool call took it.")
-                    Field("files", at: \.files).description("The files that the snapshot changed.")
+                    Field("files", at: SnapshotsGraphSnapshot.changedFiles)
+                        .description("The files that the snapshot changed.")
                     Field("at", at: \.at).description("The time of the snapshot.")
                     Field("owner", at: \.owner)
                         .description(

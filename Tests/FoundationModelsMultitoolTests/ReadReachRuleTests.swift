@@ -47,24 +47,33 @@ struct ReadReachRuleTests {
     /// The session key of the snapshots of a case.
     private static let sessionKey = "read-reach"
 
-    /// A repository with one commit of the two files, and a new version of
-    /// each file in the work folder.
+    /// A repository with commits of the two files, and a new version of one or
+    /// of each file in the work folder.
     struct Fixture {
         /// The repository. It removes its folder when it goes.
         let repository: TemporaryGitRepository
 
-        /// Makes the repository.
+        /// Makes the repository: two commits of each file, then a third
+        /// version in the work folder. With no change of the secret, the last
+        /// commit and the work folder change only the open file.
         ///
+        /// - Parameter changingSecret: Whether the second commit and the work
+        ///   folder change the file in the denied folder. The default is
+        ///   `true`.
         /// - Throws: An error when a write or a commit fails.
-        init() throws {
+        init(changingSecret: Bool = true) throws {
             repository = try TemporaryGitRepository()
-            for version in ["one", "two"] {
-                try repository.write("\(ReadReachRuleTests.secretMark) \(version)\n", to: secretFile)
+            let write = { (version: String, repository: TemporaryGitRepository, isFirst: Bool) in
+                if isFirst || changingSecret {
+                    try repository.write("\(ReadReachRuleTests.secretMark) \(version)\n", to: secretFile)
+                }
                 try repository.write("\(ReadReachRuleTests.openMark) \(version)\n", to: openFile)
-                try repository.commit(message: version)
             }
-            try repository.write("\(ReadReachRuleTests.secretMark) three\n", to: secretFile)
-            try repository.write("\(ReadReachRuleTests.openMark) three\n", to: openFile)
+            try write("one", repository, true)
+            try repository.commit(message: "one")
+            try write("two", repository, false)
+            try repository.commit(message: "two")
+            try write("three", repository, false)
         }
 
         /// The work folder.
@@ -243,34 +252,203 @@ struct ReadReachRuleTests {
         #expect(!response.contains(Self.secretMark), "response: \(response)")
     }
 
+    /// The documents whose result tells whether a file of the denied folder
+    /// changed, also when it did not.
+    static let changeDocuments = [
+        #"{ git { status { isClean } } }"#,
+        #"{ files { diffs { path } } }"#,
+        #"{ git { commit(ref: "HEAD") { files { total } } } }"#,
+        #"{ git { commit(ref: "HEAD") { diff } } }"#,
+        #"{ git { changes(range: "HEAD~1..HEAD") { files { items { path } } } } }"#,
+    ]
+
+    @Test(
+        "a folder rule denies a read of the changes also when no file of the folder changed",
+        arguments: changeDocuments)
+    func theRefusalDoesNotTellWhetherTheFileChanged(_ document: String) async throws {
+        let fixture = try Fixture(changingSecret: false)
+
+        let response = try await fixture.graphQL(document, under: fixture.rule(on: Self.secretsFolder))
+
+        #expect(response.contains(PersonRule.deniedCode), "response: \(response)")
+    }
+
+    @Test("a folder rule denies the diffs that read a file of the folder through a link")
+    func aFolderRuleDeniesTheDiffThroughALink() async throws {
+        let fixture = try Fixture(changingSecret: false)
+        // Git does not list the target, so only the link names it.
+        let folder = "private"
+        try fixture.repository.write("\(folder)/\n", to: ".gitignore")
+        try fixture.repository.write("\(Self.secretMark) token\n", to: "\(folder)/token")
+        try FileManager.default.createSymbolicLink(
+            atPath: fixture.root.appendingPathComponent("\(Self.openFolder)/link").path(percentEncoded: false),
+            withDestinationPath: "../\(folder)/token")
+
+        let response = try await fixture.graphQL("{ files { diffs { path diff } } }", under: fixture.rule(on: folder))
+
+        #expect(response.contains(PersonRule.deniedCode), "response: \(response)")
+        #expect(!response.contains(Self.secretMark), "response: \(response)")
+    }
+
+    @Test("a folder rule denies the size of a listed file of the folder")
+    func aFolderRuleDeniesTheSize() async throws {
+        let fixture = try Fixture()
+
+        let response = try await fixture.graphQL(
+            #"{ files { list(filter: "under:secrets") { items { path size } } } }"#,
+            under: fixture.rule(on: Self.secretsFolder))
+
+        #expect(response.contains(PersonRule.deniedCode), "response: \(response)")
+    }
+
+    @Test("a rule on a folder lets the diff of a file outside it run")
+    func theDiffOfAnOpenFileRuns() async throws {
+        let fixture = try Fixture()
+
+        let response = try await fixture.graphQL(
+            #"{ files { diff(path: "docs/plain.txt") { diff } } }"#, under: fixture.rule(on: Self.secretsFolder))
+
+        #expect(response.contains(Self.openMark), "response: \(response)")
+    }
+
+    /// A snapshot store with an open session on the work folder of a fixture.
+    struct Snapshots {
+        /// The store.
+        let store = SnapshotStore(
+            directory: TestSupport.makeTemporaryDirectory(named: ReadReachRuleTests.testDirectoryName))
+
+        /// The session that a test binds for a call.
+        let session: HookSession
+
+        /// The fixture.
+        let fixture: Fixture
+
+        /// Opens the session on the work folder.
+        ///
+        /// - Parameter fixture: The fixture.
+        /// - Throws: An error of the store.
+        init(on fixture: Fixture) async throws {
+            self.fixture = fixture
+            session = HookSession(
+                sessionID: "session-\(ReadReachRuleTests.sessionKey)", sessionKey: ReadReachRuleTests.sessionKey,
+                parentSessionID: nil, workingDirectory: fixture.root,
+                dataDirectory: TestSupport.makeTemporaryDirectory(named: ReadReachRuleTests.testDirectoryName))
+            try await store.open(
+                sessionKey: ReadReachRuleTests.sessionKey, owner: session.sessionID, workingDirectory: fixture.root)
+        }
+
+        /// Writes a new version of the secret and takes a checkpoint of it.
+        ///
+        /// - Throws: An error of the write or of the store.
+        func takeAChangeOfTheSecret() async throws {
+            try fixture.repository.write("\(ReadReachRuleTests.secretMark) four\n", to: ReadReachRuleTests.secretFile)
+            _ = try await store.take(
+                sessionKey: ReadReachRuleTests.sessionKey, owner: session.sessionID, trigger: .manual(label: nil))
+        }
+
+        /// The number of checkpoints of the session.
+        ///
+        /// - Returns: The number.
+        /// - Throws: An error of the store.
+        func checkpointCount() async throws -> Int {
+            try await store.timelineCheckpoints(sessionKey: ReadReachRuleTests.sessionKey).count
+        }
+
+        /// Runs one call in a snippet of the session under a rule on the
+        /// denied folder.
+        ///
+        /// - Parameter call: The call.
+        /// - Returns: The output.
+        /// - Throws: An error of the build or of the snippet.
+        func snippet(_ call: String) async throws -> String {
+            let registry = try MultiTool.Builder(mode: .open)
+                .withCapability(SnapshotsCapability(store: store))
+                .withInnerCallCheck(fixture.rule(on: ReadReachRuleTests.secretsFolder).check)
+                .buildRegistry()
+            return try await HookSession.$current.withValue(session) {
+                try await MultiTool(registry: registry)
+                    .call(
+                        arguments: RunCodeArguments(
+                            code: "try { return JSON.stringify(await \(call)); } catch (error) { return String(error); }"))
+            }
+        }
+
+        /// Runs one document of the group `snapshots` under a rule on the
+        /// denied folder.
+        ///
+        /// - Parameter document: The document.
+        /// - Returns: The response.
+        /// - Throws: An error of the build or of the call.
+        func graphQL(_ document: String) async throws -> String {
+            let registry = try MultiTool.Builder(mode: .open)
+                .withCapability(SnapshotsCapability(store: store, sessionKey: { _ in ReadReachRuleTests.sessionKey }))
+                .withGraphQLFieldChecks([fixture.rule(on: ReadReachRuleTests.secretsFolder).fieldCheck])
+                .buildRegistry()
+            return try await Fixture.call(document, of: registry)
+        }
+
+        /// The document that reads some fields of the first checkpoint.
+        ///
+        /// - Parameter fields: The fields.
+        /// - Returns: The document.
+        func showFirst(_ fields: String) -> String {
+            "{ snapshots { show(id: \"\(session.sessionID):1\") { \(fields) } } }"
+        }
+    }
+
     /// The calls of the snapshots, whose results name the files that changed.
     static let snapshotCalls = ["tools.snapshots.take({})", "tools.snapshots.list({})"]
 
     @Test("a folder rule denies a snapshot call that names a changed file of the folder", arguments: snapshotCalls)
     func aFolderRuleDeniesTheSnapshotCall(_ call: String) async throws {
-        let fixture = try Fixture()
-        let store = SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName))
-        let session = HookSession(
-            sessionID: "session-\(Self.sessionKey)", sessionKey: Self.sessionKey, parentSessionID: nil,
-            workingDirectory: fixture.root,
-            dataDirectory: TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName))
-        try await store.open(sessionKey: Self.sessionKey, owner: session.sessionID, workingDirectory: fixture.root)
-        try fixture.repository.write("\(Self.secretMark) four\n", to: Self.secretFile)
-        if call == Self.snapshotCalls[1] {
-            _ = try await store.take(sessionKey: Self.sessionKey, owner: session.sessionID, trigger: .manual(label: nil))
-        }
-        let registry = try MultiTool.Builder(mode: .open)
-            .withCapability(SnapshotsCapability(store: store))
-            .withInnerCallCheck(fixture.rule(on: Self.secretsFolder).check)
-            .buildRegistry()
+        let snapshots = try await Snapshots(on: try Fixture())
+        try await snapshots.takeAChangeOfTheSecret()
 
-        let output = try await HookSession.$current.withValue(session) {
-            try await MultiTool(registry: registry)
-                .call(
-                    arguments: RunCodeArguments(
-                        code: "try { return JSON.stringify(await \(call)); } catch (error) { return String(error); }"))
-        }
+        let output = try await snapshots.snippet(call)
 
         #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
+    }
+
+    @Test("a denied take of a snapshot takes none")
+    func aDeniedTakeTakesNoSnapshot() async throws {
+        let snapshots = try await Snapshots(on: try Fixture())
+        try snapshots.fixture.repository.write("\(Self.secretMark) four\n", to: Self.secretFile)
+
+        let output = try await snapshots.snippet("tools.snapshots.take({})")
+
+        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
+        #expect(try await snapshots.checkpointCount() == 0)
+    }
+
+    @Test("a denied rollback changes no file")
+    func aDeniedRollbackChangesNoFile() async throws {
+        let snapshots = try await Snapshots(on: try Fixture())
+        try await snapshots.takeAChangeOfTheSecret()
+
+        let output = try await snapshots.snippet("tools.snapshots.rollback({ index: 0 })")
+
+        let secret = snapshots.fixture.root.appendingPathComponent(Self.secretFile)
+        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
+        #expect(try String(contentsOf: secret, encoding: .utf8) == "\(Self.secretMark) four\n")
+    }
+
+    @Test("a folder rule denies the files of a snapshot")
+    func aFolderRuleDeniesTheFilesOfASnapshot() async throws {
+        let snapshots = try await Snapshots(on: try Fixture())
+        try await snapshots.takeAChangeOfTheSecret()
+
+        let response = try await snapshots.graphQL(snapshots.showFirst("files"))
+
+        #expect(response.contains(PersonRule.deniedCode), "response: \(response)")
+    }
+
+    @Test("a rule on a folder lets a read of a snapshot that names no file run")
+    func theIndexOfASnapshotRuns() async throws {
+        let snapshots = try await Snapshots(on: try Fixture())
+        try await snapshots.takeAChangeOfTheSecret()
+
+        let response = try await snapshots.graphQL(snapshots.showFirst("index"))
+
+        #expect(response.contains(#""index":1"#), "response: \(response)")
     }
 }

@@ -180,30 +180,10 @@ extension LibGit2Repository {
         let diff = try firstParentDiff(of: commit, limitedTo: path)
         defer { git_diff_free(diff) }
         try Self.findRenames(in: diff)
-        guard let isOmitted, path != nil else {
-            noteReads(of: Self.keptPaths(of: diff, omitting: isOmitted))
-            return try Self.patchText(of: diff, omitting: isOmitted)
-        }
+        try noteReads(ofCommit: commit, limitedTo: path, omitting: isOmitted)
+        guard let isOmitted, path != nil else { return try Self.patchText(of: diff, omitting: isOmitted) }
         let renamedFromOmitted = try newPathsOfRenames(of: commit, omitting: isOmitted)
-        let isLeftOut = { path in isOmitted(path) || renamedFromOmitted.contains(path) }
-        noteReads(of: Self.keptPaths(of: diff, omitting: isLeftOut))
-        return try Self.patchText(of: diff, omitting: isLeftOut)
-    }
-
-    /// The paths of each delta of a diff that no omitted path names.
-    ///
-    /// - Parameters:
-    ///   - diff: The diff.
-    ///   - isOmitted: Tells if a path relative to the work folder is left out,
-    ///     or `nil` to keep each delta.
-    /// - Returns: The old and the new path of each kept delta.
-    private static func keptPaths(
-        of diff: OpaquePointer, omitting isOmitted: ((_ repositoryPath: String) -> Bool)?
-    ) -> [String] {
-        (0..<git_diff_num_deltas(diff)).flatMap { index in
-            let paths = paths(ofDeltaAt: index, in: diff)
-            return paths.contains { path in isOmitted?(path) ?? false } ? [] : paths
-        }
+        return try Self.patchText(of: diff) { path in isOmitted(path) || renamedFromOmitted.contains(path) }
     }
 
     /// The new path of each rename of a commit, against its first parent,

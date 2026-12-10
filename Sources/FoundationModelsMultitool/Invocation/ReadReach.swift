@@ -148,11 +148,15 @@ final class ReadReach: Sendable {
     }
 
     /// Records files that the running call reaches: it reads their content,
-    /// or its result depends on it.
+    /// or its result depends on it. A path through a symbolic link records
+    /// the file that it goes to as well, because a read follows the link.
     ///
     /// - Parameter paths: The files, each as an absolute path.
     static func note(_ paths: some Sequence<String>) {
-        let all = Array(paths)
+        guard isOpen else {
+            return
+        }
+        let all = withTargets(paths)
         for reach in chain {
             reach.reached.withLock { $0.paths.formUnion(all) }
         }
@@ -172,11 +176,24 @@ final class ReadReach: Sendable {
     /// - Parameter paths: The files, each as an absolute path.
     /// - Throws: The denial of a check, or ``ReadReachRefusal``.
     static func require(_ paths: [String]) async throws {
-        guard !paths.isEmpty else {
+        guard isOpen, !paths.isEmpty else {
             return
         }
+        let all = withTargets(paths).sorted()
         for reach in chain {
-            try await reach.questions.ask(about: paths.sorted())
+            try await reach.questions.ask(about: all)
+        }
+    }
+
+    /// Each path, and the path that it goes to when a part of it is a
+    /// symbolic link (`resolvedPath(_:)`).
+    ///
+    /// - Parameter paths: The paths.
+    /// - Returns: The paths and their targets.
+    private static func withTargets(_ paths: some Sequence<String>) -> Set<String> {
+        paths.reduce(into: Set<String>()) { all, path in
+            all.insert(path)
+            all.insert(resolvedPath(path))
         }
     }
 

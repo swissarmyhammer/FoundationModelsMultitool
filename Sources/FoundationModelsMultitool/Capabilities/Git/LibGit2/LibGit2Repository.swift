@@ -81,6 +81,62 @@ final class LibGit2Repository {
         ReadReach.note(paths.map { path in workDirectory.appendingPathComponent(path).path(percentEncoded: false) })
     }
 
+    /// Records the files of the work folder, for a result that tells of each
+    /// one whether it changed: the listed files, and the files that the
+    /// status names (a removed file is in no listing).
+    ///
+    /// - Parameters:
+    ///   - changed: The paths of the status, relative to the work folder.
+    ///   - isOmitted: Tells if a path is left out of the result, or `nil`.
+    /// - Throws: ``LibGit2Error`` when the files cannot be listed. The result
+    ///   then does not leave the call.
+    func noteReadsOfWorkTree(
+        changed: [String], omitting isOmitted: ((_ repositoryPath: String) -> Bool)?
+    ) throws(LibGit2Error) {
+        guard ReadReach.isOpen else { return }
+        noteReads(of: (try listedFiles() + changed).filter { path in !(isOmitted?(path) ?? false) })
+    }
+
+    /// Records the files of a commit and of its first parent, for a result
+    /// that tells of each one whether the commit changed it.
+    ///
+    /// - Parameters:
+    ///   - commit: The open commit.
+    ///   - path: The path that limits the result, or `nil` for each file.
+    ///   - isOmitted: Tells if a path is left out of the result, or `nil`.
+    /// - Throws: ``LibGit2Error`` when a tree cannot be read.
+    func noteReads(
+        ofCommit commit: OpaquePointer, limitedTo path: String?,
+        omitting isOmitted: ((_ repositoryPath: String) -> Bool)?
+    ) throws(LibGit2Error) {
+        guard ReadReach.isOpen else { return }
+        let tree = try LibGit2.makeHandle { tree in git_commit_tree(&tree, commit) }
+        defer { git_tree_free(tree) }
+        let parentTree = try firstParentTree(of: commit)
+        defer { if let parentTree { git_tree_free(parentTree) } }
+        try noteReads(ofTrees: [parentTree, tree].compactMap(\.self), limitedTo: path, omitting: isOmitted)
+    }
+
+    /// Records each file of some trees.
+    ///
+    /// - Parameters:
+    ///   - trees: The open trees. The caller keeps them.
+    ///   - path: The path that limits the files, or `nil` for each file.
+    ///   - isOmitted: Tells if a path is left out of the result, or `nil`.
+    /// - Throws: ``LibGit2Error`` when a tree cannot be read.
+    func noteReads(
+        ofTrees trees: [OpaquePointer], limitedTo path: String?,
+        omitting isOmitted: ((_ repositoryPath: String) -> Bool)?
+    ) throws(LibGit2Error) {
+        guard ReadReach.isOpen else { return }
+        for tree in trees {
+            // A diff from no tree names each file of the tree.
+            let files = try treeDiff(from: nil, to: tree, limitedTo: path)
+            defer { git_diff_free(files) }
+            noteReads(of: try Self.newPaths(of: files).filter { file in !(isOmitted?(file) ?? false) })
+        }
+    }
+
     /// Opens the index of the repository, runs `body` with it, and frees it.
     ///
     /// Each function of the `LibGit2` layer that reads the index opens it
