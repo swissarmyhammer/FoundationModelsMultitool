@@ -177,6 +177,30 @@ sessions.toolOutput
     add share: Optional. True to put the output of the tool calls in the share. The default is true.
     edit share: Optional. True to put the output of the tool calls in the share, false to leave it out.
 
+ask.max
+  operations: number ask, choose many ask
+  reason: A number ask limits the number, and a choose many ask limits the count of the chosen options.
+  text:
+    number: Optional. The highest number that the user can give.
+    choose many: Optional. The most options that the user can pick: a whole number, 0 or more.
+
+ask.message
+  operations: text ask, number ask, confirm ask, choose ask, choose many ask, form ask
+  text:
+    The question that the user reads.
+
+ask.min
+  operations: number ask, choose many ask
+  reason: A number ask limits the number, and a choose many ask limits the count of the chosen options.
+  text:
+    number: Optional. The lowest number that the user can give.
+    choose many: Optional. The fewest options that the user must pick: a whole number, 0 or more.
+
+ask.options
+  operations: choose ask, choose many ask
+  text:
+    The options that the user picks from: one or more different strings.
+
 files.content
   operations: write file, edit file
   reason: A write makes or replaces the file, and an edit replaces only a file that is there.
