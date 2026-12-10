@@ -2,11 +2,14 @@
 // the terms that the items of that list can match, and names each key that
 // the items give (card ^21b66ym).
 //
-// A term of a text is each part between two backticks. A sigil term names a
-// key (`#<tag>` names `tags`, `^<id>` names `id`, `@<moniker or id>` names a
-// cross reference), a date term names its date key (`after:` and `before:`
-// name `updated`), `is:<key>` and `not:<key>` name their key, and a plain key
-// names itself. A generic form (`<key>:<value>`, `word`) names no key.
+// A term of a text is each part between two backticks. The parser of the
+// metadata registry (`SearchQuery(parsing:timeZone:)`) reads each term, so a
+// term names the key that the parser tests: `#<tag>` names `tags`, `^<id>`
+// names `id`, `after:<date>` names `updated`, `is:<key>` names its key, and
+// `@<moniker or id>` names a cross reference. A placeholder such as `<date>`
+// gets an example value first. A term that the parser reads as one plain word
+// is a key of the list of the keys. A general form of the syntax
+// (`<key>:<value>`, `word`, an operator) names no key.
 //
 // The keys of the items come from real items of each list, made with each
 // optional value, through `searchMetadata` of the registry. No test reads a
@@ -29,17 +32,45 @@ struct ListFilterTermsTests {
     /// an item. No metadata key has this name.
     private static let referenceKey = "@"
 
-    /// The key that the sigil `^` names. Each item has it.
-    private static let idKey = "id"
+    /// The step from one code part of a text to the next: the parts between
+    /// two backticks are each second part.
+    private static let codePartStep = 2
 
-    /// The generic form of a plain word. It names no key.
-    private static let wordForm = "word"
+    /// The example value of a `<date>` placeholder.
+    private static let exampleDate = "2026-01-01"
 
-    /// The date keys that the terms `after:` and `before:` name.
-    private static let updatedTerms: Set<String> = ["after", "before"]
+    /// The example value of each other placeholder.
+    private static let exampleValue = "x"
+
+    /// The forms of the syntax that name no key: the general terms, except
+    /// `^<id>`, and the operators.
+    private static let formsWithNoKey = Set(
+        CatalogListFilter.generalTerms.filter { !$0.hasPrefix("^") } + CatalogListFilter.operators)
+
+    /// The date keys whose terms the syntax names: a list whose items have a
+    /// date for one of these keys names its date terms.
+    private static let syntaxDateKeys: Set<String> = [SearchMetadata.Key.created, SearchMetadata.Key.updated]
+
+    /// The time zone of the parse of a term. A term names a key in each time
+    /// zone, so the zone does not change a result.
+    private static let parseTimeZone = TimeZone.gmt
 
     /// A fixed time for each date of an item.
     private static let fixedDate = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// A term in the prose of a text: a sigil with a value, or a key with a
+    /// value after its `:`. A text must write each term as code.
+    private static var termOutsideCode: Regex<Substring> { /(?:^|\s)[#^@]\S|[A-Za-z]:\S/ }
+
+    /// One key that a term names.
+    struct NamedKey: Hashable {
+        /// The key, in lower case.
+        let key: String
+
+        /// True when the term is a date term of the syntax: `created:`,
+        /// `updated:`, `after:` or `before:`.
+        let isDateTerm: Bool
+    }
 
     /// One list that takes a `filter`.
     enum FilterList: String, CaseIterable, Sendable {
@@ -84,38 +115,40 @@ struct ListFilterTermsTests {
             self == .mcpServerSearch ? [SearchMetadata.Key.trashed] : []
         }
 
-        /// The keys that the items of the list give, in lower case.
+        /// The metadata of the items of the list, with each optional value.
         ///
-        /// - Returns: The keys.
+        /// - Returns: The metadata of each item.
         /// - Throws: What the fixture of the snapshots throws.
-        func itemKeys() async throws -> Set<String> {
+        func itemMetadata() async throws -> [SearchMetadata] {
             switch self {
             case .mcpServers:
-                ListFilterTermsTests.keys(of: ListFilterTermsTests.servers().map { MCPServerMetadata($0) } + [
+                (ListFilterTermsTests.servers().map { MCPServerMetadata($0) } + [
                     MCPServerMetadata(
                         TrashedItem(
                             trashID: "trash-one", item: ListFilterTermsTests.servers()[0], index: 0,
                             trashed: ListFilterTermsTests.fixedDate))
-                ])
+                ]).map(\.searchMetadata)
             case .mcpServerSearch:
-                ListFilterTermsTests.keys(of: ListFilterTermsTests.servers().map { MCPServerMetadata($0) })
+                ListFilterTermsTests.servers().map { MCPServerMetadata($0).searchMetadata }
             case .sessions:
-                ListFilterTermsTests.keys(of: [SearchableSession(ListFilterTermsTests.summary())])
+                [SearchableSession(ListFilterTermsTests.summary()).searchMetadata]
             case .messages:
-                ListFilterTermsTests.keys(of: [ListFilterTermsTests.message()])
+                [ListFilterTermsTests.message().searchMetadata]
             case .snapshots:
-                ListFilterTermsTests.keys(of: try await ListFilterTermsTests.snapshots())
+                try await ListFilterTermsTests.snapshots().map(\.searchMetadata)
             case .files:
-                ListFilterTermsTests.keys(of: [
+                [
                     FilesGraphItemMetadata(
                         FilesGraphFile(path: "Sources/a.swift", kind: .file, url: URL(fileURLWithPath: "/tmp/a.swift")),
-                        folders: ["Sources"])
-                ])
+                        folders: ["Sources"]
+                    ).searchMetadata
+                ]
             case .fileSearch:
-                ListFilterTermsTests.keys(of: [
+                [
                     FilesGraphSearchHitMetadata(
-                        .line(GrepMatch(file: "Sources/a.swift", line: 1, text: "let a = 1", isMatch: true)))
-                ])
+                        .line(GrepMatch(file: "Sources/a.swift", line: 1, text: "let a = 1", isMatch: true))
+                    ).searchMetadata
+                ]
             }
         }
     }
@@ -123,10 +156,11 @@ struct ListFilterTermsTests {
     // MARK: - Tests
 
     /// Each term that the text of a filter names is a key that the items of
-    /// its list give.
+    /// its list give, and not a key that the list refuses.
     @Test("each term of the filter text is a key of the items", arguments: FilterList.allCases)
     func eachNamedTermIsAKeyOfTheItems(list: FilterList) async throws {
-        let unmatched = Self.namedKeys(in: list.text).subtracting(try await list.itemKeys())
+        let usable = Self.keys(of: try await list.itemMetadata()).subtracting(list.refusedKeys)
+        let unmatched = try Self.namedKeys(in: list.text).map(\.key).filter { !usable.contains($0) }
         #expect(unmatched.isEmpty, "\(list.rawValue) names terms that no item can match: \(unmatched.sorted())")
     }
 
@@ -134,50 +168,121 @@ struct ListFilterTermsTests {
     /// except a key that the list refuses.
     @Test("the filter text names each key of the items", arguments: FilterList.allCases)
     func eachKeyOfTheItemsIsNamed(list: FilterList) async throws {
-        let unnamed = try await list.itemKeys().subtracting(list.refusedKeys).subtracting(Self.namedKeys(in: list.text))
+        let named = Set(try Self.namedKeys(in: list.text).map(\.key))
+        let unnamed = Self.keys(of: try await list.itemMetadata()).subtracting(list.refusedKeys).subtracting(named)
         #expect(unnamed.isEmpty, "\(list.rawValue) leaves out the keys: \(unnamed.sorted())")
+    }
+
+    /// The text of a filter names the date terms of each `created` and
+    /// `updated` key whose items have a date there.
+    @Test("the filter text names the date terms of the date keys of the items", arguments: FilterList.allCases)
+    func eachDateKeyHasItsDateTerms(list: FilterList) async throws {
+        let dateKeys = Self.dateKeys(of: try await list.itemMetadata()).intersection(Self.syntaxDateKeys)
+        let dateTermKeys = Set(try Self.namedKeys(in: list.text).filter(\.isDateTerm).map(\.key))
+        #expect(dateKeys.isSubset(of: dateTermKeys), "\(list.rawValue) has no date terms for \(dateKeys.sorted())")
+    }
+
+    /// The text of a filter has the date rule exactly when the items of its
+    /// list have a date.
+    @Test("the filter text has the date rule when the items have a date", arguments: FilterList.allCases)
+    func theDateRuleFollowsTheDatesOfTheItems(list: FilterList) async throws {
+        let hasDate = !Self.dateKeys(of: try await list.itemMetadata()).isEmpty
+        #expect(list.text.contains(CatalogListFilter.dateRule) == hasDate)
+    }
+
+    /// The text of a filter writes each term as code, so that the tests above
+    /// read each term.
+    @Test("the filter text has no term outside code", arguments: FilterList.allCases)
+    func eachTermIsCode(list: FilterList) {
+        #expect(Self.prose(of: list.text).firstMatch(of: Self.termOutsideCode) == nil)
+    }
+
+    /// Each term, operator and rule that `CatalogListFilter` writes is a part
+    /// of `SearchQuery.syntaxSummary` of the metadata registry, word for word.
+    @Test("each part of the syntax text is a part of the syntax summary of the registry")
+    func eachPartIsInTheSyntaxSummary() {
+        let terms =
+            CatalogListFilter.generalTerms + CatalogListFilter.operators
+            + CatalogListFilter.keyTerms.flatMap(\.value)
+        let parts =
+            terms.map { "`\($0)`" }
+            + [CatalogListFilter.spaceRule, CatalogListFilter.dateRule, CatalogListFilter.tagRule]
+        let missing = parts.filter { !FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary.contains($0) }
+        #expect(missing.isEmpty, "not in the syntax summary: \(missing)")
     }
 
     /// The text of the messages filter names `sentAt:`, and not `#<tag>` or
     /// `created:` (the example of the card).
     @Test("the messages filter text names sentAt and no tag or created term")
-    func theMessagesFilterTextNamesSentAt() {
-        let named = Self.namedKeys(in: FilterList.messages.text)
-        #expect(named.contains("sentat") && !named.contains(SearchMetadata.Key.tags)
-            && !named.contains(SearchMetadata.Key.created))
+    func theMessagesFilterTextNamesSentAt() throws {
+        let named = Set(try Self.namedKeys(in: FilterList.messages.text).map(\.key))
+        #expect(
+            named.contains(SessionsGraphMessage.FieldName.sentAt.lowercased())
+                && !named.contains(SearchMetadata.Key.tags) && !named.contains(SearchMetadata.Key.created))
     }
 
     // MARK: - The terms of a text
 
-    /// The keys that a text names: one for each term between two backticks
-    /// that names a key.
+    /// The code parts of a text: each part between two backticks.
     ///
     /// - Parameter text: The text of a filter.
-    /// - Returns: The keys, in lower case.
-    static func namedKeys(in text: String) -> Set<String> {
+    /// - Returns: The code parts.
+    static func codeParts(of text: String) -> [String] {
         let parts = text.split(separator: "`", omittingEmptySubsequences: false)
-        let terms = parts.indices.filter { $0 % 2 == 1 }.map { String(parts[$0]) }
-        return Set(terms.compactMap(key(of:)))
+        return stride(from: 1, to: parts.count, by: codePartStep).map { String(parts[$0]) }
     }
 
-    /// The key that one term names.
+    /// The prose of a text: each part that is not between two backticks.
+    ///
+    /// - Parameter text: The text of a filter.
+    /// - Returns: The prose, with a space in the place of each code part.
+    static func prose(of text: String) -> String {
+        let parts = text.split(separator: "`", omittingEmptySubsequences: false)
+        return stride(from: 0, to: parts.count, by: codePartStep).map { String(parts[$0]) }.joined(separator: " ")
+    }
+
+    /// The keys that a text names: one for each code part that names a key.
+    ///
+    /// - Parameter text: The text of a filter.
+    /// - Returns: The keys.
+    /// - Throws: `SearchQueryError` for a code part that does not parse.
+    static func namedKeys(in text: String) throws -> Set<NamedKey> {
+        Set(try codeParts(of: text).compactMap(namedKey(of:)))
+    }
+
+    /// The key that one term names, as the parser of the registry reads the
+    /// term.
     ///
     /// - Parameter term: The term, with no backticks.
-    /// - Returns: The key in lower case, or `nil` for a term that names no key.
-    static func key(of term: String) -> String? {
-        if term.hasPrefix("#") { return SearchMetadata.Key.tags }
-        if term.hasPrefix("^") { return idKey }
-        if term.hasPrefix("@") { return referenceKey }
-        if term.contains("<key>") || term == wordForm { return nil }
-        if let match = term.wholeMatch(of: /(?:is|not):([A-Za-z][\w.]*)/) {
-            return String(match.1).lowercased()
+    /// - Returns: The key, or `nil` for a form that names no key.
+    /// - Throws: `SearchQueryError` for a term that does not parse.
+    static func namedKey(of term: String) throws -> NamedKey? {
+        if formsWithNoKey.contains(term) { return nil }
+        let concrete = term.replacing("<date>", with: exampleDate).replacing(/<[^>]*>/, with: exampleValue)
+        let query = try FoundationModelsMetadataRegistry.SearchQuery(parsing: concrete, timeZone: parseTimeZone)
+        return query.expression.terms.first.flatMap { namedKey(of: $0.test, term: term) }
+    }
+
+    /// The key that the test of one parsed term names.
+    ///
+    /// - Parameters:
+    ///   - test: The test of the term.
+    ///   - term: The text of the term. A plain word is a key of the list of
+    ///     the keys.
+    /// - Returns: The key, or `nil` for a phrase.
+    static func namedKey(of test: FoundationModelsMetadataRegistry.SearchQuery.Test, term: String) -> NamedKey? {
+        switch test {
+        case .field(let key, _), .isTrue(let key), .isNotTrue(let key):
+            NamedKey(key: key.lowercased(), isDateTerm: false)
+        case .dates(let key, _):
+            NamedKey(key: key.lowercased(), isDateTerm: true)
+        case .reference:
+            NamedKey(key: referenceKey, isDateTerm: false)
+        case .word:
+            NamedKey(key: term.lowercased(), isDateTerm: false)
+        case .phrase:
+            nil
         }
-        if let match = term.wholeMatch(of: /([A-Za-z][\w.]*):.*/) {
-            let key = String(match.1).lowercased()
-            return updatedTerms.contains(key) ? SearchMetadata.Key.updated : key
-        }
-        if term.wholeMatch(of: /[A-Za-z][\w.]*/) != nil { return term.lowercased() }
-        return nil
     }
 
     // MARK: - The keys of the items
@@ -185,12 +290,32 @@ struct ListFilterTermsTests {
     /// The keys that items give: each key of their metadata, the id, and the
     /// key of a cross reference when an item has one.
     ///
-    /// - Parameter items: The items.
+    /// - Parameter metadata: The metadata of each item.
     /// - Returns: The keys, in lower case.
-    static func keys(of items: [some SearchableMetadata]) -> Set<String> {
-        let metadata = items.map(\.searchMetadata)
+    static func keys(of metadata: [SearchMetadata]) -> Set<String> {
         let hasReference = metadata.contains { !$0.references.isEmpty }
-        return Set(metadata.flatMap(\.values.keys) + [idKey] + (hasReference ? [referenceKey] : []))
+        return Set(
+            metadata.flatMap(\.values.keys) + [SearchMetadata.Key.id] + (hasReference ? [referenceKey] : []))
+    }
+
+    /// The keys of items that have a date as a value.
+    ///
+    /// - Parameter metadata: The metadata of each item.
+    /// - Returns: The keys, in lower case.
+    static func dateKeys(of metadata: [SearchMetadata]) -> Set<String> {
+        Set(
+            metadata.flatMap { item in
+                item.values.filter { $0.value.contains(where: isDate) }.map(\.key)
+            })
+    }
+
+    /// Tells if a value is a date.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: `true` for a date.
+    static func isDate(_ value: MetadataScalar) -> Bool {
+        if case .date = value { return true }
+        return false
     }
 
     /// Two live servers: one of each transport, each with a tag.

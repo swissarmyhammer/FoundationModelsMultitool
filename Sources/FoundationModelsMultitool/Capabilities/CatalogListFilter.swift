@@ -21,25 +21,34 @@ enum CatalogListFilter {
     static let refusalText =
         "INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. "
 
-    /// The terms of the query syntax that each list can match: they name no
-    /// key of an item. Each item has an id, so `^<id>` is one of them.
-    private static let generalTerms = ["word", "\"two words\"", "^<id>", "<key>:<value>", "is:<key>", "not:<key>"]
+    /// The terms of the query syntax that each list can match. `^<id>` names
+    /// the key `id`, and each item has an id. The other terms name no key.
+    /// They are terms of `SearchQuery.syntaxSummary` of the metadata registry,
+    /// and a test keeps them so.
+    static let generalTerms = ["word", "\"two words\"", "^<id>", "<key>:<value>", "is:<key>", "not:<key>"]
 
-    /// The operators of the query syntax.
-    private static let operators = ["a b", "a && b", "a || b", "!a", "-a", "( a b )"]
+    /// The operators of the query syntax, as `SearchQuery.syntaxSummary` names
+    /// them.
+    static let operators = ["a b", "a && b", "a || b", "!a", "-a", "( a b )"]
 
-    /// The terms of the query syntax that name the key `tags`.
-    private static let tagTerms = ["#<tag>"]
+    /// The terms of the query syntax that name one key, by that key. The text
+    /// of a list names the terms of a row only when the items of the list
+    /// have its key.
+    static let keyTerms: KeyValuePairs<String, [String]> = [
+        SearchMetadata.Key.tags: ["#<tag>"],
+        SearchMetadata.Key.created: ["created:<date>"],
+        SearchMetadata.Key.updated: ["updated:<date>", "after:<date>", "before:<date>"],
+    ]
 
-    /// The terms of the query syntax that name the key `created`.
-    private static let createdTerms = ["created:<date>"]
+    /// The rule of a space in a query, as `SearchQuery.syntaxSummary` says it.
+    static let spaceRule = "A space is \"and\"."
 
-    /// The terms of the query syntax that name the key `updated`.
-    private static let updatedTerms = ["updated:<date>", "after:<date>", "before:<date>"]
+    /// The rule of a date in a query, as `SearchQuery.syntaxSummary` says it.
+    static let dateRule = "A date is YYYY-MM-DD."
 
     /// The rule of a tag in a query: the rule of `TagKey` of
     /// FoundationModelsExtras, as `SearchQuery.syntaxSummary` says it.
-    private static let tagRule = "In a tag, letter case does not count, and a space, - and _ are the same."
+    static let tagRule = "In a tag, letter case does not count, and a space, - and _ are the same."
 
     /// The text of the query syntax of the `filter` of one list, made from the
     /// keys that the items of that list give. So the text names only terms
@@ -49,8 +58,10 @@ enum CatalogListFilter {
     /// its key: `#<tag>` for `tags`, `created:<date>` for `created`, and
     /// `updated:<date>`, `after:<date>` and `before:<date>` for `updated`. It
     /// never names `@<moniker or id>`: no item of a list here has a cross
-    /// reference. The rest of the text is the text of
-    /// `SearchQuery.syntaxSummary` of the metadata registry.
+    /// reference. The terms, the operators and the rules are those of
+    /// `SearchQuery.syntaxSummary` of the metadata registry. The text adds the
+    /// list of the keys, and has the date rule only for a list with a date key
+    /// and the tag rule only for a list with tags.
     ///
     /// - Parameters:
     ///   - keys: The keys of the items whose values are not dates.
@@ -58,14 +69,12 @@ enum CatalogListFilter {
     /// - Returns: The text, with each term and each key as code.
     static func syntaxText(keys: [String], dateKeys: [String] = []) -> String {
         let allKeys = keys + dateKeys
-        let terms =
-            generalTerms + (allKeys.contains(SearchMetadata.Key.tags) ? tagTerms : [])
-            + (dateKeys.contains(SearchMetadata.Key.created) ? createdTerms : [])
-            + (dateKeys.contains(SearchMetadata.Key.updated) ? updatedTerms : [])
-        let dateSentence = dateKeys.isEmpty ? "" : " A date is YYYY-MM-DD."
-        let tagSentence = allKeys.contains(SearchMetadata.Key.tags) ? " " + tagRule : ""
+        let terms = generalTerms + keyTerms.filter { allKeys.contains($0.key) }.flatMap(\.value)
+        let rules =
+            [spaceRule] + (dateKeys.isEmpty ? [] : [dateRule])
+            + (allKeys.contains(SearchMetadata.Key.tags) ? [tagRule] : [])
         return "Terms: \(code(of: terms)). Keys: \(code(of: allKeys)). Operators: \(code(of: operators)). "
-            + "A space is \"and\"." + dateSentence + tagSentence
+            + rules.joined(separator: " ")
     }
 
     /// The texts, each one as code, in one line.

@@ -182,8 +182,8 @@ enum MCPServerSearch {
     static let filterText =
         "Optional. A query that only tests: a server that does not match it is not in the result, and its "
         + "words do not rank. INVALID_QUERY for a filter that does not parse, or for a query or a filter "
-        + "that asks for the Trash (the Trash is list mcp servers with `is:trashed`). INVALID_CURSOR for a cursor of "
-        + "another query or filter. " + CatalogListFilter.syntaxText(keys: MCPServerMetadata.liveKeys)
+        + "that asks for the Trash: list mcp servers gives the Trash. INVALID_CURSOR for a cursor of another query "
+        + "or filter. " + CatalogListFilter.syntaxText(keys: MCPServerMetadata.liveKeys)
 
     /// One page of the servers that match `query` and `filter`, the best match
     /// first, with the one searcher of `registry`

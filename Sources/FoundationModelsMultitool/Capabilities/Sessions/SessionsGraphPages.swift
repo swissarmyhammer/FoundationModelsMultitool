@@ -56,21 +56,23 @@ extension SessionsGraphResolver {
 // MARK: - Schema
 
 extension SessionsGraphAPI {
-    /// The character between a noun and its key in a key path, as
-    /// `SearchMetadata.noun(_:id:name:)` of the metadata registry writes it:
-    /// `agent.id`.
-    private static let keyPathSeparator = "."
+    /// The keys of the agent of a session (`agent`, `agent.id` and
+    /// `agent.name`), as `SearchMetadata.noun(_:id:name:)` of the metadata
+    /// registry makes them. Only the keys are used: the id and the name are
+    /// examples, and a name that is not blank gives the key `agent.name`.
+    private static let agentKeys = SearchMetadata.noun(
+        SearchableSession.agentNoun, id: SearchableSession.agentNoun, name: SearchableSession.agentNoun
+    ).keys.sorted()
 
     /// The keys of `SearchableSession` of the metadata registry, for the text
     /// of a filter: each key of its table, except the dates.
-    private static let sessionKeys = [
-        SearchMetadata.Key.name, SearchableSession.Key.title, SearchableSession.agentNoun,
-        SearchableSession.agentNoun + keyPathSeparator + SearchMetadata.Key.id,
-        SearchableSession.agentNoun + keyPathSeparator + SearchMetadata.Key.name,
-        SearchableSession.Key.workingDirectory,
-        SearchMetadata.Key.tags, SearchableSession.Key.kind, SearchableSession.Key.state, SearchableSession.Key.origin,
-        SearchableSession.Key.parentID, SearchableSession.Key.startedBy, SearchMetadata.Key.trashed,
-    ]
+    private static let sessionKeys =
+        [SearchMetadata.Key.name, SearchableSession.Key.title] + agentKeys
+        + [
+            SearchableSession.Key.workingDirectory, SearchMetadata.Key.tags, SearchableSession.Key.kind,
+            SearchableSession.Key.state, SearchableSession.Key.origin, SearchableSession.Key.parentID,
+            SearchableSession.Key.startedBy, SearchMetadata.Key.trashed,
+        ]
 
     /// The keys of `SearchableSession` whose values are dates.
     private static let sessionDateKeys = [
