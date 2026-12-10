@@ -4,10 +4,12 @@
 //
 // A host refuses a change from its Keychain port (`MCPServerSecrets`) or from
 // its storage (`MCPServerStorage`) with an Extras `CodedError`: a code, a
-// message for a person and a correction for a model. ACPAgent refuses a
-// secret that names the Keychain item of another key in this way. Each door
-// gives that code, and not `INTERNAL`. A plain Swift error of the host is a
-// fault, and the endpoints give `INTERNAL` for it.
+// message for a person and a correction for a model, or no correction.
+// ACPAgent refuses a secret that names the Keychain item of another key
+// (`SECRET_NOT_OWN_ITEM`) or an item that another key names
+// (`SECRET_SHARED_ITEM`) in this way. Each door gives that code, and not
+// `INTERNAL`. A plain Swift error of the host is a fault, and the endpoints
+// give `INTERNAL` for it.
 //
 // Each case uses its own registry. No case reads a clock or waits for a time.
 
@@ -25,18 +27,60 @@ struct MCPServerHostRefusalTests {
 
     // MARK: - Fixtures
 
-    /// A refusal of the host, with the code, the message and the correction
-    /// that ACPAgent gives for a secret that names the item of another key.
-    struct HostRefusal: CodedError {
+    /// A refusal of the host, with the codes of the secret refusals of
+    /// ACPAgent.
+    enum HostRefusal: CodedError, CaseIterable, CustomTestStringConvertible {
+        /// `SECRET_NOT_OWN_ITEM`: the secret names the Keychain item of
+        /// another key. This refusal has a correction for a model.
+        case notOwnItem
+
+        /// `SECRET_SHARED_ITEM`: the secret names a Keychain item that
+        /// another key names. This refusal has no correction, thus a model
+        /// reads its message.
+        case sharedItem
+
         /// The code.
-        let code = "SECRET_NOT_OWN_ITEM"
+        var code: String {
+            switch self {
+            case .notOwnItem: "SECRET_NOT_OWN_ITEM"
+            case .sharedItem: "SECRET_SHARED_ITEM"
+            }
+        }
 
         /// The text for a person.
-        let message = "This secret belongs to another setting."
+        var message: String {
+            switch self {
+            case .notOwnItem: "This secret belongs to another setting."
+            case .sharedItem: "Another setting uses this secret also."
+            }
+        }
 
-        /// The text for a model.
-        let correction: String? =
-            "Give the secret of this server under its own Keychain item, then send the change again."
+        /// The text for a model, or `nil` for none.
+        var correction: String? {
+            switch self {
+            case .notOwnItem:
+                "Give the secret of this server under its own Keychain item, then send the change again."
+            case .sharedItem: nil
+            }
+        }
+
+        /// The name of the case in the test report.
+        var testDescription: String {
+            code
+        }
+
+        /// The code, the message and the correction of the refusal, as
+        /// ``MCPServerHostRefusalTests/refusal(of:)`` gives them for one
+        /// error. A refusal with no correction gives no correction.
+        var reply: [[String]] {
+            [[code], [message], correction.map { [$0] } ?? []]
+        }
+
+        /// The answer of the tool: the code, and the correction, or the
+        /// message when the refusal has no correction.
+        var toolAnswer: String {
+            "\(code): \(correction ?? message)"
+        }
     }
 
     /// A fault of the host that is not a `CodedError`.
@@ -193,19 +237,10 @@ struct MCPServerHostRefusalTests {
         [reply.codes, reply.messages, reply.corrections]
     }
 
-    /// The code, the message and the correction of ``HostRefusal``, as
-    /// ``refusal(of:)`` gives them for one error.
-    private static let hostRefusal: [[String]] = {
-        let refusal = HostRefusal()
-        return [[refusal.code], [refusal.message], [refusal.correction ?? ""]]
-    }()
-
-    /// The answer of the tool for ``HostRefusal``: its code and its
-    /// correction.
-    private static let hostRefusalAnswer: String = {
-        let refusal = HostRefusal()
-        return "\(refusal.code): \(refusal.correction ?? "")"
-    }()
+    /// Each change with each refusal of the host.
+    static let refusedChanges: [(change: Change, refusal: HostRefusal)] = Change.allCases.flatMap { change in
+        HostRefusal.allCases.map { refusal in (change, refusal) }
+    }
 
     /// Runs a change on the composed endpoint over the group of a registry.
     ///
@@ -237,31 +272,38 @@ struct MCPServerHostRefusalTests {
 
     @Test(
         "the mcpServers endpoint gives the code, the message and the correction of the host",
-        arguments: RefusingPort.allCases, Change.allCases)
-    func theEndpointKeepsTheRefusal(_ port: RefusingPort, _ change: Change) async throws {
-        let registry = port.registry(throwing: HostRefusal())
+        arguments: RefusingPort.allCases, refusedChanges)
+    func theEndpointKeepsTheRefusal(
+        _ port: RefusingPort, _ refused: (change: Change, refusal: HostRefusal)
+    ) async throws {
+        let registry = port.registry(throwing: refused.refusal)
 
-        let reply = try await GraphQLReply.run(change.endpointDocument, on: MCPServersGraph.endpoint(of: registry))
+        let reply = try await GraphQLReply.run(
+            refused.change.endpointDocument, on: MCPServersGraph.endpoint(of: registry))
 
-        #expect(Self.refusal(of: reply) == Self.hostRefusal, "messages: \(reply.messages)")
+        #expect(Self.refusal(of: reply) == refused.refusal.reply, "messages: \(reply.messages)")
     }
 
     @Test(
         "the composed sah endpoint gives the code, the message and the correction of the host",
-        arguments: RefusingPort.allCases, Change.allCases)
-    func theComposedEndpointKeepsTheRefusal(_ port: RefusingPort, _ change: Change) async throws {
-        let reply = try await Self.composed(change, on: port.registry(throwing: HostRefusal()))
+        arguments: RefusingPort.allCases, refusedChanges)
+    func theComposedEndpointKeepsTheRefusal(
+        _ port: RefusingPort, _ refused: (change: Change, refusal: HostRefusal)
+    ) async throws {
+        let reply = try await Self.composed(refused.change, on: port.registry(throwing: refused.refusal))
 
-        #expect(Self.refusal(of: reply) == Self.hostRefusal, "messages: \(reply.messages)")
+        #expect(Self.refusal(of: reply) == refused.refusal.reply, "messages: \(reply.messages)")
     }
 
     @Test(
-        "the mcpServers tool answers with the code and the correction of the host",
-        arguments: RefusingPort.allCases, Change.allCases)
-    func theToolKeepsTheRefusal(_ port: RefusingPort, _ change: Change) async throws {
-        let answer = try await Self.tool(change, on: port.registry(throwing: HostRefusal()))
+        "the mcpServers tool answers with the code and the correction, or the message, of the host",
+        arguments: RefusingPort.allCases, refusedChanges)
+    func theToolKeepsTheRefusal(
+        _ port: RefusingPort, _ refused: (change: Change, refusal: HostRefusal)
+    ) async throws {
+        let answer = try await Self.tool(refused.change, on: port.registry(throwing: refused.refusal))
 
-        #expect(answer == Self.hostRefusalAnswer)
+        #expect(answer == refused.refusal.toolAnswer)
     }
 
     // MARK: - A plain fault of the host
