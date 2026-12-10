@@ -149,6 +149,19 @@ struct MCPSecretValueRefusalTests {
         /// An add of an http server with no secret, whose tag is the text `headerSecrets`.
         case addTagNamedHeaderSecrets
 
+        /// An add of an http server with an empty list of secret header values.
+        case addEmptyHeaderSecrets
+
+        /// An add of an http server whose secret header values are a variable that the call leaves out.
+        case addLeftOutHeaderVariable
+
+        /// An add of an http server with an empty list of secret header values in a variable.
+        case addEmptyHeaderSecretsInVariables
+
+        /// An add of a server with no secret, whose directive argument holds a secret header value: the gate refuses
+        /// its type in a validation error.
+        case addWithSecretInDirective
+
         /// The name of the case in the test report.
         var testDescription: String {
             switch self {
@@ -160,6 +173,10 @@ struct MCPSecretValueRefusalTests {
             case .plainAddThenAddHeader: "an add with no secret, then an add with headerSecrets"
             case .addHeaderReference: "an add with a keychain: reference in headers"
             case .addTagNamedHeaderSecrets: "an add with no secret and the tag headerSecrets"
+            case .addEmptyHeaderSecrets: "an add with an empty headerSecrets"
+            case .addLeftOutHeaderVariable: "an add with headerSecrets in a variable that is left out"
+            case .addEmptyHeaderSecretsInVariables: "an add with an empty headerSecrets in a variable"
+            case .addWithSecretInDirective: "an add with headerSecrets in a directive argument"
             }
         }
 
@@ -189,9 +206,15 @@ struct MCPSecretValueRefusalTests {
             return switch self {
             case .addHeader, .unparsedAddHeader, .plainAddThenAddHeader:
                 Self.secretAddInput
+            case .addWithSecretInDirective:
+                Self.plainAddInput
+            case .addEmptyHeaderSecrets:
+                "{id: \"\(test.remoteName)\", url: \"\(test.remoteURL)\", headerSecrets: []}"
+            case .addLeftOutHeaderVariable:
+                "{id: \"\(test.remoteName)\", url: \"\(test.remoteURL)\", headerSecrets: $headerSecrets}"
             case .updateEnv:
                 "{id: \"\(test.github.name)\", envSecrets: \(Self.setting(test.envName, test.token))}"
-            case .addHeaderInVariables, .addHeaderInBadVariables:
+            case .addHeaderInVariables, .addHeaderInBadVariables, .addEmptyHeaderSecretsInVariables:
                 "$input"
             case .addHeaderReference:
                 "{id: \"\(test.remoteName)\", url: \"\(test.remoteURL)\", "
@@ -204,12 +227,24 @@ struct MCPSecretValueRefusalTests {
 
         /// True when the change gives its input in the variable `$input`.
         private var usesVariables: Bool {
-            self == .addHeaderInVariables || self == .addHeaderInBadVariables
+            [.addHeaderInVariables, .addHeaderInBadVariables, .addEmptyHeaderSecretsInVariables].contains(self)
         }
 
         /// The variable definitions of the operation.
         private var definitions: String {
-            usesVariables ? "($input: AddMCPServerInput!)" : ""
+            if self == .addLeftOutHeaderVariable {
+                return "($headerSecrets: [MCPServerSettingInput!])"
+            }
+            return usesVariables ? "($input: AddMCPServerInput!)" : ""
+        }
+
+        /// The directive of the field of the change: a `@skip` whose argument holds a secret value, or none.
+        private var directive: String {
+            guard self == .addWithSecretInDirective else {
+                return ""
+            }
+            let test = MCPSecretValueRefusalTests.self
+            return " @skip(if: {headerSecrets: \(Self.setting(test.headerName, test.token))})"
         }
 
         /// The values of the variables of the document.
@@ -218,7 +253,9 @@ struct MCPSecretValueRefusalTests {
                 return [:]
             }
             let test = MCPSecretValueRefusalTests.self
-            let secrets: Map = [["name": .string(test.headerName), "value": .string(test.token)]]
+            let secrets: Map =
+                self == .addEmptyHeaderSecretsInVariables
+                ? [] : [["name": .string(test.headerName), "value": .string(test.token)]]
             guard self == .addHeaderInBadVariables else {
                 return [
                     "input": ["id": .string(test.remoteName), "url": .string(test.remoteURL), "headerSecrets": secrets]
@@ -242,8 +279,9 @@ struct MCPSecretValueRefusalTests {
             }
             let test = MCPSecretValueRefusalTests.self
             let wrong = self == .addHeaderInBadVariables ? ", \"enabled\": \"\(Self.wrongBoolean)\"" : ""
+            let secrets = self == .addEmptyHeaderSecretsInVariables ? "[]" : Self.secretJSON(named: test.headerName)
             return "{\"input\": {\"id\": \"\(test.remoteName)\", \"url\": \"\(test.remoteURL)\", "
-                + "\"headerSecrets\": \(Self.secretJSON(named: test.headerName))\(wrong)}}"
+                + "\"headerSecrets\": \(secrets)\(wrong)}}"
         }
 
         /// The root field of the endpoint.
@@ -268,7 +306,7 @@ struct MCPSecretValueRefusalTests {
         /// The mutation of the `mcpServers` endpoint.
         var endpointDocument: String {
             guard self == .plainAddThenAddHeader else {
-                return mutation("\(endpointField)(input: \(input)) { name }")
+                return mutation("\(endpointField)(input: \(input))\(directive) { name }")
             }
             return mutation(
                 "plain: addMCPServer(input: \(Self.plainAddInput)) { name } "
@@ -278,7 +316,7 @@ struct MCPSecretValueRefusalTests {
         /// The mutation of the group `mcpServers` of the composed endpoint.
         var composedDocument: String {
             guard self == .plainAddThenAddHeader else {
-                return mutation("mcpServers { \(groupField)(input: \(input)) { id } }")
+                return mutation("mcpServers { \(groupField)(input: \(input))\(directive) { id } }")
             }
             return mutation(
                 "mcpServers { plain: add(input: \(Self.plainAddInput)) { id } secret: add(input: \(input)) { id } }")
@@ -297,7 +335,8 @@ struct MCPSecretValueRefusalTests {
             case .updateEnv:
                 "\"id\": \"\(test.github.name)\", \"envSecrets\": \(Self.secretJSON(named: test.envName))"
             case .addHeader, .addHeaderInVariables, .addHeaderInBadVariables, .unparsedAddHeader,
-                .plainAddThenAddHeader, .addHeaderReference, .addTagNamedHeaderSecrets:
+                .plainAddThenAddHeader, .addHeaderReference, .addTagNamedHeaderSecrets, .addEmptyHeaderSecrets,
+                .addLeftOutHeaderVariable, .addEmptyHeaderSecretsInVariables, .addWithSecretInDirective:
                 "\"id\": \"\(test.remoteName)\", \"url\": \"\(test.remoteURL)\", "
                     + "\"headerSecrets\": \(Self.secretJSON(named: test.headerName))"
             }
@@ -409,7 +448,13 @@ struct MCPSecretValueRefusalTests {
     /// The changes with a secret value.
     static let secretChanges: [Change] = [
         .addHeader, .updateEnv, .addHeaderInVariables, .addHeaderInBadVariables, .unparsedAddHeader,
-        .plainAddThenAddHeader,
+        .plainAddThenAddHeader, .addWithSecretInDirective,
+    ]
+
+    /// The changes of a model that give no secret value, but name a field of a secret value: each one runs.
+    static let changesWithNoSecretValue: [Change] = [
+        .addTagNamedHeaderSecrets, .addEmptyHeaderSecrets, .addLeftOutHeaderVariable,
+        .addEmptyHeaderSecretsInVariables,
     ]
 
     /// The changes with a secret value in a document that parses and runs, for a person.
@@ -545,10 +590,10 @@ struct MCPSecretValueRefusalTests {
     }
 
     @Test(
-        "a model's text that only names a field of a secret value is not refused at each GraphQL door",
-        arguments: Door.graphQLDoors)
-    func aModelsTextThatNamesTheFieldRuns(_ door: Door) async throws {
-        let outcome = try await Self.outcome(of: (door, .addTagNamedHeaderSecrets))
+        "a model's call that gives no secret value is not refused at each GraphQL door",
+        arguments: Door.graphQLDoors, changesWithNoSecretValue)
+    func aModelsCallWithNoSecretValueRuns(_ door: Door, _ change: Change) async throws {
+        let outcome = try await Self.outcome(of: (door, change))
 
         #expect(outcome.servers.map(\.name) == [Self.github.name, Self.remoteName], "answer: \(outcome.answer)")
     }
