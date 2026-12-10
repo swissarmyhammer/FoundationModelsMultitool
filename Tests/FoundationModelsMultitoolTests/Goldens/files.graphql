@@ -504,7 +504,7 @@ type Query {
     after: String
 
     """
-    Optional. Only the items that match this query; none gives each item of the level. Keys: name, path, kind (file, folder or package), and under: under:<folder> gives each item at each level below that folder, and not one level. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
+    Optional. Only the items that match this query; none gives each item of the level. `kind` is file, folder or package, and `under:<folder>` gives each item at each level below that folder, and not one level. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`. Keys: `name`, `path`, `kind`, `under`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and".
     """
     filter: String
   ): FilePage!
@@ -556,7 +556,7 @@ type Query {
     after: String
 
     """
-    Optional. Only the hits that match this query; none gives each hit. Keys: name, path, and is:match for a matched line. INVALID_QUERY for a filter that does not parse. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
+    Optional. Only the hits that match this query; none gives each hit. `is:match` gives a matched line. INVALID_QUERY for a filter that does not parse. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`. Keys: `name`, `path`, `match`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and".
     """
     filter: String
   ): FileSearchPage!
