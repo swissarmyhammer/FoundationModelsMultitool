@@ -866,12 +866,14 @@ private final class SpawnEnvironment: Sendable {
 }
 
 /// The shared, class-backed bookkeeping behind one `StdioServerProcess` (and
-/// every `StdioServerTransport` it vends): which pid, if any, is live, and the
-/// `ProcessRegistry` it is registered into.
+/// every `StdioServerTransport` it vends): which pid, if any, is live, the
+/// `ProcessRegistry` it is registered into, and each teardown in flight. Each
+/// async teardown path waits for each teardown in flight — see
+/// `tearDown(taking:)`.
 ///
 /// A plain `final class` and not an actor, for the reason `ProcessRegistry`
 /// itself gives: `deinit` cannot `await`, so the state it touches (a
-/// `Mutex`-guarded optional pid) must be reachable without one.
+/// `Mutex`-guarded slot with the optional pid) must be reachable without one.
 private final class ProcessState: Sendable {
     /// The live pid, and the call that owns it.
     private struct Slot {
@@ -984,7 +986,8 @@ private final class ProcessState: Sendable {
 
     /// Records `pid`, the child that the `respawn()` call of `ticket` spawned,
     /// as the live subprocess — unless a later call owns the slot: then this
-    /// tears down `pid` itself.
+    /// tears down `pid` itself. In each case it returns only after each
+    /// teardown in flight ended — see ``tearDown(taking:)``.
     ///
     /// Two `respawn()` calls on one value can run at the same time: a server
     /// races a connect attempt against a timeout, and the factory call of an
@@ -1335,6 +1338,12 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// transport is wired to — `pid`, and only while `state` still holds it
     /// as current — and then closes the two host descriptors.
     ///
+    /// It returns only after each teardown in flight of `state` ended. Thus a
+    /// second call that comes while the first one reaps `pid` (for example
+    /// the close again of `DropObservingTransport.connect()` after a close
+    /// during its connect) finds an empty slot, and still returns only after
+    /// that reap.
+    ///
     /// `MCPServer` makes a new client for each connect attempt, and tears an
     /// old client down in a task of its own. Thus the `disconnect()` of an
     /// old transport can come after a newer `respawn()` spawned the current
@@ -1439,7 +1448,8 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// The `DisposableTransport` conformance: group-kills and reaps the
     /// subprocess this transport is wired to, given that `connect()` never
     /// ran on this instance — but only when that subprocess (`pid`) is still
-    /// the one `state` holds as current.
+    /// the one `state` holds as current. It returns only after each teardown
+    /// in flight of `state` ended.
     ///
     /// A `respawn()` that lost the race against a newer connect attempt has
     /// already spawned a real child by the time it returns, and nothing else

@@ -447,7 +447,12 @@ struct StdioServerProcessTests {
                 orFail: "the first disconnect ended before its reap")
             let secondCall = try await EventRace.watch(
                 { await second.tearDown(stdio, transport: transport) }, untilOpen: joined,
-                orFail: "the second teardown path returned before the teardown of the disconnect ended")
+                orFail: "the second teardown path did not wait for the teardown of the disconnect")
+            // The reap is held, thus a second path that waits for it cannot
+            // have ended.
+            #expect(
+                !secondCall.ended.isOpen,
+                "the second teardown path returned before the teardown of the disconnect ended")
             reap.release()
             _ = await secondCall.task.result
             _ = await first.task.result
