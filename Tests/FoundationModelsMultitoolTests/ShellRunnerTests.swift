@@ -1135,7 +1135,7 @@ struct ShellRunnerTests {
     /// - Returns: The path of each open file.
     private static func openFiles(below folder: URL) throws -> [String] {
         let root = TestSupport.canonicalDirectory(folder).path + "/"
-        return try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").compactMap(Int32.init).compactMap { file in
+        return try OpenDescriptors.list().compactMap { file in
             var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
             guard fcntl(file, F_GETPATH, &path) == 0 else { return nil }
             return String(decoding: path.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
@@ -1174,6 +1174,181 @@ struct ShellRunnerTests {
 
         #expect(await state.listCommands().isEmpty)
         #expect(await runner.canceler(completionToken: token)() == .stopped)
+    }
+
+    // MARK: - The gate of the process exit
+
+    /// A runner over a new store whose gate already says that the process
+    /// exits.
+    ///
+    /// The gate is private to the test, thus no test marks the gate of the
+    /// process, which each other run of this process reads.
+    ///
+    /// - Returns: The runner, its store, and the temporary directory.
+    /// - Throws: What ``makeRunner(registry:clock:outputChunkStream:)``
+    ///   throws.
+    private func makeRunnerAtExit() throws -> (runner: ShellRunner, state: ShellState, directory: URL) {
+        var (runner, state, directory) = try makeRunner()
+        let gate = ShellExitGate {}
+        gate.markExiting()
+        runner.exitGate = gate
+        return (runner, state, directory)
+    }
+
+    /// A command that would make a marker file is refused, thus the file is
+    /// not there: no child started.
+    @Test("a run after the exit began is refused, and no child starts")
+    func aRunAtTheExitStartsNoChild() async throws {
+        let (runner, _, directory) = try makeRunnerAtExit()
+        let marker = directory.appendingPathComponent(Self.spawnMarkerName)
+
+        await #expect(throws: ShellExitGate.Refusal.self) {
+            _ = try await runner.run(
+                .init(command: "/usr/bin/touch \(marker.path)", completionToken: ToolContext.makeCompletionToken()))
+        }
+
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    /// The refused command did not run, thus the history has no record of it,
+    /// and a cancel must not wait for a process that never comes.
+    @Test("a refused run leaves no record, and a later cancel ends")
+    func aRefusedRunLeavesNoRecord() async throws {
+        let (runner, state, _) = try makeRunnerAtExit()
+        let token = ToolContext.makeCompletionToken()
+
+        await #expect(throws: ShellExitGate.Refusal.self) {
+            _ = try await runner.run(.init(command: "true", completionToken: token))
+        }
+
+        #expect(await state.listCommands().isEmpty)
+        #expect(await runner.canceler(completionToken: token)() == .stopped)
+    }
+
+    /// The run makes the files of its output before it asks the gate, thus a
+    /// refusal must close them.
+    @Test("a refused run keeps no file of its output open")
+    func aRefusedRunKeepsNoFileOpen() async throws {
+        let (runner, state, _) = try makeRunnerAtExit()
+
+        await #expect(throws: ShellExitGate.Refusal.self) {
+            _ = try await runner.run(.init(command: "true", completionToken: ToolContext.makeCompletionToken()))
+        }
+
+        #expect(try Self.openFiles(below: state.directory).isEmpty)
+    }
+
+    /// The gate registers its handler one time, after its own spawn of the
+    /// shell. A second run registers nothing more. The order against the
+    /// handlers of swift-subprocess itself comes from the source of the
+    /// library — see the header of `ShellExitGate`.
+    @Test("the gate registers its exit handler one time, after its own spawn of the shell")
+    func theGateRegistersOneTime() async throws {
+        var (runner, _, _) = try makeRunner()
+        let registrations = Mutex(0)
+        runner.exitGate = ShellExitGate { registrations.withLock { $0 += 1 } }
+
+        for _ in 0..<2 {
+            _ = try await runner.run(.init(command: "true", completionToken: ToolContext.makeCompletionToken()))
+        }
+
+        #expect(registrations.withLock { $0 } == 1)
+    }
+
+    /// The gate registers its handler after its own spawn, thus a spawn of the
+    /// run that fails does not keep the gate from its registration.
+    @Test("a run whose spawn fails still registers the exit handler")
+    func aFailedSpawnStillRegisters() async throws {
+        var (runner, _, directory) = try makeRunner()
+        let registrations = Mutex(0)
+        runner.exitGate = ShellExitGate { registrations.withLock { $0 += 1 } }
+        let missing = directory.appendingPathComponent("does-not-exist", isDirectory: true)
+
+        await #expect(throws: SubprocessError.self) {
+            _ = try await runner.run(
+                .init(command: "true", completionToken: ToolContext.makeCompletionToken(), workingDirectory: missing.path))
+        }
+
+        #expect(registrations.withLock { $0 } == 1)
+    }
+
+    /// A gate that already says that the process exits refuses before its own
+    /// spawn of the shell, thus it registers no handler.
+    @Test("a refused run registers no exit handler")
+    func aRefusedRunRegistersNothing() async throws {
+        var (runner, _, _) = try makeRunner()
+        let registrations = Mutex(0)
+        let gate = ShellExitGate { registrations.withLock { $0 += 1 } }
+        gate.markExiting()
+        runner.exitGate = gate
+
+        await #expect(throws: ShellExitGate.Refusal.self) {
+            _ = try await runner.run(.init(command: "true", completionToken: ToolContext.makeCompletionToken()))
+        }
+
+        #expect(registrations.withLock { $0 } == 0)
+    }
+
+    // MARK: - The files of the output close on each end of a run
+
+    /// A command that ends by itself, with any exit code or by a signal,
+    /// leaves no file of its output open.
+    @Test(
+        "a run that ends by itself keeps no file of its output open",
+        arguments: ["true", "exit \(nonZeroExitCode)", "kill -9 $$"])
+    func anEndedRunKeepsNoFileOpen(command: String) async throws {
+        let (runner, state, _) = try makeRunner()
+
+        _ = try await runner.run(.init(command: command, completionToken: ToolContext.makeCompletionToken()))
+
+        #expect(try Self.openFiles(below: state.directory).isEmpty)
+    }
+
+    /// The time limit kills the command, and the run closes the files of its
+    /// output.
+    @Test("a run at its time limit keeps no file of its output open")
+    func aRunAtItsTimeLimitKeepsNoFileOpen() async throws {
+        let clock = GatedClock()
+        let (runner, state, directory) = try makeRunner(clock: clock)
+        let (runTask, gate) = try startGatedRun(
+            of: runner, token: ToolContext.makeCompletionToken(), in: directory, timeout: Self.shortTimeout)
+        try await endingShellRun(runTask, closing: gate) {
+            clock.open()
+            #expect(try await runTask.value.status == .timedOut)
+            #expect(try Self.openFiles(below: state.directory).isEmpty)
+            try openGate(gate)
+        }
+    }
+
+    /// The canceler kills the command, and the run closes the files of its
+    /// output.
+    @Test("a cancelled run keeps no file of its output open")
+    func aCancelledRunKeepsNoFileOpen() async throws {
+        let (runner, state, directory) = try makeRunner()
+        let token = ToolContext.makeCompletionToken()
+        let (runTask, gate) = try startGatedRun(of: runner, token: token, in: directory)
+        try await endingShellRun(runTask, closing: gate) {
+            await state.waitForStoredLines(commandID: token, atLeast: 1)
+            #expect(await runner.canceler(completionToken: token)() == .stopped)
+            _ = try? await runTask.value
+            #expect(try Self.openFiles(below: state.directory).isEmpty)
+            try openGate(gate)
+        }
+    }
+
+    /// A failed write of the output stops the command, and the run closes the
+    /// files of its output that were still open.
+    @Test("a run whose write of the output failed keeps no file of its output open")
+    func aRunWithAFailedWriteKeepsNoFileOpen() async throws {
+        let (runner, state, _) = try makeRunner()
+        let closed = try ShellCommandGate()
+
+        let outcome = try await Self.runWithAFailedWrite(
+            "echo more; \(closed.waitCommand)", after: ShellCommandGate(), as: ToolContext.makeCompletionToken(),
+            on: runner, ofIndex: false)
+
+        #expect(outcome.status == .outputFailed)
+        #expect(try Self.openFiles(below: state.directory).isEmpty)
     }
 
     // MARK: - The spawn is `/bin/sh -c`, with no wrapper process

@@ -501,6 +501,24 @@ private let testServerExecutableName = "mcp-test-server"
 /// for the same reason as the unit test target.
 private let gitNoProgramProbeExecutableName = "GitNoProgramProbe"
 
+/// The name of the executable that starts shell commands while its own
+/// process exits.
+///
+/// **Test support, and not a product.** `ShellExitRaceTests` starts this
+/// binary as a child process, because only a process that exits can show
+/// what a spawn does during the exit, and the test process must not exit.
+/// In one mode the probe runs a command on each path of a run and counts its
+/// open descriptors, and then starts one more command from an `atexit`
+/// handler that runs after the exit handlers of swift-subprocess. In the
+/// other mode it holds an admitted run before its spawn, and lets it go on at
+/// the start of the exit. The test finds the binary beside the test bundle,
+/// as it finds `testServerExecutableName`. No other package starts it, thus
+/// no product exports it. It links the library target and
+/// `multitoolTestSupportTargetName`, and reads both with `@testable import`,
+/// for the same reason as the unit test target, and the
+/// `extrasDependencyName` product for `ToolContext`.
+private let shellExitProbeExecutableName = "ShellExitProbe"
+
 /// The `Sources/` subdirectory prefix used by every source target's `path`
 /// below.
 private let sourcesPath = "Sources/"
@@ -509,11 +527,11 @@ private let sourcesPath = "Sources/"
 /// below.
 private let testsPath = "Tests/"
 
-/// The `Tests/Support/` subdirectory prefix used by the six test-support
+/// The `Tests/Support/` subdirectory prefix used by the seven test-support
 /// targets (`testServerTargetName`, `testConcurrencyTargetName`,
 /// `scenarioGradingTargetName`, `multitoolTestSupportTargetName`,
-/// `testServerExecutableName`, `gitNoProgramProbeExecutableName`) below. A
-/// target of
+/// `testServerExecutableName`, `gitNoProgramProbeExecutableName`,
+/// `shellExitProbeExecutableName`) below. A target of
 /// test support is not a test target, so it cannot stand under
 /// `Tests/<Name>Tests`, and it is not shipped, so it does not stand under
 /// `Sources/`.
@@ -768,6 +786,20 @@ let package = Package(
                 .product(name: hooksDependencyName, package: hooksDependencyName),
             ],
             path: "\(testSupportPath)\(gitNoProgramProbeExecutableName)"
+        ),
+        // The probe that `ShellExitRaceTests` starts — see
+        // `shellExitProbeExecutableName`. It links the library target,
+        // `multitoolTestSupportTargetName` for the names that it shares with
+        // the test, and the `extrasDependencyName` product for `ToolContext`,
+        // which makes the completion token of each run.
+        .executableTarget(
+            name: shellExitProbeExecutableName,
+            dependencies: [
+                .target(name: packageName),
+                .target(name: multitoolTestSupportTargetName),
+                .product(name: extrasDependencyName, package: extrasDependencyName),
+            ],
+            path: "\(testSupportPath)\(shellExitProbeExecutableName)"
         ),
         // `shellProducts` and `mcpProducts` again: `DependencyReachTests`
         // imports `Subprocess` and `MCP` directly, and this target declares

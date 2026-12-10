@@ -156,8 +156,13 @@ extension MCPServerRegistry {
     ///   - server: The name of the server after the change.
     /// - Returns: The reference of each key.
     /// - Throws: ``MCPServerRegistryError/secretDeclined(server:key:)`` when
-    ///   the user declines one, `noSecretStore` when the host gave no port,
-    ///   and each error of the port.
+    ///   the user declines the first key, and
+    ///   ``MCPServerRegistryError/secretDeclinedAfterWrites(server:key:written:)``,
+    ///   with the keys that the user gave, when the user declines a later
+    ///   key. The values of those keys stay in the Keychain: the port cannot
+    ///   remove a value, and a write replaces the old value of the key, if
+    ///   there is one. Also `noSecretStore` when the host gave no port, and
+    ///   each error of the port.
     public func requestSecrets(_ keys: [MCPSecretKey], server: String) async throws -> [MCPSecretKey: String] {
         guard !keys.isEmpty else {
             return [:]
@@ -165,12 +170,16 @@ extension MCPServerRegistry {
         let port = try secretPort()
         return try await writeSecrets(of: server) {
             var references: [MCPSecretKey: String] = [:]
+            var written: [MCPSecretKey] = []
             for key in keys {
                 guard let reference = try await port.request(server: server, key: key) else {
-                    throw MCPServerRegistryError.secretDeclined(server: server, key: key)
+                    throw written.isEmpty
+                        ? MCPServerRegistryError.secretDeclined(server: server, key: key)
+                        : MCPServerRegistryError.secretDeclinedAfterWrites(server: server, key: key, written: written)
                 }
                 references[key] = reference
-                KeychainWrites.current?.record()
+                written.append(key)
+                KeychainWrites.current?.record(KeychainWrite(server: server, key: key))
             }
             return references
         }
@@ -195,7 +204,7 @@ extension MCPServerRegistry {
             var references: [MCPSecretKey: String] = [:]
             for (key, value) in secrets.sorted(by: { $0.key.description < $1.key.description }) {
                 references[key] = try await port.store(value, server: server, key: key)
-                KeychainWrites.current?.record()
+                KeychainWrites.current?.record(KeychainWrite(server: server, key: key))
             }
             return references
         }
@@ -244,24 +253,51 @@ extension MCPServerRegistry {
     }
 }
 
-/// The record of the Keychain writes of one change of
+/// One write of a secret value to the Keychain: the server and the key.
+struct KeychainWrite: Equatable, Sendable {
+    /// The name of the server.
+    let server: String
+
+    /// The header or the env variable of the value.
+    let key: MCPSecretKey
+}
+
+/// The record of the Keychain writes of one change, for example of
 /// ``MCPServerRegistry/withSessionsRefreshedOnFailure(of:_:)``: each write of
-/// a secret value records itself here, through ``current``.
+/// a secret value records itself here, through ``current``. A record that
+/// starts inside the scope of another record also records each write in that
+/// other record, so the outer change knows each write too.
 final class KeychainWrites: Sendable {
     /// The record of the change that runs in the current task, or `nil`
     /// outside such a change.
     @TaskLocal static var current: KeychainWrites?
 
-    /// True after the first write.
-    private let wrote = Mutex(false)
+    /// The record of the change around this change, or `nil`.
+    private let outer: KeychainWrites?
+
+    /// Each write, in the order of the writes.
+    private let writes = Mutex<[KeychainWrite]>([])
+
+    /// Makes a record, inside the record of the current task, if there is one.
+    init() {
+        outer = Self.current
+    }
+
+    /// Each write, in the order of the writes.
+    var all: [KeychainWrite] {
+        writes.withLock { $0 }
+    }
 
     /// True when at least one value reached the Keychain.
     var happened: Bool {
-        wrote.withLock { $0 }
+        !all.isEmpty
     }
 
-    /// Records one write.
-    func record() {
-        wrote.withLock { $0 = true }
+    /// Records one write, here and in the outer record.
+    ///
+    /// - Parameter write: The write.
+    func record(_ write: KeychainWrite) {
+        writes.withLock { $0.append(write) }
+        outer?.record(write)
     }
 }

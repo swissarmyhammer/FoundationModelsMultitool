@@ -526,7 +526,7 @@ struct MCPServersRefusal: CodedError {
             kind = .exists
         case .invalidName, .reservedName, .relativeCommand, .invalidURL, .literalSecret, .conflictingTransport:
             kind = .invalid
-        case .secretDeclined:
+        case .secretDeclined, .secretDeclinedAfterWrites:
             kind = .secretDeclined
         case .noSecretStore:
             kind = .noSecretStore
