@@ -46,6 +46,9 @@ struct InnerCallUnknownFactsTests {
     static let unknownKindCall =
         #"tools.\#(UnknownKindTool.group).\#(UnknownKindTool.toolName)({ path: "\#(secretPath)" })"#
 
+    /// The call of the tool of one operation that declares no facts.
+    static let undeclaredCall = "tools.\(UndeclaredOperationTool.group).\(UndeclaredOperationTool.toolName)({})"
+
     /// The call of the wrapped tool of one operation, which says that it only reads.
     static let wrappedCall = "tools.\(ProbeOperationTool.group).\(ProbeOperationTool.toolName)({})"
 
@@ -98,6 +101,8 @@ struct InnerCallUnknownFactsTests {
         RuleCase(kind: "a tool of no known kind", call: unknownKindCall, rule: readSecrets),
         RuleCase(kind: "a tool of no known kind", call: unknownKindCall, rule: neverDelete),
         RuleCase(kind: "a tool of no known kind", call: unknownKindCall, rule: neverFirstRead),
+        RuleCase(kind: "an operation with no declared facts", call: undeclaredCall, rule: neverDelete),
+        RuleCase(kind: "an operation with no declared facts", call: undeclaredCall, rule: neverFirstRead),
         RuleCase(kind: "a wrapped tool of one operation", call: wrappedCall, rule: neverDelete),
         RuleCase(kind: "a wrapped tool of one operation", call: wrappedCall, rule: neverFirstRead),
         RuleCase(kind: "an MCP tool with no hints", call: noHintsCall, rule: readSecrets),
@@ -150,6 +155,7 @@ struct InnerCallUnknownFactsTests {
             serving: [ScriptedServer.echoTool()] + hinted, name: serverName)
         let registry = try await MultiTool.Builder(mode: .open)
             .addGroup(named: UnknownKindTool.group, [UnknownKindTool()])
+            .addGroup(named: UndeclaredOperationTool.group, [UndeclaredOperationTool()])
             .addGroup(named: ProbeOperationTool.group, [RunToCompletionInnerTool(wrapped: ProbeOperationTool())])
             .withMCP(servers: [server])
             .withInnerCallCheck(rule.check)
@@ -203,6 +209,42 @@ private struct UnknownKindTool: FoundationModels.Tool {
     /// Gives an empty answer.
     ///
     /// - Parameter arguments: The path.
+    /// - Returns: An empty text.
+    func call(arguments: Arguments) async throws -> String {
+        ""
+    }
+}
+
+/// A tool of a host that is one operation, which changes something and
+/// declares no facts. Nothing tells whether a call of it deletes or sends.
+private struct UndeclaredOperationTool: SingleOperationTool {
+    /// The group that the host adds the tool under.
+    static let group = "records"
+
+    /// The name of the tool, which is its verb in the group.
+    static let toolName = "remove"
+
+    /// The one operation of the tool: not read-only, with no facts.
+    static let descriptor = OperationDescriptor(
+        verb: toolName, noun: group, opString: "\(toolName) \(group)", description: "Removes a record.",
+        parameters: [])
+
+    /// The arguments of the tool: none.
+    @Generable
+    struct Arguments {}
+
+    /// The name of the tool: ``toolName``.
+    let name = toolName
+
+    /// The description of the tool: the description of ``descriptor``.
+    let description = descriptor.description
+
+    /// The one operation of the tool.
+    var operation: OperationDescriptor { Self.descriptor }
+
+    /// Gives an empty answer.
+    ///
+    /// - Parameter arguments: No argument.
     /// - Returns: An empty text.
     func call(arguments: Arguments) async throws -> String {
         ""

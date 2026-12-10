@@ -75,6 +75,13 @@ struct SnapshotsGraphNotAvailableTests {
     private static let changesSubscription =
         "subscription($after: String) { changes(after: $after) { cursor added } }"
 
+    /// The subscription of the session of each change after a cursor.
+    private static let sessionsSubscription = "subscription($after: String) { changes(after: $after) { sessionId } }"
+
+    /// The number of snapshots that the case of a subscription with no
+    /// session takes.
+    private static let takes = 2
+
     /// The `list` of the group on the composed endpoint `sah`.
     private static let composedList = "{ snapshots { list { items \(selection) } } }"
 
@@ -97,6 +104,10 @@ struct SnapshotsGraphNotAvailableTests {
     /// The host session of the model switch: the session that the host knows,
     /// whose live owner of the store is a Router session.
     private static let hostSessionId = "session-of-the-host"
+
+    /// A Router session of the host session that a later switch of the model
+    /// replaced: it is not an owner of the store.
+    private static let replacedRouter = "session-of-a-replaced-router"
 
     /// The causes of the not-available state that each test runs with.
     private static let causes: [SnapshotUnavailableCause] = [.workingDirectoryMismatch, .timelineConflict]
@@ -466,6 +477,66 @@ struct SnapshotsGraphNotAvailableTests {
         let reply = try GraphQLReply(json: try #require(try await responses.next()))
 
         #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    /// The `snapshots` query that names a Router session that a later switch
+    /// of the model replaced gives the refusal when the snapshots of the live
+    /// owner of its host session are not available, whether the host has a key
+    /// for the Router id or not.
+    @Test(
+        "snapshots that names a replaced Router id of a not-available session gives SNAPSHOTS_NOT_AVAILABLE",
+        arguments: causes, [true, false])
+    func theNamedRouterSessionIsRefused(cause: SnapshotUnavailableCause, hasAKey: Bool) async throws {
+        let setup = try await Self.setup(cause)
+        let liveRouter = setup.session
+        let graph = SnapshotsGraph(
+            store: setup.fixture.store,
+            sessionKey: { session in
+                session == Self.hostSessionId || (hasAKey && session == Self.replacedRouter) ? Base.sessionKey : nil
+            },
+            hostSession: { owner in
+                owner == liveRouter || owner == Self.replacedRouter ? Self.hostSessionId : nil
+            },
+            storeOwner: { session in session == Self.hostSessionId ? liveRouter : nil })
+
+        let reply = try await GraphQLReply.run(
+            Self.namedListQuery, variables: ["sessionId": .string(Self.replacedRouter)], on: graph)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    // MARK: - A subscription with no session
+
+    /// A subscription that names no session, with no session of the call,
+    /// gives no change of a session whose snapshots are not available. It
+    /// still gives the changes of each other session.
+    @Test("a subscription with no session gives no change of a not-available session")
+    func aSubscriptionWithNoSessionDropsTheNotAvailableSession() async throws {
+        let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
+        try await fixture.store.open(
+            sessionKey: Base.sessionKey, owner: Self.otherOwner, workingDirectory: fixture.repository.workDirectory)
+        let cursor = try await GraphQLReply.cursor(of: fixture.graph)
+        let otherTree = try TemporaryGitRepository()
+        await #expect(throws: SnapshotError.workingDirectoryMismatch) {
+            try await fixture.store.open(
+                sessionKey: Base.sessionKey, owner: Base.sessionId, workingDirectory: otherTree.workDirectory)
+        }
+        var responses = try await fixture.graph.subscribe(
+            query: Self.sessionsSubscription, variables: ["after": .string(cursor)], operationName: nil, viewer: nil
+        ).makeAsyncIterator()
+        for file in [Self.otherOwnerFile, Self.otherWriterFile] {
+            try fixture.repository.write("other\n", to: file)
+            _ = try await fixture.store.take(
+                sessionKey: Base.sessionKey, owner: Self.otherOwner, trigger: .manual(label: nil))
+        }
+
+        var sessions: [String] = []
+        for _ in 0..<Self.takes {
+            let reply = try GraphQLReply(json: try #require(try await responses.next()))
+            sessions.append(try #require(try reply.object("changes")["sessionId"] as? String))
+        }
+
+        #expect(sessions == Array(repeating: Self.otherOwner, count: Self.takes))
     }
 
     // MARK: - The mutations

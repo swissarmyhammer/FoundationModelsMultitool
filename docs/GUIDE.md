@@ -1052,7 +1052,8 @@ whole snippet. With no check, each call runs as before.
   `shell.execute` has each fact); an operation verb has the facts of its
   `@Operation` (`send message` has `send` and `delegate`, `add session` and
   `fork session` have `delegate`, `remove share` has `delete`, `add share` has
-  `send`); a GraphQL document with only queries reads; each other call has each
+  `send`); an operation that changes something and declares no facts has each
+  fact; a GraphQL document with only queries reads; each other call has each
   fact. `isReadOnly` is true only for facts that are `read` or `network`; a
   host that must stop each network call reads `facts`.
 - A call that changes something and shows data in its answer has `read` too:
@@ -1070,7 +1071,8 @@ whole snippet. With no check, each call runs as before.
   host that asks a judge asks it for each MCP call that a rule can select.
 - `isUnresolved` is true for a call that has each fact of `OperationFact`: a
   tool of an MCP server, a tool of no known kind (also a tool inside a
-  wrapper), a GraphQL document that is not only queries, and a shell command.
+  wrapper), an operation that changes something and declares no facts, a
+  GraphQL document that is not only queries, and a shell command.
   A host with more facts than `OperationFact` gives them to such a call too:
   with FoundationModelsRules, it gives `RuleWork.unknownFacts`, which has
   `first-read`.

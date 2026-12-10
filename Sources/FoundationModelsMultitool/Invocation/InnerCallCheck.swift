@@ -46,7 +46,8 @@ public struct InnerCall: Sendable, Equatable {
     /// `true` when the call is unresolved: it has each fact of
     /// `OperationFact`, because what it does is not known (a tool of an MCP
     /// server, a tool of no known kind, a GraphQL document that is not only
-    /// queries) or because it can do each thing (a shell command).
+    /// queries, an operation that changes something and declares no facts) or
+    /// because it can do each thing (a shell command).
     ///
     /// A host whose rules have a fact that `OperationFact` does not have
     /// gives that fact to such a call too. With FoundationModelsRules, the
@@ -210,12 +211,23 @@ enum InnerCallFacts {
         }
         switch tool {
         case let single as any SingleOperationTool:
-            return single.operation.facts
+            return facts(of: single.operation)
         case is GraphQLTool, is UnifiedGraphQLTool:
             return graphQLFacts(of: argumentsJSON)
         default:
             return unknown
         }
+    }
+
+    /// The facts of the operation of a tool of one operation.
+    ///
+    /// - Parameter operation: The operation.
+    /// - Returns: ``unknown`` for an operation that does not only read and
+    ///   declares no facts: Extras gives such an operation `change` only,
+    ///   which is a guess that a rule about a delete or a send does not see.
+    ///   Else the facts of the operation.
+    static func facts(of operation: OperationDescriptor) -> [OperationFact] {
+        operation.declaredFacts.isEmpty && !operation.isReadOnly ? unknown : operation.facts
     }
 
     /// The facts of each built-in verb of this package, by the type of the
