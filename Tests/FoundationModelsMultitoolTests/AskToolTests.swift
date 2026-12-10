@@ -16,8 +16,8 @@ import Testing
 ///
 /// Each question goes through the real path: a `runCode` snippet calls
 /// `tools.ask.<verb>`, the verb goes to `ToolContext.elicit` of a stub run,
-/// and a scripted sink answers. The verb names come from the op strings, and
-/// no test writes them.
+/// and a scripted sink answers. The verb names come from the model name of
+/// each operation (`ModelOperationName` of Extras), and no test writes them.
 @Suite("AskToolTests", .ownsTemporaryDirectories)
 struct AskToolTests {
     // MARK: - Each operation: accept
@@ -143,6 +143,31 @@ struct AskToolTests {
         let form = try #require(try AskTool().operationDescriptors.first { $0.opString == FormAsk.opString })
 
         #expect(form.parameters.map(\.name) == ["message", "requestedSchema", "sensitive"])
+    }
+
+    // MARK: - The exposure and the model names
+
+    /// Each operation of the tool is tool only: a UI does not ask itself a
+    /// question.
+    @Test("each ask operation is tool only")
+    func eachOperationIsToolOnly() throws {
+        #expect(try AskTool().operationDescriptors.allSatisfy { $0.exposure == .tool })
+    }
+
+    /// The tool gives no operation to the GraphQL field view.
+    @Test("the ask tool has no operation in the GraphQL field view")
+    func theToolHasNoGraphQLField() throws {
+        #expect(try AskTool().fieldOperationDescriptors.isEmpty)
+    }
+
+    /// The model name of each operation, which the description tells the
+    /// model to send as `op`, finds the descriptor of that operation.
+    @Test("the model op of each ask operation finds its descriptor", arguments: askOpStrings)
+    func theModelOpFindsTheDescriptor(opString: String) throws {
+        let operation = try #require(askOperationTypes.first { $0.opString == opString })
+        let arguments = try GeneratedContent(json: #"{ "op": "\#(askModelName(operation).op)" }"#)
+
+        #expect(try AskTool().operationDescriptor(for: arguments)?.opString == opString)
     }
 
     /// The model reads the answer of a direct call as the JSON text of the
@@ -358,6 +383,11 @@ private let askWholeAnswer = 3
 private let askOperationTypes: [any OperationDefinition.Type] = [
     TextAsk.self, NumberAsk.self, ConfirmAsk.self, ChooseAsk.self, ChooseManyAsk.self, FormAsk.self,
 ]
+
+/// The op string of each operation type of the tool, in tool order. A closure
+/// reads each one: a key path on an existential metatype crashes the
+/// compiler (Swift 6.4.2) in a `@Test` argument.
+private let askOpStrings = askOperationTypes.map { $0.opString }
 
 /// The `<noun>.<verb>` path of one operation: the snippet name of its model
 /// name.

@@ -105,6 +105,16 @@ public struct AskTool: Tool, OperationDescribing {
         operationTool.operationDescriptors
     }
 
+    /// The descriptor of the operation that ``call(arguments:)`` runs for
+    /// `arguments`: the answer of the operation tool, which reads the short
+    /// form, the verb synonyms and the verb families.
+    ///
+    /// - Parameter arguments: The payload of the model call.
+    /// - Returns: The descriptor, or `nil` when the call runs no operation.
+    public func operationDescriptor(for arguments: GeneratedContent) -> OperationDescriptor? {
+        operationTool.operationDescriptor(for: arguments)
+    }
+
     /// Resolves `arguments` to one operation and asks its question.
     ///
     /// - Parameter arguments: The payload of the model.

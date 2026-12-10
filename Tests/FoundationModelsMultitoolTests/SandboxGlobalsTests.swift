@@ -641,7 +641,7 @@ private struct DeclaredFunction: Equatable {
     }
 }
 
-/// The name of each global that the interactive globals page declares, in
+/// The name of each global that the globals page declares, in
 /// page order — the names this suite iterates. They are read from the page,
 /// and no list in this suite names them.
 ///
@@ -768,10 +768,10 @@ private func awaitedNames(in page: String) -> [String] {
 }
 
 /// The field names the globals page's `declare type` line for `name` lists,
-/// sorted. The type can have type parameters, as `ElicitationAnswer<T>` has.
+/// sorted.
 ///
 /// - Parameters:
-///   - name: the declared type's name, without type parameters.
+///   - name: the declared type's name.
 ///   - page: the rendered globals page.
 /// - Returns: the declared field names in sorted order, or `nil` when the page
 ///   declares no such type.
@@ -779,7 +779,7 @@ private func declaredFields(of name: String, in page: String) -> [String]? {
     let opening = "declare type \(name)"
     guard
         let line = page.split(separator: "\n").first(where: { line in
-            line.hasPrefix(opening) && line.dropFirst(opening.count).wholeMatch(of: /(<[^>]*>)? = \{.*/) != nil
+            line.hasPrefix(opening) && line.dropFirst(opening.count).wholeMatch(of: #/ = \{.*/#) != nil
         }),
         let open = line.firstIndex(of: "{"),
         let close = line.lastIndex(of: "}")

@@ -57,7 +57,7 @@ enum AskToolText {
 
     /// The guide of the `format` parameter of `text ask`.
     static let formatGuide =
-        "Optional. The format of the text: one of \(ElicitationHelperSetting.textFormatNames.joined(separator: ", "))."
+        "Optional. The format of the text: one of \(AskQuestionSetting.textFormatNames.joined(separator: ", "))."
 
     /// The guide of the `pattern` parameter of `text ask`.
     static let patternGuide = "Optional. A regular expression that the whole text must match."

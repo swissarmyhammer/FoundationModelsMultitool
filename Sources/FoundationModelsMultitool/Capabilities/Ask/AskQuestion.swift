@@ -130,7 +130,7 @@ struct ElicitationQuestion: Sendable {
 
 /// One setting of a question. The raw value is the name of the parameter,
 /// which each error text names.
-enum ElicitationHelperSetting: String, Sendable {
+enum AskQuestionSetting: String, Sendable {
     /// The lower limit: a count of picks, or a number.
     case min
 
@@ -176,7 +176,7 @@ enum ElicitationLimits {
         return options
     }
 
-    /// The ``ElicitationHelperSetting/min`` and ``ElicitationHelperSetting/max``
+    /// The ``AskQuestionSetting/min`` and ``AskQuestionSetting/max``
     /// counts of a pick from some different options.
     ///
     /// - Parameters:
@@ -193,7 +193,7 @@ enum ElicitationLimits {
         try checkCount(maximum, of: .max)
         try checkOrder(minimum, maximum)
         if let minimum, minimum > optionCount {
-            throw ElicitationArgumentError(reason: "\(ElicitationHelperSetting.min.rawValue) is more than the count of options")
+            throw ElicitationArgumentError(reason: "\(AskQuestionSetting.min.rawValue) is more than the count of options")
         }
         return (minimum, maximum)
     }
@@ -214,29 +214,29 @@ enum ElicitationLimits {
         guard integer else { return ElicitationNumberSchema(type: .number, minimum: minimum, maximum: maximum) }
         if let minimum, let maximum, minimum.rounded(.up) > maximum.rounded(.down) {
             throw ElicitationArgumentError(
-                reason: "no whole number is between \(ElicitationHelperSetting.min.rawValue) "
-                    + "and \(ElicitationHelperSetting.max.rawValue)")
+                reason: "no whole number is between \(AskQuestionSetting.min.rawValue) "
+                    + "and \(AskQuestionSetting.max.rawValue)")
         }
         return ElicitationNumberSchema(type: .integer, minimum: minimum, maximum: maximum)
     }
 
-    /// The ``ElicitationHelperSetting/format`` setting.
+    /// The ``AskQuestionSetting/format`` setting.
     ///
     /// - Parameter name: the name of the format, or `nil`.
     /// - Returns: the format, or `nil` when the call gives none.
     /// - Throws: when the name is not one of
-    ///   ``ElicitationHelperSetting/textFormatNames``.
+    ///   ``AskQuestionSetting/textFormatNames``.
     static func format(_ name: String?) throws(ElicitationArgumentError) -> ElicitationStringFormat? {
         guard let name else { return nil }
-        guard let format = ElicitationHelperSetting.textFormats.first(where: { $0.rawValue == name }) else {
-            let names = ElicitationHelperSetting.textFormatNames.joined(separator: ", ")
+        guard let format = AskQuestionSetting.textFormats.first(where: { $0.rawValue == name }) else {
+            let names = AskQuestionSetting.textFormatNames.joined(separator: ", ")
             throw ElicitationArgumentError(
-                reason: "\(ElicitationHelperSetting.format.rawValue) \"\(name)\" is not one of \(names)")
+                reason: "\(AskQuestionSetting.format.rawValue) \"\(name)\" is not one of \(names)")
         }
         return format
     }
 
-    /// The ``ElicitationHelperSetting/pattern`` setting.
+    /// The ``AskQuestionSetting/pattern`` setting.
     ///
     /// - Parameter pattern: the regular expression, or `nil`.
     /// - Returns: the regular expression, or `nil` when the call gives none.
@@ -245,12 +245,12 @@ enum ElicitationLimits {
         guard let pattern else { return nil }
         guard (try? NSRegularExpression(pattern: pattern)) != nil else {
             throw ElicitationArgumentError(
-                reason: "\(ElicitationHelperSetting.pattern.rawValue) \"\(pattern)\" is not a valid regular expression")
+                reason: "\(AskQuestionSetting.pattern.rawValue) \"\(pattern)\" is not a valid regular expression")
         }
         return pattern
     }
 
-    /// Decodes the ``ElicitationHelperSetting/requestedSchema`` setting
+    /// Decodes the ``AskQuestionSetting/requestedSchema`` setting
     /// through the `Codable` conformance of the `ElicitationRequestedSchema` of
     /// FoundationModelsExtras, so the restricted MCP subset is enforced by the
     /// one implementation that defines it.
@@ -265,7 +265,7 @@ enum ElicitationLimits {
             return try JSONDecoder().decode(ElicitationRequestedSchema.self, from: Data(json.utf8))
         } catch {
             throw ElicitationArgumentError(
-                reason: "\(ElicitationHelperSetting.requestedSchema.rawValue) is not one JSON object of the "
+                reason: "\(AskQuestionSetting.requestedSchema.rawValue) is not one JSON object of the "
                     + "restricted MCP form subset: \(error)")
         }
     }
@@ -276,7 +276,7 @@ enum ElicitationLimits {
     ///   - count: the count, or `nil`.
     ///   - setting: the setting of the count.
     /// - Throws: when the count is less than 0.
-    private static func checkCount(_ count: Int?, of setting: ElicitationHelperSetting) throws(ElicitationArgumentError) {
+    private static func checkCount(_ count: Int?, of setting: AskQuestionSetting) throws(ElicitationArgumentError) {
         guard let count, count < 0 else { return }
         throw ElicitationArgumentError(reason: "\(setting.rawValue) must be a whole number, 0 or more")
     }
@@ -293,6 +293,6 @@ enum ElicitationLimits {
     ) throws(ElicitationArgumentError) {
         guard let minimum, let maximum, minimum > maximum else { return }
         throw ElicitationArgumentError(
-            reason: "\(ElicitationHelperSetting.min.rawValue) is more than \(ElicitationHelperSetting.max.rawValue)")
+            reason: "\(AskQuestionSetting.min.rawValue) is more than \(AskQuestionSetting.max.rawValue)")
     }
 }
