@@ -31,7 +31,13 @@
 // is `.headless`, each request gets `cancel` at once, with
 // `RunPlane.noUserPresentReason` under the `reason` key of `_meta`. The
 // three answerers are not asked. Each decline and each cancel that gives a
-// reason carries it the same way.
+// reason carries it the same way. The `userPresence` of this actor is not
+// the user presence of the session. When an interactive server in a headless
+// session gets a question that `callingContext(linkedBy:)` links to a bound
+// context, the headless run plane of that context cancels it with the same
+// reason, at once. In the two cases, no elicitation event goes out and no
+// Needs Input item opens. A question that no context links goes to the
+// host's handler, or gets the cancel of step 3.
 //
 // **A question of an old connection asks no one.** The handler of each
 // client carries the connect generation of the attempt that made the client.
