@@ -393,9 +393,11 @@ public struct StdioServerProcess: Sendable {
     /// header of this file).
     ///
     /// Tears down (group-kills and reaps) whatever this value fronted before
-    /// it spawns the new one (teardown path 3) — a no-op when nothing was
-    /// recorded, and otherwise what reaps a process that died on its own
-    /// between the last spawn and this one.
+    /// it spawns the new one (teardown path 3) — it kills nothing when
+    /// nothing was recorded, and otherwise it is what reaps a process that
+    /// died on its own between the last spawn and this one. In each case it
+    /// spawns only after each teardown in flight ended, for example the reap
+    /// of a transport that a host disconnected.
     ///
     /// When two calls overlap, the process of the call that started later
     /// stays, also when the older call ends later. The older call then tears
@@ -448,7 +450,10 @@ public struct StdioServerProcess: Sendable {
     }
 
     /// Group-terminates and reaps whatever subprocess this value fronts
-    /// (teardown path 1) — a no-op when nothing is live.
+    /// (teardown path 1) — it kills nothing when nothing is live. In each
+    /// case it returns only after each teardown in flight ended, for example
+    /// the reap of a transport that a host disconnected. Thus no process of
+    /// this value is alive after the return.
     ///
     /// A host calls this once it is done with the server for good, beside or
     /// in place of a disconnect of the server built over it, so the
@@ -486,9 +491,10 @@ public struct StdioServerProcess: Sendable {
         }
 
         /// Drops the env of the value, then group-terminates and reaps
-        /// whatever subprocess the value fronts — a no-op on the process
-        /// when nothing is live. After this call, ``respawn()`` of the value
-        /// throws ``StdioServerProcessError/shutDown(command:)``.
+        /// whatever subprocess the value fronts — it kills nothing when
+        /// nothing is live. It returns only after each teardown in flight
+        /// ended. After this call, ``respawn()`` of the value throws
+        /// ``StdioServerProcessError/shutDown(command:)``.
         public func shutdown() async {
             environment?.drop()
             await state.terminateCurrent(ticket: state.takeTicket())
@@ -879,10 +885,17 @@ private final class ProcessState: Sendable {
         /// The ticket that the last call took.
         var lastTicket = 0
 
-        /// The teardown of each pid that a path took out of the slot, by pid,
-        /// until that teardown ended. A path that starts later reads it, and
-        /// waits for each teardown in it — see `ProcessState.tearDown(taking:)`.
-        var teardowns: [pid_t: Task<Void, Never>] = [:]
+        /// The teardown of each pid that a path took out of the slot, by the
+        /// id of the teardown, until that teardown ended. A path that starts
+        /// later reads it, and waits for each teardown in it — see
+        /// `ProcessState.tearDown(taking:)`.
+        ///
+        /// The key is not the pid: after the reap, a new spawn can get the
+        /// same pid, and its teardown must not replace this record.
+        var teardowns: [Int: Task<Void, Never>] = [:]
+
+        /// The id that the next teardown gets.
+        var nextTeardownID = 0
 
         /// Takes the recorded pid out of the slot when `accepts` says so — the
         /// one "take and clear" that `terminateIfCurrent(pid:)` and `deinit`
@@ -1069,8 +1082,8 @@ private final class ProcessState: Sendable {
     /// Exists for `StdioServerTransport.dispose()` and
     /// `StdioServerTransport.disconnect()`: a transport whose own spawn lost
     /// the race (its pid killed and reaped by a fresher call, or by its own
-    /// `recordSpawn`) must have its `dispose()` and its `disconnect()` be a
-    /// safe no-op, and never reach for whatever pid is current NOW — which can be
+    /// `recordSpawn`) must have its `dispose()` and its `disconnect()` kill
+    /// nothing, and never reach for whatever pid is current NOW — which can be
     /// that fresher, wanted spawn. `terminateCurrent(ticket:)` cannot express that:
     /// it only knows "whatever is current", never "whether the pid a caller
     /// has in mind is still that".
@@ -1131,11 +1144,13 @@ private final class ProcessState: Sendable {
     /// - Returns: The task of the teardown.
     private func startTeardown(of pid: pid_t, in current: inout Slot) -> Task<Void, Never> {
         let body = teardown(of: pid)
+        let teardownID = current.nextTeardownID
+        current.nextTeardownID += 1
         let started = Task { [weak self] in
             await DedicatedThread.run(body)
-            self?.slot.withLock { $0.teardowns[pid] = nil }
+            self?.slot.withLock { $0.teardowns[teardownID] = nil }
         }
-        current.teardowns[pid] = started
+        current.teardowns[teardownID] = started
         return started
     }
 
