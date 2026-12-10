@@ -9,7 +9,8 @@
 // runs the gate of Extras at each of its doors (`execute` and `subscribe`),
 // for each call. A denial is final: the door gives the response of the gate
 // for each code, and the document never goes on to the engine. Before the
-// gate, the door refuses a secret value of a model (`ModelSecretValueCheck`).
+// gate, the door refuses a secret value of a model or of an `.external`
+// viewer (`ModelSecretValueCheck`).
 
 import FoundationModelsExtras
 import GraphQL
@@ -96,8 +97,8 @@ extension GraphQLEndpoint {
             gateSchema: gateSchema, refused: { refusal in .single(refusal) }, run: run)
     }
 
-    /// Runs the check of a secret value of a model (``ModelSecretValueCheck``) and the gate at the door, and then
-    /// `run` only when the two let the document run.
+    /// Runs the check of a secret value of a model or of an `.external` viewer (``ModelSecretValueCheck``) and the
+    /// gate at the door, and then `run` only when the two let the document run.
     ///
     /// - Parameters:
     ///   - query: The document.

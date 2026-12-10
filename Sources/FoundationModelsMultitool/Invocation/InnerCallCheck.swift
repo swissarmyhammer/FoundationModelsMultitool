@@ -6,6 +6,7 @@
 // the whole snippet. This hook gives the host each call before it runs: its
 // path, its op, its arguments as JSON, what it does (``OperationFact``), and
 // the operation that it runs (``OperationDescriptor``), when the tool tells it.
+// The arguments have no secret value: `SecretArgumentPaths` removes each one.
 // The host gives the check with `MultiTool.Builder.withInnerCallCheck(_:)`.
 // With no check, each call runs as before.
 //
@@ -34,7 +35,9 @@ public struct InnerCall: Sendable, Equatable {
 
     /// The arguments of the call as JSON: the object that the tool runs with,
     /// after the merge of positional values, the renames of other names (for
-    /// example `cmd` is `command`) and the joins.
+    /// example `cmd` is `command`) and the joins. Each secret value has the
+    /// mark of ``SecretArgumentPaths`` in its place: the check of the host runs
+    /// before the door that refuses a secret value of a model.
     public let argumentsJSON: String
 
     /// `true` when the call changes nothing that the user, another session or
@@ -140,7 +143,8 @@ struct InnerCallGate: Sendable {
         let facts = InnerCallFacts.facts(of: tool, argumentsJSON: argumentsJSON)
         let operation = OperationLookup.operation(of: tool, arguments: arguments)
         let call = InnerCall(
-            path: callName.path, op: callName.op, argumentsJSON: argumentsJSON, facts: facts, operation: operation)
+            path: callName.path, op: callName.op, argumentsJSON: SecretArgumentPaths.redact(jsonText: argumentsJSON),
+            facts: facts, operation: operation)
         if case .deny(let code, let message) = await check(call) {
             logger.log(
                 .toolInvocationDenied, level: .notice,
