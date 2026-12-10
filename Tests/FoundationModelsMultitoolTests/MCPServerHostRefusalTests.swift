@@ -143,8 +143,27 @@ struct MCPServerHostRefusalTests {
                     secrets: MCPServerEditReconnectTests.FailingSecrets(error: error))
             case .storage:
                 MCPServerRegistry(
-                    storage: MCPServerEditReconnectTests.FailingSaveStorage(servers: servers, error: error),
-                    secrets: MCPServerSecretsTests.RecordingSecrets())
+                    storage: MCPSecretFixtures.FailingSaveStorage(servers: servers, error: error),
+                    secrets: MCPSecretFixtures.RecordingSecrets())
+            }
+        }
+
+        /// The answer of the tool for a refusal of this port. The Keychain
+        /// port refuses before a write, so the answer is the answer of the
+        /// refusal. The storage refuses after the write of the secret, so the
+        /// answer also tells that the Keychain keeps the new value.
+        ///
+        /// - Parameters:
+        ///   - refusal: The refusal.
+        ///   - change: The change.
+        /// - Returns: The answer.
+        func toolAnswer(of refusal: HostRefusal, for change: Change) -> String {
+            switch self {
+            case .keychain:
+                refusal.toolAnswer
+            case .storage:
+                "\(refusal.toolAnswer) The user gave \(change.writtenSecret) before the failure, and the Keychain "
+                    + "keeps each new value now. If a server uses one of these secrets already, it uses the new value."
             }
         }
     }
@@ -191,6 +210,15 @@ struct MCPServerHostRefusalTests {
             switch self {
             case .add: "mutation { mcpServers { add(input: \(input)) { id } } }"
             case .update: "mutation { mcpServers { update(input: \(input)) { id } } }"
+            }
+        }
+
+        /// The words of the secret that the change writes to the Keychain,
+        /// as the answer of the tool names it.
+        var writtenSecret: String {
+            switch self {
+            case .add: "the header Authorization of MCP server \"remote\""
+            case .update: "the env TOKEN of MCP server \"github\""
             }
         }
 
@@ -313,7 +341,7 @@ struct MCPServerHostRefusalTests {
     func theToolKeepsTheRefusal(_ refused: RefusedChange) async throws {
         let answer = try await Self.tool(refused.change, on: refused.port.registry(throwing: refused.refusal))
 
-        #expect(answer == refused.refusal.toolAnswer)
+        #expect(answer == refused.port.toolAnswer(of: refused.refusal, for: refused.change))
     }
 
     // MARK: - A plain fault of the host

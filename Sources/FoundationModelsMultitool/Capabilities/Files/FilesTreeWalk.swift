@@ -2,8 +2,9 @@
 // order of its list, and that starts again at the cursor of a page.
 //
 // The page of `files(filter: "under:.")` once read the whole tree for each
-// page. With the pages of 10 of the page standard, a tree of N items then cost
-// about N²/10 reads of a folder (card 01M9CF6FT99NGWJWYCKM8658A0, from
+// page. With the pages of `ListPaging.defaultSize` items of the page
+// standard, a tree of N items then cost about N² divided by the page size
+// reads of a folder (card 01M9CF6FT99NGWJWYCKM8658A0, from
 // TestudoApp and SnapshotViewKit).
 //
 // The list is in the order of the key of each item. The key of an item in a

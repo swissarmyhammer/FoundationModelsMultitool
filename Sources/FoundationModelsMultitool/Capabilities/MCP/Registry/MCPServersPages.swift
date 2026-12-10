@@ -37,10 +37,14 @@ enum MCPServerList {
     static let name = "mcpServers"
 
     /// The one text of the argument `filter`, in the tool and in the endpoint.
+    /// It names the keys of ``MCPServerMetadata``: `updated` is only on a
+    /// record of the Trash.
     static let filterText =
-        "Optional. Only the MCP servers that match this query; none gives each live server, and is:trashed gives "
-        + "the Trash, the newest first. " + CatalogListFilter.refusalText
-        + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary
+        "Optional. Only the MCP servers that match this query; none gives each live server, and `is:trashed` gives "
+        + "the Trash, the newest first. `updated` is the time that a record went to the Trash. "
+        + CatalogListFilter.refusalText
+        + CatalogListFilter.syntaxText(
+            keys: MCPServerMetadata.liveKeys + [SearchMetadata.Key.trashed], dateKeys: [SearchMetadata.Key.updated])
 
     /// One page of the servers that match `filter`, with
     /// `SearchQuery.listPage` of the registry: the live servers in their
@@ -78,6 +82,24 @@ enum MCPServerList {
 /// The metadata of one server for the search of the metadata registry: a
 /// live server, or a record of the Trash for the list.
 struct MCPServerMetadata: SearchableMetadata, Hashable {
+    /// The key of the transport of a server: `stdio` or `http`.
+    static let transportKey = "transport"
+
+    /// The key of the switch of a server.
+    static let enabledKey = "enabled"
+
+    /// The key of the command and the arguments of a `stdio` server.
+    static let commandKey = "command"
+
+    /// The key of the URL of an `http` server.
+    static let urlKey = "url"
+
+    /// The keys that a live server can have, for the text of a filter. A
+    /// server has `command` or `url`, by its transport.
+    static let liveKeys = [
+        SearchMetadata.Key.name, transportKey, enabledKey, commandKey, urlKey, SearchMetadata.Key.tags,
+    ]
+
     /// The key of the item in a page: the name of a live server, or the trash
     /// id of a record of the Trash. A record can have the name of a live
     /// server, and one name can be in the Trash more than one time, so a page
@@ -122,15 +144,15 @@ struct MCPServerMetadata: SearchableMetadata, Hashable {
         var facts: [String: MetadataValue] = [
             SearchMetadata.Key.trashed: .bool(trash != nil),
             SearchMetadata.Key.name: .text(entry.name),
-            "transport": .text(entry.transport.kind),
-            "enabled": .bool(entry.enabled),
+            Self.transportKey: .text(entry.transport.kind),
+            Self.enabledKey: .bool(entry.enabled),
             SearchMetadata.Key.tags: .list(entry.tags.map(MetadataValue.text)),
         ]
         switch entry.transport {
         case .stdio(let command, let args, _):
-            facts["command"] = .text(([command] + args).joined(separator: " "))
+            facts[Self.commandKey] = .text(([command] + args).joined(separator: " "))
         case .http(let url, _):
-            facts["url"] = .text(url)
+            facts[Self.urlKey] = .text(url)
         }
         if let trash {
             facts[SearchMetadata.Key.updated] = .date(trash.trashed)
@@ -160,8 +182,8 @@ enum MCPServerSearch {
     static let filterText =
         "Optional. A query that only tests: a server that does not match it is not in the result, and its "
         + "words do not rank. INVALID_QUERY for a filter that does not parse, or for a query or a filter "
-        + "that asks for the Trash (the Trash is list mcp servers with is:trashed). INVALID_CURSOR for a cursor of "
-        + "another query or filter."
+        + "that asks for the Trash: list mcp servers gives the Trash. INVALID_CURSOR for a cursor of another query "
+        + "or filter. " + CatalogListFilter.syntaxText(keys: MCPServerMetadata.liveKeys)
 
     /// One page of the servers that match `query` and `filter`, the best match
     /// first, with the one searcher of `registry`
