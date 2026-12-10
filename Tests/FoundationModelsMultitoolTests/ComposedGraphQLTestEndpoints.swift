@@ -527,7 +527,7 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
             records.runs.append(Run(package: name, document: query, variables: variables, viewer: viewer))
         }
         return try await engine.respond(
-            to: query, variables: variables, operationName: operationName,
+            to: query, variables: variables, operationName: operationName, nameHints: [:],
             context: CompositionContext(transaction: transaction, viewer: viewer))
     }
 
@@ -539,7 +539,7 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
             records.runs.append(Run(package: name, document: query, variables: variables, viewer: viewer))
         }
         return try await engine.subscribe(
-            to: query, variables: variables, operationName: operationName,
+            to: query, variables: variables, operationName: operationName, nameHints: [:],
             context: CompositionContext(transaction: transaction, viewer: viewer))
     }
 
